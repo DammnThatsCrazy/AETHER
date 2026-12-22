@@ -18,9 +18,12 @@ reviewed_source_commits:
     reason: "Reviewed f63d631 (DSR completeness): repositories/repos.py only gains the additive BaseRepository.delete_for_tenant_where DSR-erasure primitive used by the consent.erasure job; no repository this doc describes changed behavior, so no body change was required."
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/value/flow_trace/": "sha256:e91b3edfb7d6e7a8a0f89951a87f01491a52a155fe5fca8911abc7b5aa94279f"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/value/flow_trace/": "sha256:a43f44890fade6c7101b80a3c20d7c011839d856fd7fda96a2b85d619c8ea230"
 ---
 
 # Flow of Funds Trace
@@ -118,6 +121,19 @@ Identification is **flow-amount based**, not degree based:
   with a received/sent ratio between 0.5 and 2.0 (pass-through consolidators)
 
 The anchor entity is excluded from source/sink identification.
+
+## Risk360 handoff
+
+A persisted cycle path is cut to the closed cycle it ends in (the trace keeps
+the whole anchor-to-cycle path, so X→A→B→A is assessed as A→B→A and the
+feeder X is not on it), then read back edge by edge against the canonical
+transfers. With exactly one transfer per edge, each
+entity on the cycle and the cycle path itself get a derived `transaction`
+RiskSignal citing those transfers. The score is the measured return ratio
+(amount returned over amount sent, capped at 1) when every transfer moves the
+same asset, else none. Risk360 `financial_contagion` reads the path, consent
+for every path entity and these assessments; a round trip is a pattern, never
+proof of layering or wash activity.
 
 ---
 

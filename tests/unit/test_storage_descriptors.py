@@ -421,6 +421,63 @@ def test_inventory_derives_from_repo_not_a_hardcoded_list():
     assert stores <= inventory and tables <= inventory
 
 
+def test_inventory_sees_stores_declared_outside_repos_py(tmp_path):
+    """Domain modules subclass BaseRepository too; their tables are persistent.
+
+    A store declared in any backend module is in the inventory, while tests and
+    migrations are not scanned for stores.
+    """
+    gate = _load_gate_module()
+    stores = gate.repo_store_names(ROOT)
+    assert "rwa_holders" in stores            # graph/rwa/engine.py
+    assert "risk_assessments" in stores       # intelligence/risk360/store.py
+    assert "graph_gateway_promotions" in stores  # graph/temporal360/enforcement.py
+
+    backend = tmp_path / "services" / "api"
+    (backend / "repositories").mkdir(parents=True)
+    (backend / "repositories" / "repos.py").write_text('super().__init__("from_repos")\n')
+    (backend / "domain").mkdir()
+    (backend / "domain" / "store.py").write_text('super().__init__("domain_table")\n')
+    (backend / "tests").mkdir()
+    (backend / "tests" / "test_x.py").write_text('super().__init__("test_only_table")\n')
+    (backend / "domain" / "errors.py").write_text('super().__init__("Not A Table")\n')
+    assert gate.repo_store_names(tmp_path) == {"from_repos", "domain_table"}
+
+
+def test_inventory_sees_direct_and_constant_named_stores(tmp_path):
+    """Stores built with ``BaseRepository(...)`` directly, or named by a module
+    constant, are persistent too; the ``super().__init__("x")`` text match
+    alone missed them."""
+    gate = _load_gate_module()
+    stores = gate.repo_store_names(ROOT)
+    assert "noesis_conversations" in stores        # BaseRepository("…") direct
+    assert "account_organizations" in stores       # BaseRepository(CONSTANT)
+    assert "identity_decision_evidence" in stores  # super().__init__(CONSTANT)
+
+    backend = tmp_path / "services" / "api"
+    (backend / "domain").mkdir(parents=True)
+    (backend / "domain" / "stores.py").write_text(
+        'TABLE = "constant_table"\n'
+        'OTHER: str = "annotated_table"\n'
+        'MESSAGE = "not_a_store"\n'
+        'a = BaseRepository("direct_table")\n'
+        'b = BaseRepository(\n    "multiline_table"\n)\n'
+        'c = BaseRepository(TABLE)\n'
+        'd = BaseRepository(table_name=OTHER)\n'
+        'e = repos.BaseRepository("attribute_table")\n'
+        'def dynamic(name):\n    return BaseRepository(name)\n'
+        'class _Store(_ScopedRepo):\n'
+        '    def __init__(self):\n        super().__init__(TABLE)\n'
+        'class NotAStore(Exception):\n'
+        '    def __init__(self):\n        super().__init__(MESSAGE)\n'
+        'z = BaseRepository("Not A Table")\n'
+    )
+    assert gate.repo_store_names(tmp_path) == {
+        "constant_table", "annotated_table", "direct_table", "multiline_table",
+        "attribute_table",
+    }
+
+
 def test_gate_fails_when_a_type_loses_its_policy():
     """Simulate adding a persistent type without a policy: coverage math must
     report it missing (the exact condition the CI gate fails on)."""

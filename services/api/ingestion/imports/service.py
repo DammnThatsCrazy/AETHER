@@ -91,10 +91,17 @@ async def create_import(
             f"tenant has {active} imports in flight (max {MAX_CONCURRENT_IMPORTS}); "
             "finish, cancel, or roll back an existing import first"
         )
+    source = str(source_id or "").strip() or None
+    if source is None:
+        # A file the tenant uploads is the tenant's own data: it comes from
+        # the tenant's file-imports source, governed by an organization-system
+        # grant (the provider-account pattern). Without a source no commit
+        # could pass the Rights Authority.
+        source = await ensure_file_import_source(tenant_id, actor=created_by or tenant_id)
     session = await repo.create_session(
         tenant_id,
         created_by=created_by,
-        source_id=str(source_id or "").strip() or None,
+        source_id=source,
     )
     # Seed the program-spec lifecycle fields (JSONB) so the operator surface
     # and sweeper can rely on them being present on every session.
@@ -301,6 +308,133 @@ async def create_template(
         header_signature=signature,
         fields=[f.model_dump(mode="json") for f in coerced],
     )
+
+
+FILE_IMPORT_SOURCE_PREFIX = "tenant_file_imports:"
+
+
+def file_import_source_id(tenant_id: str) -> str:
+    return f"{FILE_IMPORT_SOURCE_PREFIX}{tenant_id}"
+
+
+async def ensure_file_import_source(tenant_id: str, *, actor: str) -> Optional[str]:
+    """The tenant's file-imports source id, with its grant (created once).
+
+    The grant is created only for a source that has never been governed: a
+    tenant who revoked file imports is not silently re-granted, and its
+    commits are denied by the Rights Authority as they should be. Lookup and
+    creation share the provider-account claim, so two concurrent imports
+    cannot leave the source ambiguous. Returns ``None`` when no grant can be
+    provisioned, so the import is created without a source and commit denies
+    it honestly instead of failing here.
+    """
+    from connectors.integrations.data_rights.models import DataRightsGrantCreate, LegalBasis
+    from connectors.integrations.data_rights.service import data_rights_service
+    from connectors.provider_runtime.organization_grants import (
+        ORGANIZATION_RIGHTS_CLASS,
+        _shared_cache,
+        _source_claim,
+    )
+
+    source_id = file_import_source_id(tenant_id)
+    try:
+        async with _source_claim(_shared_cache(), tenant_id, source_id):
+            if await data_rights_service.has_any_grant(tenant_id, source_id):
+                return source_id
+            await data_rights_service.create_grant(DataRightsGrantCreate(
+                tenant_id=tenant_id,
+                source_id=source_id,
+                connector_id="aether.file_imports",
+                connector_class=ORGANIZATION_RIGHTS_CLASS,
+                source_manifest_id="aether.file_imports",
+                data_category="tenant_system",
+                data_sensitivity="confidential",
+                raw_data_owner="tenant",
+                source_relationship="organization_system",
+                tenant_lake_allowed=True,
+                tenant_graph_allowed=True,
+                tenant_insights_allowed=True,
+                legal_basis=LegalBasis.CONTRACT.value,
+            ), granted_by_user_id=actor)
+        metrics.increment("import_file_source_grants_created_total")
+        logger.info("file-imports grant created tenant=%s", tenant_id)
+        return source_id
+    except Exception as exc:  # noqa: BLE001 - commit denies without a grant
+        logger.warning("file-imports grant unavailable tenant=%s: %s", tenant_id, type(exc).__name__)
+        return None
+
+
+async def suggested_mapping(tenant_id: str, import_id: str, *, template: Optional[str] = None) -> dict:
+    """The mapping to propose for this import (saved template, else a starter)."""
+    from ingestion.imports.analyzer import header_signature  # lazy
+    from ingestion.imports.mapping import match_template  # lazy
+    from ingestion.imports.suggest import starter_mapping, suggest_mapping
+
+    repo = get_imports_repository()
+    await repo.get_session(tenant_id, import_id)  # tenant guard
+    schemas = await repo.list_schemas(tenant_id, import_id)
+    if not schemas:
+        raise BadRequestError("analyze the import before asking for a mapping")
+    columns = list(schemas[0].get("profile", {}).get("columns") or [])
+    if template:
+        try:
+            suggestion = starter_mapping(template, columns)
+        except KeyError:
+            raise BadRequestError(f"unknown starter template {template!r}") from None
+    else:
+        signature = header_signature([c["name"] for c in columns])
+        saved = match_template(signature, await repo.list_templates(tenant_id))
+        suggestion = suggest_mapping(columns, saved_template=saved)
+    return {"import_id": import_id, **suggestion}
+
+
+async def accept_mapping(
+    tenant_id: str,
+    import_id: str,
+    raw_fields: list[dict],
+    *,
+    save_template: bool,
+    template_name: Optional[str],
+    approver: Optional[str],
+    can_approve: bool,
+) -> dict:
+    """Accept a (suggested, possibly edited) mapping in one step.
+
+    Sets the mapping, saves it as a tenant template for these headers (once),
+    validates it, and when the caller may approve, approves it so a commit can
+    follow. A caller without approval rights stops at ``awaiting_approval``;
+    governance-sensitive mappings are approved only by an admin, as before.
+    """
+    from ingestion.imports.analyzer import header_signature  # lazy
+
+    repo = get_imports_repository()
+    mapping = await set_mapping(tenant_id, import_id, raw_fields)
+    saved_template_id = None
+    if save_template:
+        schemas = await repo.list_schemas(tenant_id, import_id)
+        names = [c["name"] for c in (schemas[0].get("profile", {}).get("columns") or [])] if schemas else []
+        signature = header_signature(names)
+        existing = [t for t in await repo.list_templates(tenant_id) if t.get("header_signature") == signature]
+        if existing:
+            saved_template_id = existing[0].get("id")
+        elif names:
+            created = await create_template(
+                tenant_id, name=(template_name or "Imported file").strip()[:120] or "Imported file",
+                fields=raw_fields, column_names=names,
+            )
+            saved_template_id = created.get("id")
+    validation = await validate_import(tenant_id, import_id)
+    result = {"import_id": import_id, "mapping": mapping, "validation": validation.get("validation"),
+              "review_reasons": validation.get("review_reasons") or [],
+              "template_id": saved_template_id}
+    if validation.get("status") not in {"validated", "review_required"} or not (
+        validation.get("validation") or {}
+    ).get("ok"):
+        return {**result, "status": "invalid"}
+    if not can_approve:
+        return {**result, "status": "awaiting_approval"}
+    session = await approve_import(tenant_id, import_id, approver=approver)
+    return {**result, "status": "approved", "session": session}
 
 
 async def list_templates(tenant_id: str) -> list[dict]:

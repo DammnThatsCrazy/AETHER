@@ -33,7 +33,7 @@ import type {
   ContinuationContext, ContinuationSelection,
   ContinuationCanonicalContext, ContinuationSummary, ResourceReference,
   SelectionMode, ClientSyncResponse,
-} from '@aether/shared';
+} from '@olympuslabs/aether-shared';
 
 // ─── Auth grant shapes (trust-plane sessions vs legacy API keys) ─────────────
 
@@ -57,11 +57,36 @@ export interface AuthGrantResponse {
   api_key?: string;
   message?: string;
   name?: string;
+  /** Sign-in stopped for two-step verification; finish with auth.mfaVerify. */
+  mfa_required?: boolean;
+  mfa_challenge?: string;
+  /** First-time SSO sign-up: a code was emailed; resend the token with it. */
+  signup_verification_required?: boolean;
+  email?: string;
+  recovery_codes_remaining?: number;
+}
+
+export interface MfaStatus {
+  enabled: boolean;
+  method: 'totp' | null;
+  enrolled_at: string | null;
+  recovery_codes_remaining: number;
 }
 
 // ─── Response wrapper ────────────────────────────────────────────────────────
-const wrap = <T extends z.ZodType>(dataSchema: T) =>
-  z.object({ data: dataSchema, status: z.string(), timestamp: z.string() });
+const isEnvelope = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && 'data' in value && 'timestamp' in value;
+
+/**
+ * Most routes answer `{data, status, timestamp}`; some (the automation reads,
+ * response_model routes) answer the bare record. A bare body is lifted into
+ * the envelope before validation, so callers always read `.data`.
+ */
+const wrap = <T extends z.ZodTypeAny>(dataSchema: T) =>
+  z.preprocess(
+    value => (isEnvelope(value) ? value : { data: value, status: 'success', timestamp: '' }),
+    z.object({ data: dataSchema, status: z.string(), timestamp: z.string() }),
+  ) as unknown as z.ZodType<{ data: z.output<T>; status: string; timestamp: string }>;
 
 const unknownSchema = z.unknown();
 
@@ -102,7 +127,7 @@ const tenantReadinessCheckSchema = z.object({
   evidence: z.unknown().optional(),
 });
 
-/** Typed payload returned by GET /v1/tenant/readiness. */
+/** Launch-check view of GET /v1/activation/readiness (the one readiness chain). */
 export const tenantReadinessResponseSchema = z.object({
   tenant_id: z.string(),
   checks: z.array(tenantReadinessCheckSchema),
@@ -178,6 +203,8 @@ const organizationMemberSchema = z.object({
   status: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
+  // Sent only to owners and admins; null when unknown or not shown.
+  two_step_enabled: z.boolean().nullable().optional(),
 });
 
 const organizationInvitationSchema = z.object({
@@ -488,7 +515,9 @@ export const api = {
 
   // ── Tenant launch readiness (read-only, tenant-scoped) ─────────────────────
   readiness: {
-    snapshot: () => restClient.get('/v1/tenant/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
+    // One readiness chain: the launch-check view of GET /v1/activation/readiness
+    // (measured checks decided by evidence, recorded checks for the rest).
+    snapshot: () => restClient.get('/v1/activation/readiness', wrap(tenantReadinessResponseSchema)).then(r => r.data),
     trustStates: () => restClient.get('/v1/tenant/readiness/trust-states', wrap(unknownSchema)).then(r => r.data),
   },
 
@@ -941,6 +970,19 @@ export const api = {
      */
     attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/attribution${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    /** The one conversion reader (v1.1 Workstream D): list, explain, coverage and the attribution_v1 graph. */
+    attributedConversions: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; limit?: number; cursor?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    explainConversion: (campaignId: string, conversionId: string, params?: { model?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions/${encodeURIComponent(conversionId)}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/coverage${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string }) =>
+      restClient.post(`/v1/campaigns/${encodeURIComponent(campaignId)}/graph`, wrap(unknownSchema), { view: 'attribution_v1', ...body }).then(r => r.data),
 
     // ── Campaign 360 Exploration ──────────────────────────────────────────────
 
@@ -1449,10 +1491,10 @@ export const api = {
     query: (body: Record<string, unknown>) =>
       restClient.post('/v1/graph/query', unknownSchema, body),
 
-    paths: (body: import('@aether/shared/operational-intelligence').PathQuery) =>
+    paths: (body: import('@olympuslabs/aether-shared/operational-intelligence').PathQuery) =>
       restClient.post('/v1/graph/paths', unknownSchema, body),
 
-    expand: (body: import('@aether/shared/operational-intelligence').NodeExpansionRequest) =>
+    expand: (body: import('@olympuslabs/aether-shared/operational-intelligence').NodeExpansionRequest) =>
       restClient.post('/v1/graph/paths/expand', unknownSchema, body),
 
     explain: (body: { tenant_id: string; path_id: string }) =>
@@ -1473,7 +1515,7 @@ export const api = {
     compareSnapshot: (id: string, body: { tenantId: string; anchor: unknown; asOf: string; compareTo: string }) =>
       restClient.post(`/v1/graph/snapshots/${id}/compare`, unknownSchema, body),
 
-    createJob: (body: import('@aether/shared/operational-intelligence').PathQuery) =>
+    createJob: (body: import('@olympuslabs/aether-shared/operational-intelligence').PathQuery) =>
       restClient.post('/v1/graph/paths/jobs', unknownSchema, body),
 
     getJob: (jobId: string, tenant_id: string) =>
@@ -1845,20 +1887,46 @@ export const api = {
       restClient.post('/v1/auth/verify-email', wrap(unknownSchema), { email, code })
         .then(r => r.data as AuthGrantResponse & { tenant_id: string; name?: string }),
 
-    /** Email + password login for returning users. */
+    /**
+     * Email + password login for returning users. An account with two-step
+     * verification gets only `mfa_required` + `mfa_challenge` (no tenant yet);
+     * finish with auth.mfaVerify.
+     */
     login: (email: string, password: string) =>
       restClient.post('/v1/auth/login', wrap(unknownSchema), { email, password })
-        .then(r => r.data as AuthGrantResponse & { tenant_id: string }),
+        .then(r => r.data as AuthGrantResponse),
 
     /** Exchange Auth0 JWT for an Aether session (or legacy API key) — SSO callback. */
     // Body field must match SSOCallbackRequest (services/api/tenancy/auth/routes.py).
-    ssoCallback: (jwt: string) =>
-      restClient.post('/v1/auth/sso/callback', wrap(unknownSchema), { token: jwt })
+    // A first-time sign-up is answered with signup_verification_required; send
+    // the same token again with the emailed code to finish.
+    ssoCallback: (jwt: string, signupCode?: string) =>
+      restClient.post('/v1/auth/sso/callback', wrap(unknownSchema), { token: jwt, signup_code: signupCode })
+        .then(r => r.data as AuthGrantResponse),
+
+    /** Second step for an account with two-step verification. */
+    mfaVerify: (challenge: string, code: string) =>
+      restClient.post('/v1/auth/mfa/verify', wrap(unknownSchema), { challenge, code })
         .then(r => r.data as AuthGrantResponse),
   },
 
   // ── Self-service account (me) ──────────────────────────────────────────────
   me: {
+    /** Opt-in two-step verification for the signed-in user. */
+    mfa: {
+      status: () => restClient.get('/v1/me/mfa', wrap(unknownSchema)).then(r => r.data as MfaStatus),
+      enroll: () =>
+        restClient.post('/v1/me/mfa/enroll', wrap(unknownSchema), {})
+          .then(r => r.data as { secret: string; otpauth_uri: string; expires_in_seconds: number }),
+      confirm: (code: string) =>
+        restClient.post('/v1/me/mfa/enroll/confirm', wrap(unknownSchema), { code })
+          .then(r => r.data as { enabled: true; recovery_codes: string[] }),
+      disable: (code: string) =>
+        restClient.post('/v1/me/mfa/disable', wrap(unknownSchema), { code }).then(r => r.data as { enabled: false }),
+      regenerateRecoveryCodes: (code: string) =>
+        restClient.post('/v1/me/mfa/recovery-codes', wrap(unknownSchema), { code })
+          .then(r => r.data as { recovery_codes: string[] }),
+    },
     /** Authenticated tenant profile, plan, and billing. */
     profile: () =>
       restClient.get('/v1/me', wrap(z.object({ graph_scope: graphScopeAuthoritySchema }).passthrough())).then(r => r.data as {
@@ -1958,6 +2026,12 @@ export const api = {
       restClient.patch(`/v1/account/organization/members/${encodeURIComponent(memberId)}/role`, wrap(organizationMemberSchema), { role }).then(r => r.data),
     removeMember: (memberId: string) =>
       restClient.delete(`/v1/account/organization/members/${encodeURIComponent(memberId)}`, wrap(z.object({ member_id: z.string(), removed: z.boolean() }))).then(r => r.data),
+    /** Owner/admin only: turn off a member's two-step so they can set it up again. Audited. */
+    resetMemberTwoStep: (memberId: string) =>
+      restClient.post(`/v1/account/organization/members/${encodeURIComponent(memberId)}/two-step/reset`, wrap(z.object({ member_id: z.string(), two_step_enabled: z.boolean() })), {}).then(r => r.data),
+    /** Owner/admin only: revoke every active session a member holds in this workspace. Audited. */
+    signOutMember: (memberId: string) =>
+      restClient.post(`/v1/account/organization/members/${encodeURIComponent(memberId)}/sessions/revoke`, wrap(z.object({ member_id: z.string(), revoked_count: z.number().int().nonnegative() })), {}).then(r => r.data),
   },
 
   // ── API key management ─────────────────────────────────────────────────────
@@ -2106,7 +2180,8 @@ export const api = {
           level: string;
           geo_id: string | null;
           geo_name: string | null;
-          entity_count: number;
+          /** Distinct subjects; 'suppressed' when the place is below the minimum group size. */
+          entity_count: number | 'suppressed';
           tier_distribution: Record<string, number>;
           avg_edges_per_entity: number | null;
           conversion_rate: number | null;
@@ -2119,6 +2194,7 @@ export const api = {
             anomaly_flags: number;
           }>;
           computed_at: string | null;
+          suppression?: { k: number; suppressed_buckets: number; rule: string };
         }),
 
     /** Entities at a specific geographic location, paginated. */
@@ -2133,7 +2209,9 @@ export const api = {
             risk_score: number | null;
             last_active_at: string | null;
           }>;
-          total: number;
+          /** 'suppressed' when the place is below the minimum group size (nobody is listed). */
+          total: number | 'suppressed';
+          suppression?: { k: number };
         }),
   },
 
@@ -2231,6 +2309,41 @@ export const api = {
       restClient.get(`/v1/derivatives/runtime/pnl${buildQS({ ...params })}`, listSchema),
     reconciliationVariances: (params?: { severity?: string; limit?: number; offset?: number }) =>
       restClient.get(`/v1/derivatives/runtime/reconciliation/variances${buildQS({ ...params })}`, listSchema),
+  },
+
+  // ─── Venue account links (each link = a connection + a data-rights grant) ────
+  venueLinks: {
+    list: (params?: { venue?: string; subject_id?: string; include_revoked?: boolean }) =>
+      restClient.get(`/v1/derivatives/account-links${buildQS({ ...params })}`, wrap(z.object({ items: z.array(z.unknown()) }))).then(r => r.data),
+    linkWallet: (body: { subject_id: string; venue: string; wallet_address: string; chain_namespace: string; proof_evidence_id: string; consent_receipt_id: string }) =>
+      restClient.post('/v1/derivatives/account-links/wallet', wrap(unknownSchema), body).then(r => r.data),
+    linkKey: (body: { subject_id: string; venue: string; account_ref: string; api_key: string; api_secret?: string; passphrase?: string; scopes: string[]; consent_receipt_id: string }) =>
+      restClient.post('/v1/derivatives/account-links/credential', wrap(unknownSchema), body).then(r => r.data),
+    linkTenantPush: (body: { subject_id: string; venue: string; account_ref: string; consent_receipt_id: string }) =>
+      restClient.post('/v1/derivatives/account-links/tenant-push', wrap(unknownSchema), body).then(r => r.data),
+    oauthStart: (venue: string, body: { subject_id: string; account_ref: string; consent_receipt_id: string; redirect_uri: string }) =>
+      restClient.post(`/v1/derivatives/account-links/oauth/${encodeURIComponent(venue)}/start`, wrap(z.object({ authorize_url: z.string(), state: z.string(), expires_in: z.number() })), body).then(r => r.data),
+    oauthComplete: (body: { state: string; code: string }) =>
+      restClient.post('/v1/derivatives/account-links/oauth/complete', wrap(unknownSchema), body).then(r => r.data),
+    syncAll: () => restClient.post('/v1/derivatives/account-links/sync', wrap(unknownSchema), {}).then(r => r.data),
+    sync: (linkId: string) =>
+      restClient.post(`/v1/derivatives/account-links/${encodeURIComponent(linkId)}/sync`, wrap(unknownSchema), {}).then(r => r.data),
+    disconnect: (linkId: string) =>
+      restClient.post(`/v1/derivatives/account-links/${encodeURIComponent(linkId)}/disconnect`, wrap(unknownSchema), {}).then(r => r.data),
+    revoke: (linkId: string, reason = '') =>
+      restClient.post(`/v1/derivatives/account-links/${encodeURIComponent(linkId)}/revoke`, wrap(unknownSchema), { reason }).then(r => r.data),
+  },
+
+  // ─── Propagation & Diffusion lens (read-only computation over linked users) ──
+  propagation: {
+    run: (body: { window_start: string; window_end: string; include_live?: boolean; save?: boolean; instrument_keys?: string[] }) =>
+      restClient.post('/v1/social360/propagation/runs', wrap(unknownSchema), body).then(r => r.data),
+    listRuns: () =>
+      restClient.get('/v1/social360/propagation/runs', wrap(z.object({ items: z.array(z.unknown()) }))).then(r => r.data),
+    getRun: (runId: string) =>
+      restClient.get(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}`, wrap(unknownSchema)).then(r => r.data),
+    recompute: (runId: string) =>
+      restClient.post(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}/recompute`, wrap(unknownSchema), {}).then(r => r.data),
   },
 
   // ─── Interoperability Intelligence (observation-only; raw {items,count}) ─────

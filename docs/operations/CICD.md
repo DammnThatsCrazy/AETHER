@@ -28,19 +28,29 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "c71ebc5cb"
     reason: "Reviewed Access Kit container workflow cadence: pull requests build on ready_for_review, with explicit dispatch and development/main push lanes for targeted or post-landing builds; no staging wake or deployment is added."
+  - {'commit': 'ddb2934b', 'reason': 'Reviewed ddb2934b: staging can own the Access Kit MCP under the wake/sleep lifecycle (customer_services.access-mcp, fixed count times staging_state, no autoscaling target, exact inventory, image check, plan policy, apply IAM roles, staging publish target); the Access Kit MCP staging statements here are updated.'}
+  - {'commit': '03b42818', 'reason': 'Reviewed 03b42818: opt-in MCP host self-registration (enable_access_mcp_dcr, Auth0 DCR and CIMD with a read-only third-party default grant, MCP audience denies client credentials, domain-level DB connection only while on), its promotion input and pilot plan-policy allowance. Documents that describe the Access Kit MCP options are updated; the others need no change.'}
+  - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ce7513cd', 'reason': 'Reviewed ce7513cd: the staging wake-plan job installs PyYAML before the Access Kit MCP helper, and Profile360 economic freshness advances at the computed-results processing boundary (including unchanged re-materializations). No behavior described here changes; this document needs no other change.'}
+  - {'commit': '1b75e2b8', 'reason': 'Merge of development (publish-sdk and repo-health workflow changes, reviewed upstream) with this PR''s pilot and remote staging plan changes; no further doc change.'}
+  - {'commit': '2cc82835', 'reason': 'The legacy staging Aurora cluster now pins its live 16.13 release and ignores engine_version, matching the managed cluster rule these docs already describe.'}
+  - {'commit': '36e2cf2b', 'reason': 'Access Kit scorecard text now records the passing hosted ci / verdict; staging planners read MCP inputs at the release commit; the W3 runbook seeds its tenants explicitly. Docs that name these were updated in the same change; others describe them generally and are unchanged.'}
+  - {'commit': 'fb96b4e5', 'reason': 'Merge of development (owned domains and npm scope, reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
+  - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
+  - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:00b5260da5d1d2100c337b7801de024e08e0690da8eca5702f5bdb2ee82fda66"
+  ".github/workflows/": "sha256:bf84c9503c6a58575d4e57ee77018ba9e10a563fa569685b07afbc63aecb8251"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
-  "config/staging_apply_iam_policy.yaml": "sha256:528cc930bd8cedf9f347f4f0630e50e61bf1360bdf5beeb8088c90485519b142"
-  "infra/aws/terraform/modules/aurora/main.tf": "sha256:327097c1efc7b214e8b56ead967d30dbab9376854840c20a2d59372660f2b6d5"
+  "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
+  "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
   "infra/aws/terraform/modules/ecr/main.tf": "sha256:f880cb8a6a4dfec313b115d89e6714906dcfcf3dc1cd4496945d7e86814d6407"
   "infra/aws/terraform/modules/kms_credentials/main.tf": "sha256:c1f29a39c56575b2a62de519767aa984cb80827644c4fd6ab79d021c53172bc6"
-  "infra/aws/terraform/modules/secrets/main.tf": "sha256:29607ea44951c132385a375626cb9dafd213a9f26fb87ce8d1694b6fd74524da"
-  "infra/cicd/aether-cicd/README.md": "sha256:36a2b231349b26f17f945f32a223d35f482acc9fd82ccbcde4a728b1fa9e05a9"
+  "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
+  "infra/cicd/aether-cicd/README.md": "sha256:666df63ebe85777e1b112c4ccbd6f10c8fce32211564464f07d162d18535a5e0"
   "infra/cicd/aether-cicd/main.py": "sha256:45ea58ecdc9250e8bedffcd9d9a369b1025c5dc7a1da23d38e0f6c1670494c0f"
   "infra/cicd/aether-cicd/quality_gates/": "sha256:c5f18dd825882b733505e259192deb3fd3293fe308c471a6a0a27ff5c3c4dce9"
-  "infra/cicd/aether-cicd/stages/": "sha256:03b622667b4a8365b54624fdeb5aff0550005e94e3858ce1acaf0917a4c20695"
-  "scripts/release/check_staging_lane_contract.py": "sha256:385a5e2316e8c38d33e10119f996854af3a7f3bc9034ca3b3545829638c8122d"
+  "infra/cicd/aether-cicd/stages/": "sha256:9b2cd637a45a28806e6aa2ed920dee2974212e0cbe7dce68dc0c79d105c3a238"
+  "scripts/release/check_staging_lane_contract.py": "sha256:1ed6f5168b7cec0885df48405e49eaee82dfad286049b21172ec9fd6bc4e2cf3"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
   "scripts/release/reconcile_staging_plan_role.py": "sha256:57bba3c35673af5cac235028f22cb716829afab7a8c2d34b3f7281ba5d2fd8ae"
   "scripts/release/verify_effective_staging_apply_policy.py": "sha256:e06d55ce02df622bdf9dc4ae986361d1fcf2292eae9f7133be2219dd7853046a"
@@ -150,6 +160,11 @@ apply mounts them, the promotion workflow verifies both Secrets Manager
 `AWSCURRENT` versions using metadata only. For first-time setup, apply with the
 input false, populate both values, then generate a fresh plan with it true.
 CI validates the secret references and never reads the key values.
+The optional feature keys listed in `profiles/staging.tfvars`
+`feature_secrets_enabled` work the same way: reconciliation discovers and
+imports them, and the plan and apply preflights read the list through
+`check_staging_lane_contract.py --print-feature-secrets` and refuse a listed
+key that is not in state or has no `AWSCURRENT` version.
 The full-lane release requires the Kyber Google workforce contract and passes
 only the public client identifier into the Kyber bundle; its client secret is
 backend-only and is mounted from Secrets Manager at task start. The pilot lane
@@ -173,7 +188,8 @@ re-plans. For `deployment_lane=pilot`, policy validation runs both when the
 reviewed plan is produced and immediately before apply. It rejects ECS service
 or scaling-target replacement, Application Auto Scaling ownership-tag drift,
 destructive Aether Auth0 changes, and Auth0 changes outside the Aether pilot
-path; its shared database-connection step appends only Aether and leaves the
+path (which includes the Google and Apple social connections and their Aether
+client associations once their credentials are provisioned); its shared database-connection step appends only Aether and leaves the
 existing client set outside Terraform's pilot write scope. The guard permits
 only non-destructive state-only release of legacy full-set addresses. Staging
 wake and sleep use the same guard.
@@ -468,7 +484,7 @@ enforced by any workflow in `.github/workflows/`.
 ### 6. Build
 
 - Docker images built and pushed to ECR (tagged with the commit SHA)
-- The shared `@aether/shared` workspace is compiled before the Aether and Kyber
+- The shared `@olympuslabs/aether-shared` workspace is compiled before the Aether and Kyber
   frontend builds so their local contract imports resolve deterministically
 - TypeScript packages compiled; `packages/sdk/web/dist/` populated
 - SDK artefacts staged for release (see SDK Release below)
@@ -476,7 +492,8 @@ enforced by any workflow in `.github/workflows/`.
 
 The customer-facing Access Kit MCP image follows its own opt-in release path:
 after Terraform provisions the dedicated immutable ECR repository in the
-canonical `production` state, a clean reviewed commit is built as
+target account's persistent state (`production`, or `staging` for staging
+certification), a clean reviewed commit is built as
 `linux/amd64` and pushed by
 `infra/aws/terraform/scripts/publish_access_mcp_image.sh`. The publisher checks
 the repository's encryption, tag immutability, and scan-on-push settings,
@@ -499,7 +516,8 @@ material fix, and runs on pushes to `development` or `main` after landing.
 The separate `Publish Access Kit CLI and MCP` workflow runs a package check and
 preserves the exact npm tarball before publication. Public npm publishing is a
 manual main-branch action and fails closed unless `npm-production` has at least
-one required reviewer. The image publisher applies the same required-reviewer
+one required reviewer and the `ACCESS_KIT_PUBLIC_RELEASE_APPROVED` repository
+variable is `true` (set only after the staging proof passes). The image publisher applies the same required-reviewer
 check to the `production` environment before it can request AWS OIDC
 credentials. Neither environment is currently configured in the repository;
 the respective release paths remain blocked until release owners configure
@@ -623,8 +641,8 @@ and release preflights.
 | `staging-business-hours.yml` | weekday schedule (08:15 and 17:00 New York time); dispatch | Keeps staging awake during New York business hours for demos. Runs no Terraform and holds no AWS credentials: it dispatches `staging-lifecycle.yml` `plan-wake`, then `apply-wake` with that run's reviewed `plan_run_id`/`plan_checksum`, in the morning, and `apply-sleep` with that newest release's backend digest and commit in the evening, so every lifecycle and `terraform-promote.yml` check still applies. One cron per New York UTC offset; only the matching one acts. Manual `transition=wake`/`sleep` covers out-of-hours demos. While the repository variable `STAGING_WAKE_HOLD` is `true`, the scheduled wake is skipped (sleep and manual wake are never held). | no (delegates) |
 
 | `production-status.yml` | 12-hourly schedule; dispatch | `scripts/production_status.py --strict` + readiness scorecard artifact. | no |
-| `production-equivalent-ci.yml` | PR finalization (`ready_for_review`) / push / schedule / dispatch | Runs a cheap Impact Graph classifier for every triggered event (a branch-creating push, whose `before` SHA is all zeros, diffs against the parent commit). On finalized PRs it provisions the Postgres + Redis real stack only for persistence-impacting backend/infrastructure changes, production-equivalent tests, or unresolved paths. Its real-stack steps include the ingestion smoke and concurrency tests, the measurement/attribution repository tests, and the provider rights revocation fence tests. Pushes to `development`, `staging` and `main`, nightly runs, and explicit dispatch retain full real-stack coverage. The lane remains non-blocking and is not a required merge check. | no |
-| `ci.yml` | `pull_request` on non-draft PRs (`opened`, `synchronize`, `reopened`, `ready_for_review`); merge queue; push to `development`, `staging` or `main`; `workflow_dispatch` (manual replay) | The single blocking pull-request authority. `classify` selects suites and checks with `scripts/ci_select.py`; `suites` runs sharded registry workers; `checks` runs path-selected non-suite commands (always-on control gates, diff-selected builds, typechecks, browser e2e, identity, functionality-proof, Slither, Access Kit container); `verdict` publishes the required status `ci / verdict`. Draft PRs run nothing, and a manual replay publishes as `ci / verdict (manual replay)`. | no |
+| `production-equivalent-ci.yml` | PR finalization (`ready_for_review`) / push / schedule / dispatch | Runs a cheap Impact Graph classifier for every triggered event (a branch-creating push, whose `before` SHA is all zeros, diffs against the parent commit; a force-push, whose `before` SHA is no longer in the history, diffs against the root commit, so every path counts as changed and the full real stack runs). On finalized PRs it provisions the Postgres + Redis real stack only for persistence-impacting backend/infrastructure changes, production-equivalent tests, or unresolved paths. Its real-stack steps include the ingestion smoke and concurrency tests, the measurement/attribution repository tests, and the provider rights revocation fence tests. Pushes to `development`, `staging` and `main`, nightly runs, and explicit dispatch retain full real-stack coverage. The lane remains non-blocking and is not a required merge check. | no |
+| `ci.yml` | `pull_request` on non-draft PRs (`opened`, `synchronize`, `reopened`, `ready_for_review`); merge queue; push to `development`, `staging` or `main`; `workflow_dispatch` (manual replay) | The single blocking pull-request authority. `classify` selects suites and checks with `scripts/ci_select.py` (on a force-push whose `before` commit is gone, it diffs against the root commit, so the selection is the full one rather than an empty diff); `suites` runs sharded registry workers; `checks` runs path-selected non-suite commands (always-on control gates, diff-selected builds, typechecks, browser e2e, identity, functionality-proof, Slither, Access Kit container); `verdict` publishes the required status `ci / verdict`. Draft PRs run nothing, and a manual replay publishes as `ci / verdict (manual replay)`. | no |
 | `release-gate.yml` | `workflow_dispatch` only | `make release-gate` plus the staging preflight dry run. Release-only; never evaluated on a normal PR or push. | no |
 
 `terraform-promote.yml` records the `identity_verification_secrets_enabled`
@@ -848,7 +866,16 @@ release-only evidence, and is validated by `make validate-required-release-check
 
 SDK publication is a manual `workflow_dispatch` run of
 `.github/workflows/publish-sdk.yml`, which takes an explicit version string,
-bumps every package manifest, and then fans out per registry:
+bumps every package manifest, and then fans out per registry. A real publish must
+be dispatched from `development` (dry runs may start anywhere): the `tag` job
+commits the bump on the dispatched commit and pushes it to `development` together
+with the `sdk/v*` tag as one atomic, fast-forward-only push, so a release never
+writes to `main` directly and fails cleanly if `development` moved meanwhile. The
+bump reaches `main` through the normal promotion.
+
+To run `make integration-durable` on a branch before promotion, dispatch
+`repo-health.yml` on that ref; its `integration-on-demand` job runs the suite
+(`main-integration` itself only runs on pushes to `main` and `staging`).
 
 The bump covers more than manifests: `scripts/bump-sdk-version.sh` rewrites the
 SDK runtime constants (web, React Native, Android, iOS), the loader's own
@@ -863,10 +890,11 @@ than publishing a mislabelled install.
 
 | Platform | Registry | Job | Version authority |
 | --- | --- | --- | --- |
-| Web (`packages/sdk/web`) | npm (`@aether/web`) | `publish-npm` | `packages/sdk/web/package.json` |
-| React Native (`packages/sdk/react-native`) | npm (`@aether/react-native`) | `publish-npm` | `packages/sdk/react-native/package.json` |
-| iOS (`packages/sdk/ios`) | CocoaPods (`AetherSDK`) | `publish-cocoapods` | `AetherSDK.podspec` |
-| Android (`packages/sdk/android`) | GitHub Packages, Maven (`com.aether:sdk-android`) | `publish-android` | `gradle.properties` |
+| Web (`packages/sdk/web`) | npm (`@olympuslabs/aether-web`) | `publish-npm` | `packages/sdk/web/package.json` |
+| Server (`packages/sdk/server`) | npm (`@olympuslabs/aether-server`) | `publish-npm` | `packages/sdk/server/package.json` |
+| React Native (`packages/sdk/react-native`) | npm (`@olympuslabs/aether-react-native`); its podspec and Gradle module ship inside the npm package | `publish-npm` | `packages/sdk/react-native/package.json` |
+| iOS (`packages/sdk/ios`) | Swift Package Manager via the `DammnThatsCrazy/aether-ios` mirror (bare version tags), and CocoaPods (`AetherSDK`, sourced from the mirror) | `publish-ios-mirror`, then `publish-cocoapods` | `AetherSDK.podspec` |
+| Android (`packages/sdk/android`) | Maven Central (`com.olympuslabsml:aether-android`, signed) | `publish-android` | `gradle.properties` |
 | Web CDN (`packages/sdk/web`) | `cdn.aether.network` | `publish-cdn` | `packages/sdk/web/package.json` |
 
 `publish-cdn` runs after `publish-npm`, because npm is the registry of record and

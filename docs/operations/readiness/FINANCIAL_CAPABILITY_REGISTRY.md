@@ -23,18 +23,21 @@ source_files:
   - services/api/value/derivatives/topic_contract.py
   - services/api/value/stablecoins/models.py
   - scripts/validate_financial_capability_registry.py
+reviewed_source_commits:
+  - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:39bd08a8cb61c64a831c476e7db4142fcacc1031f6313cca0970d1ecdf115170"
-  "config/service_classification.yaml": "sha256:134f3a4ffca2222d5ac9b7cdcf8c4976b8bc0793a304733db23c92eb0ff6357c"
-  "docs/_generated/adapter-certification-matrix.json": "sha256:30c99f26bb77d405851ce92caa915c358988e140e290808a21d538f594fdc7de"
-  "docs/_generated/financial-capability-matrix.json": "sha256:9fe22542e9acddb2d8af224de1666086d25e8d7b0cbf2bf4ac7dc2f53b72bb27"
+  "config/route_registry.yaml": "sha256:86cdaf9f5622df3da2c2a2716376c3dd3a7c4f53e8246a0fa6db495f87fa0e95"
+  "config/service_classification.yaml": "sha256:619e57dc7d43395c624beaf1178bdb0976d491eec216e5cde7695361570e42f0"
+  "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
+  "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"
   "scripts/validate_financial_capability_registry.py": "sha256:fb11972329f20b9e8eea683c83393ae8cc66e3af9a003723da5ac75f85cd2241"
   "services/api/connectors/integrations/providers/payment_rails/base.py": "sha256:482176b335f65d66e9375ddd8e2e43b7f2ccc9aa5f5e5f23cf9c4658a2247093"
   "services/api/shared/certification/capability_records.py": "sha256:f1aa839e3b693dae77e44816c3fac6c21b8207f3c2a980957621dcd34701ed1b"
   "services/api/shared/certification/descriptor.py": "sha256:9b4a90d83b4304d4cf5be2a98df1db3abd971841b91565bc10cd4f17b0c0a198"
-  "services/api/shared/certification/registry.py": "sha256:b0dc79cd4c3af7688f1b5b8400900e66ad1cbb474d8f94327882e623942d1085"
+  "services/api/shared/certification/registry.py": "sha256:38b3c65829db1ac44f2c422b3e540fd7e8f56f0b0a86bf5c3c314a5de2fdee08"
   "services/api/value/derivatives/topic_contract.py": "sha256:9f1452556be645cf2ed1b0c26b5c4df3f58c738b76b6c6941af3e80cce7b59e3"
   "services/api/value/stablecoins/models.py": "sha256:c4ddc977f8f47aab77d3463752dbd14543c414fe608fca9cf2c53abeb9bdcda3"
 ---
@@ -80,6 +83,15 @@ deployment surfaces that constrain it.
   position lifecycle events.
 - A classified route prefix must exist in the route registry; an intentionally
   gated prefix must remain absent from it.
+  Connector surfaces under the payments-gated `/v1/integrations` prefix are
+  classified through `known_sub_prefixes`; the bare prefix and unlisted
+  sub-paths stay unclassified. Payment-rail provider controls
+  (`/v1/integrations/providers`, audited) and their signed webhooks
+  (`/v1/integrations/webhooks/payment-rails`, public and signature-verified)
+  are classified so staging can run the plane; they are mounted only when
+  `AETHER_PAYMENT_RAILS_ENABLED` is on, which production keeps required-off.
+  `scripts/release/check_route_registry.py` still rejects a classified
+  sub-prefix that equals a gated one.
 - A financial domain with no records fails the gate.
 
 ## Current scope

@@ -17,7 +17,7 @@ class AetherNativeModule: RCTEventEmitter {
     @objc
     func initialize(_ config: NSDictionary) {
         let apiKey = config["apiKey"] as? String ?? ""
-        resolveEndpoint = config["endpoint"] as? String ?? "https://api.aether.network"
+        resolveEndpoint = config["endpoint"] as? String ?? "https://api.olympuslabsml.com"
         var aetherConfig = AetherConfig(apiKey: apiKey)
 
         if let env = config["environment"] as? String {
@@ -32,6 +32,11 @@ class AetherNativeModule: RCTEventEmitter {
         // Base64url P-256 public key; the native health agent then verifies the
         // manifests it fetches (fail-closed). Absent => applied unverified.
         aetherConfig.manifestPublicKey = config["manifestPublicKey"] as? String
+        // Apple App Attest device-integrity evidence (opt-in).
+        aetherConfig.deviceIntegrity = config["deviceIntegrity"] as? Bool ?? false
+        // Site a publishable key is bound to; the native SDK sends it as
+        // X-Aether-Site on every request.
+        aetherConfig.siteId = config["siteId"] as? String
         aetherConfig.endpoint = resolveEndpoint
         aetherConfig.onJourneyResumed = { [weak self] anonymousId, userId in
             DispatchQueue.main.async {
@@ -62,6 +67,13 @@ class AetherNativeModule: RCTEventEmitter {
     func track(_ event: String, properties: NSDictionary) {
         let props = (properties as? [String: Any])?.mapValues { AnyCodable($0) } ?? [:]
         Aether.shared.track(event, properties: props)
+    }
+
+    /// Canonical registry event (product_viewed, order_completed, ...) via the SDK's observe().
+    @objc
+    func observe(_ type: String, properties: NSDictionary) {
+        let props = (properties as? [String: Any])?.mapValues { AnyCodable($0) } ?? [:]
+        Aether.shared.observe(type, properties: props)
     }
 
     @objc

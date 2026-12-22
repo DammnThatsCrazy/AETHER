@@ -14,7 +14,7 @@ import type {
   WalletRiskProfile, Web3WalletProfile, EntityCluster,
   AttributionJourney, WhyExplanation, BehavioralSignal,
   Profile360Response, EntityGraph,
-} from '@aether/shared';
+} from '@olympuslabs/aether-shared';
 
 // ─── Response wrapper ────────────────────────────────────────────────────────
 const wrap = <T extends z.ZodType>(dataSchema: T) =>
@@ -226,18 +226,33 @@ const taskSchema = z.object({
   error: z.string().optional().nullable(),
 }).passthrough();
 
-/** /v1/agent/health — additive runtime keys; every field optional + passthrough so the
- *  backend can grow the payload without breaking Kyber. */
+/** /v1/agent/health — every field optional + passthrough so the backend can grow the
+ *  payload without breaking Kyber. The server nests the stop and the counts; the
+ *  transform gives the page the flat values it shows. */
 const agentOpsHealthSchema = z.object({
   status: z.string().optional(),
-  kill_switch: z.boolean().optional(),
+  kill_switch: z.union([z.boolean(), z.object({ enabled: z.boolean() }).passthrough()]).optional(),
+  runs: z.object({
+    running: z.number().optional(),
+    failed: z.number().optional(),
+    stuck: z.number().optional(),
+  }).passthrough().optional(),
+  workers: z.object({ count: z.number().optional(), stale: z.number().optional() }).passthrough().optional(),
   queue_depth: z.number().optional(),
   worker_count: z.number().optional(),
   stale_workers: z.number().optional(),
   active_runs: z.number().optional(),
   failed_runs: z.number().optional(),
   stuck_runs: z.number().optional(),
-}).passthrough();
+}).passthrough().transform(health => ({
+  ...health,
+  kill_switch: typeof health.kill_switch === 'object' ? health.kill_switch.enabled : health.kill_switch,
+  worker_count: health.worker_count ?? health.workers?.count,
+  stale_workers: health.stale_workers ?? health.workers?.stale,
+  active_runs: health.active_runs ?? health.runs?.running,
+  failed_runs: health.failed_runs ?? health.runs?.failed,
+  stuck_runs: health.stuck_runs ?? health.runs?.stuck,
+}));
 
 /** /v1/agent/runs — durable worker run records (snake_case per agent routes). */
 const agentRunSchema = z.object({
@@ -508,6 +523,36 @@ const continuationSelectionSchema = z.object({
 }).passthrough();
 
 // ─── API ─────────────────────────────────────────────────────────────────────
+export interface SystemSourcesView {
+  readonly olympus: {
+    readonly connections: ReadonlyArray<{
+      readonly connection_id: string;
+      readonly provider_identity: string;
+      readonly display_name: string;
+      readonly state: string;
+      readonly credential_stored: boolean;
+      readonly account_count: number;
+      readonly updated_at?: string | null;
+    }>;
+    readonly grants: ReadonlyArray<{
+      readonly grant_id: string;
+      readonly source_id: string;
+      readonly connector_id: string;
+      readonly connector_class: string;
+      readonly olympus_baseline_allowed: boolean;
+      readonly model_training_allowed: boolean;
+      readonly commercial_reuse_allowed: boolean;
+      readonly granted_at: string;
+    }>;
+  };
+  readonly tenants: {
+    readonly providers: Record<string, { readonly connections: Record<string, number>; readonly grants: Record<string, number> }>;
+    readonly tenant_count: number;
+    readonly connection_count: number;
+  };
+  readonly truncated: boolean;
+}
+
 export const api = {
 
   demoSeed: {
@@ -2057,6 +2102,10 @@ export const api = {
         /** Per-provider connection counts by lifecycle state (aggregate-only). */
         overview: () =>
           restClient.get('/v1/admin/kyber/provider-connections/overview', wrap(unknownSchema)).then(r => r.data),
+        /** Olympus-owned sources in full; tenant sources aggregated by provider. */
+        systemSources: () =>
+          restClient.get('/v1/admin/kyber/provider-connections/system-sources', wrap(unknownSchema))
+            .then(r => r.data as SystemSourcesView),
         /** Registry summary: providers loaded, legacy vs native plugin counts. */
         health: () =>
           restClient.get('/v1/admin/kyber/provider-connections/health', wrap(providerRuntimeHealthSchema)).then(r => r.data),
@@ -2082,6 +2131,15 @@ export const api = {
         restClient.get(`/v1/admin/kyber/agent-telemetry/deployments/${encodeURIComponent(tenantId)}/${encodeURIComponent(deploymentId)}`, wrap(unknownSchema)).then(r => r.data),
 
       // ── High-cardinality principal lineage investigation ──────────────────
+      agentLineageFleet: () =>
+        restClient.get('/v1/admin/kyber/agent-lineage/fleet', wrap(unknownSchema)).then(r => r.data),
+      agentLineageCases: (tenantId: string) =>
+        restClient.get(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/investigations`, wrap(unknownSchema)).then(r => r.data),
+      agentLineageOpenCase: (tenantId: string, principalId: string) =>
+        restClient.post(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/principals/${encodeURIComponent(principalId)}/investigations`, wrap(unknownSchema), {}).then(r => r.data),
+      agentLineageConclude: (tenantId: string, caseId: string, hypothesisId: string,
+                             body: { conclusion: string; evidence_refs?: string[]; note?: string }) =>
+        restClient.post(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/investigations/${encodeURIComponent(caseId)}/hypotheses/${encodeURIComponent(hypothesisId)}/conclusion`, wrap(unknownSchema), body).then(r => r.data),
       agentLineageInvestigation: (tenantId: string, principalId: string) =>
         restClient.get(`/v1/admin/kyber/agent-lineage/tenants/${encodeURIComponent(tenantId)}/principals/${encodeURIComponent(principalId)}/investigation`, wrap(unknownSchema)).then(r => r.data),
       agentLineageAgents: (tenantId: string, principalId: string, query: Record<string, string>) =>
@@ -2466,10 +2524,10 @@ export const api = {
       limit?: number;
     }) => restClient.post('/v1/graph/filter', unknownSchema, body),
 
-    paths: (body: import('@aether/shared/operational-intelligence').PathQuery) =>
+    paths: (body: import('@olympuslabs/aether-shared/operational-intelligence').PathQuery) =>
       restClient.post('/v1/graph/paths', unknownSchema, body),
 
-    expand: (body: import('@aether/shared/operational-intelligence').NodeExpansionRequest) =>
+    expand: (body: import('@olympuslabs/aether-shared/operational-intelligence').NodeExpansionRequest) =>
       restClient.post('/v1/graph/paths/expand', unknownSchema, body),
 
     explain: (body: { tenant_id: string; path_id: string }) =>
@@ -2490,7 +2548,7 @@ export const api = {
     compareSnapshot: (id: string, body: { tenantId: string; anchor: unknown; asOf: string; compareTo: string }) =>
       restClient.post(`/v1/graph/snapshots/${id}/compare`, unknownSchema, body),
 
-    createJob: (body: import('@aether/shared/operational-intelligence').PathQuery) =>
+    createJob: (body: import('@olympuslabs/aether-shared/operational-intelligence').PathQuery) =>
       restClient.post('/v1/graph/paths/jobs', unknownSchema, body),
 
     getJob: (jobId: string, tenant_id: string) =>
@@ -2628,6 +2686,14 @@ export const api = {
   },
 
   // ── SDK Health Monitoring ──────────────────────────────────────────────────
+  graphHistory: {
+    fleet: () =>
+      restClient.get('/v1/kyber/graph-history', wrap(unknownSchema)).then(r => r.data),
+    tenant: (tenantId: string) =>
+      restClient.get(`/v1/kyber/graph-history/tenants/${encodeURIComponent(tenantId)}`, wrap(unknownSchema)).then(r => r.data),
+    runParity: (tenantId: string) =>
+      restClient.post(`/v1/kyber/graph-history/tenants/${encodeURIComponent(tenantId)}/parity`, wrap(unknownSchema), {}).then(r => r.data),
+  },
   journeyHealth: {
     overview: () =>
       restClient.get('/v1/admin/journey-health', wrap(unknownSchema)).then(r => r.data),

@@ -13,7 +13,7 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from graph.operational_intelligence.models import EvidenceRef
 from repositories.repos import get_pool
+from shared.logger.logger import metrics
 from shared.temporal.instant import coerce_utc_lenient
 
 _LOCAL_ENVIRONMENTS = frozenset({"local", "dev", "test"})
@@ -759,13 +760,72 @@ class SupportCaseIngestionService:
         verified_at = _safe_text(getattr(connection, "last_verified_at", None))
         if provider_identity is None or verified_at is None:
             raise SupportCaseAuthorityError("verified tenant provider connection is required")
-        return await self._cases.ingest_event(
+        case = await self._cases.ingest_event(
             tenant_id=tenant_id,
             connection_id=connection_id,
             provider_identity=provider_identity,
             connection_verified_at=verified_at,
             event=event,
         )
+        await _assess_escalation(
+            tenant_id=tenant_id,
+            case=case,
+            connection_id=connection_id,
+            provider_identity=provider_identity,
+            connection_verified_at=verified_at,
+            event=event,
+        )
+        return case
+
+
+async def _assess_escalation(
+    *,
+    tenant_id: str,
+    case: Mapping[str, Any],
+    connection_id: str,
+    provider_identity: str,
+    connection_verified_at: str,
+    event: SupportCaseEventInput,
+) -> None:
+    """Record an escalated or reopened case as observed Risk360 evidence.
+
+    Runs only after the lifecycle event persisted on the exact tenant case, and
+    cites the same provider event and verified connection the case event does.
+    It never raises: the case write already happened and a risk outage must
+    not turn it into an ingest failure.
+    """
+    if event.event_type not in {SupportCaseEventType.ESCALATED, SupportCaseEventType.REOPENED}:
+        return
+    case_id = str(case.get("case_id") or "") if isinstance(case, Mapping) else ""
+    if not case_id or case.get("tenant_id") != tenant_id:
+        return
+    try:
+        from intelligence.risk360.assessment_producer import assess_subject_signals
+        from intelligence.risk360.signals import signal_from_support_case_escalation
+
+        signals = signal_from_support_case_escalation(
+            {
+                "event_type": event.event_type.value,
+                "source_event_id": event.source_event_id,
+                "evidence_refs": _event_refs(
+                    connection_id=connection_id,
+                    provider_identity=provider_identity,
+                    source_event_id=event.source_event_id,
+                    source_occurred_at=event.occurred_at,
+                    connection_verified_at=connection_verified_at,
+                ),
+            },
+            tenant_id=tenant_id,
+            case_id=case_id,
+            observed_at=event.occurred_at,
+        )
+        if signals:
+            await assess_subject_signals(
+                tenant_id=tenant_id, subject_kind="support_case", subject_id=case_id,
+                new_signals=signals,
+            )
+    except Exception:  # noqa: BLE001 - the case event is already recorded
+        metrics.increment("support_case_escalation_risk_unrecorded")
 
 
 def _text(value: Any) -> Optional[str]:

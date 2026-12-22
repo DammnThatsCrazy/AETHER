@@ -17,10 +17,15 @@ reviewed_source_commits:
     reason: "Reviewed the Aether frontend route/history context fixes, explicit shared ESM imports, and Data Exchange E2E graph-scope fixture. Runtime data-truth counts and the test-only fixture classification remain unchanged, so no body update was required."
   - commit: "453f71f9a"
     reason: "Reviewed the Access Kit webhook delivery-history type correction. It uses the API response type directly; tenant-owned webhook state, delivery history, and one-time secret behavior are unchanged."
+  - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
+  - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '418c78d4', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:1d91a56dc4e9811742dddd94c5a94585aa7c9919af0a3d24bde2ffe6d6e4e40a"
-  "apps/demo/": "sha256:68e3f82d5ac29330519e833dc50bca0023c83e9d6e5b448f09129917617d1b7c"
-  "apps/kyber-web/": "sha256:bd7942cba4c54e58250533fa7ce66b32d3766d9e5f082e1b0b8ffabb93a36ef7"
+  "apps/aether-web/": "sha256:51a90175c2e81d419025ef0eef3493dd1b141169b8ba36de7e8bf55c030efe4a"
+  "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
+  "apps/kyber-web/": "sha256:7eaef4668f6ad719bc972f71114f9c19bf9d2cb389fc2939abd61d01dfcdd4cf"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -73,6 +78,88 @@ The Agent 360 behavior panel reads the backend-owned behavior read model and
 renders its per-section `available` / `partial` / `unavailable` state; it does
 not derive rates, preferences or decisions in the client.
 
+The Agent 360 agent communication panel (`features/agent-communication/`)
+reads `/v1/agent-communications/agents/{id}/contacts`, `/runs/{id}` and
+`/observations/{id}/detail`, and shows the server's state word (`disabled`,
+`unknown`, `missing`, `degraded`, `available`). Unresolved peers and off-roster
+contacts are badged as the server reported them. The client computes no peer
+counts or swarm membership. Message bodies are never fetched on load. The
+original and a translation open only on an explicit click through the audited
+render route, and a translation is labelled as an interpretation. The message
+detail is keyed by observation id, so opened content is dropped when another
+message is selected.
+
+The Agent 360 work evidence panel and the run's work evidence section
+(`features/work-evidence/work-attempts-panel.tsx`) read
+`/v1/work-evidence/agents/{ref}/attempts` and `/runs/{id}/attempts` and show the
+server's state, verdicts, tally and accepted share as returned. The client
+computes no rates and treats an unreviewed attempt as unreviewed, not rejected.
+Nothing is read while `work_evidence_enabled` is off.
+
+The trading panels (`features/trading/trading-panels.tsx`) and the Trading
+platforms page read `/v1/profile/{id}/trading-activity`,
+`/v1/profile/{id}/agent/trading`, `/v1/profile/{id}/trading-reconciliation`
+and the trading coverage endpoint, and show the server's observations,
+consistency results (order protection, checklist gates, reduced sizing),
+reconciled orders and issues, states (`empty`, `suppressed`, `unavailable`)
+and rates as returned. An indeterminate filled quantity is shown as
+"Indeterminate" and incomplete fee totals are named, never filled in. The client computes no classification or attribution
+rate, sums no fills or fees,
+and shows platform names only when `trading_platform_labels_enabled` is on.
+Nothing is read while `trading_observability_enabled` is off.
+
+The agent sessions import page (`pages/imports/agent-sessions-page.tsx`) reads
+`/v1/agent-sessions` and shows the server's inspection result, summary, gaps
+and stored sessions as returned; it computes no summary of its own and says
+import is turned off when the server does not mount the routes.
+
+The Flight Recorder (`features/flight-recorder/`, `/explore?view=flight`) reads
+`/v1/agent-sessions/{session_ref}/run`. Lanes, results, decisions and gaps are the
+server's. The client only places steps in time, folds a finished call into its
+start, and groups steps that are too close to draw, with an exact count of the
+steps and of the calls that failed or were not permitted. Where the
+computer's clock was behind, it spreads the steps evenly in file order and says that
+distances there are not real.
+
+The execution explain page (`features/executions/`) reads
+`/v1/executions/{id}/explain?run=` and shows each value with the grade the
+server sent. The client sums nothing: the total is the server's `cost_total`,
+or the server's `total_state` and known part when that is `null`. A client's
+account of a call is shown on its own line, never in place of the server's value.
+
+Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
+Episode, Relationships and Cluster 360 show each slot's state, reasons and
+evidence count exactly as `POST /v1/experience360/frames` returns them; a
+surface that fails shows its own error without hiding the others, and slot
+content is never formatted in the client.
+
+The user profile's identity confidence is the server's `overall_confidence`;
+when it is null (no scored identity cluster) the page shows "not scored", never
+0%.
+
+The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
+as returned: counts come from audit ledger rows and cover only the loaded pages
+(the page says older calls are not counted yet, and **Load more** fetches the
+next page by `next_cursor`; a refreshed first page drops the pages loaded
+after it, so totals never mix two snapshots), and tool names are shown as what each tool
+reported about itself.
+
+Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.
+
+Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
+and the tenant read as returned: pass / fail, readiness and blocking reasons are
+the server's, a missing run shows "No run" (never a pass), and a checkpoint
+read failure is named in the table rather than shown as no checkpoints.
+
+Kyber's Platform agent page (`/platform-agent`) renders `GET /v1/kyber/agent/actions`
+and `/keys` as returned. The agent's own words are labelled as its words, and an
+unknown or unconfirmed outcome is shown as that, never as done. What waits for the owner is its
+own read (`?status=pending`), so a long history cannot hide it, and a full page says so.
+
+Settings → AI Agents reads no tenant data. Its harness list, earned status and
+config shapes are the generated agent catalog, built from the live MCP server.
+It never shows or stores a key.
+
 The pages rebuilt from the Claude Design handoff (Home, onboarding, Profiles,
 Profile 360, Graph, Campaigns, Campaign 360, Geography, Value, Agents,
 Settings, Signals, Risk, Syndicates, Relationships, Communications, Journeys
@@ -81,7 +168,17 @@ counters. Every figure comes from an existing tenant read, and a design element
 with no backing read is omitted or shown as not reported. The only static data
 they add is base geography for the Graph globe and the Geography dot map
 (continent outlines, a land bitmask, country centroids); it places tenant
-locations and carries no tenant or operational values.
+locations and carries no tenant or operational values. The Geography page's
+counts come from `/v1/geo/summary` and `/v1/geo/entities` over governed location
+facts; a place below the minimum group size shows as suppressed, never as zero.
+
+The Campaign 360 attribution drill-down and the graph page's attribution
+overlay (both behind the `attribution_graph_v1` flag) render the shared
+attribution reader's responses as sent: credit weights and amounts are the
+server's decimal strings, a withheld or failed read shows its reason rather
+than zero, a list amount without a normalized currency shows as "—", and a
+task principal is labelled declared, not proof. They add no
+static data.
 
 The generated artifact distinguishes:
 

@@ -19,6 +19,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "signin",
+      "aether_route": "/signin",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "pre-authentication (website-matching sign-in entry; same class as /login)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "signup",
       "aether_route": "/signup",
       "tenant_parity_required": false,
@@ -379,10 +387,26 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "settings-agents",
+      "aether_route": "/settings/agents",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "tenant self-configuration (connect the tenant's own AI agents from the generated agent catalog); operator agent access is reviewed in the Agent Interface and audit ledger, not a tenant mirror",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "settings-integrations-connectors",
       "aether_route": "/settings/integrations/connectors",
       "tenant_parity_required": false,
       "parity_exception_reason": "tenant self-configuration (connector browser under Settings \u2192 Integrations); same class as /settings/integrations",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "settings-integrations-trading-platforms",
+      "aether_route": "/settings/integrations/trading-platforms",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Trading platforms (WO-18, ADR-015) is the tenant's own label sources (registry, private Dune label queries, granted Olympus Labs labels) and trading observation coverage; they live in the trading_* and platform label stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
       "kyber_mirror_route": null,
       "minimum_disclosure": "D0"
     },
@@ -479,6 +503,22 @@
       "aether_route": "/patterns",
       "tenant_parity_required": false,
       "parity_exception_reason": "Kyber operators work a tenant's surfaced patterns on the dedicated operator page (/intelligence/patterns with a tenant_id query, backed by /v1/kyber/patterns/*), which adds the operator's own what's-new state, curation and review history; there is no tenant-mirror store reader for the pattern store, so it is not a byte-parity Tenant Mirror surface.",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "ai-visibility",
+      "aether_route": "/ai-visibility",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "AI visibility (WO-16) is the tenant's own measurement of answer engines: question sets, probe runs, answers, site checks and drafted fixes live in the ai_visibility_* stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "work-evidence",
+      "aether_route": "/work-evidence",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
       "kyber_mirror_route": null,
       "minimum_disclosure": "D0"
     },
@@ -935,6 +975,14 @@
       ]
     },
     {
+      "feature_id": "imports-agent-sessions",
+      "aether_route": "/imports/agent-sessions",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "a person's own imported agent sessions; the API returns them only to the signed-in person who imported them, not to the rest of the tenant, so there is nothing an operator may mirror",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "imports-id",
       "aether_route": "/imports/:id",
       "tenant_parity_required": true,
@@ -1047,6 +1095,22 @@
       ]
     },
     {
+      "feature_id": "derivatives-propagation",
+      "aether_route": "/derivatives/propagation",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "propagation runs are tenant-requested computations kept in the saved propagation run store, not projected into the tenant graph; there is no tenant-mirror store reader for them, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "derivatives-oauth-return",
+      "aether_route": "/derivatives/oauth/return",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "OAuth redirect landing that completes the tenant's own venue link and renders no tenant data; the linked accounts surface under /derivatives",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "agent-access",
       "aether_route": "/agent-access",
       "tenant_parity_required": true,
@@ -1067,6 +1131,14 @@
       "aether_route": "/agents/:agentId",
       "tenant_parity_required": false,
       "parity_exception_reason": "Agent 360 combines a tenant-scoped profile with deployment run evidence and a public marketplace snapshot; that composite view has no tenant graph mirror contract. Kyber agent investigation uses the separately authorized agentic-observability surface until a matching resolver and byte-parity proof exist",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "executions-actionId",
+      "aether_route": "/executions/:actionId",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Execution explain (Workstream E) assembles one agent action from the agent_execution, ai_invocation and ai_client_observations stores plus installation, agent config and delegation records; that composite evidence is not projected into the tenant graph and has no tenant-mirror store reader, so it is not a byte-parity Tenant Mirror surface (same class as /agents/:agentId). Operators read it through the same read-permission API, which is capability-audited as executions.explain.read",
       "kyber_mirror_route": null,
       "minimum_disclosure": "D0"
     },

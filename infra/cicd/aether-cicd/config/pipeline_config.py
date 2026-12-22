@@ -264,7 +264,7 @@ class SDKReleaseTarget:
 SDK_RELEASE_TARGETS = [
     SDKReleaseTarget(
         "web", "@aether/sdk",
-        "npm + CDN (cdn.aether.network)", "esbuild",
+        "npm + CDN (cdn.olympuslabsml.com)", "esbuild",
         "Semantic versioning, automatic changelog",
     ),
     SDKReleaseTarget(
@@ -278,7 +278,7 @@ SDK_RELEASE_TARGETS = [
         "Gradle build, Firebase Test Lab",
     ),
     SDKReleaseTarget(
-        "react_native", "@aether/react-native",
+        "react_native", "@olympuslabs/aether-react-native",
         "npm", "metro",
         "Coordinated native dependency updates",
     ),

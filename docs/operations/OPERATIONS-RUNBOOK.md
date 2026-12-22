@@ -38,9 +38,15 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; it adds no environment variable, flag, job or operational procedure.'}
 source_hashes:
   "infra/legacy-staging/bootstrap.sh": "sha256:33e18270618ab4ff6af6836c173d2b116fdcf700230cf040cae5ab06cd4b1e3a"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -51,19 +57,19 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:2536c1ddf856b7674a693bfc142c2dafec74499bd5430dda22d564365d7a0cf0"
-  "services/api/connectors/provider_runtime/": "sha256:4fa95e07354c324881e678764057d4fa14edadbadc97b1a5aefe55a8fff96875"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:a70c70ae4201523e1162a5b93f95f5a8785f5d9f1a214d8fbd0d0be4f45ce8e3"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
+  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
-  "services/api/value/x402/provenance.py": "sha256:235c29fc3b743ea75c15902f8e9a2cb635c95d2b04b7aa82c28c96ae65769b18"
+  "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:976796e657b941759e2aceeb1658cb89866c615fc95023bf334de29ae1369181"
-  "services/api/workers/runtime/specs.py": "sha256:bed3da6f0117ac5a47f856c6405b6e2553bf0ad568c740e5716d14f3c0b9b884"
+  "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
+  "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -370,7 +376,10 @@ for abuse. The email/password endpoints under `/v1/auth` carry their own small
 limits (`shared/rate_limit/auth_throttle.py`: per client IP per minute, and per
 address (and address-from-one-client) for failed logins, wrong verification codes and
 codes mailed), keyed on the load-balancer-appended `X-Forwarded-For` hop and held in
-Redis, or per process when Redis is down. Five failed logins from one client lock only
+the platform's shared cache (`CacheClient`: DynamoDB when `DYNAMODB_CACHE_TABLE` is
+set, otherwise Redis), so every API process counts against one budget; they fall back
+to per-process memory only if the cache errors. Emailed sign-in and sign-up codes live
+in the same cache and are accepted once, even for overlapping requests. Five failed logins from one client lock only
 that client out of that address for 15 minutes; the account holder on another network
 is not affected until 25 failures have arrived from anywhere. A wrong-code lockout on
 verification waits out the same window; there is no operator reset. Other public endpoints still depend on an
@@ -378,6 +387,7 @@ edge or IP rate limit:
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /v1/kyber/auth/login`, `GET /v1/kyber/auth/callback`, `POST /v1/kyber/workforce/invitations/accept`, `POST /v1/kyber/auth/bootstrap` | Kyber operator sign-in; each verifies the Google identity or invitation itself |
 | `POST /v1/tenants` | Public tenant sign-up |
 | `POST /v1/auth/register` | Email sign-up step 1 (send OTP) |
 | `POST /v1/auth/verify-email` | Email sign-up step 2 (verify OTP, create tenant) |
@@ -397,6 +407,8 @@ at the HTTP layer but verifies a Stripe-signed payload — failures should alert
 | Monthly overage invoice cron | `services/api/billing/billing/cron.run_monthly_overage_cron` | end-of-month billing cycle |
 | SLA expiry worker | `services/notification_intelligence.lifecycle.start_sla_worker` | continuous (event-driven) |
 | Dune polling worker | `services/dune_feeder.scheduler.start_dune_polling_worker` | 60 s tick; per-schedule cadence ≥ 300 s |
+| Trading platform label refresh (WO-18) | `services/api/connectors/dune_feeder/scheduler` → `platform_labels` (only with `FEATURE_TRADING_PLATFORM_LABELS`) | hourly per authorized feed, inside the Dune polling worker tick |
+| AI visibility scheduler | `services/api/intelligence/ai_visibility/scheduler.run_forever` (only with `FEATURE_AI_VISIBILITY`, `_PROBES` and `_SCHEDULER` on) | hourly sweep (`AI_VISIBILITY_SCHEDULER_INTERVAL_SECONDS`, minimum 300 s); each due question set runs once per cadence period, admitted atomically so several API replicas never double-run it |
 
 These start during app `lifespan` startup and are cancelled on shutdown. Restart loops
 during deploys are normal; persistent failures should page billing oncall.
@@ -430,6 +442,9 @@ uses the module directly:
 ```bash
 # Before the rollout: the usual migration (RUN_MIGRATIONS=1 one-off task)
 alembic upgrade head
+# The same task then moves legacy JSONB campaigns into the registry
+# (idempotent; exits non-zero unless every row is verified):
+python -m journeys.campaign.legacy_migration
 
 # After the rollout, from a host that can reach the database:
 DATABASE_URL=postgresql://... make tenant-row-keys
@@ -687,7 +702,12 @@ These services mount conditionally in `main.py` based on feature flags:
 ```
 FEATURE_FRAUD_NETWORKS=true    → mounts services/api/intelligence/fraud_networks router at /v1/fraud/networks
 FEATURE_FLOW_TRACE=true        → mounts services/api/value/flow_trace router at /v1/flow-trace
-FEATURE_RISK_OVERLAYS=true     → mounts services/api/graph/risk_overlay router at /v1/risk-overlay
+FEATURE_RISK_OVERLAYS=true     → mounts services/api/graph/risk_overlay router at /v1/risk-overlays (classified in config/route_registry.yaml; on in staging)
+FEATURE_TENANT_SURFACES=true   → mounts services/api/tenancy/surfaces router at /v1/tenant-surfaces (WO-15; on in staging, off in production until the WO-15 staging pass)
+FEATURE_AGENT_COMMUNICATIONS=true → mounts services/api/actions/agent_communication router at /v1/agent-communications (WO-15; on in staging, off in production until the WO-15 staging pass). AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES (default 262144) caps a stored body; a larger one keeps its fingerprint only and is recorded not_captured / outside_capture_coverage. AGENT_COMMUNICATIONS_TRANSLATION_MODEL (default empty: translation off) names the model-registry model used for literal translation; the tenant must be entitled to it and every call reserves and settles against the tenant's model token budget. AGENT_COMMUNICATIONS_RETENTION_PRESET (metadata_only, bodies_7d, bodies_30d default, bodies_90d) sets how long bodies are kept; run POST /v1/agent-communications/retention/apply (admin) per tenant to delete expired bodies and their translations; when the response has complete: false, call it again with the returned cursor until it is complete. Active legal holds on agent_communication_payloads or agent_communication_translations (or tenant-wide holds) keep what they cover; the response counts bodies_held and translations_held and lists the legal_holds, and a held body or translation is deleted by the first sweep after its hold is released (pass translation_cursor back with cursor when a run is incomplete). Alert AgentCommunicationOffRosterContact (info) fires when a structural analysis finds an agent messaging a peer outside its run's declared tree; review the contacts in GET /v1/agent-communications/analysis — nothing is blocked
+FEATURE_TRADING_OBSERVABILITY=true → mounts services/api/connectors/external_account_observability/trading_routes at /v1/observability/external-accounts/trading-observations[/batch|/coverage], /v1/web3/trading-platforms, /v1/web3/classify/trading-platform, /v1/integrations/connectors/dune/platform-feed[/refresh|/schedule|/rollback|/revoke], /v1/profile/{id}/trading-activity, /v1/profile/{id}/agent/trading and the admin registry at /v1/admin/trading-platforms (WO-18; on in staging, off in production). FEATURE_TRADING_PLATFORM_LABELS=true additionally shows platform labels and enables the hourly Dune label refresh in the dune_polling worker; it has no effect while FEATURE_TRADING_OBSERVABILITY is off
+AGENT_SESSION_IMPORT_ENABLED=true → mounts services/api/actions/agent_sessions router at /v1/agent-sessions (signed-in people only; development only, off in staging and production); the daily retention worker deletes each record 90 days after its session's last event
+CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (read only; development only, off in staging and production). When it is off, the catalog leaves the surface out and its frames return 404
 AETHER_PATTERN_DISCOVERY_ENABLED=true → mounts services/api/intelligence/pattern_discovery routers at /v1/intelligence/patterns, /v1/kyber/patterns and the /v1/profile|agent|risk360/.../patterns sections
 PATTERN_DISCOVERY_SCHEDULER_ENABLED=true (default) → the pattern_discovery_sweep worker (materializer role) enqueues one pattern_discovery.run job per tenant every PATTERN_DISCOVERY_INTERVAL_MINUTES; inert while AETHER_PATTERN_DISCOVERY_ENABLED is off
 AETHER_PATTERN_NOTIFICATIONS_ENABLED=true (default) → a run that surfaces high or critical patterns raises one in-app notification per tenant per day (category pattern_discovery)
@@ -830,6 +850,18 @@ SDK-only projections until source authority and graph admission are wired.
 See the [provider outbox rollout](../architecture/blueprints/universal-connector-runtime/provider-outbox-rollout.md)
 and
 `docs/architecture/UNIVERSAL-PROVIDER-RUNTIME.md` for the full runtime guide.
+
+A provider reaches staging only at readiness level 4, backed by a committed
+live record. Re-record before the 90-day expiry, or certification (and every
+CI run that certifies plugins) fails the claim:
+
+```bash
+python scripts/certify_provider_live.py check
+STRIPE_SANDBOX_SECRET_KEY=... STRIPE_SANDBOX_ACCOUNT_ID=acct_... \
+  python scripts/certify_provider_live.py record --provider stripe.api.charges_read
+```
+
+Credentials come only from the environment; the record holds no secrets.
 
 Experience360 `Source360Provider` and `Connection360Provider` read existing
 tenant-scoped UPR state through projection interfaces. They do not use the UPR

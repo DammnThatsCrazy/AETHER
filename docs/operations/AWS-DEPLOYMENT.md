@@ -51,19 +51,32 @@ source_files:
 reviewed_source_commits:
   - commit: "609a3ad37"
     reason: "Reviewed the new Auth0 Native Aether CLI client and connection grants. The Auth0 deployment inventory now records the public Device Authorization client and its human-session deployment gate; the independent operator tfmcp service is unchanged."
+  - {'commit': 'ddb2934b', 'reason': 'Reviewed ddb2934b: staging can own the Access Kit MCP under the wake/sleep lifecycle (customer_services.access-mcp, fixed count times staging_state, no autoscaling target, exact inventory, image check, plan policy, apply IAM roles, staging publish target); the Access Kit MCP staging statements here are updated.'}
+  - {'commit': '03b42818', 'reason': 'Reviewed 03b42818: opt-in MCP host self-registration (enable_access_mcp_dcr, Auth0 DCR and CIMD with a read-only third-party default grant, MCP audience denies client credentials, domain-level DB connection only while on), its promotion input and pilot plan-policy allowance. Documents that describe the Access Kit MCP options are updated; the others need no change.'}
+  - {'commit': '55078498', 'reason': 'Reviewed 55078498: Terraform plan tests now encode staging as the second Access Kit MCP owner (repository allowed, service gated by repository and the lifecycle-matrix precondition). Test-only change; the staging MCP description here already matches.'}
+  - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ce7513cd', 'reason': 'Reviewed ce7513cd: the staging wake-plan job installs PyYAML before the Access Kit MCP helper, and Profile360 economic freshness advances at the computed-results processing boundary (including unchanged re-materializations). No behavior described here changes; this document needs no other change.'}
+  - {'commit': '61cd0dd6', 'reason': 'Reviewed 61cd0dd6: staging customer_services.access-mcp.repository is now true (the staging aether-access-mcp ECR repository is provisioned on the next reviewed apply; the service stays disabled), and staging plan tests pass the declared flag. Only the staging enablement status changes; cost impact is one ECR repository.'}
+  - {'commit': '5797361b', 'reason': 'Two staging plan test runs now pass the declared MCP repository flag; no documented behavior changes.'}
+  - {'commit': '2cc82835', 'reason': 'The legacy staging Aurora cluster now pins its live 16.13 release and ignores engine_version, matching the managed cluster rule these docs already describe.'}
+  - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
+  - {'commit': '90159e69', 'reason': 'Remaining aether.network mailboxes, hosts and schema IDs moved to olympuslabsml.com; the doc text was updated in the same change where it named them.'}
+  - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '418c78d4', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '36e2cf2b', 'reason': 'Access Kit scorecard text now records the passing hosted ci / verdict; staging planners read MCP inputs at the release commit; the W3 runbook seeds its tenants explicitly. Docs that name these were updated in the same change; others describe them generally and are unchanged.'}
 canonical_owner: platform@aether
 estimated_read_minutes: 18
 toc_depth: 3
 source_hashes:
   ".github/workflows/amplify-status-production.yml": "sha256:552a549e6f681c8052495a269211d0ff883686349b025b7d9b1b34525f8f4b14"
-  ".github/workflows/deploy.yml": "sha256:76a685c742a3a57790baecd1f774ed606e30a3237d339c017ca9aa0bba6be73e"
+  ".github/workflows/deploy.yml": "sha256:79de8fa1460c67f7cfff1ebc9a1d23e1f1afc341f7a71af64bd83cb606610bf4"
   ".github/workflows/reconcile-staging-plan-role.yml": "sha256:0b3192802e7b8ad76dfb121339946c08a5f4b5efee5e8c36019145cb08df70e0"
-  ".github/workflows/staging-lifecycle.yml": "sha256:7a1ca755a832d43137268b2d50ea032f241fa79aa0a57cb187099402e4f186a6"
-  ".github/workflows/staging-state-reconcile.yml": "sha256:3da807f71996e7b397bc4a593fafd27d3818c3d4f0d7a2fa37b5619674209d48"
+  ".github/workflows/staging-lifecycle.yml": "sha256:3a07c77a56df785623f3909c27b79e5755e89df1d8e3f1009e13214f62050a88"
+  ".github/workflows/staging-state-reconcile.yml": "sha256:b69ec1943c35dfa6115972da6bb1e3d3431775db95a788afdc387403fd6121f6"
   ".github/workflows/staging-ttl-guard.yml": "sha256:6c6b04054ca5d8b6ce180557662b2b3379e0afc1f9f28fa22899604a22a78060"
-  ".github/workflows/terraform-promote.yml": "sha256:a4c235b5777e0dc0ec1e41faabe964314fa751d9c4239d60f156517e3c7eb84c"
+  ".github/workflows/terraform-promote.yml": "sha256:e0877d6c1f31a6aa95d9dfe9dd180a8270e3fdbfdc60434098ba48f6f19efbd2"
   "config/staging_application_delivery_iam_policy.yaml": "sha256:2f00eee1b1345b6c57fd722a883f53904d9fa031e0ab1421e4ad7bdea884b97d"
-  "config/staging_apply_iam_policy.yaml": "sha256:528cc930bd8cedf9f347f4f0630e50e61bf1360bdf5beeb8088c90485519b142"
+  "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "config/staging_lifecycle_iam_policy.yaml": "sha256:b6c9ae760b6e408c63a2b4fcf277499fa4764650f32854cee9b52943a9b3e4b1"
   "config/staging_lifecycle_trust_policy.json": "sha256:9623d3b8d39575a1bf00b5cc0ba2e14159e5fc821dfbfa84e26a108ba91fd5d6"
   "config/staging_plan_iam_policy.yaml": "sha256:4339039d8d5a8e7d7b44f5679f27491129c54171cd9298a869ac91aa9402df71"
@@ -75,21 +88,21 @@ source_hashes:
   "config/terraform_plan_state_access_policy.yaml": "sha256:3ef6bc24c567f84eb9a44c8a180d0f6f14e6c4a9fabb76138cb3543e4cf150e0"
   "config/terraform_state_access_policy.yaml": "sha256:474ebd2cd035d8c27e09e6fd20da2b752ba5171225d8c832ab1c1fcb72a724d6"
   "infra/aws/README.md": "sha256:0da523ab56c398fcc42c98f4fdad5065fbd4737a5badd539fd68f738af39f3f8"
-  "infra/aws/config/": "sha256:cfe8d46db890f7855fbc7f28ece5c3a9ce4a891e065478060a254c1f36bf0bf0"
+  "infra/aws/config/": "sha256:984a0d6c283c0394725f89ed882eb900e2d323345443e7e37036962184e4b5fe"
   "infra/aws/lead-intake/template.yaml": "sha256:f076101dd476c103f32b717444598ea2cbea181b292c61230ca9b02de4feb9a1"
-  "infra/aws/main.py": "sha256:600161e7cc33279d8db25856f48568b9c2ee02408cbeb164ef44d19f37a03dd4"
-  "infra/aws/terraform/": "sha256:a9e4be4d113fbfc912ad1b80a9ccee3ab7e3bab8a9fc73851956a38d70ff613c"
+  "infra/aws/main.py": "sha256:d1e1e4c25455ecd6638eb507b18f907193b736b8dfc4ae7f4b4f40fd1c362af1"
+  "infra/aws/terraform/": "sha256:af5c9e7d68f1bd22d336f84c2cdf92af486a619b9e1e823e80acb709d552b3ec"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_amplify_app_contract.py": "sha256:b8ce2e914ba4878098b41c3bdfcf1ec5f0163876578610af5a5362004bc7bdfa"
   "scripts/release/check_staging_application_delivery_policy.py": "sha256:6a6cecddd6696ccefe1601335d6cf8eb670f4b3a01109d4f7507fb1367b685e3"
   "scripts/release/check_staging_awake_lease.py": "sha256:7e13acfed4fef002cbf39b26e9e0c4e10ef4e9a4b1cf6445e44dbf0f90b6b704"
   "scripts/release/check_staging_credential_contract.py": "sha256:01c7eed02e4873e19be2477fe2a131c0bc0641aa7bcf9ab647187bb9575b6f23"
-  "scripts/release/check_staging_lane_contract.py": "sha256:385a5e2316e8c38d33e10119f996854af3a7f3bc9034ca3b3545829638c8122d"
+  "scripts/release/check_staging_lane_contract.py": "sha256:1ed6f5168b7cec0885df48405e49eaee82dfad286049b21172ec9fd6bc4e2cf3"
   "scripts/release/check_staging_lifecycle_policy.py": "sha256:001a5330f78fb4c334c3ddf56448c464355bee4b16c1640a1cbd5041be499fb5"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
   "scripts/release/check_staging_secret_payload_contract.py": "sha256:4108624b378be9fe306c7a24608fd6f747a7598cd175b120a524a31cd67f6e4c"
   "scripts/release/check_staging_secret_preflight_policy.py": "sha256:c1d8e7f3e28de4e0dd2fcf259cdbd3da95f2186ecee32c0dffcfca1443cd5f04"
-  "scripts/release/check_staging_task_definition_contract.py": "sha256:3b38ca65a936f122927c214b814d9742913e6b65f7b7b9295f040fdac5e61fa3"
+  "scripts/release/check_staging_task_definition_contract.py": "sha256:bacb7137644328be95c7ddc027d197449413e9beb7bd7ff4451761a9f61985c6"
   "scripts/release/check_terraform_state_access_policy.py": "sha256:1d2f02fa7bf000a1db46fbab1071f71606ab8f3d290277f8e1d21ead8bed9aa5"
   "scripts/release/reconcile_staging_plan_role.py": "sha256:57bba3c35673af5cac235028f22cb716829afab7a8c2d34b3f7281ba5d2fd8ae"
   "scripts/release/release_changed_amplify_apps.py": "sha256:e74d2aa68e37867d3b25e3305345d7053b7a0e9f1231e1420d1f830042c12ca7"
@@ -751,7 +764,9 @@ marketing app's URLs to their new pages. Its status page reads the backend's 90-
 logout and web-origin lists, the API's app URL and the Stripe checkout return
 URLs all use `https://aether.<domain>/app`, and the site build carries the
 product's `VITE_AUTH0_*` and `VITE_AETHER_*` settings (`VITE_AUTH0_SOCIAL_CONNECTIONS`
-only when the Auth0 social connections are provisioned). Other environments keep the
+only when the Auth0 social connections are provisioned; `VITE_AUTH0_ENTERPRISE_CONNECTIONS`
+and `VITE_AUTH0_PASSWORDLESS_CONNECTION` only when company SSO connections or the
+passwordless email connection exist in the Auth0 tenant). Other environments keep the
 prerendered `apps/marketing-aether` build, with index rewrites for its
 `/login`, `/signup` and `/forgot-password` routes, until the site prerenders
 its own route metadata. The end-user app and docs portal
@@ -769,7 +784,9 @@ can never make a reviewed apply attempt a minor-version downgrade; the
 major-family parameter group remains `aurora-postgresql16`. Because the ignore
 covers every version change, a major upgrade must remove `engine_version` from
 `ignore_changes` for that reviewed apply (and move the parameter-group family),
-then restore it.
+then restore it. The imported legacy `aether-staging` cluster follows the same
+rule (pinned at its live 16.13, `engine_version` ignored), so a staging plan
+never proposes moving it back after an automatic minor upgrade.
 
 ### Production lead intake
 
@@ -871,7 +888,7 @@ Seventeen module directories exist under `terraform/modules/`. Modules marked
 | `rds` | Legacy RDS Postgres | **never** — superseded by Aurora |
 | `s3` | — | **not instantiated by this root** |
 | `tfmcp` | tfmcp MCP server (ECS Fargate, IAM, Secrets, ALB rule) | **not wired** into the live root; neither profile provisions it |
-| `access_mcp` | Customer-facing Access Kit MCP (dedicated ECR, Fargate, task/execution roles, security group, log group, ALB target/rule) | **opt-in** — production is the single persistent ECR/state owner; immutable image digest required; staging is blocked |
+| `access_mcp` | Customer-facing Access Kit MCP (dedicated ECR, Fargate, task/execution roles, security group, log group, ALB target/rule) | **opt-in** — production and staging each own their account's ECR/state; immutable image digest required; staging runs it under the wake/sleep lifecycle |
 | `vpc_endpoints` | — | **not instantiated by this root** |
 
 The Auth0 module's CLI client is a public Native application with no client
@@ -881,6 +898,21 @@ the non-secret `aether_cli_auth0_client_id` root output. A CLI installation
 also needs the Auth0 domain and API audience. Auth0 provisioning alone does not
 enable customer login: the API must advertise and issue revocable human
 sessions, and the user must have an existing tenant membership or invitation.
+
+Social connections are created per provider (`social_providers`). The root
+module enables a provider when its credentials are provisioned: Google from the
+`TF_AUTH0_GOOGLE_CLIENT_ID` / `TF_AUTH0_GOOGLE_CLIENT_SECRET` repository secrets
+(a Google OAuth client whose redirect URI is `https://<auth0-domain>/login/callback`),
+Apple from `TF_AUTH0_APPLE_CLIENT_ID` / `_CLIENT_SECRET` / `_TEAM_ID` /
+`_KEY_ID` (a Services ID and its key). In the pilot lane only provisioned
+providers are created; with `enable_social_connections=true` every provider is.
+The Google connection is enabled for the Aether web and CLI clients, plus the
+Kyber client outside the pilot (`social_kyber_enabled`); the pilot defers Kyber
+identity, and its plan policy refuses any association change that enables
+Kyber or drops an already enabled client.
+The module's `aether_social_connections` output feeds
+`VITE_AUTH0_SOCIAL_CONNECTIONS`, so the sign-in and sign-up screens show
+exactly the buttons that work.
 This CLI client is customer identity configuration; it is not the operator
 `tfmcp` service or its privileged runtime role.
 
@@ -896,18 +928,39 @@ or revocable session and forwards that same identity to tenant APIs. Optional
 delegated OAuth uses a distinct Auth0 MCP audience and a KMS-backed Secrets
 Manager key injected into the MCP and API tasks. Each OAuth downstream call is
 signed so the MCP token cannot be used directly on the public REST API with a
-spoofed surface header. `enable_access_continuations` separately opens the
+spoofed surface header. `enable_access_mcp_dcr` adds MCP host
+self-registration (Auth0 DCR and Client ID Metadata Documents): registered
+hosts are third-party clients limited to a read-only default grant on the MCP
+audience. `enable_access_continuations` separately opens the
 existing tenant continuation route on the API task; the continuation tools
 still require the caller's read or write permission.
+
+`enable_agent_deployment_registry` (default `true`) sets
+`AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED=true` on the API and worker tasks for
+every non-staging profile; staging gets it from
+`config/release/feature_flags/staging.yaml` `task_environment` instead. Set it to
+`false` to keep the agent deployment registry, its lineage jobs and
+attestation-key registration off.
+
+Staging tasks also carry the named string settings in
+`config/release/feature_flags/staging.yaml` `runtime.flags.task_settings`
+(staging only; production keeps the source defaults). It sets
+`AETHER_MUTATION_GATEWAY_MODE=shadow`, so staging ledgers every graph write
+beside the projection and ledger/projection parity can be measured before
+`enforce`; a ledger failure does not block the write in shadow.
+`scripts/release/check_resolved_feature_flags.py` rejects a non-mapping, a
+non-UPPER_SNAKE name, an empty value, or a gateway mode other than
+`off`/`shadow`/`enforce`.
 
 The image is built from a clean reviewed commit by
 `infra/aws/terraform/scripts/publish_access_mcp_image.sh`; Terraform consumes
 the returned immutable digest. `.github/workflows/terraform-promote.yml`
 accepts these opt-ins on a reviewed `action=plan`, then applies only the exact
-stored plan by run ID and checksum. The service and globally named ECR
-repository are allowed only on the canonical `production` state; one
-owner prevents profile-state races for that shared repository. The
-staging lifecycle does not yet manage its always-on task count.
+stored plan by run ID and checksum. The service and the account-scoped ECR
+repository are allowed only on the persistent state owner of each account,
+`production` or `staging`; one owner per account prevents profile-state races
+for that repository. In staging the lifecycle manages its task count (1 awake,
+0 asleep) and its exact inventory; see [Staging wake/sleep](STAGING-WAKE-SLEEP.md).
 The route shares the existing API hostname and TLS listener. See the
 [deployment runbook](../../infra/aws/terraform/ACCESS_KIT_MCP_DEPLOYMENT.md)
 for the repository-first, image-publish, service-enable sequence and cost gate.
@@ -1259,6 +1312,27 @@ accounts when their names would otherwise collide.
    on a yearly secret without an `AWSCURRENT` version, so an empty stub is
    never mounted. Turning the flag on in a profile whose first apply would
    create the stubs is not a supported order.
+   Optional feature keys follow the same order in both staging lanes. Tasks
+   mount one only when the profile lists it in `feature_secrets_enabled`:
+
+   | Secret | Env var | Feature | Value |
+   |---|---|---|---|
+   | `aether/work-evidence-signing-key` | `WORK_EVIDENCE_SIGNING_KEY` | Work Evidence report signing (without it, signing refuses `signing_unavailable`) | generated by the bootstrap |
+   | `aether/serpapi-api-key` | `SERPAPI_API_KEY` | AI visibility SERP source | from SerpAPI |
+   | `aether/dataforseo-login`, `aether/dataforseo-password` | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | AI visibility Google AI Overview engine and SERP source | from DataForSEO |
+   | `aether/dune-api-key` | `DUNE_API_KEY` | Dune feeds and the trading platform-label refresh | from Dune |
+
+   The staging profile lists all five; no production profile lists any. Each
+   listed secret must hold a value before a staging plan: run the secure
+   bootstrap (`scripts/bootstrap_aws_secrets.py --env staging --from-env
+   <file>`; it generates the Work Evidence key and preserves an existing one),
+   then `staging-state-reconcile`, which discovers and imports their metadata.
+   The plan requires each listed key at its canonical Terraform address, and
+   the plan and apply preflights fail closed on a listed key without an
+   `AWSCURRENT` version. To stage a key later, remove it from the list. The
+   non-secret `WORK_EVIDENCE_SIGNING_KEY_ID` defaults to `default`, and
+   `AETHER_OLYMPUS_TRADING_PLATFORM_QUERY_IDS` stays empty until a reviewed
+   Dune query is approved.
    Each environment uses its own Stripe account, and staging never holds
    live-mode keys or prices:
 
@@ -1279,7 +1353,12 @@ accounts when their names would otherwise collide.
    `aether/kyber-google-client-secret`. The Google Web OAuth client must allow
    the backend callback `https://<api-domain>/v1/kyber/auth/callback`; the
    browser's Kyber origin is a separate `TF_KYBER_APP_URL` input used for
-   WebAuthn. Populate those values through the secure bootstrap, then let the
+   WebAuthn. Kyber accepts only the `olympuslabsml.com` Workspace (`hd`
+   claim; override with the `KYBER_GOOGLE_HOSTED_DOMAIN` variable), and
+   Workspace 2-Step Verification should be enforced in the Google admin
+   console, because sign-in is identity-approved (no device approval). Set the
+   `KYBER_BOOTSTRAP_FOUNDER_EMAIL` repository variable: that address's first
+   Google sign-in into an empty workforce becomes the founder operator. Populate those values through the secure bootstrap, then let the
    reviewed state-reconciliation workflow import only their metadata. Do not
    put any secret value in Terraform variables, state, plans, or logs.
    The same bootstrap creates `aether/identity-verification-token-key` and

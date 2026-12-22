@@ -379,11 +379,13 @@ async def _send_pinned(
     headers: dict[str, str],
     body: dict[str, Any],
     allow_local: bool,
+    max_body_bytes: int | None = None,
 ) -> httpx.Response:
     """Send to each validated address in turn until one accepts the connection.
 
     Only a failure to connect moves on to the next address: no request bytes
-    have left, so nothing is sent twice.
+    have left, so nothing is sent twice. With *max_body_bytes*, the body is
+    streamed and reading stops at that many bytes (see :func:`_read_bounded`).
     """
     import httpx
 
@@ -400,12 +402,89 @@ async def _send_pinned(
         )
         for address in addresses
     ]
+    stream = max_body_bytes is not None
+    response = None
     for request in requests[:-1]:
         try:
-            return await client.send(request)
+            response = await client.send(request, stream=stream)
+            break
         except (httpx.ConnectError, httpx.ConnectTimeout):
             continue
-    return await client.send(requests[-1])
+    if response is None:
+        response = await client.send(requests[-1], stream=stream)
+    return await _read_bounded(response, max_body_bytes) if stream else response
+
+
+async def _read_bounded(response: httpx.Response, limit: int | None) -> httpx.Response:
+    """Read at most *limit* decoded bytes of a streamed response, then close it.
+
+    Raw bytes are read and decoded here, never by httpx: a server may send
+    gzip even when asked for identity, and httpx would inflate each chunk in
+    full before the limit applied (a compression bomb). gzip and deflate are
+    inflated incrementally with the output capped at the remaining room; any
+    other content encoding is refused (:class:`httpx.DecodingError`).
+
+    The returned response holds the bytes read (``extensions["truncated"]``
+    says whether the body was cut). Content-Encoding and length headers are
+    dropped because the content is already decoded and may be shorter.
+    """
+    import zlib
+
+    import httpx
+
+    cap = int(limit or 0)
+    encodings = [e.strip().lower() for e in response.headers.get("content-encoding", "").split(",") if e.strip()]
+    encodings = [e for e in encodings if e != "identity"]
+    if len(encodings) > 1 or (encodings and encodings[0] not in ("gzip", "x-gzip", "deflate")):
+        await response.aclose()
+        raise httpx.DecodingError(f"unsupported content encoding {', '.join(encodings)!r} for a bounded fetch",
+                                  request=response.request)
+    inflater = None
+    if encodings:
+        # 47: gzip or zlib header; deflate without a zlib header is retried raw below.
+        inflater = zlib.decompressobj(47 if encodings[0] != "deflate" else zlib.MAX_WBITS)
+    chunks: list[bytes] = []
+    size, truncated, raw_deflate_tried = 0, False, False
+    if response.is_stream_consumed or hasattr(response, "_content"):
+        raw_source = None  # already in memory (a preloaded transport response): bound the copy only
+    else:
+        raw_source = response.aiter_raw()
+    if raw_source is None:
+        body = response.content
+        await response.aclose()
+        headers = [(k, v) for k, v in response.headers.multi_items()
+                   if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+        return httpx.Response(response.status_code, headers=headers, content=body[:cap], request=response.request,
+                              extensions={**response.extensions, "truncated": len(body) > cap})
+    try:
+        async for raw in raw_source:
+            if inflater is None:
+                data = raw
+            else:
+                try:
+                    data = inflater.decompress(raw, max(cap - size, 0) + 1)
+                except zlib.error:
+                    if encodings[0] != "deflate" or raw_deflate_tried or size:
+                        raise httpx.DecodingError("invalid compressed body", request=response.request) from None
+                    raw_deflate_tried = True
+                    inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+                    data = inflater.decompress(raw, max(cap - size, 0) + 1)
+                if inflater.unconsumed_tail:
+                    truncated = True  # more output than the room left
+            room = cap - size
+            if len(data) > room:
+                data, truncated = data[:room], True
+            chunks.append(data)
+            size += len(data)
+            if truncated:
+                break
+    finally:
+        await response.aclose()
+    headers = [(k, v) for k, v in response.headers.multi_items()
+               if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+    return httpx.Response(response.status_code, headers=headers, content=b"".join(chunks),
+                          request=response.request,
+                          extensions={**response.extensions, "truncated": truncated})
 
 
 async def send_public_request(
@@ -419,8 +498,12 @@ async def send_public_request(
     max_redirects: int = MAX_REDIRECTS,
     allow_local: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
+    max_body_bytes: int | None = None,
 ) -> httpx.Response:
     """Send one request to a tenant-configured *url*, reaching only public addresses.
+
+    With *max_body_bytes*, each response body is streamed and read only up to
+    that many bytes, so a huge or endless body cannot exhaust memory.
 
     The connection goes to the validated address. Redirects are followed by
     hand, at most *max_redirects* hops (``0`` returns the redirect response),
@@ -439,7 +522,7 @@ async def send_public_request(
     body: dict[str, Any] = {"content": content, "json": json}
     async with httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as client:
         for _ in range(max_redirects + 1):
-            response = await _send_pinned(client, method, url, headers, body, allow_local)
+            response = await _send_pinned(client, method, url, headers, body, allow_local, max_body_bytes)
             # Requests go to the pinned address, so the client's cookie jar
             # files Set-Cookie under that IP and would replay it to any other
             # hostname sharing the IP on the next hop. Response cookies are

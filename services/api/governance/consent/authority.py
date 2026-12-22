@@ -158,8 +158,9 @@ class ConsentReceiptRepository(BaseRepository):
         """Return the most recent receipt for a (tenant, subject, purpose).
 
         Prefers ``subject_id`` when present, else falls back to
-        ``anonymous_id``. Returns None when no subject identifier is supplied or
-        no receipt exists. find_many sorts by created_at desc, so [0] is latest.
+        ``anonymous_id``. With both, a person who has no receipt of their own is
+        covered by the device's receipt (same anonymous id, no subject). Returns
+        None when no subject identifier is supplied or no receipt exists. find_many sorts by created_at desc, so [0] is latest.
         """
         filters: dict = {"tenant_id": tenant_id, "purpose": purpose}
         if subject_id:
@@ -185,6 +186,18 @@ class ConsentReceiptRepository(BaseRepository):
                 if row.get(key) == expected
                 or (subject_id is not None and row.get("subject_ref") == expected)
             ]
+        if not rows and subject_id and anonymous_id:
+            # No receipt for the person: the receipt recorded on this device
+            # (its anonymous id, naming no subject) covers this device's events,
+            # identified or not. That is the receipt an SDK install key records.
+            # A device receipt naming a different person never applies, and a
+            # person's own receipt (an explicit denial included) always wins.
+            device_rows = await self.find_many(
+                filters={"tenant_id": tenant_id, "purpose": purpose, "anonymous_id": anonymous_id},
+                limit=50,
+            )
+            rows = [row for row in device_rows
+                    if not (row.get("subject_id") or row.get("subject_ref"))]
         return rows[0] if rows else None
 
     async def record(

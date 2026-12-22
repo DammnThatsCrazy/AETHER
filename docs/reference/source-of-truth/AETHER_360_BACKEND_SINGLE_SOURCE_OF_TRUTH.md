@@ -37,7 +37,7 @@ thread and occur no later than the reply; malformed, mixed-scope, self-referenci
 ambiguous and truncated reads fail closed. Sender identity, actor authority,
 causality, complete response history and freshness remain separate unknowns.
 
-This specification remains the acceptance contract for the complete 18-surface backend buildout. The repository has partial provider paths across required slots, with the remaining limits recorded explicitly; no product surface is complete:
+This specification remains the acceptance contract for the complete 19-surface backend buildout. The repository has partial provider paths across required slots, with the remaining limits recorded explicitly; no product surface is complete:
 
 Review remediation (2026-10-30) joins the authority migrations into one head and
 registers invocation claims/receipts under legal-preservation storage policies.
@@ -133,14 +133,14 @@ the limitations described here.
 - **Commerce360 `availability_price`:** exposes exact tenant product/offer catalog lifecycle revisions with provenance as partial context. Inventory availability, current offer price, and freshness remain unknown; historical order prices are not joined to current offers or inventory.
 - **Commerce360 `intent`:** records explicit tenant-owned intent against exact canonical product or offer IDs, preserving actor, source revision, effective/observed times, idempotency, and evidence. Only product and offer subjects are connected; commerce, SKU, and checkout intent authorities are absent. Freshness remains unknown without a configured threshold, and internal agent writers must validate delegation/execution authority upstream.
 - **Commerce360 `risk`:** reads current RiskSignals and RiskAssessments only after an exact tenant-scoped product or offer catalog record resolves, preserving both risk and catalog evidence. Historical coverage, freshness, policy evaluation, and causality remain unknown; `exposures` and `cart_checkout` still lack canonical commerce-subject joins.
-- **Account360 `risk`:** keeps direct account risk separate and adds bounded member Risk360 frames from exact tenant `MEMBER_OF` edges. The account risk slot and each member `risk_summary` policy must allow the read; roster completeness, temporal member risk, related-account aggregation, and freshness remain unknown.
+- **Account360 `risk`:** keeps direct account risk separate and adds bounded member Risk360 frames from exact tenant `MEMBER_OF` edges. The account risk slot and each member `risk_summary` policy must allow the read; roster completeness, temporal member risk, related-account aggregation, and freshness remain unknown. A member whose risk read failed (reader error, invalid frame, missing evidence, unusable membership) keeps the slot degraded; a policy-withheld member, or one Risk360 holds no assessment for (`account_member_risk_not_assessed`), is a disclosed limit. Any member's evidenced assessment makes the slot available even without a direct account assessment.
 - **Communications360 `risk_flags`:** reads exact-subject RiskSignals for resolved agents and sources and mapped recipient entities. All three paths require current analytics consent; recipient reads also require exact identity mappings and evidence. Message-edge transfer, composite Risk360 output, complete coverage, and freshness remain unknown.
 - **Communications360 `profile_links`:** joins explicit profile identifiers on evidence-backed communication facts to exact tenant profile records. Historical identity snapshots, temporal validity, unresolved-link coverage, and freshness remain unknown.
 - **Communications360 `participants`:** accepts typed participant-role rosters only through tenant-authenticated, HMAC-verified webhook ingestion, resolves provider recipient/profile IDs through exact tenant-owned identity mappings, and atomically persists explicit canonical Conversation membership and evidence-backed role bindings in `communication360_facts`. A bounded complete latest roster requires the exact membership; the signature proves source authentication, not independent identity, upstream authorship, complete message coverage or current authority. Provider delegation references remain source claims.
 - **Journey360 `agent_interventions`:** joins only activity IDs explicitly recorded on the current journey version to unique current tenant-scoped agent-family journey steps, with journey-version and step evidence. Agent identity, delegated authority, intervention outcome, and full step-inventory completeness remain unknown.
 - **Journey360 `episodes`:** joins only tenant-scoped EpisodeRecords that explicitly persist the exact `journey_id`, with episode-record and source evidence. Legacy/unlinked records, relationship-population completeness, store freshness, policy, and historical replay remain unknown; absence is never inferred from a missing link.
 - **Journey360 `attribution`:** reads active completed attribution credits through same-tenant attribution runs linked to the exact current `journey_id` and `journey_version_id`. Inactive and historical runs, conversion and touchpoint resolution, policy, freshness, and causal validity remain unknown.
-- **Account360 `journeys`:** joins exact observed `MEMBER_OF` graph evidence to each current human member's separately policy-evaluated Profile360 `journey_participation` slot. This reports member participation only; historical membership, complete roster coverage, direct account journey ownership, and freshness remain unknown.
+- **Account360 `journeys`:** joins exact observed `MEMBER_OF` graph evidence to each current human member's separately policy-evaluated Profile360 `journey_participation` slot. This reports member participation only. It is available when the roster is complete through the graph mutation ledger and every human member's journeys were read; Account360 `profiles` follows the same rule over each member's Profile360 frame. Historical membership, direct account journey ownership, and freshness remain unknown.
 - **Risk360 `audit_history`:** exposes bounded exact-subject assessment runs from the computation substrate with assessment, policy, system-time, and run evidence references. This remains partial: intervention audit events and full assessment restatement lineage are not available.
 - **Identity360 `identifier_inventory`, `namespace_map`, and `aliases`:** source identifier and alias rows now require record-level evidence before they are emitted. Namespace entries remain partial because the canonical provider registry join is unavailable; missing or conflicting identifiers remain unknown.
 - **Social360 `syndicates`:** joins explicitly opted-in Syndicates membership to an exact current `MEMBER_OF` graph mutation ledger edge, with evidence on every positive membership. Roster completeness, historical membership, and freshness remain unknown.
@@ -2585,6 +2585,59 @@ src/modules/experience360/surfaces/support/__tests__/support.golden.spec.ts
 - Applies policy redaction before returning the frame.
 - Includes evidence refs for every non-empty slot.
 - Golden frame remains stable unless contract changes intentionally.
+
+### 11.19 Choice 360 — `choice`
+
+**Priority:** P2<br>
+**Canonical owner:** `agent_choice_projection`<br>
+**Subjects:** decision_id<br>
+**Required lenses:** agentic, execution, policy, identity<br>
+**Purpose:** Explains one agent decision: who asked, what was available and allowed, what was recommended, chosen, tried and replaced, and what is not known.
+
+The seven facts between `request` and `evidence_trace` are separate. None may
+fill in another: an option that nothing blocked is not a permitted option, a
+retry or a different next attempt is not a replacement, and an execution that
+succeeded is not a fulfilled request. A fact nobody recorded is `unknown`.
+
+The subject id is `agent/decision` or `agent/decision/run`, each part
+percent-encoded. A decision id used by several runs is `unknown` until the run
+is named. The frame reads decisions of tracked agents only, and needs
+`agent:manage`. It never reads an imported agent session: those belong to one
+signed-in person, who reads them at `/v1/choice360/decisions/{decision_ref}`.
+It does not answer for an earlier moment, because an agent's facts do not say
+when Aether learned them. The surface has its own flag, `CHOICE360_ENABLED`, off
+by default and for development only. When it is off, the surface is not listed
+and its frames are not found.
+
+**Required slots:**
+
+- `request`
+- `available`
+- `permitted`
+- `recommended`
+- `selected`
+- `attempted`
+- `replaced`
+- `fulfilled`
+- `evidence_trace`
+
+**Backend files:**
+
+```txt
+services/api/intelligence/agent_choice/decisions.py
+services/api/intelligence/agent_choice/choice360_provider.py
+services/api/intelligence/agent_choice/routes.py
+```
+
+**Hard prohibition:** Do not present a decision as a free choice when fewer than two options were recorded as permitted. Do not name a person the caller may not read, and do not count one before withholding it. Do not store a decision ledger or write from this surface.
+
+**Acceptance tests:**
+
+- Each fact appears in its own slot, and an unrecorded fact is `unknown`.
+- A decision from an imported session is never returned in a frame.
+- A person is withheld from a caller who may not read identities.
+- A cut-short read never reports a decision as absent.
+- Includes evidence refs for every non-empty slot.
 
 ## 12. Data poisoning, source trust, and contagion subsystem
 

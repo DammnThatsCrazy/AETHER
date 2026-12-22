@@ -67,6 +67,11 @@ settings graph into a projector). Declared in `config/environments/.env.example`
 | 6 | `AETHER_CORRELATION_FIRST_CLASS_ENABLED` | `correlation_first_class_enabled` | Correlation first-class (canonical registry, not opaque JSONB) |
 | 7 | `AETHER_SILVER_EXACT_MONEY_ENABLED` | `silver_exact_money_enabled` | Silver money via exact Decimal; missing-never-0.0, currency never `'USD'` |
 
+Staging turns on items 5 and 6 (`AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED`,
+`AETHER_CORRELATION_FIRST_CLASS_ENABLED`) in its `on` list and
+`task_environment`, alongside items 2 and 3; production keeps them off until the
+staging run passes.
+
 Derived-truth governance (item 8) has **no new flag**: it rides the pre-existing
 `AETHER_MUTATION_GATEWAY_MODE` ladder (`off | shadow | enforce`, default `off`) —
 no parallel governance knob, no production default flip.
@@ -113,7 +118,10 @@ indexes canonical truth, never replaces it.
   and an explicit `close` (or an `episode.close` completion-kind observation)
   closes it. Episode ids are deterministic digests of `(tenant, subject, kind,
   genesis)` so a second episode for the same key after a close never overwrites
-  the closed row. All writes are durable through `EpisodeStore`.
+  the closed row. All writes are durable through `EpisodeStore`; appends,
+  links, close and reopen go through `EpisodeStore.update`, an atomic
+  read-modify-write on the store's conditional writes, so concurrent workers
+  writing one episode merge their evidence instead of overwriting it.
 - `Episode360Provider` (`services/api/journeys/measurement/episodes/provider.py`) is the
   `episode360` intelligence-projection read surface (six sections: evidence /
   interactions / outcomes / state / summary / timeline), grounded in each
@@ -151,6 +159,15 @@ outcome-truth surface instead of leaving the hole:
   `outcome360` reads durable, lineage-carrying truth when the flag is ON and rows
   exist — and degrades to typed `missing`/`empty` exactly as before otherwise
   (OFF keeps `_measurement_outcome_store()` returning `None`).
+- Reads are per subject, never a tenant scan: `OutcomeTruthStore` keeps a
+  subject index (`outcome_truth_subject_index`, one entry per tenant and subject,
+  moved on subject change and pruned on delete) and `list_for_subject_id` reads
+  at most `OUTCOME_TRUTH_SUBJECT_READ_LIMIT` (500) rows. The reader's
+  `list_outcomes_bounded` reports truncation; `outcome360` then warns
+  `outcome_truth_subject_read_truncated` and degrades the affected sections
+  instead of presenting a partial read as complete.
+- Staging enables the flag (`config/release/feature_flags/staging.yaml`, since
+  2026-12-03); production keeps it off until the staging run passes.
 - The recorder also registers the outcome's correlation family when present
   (item 6 composition).
 

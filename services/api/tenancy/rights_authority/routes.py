@@ -209,6 +209,22 @@ async def resolve_effective_decision(
     return APIResponse(data=data).to_dict()
 
 
+@router.get("/projection-shadow")
+async def get_projection_shadow(
+    request: Request,
+    _tenant: TenantContext = Depends(_decision_read_dependency),
+) -> dict:
+    """WO-01 shadow review: recorded projection-read decisions for this tenant.
+
+    Counts the governed 360 reads the resolver evaluated and how many it would
+    restrict if projection-read enforcement were on. Requires
+    ``rights.decision.read``; scoped to the caller's tenant.
+    """
+    from .projection_shadow import projection_shadow_summary
+
+    return APIResponse(data=await projection_shadow_summary(_tenant.tenant_id)).to_dict()
+
+
 @router.get("/decisions/{decision_id}")
 async def get_decision(
     decision_id: str,

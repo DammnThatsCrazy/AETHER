@@ -1,0 +1,402 @@
+"""Location producers: each source's input -> one governed LocationFact (C3).
+
+Four sources, one authority (:func:`graph.geo.location_authority.record_location_fact`):
+
+* **Network egress** — the coarse country / region / city the ingestion IP
+  lookup already derived (``server_context``). Role ``network_egress``: where the
+  network exit was, never where the person was.
+* **Commerce address** — billing or shipping country / region / city from a
+  provider order. Street and postcode are never read.
+* **Declared address** — a country / region / city a tenant imported or a
+  profile declared (``declared_address``).
+* **Context capsule** — an SDK capsule observation, mapped by the existing
+  ``context_capsule_semantics`` rule set (never finer than a coarse cell).
+
+Every location fact is keyed by the canonical entity, so all sources describe
+the same subject Profile 360 and Geographic 360 read.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime
+from collections import OrderedDict
+from typing import Any, Optional
+
+from graph.geo.location_authority import (
+    LocationRecordOutcome,
+    finest_region,
+    record_location_fact,
+)
+from graph.geo.location_policy import (
+    SOURCE_COMMERCE_ADDRESS,
+    SOURCE_CONTEXT_CAPSULE,
+    SOURCE_DECLARED_ADDRESS,
+    SOURCE_NETWORK_EGRESS,
+    TenantLocationPolicyRepository,
+)
+from shared.geo.coarse_address import coarse_address
+from shared.geo.models import LocationFact
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.geo.location_producers")
+
+ADDRESS_ROLES = frozenset({"billing_address", "shipping_address", "declared_address"})
+
+
+def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider: str,
+          observed_at: Any = None, source_record_id: Optional[str] = None,
+          evidence: Optional[list[str]] = None) -> Optional[LocationFact]:
+    region = finest_region(coarse.get("country"), coarse.get("region"), coarse.get("city"))
+    if region is None:
+        return None
+    precision = {"country": "country", "admin_region": "region", "city": "city"}[region.region_type]
+    return LocationFact(
+        location_id="pending", tenant_id=tenant_id, subject_type="entity", subject_id=subject_id,
+        role=role, precision_class=precision, region_type=region.region_type, region=region,
+        observed_at=observed_at, valid_from=observed_at, provider=provider,
+        source_observation_id=source_record_id, evidence_refs=list(evidence or []),
+    )
+
+
+# ── Network egress (stream consumer) ────────────────────────────────────────
+
+#: The coarse-address + finest-region normalizer that turns the enricher's
+#: lookup into a network-egress location fact.
+NETWORK_EGRESS_NORMALIZATION_VERSION = "network_egress_location_fact.v1"
+
+class _RecentSeen:
+    """Bounded per-process memory of (tenant, subject, place) seen recently.
+
+    A visitor's events mostly repeat one network place; the authority would
+    refresh the same row each time. This skips repeats for ``ttl`` seconds.
+    """
+
+    def __init__(self, size: int = 50_000, ttl: float = 3600.0) -> None:
+        self._data: OrderedDict[tuple, float] = OrderedDict()
+        self._size, self._ttl = size, ttl
+
+    def seen(self, key: tuple) -> bool:
+        stamp = self._data.get(key)
+        if stamp is not None and time.monotonic() - stamp < self._ttl:
+            self._data.move_to_end(key)
+            return True
+        return False
+
+    def mark(self, key: tuple) -> None:
+        """Remember ``key`` only once its place is stored, so an event that
+        arrived before its person resolved (or was refused) does not hide the
+        same place on the person's next event."""
+        self._data[key] = time.monotonic()
+        self._data.move_to_end(key)
+        while len(self._data) > self._size:
+            self._data.popitem(last=False)
+
+
+_recent = _RecentSeen()
+
+
+async def record_network_egress(payload: dict, tenant_id: str) -> Optional[LocationRecordOutcome]:
+    """Network egress location for the event's identified user, when allowed."""
+    context = payload.get("server_context")
+    user_id = payload.get("user_id")
+    if not isinstance(context, dict) or not isinstance(user_id, str) or not user_id.strip():
+        return None
+    coarse = coarse_address({"country": context.get("country_code"),
+                             "region": context.get("region_code"), "city": context.get("city")})
+    if coarse is None:
+        return None
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    if SOURCE_NETWORK_EGRESS not in policy.enabled_sources:
+        return None  # cheap exit before identity and consent reads
+    key = (tenant_id, user_id, coarse["country"], coarse["region"], coarse["city"])
+    if _recent.seen(key):
+        return None
+    from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+    entity_id = await canonical_entity_for_sdk_user(tenant_id, user_id)
+    if not entity_id:
+        return None
+    fact = _fact(tenant_id, entity_id, "network_egress", coarse,
+                 provider=str(context.get("provider") or "network_geo"),
+                 observed_at=payload.get("timestamp") or payload.get("received_at"),
+                 source_record_id=payload.get("event_id"))
+    if fact is None:
+        return None
+    event_id = payload.get("event_id")
+    # Transformation lineage: which normalizer produced the fact, and the raw
+    # SDK event record it was normalized from.
+    fact = fact.model_copy(update={
+        "normalization_version": NETWORK_EGRESS_NORMALIZATION_VERSION,
+        "raw_record_ref": f"sdk_event:{event_id}" if isinstance(event_id, str) and event_id else None,
+    })
+    outcome = await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
+                                         consent_subject_ids=[user_id])
+    if outcome is not None and outcome.recorded:
+        _recent.mark(key)
+        # The same server lookup can carry a datacenter indicator: once the
+        # place is recorded under the tenant's policy and the person's consent,
+        # that indicator becomes the person's geographic risk, citing this event.
+        from intelligence.risk360.assessment_producer import assess_network_egress_risk
+
+        await assess_network_egress_risk(tenant_id=tenant_id, entity_id=entity_id, payload=payload)
+        await record_egress_place_timezone(outcome.location_id, payload)
+        await record_location_activity(tenant_id, entity_id, outcome.location_id, payload)
+    return outcome
+
+
+#: Prefix of the source provider for a place timezone the network geo lookup
+#: asserted (``network_geo.<provider>``, e.g. ``network_geo.maxmind_geolite2``).
+EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX = "network_geo"
+
+
+async def record_egress_place_timezone(location_id: Optional[str], payload: dict) -> Optional[dict]:
+    """The geo provider's timezone for the network-egress place it located.
+
+    The server's IP lookup that produced the place can also name the place's
+    IANA zone (``server_context.time_zone``, e.g. MaxMind
+    ``location.time_zone``). That is the same source asserting a property of
+    the same place, so it is recorded for the exact canonical location fact,
+    effective from the event's time and citing the event; a repeat of a zone
+    this source already asserts for the place is not recorded again. The device's own
+    zone (``context.timezone``) is never asserted for the place: behind a VPN
+    or proxy the device and the egress place are in different zones. Missing
+    or invalid zones and authority errors record nothing; they never fail
+    ingestion.
+    """
+    server = payload.get("server_context") if isinstance(payload, dict) else None
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    zone = server.get("time_zone") if isinstance(server, dict) else None
+    provider = server.get("provider") if isinstance(server, dict) else None
+    if (
+        not location_id
+        or not isinstance(zone, str)
+        or not zone.strip()
+        or not isinstance(provider, str)
+        or not provider.strip()
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    try:
+        from graph.geo.temporal_timezone import (
+            TimezoneSourceAssertion,
+            geo_temporal_timezone_authority,
+        )
+
+        source_provider = f"{EGRESS_PLACE_TIMEZONE_PROVIDER_PREFIX}.{provider.strip()}"
+        # A repeat of a zone this source already asserts for the place adds no
+        # fact; recording it again would only grow the location's assertions
+        # until the bounded read gives up.
+        covering = await geo_temporal_timezone_authority.open_assertion_covering(
+            location_id=location_id, timezone_id=zone.strip(), source_provider=source_provider,
+        )
+        if covering is not None:
+            return covering
+        return await geo_temporal_timezone_authority.record_source_assertion(
+            location_id=location_id,
+            assertion=TimezoneSourceAssertion(
+                timezone_id=zone.strip(),
+                source_provider=source_provider,
+                source_record_id=event_id.strip(),
+                evidence_refs=(event_id.strip(),),
+                observed_at=observed,
+                effective_from=observed,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - a timezone assertion never fails ingestion
+        logger.warning("egress place timezone assertion failed: %s", type(exc).__name__)
+        return None
+
+
+#: Gold temporal heatmap metric for activity recorded at one canonical place.
+LOCATION_ACTIVITY_METRIC_PREFIX = "location_activity"
+LOCATION_ACTIVITY_SOURCE_TAG = "graph.geo.network_egress_activity"
+#: Source events remembered per bin so a redelivered event never counts twice.
+LOCATION_ACTIVITY_EVENT_MEMORY = 200
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+async def record_location_activity(
+    tenant_id: str, entity_id: str, location_id: Optional[str], payload: dict
+) -> Optional[dict]:
+    """Count the recorded place observation in its UTC weekday/hour bin.
+
+    One Gold ``temporal_heatmap`` row per (entity, canonical location fact,
+    UTC weekday, UTC hour). The row names the exact ``location_id`` it counts,
+    and the event that was counted; a redelivered event is not counted again.
+    The count is of recorded place observations (the producer records at most
+    one per person, place and hour), not raw event volume. Errors record
+    nothing and never fail ingestion.
+    """
+    event_id = payload.get("event_id") if isinstance(payload, dict) else None
+    if (
+        not tenant_id
+        or not entity_id
+        or not location_id
+        or not isinstance(event_id, str)
+        or not event_id.strip()
+    ):
+        return None
+    observed = _parse_instant(payload.get("timestamp") or payload.get("received_at"))
+    if observed is None:
+        return None
+    from datetime import timezone
+
+    observed = observed.astimezone(timezone.utc)
+    day = _WEEKDAYS[observed.weekday()]
+    hour = observed.hour
+    metric_name = f"{LOCATION_ACTIVITY_METRIC_PREFIX}:{location_id}:{day}:{hour:02d}"
+    try:
+        from repositories.lake import gold_temporal_heatmap
+
+        # One atomic statement counts the event and remembers it, so
+        # concurrent observations in the same bin never overwrite each other
+        # and a redelivered event is not counted again.
+        return await gold_temporal_heatmap.increment_counted_event(
+            metric_name=metric_name,
+            entity_id=entity_id,
+            entity_type="entity",
+            tenant_id=tenant_id,
+            event_id=event_id.strip(),
+            value={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            dimensions={"location_id": location_id, "day_of_week": day, "hour_utc": hour},
+            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
+            count_field="activity_count",
+            event_memory=LOCATION_ACTIVITY_EVENT_MEMORY,
+        )
+    except Exception:  # noqa: BLE001 - activity density is best-effort
+        logger.warning("location activity materialization failed", exc_info=True)
+        return None
+
+
+def _parse_instant(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+async def location_fact_recorder(event: Any) -> None:
+    """Stream consumer: SDK events -> network egress location facts (best-effort)."""
+    payload = getattr(event, "payload", None) or {}
+    tenant_id = getattr(event, "tenant_id", None) or payload.get("tenant_id")
+    if not tenant_id:
+        return
+    try:
+        await record_network_egress(payload, tenant_id)
+    except Exception as exc:  # noqa: BLE001 - location never fails ingestion
+        logger.warning("location fact recording failed: %s", type(exc).__name__)
+
+
+# ── Commerce and declared addresses ─────────────────────────────────────────
+
+async def record_address(
+    tenant_id: str,
+    *,
+    entity_id: str,
+    role: str,
+    address: Any,
+    source: str,
+    provider: str,
+    observed_at: Any = None,
+    source_record_id: Optional[str] = None,
+) -> Optional[LocationRecordOutcome]:
+    """One address (coarsened to country / region / city) for a known entity."""
+    if role not in ADDRESS_ROLES:
+        raise ValueError(f"not an address role: {role!r}")
+    if source not in (SOURCE_COMMERCE_ADDRESS, SOURCE_DECLARED_ADDRESS):
+        raise ValueError(f"not an address source: {source!r}")
+    coarse = coarse_address(address)
+    if coarse is None or not entity_id:
+        return None
+    fact = _fact(tenant_id, entity_id, role, coarse, provider=provider,
+                 observed_at=observed_at, source_record_id=source_record_id)
+    return await record_location_fact(fact, source=source) if fact else None
+
+
+async def record_commerce_order_addresses(payload: dict, tenant_id: str) -> list[LocationRecordOutcome]:
+    """Billing / shipping location of a provider order, for the resolved customer."""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    customer_id = data.get("customer_ref")
+    locations = data.get("customer_locations") if isinstance(data.get("customer_locations"), dict) else {}
+    if not customer_id or not locations:
+        return []
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    if SOURCE_COMMERCE_ADDRESS not in policy.enabled_sources:
+        return []
+    entity_id = await _entity_for_provider_customer(tenant_id, str(customer_id))
+    if not entity_id:
+        return []
+    provider = str(payload.get("source") or payload.get("provider_identity") or "commerce")
+    outcomes = []
+    for role in ("billing_address", "shipping_address"):
+        if locations.get(role):
+            out = await record_address(
+                tenant_id, entity_id=entity_id, role=role, address=locations[role],
+                source=SOURCE_COMMERCE_ADDRESS, provider=provider,
+                observed_at=payload.get("observed_at"),
+                source_record_id=payload.get("source_record_id") or payload.get("event_id"))
+            if out is not None:
+                outcomes.append(out)
+    return outcomes
+
+
+async def _entity_for_provider_customer(tenant_id: str, customer_id: str) -> Optional[str]:
+    """Exact provider customer -> canonical entity, through Identity 360 (else None)."""
+    from identity.identity.repository import IdentityResolutionRepository
+    from identity.identity.source_identity_registry import SourceIdentityRegistry
+    from identity.identity.source_subject_scope import RepositorySourceSubjectScopeReader
+
+    try:
+        registry = SourceIdentityRegistry(IdentityResolutionRepository())
+        source = await registry.find_existing_source_identity(
+            tenant_id, external_id=customer_id)
+    except Exception as exc:  # noqa: BLE001 - unresolved customer records nothing
+        logger.warning("provider customer lookup failed: %s", type(exc).__name__)
+        return None
+    source_id = getattr(source, "id", None) if source else None
+    if not source_id:
+        return None
+    scope = await RepositorySourceSubjectScopeReader().resolve(tenant_id, source_id)
+    return scope.canonical_entity_id if scope.state == "available" else None
+
+
+# ── Context capsule ─────────────────────────────────────────────────────────
+
+async def record_capsule_observation(observation: Any, *, tenant_id: str, entity_id: str,
+                                     consent_subject_ids: Optional[list[str]] = None,
+                                     ) -> Optional[LocationRecordOutcome]:
+    """A context-capsule location observation, via the capsule semantics rule set."""
+    from graph.geographic360.capsule_semantics import capsule_location_fact
+
+    if getattr(observation, "tenant_id", None) != tenant_id:
+        return None
+    try:
+        fact = capsule_location_fact(observation, subject_type="entity", subject_id=entity_id)
+    except ValueError:
+        return None
+    # Re-key the region to the canonical place ids every other source uses.
+    region = finest_region(getattr(observation, "country_code", None),
+                           getattr(observation, "region_code", None),
+                           getattr(observation, "city", None))
+    if region is not None:
+        fact = fact.model_copy(update={"region": region, "region_type": region.region_type})
+    return await record_location_fact(fact, source=SOURCE_CONTEXT_CAPSULE,
+                                      consent_subject_ids=consent_subject_ids)
+
+
+__all__ = [
+    "coarse_address",
+    "location_fact_recorder",
+    "record_address",
+    "record_capsule_observation",
+    "record_commerce_order_addresses",
+    "record_network_egress",
+]

@@ -35,13 +35,15 @@ from shared.projection_engine.lens_set import LensSet  # noqa: E402
 
 
 def test_registry_is_generated_and_sorted() -> None:
-    """The singleton is backed by the generated lens registry (31 lenses = 1
-    base + 30 overlays; M9 added the socialfi/engagementfi/narrative overlays)."""
+    """The singleton is backed by the generated lens registry (33 lenses = 1
+    base + 32 overlays; M9 added the socialfi/engagementfi/narrative overlays,
+    the propagation slice the propagation overlay and the agent choice program
+    the Flight Recorder overlay)."""
     ids = lens_registry.ids()
     assert "standard" in ids
-    assert len(lens_registry.list()) == 31
-    # The M9 social overlays explain the 31 (the registry was 28 at day-1).
-    assert {"socialfi", "engagementfi", "narrative"}.issubset(set(ids))
+    assert len(lens_registry.list()) == 33
+    # The M9 social overlays (28 -> 31), propagation (-> 32) and the Flight Recorder (-> 33).
+    assert {"socialfi", "engagementfi", "narrative", "propagation", "flight_recorder"}.issubset(set(ids))
     assert ids == tuple(sorted(ids))
 
 
@@ -58,6 +60,13 @@ def test_overlays_declare_the_base() -> None:
         descriptor = lens_registry.get(lens_id)
         assert descriptor.kind == "overlay"
         assert descriptor.base_lens == "standard"
+
+
+def test_the_flight_recorder_describes_agent_runs() -> None:
+    lens = lens_registry.get("flight_recorder")
+    assert (lens.kind, lens.base_lens, lens.domain) == ("overlay", "standard", "execution")
+    assert set(lens.applicable_subject_kinds) == {"agent", "episode"}
+    assert set(lens.temporal_modes) == {"window", "as_of"}
 
 
 def test_unresolvable_lens_raises_lens_not_found() -> None:

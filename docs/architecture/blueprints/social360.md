@@ -197,6 +197,40 @@ output does not establish actual influence, trust, or causal contagion. The
 `social_contagion`, `trust_edges`, and `risk_edges` slots remain unbound. The
 projection remains `in_flight` and this slice makes no release-readiness claim.
 
+**WO-08 (2026-12-10) — measured FOLLOWS edges.** The relationship-fidelity
+coordinator now has a runtime caller: each FOLLOWS edge that
+`services/social360/follows_promotion.py` promotes (or finds already present)
+is measured for the exact directed pair on the edge's own supporting follow
+observations over a fixed 30-day window, so every evidence ID on the persisted
+vector is a relationship fact on that edge. Persistence follows
+`AETHER_RELATIONSHIP_FIDELITY_MODE`, which staging sets to `shadow` (persisted,
+observe/compare only, never enforced); production stays `off`. A measurement
+failure never fails promotion. With every hop measured and a complete,
+untruncated read, the `influence` section is `available`; bounded completeness,
+unknown freshness and the absence of any influence, trust or causal claim stay
+disclosed in the content and the slot limitation. An unmeasured or unbound hop,
+an invalid path, an observation-order conflict or a truncated read still
+degrades it.
+
+**WO-08 (2026-12-10) — shared-device risk edges.** `risk_edges` now has a
+producer. `intelligence/risk360/shared_device_context.py` runs after the Silver
+writer persists `silver_identity_evidence_facts` rows that carry a device id.
+For that device it reads the successful identity sightings (login, sign-up, SSO,
+verification, device registration) and resolves each SDK user to exactly one
+canonical person; unresolved or ambiguous users and sightings without a surface
+are not evidence. For each pair of distinct people, the pair's sightings must
+come from at least two independent origin surfaces (the envelope's
+`context.surface`, e.g. web and iOS). Each sighting is one `provider_observed`
+observation keyed by its own source event. The pair is then promoted as an
+undirected `SHARES_RISK_CONTEXT_WITH` edge through relationship promotion
+against the registry floor, attesting the detector's recorded limitation, and
+projected idempotently. Each person then gets one `identity` RiskSignal
+(`claim_state` inferred, source `shared_device_context`) citing exactly the
+edge's sighting event ids, which is what the provider joins to the edge's
+relationship facts. Shared devices are innocent in households, on resold hardware
+and at kiosks, so the edge is correlated context only, never a fraud claim,
+trust, propagation or causation. Inference failures never fail ingestion.
+
 Rollout is flag-gated (`AETHER_SOCIAL360_ENABLED=false`,
 `AETHER_RELATIONSHIP_MOTIFS_ENABLED=false`,
 `AETHER_RELATIONSHIP_FIDELITY_MODE=off`, `AETHER_PATH_FIDELITY_ENABLED=false`,

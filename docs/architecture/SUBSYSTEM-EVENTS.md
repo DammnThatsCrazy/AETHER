@@ -15,25 +15,29 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR repository diff: AgentExecution now records exact workflow-run and approval references and can claim an execution ID without overwriting it. This is backend execution metadata, not a new event topic."
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the registry gains one agent-family event, ai_invocation_client_observed; subsystem event families and the routing described here are unchanged.'}
 source_hashes:
-  "packages/sdk/server/src/agent-telemetry.ts": "sha256:6f93c34a5fce45f690b7daa8bf2b8771f7331af6fc1fc15c6f7ff649c3b11903"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/user_agents.py": "sha256:eaceae5394305883231eba2d664c49141d078d15b730eb82f7b8d8f0f603fe7a"
+  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
+  "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/ingestion/ingestion/validation.py": "sha256:901b4ba1e11ce1afe89563da6f33b5af296ed7b80e429ae1d0241168d13ee0ca"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/ingestion/ingestion/validation.py": "sha256:40d19b96afe990683ce18967cc2d75af9cc2a215dec4b9570cd9103e552ec29f"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/shared/events/events.py": "sha256:92a17e02a32de87e1744f75bf5c665d0482400efe0b734602abb37eda4dbdb1b"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
-  "services/api/value/x402/commerce_store.py": "sha256:4edc09e2cd51b0a7eefbf0c12cb4894f389b4f01f4e66a1ffacf10d9c7bd46e9"
-  "services/api/value/x402/provenance.py": "sha256:235c29fc3b743ea75c15902f8e9a2cb635c95d2b04b7aa82c28c96ae65769b18"
+  "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
+  "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
 ---
 
 # Events / Kafka Subsystem
@@ -53,7 +57,7 @@ Non-local environments fail closed: if `EVENT_BROKER=sns_sqs` but boto3 or the q
 
 - `EventProducer` — Publishes events (SNS/SQS, Kafka, or in-memory) with retry logic (`MAX_RETRIES=3`, exponential backoff from 0.1 s).
 - `EventConsumer` — Subscribes to topics with consumer groups, backpressure (`MAX_CONCURRENT=10`, resizable via `resize_concurrency()`), per-role queue/DLQ bindings, and durable dead-lettering.
-- `Event` — Serializable event schema with topic, payload, tenant_id, correlation_id, version, retry_count, and an optional `envelope` (v2 enrichment).
+- `Event` — Serializable event schema with topic, payload, tenant_id, correlation_id, version, retry_count, an optional `envelope` (v2 enrichment), and an optional `outbox_id` the outbox relay sets to the `event_outbox` row a delivery came from (older consumers ignore it). The Silver fact projector stamps that row's `silver_projected_at` once it has handled the event, which is the in-flight ledger behind Silver-fed 360 freshness.
 - `EventEnvelopeV2` — Profile 360 v2 enrichment envelope; every field optional, additive only. Attached via `Event.with_v2()`, which bumps `version` to `"2.0"`.
 - `Topic` — Enum of all event topics (257 topics grouped into domain sections).
 - `DLQPublishError` / `ConsumerClientTornDown` — named failure types: a failed durable dead-letter publish, and a broker client torn down while messages were still unacknowledged (which would otherwise turn a shutdown into a batch of duplicates).
@@ -145,6 +149,12 @@ Silver preserves the event timeline and run explanation reports which evidence
 was not observed. Graph projection links bounded action and policy-decision
 records to a tenant-scoped run through the retryable graph-writer outbox.
 Optional payment, settlement and delegation IDs remain source references.
+Under a validated deployment the projector keeps a sub-agent's claimed id scoped to the
+deployment's registered agent (`orch` claiming `worker-7` is stored as `orch/worker-7`),
+and scopes parent, child, root and agent delegation-target references the same way, so
+a deployment can describe only agents in its own namespace. `/v1/batch` accepts the
+registry-declared `actor_context`, `authority_context`, `execution_context` and
+`protocol_context` blocks on agent events; they are source claims and references.
 Economic links require exact same-tenant records with server-owned x402
 provenance and the validated deployment agent reference; reported payment
 values are not accepted as facts. For delegation, the tenant-admin binding
@@ -164,8 +174,11 @@ receipt ID as part of validation. The receipt is passed to the projector only
 when the evaluated consent decision allows the event; the connector bridge
 keeps that receipt separate from provider-reported identity and consent fields.
 
-When AETHER's own execution endpoint creates an `agent_executions` row, it
-records the authenticated initiating principal separately from the target
+AETHER's own execution endpoint and its status callback were retired by
+ADR-012, so no new `agent_executions` rows or `AGENT_EXECUTION_*` events are
+produced; observed agent runs arrive as canonical agent events through
+`POST /v1/batch`. Historical rows remain readable. When the endpoint created a
+row, it recorded the authenticated initiating principal separately from the target
 agent and stores the server-recorded delegation decision, evaluated tenant,
 and constraints. A
 rejected attempt is still an execution-denial record; this local policy record
@@ -182,7 +195,7 @@ path can claim a new ID without overwriting an existing record; those
 references remain correlation evidence until their own authorities are joined
 and verified.
 
-When that run uses an execution-bound x402 approval, the server-owned execution
+When such a historical run used an execution-bound x402 approval, the execution
 row and its start event also carry the exact `approval_id` and
 `approval_decision_id`. The decision history remains in the commerce approval
 authority and is joined by exact tenant and execution ID for Execution360. This

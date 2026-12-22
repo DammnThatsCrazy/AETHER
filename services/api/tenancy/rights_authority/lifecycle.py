@@ -289,6 +289,7 @@ async def resolve_effective_lifecycle(
     source_license: Optional[Any] = None,
     tenant_profile: Optional[Any] = None,
     platform_default: Optional[Any] = None,
+    persist: bool = True,
 ) -> LifecycleResolution:
     """Resolve the effective lifecycle action by deterministic §9 precedence.
 
@@ -296,7 +297,8 @@ async def resolve_effective_lifecycle(
     *decisive* wins and is recorded as ``basis``. A level is decisive only when
     its input carries an explicit action — an absent or unknown input never
     invents one (fail closed). Every resolution is persisted as a durable
-    RightsDecision-adjacent record.
+    RightsDecision-adjacent record, unless ``persist=False`` (a caller that
+    embeds the resolution in its own durable decision).
     """
     reason_codes: list[str] = []
 
@@ -306,6 +308,7 @@ async def resolve_effective_lifecycle(
         prohibition = "hard_delete"
     if prohibition:
         return await _finalize(
+            persist=persist,
             tenant_id=tenant_id,
             artifact_ref=artifact_ref,
             action=prohibition,
@@ -316,6 +319,7 @@ async def resolve_effective_lifecycle(
     # Level 2 — legal hold / preservation obligation.
     if _is_active_legal_hold(legal_hold):
         return await _finalize(
+            persist=persist,
             tenant_id=tenant_id,
             artifact_ref=artifact_ref,
             action="legal_hold",
@@ -339,6 +343,7 @@ async def resolve_effective_lifecycle(
             action = _obj_action(source)
         if action:
             return await _finalize(
+                persist=persist,
                 tenant_id=tenant_id,
                 artifact_ref=artifact_ref,
                 action=action,
@@ -350,6 +355,7 @@ async def resolve_effective_lifecycle(
     class_action = _retention_class_action(event_retention_class)
     if class_action:
         return await _finalize(
+            persist=persist,
             tenant_id=tenant_id,
             artifact_ref=artifact_ref,
             action=class_action,
@@ -364,6 +370,7 @@ async def resolve_effective_lifecycle(
         storage_action = _obj_action(storage_policy)
         if storage_action:
             return await _finalize(
+                persist=persist,
                 tenant_id=tenant_id,
                 artifact_ref=artifact_ref,
                 action=storage_action,
@@ -380,6 +387,7 @@ async def resolve_effective_lifecycle(
         else (_obj_action(platform_default) or PLATFORM_DEFAULT_ACTION)
     )
     return await _finalize(
+        persist=persist,
         tenant_id=tenant_id,
         artifact_ref=artifact_ref,
         action=platform_action,
@@ -390,6 +398,7 @@ async def resolve_effective_lifecycle(
 
 async def _finalize(
     *,
+    persist: bool = True,
     tenant_id: str,
     artifact_ref: Optional[str],
     action: str,
@@ -414,7 +423,8 @@ async def _finalize(
         reason_codes=list(reason_codes),
         policy_version=POLICY_VERSION,
     )
-    resolution.decision_ref = await _persist_resolution(resolution)
+    if persist:
+        resolution.decision_ref = await _persist_resolution(resolution)
     return resolution
 
 

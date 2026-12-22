@@ -68,6 +68,7 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PROJECTION_SECTION_STATES,
 )
 from shared.intelligence_projections.registry import ProviderRegistry
 from shared.geo.generated_taxonomy import (
@@ -89,6 +90,12 @@ GEOGRAPHIC_SUBJECT_KINDS = ("entity", "population", "source")
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary",
     "state",
+    "activity_density",
+    "journeys",
+    "campaigns",
+    "profiles",
+    "value",
+    "risk",
     "timeline",
     "evidence",
     "findings",
@@ -111,6 +118,26 @@ LOCATION_REQUIRED_SLOT_IDS: tuple[str, ...] = (
     "evidence_trace",
 )
 
+# Slots whose content comes from an authority beyond the shared location
+# authorities (Gold heatmap, journeys, campaigns, identity, economic and risk
+# facts) render in their own section. The shared ``state`` section is bound by
+# every location slot, so it may only cite the authorities they all share;
+# carrying another slot's authority there would put that authority's content
+# into slots that do not own it.
+SLOT_SCOPED_SECTION_IDS: tuple[str, ...] = (
+    "activity_density",
+    "journeys",
+    "campaigns",
+    "profiles",
+    "value",
+    "risk",
+)
+_SHARED_STATE_AUTHORITIES: tuple[str, ...] = (
+    "locations",
+    "context_capsules",
+    "geo_temporal_timezone_assertions",
+)
+
 _UNSUPPORTED_SLOT_REASONS = {
     # LocationFact, geocoding, and context-capsule authorities do not persist
     # a tenant-scoped timezone mapping. The temporal kernel validates zones,
@@ -126,10 +153,10 @@ _UNSUPPORTED_SLOT_REASONS = {
     "normalization": "location_normalization_lineage_unavailable",
 }
 
-# The registry surface modes geographic360 supports — window/compare/relative
-# only, no knowledge-time ``as_of`` reconstruction (that belongs to the
-# temporal360 dependency).
-SUPPORTED_TEMPORAL_MODES: frozenset[str] = frozenset({"window", "compare", "relative"})
+# The registry surface modes geographic360 supports. ``as_of`` composes on the
+# historical graph state (GraphHistoryReplay, via geographic360.history); this
+# provider owns no knowledge-time engine of its own (C3).
+SUPPORTED_TEMPORAL_MODES: frozenset[str] = frozenset({"window", "as_of", "compare", "relative"})
 
 # Precision-state vocabulary a location fact row may carry.
 STATE_FULL = "full"
@@ -731,6 +758,46 @@ def _label(row: LocationRow) -> str:
     return ", ".join(parts)
 
 
+def _related_slot_claims(
+    request: ProjectionRequest, related_slots: Any
+) -> list[ClaimEnvelope]:
+    """One exact claim per related slot whose join read is available.
+
+    The related reader marks a slot available only for an exact, complete
+    join; its scope, freshness and history limits stay on the slot's reason.
+    """
+    claims: list[ClaimEnvelope] = []
+    if not isinstance(related_slots, dict):
+        return claims
+    for slot_id in sorted(related_slots):
+        slot = related_slots[slot_id]
+        if not isinstance(slot, dict) or slot.get("state") != "available":
+            continue
+        refs = [
+            EvidenceRef.model_validate(raw)
+            for raw in slot.get("evidenceRefs") or []
+            if isinstance(raw, dict)
+        ]
+        if not refs:
+            continue
+        content = slot.get("content") if isinstance(slot.get("content"), dict) else {}
+        join_basis = content.get("joinBasis") or "exact_tenant_scoped_join"
+        claims.append(
+            ClaimEnvelope(
+                id=f"geographic.related.{slot_id}",
+                kind=f"geographic_related_{slot_id}",
+                subject=request.subject,
+                evidenceRefs=refs,
+                claims=[
+                    f"the location's {slot_id} context joins exactly ({join_basis}); "
+                    f"{slot.get('reasonCode') or 'limits disclosed'}"
+                ],
+                domainSlotIds=[slot_id],
+            )
+        )
+    return claims
+
+
 def _primary_row(rows: list[LocationRow]) -> Optional[LocationRow]:
     """The subject's primary "where": highest-priority role, then most recent.
 
@@ -796,6 +863,9 @@ class Geographic360Provider:
         # Injected canonical reader (test seam); the default is the G4.5
         # store-backed reader over canonical location facts.
         self._reader = reader if reader is not None else GeographicLocationReader()
+        # "as of" reads graph history only on the canonical default path; a
+        # custom reader must answer as_of itself (no hidden history reads).
+        self._history_enabled = use_default_reader
         # Only the default production path receives the independent Gold
         # activity reader. A test/custom location reader must inject its
         # activity authority explicitly, preventing hidden cross-source reads.
@@ -839,6 +909,16 @@ class Geographic360Provider:
             if request.temporalMode in SUPPORTED_TEMPORAL_MODES
             else "window"
         )
+        from graph.geographic360.history import as_of_anchor, historical_view
+
+        as_of = as_of_anchor(request) if surface_mode == "as_of" else None
+        history_warning: Optional[str] = None
+        if surface_mode == "as_of" and not (as_of and self._history_enabled):
+            # No knowledge instant (or no history authority on this path):
+            # answer the current window and say so, never pass it off as history.
+            history_warning = "as_of_without_history_answered_as_window"
+            surface_mode = "window"
+            as_of = None
 
         if context.tenantId != tenant_id or context.projectionId != self.projection_id:
             # ProjectionContext is part of the tenant authorization boundary.
@@ -849,8 +929,21 @@ class Geographic360Provider:
                 posture=None,
                 missing_reason="the geographic request and projection context scope did not match",
             )
+        elif as_of is not None:
+            try:
+                view = await historical_view(tenant_id, subject.kind, subject.id, as_of)
+            except Exception:  # noqa: BLE001 - history is fail-closed, never current data
+                view = GeographicView(
+                    kind=subject.kind, id=subject.id, posture=None,
+                    missing_reason="graph history could not be reconstructed for this instant",
+                )
         else:
             view = await self._safe_view(tenant_id, subject.kind, subject.id)
+        if history_warning:
+            view = GeographicView(
+                kind=view.kind, id=view.id, posture=view.posture,
+                missing_reason=view.missing_reason or history_warning,
+            )
         posture = view.posture
         rows = _render_history(posture, self._cap) if posture is not None else []
         activity_read = await self._safe_activity_density(
@@ -891,31 +984,35 @@ class Geographic360Provider:
             ),
         )
 
+        state_section, slot_sections = self._state_section(
+            request,
+            view,
+            rows,
+            activity_slot,
+            timezone_slot=timezone_slot,
+            normalization_slot=normalization_slot,
+            related_slots=related_slots,
+        )
         sections = [
             self._summary_section(request, view, rows, surface_mode),
-            self._state_section(
-                request,
-                view,
-                rows,
-                activity_slot,
-                timezone_slot=timezone_slot,
-                normalization_slot=normalization_slot,
-                related_slots=related_slots,
-            ),
+            state_section,
+            *slot_sections,
             self._timeline_section(request, view, rows),
             self._evidence_section(view),
             self._findings_section(request, view, rows),
             ProjectionSection(
                 id="normalization",
+                # Complete recorded lineage is available; partial stays
+                # degraded; no lineage at all is unknown.
                 state=(
-                    "degraded"
-                    if normalization_slot.get("state") == "degraded"
+                    normalization_slot.get("state")
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else "unknown"
                 ),
                 title="Location normalization lineage",
                 content=(
                     normalization_slot
-                    if normalization_slot.get("state") == "degraded"
+                    if normalization_slot.get("state") in {"available", "degraded"}
                     else None
                 ),
                 warnings=(
@@ -935,6 +1032,7 @@ class Geographic360Provider:
         )
         if timezone_claim is not None:
             claims.append(timezone_claim)
+        claims.extend(_related_slot_claims(request, related_slots))
 
         return ProjectionResult(
             projectionId=self.projection_id,
@@ -1050,8 +1148,12 @@ class Geographic360Provider:
         timezone_slot: Optional[dict[str, Any]] = None,
         normalization_slot: Optional[dict[str, Any]] = None,
         related_slots: Optional[dict[str, dict[str, Any]]] = None,
-    ) -> ProjectionSection:
-        """state — typed per-dimension state (unknown != empty != 0 != missing)."""
+    ) -> tuple[ProjectionSection, list[ProjectionSection]]:
+        """state — typed per-dimension state (unknown != empty != 0 != missing).
+
+        Returns the shared state section and one section per slot-scoped slot
+        (``SLOT_SCOPED_SECTION_IDS``), each citing only its own authorities.
+        """
         posture = view.posture
         dims: list[dict[str, Any]] = []
 
@@ -1186,22 +1288,52 @@ class Geographic360Provider:
             normalization_slot=normalization_slot,
             related_slots=related_slots,
         )
-        authorities = ["locations", "context_capsules"]
-        if activity_density_slot.get("evidenceRefs"):
-            authorities.append("gold_temporal_heatmap")
-        authorities.append("geo_temporal_timezone_assertions")
-        for slot in (related_slots or {}).values():
-            for authority in slot.get("canonicalAuthorities", []):
+        slot_sections: list[ProjectionSection] = []
+        for slot_id in SLOT_SCOPED_SECTION_IDS:
+            slot = required_slots.get(slot_id)
+            if slot is None:
+                continue
+            authorities = list(_SHARED_STATE_AUTHORITIES)
+            if slot_id == "activity_density" and slot.get("evidenceRefs"):
+                authorities.append("gold_temporal_heatmap")
+            for authority in slot.get("canonicalAuthorities", []) or []:
                 if isinstance(authority, str) and authority not in authorities:
                     authorities.append(authority)
-        return ProjectionSection(
+            slot_state = slot.get("state")
+            slot_sections.append(
+                ProjectionSection(
+                    id=slot_id,
+                    state=(  # type: ignore[arg-type]
+                        slot_state
+                        if slot_state in PROJECTION_SECTION_STATES
+                        else "degraded"
+                        if slot_state == "partial"
+                        else "unknown"
+                    ),
+                    title=f"Location {slot_id.replace('_', ' ')}",
+                    content=slot,
+                    warnings=[str(slot["reasonCode"])] if slot.get("reasonCode") else None,
+                    canonicalAuthorityRefs=authorities,
+                )
+            )
+        shared_slots = {
+            slot_id: slot
+            for slot_id, slot in required_slots.items()
+            if slot_id not in SLOT_SCOPED_SECTION_IDS
+        }
+        state_section = ProjectionSection(
             id="state",
             state=worst,  # type: ignore[arg-type]
             title="Geographic state",
-            content={"dimensions": dims, "requiredSlots": required_slots},
+            content={
+                "dimensions": dims,
+                "requiredSlots": shared_slots,
+                "slotScopedSections": list(SLOT_SCOPED_SECTION_IDS),
+            },
             warnings=[d["reason"] for d in dims if d["reason"] is not None] or None,
-            canonicalAuthorityRefs=authorities,
+            canonicalAuthorityRefs=list(_SHARED_STATE_AUTHORITIES),
         )
+        return state_section, slot_sections
 
     def _timeline_section(
         self,
@@ -1905,13 +2037,15 @@ def _activity_density_projection(
     if freshness_state == "stale":
         slot_state = "stale"
         reason_code = freshness_reason or "temporal_activity_density_stale"
-    else:
+    elif invalid_or_unscoped or location_link_missing or not read.complete:
         slot_state = "degraded"
-        reason_code = (
-            "temporal_activity_density_read_incomplete"
-            if invalid_or_unscoped or location_link_missing or not read.complete
-            else "temporal_activity_density_location_linked_coverage_partial"
-        )
+        reason_code = "temporal_activity_density_read_incomplete"
+    else:
+        # A complete exact read: every returned bin names the exact canonical
+        # location fact, and the place producer writes every recorded
+        # observation of that fact into its bin.
+        slot_state = "available"
+        reason_code = None
     slot = {
         "state": slot_state,
         "reasonCode": reason_code,
@@ -2498,7 +2632,9 @@ def _normalization_lineage_projection(
             evidenceRefs=evidence_refs,
             claims=[
                 (
-                    "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
+                    "Canonical location facts expose their recorded transformation version, validation version, raw record reference and write timestamp."
+                    if lineage_complete
+                    else "Canonical location facts expose their recorded transformation version and write timestamp; validation and raw-record lineage remain partial."
                     if any("normalizationVersion" in entry for entry in entries)
                     else "Canonical location facts expose source observation or evidence links, but no transformation version or normalization timestamp; normalization coverage is partial."
                 )

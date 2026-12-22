@@ -235,6 +235,7 @@ async def validate(
         action=body.action,
         resource=body.resource,
         amount=body.amount,
+        tenant_id=tenant.tenant_id,
     )
     topic = Topic.DELEGATION_VALIDATED if decision.allowed else Topic.DELEGATION_REJECTED
     await producer.publish(Event(

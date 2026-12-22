@@ -1,4 +1,4 @@
-import { CATALOG_ENTRIES, EXPERIENCE_CATEGORY_ORDER } from "@aether/shared";
+import { CATALOG_ENTRIES, EXPERIENCE_CATEGORY_ORDER } from "@olympuslabs/aether-shared";
 
 /**
  * Public /integrations directory — DERIVED VIEW of the canonical catalog.
@@ -105,6 +105,7 @@ export const EXPERIENCE_LABELS: Readonly<Record<ExperienceToken, string>> = {
   social_community: "Social",
   customer_support: "Customer support",
   work_operations: "Work & operations",
+  markets_trading: "Markets & trading",
 };
 
 export interface ConnectorRecord {

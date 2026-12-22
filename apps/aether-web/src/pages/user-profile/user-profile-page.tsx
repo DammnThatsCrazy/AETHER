@@ -47,6 +47,8 @@ import {
   type ProfileIdentity,
 } from './profile-model';
 import { ProfileNetworkMap, neighbourHref } from './profile-network-map';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
+import { ProfileTradingActivityPanel, ProfileTradingReconciliationPanel } from '@aether-app/features/trading';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -335,7 +337,7 @@ export function SemanticSentimentSection({ userId }: { userId: string }) {
 export type ProfileTab =
   | 'overview' | 'timeline' | 'journeys' | 'agents' | 'network' | 'identity'
   | 'sessions' | 'communications' | 'social' | 'wallets' | 'financials' | 'behavioral'
-  | 'attribution' | 'outcomes' | 'defi' | 'funnel' | 'protocols' | 'insights';
+  | 'attribution' | 'outcomes' | 'defi' | 'funnel' | 'protocols' | 'insights' | 'frames';
 
 function scoreTone(score: number, invert: boolean): Tone {
   const good = invert ? score < 0.4 : score >= 0.7;
@@ -1117,7 +1119,11 @@ function BehavioralTab({ userId }: { userId: string }) {
           <p className="text-sm text-text-secondary mb-3">{fmt(why.behavioral_context)}</p>
         )}
         {why.overall_confidence !== undefined && (
-          <p className="text-xs text-text-muted mb-3">Overall confidence: {Math.round(Number(why.overall_confidence) * 100)}%</p>
+          <p className="text-xs text-text-muted mb-3">
+            {typeof why.overall_confidence === 'number' && Number.isFinite(why.overall_confidence)
+              ? <>Overall confidence: {Math.round(why.overall_confidence * 100)}%</>
+              : <>Overall confidence: not scored</>}
+          </p>
         )}
         {topSignals.length === 0
           ? <p className="text-xs text-text-muted">No behavioral signals were returned.</p>
@@ -1634,6 +1640,8 @@ function DeFiTab({ userId, window }: { userId: string; window: string }) {
 
   return (
     <div className="space-y-6">
+      <ProfileTradingActivityPanel entityId={userId} />
+      <ProfileTradingReconciliationPanel entityId={userId} />
       <Section title="DeFi tier" loading={tl} error={te}>
         <div className="flex items-center gap-4">
           {tierSummary.tier
@@ -2046,14 +2054,15 @@ const MORE_TABS: ReadonlyArray<readonly [ProfileTab, string]> = [
   ['behavioral', 'Behavior'],
   ['attribution', 'Attribution'],
   ['outcomes', 'Outcomes'],
-  ['defi', 'DeFi'],
+  ['defi', 'Trading & DeFi'],
   ['funnel', 'Funnel'],
   ['protocols', 'Protocols'],
   ['insights', 'Insights'],
+  ['frames', '360 frames'],
 ];
 
 /** Older links used the legacy tab values; they land on the v2 equivalent. */
-const TAB_ALIASES: Record<string, ProfileTab> = { relationships: 'network', graph: 'network' };
+const TAB_ALIASES: Record<string, ProfileTab> = { relationships: 'network', graph: 'network', trading: 'defi' };
 
 const ALL_TABS = new Set<string>([...PRIMARY_TABS, ...MORE_TABS].map(([k]) => k));
 
@@ -2397,6 +2406,20 @@ export function UserProfilePage() {
           {tab === 'funnel' && <FunnelTab userId={userId} window={window} />}
           {tab === 'protocols' && <ProtocolsTab userId={userId} window={window} />}
           {tab === 'insights' && <InsightsTab userId={userId} window={window} />}
+          {tab === 'frames' && (
+            <div className="ae-legacy">
+              <ExperienceFrameGroup
+                frames={[
+                  { surfaceId: 'profile360', kind: 'entity' },
+                  { surfaceId: 'communications360', kind: 'profile' },
+                  { surfaceId: 'risk360', kind: 'entity' },
+                  { surfaceId: 'value360', kind: 'entity' },
+                  { surfaceId: 'social360', kind: 'entity' },
+                ]}
+                subjectId={userId}
+              />
+            </div>
+          )}
         </div>
       </div>
     </GlassPage>

@@ -831,3 +831,20 @@ groups:
         annotations:
           summary: "Payment outbox relay claiming rows but publishing none"
           description: "The transactional outbox relay has claimed rows without publishing any for 15m — canonical payment event delivery is stalled."
+
+  # WO-15 agent communication. Observation only: these alerts tell operators
+  # what agents did; nothing here blocks, relays or answers a message.
+  - name: aether_agent_communication
+    rules:
+      # A structural analysis found an agent messaging a peer outside its run's
+      # declared tree (the roster in force), cited with the roster and the
+      # initiating message. Informational: the contact may be legitimate.
+      - alert: AgentCommunicationOffRosterContact
+        expr: sum by (tenant_id) (increase(agent_communication_off_roster_contacts_total[15m])) > 0
+        for: 0m
+        labels:
+          severity: info
+          plane: agent_communication
+        annotations:
+          summary: "Agent contacted a peer outside its declared run tree"
+          description: "Tenant {{ $labels.tenant_id }}: {{ $value }} off-roster agent contact(s) in 15m. Review the contact assessments in the latest agent communication analysis; the contact is not blocked."

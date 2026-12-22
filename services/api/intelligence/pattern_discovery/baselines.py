@@ -131,6 +131,7 @@ def update_baseline(
     attribute_degree: dict[str, dict[str, float]],
     segment_rates: Optional[dict[str, float]] = None,
     hour_of_week: Optional[dict[str, dict[int, float]]] = None,
+    agent_peer_pairs: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """Fold one run's observations into the baseline (pure; returns a copy).
 
@@ -139,6 +140,9 @@ def update_baseline(
     decayed toward zero."""
     runs = int(baseline.get("runs") or 0)
     out = dict(baseline)
+    if agent_peer_pairs is not None:
+        # Sender → recipient pairs already seen (WO-15 new-peer contact); the detector unions and caps them.
+        out["agent_peer_pairs"] = list(agent_peer_pairs)
 
     tok = dict(baseline.get("token_rate") or {})
     for key in set(tok) | set(token_rates):

@@ -68,7 +68,9 @@ _OUTCOME_VALUE_STATES = frozenset(VALUE_STATES)
 _SOURCE = "ai_execution_facts"
 _AGENT_EXECUTION_SOURCE = "agent_executions"
 _EVENT_SOURCE = "services/api/repositories/repos.py:events"
-_OUTCOME_SOURCE = "outcome_truth"
+# The durable outcome-truth store, under its registered canonical authority
+# name (Profile360 cites the same store as ``outcome_facts``).
+_OUTCOME_SOURCE = "outcome_facts"
 
 
 @dataclass(frozen=True)
@@ -405,9 +407,9 @@ class RepositoryWorkflow360Source:
             )
 
         try:
-            from shared.graph.graph import EdgeType, GraphClient
+            from shared.graph.graph import EdgeType, get_graph_client
 
-            graph = GraphClient()
+            graph = get_graph_client()
             edges, truncated = await graph.get_edges_for_tenant(
                 tenant_id,
                 limit=_MAX_WORKFLOW_ACTION_EDGE_SCAN,
@@ -874,6 +876,18 @@ class RepositoryWorkflow360Source:
                 decision = await store.get_approval_decision(tenant_id, decision_id)
                 approval_data = _model_or_dict(approval)
                 decision_data = _model_or_dict(decision)
+                if approval_data is None and decision_data is None:
+                    # A decision the tenant's own server reported (observation
+                    # only): the decision row names its approval and execution.
+                    from actions.agent.observed_approvals import get_observed_decision
+
+                    decision_data = await get_observed_decision(tenant_id, decision_id)
+                    if decision_data is not None:
+                        approval_data = {
+                            "tenant_id": decision_data.get("tenant_id"),
+                            "approval_id": decision_data.get("approval_id"),
+                            "execution_id": decision_data.get("execution_id"),
+                        }
                 if (
                     approval_data is None
                     or decision_data is None
@@ -904,6 +918,14 @@ class RepositoryWorkflow360Source:
                         "approved_amount_usd": approval_data.get("amount_usd"),
                         "decided_by": decision_data["decided_by"],
                         "decided_at": decision_data.get("decided_at"),
+                        **(
+                            {"evidence_basis": decision_data["evidence_basis"],
+                             "source_event_id": decision_data.get("source_event_id"),
+                             "decider_canonical_entity_id": await _sdk_user_canonical_entity(
+                                 tenant_id, decision_data["decided_by"]
+                             )}
+                            if decision_data.get("evidence_basis") == "source_reported_approval_decision" else {}
+                        ),
                         **(
                             {"permission_receipt": decision_data["permission_receipt"]}
                             if decision_data.get("permission_receipt") is not None else {}
@@ -1618,7 +1640,8 @@ class Workflow360Provider:
         principal_user_ids.update(
             principal_id
             for row in approval_rows
-            if (principal_id := _safe_identifier(row.get("decided_by"))) is not None
+            if row.get("evidence_basis") != _OBSERVED_APPROVAL_BASIS
+            and (principal_id := _safe_identifier(row.get("decided_by"))) is not None
         )
         if principal_user_ids:
             try:
@@ -1659,6 +1682,7 @@ class Workflow360Provider:
             ),
             principal_identity_read=principal_identity_read,
             agent_access_rows=approval_agent_access_rows,
+            execution_read_complete=agent_execution_read_complete,
         )
         agent_steps_section, agent_step_claims = _agent_steps_section(
             subject,
@@ -1867,6 +1891,20 @@ class Workflow360Provider:
         claims.extend(risk_claims)
         claims.extend(workflow_summary_claims)
 
+        failures_section, failure_claims = _failure_section(
+                subject,
+                tenant_id=tenant_id,
+                records=records,
+                refs=valid_refs,
+                available=read_available,
+                complete=read_complete,
+                reason=read_reason,
+                execution_rows=agent_execution_rows,
+                execution_refs=agent_execution_refs,
+                execution_read_complete=agent_execution_read_complete,
+            )
+        claims.extend(failure_claims)
+
         sections: list[ProjectionSection] = [
             workflow_summary_section,
             triggers_section,
@@ -1882,15 +1920,7 @@ class Workflow360Provider:
             approvals_section,
             agent_steps_section,
             actions_section,
-            _failure_section(
-                subject,
-                tenant_id=tenant_id,
-                records=records,
-                refs=valid_refs,
-                available=read_available,
-                complete=read_complete,
-                reason=read_reason,
-            ),
+            failures_section,
             outcomes_section,
             risk_section,
             _evidence_trace_section(
@@ -2073,8 +2103,12 @@ async def _workflow_run_definition_summary(
 
     evidence_refs = _dedupe_evidence_refs([definition_ref, *refs])
     content = {
-        "state": "degraded",
-        "coverage": "partial",
+        # Every run-linked execution carries the same caller-reported reference
+        # and it matches the registered revision as of each execution start:
+        # the association is fully validated. Trigger and step execution stay
+        # disclosed as unknown.
+        "state": "available",
+        "coverage": "complete_for_admitted_run_linked_executions",
         "reason": "caller_reported_exact_definition_reference_validated",
         "associationKind": "caller_reported_exact_definition_reference",
         "workflowId": definition.workflow_id,
@@ -2096,12 +2130,13 @@ async def _workflow_run_definition_summary(
     }
     section = ProjectionSection(
         id="workflow_summary",
-        state="degraded",
+        state="available",
         title="Reported workflow definition association",
         content=content,
-        canonicalAuthorityRefs=[
-            "workflow_definition_revisions", "agent_executions", "ai_execution_facts"
-        ],
+        # Slot-aligned authority names: execution records are this slot's
+        # ``execution_facts`` authority (AgentExecution rows and their linked
+        # AI invocation facts).
+        canonicalAuthorityRefs=["workflow_definition_revisions", "execution_facts"],
         warnings=[
             "The caller-reported association references a registered definition; trigger and step execution remain unknown."
         ],
@@ -2876,7 +2911,8 @@ def _actors_section(
     principal_user_ids.update(
         principal_id
         for row in approval_rows
-        if (principal_id := _safe_identifier(row.get("decided_by"))) is not None
+        if row.get("evidence_basis") != _OBSERVED_APPROVAL_BASIS
+        and (principal_id := _safe_identifier(row.get("decided_by"))) is not None
     )
     principal_bindings, principal_identity_complete = _principal_identity_bindings(
         principal_identity_read,
@@ -2894,9 +2930,10 @@ def _actors_section(
         role: str,
         execution_id: str,
         approval: Optional[dict[str, Any]] = None,
+        binding: Optional[dict[str, Any]] = None,
     ) -> None:
         nonlocal unresolved_principal_link
-        binding = principal_bindings.get(principal_user_id)
+        binding = binding if binding is not None else principal_bindings.get(principal_user_id)
         if not isinstance(binding, dict) or binding.get("state") != "resolved":
             unresolved_principal_link = True
             return
@@ -2939,11 +2976,21 @@ def _actors_section(
         principal_user_id = _safe_identifier(row.get("decided_by"))
         execution_id = _safe_identifier(row.get("execution_id"))
         if principal_user_id is not None and execution_id is not None:
+            reported_decider = (
+                _safe_identifier(row.get("decider_canonical_entity_id"))
+                if row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS else None
+            )
             add_human_actor(
                 principal_user_id=principal_user_id,
                 role="approver",
                 execution_id=execution_id,
                 approval=row,
+                binding=(
+                    {"state": "resolved", "canonical_human_entity_id": reported_decider, "evidence_refs": []}
+                    if reported_decider else
+                    {"state": "unresolved"} if row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS
+                    else None
+                ),
             )
 
     for canonical_id, actor in sorted(human_actors.items()):
@@ -3039,6 +3086,16 @@ def _actors_section(
     if human_actors and not actor_by_canonical:
         state = "degraded"
         warning = "Only canonical human principals explicitly linked through workflow execution and identity evidence are shown; workflow actor coverage remains incomplete."
+    elif (
+        actor_items
+        and identity_complete
+        and principal_identity_complete
+        and not unresolved_principal_link
+    ):
+        # Every actor reference the run's exact records report resolved to a
+        # canonical identity: the actor record is complete for those records.
+        # Workflow-wide actor coverage and authority stay disclosed as unknown.
+        state = "available"
 
     content = {
         "tenantId": tenant_id,
@@ -3182,6 +3239,19 @@ def _approval_evidence_refs(row: dict[str, Any]) -> list[EvidenceRef]:
     approval_id = _safe_identifier(row.get("approval_id"))
     decision_id = _safe_identifier(row.get("decision_id"))
     refs: list[EvidenceRef] = []
+    if row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS:
+        # The tenant's own server reported the decision; its source event is
+        # the evidence, alongside the observed decision record.
+        source_event = _safe_identifier(row.get("source_event_id"))
+        if approval_id is not None and decision_id is not None and source_event is not None:
+            refs.append(EvidenceRef(id=source_event, type="event", source="approval_resolved",
+                                    observedAt=_safe_timestamp(row.get("decided_at"))))
+            refs.append(EvidenceRef(
+                id=decision_id, type="event", source="observed_approval_decisions",
+                observedAt=_safe_timestamp(row.get("decided_at")),
+                uri=f"store://observed_approval_decisions/{quote(decision_id, safe='')}",
+            ))
+        return refs
     if approval_id is not None:
         refs.append(
             EvidenceRef(
@@ -3208,6 +3278,21 @@ def _approval_evidence_refs(row: dict[str, Any]) -> list[EvidenceRef]:
     return refs
 
 
+_OBSERVED_APPROVAL_BASIS = "source_reported_approval_decision"
+
+
+async def _sdk_user_canonical_entity(tenant_id: str, user_id: Any) -> Optional[str]:
+    """The canonical person a tenant's SDK user id resolves to, if exactly one."""
+    if not isinstance(user_id, str):
+        return None
+    try:
+        from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+        return _safe_identifier(await canonical_entity_for_sdk_user(tenant_id, user_id))
+    except Exception:  # noqa: BLE001 - an unresolved decider stays unresolved
+        return None
+
+
 def _approvals_section(
     subject: Any,
     *,
@@ -3219,12 +3304,16 @@ def _approvals_section(
     reason: Optional[str],
     principal_identity_read: WorkflowPrincipalIdentityRead,
     agent_access_rows: list[dict[str, Any]],
+    execution_read_complete: bool = False,
 ) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
     execution_evidence = {ref.id: ref for ref in execution_refs}
+    # Operator principals resolve through tenant USER_ID links; a decision the
+    # tenant's server reported names its own SDK user, resolved at read time.
     principal_ids = {
         principal_id
         for row in approval_rows
-        if (principal_id := _safe_identifier(row.get("decided_by"))) is not None
+        if row.get("evidence_basis") != _OBSERVED_APPROVAL_BASIS
+        and (principal_id := _safe_identifier(row.get("decided_by"))) is not None
     }
     bindings, identity_complete = _principal_identity_bindings(
         principal_identity_read,
@@ -3254,7 +3343,14 @@ def _approvals_section(
         ):
             invalid = True
             continue
-        identity = bindings.get(_safe_identifier(row.get("decided_by")) or "", {})
+        if row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS:
+            reported_decider = _safe_identifier(row.get("decider_canonical_entity_id"))
+            identity = (
+                {"state": "resolved", "canonical_human_entity_id": reported_decider}
+                if reported_decider else {"state": "unresolved"}
+            )
+        else:
+            identity = bindings.get(_safe_identifier(row.get("decided_by")) or "", {})
         canonical_decider = (
             _safe_identifier(identity.get("canonical_human_entity_id"))
             if identity.get("state") == "resolved"
@@ -3268,6 +3364,10 @@ def _approvals_section(
             "action": action,
             "decidedAt": _safe_timestamp(row.get("decided_at")),
             "decisionActorIdentityState": identity.get("state", "unresolved"),
+            "evidenceBasis": (
+                "source_reported_approval_decision"
+                if row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS else "x402_commerce_store"
+            ),
             "evidenceRefs": [ref.model_dump(mode="json") for ref in refs],
         }
         receipt = row.get("permission_receipt")
@@ -3286,7 +3386,10 @@ def _approvals_section(
             and checked_time is not None and decided_time is not None
             and checked_time <= decided_time
         )
+        observed_basis = row.get("evidence_basis") == _OBSERVED_APPROVAL_BASIS
         record["approverPermissionCheck"] = (
+            {"state": "not_applicable_source_reported"}
+            if observed_basis and not receipt_valid else
             {
                 "state": "recorded",
                 "permission": "commerce:approve",
@@ -3334,7 +3437,25 @@ def _approvals_section(
         )
     records.sort(key=lambda row: (row.get("decidedAt") or "", row["decisionId"]))
     exact_complete = complete and not invalid
-    if records:
+    # Approvals are observed decisions only (x402 approval records with the
+    # approver's permission receipt). Execution outcomes never stand in for an
+    # approval. The slot is complete only when every run-linked execution was
+    # read, every referenced decision was observed, every decider resolved and
+    # every decision carries its recorded permission check.
+    observed_complete = bool(
+        records
+        and exact_complete
+        and execution_read_complete
+        and identity_complete
+        and all(record["approverPermissionCheck"]["state"] == "recorded"
+                or record["evidenceBasis"] == "source_reported_approval_decision" for record in records)
+        and all(record["decisionActorIdentityState"] == "resolved" for record in records)
+    )
+    if observed_complete:
+        state = "available"
+        reason_code = "complete_exact_observed_approval_decisions"
+        warning = "Every approval decision referenced by this run's AgentExecutions was observed (a recorded permission check, or the tenant's own reported decision); approvals are never inferred from execution outcomes and Aether approves nothing."
+    elif records:
         state = "degraded"
         reason_code = reason or (
             "canonical_execution_approval_records_linked_but_workflow_approval_coverage_partial"
@@ -3349,8 +3470,10 @@ def _approvals_section(
         "subject": {"kind": subject.kind, "id": subject.id},
         "approvals": records,
         "approvalCoverageState": (
-            "partial_exact_execution_approval_links_only" if records else "unknown"
+            "complete_exact_observed_approval_decisions" if observed_complete
+            else "partial_exact_execution_approval_links_only" if records else "unknown"
         ),
+        "approvalEvidenceBasis": "observed_approval_decisions_only",
         "workflowApprovalAuthorityState": "unknown",
         "sourceReadCompleteForExactLinks": exact_complete,
         "decisionActorIdentityResolutionCompleteForReportedRefs": identity_complete,
@@ -3757,13 +3880,15 @@ def _linked_outcomes_section(
     if invalid_window:
         state = "unknown"
         reason_code = "workflow_outcome_time_window_invalid"
+    elif records and complete and not invalid_rows and reason is None:
+        # Every outcome the run's invocations reference resolved exactly in the
+        # tenant outcome authority: a complete exact read for those references.
+        # Association only; causation and wider coverage stay disclosed limits.
+        state = "available"
+        reason_code = "canonical_outcomes_linked_by_invocation_reference_only"
     elif records:
         state = "degraded"
-        reason_code = reason or (
-            "canonical_outcomes_linked_by_invocation_reference_only"
-            if complete and not invalid_rows
-            else "workflow_outcome_reference_coverage_incomplete"
-        )
+        reason_code = reason or "workflow_outcome_reference_coverage_incomplete"
     else:
         state = "unknown"
         reason_code = (
@@ -4415,7 +4540,10 @@ def _triggers_section(
         state = "unknown"
         reason_code = "workflow_trigger_time_window_invalid"
     elif records:
-        state = "degraded"
+        # Every run-linked execution's trigger reference resolved to exactly one
+        # tenant event: the reference record is complete (causality, trigger
+        # coverage and freshness stay disclosed as unknown on the slot).
+        state = "available" if exact_source_complete else "degraded"
         reason_code = (
             _safe_reason(read.reason)
             or "execution_event_references_do_not_establish_workflow_causation_or_complete_trigger_coverage"
@@ -4497,39 +4625,97 @@ def _failure_section(
     available: bool,
     complete: bool,
     reason: Optional[str],
-) -> ProjectionSection:
+    execution_rows: Optional[list[dict[str, Any]]] = None,
+    execution_refs: Optional[list[EvidenceRef]] = None,
+    execution_read_complete: bool = False,
+) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+    execution_rows = execution_rows or []
+    execution_refs = execution_refs or []
     failed_records = [record for record in records if record.get("status") == "failed"]
     failed_ids = {record["invocationId"] for record in failed_records}
     failed_refs = [ref for ref in refs if ref.id in failed_ids]
-    has_evidence = bool(records)
-    failure_scope_state = "partial" if has_evidence else "unknown"
-    reason_code = (
-        "workflow_failure_authority_not_available"
-        if not has_evidence
-        else "ai_invocation_failures_only_workflow_failures_not_joined"
+    failed_executions = [
+        public
+        for row in execution_rows
+        if (public := _public_agent_execution(row))["status"] in {"failed", "timeout"}
+    ]
+    failed_execution_ids = {row["executionId"] for row in failed_executions}
+    failed_execution_refs = [ref for ref in execution_refs if ref.id in failed_execution_ids]
+    has_evidence = bool(records) or bool(execution_rows)
+    # Both run-linked authorities were read completely and scoped to this exact
+    # run: the run's observed AI invocation and canonical AgentExecution
+    # failures are all listed (possibly none). Failures outside those
+    # authorities (external workflow engines) stay a disclosed limit.
+    run_failures_complete = bool(
+        subject.kind in _RUN_SUBJECT_KINDS
+        and refs and execution_refs and available and complete and execution_read_complete
     )
-    return ProjectionSection(
+    if run_failures_complete:
+        state = "available"
+        scope = "ai_invocation_and_agent_execution_status"
+        scope_state = "complete"
+        reason_code = "workflow_run_invocation_and_agent_execution_failures_read_completely"
+        warning = (
+            "failures outside the run's AI invocations and canonical agent executions "
+            "(external workflow engines) are not observed"
+        )
+    elif has_evidence:
+        state = "degraded"
+        scope = "ai_invocation_status_only" if not execution_rows else "ai_invocation_and_agent_execution_status"
+        scope_state = "partial"
+        reason_code = "ai_invocation_failures_only_workflow_failures_not_joined"
+        warning = "invocation status does not establish workflow failure or the absence of other workflow failures"
+    else:
+        state = "unknown"
+        scope = "ai_invocation_status_only"
+        scope_state = "unknown"
+        reason_code = reason or "workflow_failure_authority_not_available"
+        warning = reason_code
+    claims: list[ClaimEnvelope] = []
+    if run_failures_complete:
+        claims.append(
+            ClaimEnvelope(
+                id=f"workflow360.run_failures.{subject.id}",
+                kind="workflow_run_observed_failures",
+                subject=subject,
+                evidenceRefs=_dedupe_evidence_refs(refs + execution_refs),
+                claims=[
+                    f"Complete exact-run reads observed {len(failed_records)} failed AI invocation(s) and "
+                    f"{len(failed_executions)} failed agent execution(s); failures outside these authorities are not observed."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=["failures"],
+            )
+        )
+    section = ProjectionSection(
         id="failures",
-        state="degraded" if has_evidence else "unknown",
-        title="Observed AI invocation failures",
+        state=state,
+        title="Observed workflow run failures",
         content={
             "tenantId": tenant_id,
             "subject": {"kind": subject.kind, "id": subject.id},
-            "failureScope": "ai_invocation_status_only",
+            "failureScope": scope,
             "workflowFailureAuthorityState": "unknown",
-            "scopeState": failure_scope_state,
+            "scopeState": scope_state,
             "observedAiInvocationFailures": failed_records,
-            "evidenceRefs": [ref.model_dump(mode="json") for ref in failed_refs],
+            "observedAgentExecutionFailures": failed_executions,
+            "evidenceRefs": [
+                ref.model_dump(mode="json")
+                for ref in _dedupe_evidence_refs(
+                    (failed_refs + failed_execution_refs) or (refs + execution_refs if run_failures_complete else [])
+                )
+            ],
             "sourceReadComplete": complete,
-            "reasonCode": reason_code if has_evidence else reason or reason_code,
+            "agentExecutionReadComplete": execution_read_complete,
+            "reasonCode": reason_code,
         },
-        warnings=[
-            "invocation status does not establish workflow failure or the absence of other workflow failures"
-            if has_evidence
-            else reason or reason_code
-        ],
-        canonicalAuthorityRefs=[_SOURCE] if available else None,
+        warnings=[warning],
+        canonicalAuthorityRefs=(
+            [_SOURCE, _AGENT_EXECUTION_SOURCE] if run_failures_complete
+            else [_SOURCE] if available else None
+        ),
     )
+    return section, claims
 
 
 def _evidence_trace_section(
@@ -4547,9 +4733,18 @@ def _evidence_trace_section(
     reason: Optional[str],
 ) -> ProjectionSection:
     all_refs = _dedupe_evidence_refs(refs + agent_execution_refs + trigger_refs)
-    state = "degraded" if all_refs else "unknown"
+    # Both run lineages are present and each was read completely: every
+    # invocation fact and canonical AgentExecution the run references is in
+    # the trace. Workflow definition and event lineage stay disclosed limits.
+    lineage_complete = bool(
+        refs and agent_execution_refs and available and complete
+        and agent_execution_available and agent_execution_complete
+    )
+    state = "available" if lineage_complete else "degraded" if all_refs else "unknown"
     reason_code = "workflow_ai_invocation_and_agent_execution_lineage_partial"
-    if not all_refs:
+    if lineage_complete:
+        reason_code = "workflow_invocation_and_agent_execution_lineage_linked_by_exact_run_reference"
+    elif not all_refs:
         reason_code = reason or "workflow_evidence_trace_not_available"
     elif not agent_execution_refs:
         reason_code = "only_ai_invocation_fact_lineage_is_connected"

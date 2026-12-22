@@ -18,14 +18,14 @@ import {
   type SecureStore as SecureStoreInterface,
 } from '@aether/mobile-core';
 
-const config: MobileConfig = {
+export const config: MobileConfig = {
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://operator.aether.example',
   appKind: 'kyber',
   environment: process.env.EXPO_PUBLIC_ENVIRONMENT ?? 'production',
 };
 
 // A separate keystore namespace from the Aether app.
-const secureStore: SecureStoreInterface = {
+export const secureStore: SecureStoreInterface = {
   get: (key) => SecureStore.getItemAsync(`kyber.${key}`),
   set: (key, value) => SecureStore.setItemAsync(`kyber.${key}`, value),
   delete: (key) => SecureStore.deleteItemAsync(`kyber.${key}`),

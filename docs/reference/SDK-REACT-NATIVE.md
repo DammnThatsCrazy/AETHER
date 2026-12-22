@@ -11,11 +11,11 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 9
 toc_depth: 3
 source_hashes:
-  "packages/sdk/react-native/src/bridge.ts": "sha256:7c7d0a50b03eb713c19ffb66168f9d318e64565a88feff1f80a492eb9439a23a"
-  "packages/sdk/react-native/src/index.tsx": "sha256:f4d26aa7381b2af26066e5c995a6486e3a59f7529d0698305dbc0d61e8fbc91e"
+  "packages/sdk/react-native/src/bridge.ts": "sha256:2b077a639ee11fbe9663c1e56950568be57eef7d5b3e320ef92cfde0f2169ac6"
+  "packages/sdk/react-native/src/index.tsx": "sha256:e194497e0710fba511874a35c6b055bfbd4bc1bf22a8f2586e564a574a8a02a3"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
-  "packages/shared/events.ts": "sha256:0d7ed2ce418588cecb617545f6d9694ef28d7d5e37469552073a88c0275305cc"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
 ---
 
 # Aether React Native SDK v0.1.0-alpha.0 — Integration Guide
@@ -23,9 +23,9 @@ source_hashes:
 ## Installation
 
 ```bash
-npm install @aether/react-native-sdk
+npm install @olympuslabs/aether-react-native
 # or
-yarn add @aether/react-native-sdk
+yarn add @olympuslabs/aether-react-native
 ```
 
 ### iOS Setup
@@ -41,12 +41,13 @@ No additional setup required — the native module auto-links.
 ## Quick Start
 
 ```tsx
-import { AetherProvider } from '@aether/react-native-sdk';
+import { AetherProvider } from '@olympuslabs/aether-react-native';
 
 export default function App() {
   return (
     <AetherProvider config={{
-      apiKey: 'your-api-key',
+      apiKey: 'pk_live_...',   // publishable key from onboarding
+      siteId: 'site_...',      // the site the key is bound to
       environment: 'production',
     }}>
       <NavigationContainer>
@@ -57,12 +58,22 @@ export default function App() {
 }
 ```
 
+Onboarding issues the publishable key and site id together, binding the site to
+the bundle ID and application ID of both builds. The key ships inside the app
+and can be read out of it, so the backend accepts it only on requests that
+declare its site: the native SDKs and the JS heartbeat send `siteId` as
+`X-Aether-Site`. Canonical consent receipts (`consent.recordReceipt`) are
+accepted with the same publishable key and also send `X-Aether-Site`; identity
+resolution needs a secret key, so send that from your backend. Events travel
+through the native iOS and Android SDKs, which stamp the canonical envelope
+fields (`sequence`, `schemaVersion`, `surface`) ingestion requires.
+
 ## Core API
 
 ### Event Tracking
 
 ```typescript
-import Aether from '@aether/react-native-sdk';
+import Aether from '@olympuslabs/aether-react-native';
 
 // Custom event
 Aether.track('button_tapped', { buttonId: 'cta-hero', screen: 'home' });
@@ -118,7 +129,7 @@ const fingerprintId = await Aether.getFingerprint();
 ### useAetherContext
 
 ```tsx
-import { useAetherContext } from '@aether/react-native-sdk';
+import { useAetherContext } from '@olympuslabs/aether-react-native';
 
 function MyComponent() {
   const { aether, isInitialized } = useAetherContext();
@@ -134,7 +145,7 @@ function MyComponent() {
 ### useIdentity
 
 ```tsx
-import { useIdentity } from '@aether/react-native-sdk';
+import { useIdentity } from '@olympuslabs/aether-react-native';
 
 function ProfileScreen() {
   const { identity, hydrate, reset } = useIdentity();
@@ -152,7 +163,7 @@ function ProfileScreen() {
 ### useScreenTracking
 
 ```tsx
-import { useScreenTracking } from '@aether/react-native-sdk';
+import { useScreenTracking } from '@olympuslabs/aether-react-native';
 
 function SettingsScreen() {
   useScreenTracking('SettingsScreen');
@@ -168,7 +179,7 @@ Subscribes to the SDK's consent state and re-renders when it changes — useful 
 rendering consent UI without manually wiring `onUpdate` callbacks.
 
 ```tsx
-import { useConsentState } from '@aether/react-native-sdk';
+import { useConsentState } from '@olympuslabs/aether-react-native';
 
 function PrivacyBanner() {
   const { consent } = useConsentState();
@@ -185,7 +196,7 @@ set until another event replaces it or the component unmounts. Use it to greet
 a returning user or restore session state without polling.
 
 ```tsx
-import { useJourneyResumed, type ResolvedIdentity } from '@aether/react-native-sdk';
+import { useJourneyResumed, type ResolvedIdentity } from '@olympuslabs/aether-react-native';
 
 function HomeScreen() {
   const resumed: ResolvedIdentity | null = useJourneyResumed();
@@ -237,13 +248,13 @@ payment, or finality in the graph.
 
 ## Consent Management
 
-Consent purposes are **registry-derived** — the canonical set of 12 purposes
+Consent purposes are **registry-derived** — the canonical set of purposes
 lives in `packages/shared/contracts/consent-registry.json`. Base purposes
 (`analytics`, `marketing`, `personalization`, `web3`, `agent`, `commerce`) can
 be granted together; explicit opt-in purposes (`financial_activity`, `credit`,
 `location`, `economic_observability`, `cross_chain_observability`,
 `fraud_prevention`) **always require separate opt-in** and are never granted by
-`grantAll()` (which grants exactly the six base purposes). Present each
+`grantAll()` (which grants exactly the base purposes, `GRANT_ALL_PURPOSES`). Present each
 explicit opt-in purpose as a separate consent choice in your UI.
 
 ```typescript
@@ -298,6 +309,15 @@ Aether.ecommerce.trackPurchase({
   items: [{ productId: 'sku-001', quantity: 1, price: 29.99 }]
 });
 ```
+
+
+`Aether.ecommerce` forwards to the native SDK through `NativeModules.AetherNative`:
+`trackProductView` / `productViewed` send `product_viewed`, `trackAddToCart` /
+`addToCart` send `cart_item_added`, `trackPurchase` / `orderCompleted` send
+`order_completed`, with flat properties (`id` is sent as `productId`), the same
+as the Web and native SDKs. Earlier versions called a native `AetherEcommerce`
+module that no bridge registers, so these calls were silently dropped. Certified
+against `packages/shared/contracts/sdk-certification-v1.json`.
 
 ## Feature Flags
 
@@ -396,8 +416,9 @@ Aether.trackPushOpened({
 ```typescript
 interface AetherRNConfig {
   apiKey: string;
+  siteId?: string;             // Site a publishable key is bound to; sent as X-Aether-Site
   environment?: 'production' | 'staging' | 'development';
-  endpoint?: string;           // Default: 'https://api.aether.io'
+  endpoint?: string;           // Default: 'https://api.olympuslabsml.com'
   debug?: boolean;
   modules?: {
     screenTracking?: boolean;  // Auto screen tracking
@@ -412,6 +433,9 @@ interface AetherRNConfig {
   };
   manifestPublicKey?: string;  // base64url P-256 key; verifies signed remote-config manifests
                                // (unsigned/invalid manifests rejected, last-known-good kept)
+  deviceIntegrity?: boolean;   // App Attest (iOS) / Play Integrity (Android) device-integrity
+                               // evidence, forwarded to the native SDKs (default off)
+  playIntegrityCloudProjectNumber?: number;  // Play Integrity outside Play distribution
 }
 ```
 
@@ -450,7 +474,7 @@ stable `controlId` is captured — never rendered control text; anything else
 must be passed explicitly via `properties`.
 
 ```tsx
-import { AetherPressable } from '@aether/react-native-sdk';
+import { AetherPressable } from '@olympuslabs/aether-react-native';
 
 <AetherPressable aetherId="cta-checkout" onPress={goToCheckout}>
   <Text>Checkout</Text>
@@ -508,6 +532,8 @@ consent-map exposure alone does not make another event eligible for public
 `/v1/batch` ingestion.
 
 Separately, the 37 agent behavior taxonomy types added for agent behavioral intelligence (objectives, decisions, candidates, authorization, tool retry/switch, execution, quotes and transactions, information and memory references) are `sdkEmitable` for the server agent SDK. Ingestion accepts them, and `agent_subagent_spawned`, only with a validated deployment context; see the [external agent telemetry plane](source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md).
+
+One further event is `sdkEmitable` for client apps: `ai_invocation_client_observed`, a client app's report of one model call (requested and served model, where it ran, status, tokens and an estimated cost, with no prompt or completion content). It is stored apart from server model-call facts, in `ai_client_observations`, is always graded `declared`, and never becomes a server fact; a report whose server fact arrives later is linked to it, not merged. See the [execution explain API](api/EXECUTION_EXPLAIN_API.md).
 
 Agent event properties remain source-asserted. `context.agentDeployment`,
 `paymentIntentId`, `settlementEventId`, `delegationId`, `delegatedToAgentId`,

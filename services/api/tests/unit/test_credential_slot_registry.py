@@ -58,11 +58,13 @@ def test_unknown_slot_and_provider():
     assert set(ADAPTERS.keys()) <= set(known_providers())
     from value.rewards.signer_slots import REWARD_SLOT_DECLARATIONS
     from value.x402.credential_slots import declared_slots as x402_slots
+    from journeys.comms.credential_slots import declared_slots as comms_slots
 
     expected = (
         set(ADAPTERS.keys())
         | set(REWARD_SLOT_DECLARATIONS)
         | set(x402_slots())
+        | set(comms_slots())
     )
     assert set(known_providers()) == expected
 

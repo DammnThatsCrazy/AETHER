@@ -16,9 +16,11 @@ Public paths (health, docs) bypass everything from step 3 onward.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import base64
 import json
+import re
 import threading
 import time
 import uuid
@@ -33,6 +35,7 @@ from shared.context.request_context import (
     LEGACY_REQUEST_ID_HEADER,
     context_from_request,
 )
+from shared.auth import agent_run_pass
 from shared.auth.auth import (
     APIKeyTier, APIKeyValidator, JWTHandler, PlanTier, Role, TenantContext,
     legacy_tier_to_plan,
@@ -64,13 +67,185 @@ _ACCESS_KIT_CAPABILITIES = {
     ("POST", "/v1/continuations"): "continuations.create",
     ("GET", "/v1/continuations/{continuation_id}"): "continuations.get",
     ("POST", "/v1/experience360/frames"): "experience360.frame.read",
+    ("POST", "/v1/profile/resolve"): "profile360.identifier.resolve",
+    # Entity / agent and Relationship Records (WO-06), composed from governed frames.
+    ("GET", "/v1/profile/{entity_id:path}/record"): "records.entity.read",
+    ("GET", "/v1/relationships/{source_entity_id}/{target_entity_id}/record"): "records.relationship.read",
+    # Governed intelligence reads (WO-09).
+    ("GET", "/v1/governed-reads/sources"): "governed.sources.read",
+    ("GET", "/v1/governed-reads/sources/{connection_id}"): "governed.connection.read",
+    ("GET", "/v1/governed-reads/coverage"): "governed.coverage.read",
+    ("GET", "/v1/governed-reads/lineage/agents/{agent_id:path}"): "governed.lineage.read",
+    ("GET", "/v1/governed-reads/graph/changes"): "governed.graph_changes.read",
+    # WO-13 agent attribution reads (decision 4): a model the customer brings
+    # investigates the human -> delegation -> agent -> action graph read-only.
+    # Opening or reviewing a finding, registering a task, reporting an
+    # observation and the agents' own correlation MCP endpoint are not named,
+    # so a CLI- or MCP-marked call to them is refused.
+    ("GET", "/v1/observability/agent/correlation/timeline"): "attribution.timeline.read",
+    ("GET", "/v1/observability/agent/correlation/tasks/{task_ref}/chain"): "attribution.task_chain.read",
+    ("GET", "/v1/observability/agent/correlation/findings"): "attribution.findings.list",
+    ("GET", "/v1/observability/agent/correlation/findings/{finding_id}"): "attribution.finding.read",
+    # Origin attribution reads (Workstream B): explain one request's graded
+    # origin chain and the window's origin coverage. Ingesting records and
+    # account mappings are not named, so the CLI and MCP cannot write them.
+    ("GET", "/v1/observability/agent/origins/requests/{request_ref:path}/explain"): "origins.explain.read",
+    ("GET", "/v1/observability/agent/origins/coverage"): "origins.coverage.read",
+    # WO-15 agent communication metadata reads. Never a body: the payload,
+    # render and translate routes are not named, nor are ingest, analysis runs,
+    # interpretation review or retention, so a CLI- or MCP-marked call to them
+    # is refused.
+    ("GET", "/v1/agent-communications/observations"): "communications.observations.list",
+    ("GET", "/v1/agent-communications/observations/{observation_id}"): "communications.observation.read",
+    ("GET", "/v1/agent-communications/observations/{observation_id}/detail"): "communications.message.read",
+    ("GET", "/v1/agent-communications/agents/{agent_entity_id}/contacts"): "communications.contacts.read",
+    ("GET", "/v1/agent-communications/runs/{run_id}"): "communications.run.read",
+    ("GET", "/v1/agent-communications/analysis"): "communications.analysis.read",
+    ("GET", "/v1/agent-communications/interpretations"): "communications.interpretations.list",
+    # Workstream C domain reads. Each needs a permission beyond ``read``
+    # (campaign:read or analytics), so none is on the delegated OAuth allowlist.
+    ("GET", "/v1/campaign-sources/overview"): "ads.sources.read",
+    ("GET", "/v1/campaigns"): "campaigns.list",
+    ("GET", "/v1/ai-visibility/overview"): "visibility.overview.read",
+    ("GET", "/v1/ai-visibility/gaps"): "visibility.gaps.read",
+    # Workstream E runtime reads: one action's graded runtime story and the
+    # caller's own installations. Both need only ``read``, so delegated
+    # sessions reach them through the read allowlist.
+    ("GET", "/v1/executions/{action_id}/explain"): "executions.explain.read",
+    ("GET", "/v1/devices"): "devices.list.read",
+    # Workstream D attribution reads, through the one shared conversion reader.
+    # The graph route is a POST query (a body of limits), never a write.
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions"): "attribution.conversions.list",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
+    ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
+    ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
+    # WO-18 trading observability reads. Aether observes trading done elsewhere
+    # and never trades. Submitting observations, the tenant registry and the
+    # Dune label feed are not named, so a CLI- or MCP-marked call to them is
+    # refused. Classification is a POST query (a route in the body).
+    ("GET", "/v1/profile/{entity_id}/trading-activity"): "trading.activity.read",
+    ("GET", "/v1/profile/{entity_id}/agent/trading"): "trading.agent.read",
+    ("GET", "/v1/profile/{entity_id}/trading-reconciliation"): "trading.reconciliation.read",
+    ("GET", "/v1/observability/external-accounts/trading-observations/coverage"): "trading.coverage.read",
+    ("GET", "/v1/web3/trading-platforms"): "trading.platforms.read",
+    ("POST", "/v1/web3/classify/trading-platform"): "trading.classify.read",
 }
+# Capabilities whose owning route needs more than ``read``. A delegated MCP
+# OAuth token carries only ``read``, so these routes are never accepted for it:
+# naming a read for the CLI or MCP must not widen what a delegated session reaches.
+_NOT_DELEGATED_CAPABILITIES = frozenset({
+    "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
+    "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
+    "attribution.graph.read",
+    # Reported trading is consent-gated financial activity: kept off delegated
+    # sessions until a delegated audit exists, like Campaign 360.
+    "trading.activity.read", "trading.agent.read", "trading.coverage.read", "trading.reconciliation.read",
+    "trading.platforms.read", "trading.classify.read",
+})
+# Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on
+# purpose: that map drives the per-credential operation cap, which follows the
+# route for every caller (the Aether app and every SDK included). These are
+# recognised by the kernel and audited when the CLI or MCP calls them, never
+# capped here; observations are metered by ingestion itself.
+_ACCESS_KIT_UNCAPPED_ROUTES = {
+    ("POST", "/v1/batch"): "observations.submit",
+    ("GET", "/v1/agent/agents/{agent_ref}/behavior"): "agents.behavior.read",
+    ("GET", "/v1/agent/agents/{agent_ref}/decisions/{decision_id}"): "agents.decision.read",
+    ("GET", "/v1/choice360/decisions/{decision_ref}"): "agents.decision.read",
+}
+# The Access Kit kernel's capability classes. ``act`` (changing something in the
+# world: sending a message, pausing a campaign) is deliberately not offered by
+# the CLI or MCP yet; a call classed ``act`` is refused even if it is named.
+_ACCESS_KIT_CAPABILITY_CLASS = {
+    "observations.submit": "observe",
+    "continuations.create": "write",
+    "auth.sessions.list": "auth",
+    "auth.sessions.revoke": "auth",
+}
+_ACCESS_KIT_ALLOWED_CLASSES = frozenset({"query", "observe", "write", "auth"})
+_ACCESS_KIT_PROTOCOL = {"cli": "cli", "mcp_stdio": "mcp", "mcp_http": "mcp", "access_sdk": "sdk"}
+
+
+
+#: The route that starts a self-serve plan upgrade (Stripe Checkout for the
+#: requested ``plan_tier``): ``POST /v1/billing/checkout``.
+PLAN_UPGRADE_URL = "/v1/billing/checkout"
+_SELF_SERVE_UPGRADE_ORDER = (PlanTier.ALPHA, PlanTier.BETA, PlanTier.GAMMA, PlanTier.DELTA)
+
+
+def next_self_serve_plan(current: PlanTier) -> PlanTier | None:
+    """The next self-serve tier above ``current``; None at or above Delta."""
+    if current not in _SELF_SERVE_UPGRADE_ORDER:
+        return None
+    position = _SELF_SERVE_UPGRADE_ORDER.index(current)
+    return _SELF_SERVE_UPGRADE_ORDER[position + 1] if position + 1 < len(_SELF_SERVE_UPGRADE_ORDER) else None
+
+
+def plan_upgrade_extensions(target: PlanTier | None) -> dict[str, str]:
+    """Problem-details fields that point at a real upgrade route, or nothing.
+
+    Only self-serve tiers can be bought through checkout; contract tiers
+    (Epsilon and above) offer no upgrade link rather than a broken one.
+    """
+    if target is None or target not in _SELF_SERVE_UPGRADE_ORDER[1:]:
+        return {}
+    return {"upgrade_url": PLAN_UPGRADE_URL, "upgrade_method": "POST", "upgrade_plan_tier": target.value}
+
+def _access_kit_capability(method: str, route_template: Optional[str]) -> Optional[str]:
+    key = (method.upper(), route_template)
+    return _ACCESS_KIT_CAPABILITIES.get(key) or _ACCESS_KIT_UNCAPPED_ROUTES.get(key)
+
+
+def _access_kit_class(capability_id: str) -> str:
+    return _ACCESS_KIT_CAPABILITY_CLASS.get(capability_id, "query")
+
+
+def _access_kit_refusal(request: Request, route_template: str) -> Optional[AetherError]:
+    """Refuse a CLI/MCP-marked call that is not a named, offered kernel capability."""
+    surface = request.headers.get("x-aether-access-surface", "")
+    if surface not in _ACCESS_KIT_SURFACES or _is_public_path(route_template):
+        return None
+    capability = _access_kit_capability(request.method, route_template)
+    if capability is not None and _access_kit_class(capability) in _ACCESS_KIT_ALLOWED_CLASSES:
+        return None
+    from shared.common.common import ForbiddenError
+    return ForbiddenError("ACCESS_KIT_CAPABILITY_UNAVAILABLE")
 # POST routes that carry a read body but have no write effect. They are checked
 # against the ``read`` permission, attributed as reads, and (for delegated MCP
 # tokens) eligible for the read-route allowlist. Keep this set exact: a route
 # belongs here only if its handler performs no mutation.
 _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
+    ("POST", "/v1/profile/resolve"),
+    # Campaign graph (legacy and the attribution_v1 view): a bounded query
+    # whose limits sit in the body; it changes nothing.
+    ("POST", "/v1/campaigns/{campaign_id}/graph"),
+    # WO-18 trading route classification: the route travels in the body and
+    # the handler only resolves labels; it changes nothing.
+    ("POST", "/v1/web3/classify/trading-platform"),
+})
+# A signed-in person's own account security: two-step verification and their
+# own sessions. These handlers change only the caller's own user record or the
+# caller's own sessions (tenancy/me/routes.py scopes both to the session's
+# user), so a view-only member needs ``read`` here, not ``write``, as long as
+# the caller is a human session with a user. API keys and service credentials
+# still need ``write``. Keep this set exact.
+_SELF_SECURITY_ROUTES = frozenset({
+    ("POST", "/v1/me/mfa/enroll"),
+    ("POST", "/v1/me/mfa/enroll/confirm"),
+    ("POST", "/v1/me/mfa/disable"),
+    ("POST", "/v1/me/mfa/recovery-codes"),
+    ("DELETE", "/v1/me/sessions/{session_id}"),
+    ("POST", "/v1/me/sessions/revoke-others"),
+})
+# The agent worker's own routes. Its key sits on every worker machine, so a key
+# holding only ``agent:run_update`` reaches these and nothing else: it needs no
+# ``write`` here, and it cannot read tenant data elsewhere. The handlers check
+# the permission and that the run belongs to the key's tenant.
+_AGENT_WORKER_PERMISSION = "agent:run_update"
+_AGENT_WORKER_ROUTES = frozenset({
+    ("GET", "/v1/agent/runs/{run_id}/stop-check"),
+    ("POST", "/v1/agent/runs/{run_id}/status"),
 })
 _UNMETERED_ACCESS_CAPABILITIES = frozenset({"billing.usage.summary.read"})
 _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
@@ -80,8 +255,9 @@ _ACCESS_KIT_SURFACES = frozenset({"cli", "mcp_stdio", "mcp_http", "access_sdk"})
 # scope, user, membership, and tenant status.
 _MCP_OAUTH_READ_ROUTES = frozenset(
     path for (method, path), capability in _ACCESS_KIT_CAPABILITIES.items()
-    if (method == "GET" and capability not in {"auth.sessions.list", "continuations.get"})
-    or (method, path) in _READ_SEMANTIC_POST_ROUTES
+    if capability not in _NOT_DELEGATED_CAPABILITIES
+    and ((method == "GET" and capability not in {"auth.sessions.list", "continuations.get"})
+         or (method, path) in _READ_SEMANTIC_POST_ROUTES)
 )
 
 
@@ -145,14 +321,57 @@ def _token_declares_mcp_audience(token: str) -> bool:
         return False
 
 
+_ACCESS_CLIENT_RE = re.compile(r"^[\x20-\x7e]{1,128}$")
+
+
+def _access_client_label(value: Optional[str]) -> Optional[str]:
+    """A printable, bounded client label (the harness User-Agent), or None."""
+    if not value:
+        return None
+    label = " ".join(value.split())[:128]
+    return label if _ACCESS_CLIENT_RE.match(label) else None
+
+
+_pending_semantic_facts: set[asyncio.Task] = set()
+
+
+def _schedule_access_semantic_fact(metadata: dict[str, Any], tenant_id: str, record_id: str,
+                                   actor_id: Any, actor_type: Any) -> None:
+    """Record the MCP / CLI interaction's semantic fact off the request path (WO-03)."""
+    if metadata.get("protocol") not in ("mcp", "cli"):
+        return
+
+    async def _write() -> None:
+        try:
+            from datetime import datetime, timezone
+
+            from shared.semantic.store import record_access_interaction
+
+            await record_access_interaction(
+                metadata, tenant_id=tenant_id, record_id=record_id,
+                actor_id=str(actor_id) if actor_id else None,
+                actor_type=str(actor_type) if actor_type else None,
+                occurred_at=datetime.now(timezone.utc).isoformat())
+        except Exception as exc:  # noqa: BLE001 - derived store; the audit row is the record
+            logger.warning("access interaction semantic fact not written (%s)", type(exc).__name__)
+
+    try:
+        task = asyncio.get_running_loop().create_task(_write())
+    except RuntimeError:
+        return
+    _pending_semantic_facts.add(task)
+    task.add_done_callback(_pending_semantic_facts.discard)
+
+
 async def _record_access_interaction(request: Request, response: Response) -> dict[str, str]:
     """Best-effort audit, non-billable metering, and event publication for Access Kit calls."""
     surface = request.headers.get("x-aether-access-surface", "")
     route_template = getattr(request.state, "access_route_template", None)
-    capability_id = _ACCESS_KIT_CAPABILITIES.get((request.method.upper(), route_template))
+    capability_id = _access_kit_capability(request.method, route_template)
     tenant = getattr(request.state, "tenant", None)
     if surface not in _ACCESS_KIT_SURFACES or not capability_id or tenant is None:
         return {}
+    interaction_class = _access_kit_class(capability_id)
 
     request_id = getattr(request.state, "request_id", "")
     if not isinstance(request_id, str) or not request_id:
@@ -170,6 +389,8 @@ async def _record_access_interaction(request: Request, response: Response) -> di
     unmetered = capability_id in _UNMETERED_ACCESS_CAPABILITIES
     if unmetered and outcome == "allowed":
         return {}
+    # Observations are metered by ingestion; the interaction is audited only.
+    audit_only = interaction_class == "observe"
     event_type = {
         "allowed": "access.interaction.completed",
         "blocked": "access.interaction.blocked",
@@ -184,13 +405,42 @@ async def _record_access_interaction(request: Request, response: Response) -> di
         }.get(request.method.upper(), "read")
     metadata = {
         "surface": surface,
+        # Protocol-neutral interaction record: the same fields whichever
+        # protocol (CLI, MCP, SDK) carried the call.
+        "protocol": _ACCESS_KIT_PROTOCOL.get(surface, surface),
+        "interaction_class": interaction_class,
         "capability_id": capability_id,
         "operation": operation,
         "outcome": outcome,
         "http_status": status,
         "request_id": request_id,
+        "credential_class": str(getattr(tenant, "credential_class", "") or "legacy"),
     }
+    client = _access_client_label(request.headers.get("x-aether-access-client"))
+    if client:
+        # Self-reported by the calling agent client; evidence, never identity.
+        metadata["client_reported"] = client
     references: dict[str, str] = {}
+
+    if outcome == "allowed":
+        # Per-call origin receipt: proves which accepted call a later origin
+        # record refers to. Minted before the audit write so the receipt ID
+        # lands in the same ledger row. Never changes the response.
+        try:
+            from actions.origin.receipts import RECEIPT_HEADER, mint_for_access_call
+
+            # The authenticated principal is bound as a keyed fingerprint, so
+            # an entry's caller is confirmed only when it names this principal.
+            principal = getattr(tenant, "user_id", None)
+            receipt = await mint_for_access_call(
+                str(tenant.tenant_id), request_id, request.headers.get("x-aether-task-ref"),
+                principal=str(principal) if principal else None,
+            )
+            if receipt is not None:
+                references[RECEIPT_HEADER] = receipt.token
+                metadata["origin_receipt_id"] = receipt.receipt_id
+        except Exception as exc:  # telemetry must not change an authorized result
+            logger.warning("origin receipt mint failed (%s)", type(exc).__name__)
 
     try:
         from governance.security.audit_ledger import AuditLedger
@@ -209,11 +459,13 @@ async def _record_access_interaction(request: Request, response: Response) -> di
             metadata=metadata,
         )
         references["X-Aether-Audit-Event-ID"] = str(audit_event.audit_event_id)
+        _schedule_access_semantic_fact(metadata, tenant.tenant_id, str(audit_event.audit_event_id),
+                                       actor.actor_id, actor.actor_type)
     except Exception as exc:  # telemetry must not change an authorized result
         logger.warning("access interaction audit write failed (%s)", type(exc).__name__)
 
     try:
-        if unmetered:
+        if unmetered or audit_only:
             raise _SkipMetering
         from billing.billing.revops import MeteringService, UsageMeteringEvent
 
@@ -659,6 +911,14 @@ def register_middleware(app: FastAPI) -> None:
         route_template = route_template or request.url.path
         request.state.access_route_template = route_template
 
+        # Access Kit kernel: a call the CLI or MCP marks as theirs must be one
+        # of the kernel's named capabilities, and never an ``act`` capability.
+        # (A signed-in user can still call their own API directly; delegated
+        # MCP tokens are separately limited to named reads.)
+        access_refusal = _access_kit_refusal(request, route_template)
+        if access_refusal is not None:
+            return JSONResponse(status_code=access_refusal.code.value, content=access_refusal.to_dict())
+
         # Bind the request for service-layer code that authorizes against the
         # Kyber workforce plane but is not handed a Request (Noesis). The
         # ContextVar is set on this request's own task context, so it is never
@@ -666,18 +926,41 @@ def register_middleware(app: FastAPI) -> None:
         from governance.security.request_context import bind_current_request
         bind_current_request(request)
 
+        # Graph reads in this request return agent communication metadata only
+        # to a caller holding its permission (set again once authenticated).
+        from shared.graph.graph import set_communication_graph_access
+        set_communication_graph_access(False)
+
+        from governance.kyber.agent import gate as kyber_gate
+
         # --- Auth (skip public paths) ---
-        if not _is_public_path(route_template):
+        if (
+            not _is_public_path(route_template)
+            and (request.method, route_template) not in kyber_gate.PREAUTH_ROUTES
+        ):
             try:
                 registry = get_registry()
-                context = await _authenticate_async(
+                # A Kyber session or the platform agent's key is its own
+                # credential; neither is an Aether tenant's API key.
+                kyber_caller = await kyber_gate.admit(request, route_template)
+                context = kyber_caller or await _authenticate_async(
                     request, registry.jwt_handler, registry.api_key_validator
                 )
             except AetherError as e:
                 return JSONResponse(status_code=e.code.value, content=e.to_dict())
             request.state.tenant = context
-            request.state.tenant_id = context.tenant_id
-            platform_operator = await is_platform_operator(context.tenant_id)
+            # On Kyber routes a tenant is only ever the one a scope names.
+            request.state.tenant_id = (
+                None if kyber_caller is not None and "/kyber" in route_template else context.tenant_id
+            )
+            from shared.agent_communication.contracts import METADATA_PERMISSION
+            try:
+                set_communication_graph_access(bool(context.has_permission(METADATA_PERMISSION)))
+            except Exception:  # noqa: BLE001 - a context that cannot answer is a denial
+                set_communication_graph_access(False)
+            platform_operator = kyber_caller is not None or await is_platform_operator(
+                context.tenant_id
+            )
             request.state.platform_operator = platform_operator
             # PR 2 route policy hook (observe by default; enforced mode denies
             # unclassified / Kyber-mismatch / platform-operator routes). Never raises.
@@ -693,8 +976,13 @@ def register_middleware(app: FastAPI) -> None:
             # They get every service and skip the customer controls below
             # (burst limit, monthly quota/overage metering, ML extraction
             # budget). External tenants are unaffected.
-            if platform_operator:
+            # The same goes for a worker's per-run pass: its stop checks and
+            # reports are Aether's own calls, and a limit reached there would
+            # halt the customer's job.
+            aether_call = platform_operator or context.credential_class == agent_run_pass.CREDENTIAL_CLASS
+            if aether_call:
                 plan_tier = PlanTier.OMEGA
+            if platform_operator:
                 context.plan_tier = PlanTier.OMEGA
                 metrics.increment("platform_operator_request_total")
             request.state.plan_tier = plan_tier
@@ -715,7 +1003,7 @@ def register_middleware(app: FastAPI) -> None:
 
             # --- Burst RPM (per-plan, per-tenant) ---
             rl_result = None
-            if not platform_operator:
+            if not aether_call:
                 try:
                     rl_result = await registry.rate_limiter.check(
                         context.tenant_id, plan_tier,
@@ -751,7 +1039,7 @@ def register_middleware(app: FastAPI) -> None:
                         extensions={
                             "retry_after_seconds": retry_after,
                             "plan_tier": plan_tier.value,
-                            "upgrade_url": "/v1/admin/billing/upgrade",
+                            **plan_upgrade_extensions(next_self_serve_plan(plan_tier)),
                         },
                         headers={
                             **rate_headers,
@@ -814,7 +1102,7 @@ def register_middleware(app: FastAPI) -> None:
                             "required_plan": (
                                 f"{min_plan.plan_id}: {min_plan.display_name}"
                             ),
-                            "upgrade_url": "/v1/admin/billing/upgrade",
+                            **plan_upgrade_extensions(min_plan_tier),
                             "service": gate_result.service_name,
                             "endpoint": request.url.path,
                         },
@@ -823,7 +1111,7 @@ def register_middleware(app: FastAPI) -> None:
                 access_tier_header = gate_result.access_tier
 
             # --- Monthly Quota (meters only, never blocks) ---
-            quota_engine = None if platform_operator else getattr(registry, "quota_engine", None)
+            quota_engine = None if aether_call else getattr(registry, "quota_engine", None)
             if quota_engine is not None:
                 try:
                     quota_result = await quota_engine.check_and_increment(
@@ -914,7 +1202,16 @@ def register_middleware(app: FastAPI) -> None:
                     )
 
         # --- Execute request ---
-        response: Response = await call_next(request)
+        try:
+            await kyber_gate.begin(request)
+        except AetherError as e:
+            return JSONResponse(status_code=e.code.value, content=e.to_dict())
+        try:
+            response: Response = await call_next(request)
+        except Exception:
+            await kyber_gate.finish(request, None)
+            raise
+        await kyber_gate.finish(request, response.status_code)
         response = await _finalize_access_response(request, response)
 
         # --- Response headers ---
@@ -1206,8 +1503,10 @@ def _evaluate_kyber_capability(request: Request, path: str, pol) -> Optional[Aet
         declared = get_capability(capability)
     except Exception:
         declared = None
-    if declared is not None and declared.tenant_scoped:
-        # When the route names a tenant the scope must match it; otherwise the
+    opening_scope = (request.method, path) == ("POST", "/v1/kyber/scopes")
+    if declared is not None and declared.tenant_scoped and not opening_scope:
+        # Opening a scope cannot require one; its own dependency still checks
+        # the capability. When the route names a tenant the scope must match it; otherwise the
         # boundary can only require that SOME scope is active and leaves the
         # precise target to the route's own Kyber dependency, which knows the
         # resource the identifier belongs to.
@@ -1250,6 +1549,57 @@ def _evaluate_kyber_capability(request: Request, path: str, pol) -> Optional[Aet
 # read under /sdk/journey-handoff/journeys/{id} is deliberately NOT here, so a
 # publishable key (which ships in page HTML) can never read handoff records.
 _SDK_HANDOFF_PATHS = frozenset({"/sdk/journey-handoff", "/sdk/journey-handoff/redeem"})
+# Mobile app attestation is called by the native SDKs with the same ingest
+# credential they send events with: issue a challenge, then verify it. Exact
+# paths only; neither route reads tenant records.
+_SDK_DEVICE_INTEGRITY_PATHS = frozenset(
+    {"/sdk/device-integrity/challenge", "/sdk/device-integrity/verify"}
+)
+
+# SDK-facing POSTs a native app makes beside its batches, admitted for a
+# site-bound publishable key so iOS, Android and React Native can ship one
+# instead of a secret key. Each is safe for a publicly readable credential:
+#   * the SDK health heartbeat writes the SDK's own diagnostics and returns
+#     nothing tenant-wide;
+#   * deferred attribution resolve consumes a handoff only for the exact secret
+#     identifier the app presents, and answers unmatched, expired and consumed
+#     handoffs identically, so it is no oracle;
+#   * Apple Ads resolve exchanges a token only the device's AdServices issues.
+#   * the consent receipt POST records the visitor's own receipt (the SDK's
+#     recordReceipt); the consent route refuses any receipt from a publishable
+#     key that names an identified subject, so a lifted key can only speak for
+#     a device's anonymous id, never grant consent for a person.
+# Consent reads and identity lookups stay off this list: they read compliance
+# and identity state, which a key anyone can lift out of an app binary must not.
+# The SDK manifest is public-safe configuration (see the site check below), and
+# every SDK reads it on start. A publishable key may GET it and nothing else
+# under /v1/config.
+_PUBLISHABLE_MANIFEST_PATH = "/v1/config/sdk/manifest"
+
+_PUBLISHABLE_SDK_POST_PATHS = frozenset({
+    "/v1/diagnostics/sdk/heartbeat",
+    # Device-scoped receipts only (enforced by the consent route); the site
+    # binding above still applies.
+    "/v1/consent/records",
+    "/v1/attribution/deferred/resolve",
+    "/v1/attribution/apple-ads/resolve",
+})
+
+
+def _is_publishable_manifest_read(request, path: str, credential_class: str) -> bool:
+    return (
+        credential_class == CREDENTIAL_CLASS_PUBLISHABLE
+        and path == _PUBLISHABLE_MANIFEST_PATH
+        and getattr(request, "method", "GET").upper() == "GET"
+    )
+
+
+def _is_worker_only_key(context: Any) -> bool:
+    """Whether this credential was issued to an agent worker and nothing more."""
+    return (
+        set(getattr(context, "permissions", None) or ()) == {_AGENT_WORKER_PERMISSION}
+        and getattr(context, "role", None) != Role.ADMIN
+    )
 
 
 def _evaluate_route_policy(
@@ -1271,6 +1621,10 @@ def _evaluate_route_policy(
             return None
         from governance.security.route_registry import classify
         from shared.common.common import ForbiddenError
+
+        worker_route = (getattr(request, "method", "GET").upper(), path) in _AGENT_WORKER_ROUTES
+        if not worker_route and _is_worker_only_key(context):
+            return ForbiddenError("ROUTE_POLICY_AGENT_WORKER_SCOPE")
 
         pol = classify(path, getattr(request, "method", None))
         if pol is None:
@@ -1346,10 +1700,18 @@ def _evaluate_route_policy(
 
         credential_class = getattr(context, "credential_class", "legacy")
         if credential_class in ("public_ingest_identifier", CREDENTIAL_CLASS_PUBLISHABLE):
+            publishable_sdk_post = (
+                credential_class == CREDENTIAL_CLASS_PUBLISHABLE
+                and path in _PUBLISHABLE_SDK_POST_PATHS
+                and getattr(request, "method", "GET").upper() == "POST"
+            )
             if (
                 path not in ("/v1/batch", "/v1/track")
                 and not path.startswith("/v1/ingest")
                 and path not in _SDK_HANDOFF_PATHS
+                and not publishable_sdk_post
+                and not _is_publishable_manifest_read(request, path, credential_class)
+                and path not in _SDK_DEVICE_INTEGRITY_PATHS
             ):
                 return ForbiddenError("ROUTE_POLICY_INGEST_IDENTIFIER_SCOPE")
         if credential_class == CREDENTIAL_CLASS_PUBLISHABLE:
@@ -1396,8 +1758,16 @@ def _evaluate_route_policy(
             return ForbiddenError("ROUTE_POLICY_TENANT_MISMATCH")
 
         method = getattr(request, "method", "GET").upper()
-        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if worker_route and context.has_permission(_AGENT_WORKER_PERMISSION):
+            pass
+        elif method in {"POST", "PUT", "PATCH", "DELETE"}:
             if (method, path) in _READ_SEMANTIC_POST_ROUTES:
+                permission = "read"
+            elif (
+                (method, path) in _SELF_SECURITY_ROUTES
+                and credential_class == "human_session"
+                and getattr(context, "user_id", None)
+            ):
                 permission = "read"
             elif path in ("/v1/batch", "/v1/track") or path.startswith("/v1/ingest"):
                 permission = "ingest"
@@ -1405,7 +1775,14 @@ def _evaluate_route_policy(
                 permission = "write"
             if not context.has_permission(permission):
                 return ForbiddenError("ROUTE_POLICY_PERMISSION_REQUIRED")
-        elif pol.tenant_scoped and credential_class != "legacy" and not context.has_permission("read"):
+        elif (
+            pol.tenant_scoped
+            and credential_class != "legacy"
+            and not context.has_permission("read")
+            # A publishable key carries ingest authority only, yet must read
+            # the public-safe SDK manifest; that one GET is admitted above.
+            and not _is_publishable_manifest_read(request, path, credential_class)
+        ):
             return ForbiddenError("ROUTE_POLICY_PERMISSION_REQUIRED")
 
         if pol.audit_required:
@@ -1542,6 +1919,10 @@ async def _authenticate_async(
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         token = auth_header[7:]
+        if token.startswith(agent_run_pass.PREFIX):
+            ctx = _resolve_agent_run_pass(request, token)
+            _remember_credential(request, token)
+            return ctx
         if request.headers.get("x-aether-access-surface") == "mcp_http" and token.count(".") == 2:
             from shared.auth.mcp_service_assertion import verify_mcp_service_assertion
 
@@ -1578,6 +1959,22 @@ async def _authenticate_async(
         return ctx
 
     raise UnauthorizedError("Missing API key or Bearer token")
+
+
+def _resolve_agent_run_pass(request: Request, token: str) -> TenantContext:
+    """Admit an agent worker's per-run pass to that run's own worker routes."""
+    tenant_id, run_id = agent_run_pass.verify(token)
+    route = getattr(request.state, "access_route_template", "")
+    if (
+        (request.method.upper(), route) not in _AGENT_WORKER_ROUTES
+        or request.scope["path"] != route.replace("{run_id}", run_id)
+    ):
+        raise ForbiddenError("Agent run pass is not valid for this route")
+    return TenantContext(
+        tenant_id=tenant_id,
+        permissions=[_AGENT_WORKER_PERMISSION],
+        credential_class=agent_run_pass.CREDENTIAL_CLASS,
+    )
 
 
 async def _resolve_mcp_oauth_token(token: str) -> TenantContext:

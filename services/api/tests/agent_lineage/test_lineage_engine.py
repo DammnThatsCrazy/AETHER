@@ -455,11 +455,12 @@ def test_real_projector_output_flows_through_the_engine():
     projector = AgentExecutionProjector()
 
     def project(event_type, agent, **properties):
+        # Both run inside orch's registered deployment: the worker is a sub-agent.
         result = projector.project({
             "messageId": f"e-{agent}-{event_type}", "tenantId": T, "type": event_type,
             "timestamp": "2026-10-01T10:00:00Z",
-            "validated_agent_deployment": {"agentId": agent, "deploymentId": "dep-1"},
-            "properties": properties, "context": {},
+            "validated_agent_deployment": {"agentId": "orch", "deploymentId": "dep-1"},
+            "properties": {"agentId": agent, **properties}, "context": {},
         })
         assert result is not None
         return result.rows[0]
@@ -468,11 +469,12 @@ def test_real_projector_output_flows_through_the_engine():
         project("agent_subagent_spawned", "orch", parentAgentId="orch", childAgentId="worker"),
         project("agent_tool_invocation_observed", "worker", toolName="read_file", runId="run-1"),
     ]
+    assert [r["agent_id"] for r in rows] == ["orch", "orch/worker"]
     engine = LineageEngine(T)
     engine.upsert_authority(_grant("orch"))
     assert engine.ingest(rows) == 2
     result = engine.resolve()
-    row = _row(engine, "worker")
+    row = _row(engine, "orch/worker")
     assert row["parent_agent_id"] == "orch" and row["root_agent_id"] == "orch"
     assert row["depth"] == 2 and row["agent_run_count"] == 1
     assert row["evidence_count"] == 1
@@ -545,3 +547,102 @@ def test_a_self_grant_over_an_owned_agent_is_not_proof_and_keeps_the_owner():
     assert _row(engine, "a", "human:owner")["attribution_class"] == "verified"
     assert _row(engine, "a", "human:attacker")["attribution_class"] == "unresolved"
 
+
+
+def test_mcp_oauth_subject_becomes_a_principal_claim_resolved_only_by_binding():
+    """Verified MCP OAuth client -> hashed subject claim -> resolver (binding required)."""
+    import hashlib
+
+    from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+
+    subject_hash = hashlib.sha256(b"user-42").hexdigest()
+    namespace = "mcp_oauth:https://auth.example"
+
+    def project(protocol):
+        result = AgentExecutionProjector().project({
+            "messageId": f"e-mcp-{protocol.get('verification')}", "tenantId": T,
+            "type": "agent_tool_invocation_observed", "timestamp": "2026-10-01T10:00:00Z",
+            "validated_agent_deployment": {"agentId": "mcp-agent", "deploymentId": "dep-1"},
+            "properties": {"toolName": "search"}, "context": {},
+            "server_context": {"agent_protocol": protocol},
+        })
+        return result.rows[0]
+
+    verified = project({
+        "protocol": "mcp", "verification": "mcp_oauth_client",
+        "oauth_issuer": "https://auth.example", "principal_subject_hash": subject_hash,
+    })
+    assert verified["reported_principal_ref"] == subject_hash
+    assert verified["reported_principal_namespace"] == namespace
+    assert verified["canonical_principal_entity_id"] is None
+
+    declared = project({"protocol": "mcp", "verification": "mcp_client_info_declared",
+                        "principal_subject_hash": subject_hash})
+    assert declared["reported_principal_ref"] is None
+
+    engine = LineageEngine(T)
+    engine.ingest([verified])
+    engine.resolve()
+    assert _row(engine, "mcp-agent", UNATTRIBUTED)["attribution_class"] == "unresolved"
+
+    engine.upsert_binding(PrincipalBinding(
+        tenant_id=T, kind="claim", principal_entity_id="human:u42", namespace=namespace,
+        claim_ref=subject_hash, evidence_class="DETERMINISTIC_BINDING",
+    ))
+    engine.resolve()
+    assert ("human:u42", "mcp-agent") in engine.rows()
+
+
+def test_node_exposes_execution_verification_mix():
+    engine = LineageEngine(T)
+    engine.ingest([
+        _fact("signed", execution_verification_state="attested"),
+        _fact("mixed", execution_verification_state="deployment_verified"),
+        _fact("mixed", event="agent_task_finished", execution_verification_state="source_reported"),
+        _fact("unsigned", execution_verification_state="source_reported"),
+    ])
+    result = engine.resolve()
+    nodes = {n["agent_entity_id"]: n for n in result.nodes_upserted}
+    assert nodes["signed"]["strongest_execution_verification"] == "attested"
+    assert nodes["signed"]["has_source_reported_facts"] is False
+    assert nodes["mixed"]["strongest_execution_verification"] == "deployment_verified"
+    assert nodes["mixed"]["has_source_reported_facts"] is True
+    assert nodes["unsigned"]["execution_verification_states"] == ["source_reported"]
+
+
+def test_scoped_summaries_equal_a_full_rebuild_across_incremental_passes():
+    """Only touched principals are re-summarized; the latest summary per principal
+    must still equal what a full rebuild computes."""
+    import random as _random
+
+    from actions.agent_lineage import synthetic as SYN
+
+    fixture = SYN.build_fixture(400)
+    facts = list(fixture.facts)
+    _random.Random(3).shuffle(facts)
+
+    def load_authority(engine):
+        for record in fixture.authorities:
+            engine.upsert_authority(record)
+        for binding in fixture.bindings:
+            engine.upsert_binding(binding)
+
+    incremental = LineageEngine(SYN.TENANT)
+    load_authority(incremental)
+    latest: dict = {}
+    third = len(facts) // 3
+    for batch in (facts[:third], facts[third:2 * third], facts[2 * third:], []):
+        incremental.ingest(batch)
+        result = incremental.resolve()
+        for summary in result.summaries:
+            latest[summary["principal_entity_id"]] = summary
+        for principal in result.summaries_removed:
+            latest.pop(principal, None)
+
+    full = LineageEngine(SYN.TENANT)
+    load_authority(full)
+    full.ingest(facts)
+    expected = {s["principal_entity_id"]: s for s in full.resolve().summaries}
+    assert latest.keys() == expected.keys()
+    for principal, summary in expected.items():
+        assert latest[principal] == summary, principal

@@ -197,3 +197,10 @@ def test_build_selected_needs_history_and_python() -> None:
     c = {c["id"]: c for c in sel("services/api/main.py")["checks"]}
     assert c["build-selected"]["base"] is True and c["build-selected"]["python"] is True
     assert c["control-gates"]["node"] is False and c["control-gates"]["python"] is True
+
+
+def test_backend_changes_run_the_suites_that_guard_agent_attribution() -> None:
+    r = sel("services/api/actions/agent_attribution/timeline.py")
+    assert {
+        "agent-correlation-journeys", "backend-unit", "experience360-journeys", "root-baseline-contracts",
+    } <= set(r["suites"])

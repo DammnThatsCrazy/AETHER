@@ -81,6 +81,12 @@
       "description": "An on-chain settlement finalized on its target chain with the expected finality."
     },
     {
+      "id": "purchase_conversion",
+      "domain": "commercial",
+      "name": "Purchase Conversion",
+      "description": "A paid, reconciled order for one buyer, observed from its payment ledger; reversible while it can still be refunded."
+    },
+    {
       "id": "reconciliation_completed",
       "domain": "operational",
       "name": "Reconciliation Completed",

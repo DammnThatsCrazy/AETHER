@@ -7,6 +7,13 @@
   declare the tenant's account for a provider family.
 * ``GET  /v1/observability/agent/correlation/tasks/{task_ref}/chain`` and
   ``.../observations/{observation_id}/chain`` — the evidence-graded chain.
+* ``GET  /v1/observability/agent/correlation/timeline`` — the WO-13 timeline of
+  what a person's agents (or one agent) did: proven links, candidates and gaps.
+* ``POST /v1/observability/agent/correlation/findings`` (and ``GET`` list/one) —
+  open a suspicious-activity finding for a person: evidence and competing
+  hypotheses labelled unusual or unexplained, never a verdict.
+* ``POST /v1/observability/agent/correlation/findings/{finding_id}/review`` —
+  a named reviewer records a conclusion; observations never change.
 * ``GET  /v1/observability/agent/correlation/catalog`` — mapped providers and roles.
 * ``POST /v1/observability/agent/correlation/mcp`` — the MCP endpoint for agents.
 """
@@ -25,7 +32,9 @@ from actions.agentic_observability.foundation import active_tenant_id, require_p
 from actions.agent_correlation.keys import CorrelationKeyError, configured_keyring
 from actions.agent_correlation.mappers import MappingError, catalog
 from actions.agent_correlation.mcp_server import handle_jsonrpc
-from actions.agent_correlation.service import CorrelationService, CorrelationUnavailable
+from actions.agent_correlation.service import (
+    MAX_DELEGATION_ID_LENGTH, CorrelationService, CorrelationUnavailable,
+)
 from config.settings import settings
 
 PREFIX = "/v1/observability/agent/correlation"
@@ -49,6 +58,8 @@ class RegisterTaskRequest(BaseModel):
     agent_platform: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
     agent_ref: Optional[str] = Field(default=None, max_length=128)
     principal_ref: Optional[str] = Field(default=None, max_length=256)
+    #: The grant this task runs under; checked against the record on every read.
+    delegation_id: Optional[str] = Field(default=None, max_length=MAX_DELEGATION_ID_LENGTH)
     description: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -86,6 +97,7 @@ async def register_task(req: RegisterTaskRequest, request: Request) -> dict[str,
             agent_platform=req.agent_platform,
             agent_ref=req.agent_ref,
             principal_ref=req.principal_ref,
+            delegation_id=req.delegation_id,
             description=req.description,
         )
     except CorrelationUnavailable as exc:
@@ -144,6 +156,128 @@ async def observation_chain(observation_id: str, request: Request) -> dict[str, 
     if chain is None:
         raise HTTPException(status_code=404, detail="unknown observation")
     return chain
+
+
+@router.get(f"{PREFIX}/timeline")
+async def agent_timeline(
+    request: Request,
+    principal_entity_id: Optional[str] = None,
+    agent_entity_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Evidence-graded timeline for a person across their agents, or for one agent."""
+    from actions.agent_attribution.reads import GovernedTimelineReads
+    from actions.agent_attribution.timeline import build_agent_timeline
+
+    require_permission(request, "read")
+    principal = (principal_entity_id or "").strip() or None
+    agent = (agent_entity_id or "").strip() or None
+    if not (principal or agent):
+        raise HTTPException(status_code=422, detail="principal_entity_id or agent_entity_id is required")
+    timeline = await build_agent_timeline(
+        active_tenant_id(request),
+        GovernedTimelineReads(correlation=get_service()),
+        principal_entity_id=principal,
+        agent_entity_id=agent,
+    )
+    return timeline.to_dict()
+
+
+class OpenFindingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    principal_entity_id: str = Field(min_length=1, max_length=256)
+
+
+class ReviewFindingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conclusion: str = Field(pattern="^(malicious|benign|needs_more_evidence|dismissed)$")
+    evidence_refs: list[str] = Field(default_factory=list, max_length=25)
+    note: str = Field(default="", max_length=2000)
+
+
+def _communication_allowed(request: Request) -> bool:
+    """Whether the caller holds ``agent_behavior``, the permission the agent
+    communication routes require for the same metadata a finding can carry."""
+    from shared.agent_communication.contracts import METADATA_PERMISSION
+
+    tenant = getattr(request.state, "tenant", None)
+    check = getattr(tenant, "has_permission", None)
+    try:
+        return bool(check(METADATA_PERMISSION)) if callable(check) else False
+    except Exception:  # noqa: BLE001 - an adapter that refuses is a denial
+        return False
+
+
+def _visible(finding: dict[str, Any], allowed: bool) -> dict[str, Any]:
+    from actions.agent_attribution.finding import redact_communication
+
+    return finding if allowed else redact_communication(finding)
+
+
+@router.post(f"{PREFIX}/findings")
+async def open_suspicious_activity_finding(body: OpenFindingRequest, request: Request) -> dict[str, Any]:
+    """Compose a finding from lineage, the timeline and Risk360 signals. No verdict."""
+    from actions.agent_attribution.finding import FindingError, open_finding
+    from actions.agent_attribution.reads import GovernedTimelineReads
+
+    require_permission(request, "write")
+    tenant = request.state.tenant
+    allowed = _communication_allowed(request)
+    try:
+        return _visible(await open_finding(
+            active_tenant_id(request), body.principal_entity_id,
+            opened_by=getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None) or "api_key",
+            timeline_reads=GovernedTimelineReads(correlation=get_service()),
+            communication_allowed=allowed,
+        ), allowed)
+    except FindingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get(f"{PREFIX}/findings")
+async def list_suspicious_activity_findings(
+    request: Request, principal_entity_id: Optional[str] = None,
+) -> dict[str, Any]:
+    from actions.agent_attribution.finding import list_findings
+
+    require_permission(request, "read")
+    principal = (principal_entity_id or "").strip() or None
+    allowed = _communication_allowed(request)
+    return {"items": [_visible(f, allowed) for f in
+                      await list_findings(active_tenant_id(request), principal_entity_id=principal)]}
+
+
+@router.get(f"{PREFIX}/findings/{{finding_id}}")
+async def get_suspicious_activity_finding(finding_id: str, request: Request) -> dict[str, Any]:
+    from actions.agent_attribution.finding import get_finding
+
+    require_permission(request, "read")
+    finding = await get_finding(active_tenant_id(request), finding_id)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="unknown finding")
+    return _visible(finding, _communication_allowed(request))
+
+
+@router.post(f"{PREFIX}/findings/{{finding_id}}/review")
+async def review_suspicious_activity_finding(
+    finding_id: str, body: ReviewFindingRequest, request: Request,
+) -> dict[str, Any]:
+    """Record a reviewer's conclusion. Needs ``admin`` and a named person."""
+    from actions.agent_attribution.finding import FindingError, review_finding
+
+    require_permission(request, "admin")
+    reviewer = getattr(request.state.tenant, "user_id", None)
+    if not reviewer:
+        # A conclusion must name who made it, so an API key cannot record one.
+        raise HTTPException(status_code=403, detail="a review requires an authenticated user")
+    try:
+        return _visible(await review_finding(
+            active_tenant_id(request), finding_id, conclusion=body.conclusion, reviewer=reviewer,
+            evidence_refs=body.evidence_refs, note=body.note,
+        ), _communication_allowed(request))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="unknown finding") from exc
+    except FindingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(f"{PREFIX}/mcp")

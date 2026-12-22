@@ -50,6 +50,13 @@ from shared.privacy.classification import DataClassification
 from connectors.providers.shopify.account import ShopifyAccountAdapter
 from connectors.providers.shopify.auth import ShopifyAuthAdapter
 from connectors.providers.shopify.normalizer import ShopifyOrderNormalizer
+from connectors.providers.shopify.products import (
+    MODE_FIELD as PRODUCTS_MODE_FIELD,
+    ShopifyProductNormalizer,
+    ShopifyProductsAccountAdapter,
+    ShopifyProductsAuthAdapter,
+    ShopifyProductsPullAdapter,
+)
 from connectors.providers.shopify.pull import ShopifyPullAdapter
 from connectors.providers.shopify.webhook import ShopifyWebhookAdapter
 from connectors.providers.shopify.webhook import SHOPIFY_ORDER_WEBHOOK_TOPICS
@@ -94,14 +101,19 @@ class ShopifyOrdersPlugin(_PluginBase):
             # category mirrors the legacy ShopifyConnector.category.
             category="commerce",
             readiness=ManifestReadiness(
-                # Synthetic tests do not establish provider replay or sandbox
-                # evidence. Certification caps CREDENTIAL_WAITING at level 2.
-                state=CredentialReadiness.CREDENTIAL_WAITING,
-                level=2,
+                # Backed by the committed live record: the graphql_app profile
+                # against a development store, recent window (read_orders covers
+                # 60 days; an unbounded backfill needs read_all_orders and is
+                # refused without it). REST profiles have no live record of
+                # their own; certify_provider fails this claim without a record.
+                state=CredentialReadiness.SANDBOX_VALIDATED,
+                level=4,
             ),
             availability=Availability(
                 tenant_self_service=False,
-                environments=EnvironmentAvailability(),
+                environments=EnvironmentAvailability(
+                    local=True, integration=True, staging=True, production=False
+                ),
             ),
             authentication=Authentication(
                 type="api_key",
@@ -117,6 +129,14 @@ class ShopifyOrdersPlugin(_PluginBase):
                     ),
                     CredentialFieldSpec(
                         name="shop_access_token", type="secret", required=False, secret=True
+                    ),
+                    # graphql_app: the app's client pair mints short-lived
+                    # Admin API tokens (client-credentials grant).
+                    CredentialFieldSpec(
+                        name="client_id", type="string", required=False, secret=False
+                    ),
+                    CredentialFieldSpec(
+                        name="client_secret", type="secret", required=False, secret=True
                     ),
                     # Poll-only profiles do not need a webhook secret. The
                     # rest_webhook profile requires it before that connection
@@ -144,6 +164,12 @@ class ShopifyOrdersPlugin(_PluginBase):
                         mode_value="graphql",
                         required_fields=["shop_access_token"],
                     ),
+                    CredentialProfileSpec(
+                        name="graphql_app_client_credentials",
+                        mode_field="orders_api",
+                        mode_value="graphql_app",
+                        required_fields=["client_id", "client_secret"],
+                    ),
                 ],
             ),
             configuration=Configuration(
@@ -158,7 +184,7 @@ class ShopifyOrdersPlugin(_PluginBase):
                         required=False,
                         # `rest` and `graphql` are pull-only; rest_webhook
                         # explicitly configures REST plus signed webhooks.
-                        allowed_values=["rest", "rest_webhook", "graphql"],
+                        allowed_values=["rest", "rest_webhook", "graphql", "graphql_app"],
                         default_value="rest",
                     ),
                     ConfigFieldSpec(name="updated_since", type="string", required=False),
@@ -242,6 +268,34 @@ class ShopifyOrdersPlugin(_PluginBase):
                     activation_config_field="orders_api",
                     activation_config_value="graphql",
                 ),
+                # The same GraphQL snapshot stream for the client-credentials
+                # profile; tokens are minted per call from the client pair.
+                StreamDescriptor(
+                    stream_id="orders_app",
+                    object_kind="order",
+                    domain_pack="commerce",
+                    acquisition_modes=("pull",),
+                    output_contract="bronze.provider_events",
+                    source_authority_class="commerce.store_order",
+                    source_role="system_of_record",
+                    data_classification=DataClassification.SENSITIVE_PII,
+                    # StreamDescriptor.required_scopes is restricted to
+                    # OAuth2 manifests. GraphQL checks read_orders at
+                    # connection test, account discovery, and pull time; it
+                    # requires read_all_orders only for older history. The
+                    # REST Basic profile relies on Shopify's endpoint response
+                    # for its configured app permissions.
+                    required_scopes=(),
+                    cursor_scheme="shopify-gql-v1",
+                    initial_backfill=True,
+                    incremental=True,
+                    # Keep the GraphQL snapshot stream out of scheduled pulls
+                    # for existing REST and webhook connections. A connection
+                    # opts in explicitly with orders_api=graphql.
+                    enabled_by_default=False,
+                    activation_config_field="orders_api",
+                    activation_config_value="graphql_app",
+                ),
                 StreamDescriptor(
                     stream_id="orders_webhook",
                     object_kind="order",
@@ -284,4 +338,106 @@ class ShopifyOrdersPlugin(_PluginBase):
     # report() / stream() / reconciliation() -> None (inherited from the base).
 
 
-__all__ = ["ShopifyOrdersPlugin"]
+class ShopifyProductsPlugin(_PluginBase):
+    """Shopify products (admin, products_read) for the Commerce 360 catalog.
+
+    GraphQL only, pull only. The ``admin_api`` config selects the credential
+    profile: ``graphql`` (stored Admin API token) or ``graphql_app`` (client pair
+    minting short-lived tokens). Needs the ``read_products`` scope.
+    """
+
+    version = "1.0.0"
+    certification_state = "uncertified"
+
+    def identity(self) -> ProviderIdentity:
+        return ProviderIdentity(family="shopify", product="admin", capability="products_read")
+
+    def manifest(self) -> ProviderManifest:
+        return ProviderManifest(
+            provider_family="shopify",
+            product_id="admin",
+            capability_id="products_read",
+            display_name="Shopify Products",
+            category="commerce",
+            # Backed by its committed live record (graphql_app profile against
+            # a development store); certify_provider fails it without one.
+            readiness=ManifestReadiness(state=CredentialReadiness.SANDBOX_VALIDATED, level=4),
+            availability=Availability(
+                tenant_self_service=False,
+                environments=EnvironmentAvailability(
+                    local=True, integration=True, staging=True, production=False
+                ),
+            ),
+            authentication=Authentication(
+                type="api_key",
+                credential_schema=[
+                    CredentialFieldSpec(
+                        name="shop_access_token", type="secret", required=False, secret=True
+                    ),
+                    CredentialFieldSpec(
+                        name="client_id", type="string", required=False, secret=False
+                    ),
+                    CredentialFieldSpec(
+                        name="client_secret", type="secret", required=False, secret=True
+                    ),
+                ],
+                credential_profiles=[
+                    CredentialProfileSpec(
+                        name="graphql_token",
+                        mode_field=PRODUCTS_MODE_FIELD,
+                        mode_value="graphql",
+                        required_fields=["shop_access_token"],
+                    ),
+                    CredentialProfileSpec(
+                        name="graphql_app_client_credentials",
+                        mode_field=PRODUCTS_MODE_FIELD,
+                        mode_value="graphql_app",
+                        required_fields=["client_id", "client_secret"],
+                    ),
+                ],
+            ),
+            configuration=Configuration(
+                fields=[
+                    ConfigFieldSpec(name="shop_domain", type="string", required=True),
+                    ConfigFieldSpec(
+                        name=PRODUCTS_MODE_FIELD,
+                        type="enum",
+                        required=False,
+                        allowed_values=["graphql", "graphql_app"],
+                        default_value="graphql",
+                    ),
+                    ConfigFieldSpec(
+                        name="source_account_realm",
+                        type="enum",
+                        required=True,
+                        allowed_values=["live", "test"],
+                    ),
+                ]
+            ),
+            accounts=Accounts(discovery_supported=True, selection_required=True),
+            webhooks=Webhooks(supported=False, registration_supported=False),
+            sync=Sync(
+                initial_backfill=True,
+                incremental=True,
+                reconciliation=False,
+                cursor="shopify-products-gql-v1",
+            ),
+            data_outputs=["bronze.provider_events"],
+            product_destinations=[],
+            deployment=Deployment(),
+        )
+
+    def normalizer(self) -> EventNormalizer:
+        return ShopifyProductNormalizer()
+
+    def auth(self) -> Optional[AuthAdapter]:
+        return ShopifyProductsAuthAdapter()
+
+    def account(self) -> Optional[AccountAdapter]:
+        return ShopifyProductsAccountAdapter()
+
+    def pull(self) -> Optional[PullAdapter]:
+        return ShopifyProductsPullAdapter(provider_identity=self.identity().key)
+
+
+__all__ = ["ShopifyOrdersPlugin", "ShopifyProductsPlugin"]

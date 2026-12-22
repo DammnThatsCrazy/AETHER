@@ -1034,3 +1034,204 @@ async def test_repository_profile_source_uses_exact_tenant_and_entity(monkeypatc
     assert read.available is True
     assert read.scope_known is True
     assert read.rows == []
+
+
+def _patch_writer_authorities(monkeypatch, events_by_query):
+    import governance.policy.repositories
+    import repositories.repos
+
+    class _Entities:
+        async def find_many(self, *, filters, limit):
+            return [{"tenant_id": TENANT, "entity_id": ENTITY, "entity_type": "human"}]
+
+    class _Policy:
+        async def find_by_id(self, decision_id):
+            return {
+                "policy_decision_id": "cpd-1", "tenant_id": TENANT, "actor_id": "actor-1",
+                "subject_ref": ENTITY, "resource_type": "ml_model",
+                "resource_id": "churn_prediction", "action": "serve_inference",
+                "consent_policy_version": "consent-v2", "allowed": True,
+                "created_at": NOW.isoformat(),
+            }
+
+    queries: list[dict] = []
+
+    class _Analytics:
+        def __init__(self, cache):
+            pass
+
+        async def query_events(self, tenant_id, query, *, limit):
+            queries.append(dict(query))
+            key = query.get("canonical_entity_id") or query.get("user_id")
+            return list(events_by_query.get(key, []))
+
+    monkeypatch.setattr(repositories.repos, "EntityRepository", lambda: _Entities())
+    monkeypatch.setattr(
+        governance.policy.repositories, "ConsentPolicyDecisionRepository", lambda: _Policy()
+    )
+    monkeypatch.setattr(repositories.repos, "AnalyticsRepository", _Analytics)
+    return queries
+
+
+def _patch_crosswalk(monkeypatch, *, user_ids=("sdk-user-1",), available=True, truncated=False):
+    from identity.identity import profile_identity
+
+    async def resolved(tenant_id, canonical_entity_id, **_):
+        assert (tenant_id, canonical_entity_id) == (TENANT, ENTITY)
+        return profile_identity.SdkUserIdsRead(
+            user_ids=tuple(user_ids), available=available, truncated=truncated
+        )
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", resolved)
+
+
+def _patch_stage_taxonomy(monkeypatch, definition):
+    from journeys.stages import definitions
+
+    class _Stages:
+        async def current(self, tenant_id):
+            assert tenant_id == TENANT
+            return definition
+
+    monkeypatch.setattr(definitions, "JourneyStageDefinitionRepository", lambda: _Stages())
+
+
+async def _write(states, evidence_ids=("event-1",)):
+    return await record_eligible_profile_prediction(
+        tenant_id=TENANT, requested_subject_id=ENTITY, actor_id="actor-1",
+        model_id="churn_prediction", feature_digest="0123456789abcdef",
+        feature_schema_hash="schema-hash-v1", policy_decision_id="cpd-1",
+        policy_version="consent-v2", policy_allowed=True,
+        model_result={
+            "artifact_version": "v-production-2",
+            "artifact_checksum_sha256": "a" * 64,
+            "state_schema_version": "profile_future_state.v1",
+            "likely_next_states": states,
+            "valid_from": (NOW - timedelta(minutes=1)).isoformat(),
+            "valid_until": (NOW + timedelta(hours=1)).isoformat(),
+            "evidence_refs": [
+                {"type": "event", "source": "analytics_events", "id": ref} for ref in evidence_ids
+            ],
+        },
+        cache="cache", repository=_WriterRepository(),
+        artifact_resolver=lambda model, version: SimpleNamespace(
+            model_id=model, artifact_version=version, feature_schema_hash="schema-hash-v1",
+            checksum_sha256="a" * 64, created_at=NOW.isoformat(),
+        ),
+    )
+
+
+def _sdk_event(event_id, *, user_id="sdk-user-1", canonical=None):
+    return {
+        "tenant_id": TENANT, "user_id": user_id, "canonical_entity_id": canonical,
+        "event_id": event_id, "event_type": "page_view",
+        "occurred_at": (NOW - timedelta(minutes=5)).isoformat(),
+    }
+
+
+_AT_RISK = [{"state": "at_risk", "probability": 0.7, "rank": 1}]
+
+
+@pytest.mark.asyncio
+async def test_prediction_writer_resolves_pre_resolution_events_through_sdk_crosswalk(monkeypatch):
+    queries = _patch_writer_authorities(monkeypatch, {ENTITY: [], "sdk-user-1": [_sdk_event("event-1")]})
+    _patch_crosswalk(monkeypatch)
+
+    result = await _write(_AT_RISK)
+
+    assert result.stored is True, result.reason
+    assert "event-1" in {ref.id for ref in result.output.evidence_refs}
+    assert queries == [{"canonical_entity_id": ENTITY}, {"user_id": "sdk-user-1"}]
+
+
+@pytest.mark.asyncio
+async def test_prediction_writer_reads_crosswalk_only_when_canonical_events_miss(monkeypatch):
+    canonical = {**_sdk_event("event-1"), "canonical_entity_id": ENTITY}
+    queries = _patch_writer_authorities(monkeypatch, {ENTITY: [canonical]})
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("crosswalk must not be read when canonical events resolve")
+
+    from identity.identity import profile_identity
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", unexpected)
+    result = await _write(_AT_RISK)
+    assert result.stored is True, result.reason
+    assert queries == [{"canonical_entity_id": ENTITY}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "crosswalk, event",
+    [
+        ({"available": False}, _sdk_event("event-1")),
+        ({"truncated": True}, _sdk_event("event-1")),
+        ({}, _sdk_event("event-1", canonical="another-entity")),
+        ({"user_ids": ()}, _sdk_event("event-1")),
+    ],
+    ids=["crosswalk_unavailable", "crosswalk_truncated", "stamped_to_other_entity", "no_sdk_ids"],
+)
+async def test_prediction_writer_never_widens_on_partial_or_foreign_crosswalk(monkeypatch, crosswalk, event):
+    _patch_writer_authorities(monkeypatch, {ENTITY: [], "sdk-user-1": [event]})
+    _patch_crosswalk(monkeypatch, **crosswalk)
+    result = await _write(_AT_RISK)
+    assert result.stored is False
+    assert result.reason == "prediction_input_evidence_not_found_for_exact_entity"
+
+
+_TAXONOMY = {
+    "tenant_id": TENANT, "version": 3, "version_id": "jsd_v3",
+    "declared_at": (NOW - timedelta(days=1)).isoformat(),
+    "stages": [{"stage_id": "consider"}, {"stage_id": "purchase"}],
+}
+
+
+@pytest.mark.asyncio
+async def test_prediction_writer_binds_stage_states_to_current_taxonomy(monkeypatch):
+    canonical = {**_sdk_event("event-1"), "canonical_entity_id": ENTITY}
+    _patch_writer_authorities(monkeypatch, {ENTITY: [canonical]})
+    _patch_stage_taxonomy(monkeypatch, _TAXONOMY)
+
+    result = await _write(
+        [
+            {"state": "stage:purchase", "probability": 0.6, "rank": 1},
+            {"state": "at_risk", "probability": 0.2, "rank": 2},
+        ]
+    )
+
+    assert result.stored is True, result.reason
+    stage_refs = [ref for ref in result.output.evidence_refs if ref.source == "journey_stage_definitions"]
+    assert [(ref.id, ref.type) for ref in stage_refs] == [("jsd_v3", "annotation")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "taxonomy, reason",
+    [
+        (None, "prediction_stage_taxonomy_not_declared"),
+        (_TAXONOMY, "prediction_stage_state_not_in_current_taxonomy"),
+    ],
+)
+async def test_prediction_writer_rejects_stage_states_without_matching_taxonomy(monkeypatch, taxonomy, reason):
+    canonical = {**_sdk_event("event-1"), "canonical_entity_id": ENTITY}
+    _patch_writer_authorities(monkeypatch, {ENTITY: [canonical]})
+    _patch_stage_taxonomy(monkeypatch, taxonomy)
+    result = await _write([{"state": "stage:onboard", "probability": 0.5, "rank": 1}])
+    assert result.stored is False
+    assert result.reason == reason
+
+
+@pytest.mark.asyncio
+async def test_prediction_writer_skips_taxonomy_read_for_non_stage_states(monkeypatch):
+    canonical = {**_sdk_event("event-1"), "canonical_entity_id": ENTITY}
+    _patch_writer_authorities(monkeypatch, {ENTITY: [canonical]})
+
+    from journeys.stages import definitions
+
+    def unexpected():
+        raise AssertionError("taxonomy must not be read without stage states")
+
+    monkeypatch.setattr(definitions, "JourneyStageDefinitionRepository", unexpected)
+    result = await _write(_AT_RISK)
+    assert result.stored is True, result.reason
+    assert all(ref.source != "journey_stage_definitions" for ref in result.output.evidence_refs)

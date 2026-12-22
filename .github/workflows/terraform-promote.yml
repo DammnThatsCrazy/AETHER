@@ -52,6 +52,11 @@ on:
         type: boolean
         default: false
         required: false
+      enable_access_mcp_dcr:
+        description: Plan-only opt-in for MCP host self-registration (Auth0 DCR + Client ID Metadata Documents) with a read-only third-party default grant; requires enable_access_mcp_oauth
+        type: boolean
+        default: false
+        required: false
       enable_access_continuations:
         description: Plan-only opt-in for the existing tenant continuation API used by Access Kit create/get; default off
         type: boolean
@@ -236,10 +241,20 @@ jobs:
       AUTH0_CLIENT_SECRET: ${{ secrets.TF_AUTH0_MANAGEMENT_CLIENT_SECRET }}
       TF_VAR_aether_app_url: ${{ secrets.TF_AETHER_APP_URL }}
       TF_VAR_kyber_app_url: ${{ secrets.TF_KYBER_APP_URL }}
-      TF_VAR_kyber_google_hosted_domain: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabs.ai' }}
+      TF_VAR_kyber_google_hosted_domain: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabsml.com' }}
+      TF_VAR_kyber_bootstrap_founder_email: ${{ vars.KYBER_BOOTSTRAP_FOUNDER_EMAIL || '' }}
+      # Auth0 social sign-in for tenants and end users; a provider is created
+      # only when its credentials are set.
+      TF_VAR_auth0_google_client_id: ${{ secrets.TF_AUTH0_GOOGLE_CLIENT_ID }}
+      TF_VAR_auth0_google_client_secret: ${{ secrets.TF_AUTH0_GOOGLE_CLIENT_SECRET }}
+      TF_VAR_auth0_apple_client_id: ${{ secrets.TF_AUTH0_APPLE_CLIENT_ID }}
+      TF_VAR_auth0_apple_client_secret: ${{ secrets.TF_AUTH0_APPLE_CLIENT_SECRET }}
+      TF_VAR_auth0_apple_team_id: ${{ secrets.TF_AUTH0_APPLE_TEAM_ID }}
+      TF_VAR_auth0_apple_key_id: ${{ secrets.TF_AUTH0_APPLE_KEY_ID }}
       TF_VAR_enable_access_mcp_repository: ${{ inputs.enable_access_mcp_repository }}
       TF_VAR_enable_access_mcp: ${{ inputs.enable_access_mcp }}
       TF_VAR_enable_access_mcp_oauth: ${{ inputs.enable_access_mcp_oauth }}
+      TF_VAR_enable_access_mcp_dcr: ${{ inputs.enable_access_mcp_dcr }}
       TF_VAR_enable_access_continuations: ${{ inputs.enable_access_continuations }}
       TF_VAR_identity_verification_secrets_enabled: ${{ inputs.identity_verification_secrets_enabled }}
       TF_VAR_access_mcp_image_digest: ${{ inputs.access_mcp_image_digest }}
@@ -304,6 +319,7 @@ jobs:
           ENABLE_ACCESS_MCP_REPOSITORY: ${{ inputs.enable_access_mcp_repository }}
           ENABLE_ACCESS_MCP: ${{ inputs.enable_access_mcp }}
           ENABLE_ACCESS_MCP_OAUTH: ${{ inputs.enable_access_mcp_oauth }}
+          ENABLE_ACCESS_MCP_DCR: ${{ inputs.enable_access_mcp_dcr }}
           ACCESS_MCP_IMAGE_DIGEST: ${{ inputs.access_mcp_image_digest }}
           ACCESS_MCP_DESIRED_COUNT: ${{ inputs.access_mcp_desired_count }}
           ACCESS_MCP_ALLOWED_ORIGINS: ${{ inputs.access_mcp_allowed_origins || '[]' }}
@@ -368,7 +384,7 @@ jobs:
         env:
           TF_DOMAIN_NAME: ${{ secrets.TF_DOMAIN_NAME }}
           TF_KYBER_APP_URL: ${{ secrets.TF_KYBER_APP_URL }}
-          TF_KYBER_GOOGLE_HOSTED_DOMAIN: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabs.ai' }}
+          TF_KYBER_GOOGLE_HOSTED_DOMAIN: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabsml.com' }}
           KYBER_GOOGLE_CLIENT_ID: ${{ vars.KYBER_GOOGLE_CLIENT_ID || secrets.KYBER_GOOGLE_CLIENT_ID }}
         run: |
           set -euo pipefail
@@ -630,6 +646,16 @@ jobs:
             required_staging_secret_names+=(kyber-google-client-id kyber-google-client-secret)
           elif [ "$PROFILE" = staging ] && [ "$DEPLOYMENT_LANE" = pilot ]; then
             required_staging_secret_names+=("${required_pilot_secret_names[@]}")
+          fi
+          if [ "$PROFILE" = staging ]; then
+            # Both lanes mount the optional feature keys that
+            # profiles/staging.tfvars lists in feature_secrets_enabled. They
+            # need the same canonical owner, or the plan would create an empty
+            # stub that the tasks then fail to read at start.
+            staging_feature_secret_names="$(python "${GITHUB_WORKSPACE}/scripts/release/check_staging_lane_contract.py" --print-feature-secrets)"
+            for name in $staging_feature_secret_names; do
+              required_staging_secret_names+=("$name")
+            done
           fi
           if [ "$PROFILE" = staging ]; then
             legacy_aurora_address='module.aurora[0].aws_rds_cluster.legacy_staging[0]'
@@ -1275,6 +1301,12 @@ jobs:
               stripe-price-delta
             )
           fi
+          # Optional feature keys listed in profiles/staging.tfvars
+          # feature_secrets_enabled are mounted by both lanes.
+          staging_feature_secret_names="$(python "${GITHUB_WORKSPACE}/scripts/release/check_staging_lane_contract.py" --print-feature-secrets)"
+          for name in $staging_feature_secret_names; do
+            required_secrets+=("$name")
+          done
           for name in "${required_secrets[@]}"; do
             describe_file="$(mktemp)"
             if ! aws secretsmanager describe-secret \

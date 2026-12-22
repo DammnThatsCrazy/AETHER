@@ -1,0 +1,43 @@
+---
+title: Connect your agent
+slug: quickstart/connect-your-agent
+section: quickstart
+visibility: P
+audience: [dev-junior, dev-senior]
+status: preview
+since_version: "0.1.0-alpha.0"
+canonical_owner: sdk@aether
+estimated_read_minutes: 5
+toc_depth: 3
+---
+
+import { AgentHarnesses } from '../../components/AgentHarnesses';
+
+# Connect your agent
+
+Any AI tool that speaks the Model Context Protocol can read Aether: identity,
+journeys, the entity graph, governed 360 views and agent lineage. Aether never
+acts for your agent. Every tool is a read, or an observation your agent
+reports, and the API authorizes each request with your key.
+
+## What you need
+
+- An Aether API key with `read` permission (Settings → API keys). Agent
+  behavior reads also need `agent:manage`.
+- The hosted MCP endpoint, or the local `aether-mcp` bridge.
+
+The machine-readable map is at [`/llms.txt`](/llms.txt) and
+[`/.well-known/aether-agents.json`](/.well-known/aether-agents.json). Both are
+generated from the same server the tools run on.
+
+## How we verify each tool
+
+- **Certified**: a live session against staging is recorded and committed.
+- **Conformant**: CI replays the tool's connection profile (transport,
+  protocol revision and auth style) against the real server on every change.
+- **Unverified**: the steps follow the vendor's documentation and have not
+  been replayed yet.
+
+## Tools
+
+<AgentHarnesses />

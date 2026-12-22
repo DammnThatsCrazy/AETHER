@@ -111,14 +111,21 @@ AREAS: list[Area] = [
     ),
     Area(
         "SDKs",
-        4,
-        "Web + React Native SDKs at platform version with batching, retry, consent "
-        "forwarding, heartbeats; iOS/Android native cores; release alignment enforced "
-        "by validate_sdk_release_alignment.py and publish workflow.",
+        3,
+        "Web, React, React Native, iOS, Android and Server SDKs are built, tested, "
+        "documented and wired into the dry-run-capable publish workflow, and onboarding "
+        "issues site-bound publishable keys to every client SDK. None is published to a "
+        "public registry yet and no install has been observed sending a real event, so "
+        "the per-platform ladder below (SDK PLATFORM READINESS) stops at L3 everywhere. "
+        "Release alignment is enforced by validate_sdk_release_alignment.py.",
         [
             "packages/sdk/web/",
             "packages/sdk/react-native/",
+            "packages/sdk/ios/",
+            "packages/sdk/android/",
+            "packages/sdk/server/",
             "packages/shared/",
+            ".github/workflows/publish-sdk.yml",
             "scripts/validate_sdk_release_alignment.py",
         ],
     ),
@@ -350,25 +357,25 @@ AREAS: list[Area] = [
         "tenant-scoped repositories, AgentProfile360Composer and Kyber operator "
         "observability are implemented and tested, with tenant isolation enforced "
         "(all repository reads require explicit tenant_id). "
-        "Consumers are wired and unit-tested for authority rules: "
-        "project_sdk_lifecycle_observation (validated SDK events; x402 request and "
-        "intent stages only, recorded as observed), project_authoritative_x402_lifecycle "
-        "(server-owned commerce topics from a closed source registry) and "
-        "project_agent_execution_lifecycle (agent execution topics from the 'agents' "
-        "service only). Public-SDK settlement/terminal x402 claims and agent authority "
-        "events are deliberately NOT projected. Not proven end-to-end: no running "
-        "deployment has exercised these consumers, so which mapper-owned tables "
-        "(payment_intents, settlement_events, economic_resources, facilitators, "
-        "agent_economic_identity, delegation rows) actually populate is unverified; "
-        "agent execution facts also reach Silver through the separate "
-        "AgentExecutionProjector path.",
+        "Aether is observation-only (ADR-012): the commerce control plane and the "
+        "backend agent lifecycle consumer were retired. Consumers are wired and "
+        "unit-tested for authority rules: project_sdk_lifecycle_observation "
+        "(validated SDK events; x402 request and intent stages only, recorded as "
+        "observed) and project_authoritative_x402_lifecycle (settlement verified "
+        "on-chain by the x402 settlement observer, the only live producer). Agent run "
+        "state is owned by the Silver AgentExecutionProjector alone. Public-SDK "
+        "settlement/terminal x402 claims and agent authority events are deliberately "
+        "NOT projected. Not proven end-to-end: no running deployment has exercised "
+        "the settlement observer, so on-chain verification against a live RPC and "
+        "which mapper-owned tables (payment_intents, settlement_events) populate is "
+        "unverified.",
         [
             "packages/shared/events.ts",
             "packages/shared/agent.ts",
             "packages/shared/x402-lifecycle.ts",
             "packages/sdk/web/src/index.ts",
             "services/api/value/x402/lifecycle_mapper.py",
-            "services/api/actions/agent/lifecycle_mapper.py",
+            "services/api/value/x402/settlement_observer.py",
             "services/api/identity/profile/agent.py",
             "services/api/repositories/repos.py",
             "services/api/governance/admin/routes.py",
@@ -784,10 +791,54 @@ AREAS: list[Area] = [
             "services/api/tests/pattern_discovery/",
         ],
     ),
+    Area(
+        "Access Kit (MCP / CLI / API)",
+        3,
+        "Governed read access for design-partner agents and operators. One closed operation "
+        "table drives the CLI, local stdio MCP, hosted Streamable HTTP MCP and the Node client "
+        "through the owning tenant routes; tenant and actor come only from the credential. "
+        "Named Profile360 reads (search with the identifier in the body, full frame, up to 8 "
+        "slots, evidence-only view) return server state verbatim, with per-slot fresh/stale/"
+        "unknown verdicts from per-tenant source watermarks and Outcome360 outcomes for exact "
+        "human entities. Delegated MCP OAuth uses an exact read allowlist; optional host "
+        "self-registration (DCR/CIMD) is limited to a read-only third-party grant. Per-"
+        "credential rate limits, audit/usage correlation, daily reconciliation and signed "
+        "webhooks are in place, and staging can run the hosted MCP under wake/sleep. "
+        "Pre-production: hosted ci / verdict passes, but there is no staging or real-tenant (W3) run, "
+        "no published npm package or deployed hosted MCP, and no governed external action.",
+        [
+            "packages/access-kit/src/access-operations.mjs",
+            "packages/access-kit/src/profile360.mjs",
+            "packages/access-kit/src/profile360-tools.mjs",
+            "packages/access-kit/test/profile360.test.mjs",
+            "services/api/shared/freshness/source_watermarks.py",
+            "services/api/shared/freshness/slot_freshness.py",
+            "services/api/tests/unit/test_profile360_source_freshness.py",
+            "services/api/tests/unit/test_profile_resolve_post.py",
+            "scripts/release/staging_customer_services.py",
+            "docs/architecture/target/mcp-api-cli-access-kit.md",
+            "docs/operations/runbooks/ACCESS_KIT_W3_CERTIFICATION.md",
+        ],
+    ),
 ]
 
 
 BLOCKERS: list[Blocker] = [
+    Blocker(
+        "pre-production-blocker",
+        "Access Kit has no real-tenant end-to-end certification (W3)",
+        "Access Kit (MCP / CLI / API)",
+        "Run docs/operations/runbooks/ACCESS_KIT_W3_CERTIFICATION.md in staging: two synthetic "
+        "tenants, ingest to Profile360 over API, CLI, local and hosted MCP, cross-tenant denial "
+        "and usage reconciliation, recording request IDs.",
+    ),
+    Blocker(
+        "pre-production-blocker",
+        "Hosted Access Kit MCP is not deployed in any environment",
+        "Access Kit (MCP / CLI / API)",
+        "Follow the ordered staging enablement in docs/operations/STAGING-WAKE-SLEEP.md "
+        "(repository, image, enabled flag with digest, live AetherStagingDeploy policy).",
+    ),
     Blocker(
         "pre-production-blocker",
         "Pattern discovery detectors have no measured precision/recall on production data",
@@ -862,14 +913,14 @@ BLOCKERS: list[Blocker] = [
     ),
     Blocker(
         "pre-production-blocker",
-        "x402 and agent lifecycle consumers are wired but have never run against a "
-        "deployment, so which mapper-owned tables populate (payment_intents, "
-        "settlement_events, economic_resources, facilitators, agent_economic_identity, "
-        "agent delegation rows) is unverified",
+        "The x402 settlement observer and lifecycle consumers are wired but have "
+        "never run against a deployment, so on-chain verification against a live "
+        "tenant RPC and which mapper-owned tables populate (payment_intents, "
+        "settlement_events) is unverified",
         "agentic_x402_productization",
-        "Run the x402 and agent flows in staging, record which tables populate, and "
-        "decide the overlap between the agent lifecycle consumer and the "
-        "AgentExecutionProjector Silver path",
+        "Report a real x402 payment through POST /v1/x402/capture in staging with a "
+        "tenant RPC credential, and record the settlement verdict and which tables "
+        "populate"
     ),
     Blocker(
         "pre-production-blocker",
@@ -903,6 +954,107 @@ BLOCKERS: list[Blocker] = [
         "end-to-end in staging before enabling AETHER_PAYMENT_RAILS_ENABLED",
     ),
 ]
+
+
+# ---------------------------------------------------------------------------
+# SDK platform readiness ladder
+# ---------------------------------------------------------------------------
+# One aggregate "SDKs" score hid that the platforms are at different stages,
+# and that none can be installed from a public registry yet. Each platform is
+# placed on a cumulative ladder: its level is the highest rung whose evidence
+# holds with every rung below it also holding. Rungs L0-L3 and L5 are derived
+# from the tree; L4, L6 and L7 are external facts no file can prove, so they
+# are declared here and must only be flipped with the evidence named in
+# SDK_EXTERNAL_EVIDENCE.
+
+SDK_LADDER = {
+    0: "source",
+    1: "tested",
+    2: "install documented",
+    3: "release pipeline",
+    4: "published",
+    5: "onboarding issues its key",
+    6: "first event from an install",
+    7: "production at scale",
+}
+
+# platform -> (source dir, test glob, install doc, publish job, onboarding sdk id, expected key kind)
+SDK_PLATFORMS: dict[str, tuple[str, str, str, str, str, str]] = {
+    "web": ("packages/sdk/web/src", "packages/sdk/web/test/*.test.ts",
+            "docs/reference/developers/sdk/web/verify-installation.md", "publish-npm", "web", "publishable"),
+    "react": ("packages/sdk/web/src/react.tsx", "packages/sdk/web/test/react-*.test.tsx",
+              "docs/reference/developers/sdk/react/verify-installation.md", "publish-npm", "react", "publishable"),
+    "react-native": ("packages/sdk/react-native/src", "packages/sdk/react-native/src/__tests__/*.test.ts",
+                     "docs/reference/SDK-REACT-NATIVE.md", "publish-npm", "react-native", "publishable"),
+    "ios": ("packages/sdk/ios/Sources", "packages/sdk/ios/Tests/**/*.swift",
+            "docs/reference/developers/sdk/ios/verify-installation.md", "publish-cocoapods", "ios", "publishable"),
+    "android": ("packages/sdk/android/src/main", "packages/sdk/android/src/test/**/*.kt",
+                "docs/reference/developers/sdk/android/verify-installation.md", "publish-android", "android", "publishable"),
+    "server": ("packages/sdk/server/src", "packages/sdk/server/src/*.test.ts",
+               "packages/sdk/server/README.md", "publish-npm", "server", "secret"),
+}
+
+# External rungs, declared. Flip one only with the named evidence in hand.
+SDK_EXTERNAL_EVIDENCE = {
+    4: "the package resolves from its public registry at the release version "
+       "(npm view / pod trunk info / Maven Central search)",
+    6: "first_sdk_event recorded by activation for a tenant using a key minted "
+       "for this platform",
+    7: "sustained production traffic from this platform within its SLOs",
+}
+SDK_EXTERNAL_RUNGS: dict[str, dict[int, bool]] = {
+    platform: {4: False, 6: False, 7: False} for platform in SDK_PLATFORMS
+}
+
+
+def _onboarding_key_kind(sdk_id: str) -> str | None:
+    """The keyKind onboarding gives one SDK, read from onboarding-model.ts."""
+    path = ROOT / "apps/aether-web/src/pages/onboarding/onboarding-model.ts"
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r"id: '" + re.escape(sdk_id) + r"',.*?keyKind: '(publishable|secret)'", text, re.S)
+    return m.group(1) if m else None
+
+
+def _publish_job_exists(job: str) -> bool:
+    path = ROOT / ".github/workflows/publish-sdk.yml"
+    return path.exists() and re.search(rf"^  {re.escape(job)}:\s*$", path.read_text(), re.M) is not None
+
+
+def sdk_platform_readiness() -> list[dict]:
+    """Place every SDK platform on the L0-L7 ladder from tree evidence + declared facts."""
+    out: list[dict] = []
+    for platform, (src, tests, doc, job, sdk_id, key_kind) in SDK_PLATFORMS.items():
+        rungs = {
+            0: (ROOT / src).exists(),
+            1: any(ROOT.glob(tests)),
+            2: (ROOT / doc).exists(),
+            3: _publish_job_exists(job),
+            4: SDK_EXTERNAL_RUNGS[platform][4],
+            5: _onboarding_key_kind(sdk_id) == key_kind,
+            6: SDK_EXTERNAL_RUNGS[platform][6],
+            7: SDK_EXTERNAL_RUNGS[platform][7],
+        }
+        level = -1
+        for rung in sorted(rungs):
+            if not rungs[rung]:
+                break
+            level = rung
+        next_rung = level + 1 if level < 7 else None
+        out.append({
+            "platform": platform,
+            "level": level,
+            "level_name": SDK_LADDER.get(level, "none"),
+            "rungs": {f"L{k}": v for k, v in rungs.items()},
+            "met_above_level": [f"L{k}" for k, v in rungs.items() if v and k > level],
+            "next": (
+                None if next_rung is None
+                else f"L{next_rung} {SDK_LADDER[next_rung]}"
+                + (f": {SDK_EXTERNAL_EVIDENCE[next_rung]}" if next_rung in SDK_EXTERNAL_EVIDENCE else "")
+            ),
+        })
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -940,17 +1092,95 @@ LIVE_CHECKS: list[LiveCheck] = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Historical reconstruction readiness (contextual truth convergence, C2)
+# ---------------------------------------------------------------------------
+# "As of" / "known then" answers are only authoritative where every graph write
+# is ledgered (enforce), and ledger/projection parity plus the replay digest
+# have been verified against a deployed graph. Each condition is read from tree
+# evidence; the verification record is written by a staging run, never by hand.
+
+GRAPH_HISTORY_EVIDENCE = "config/release/evidence/graph_history_parity.json"
+GATEWAY_MODE_SETTING = "AETHER_MUTATION_GATEWAY_MODE"
+
+
+def _manifest_gateway_mode(profile: str) -> str:
+    path = ROOT / "config/release/feature_flags" / f"{profile}.yaml"
+    if not path.exists():
+        return "off"
+    import yaml
+
+    data = yaml.safe_load(path.read_text()) or {}
+    settings = (((data.get("runtime") or {}).get("flags") or {}).get("task_settings")) or {}
+    return str(settings.get(GATEWAY_MODE_SETTING) or "off")
+
+
+def _manifest_auto_enforce(profile: str) -> bool:
+    path = ROOT / "config/release/feature_flags" / f"{profile}.yaml"
+    if not path.exists():
+        return True
+    import yaml
+
+    data = yaml.safe_load(path.read_text()) or {}
+    settings = (((data.get("runtime") or {}).get("flags") or {}).get("task_settings")) or {}
+    return str(settings.get("AETHER_MUTATION_GATEWAY_AUTO_ENFORCE", "true")).lower() not in ("false", "0", "no")
+
+
+def historical_reconstruction_readiness() -> dict:
+    """``historical_reconstruction_ready``: writers migrated, enforce active,
+    parity verified, digest verified. Every condition must hold."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        from validate_graph_write_paths import scan
+    finally:
+        sys.path.pop(0)
+    direct_writers = sorted(scan())
+    modes = {profile: _manifest_gateway_mode(profile) for profile in ("staging", "production")}
+    evidence_path = ROOT / GRAPH_HISTORY_EVIDENCE
+    evidence = json.loads(evidence_path.read_text()) if evidence_path.exists() else {}
+    conditions = {
+        "writers_migrated": not direct_writers,
+        # Enforce is active when the manifest says so, or when production runs
+        # shadow with auto-enforcement and parity is verified (each verified
+        # tenant is then written through enforce).
+        "enforce_active": modes["production"] == "enforce" or (
+            modes["production"] == "shadow" and _manifest_auto_enforce("production")
+            and evidence.get("parity_verified") is True and evidence.get("digest_verified") is True),
+        "parity_verified": evidence.get("parity_verified") is True,
+        "digest_verified": evidence.get("digest_verified") is True,
+    }
+    next_steps = []
+    if direct_writers:
+        next_steps.append(f"migrate {len(direct_writers)} direct graph writer(s) to the gateway")
+    if not (conditions["parity_verified"] and conditions["digest_verified"]):
+        next_steps.append(
+            f"run the gateway in shadow on staging and record parity + replay digest "
+            f"evidence in {GRAPH_HISTORY_EVIDENCE}"
+        )
+    if not conditions["enforce_active"]:
+        next_steps.append("after verified parity, set the production gateway mode to shadow "
+                          "(auto-enforce promotes each verified tenant) or to enforce")
+    return {
+        "historical_reconstruction_ready": all(conditions.values()),
+        "conditions": conditions,
+        "gateway_modes": modes,
+        "direct_writers": direct_writers,
+        "evidence": GRAPH_HISTORY_EVIDENCE if evidence else None,
+        "next": next_steps,
+    }
+
+
 def _check_agentic_x402_files() -> list[str]:
     """Return list of missing required agentic x402 productization files."""
     required = [
         "packages/shared/x402-lifecycle.ts",
         "packages/sdk/web/src/index.ts",
         "services/api/value/x402/lifecycle_mapper.py",
-        "services/api/actions/agent/lifecycle_mapper.py",
+        "services/api/value/x402/settlement_observer.py",
         "services/api/identity/profile/agent.py",
         "services/api/tests/agentic_x402/test_tenant_isolation.py",
         "services/api/tests/agentic_x402/test_x402_lifecycle_mapper.py",
-        "services/api/tests/agentic_x402/test_agent_lifecycle_mapper.py",
+        "services/api/tests/agentic_x402/test_settlement_observer.py",
     ]
     missing = [p for p in required if not (ROOT / p).exists()]
     return missing
@@ -1061,10 +1291,38 @@ def main() -> None:
     print("-" * 74)
     print(f"  Historical maturity index: {overall}/5 — non-authoritative; see make readiness-status.")
 
+    # -- SDK platform ladder --------------------------------------------------
+    sdk_ladder = sdk_platform_readiness()
+    print("\nSDK PLATFORM READINESS  (L0 source .. L7 production at scale; cumulative)")
+    print("-" * 74)
+    for row in sdk_ladder:
+        extra = f"  (also met: {', '.join(row['met_above_level'])})" if row["met_above_level"] else ""
+        print(f"  L{row['level']}  {row['platform']:<14} {row['level_name']}{extra}")
+        if row["next"]:
+            print(f"        next: {row['next']}")
+
+    # -- historical reconstruction -------------------------------------------
+    history = historical_reconstruction_readiness()
+    print("\nHISTORICAL RECONSTRUCTION  (graph time travel is authoritative only when ready)")
+    print("-" * 74)
+    for name, met in history["conditions"].items():
+        print(f"  [{'PASS' if met else 'OPEN'}]  {name}")
+    print(f"  gateway modes: {history['gateway_modes']}")
+    print(f"  historical_reconstruction_ready: {history['historical_reconstruction_ready']}")
+    blockers = list(BLOCKERS)
+    if not history["historical_reconstruction_ready"]:
+        blockers.append(Blocker(
+            "pre-production-blocker",
+            "Graph history is not yet authoritative: 'as of' / 'known then' answers "
+            "cannot be guaranteed complete in production.",
+            "graph history (temporal 360)",
+            "; ".join(history["next"]),
+        ))
+
     # -- blockers -------------------------------------------------------------
     print("\nBLOCKERS")
     print("-" * 74)
-    for b in BLOCKERS:
+    for b in blockers:
         print(f"  [{b.severity}] {b.summary}")
         print(f"      area: {b.area}")
         print(f"      next: {b.next_step}")
@@ -1099,7 +1357,9 @@ def main() -> None:
             "canonical_readiness_model": "config/readiness_model.yaml",
             "canonical_readiness_tooling": "scripts/readiness_status.py",
             "areas": [{**asdict(a), "level": a.level} for a in AREAS],
-            "blockers": [asdict(b) for b in BLOCKERS],
+            "sdk_platform_readiness": sdk_ladder,
+            "blockers": [asdict(b) for b in blockers],
+            "historical_reconstruction": history,
             "live_checks": check_results,
             "missing_artifacts": missing_artifacts,
         }

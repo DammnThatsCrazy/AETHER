@@ -11,7 +11,9 @@ registry and ECS wiring without printing secret values, and an optional
 read-only AWS preflight checks that all four self-service Stripe test price-ID
 secrets have an ``AWSCURRENT`` version, plus the three yearly price-ID secrets
 when ``profiles/staging.tfvars`` sets ``stripe_annual_prices_enabled = true``
-(pilot tasks then mount them). Contract-tier identifiers remain optional
+(pilot tasks then mount them). The staging AWS secret preflight also requires
+a current version for every optional feature key that ``feature_secrets_enabled``
+lists, because both lanes mount those. Contract-tier identifiers remain optional
 operator mappings. Secret values are never read by this checker;
 secure bootstrap is responsible for validating identifiers before writing them
 to Secrets Manager.
@@ -123,6 +125,21 @@ _ANNUAL_FLAG_RE = re.compile(
     r"^[ \t]*stripe_annual_prices_enabled[ \t]*=[ \t]*(true|false)[ \t]*(?:#.*)?$",
     re.MULTILINE,
 )
+# Optional feature keys, mounted into every staging task (both lanes) only when
+# profiles/staging.tfvars lists them in feature_secrets_enabled. A listed key
+# must hold a current version, or ECS cannot start the task.
+FEATURE_SECRET_ENV = {
+    "work-evidence-signing-key": "WORK_EVIDENCE_SIGNING_KEY",
+    "serpapi-api-key": "SERPAPI_API_KEY",
+    "dataforseo-login": "DATAFORSEO_LOGIN",
+    "dataforseo-password": "DATAFORSEO_PASSWORD",
+    "dune-api-key": "DUNE_API_KEY",
+}
+_FEATURE_LIST_RE = re.compile(
+    r"^[ \t]*feature_secrets_enabled[ \t]*=[ \t]*\[(?P<body>[^\]]*)\]",
+    re.MULTILINE,
+)
+_FEATURE_ITEM_RE = re.compile(r'^"([a-z0-9-]+)"$')
 REQUIRED_STAGING_BASE_SECRETS = (
     "jwt-secret",
     "byok-encryption-key",
@@ -170,6 +187,39 @@ def staging_annual_prices_enabled(tfvars_text: str | None = None) -> bool:
     if len(values) > 1:
         raise ValueError("profiles/staging.tfvars assigns stripe_annual_prices_enabled more than once")
     return bool(values) and values[0] == "true"
+
+
+def staging_feature_secrets(tfvars_text: str | None = None) -> tuple[str, ...]:
+    """Return the optional feature keys profiles/staging.tfvars mounts.
+
+    The root variable defaults to an empty list, so an absent assignment
+    mounts none. A repeated assignment, an unknown or duplicated name, or an
+    entry that is not a plain quoted name is rejected rather than guessed.
+    """
+    text = tfvars_text if tfvars_text is not None else STAGING_TFVARS_PATH.read_text(encoding="utf-8")
+    matches = _FEATURE_LIST_RE.findall(text)
+    if len(matches) > 1:
+        raise ValueError("profiles/staging.tfvars assigns feature_secrets_enabled more than once")
+    if not matches:
+        if re.search(r"^[ \t]*feature_secrets_enabled[ \t]*=", text, re.MULTILINE):
+            raise ValueError("profiles/staging.tfvars feature_secrets_enabled must be a literal list")
+        return ()
+    names: list[str] = []
+    for raw in matches[0].split("\n"):
+        line = raw.split("#", 1)[0]
+        for item in (part.strip() for part in line.split(",")):
+            if not item:
+                continue
+            found = _FEATURE_ITEM_RE.fullmatch(item)
+            if found is None:
+                raise ValueError(f"profiles/staging.tfvars feature_secrets_enabled has an unreadable entry: {item!r}")
+            name = found.group(1)
+            if name not in FEATURE_SECRET_ENV:
+                raise ValueError(f"profiles/staging.tfvars feature_secrets_enabled lists an unknown key: {name}")
+            if name in names:
+                raise ValueError(f"profiles/staging.tfvars feature_secrets_enabled lists {name} twice")
+            names.append(name)
+    return tuple(names)
 
 
 def required_populated_price_secrets(*, annual_prices_enabled: bool) -> tuple[str, ...]:
@@ -295,6 +345,12 @@ def runtime_wiring_errors(
         if env_name not in ecs_text:
             errors.append(f"ECS runtime wiring missing {env_name}")
 
+    for secret_name, env_name in FEATURE_SECRET_ENV.items():
+        if f'"{env_name}": "{secret_name}"' not in bootstrap_text:
+            errors.append(f"bootstrap registry missing {env_name} -> {secret_name}")
+        if not re.search(rf'"{re.escape(secret_name)}"\s*=\s*"{re.escape(env_name)}"', ecs_text):
+            errors.append(f"ECS feature secret mapping missing aether/{secret_name} -> {env_name}")
+
     mounts = REQUIRED_SECRET_MOUNTS + (ANNUAL_PRICE_SECRETS if annual_prices_enabled else ())
     for secret_name in mounts:
         lookup = re.compile(
@@ -364,6 +420,7 @@ def aws_staging_secret_errors(
     *,
     deployment_lane: str,
     annual_prices_enabled: bool = False,
+    feature_secrets: tuple[str, ...] = (),
     runner: Runner = subprocess.run,
 ) -> list[str]:
     """Check all ECS-mounted staging secret metadata without reading values."""
@@ -373,6 +430,7 @@ def aws_staging_secret_errors(
         required = REQUIRED_FULL_STAGING_SECRETS
     else:
         return [f"unsupported staging deployment lane: {deployment_lane}"]
+    required = required + tuple(feature_secrets)
 
     errors: list[str] = []
     for secret_name in required:
@@ -443,6 +501,7 @@ def validate(
                 aws_staging_secret_errors(
                     deployment_lane=deployment_lane,
                     annual_prices_enabled=staging_annual_prices_enabled(tfvars_text),
+                    feature_secrets=staging_feature_secrets(tfvars_text),
                     runner=runner,
                 )
             )
@@ -456,7 +515,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-runtime-wiring", action="store_true")
     parser.add_argument("--require-aws-price-secrets", action="store_true")
     parser.add_argument("--require-aws-staging-secrets", action="store_true")
+    parser.add_argument(
+        "--print-feature-secrets",
+        action="store_true",
+        help="print the optional feature keys profiles/staging.tfvars mounts, one per line, and exit",
+    )
     args = parser.parse_args(argv)
+
+    if args.print_feature_secrets:
+        try:
+            names = staging_feature_secrets()
+        except (OSError, ValueError) as exc:
+            print(f"::error::could not read feature_secrets_enabled: {exc}", file=sys.stderr)
+            return 1
+        for name in names:
+            print(name)
+        return 0
 
     try:
         errors = validate(

@@ -13,7 +13,7 @@ agentic observability operator pattern (admin permission).
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
@@ -26,7 +26,8 @@ from actions.agent.deployments import (
 from actions.agentic_observability.foundation import require_permission as _require_perm
 from actions.agent_marketplace.models import AgentMarketplaceOrigin
 from repositories.repos import EntityRepository
-from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
+from shared.auth.auth import signed_in_person
+from shared.common.common import APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.service.agent.deployments.routes")
@@ -662,13 +663,6 @@ async def agent_spawn_lineage(
     return APIResponse(data=shape).to_dict()
 
 
-async def _behavior_facts(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:
-    """Bounded tenant-scoped Silver facts for one agent and its spawn edges."""
-    from actions.agent.behavior_read_model import load_behavior_facts
-
-    return await load_behavior_facts(tenant_id, agent_ref)
-
-
 async def _agent_source_identity_ids(tenant_id: str, agent_ref: str) -> set[str]:
     from identity.identity.routes import get_identity_resolver
 
@@ -772,10 +766,14 @@ async def agent_behavior_read_model(agent_ref: str, request: Request):
     _require_registry_enabled()
     tenant = _tenant(request)
     # Same builder as the agent360 projection provider's behavior sections.
-    from actions.agent.behavior_read_model import build_agent_behavior_read_model
+    from actions.agent.behavior_read_model import read_agent_behavior
 
     try:
-        data = await build_agent_behavior_read_model(tenant.tenant_id, agent_ref)
+        # A canonical Agent id is read through its runtime binding, as the
+        # Agent 360 frame does; an ambiguous binding is reported, never guessed.
+        # Journey handoffs have their own ``read`` gate, so they need it here too.
+        data = await read_agent_behavior(
+            tenant.tenant_id, agent_ref, include_handoffs=tenant.has_permission("read"))
     except Exception as exc:
         logger.warning("agent behavior read model unavailable",
                        extra={"tenant_id": tenant.tenant_id, "error": type(exc).__name__})
@@ -815,6 +813,36 @@ async def record_behavior_snapshot(agent_ref: str, body: BehaviorSnapshotRequest
     return APIResponse(data={"snapshot": snap, "recorded": True, "source_truncated": False}).to_dict()
 
 
+@lineage_router.delete("/{agent_ref}/behavior/snapshots")
+async def delete_behavior_snapshots(
+    agent_ref: str, request: Request,
+    before: Annotated[Optional[str], Query(max_length=40)] = None,
+):
+    """Delete an agent's stored window snapshots, or only those that ended before ``before``.
+
+    For a signed-in admin of this tenant. Snapshots are derived, so no evidence is lost."""
+    _require_registry_enabled()
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    if signed_in_person(tenant) is None:
+        raise ForbiddenError("Deleting behavior snapshots requires a signed-in person")
+    from intelligence.agent_behavior.snapshot_store import TABLE, BehaviorSnapshotRepository
+    from shared.storage.lifecycle import StorageLifecycle
+    from shared.temporal.instant import coerce_utc_lenient
+
+    if before is not None and coerce_utc_lenient(before) is None:
+        raise BadRequestError("before must be an ISO-8601 instant")
+    if await StorageLifecycle().active_hold(tenant.tenant_id, TABLE) is not None:
+        raise ConflictError("A legal hold covers these snapshots")
+    repo = BehaviorSnapshotRepository()
+    deleted = (await repo.delete_by_agent(tenant.tenant_id, agent_ref) if before is None
+               else await repo.purge_before(tenant.tenant_id, agent_ref, before))
+    logger.info("agent behavior snapshots deleted", extra={
+        "tenant_id": tenant.tenant_id, "actor": _actor_id(request), "agent_ref": agent_ref,
+        "before": before, "deleted": deleted})
+    return APIResponse(data={"agent_ref": agent_ref, "deleted": deleted}).to_dict()
+
+
 @lineage_router.get("/{agent_ref}/behavior/drift")
 async def behavior_drift(agent_ref: str, request: Request):
     """Drift between the two most recent stored windows (needs two windows)."""
@@ -841,21 +869,27 @@ async def behavior_calibration(agent_ref: str, request: Request):
 
 
 @lineage_router.get("/{agent_ref}/decisions/{decision_id}")
-async def agent_decision_detail(agent_ref: str, decision_id: str, request: Request):
+async def agent_decision_detail(
+    agent_ref: str, decision_id: str, request: Request,
+    run: Annotated[Optional[str], Query(max_length=256)] = None,
+    deployment: Annotated[Optional[str], Query(max_length=256)] = None,
+):
     """One reconstructed DecisionEnvelope with attribution, responsibility roles
-    and a labelled counterfactual."""
+    and a labelled counterfactual. An id reused by several runs returns
+    ``state: ambiguous`` with the runs to choose from; pass ``run``."""
     _require_registry_enabled()
     tenant = _tenant(request)
-    from intelligence.agent_behavior.read_models import decision_detail
-    from repositories.repos import DelegationRepository
+    from actions.agent.agent360_provider import REASON_BEHAVIOR_TRUNCATED
+    from actions.agent.behavior_read_model import load_decision_detail
 
-    facts, _ = await _behavior_facts(tenant.tenant_id, agent_ref)
-    # A historical decision is judged against the grant that applied at the time.
-    grants = await DelegationRepository().history_for(agent_ref, tenant.tenant_id)
-    detail = decision_detail(facts, decision_id, grants=grants)
-    if detail is None or detail["envelope"]["decision_actor"].get("value") != agent_ref:
+    detail, truncated = await load_decision_detail(
+        tenant.tenant_id, agent_ref, decision_id, run_id=run, deployment_id=deployment)
+    if detail is None:
         raise NotFoundError("decision not found")
-    return APIResponse(data=detail).to_dict()
+    if detail["state"] == "unknown" and detail["reason"] != REASON_BEHAVIOR_TRUNCATED:
+        # The runtime binding does not settle which agent is meant.
+        return APIResponse(data={"state": detail["reason"], "decision_id": decision_id, "envelope": None}).to_dict()
+    return APIResponse(data={**detail, "source_truncated": truncated}).to_dict()
 
 
 @deployments_router.get("/{deployment_id}/runs")

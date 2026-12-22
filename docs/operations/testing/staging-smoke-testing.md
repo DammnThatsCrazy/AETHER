@@ -124,6 +124,41 @@ The staging smoke command writes its report to a known output location so the re
 
 The report file is the artifact that gets included in the proof report. It is not sufficient to screenshot stdout. The report file is the canonical output.
 
+## Every-entry-point proof run (U7)
+
+`scripts/staging_proof_run.py` is the end-to-end proof that one test tenant
+can send data through every entry point and read it back. Unlike the
+`smoke:*` stubs it calls only routes that exist today, and it drives the
+real Access Kit CLI and MCP binaries. Each gate ends `pass`, `fail` (with
+the owning subsystem) or `skip` (with the reason the entry point could not
+be exercised there).
+
+| Entry point | What it does |
+|---|---|
+| `sdk` | Creates an SDK site and publishable key, records consent, sends identify, page, product_viewed and order_completed through `POST /v1/batch` with only that key |
+| `cli` | `aether ingest` from `packages/access-kit` with the same key |
+| `mcp` | Starts `aether-mcp` (stdio), initializes and lists its tools |
+| `import` | Creates a file import, uploads a CSV, analyzes it, accepts the suggested mapping and waits for the commit |
+| `provider` | Syncs the connection named with `--connection-id` (there is no route that lists a tenant's connections) |
+| `webhook` | Reads that connection's health for an observed webhook delivery |
+| `read` | First value, the identified person's resolved profile and their Profile 360 frame |
+
+```bash
+# Local API on loopback (AETHER_ENV=local): development session.
+python scripts/staging_proof_run.py --base-url http://127.0.0.1:8000 --dev-session
+
+# Staging: a tenant-admin credential for the proof tenant, from the environment only.
+AETHER_PROOF_API_KEY=... python scripts/staging_proof_run.py \
+  --base-url https://api.staging.olympuslabsml.com \
+  --connection-id <connected provider connection> --report proof.json
+```
+
+The exit status is 0 when no gate failed. `--require-all` makes skips fatal.
+On a local API process, two gates skip by design: the import commit when no
+jobs worker runs, and the profile read when the development tenant's plan
+(Alpha) lacks Profile 360. On staging both are failures: the proof tenant
+must be on Beta or higher, and the jobs worker must commit imports.
+
 ## How staging smoke relates to the rest of the proof spine
 
 Staging smoke is the gateway. If it fails, the downstream smoke commands and E2E flows should not proceed, because they depend on a reachable staging environment and a clean proof tenant. If it passes, the downstream smoke commands exercise individual SDKs and connectors against that reachable staging environment, and the E2E flows compose those into a full tenant proof.

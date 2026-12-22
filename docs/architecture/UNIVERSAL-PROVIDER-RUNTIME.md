@@ -21,15 +21,21 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR main.py diff: it mounts Social360 evidence and Workflow definition routers. Universal Provider Runtime connection, credential, and webhook mounts are unchanged."
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - commit: "7a8c1db94"
+    reason: "Reviewed 7a8c1db94 (Workstream B origin records): shared/integration_contracts/ only gains origin.py, the origin record models for agent origin attribution; no provider runtime contract changed, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:2536c1ddf856b7674a693bfc142c2dafec74499bd5430dda22d564365d7a0cf0"
-  "services/api/connectors/provider_runtime/": "sha256:4fa95e07354c324881e678764057d4fa14edadbadc97b1a5aefe55a8fff96875"
-  "services/api/connectors/providers/": "sha256:9f3b77f51f15de12bdcd9141260a8ffc8315bd8572a2beebad921a76356df608"
-  "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
-  "services/api/main.py": "sha256:a70c70ae4201523e1162a5b93f95f5a8785f5d9f1a214d8fbd0d0be4f45ce8e3"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
+  "services/api/connectors/providers/": "sha256:a26046e38fa3e86795487ef9e066ea776dd49943b81d6d8d97d83378a59a912f"
+  "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
+  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/": "sha256:178c0a0f301a935a5ebd0e29a2e0ca211c7f7bc6e70bf5a48d900fad6b717740"
-  "services/api/shared/rate_limit/feature_gate.py": "sha256:52ba44636beee6c43f7dde3b200edfd562bbd70cfd2ed21163d33149b8bab29c"
+  "services/api/shared/integration_contracts/": "sha256:53dfd166e4b6bddedf89e1e41f40909d1787939b704acf6334b89a7cfd194cc8"
+  "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
 ---
 
 # Universal Provider Runtime
@@ -126,7 +132,7 @@ services/api/
 │   │   ├── correlation_token.py        #   tenant-bound agent correlation tokens
 │   │   ├── source_objects.py           #   non-identity object refs, logical event key
 │   │   ├── certification.py            #   CertificationReport, readiness tokens
-│   │   ├── catalog.py                  #   derived catalog — 4 groups (connectors, ad-platforms, payment-rails, credit bureaus)
+│   │   ├── catalog.py                  #   derived catalog — 5 groups (connectors, ad-platforms, payment-rails, derivatives venues, credit bureaus)
 │   │   ├── experience.py               #   ExperienceCategory + experience_category_for (customer-facing projection)
 │   │   ├── aliases.py                  #   boundary-family aliases (twitter_ads→x_ads, …) + canonical_family_id
 │   │   └── ...                         #   lifecycle, deployment, health
@@ -170,9 +176,17 @@ services/api/
 │   │   │   ├── account.py              #   AccountAdapter (shop discovery/selection)
 │   │   │   ├── pull.py                 #   PullAdapter (page_info / since_id cursors)
 │   │   │   ├── graphql_pull.py         #   opt-in version-pinned GraphQL orders
+│   │   │   ├── app_token.py            #   graphql_app: Admin tokens from the client pair
+│   │   │   ├── products.py             #   shopify.admin.products_read (catalog)
 │   │   │   ├── webhook.py              #   WebhookAdapter (HMAC-SHA256 verify + parse)
 │   │   │   ├── normalizer.py           #   Shopify order → commerce.order.*
 │   │   │   └── payloads.py             #   strict Shopify REST payload models
+│   │   ├── stripe_payments/            # Stripe charges (stripe.api.charges_read)
+│   │   │   ├── client.py               #   pinned-version API access, account verification
+│   │   │   ├── auth.py / account.py    #   key checks, connection test, verified account
+│   │   │   ├── pull.py                 #   charges backfill, then charge.* events
+│   │   │   ├── normalizer.py           #   charge → commerce.order.*
+│   │   │   └── products.py             #   products + prices → commerce.product.updated
 │   │   └── ...                         #   future native plugins
 │   └── integrations/connectors/        # LEGACY — untouched, still working
 └── config/settings.py                  # AETHER_PROVIDER_RUNTIME_ENABLED=False
@@ -202,8 +216,18 @@ Normalization engine (EventNormalizer.normalize)
         ▼
 Event bridge
   1. consent-admitted canonical AetherEvent → typed bronze_sdk_events
+     (+ Envelope-B `observation_envelope` when the adoption flag is on: source
+     type connector/webhook, relationship and instance from the grant that
+     admitted the raw record, its source/grant/`rdec_` refs, raw-record lineage)
+     (+ `context.tenant_surface` when FEATURE_TENANT_SURFACES is on: assigned
+     from the provider source account, the account record's shop domain or
+     else the provider account id, in the account's live/test realm; one
+     registry read per call)
   2. SDK_EVENTS_VALIDATED outbox row in the same database transaction
   3. supervised event-outbox relay → event bus when enabled
+  4. per-source ingestion outcome (accepted / duplicate / rejected) →
+     source_ingestion_outcomes → source reliability evaluation (Risk360
+     source_trust); best effort, never fails the delivery
         ▼
 Downstream consumers (analytics, outbox, intelligence)
 ```
@@ -227,6 +251,16 @@ The pipeline honors three invariants:
   randomness, or provider I/O. Dropped or invalid records remain a visible
   normalization outcome; provider-specific quarantine and repair are still
   required before a stream is promoted.
+- **Source provenance.** Callers pass the persisted raw records with the
+  events (`ingest_events(..., raw_records=...)`). `ProviderIngressAdapter`
+  builds each event's Envelope-B from the rights admission stored on its raw
+  record (`metadata.aether_rights_admission`); nothing in the event payload can
+  set the relationship or rights references. An event without its raw record is
+  `unclassified` and cites no rights. Selecting an account on a tenant's own
+  connection creates its `organization_system` grant
+  (`organization_grants.py`, under a per-source claim in the shared cache so
+  overlapping selections create one grant), and deleting a tenant revokes its grants and
+  closes its connections (`tenant_offboarding.py`).
 - **Ingress consent gate (WS-B3).** The event bridge scrubs sensitive values
   from each `AetherEvent`'s `data`/`context` in place before the durable dump
   (mandatory and unconditional — Bronze and the publish carry only scrubbed
@@ -327,6 +361,92 @@ payloads — and are operator-gated.
   `KYBER_PROVIDER_RUNTIME_HEALTH_ENABLED` is also `True` (default **False**).
 - With the flag off, no UPR route is mounted and no plugin is registered —
   the legacy system is byte-for-byte unaffected.
+- Staging and production list the flag as `credential_gated`. Under route
+  enforcement every mounted route must classify or startup fails
+  (`ROUTE_POLICY_UNCLASSIFIED`), so `config/route_registry.yaml` classifies
+  `/v1/provider-connections` (sensitive, audited), `/v1/provider-webhooks`
+  (public, signature-verified) and the catalog prefixes. `/v1/integrations`
+  stays the payments domain's gated prefix; its connector, connector-webhook,
+  data-rights and Slack-notify surfaces classify through `known_sub_prefixes`
+  while payment-rails sub-paths stay gated, so `AETHER_CONNECTORS_ENABLED` can
+  boot under enforcement.
+- `POST /v1/provider-connections` refuses (403
+  `provider_not_available_in_environment`) a provider whose manifest does not
+  mark the current environment available; existing connections keep running.
+  The manifest validator only allows availability at readiness level 3 or
+  higher (staging needs level 4). A level 4 or 5 claim (`sandbox_validated`,
+  `partner_live`) also needs a committed live record: `certify_provider`
+  fails the claim unless `config/provider_live_certification.json` holds a
+  passing, version-matching record no older than 90 days, in the realm the
+  claim names (`shared.integration_contracts.live_evidence`).
+  `scripts/certify_provider_live.py record` writes that record by running the
+  plugin's own adapters against the provider sandbox with a credential from the
+  environment (validation, connection test, account discovery and selection, one
+  pull page, normalization), keeping only check results, counts, event types and
+  the API host. Stripe charges and products and Shopify products are recorded,
+  so they are connectable in staging; production stays off until a live-mode
+  record exists.
+  `tests/unit/experience360/test_seeded_provider_journey.py` boots the runtime
+  with staging's flags and drives a TikTok Shop connection (a provider marked
+  available in the local environment; connection creation enforces availability)
+  and a signed order webhook through these routes.
+- Account discovery and selection give every plugin its stored credential
+  (revealed server-side, never returned), so providers that resolve the account
+  from credential fields, such as TikTok Shop's `shop_id`, can be connected.
+- Provider `commerce.order.*` deliveries are projected by the out-of-band
+  `ProviderCommerceOrderProjector` into `silver_revenue_facts` with the
+  provider's `commerce_order_ref` (created/updated/paid → `order_completed`,
+  idempotent per order; cancelled; refunded). They emit no canonical activity:
+  the storefront SDK order carrying the same `commerceOrderRef` owns it
+  (ADR-C4). Provider `commerce.product.updated` deliveries write immutable
+  Commerce 360 catalog revisions (one offer per variant). Provider products
+  and offers are keyed `{provider}:{account}:{native_id}` (for example
+  `shopify:shop:acme.myshopify.com:101`), with the native ID and account kept
+  on the record, so the same native ID from two providers or two shops never
+  collides. Each delivery is a product snapshot: offers it no longer lists
+  are written `retired` (skipped when Shopify marks the variant list
+  incomplete), and an archived product's offers are retired with it. The SDK
+  `product_viewed` gap fill reports the storefront's native ID and is skipped
+  when a provider product carries that native ID, and Commerce 360 reads SDK
+  cart/checkout observations keyed by that native ID when exactly one provider
+  product owns it. Every offer of a product is scanned for retirement, and a
+  later omission re-retires an offer so a delayed older snapshot cannot revive
+  it. Migration `20261123_commerce_catalog_qualified_ids` only indexes
+  `data->>'native_id'`. An ordinary sync does not rebuild unchanged products
+  (Bronze deduplicates the re-normalized event), so after deploying run
+  `python -m value.commerce.catalog_backfill` once (or have each tenant admin
+  enqueue the tenant-invocable `commerce.catalog_backfill` job through
+  `POST /v1/jobs`, which touches only that tenant's catalog): it replays the stored
+  `commerce.product.updated` events under qualified IDs and then removes the
+  legacy native-keyed rows per tenant. Two providers emit
+  them today, both recorded live and available through staging:
+  `stripe.api.products_read` (a product with its prices; one offer per price)
+  and `shopify.admin.products_read` (GraphQL products with variants, keyed by
+  numeric id, `graphql` or `graphql_app` credential profile). Two more are
+  replay-validated from recorded fixtures and stay local/integration only:
+  `woocommerce.admin.products_read` (`modified_after` window, variations read
+  per variable product) and `tiktok.shop.products_read` (signed product search,
+  one offer per SKU). Every product stream treats a product as a mutable
+  snapshot: the account (Shopify shop, WooCommerce store host, TikTok shop) keys
+  the source and the snapshot checksum is the revision, so an edited price or
+  title lands as a new Bronze revision while an exact re-read stays idempotent.
+  Each offer revision carries the variant's price and currency, its `available`
+  flag and stock quantity when the provider reports them (TikTok Shop SKU stock
+  included); Commerce360 `availability_price` reads them as the snapshot's terms.
+  Shopify reads every variant page of a product (up to 20 extra pages, past
+  which the snapshot is marked `variants_incomplete`), WooCommerce every
+  variation page (up to 20, past which the read fails retryably) and Stripe
+  every price page before persisting it. A Stripe product event persists the
+  current product, never the event's historical object, so an older state
+  cannot replace a newer one (a deletion keeps its object). A Silver row whose
+  projection had any failed projector stays in flight in the outbox ledger.
+  `tests/unit/experience360/seeded_provider_journey.py`
+  syncs TikTok Shop products through `POST /v1/provider-connections/{id}/sync`
+  against a locally served response and asserts the provider revision keeps the
+  catalog entry after a later SDK view of the same product. WooCommerce
+  collection responses are bare JSON arrays; the orders pull now reads them
+  (it previously parsed only objects and synced nothing). Other provider events
+  stay deferred from SDK-only projections.
 - **One sanctioned feature-gate change**: `/v1/provider-webhooks/` is added to
   `PUBLIC_PATH_PREFIXES` in `shared/rate_limit/feature_gate.py`. Like the
   existing `/v1/integrations/webhooks/` entry, the route is unauthenticated by
@@ -369,6 +489,9 @@ payloads — and are operator-gated.
 - Every `AdapterResult` carries `latency_ms`, `provider_request_id`,
   `correlation_id`, and `rate_limit` — observability without extra probes.
 - Certification runs are recorded; a provider's earned readiness is auditable.
+- Tenants and their agents read connection state and the health report through
+  the governed reads (`GET /v1/governed-reads/sources[/{connection_id}]`), which
+  never return the credential reference or configuration values.
 
 ## Limits & follow-on
 
@@ -383,7 +506,21 @@ not carry its IDs, and graph projection does not consume it. Tenant routes have
 audited transitions plus an opt-in graph writer fence. The graph writer holds
 a PostgreSQL route row lock through a bounded enforced gateway call and
 rejects absent PostgreSQL outside local mode.
-Shopify's GraphQL orders adapter is opt-in and remains credential-waiting.
+Shopify's GraphQL orders adapter is opt-in. Its `graphql_app` profile takes
+the app's `client_id` and `client_secret` and mints short-lived Admin API
+tokens with Shopify's client-credentials grant, cached in memory until a minute
+before expiry and never stored. Orders are protected customer data: Shopify
+refuses the Order object itself (not only customer fields) until the app has
+protected customer data access, so trimming fields does not help. With that
+access, a live run of the `graphql_app` profile over a recent window passed, so
+`shopify.admin.orders_read` is sandbox-validated and available through staging.
+`read_orders` covers the last 60 days; an unbounded backfill or an older lower
+bound needs `read_all_orders` and is refused without it. The REST profiles have
+no live record of their own.
+Order billing and shipping addresses need the higher protected customer data
+tier (address fields). The orders query asks for them, at country / province /
+city only, when the connection config sets `protected_customer_data_approved:
+true`; otherwise they are never requested ([LOCATION-FACTS.md](LOCATION-FACTS.md)).
 These primitives do not make cutover or commerce graph projection live: both
 legacy and native writers must use the route fence, provider facts need
 authority/reconciliation and projection consumers, and provider replay and

@@ -17,14 +17,19 @@ source_files:
 canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 3
+reviewed_source_commits:
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router (/v1/executions/{id}/explain, /v1/devices) in the API role; no runtime role, worker, scheduler or cron changes.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:2536c1ddf856b7674a693bfc142c2dafec74499bd5430dda22d564365d7a0cf0"
-  "services/api/main.py": "sha256:a70c70ae4201523e1162a5b93f95f5a8785f5d9f1a214d8fbd0d0be4f45ce8e3"
-  "services/api/workers/runtime/consumer_specs.py": "sha256:c78159537971b6e5eeb0ef86cd982118f47f34f82349e86f5f4536872137c5d5"
-  "services/api/workers/runtime/roles.py": "sha256:976796e657b941759e2aceeb1658cb89866c615fc95023bf334de29ae1369181"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
+  "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
+  "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"
-  "services/api/workers/runtime/specs.py": "sha256:bed3da6f0117ac5a47f856c6405b6e2553bf0ad568c740e5716d14f3c0b9b884"
+  "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 
 # Backend Execution Model
@@ -46,8 +51,8 @@ API process no longer starts every worker, consumer, and cron in-request.
 | `graph-writer` | Profile/graph projection and delegation mutation consumers, including retryable card-linked and external-agent graph projection outboxes. |
 | `measurement-worker` | Identity merge/split journey rebuild and attribution restatement consumers. |
 | `semantic-worker` | Semantic classification + identity-restatement consumers plus the `semantic_reconciler` (Gold recompute sweep, gated by `settings.semantic.reconciler_enabled`), `semantic_retention` (Silver tombstone / Gold delete sweep, gated by `settings.semantic.retention_enabled`), and `semantic_graph_projector` (per-tenant Gold relationship-state projection into the intelligence graph via the canonical mutation gateway, gated by `settings.semantic.graph_projector_enabled`) loop workers. |
-| `materializer` | Artifact materialization sweeps (export expiry, payment-rail sync, object-backed Bronze compaction + scheduled storage reconciler — FT-8, gated by the `settings.storage_plane` flags — x402 settlement reconciliation, which advances verified PENDING settlements to on-chain finality, gated by the commerce control plane, and the flag-gated pattern discovery sweep). |
-| `maintenance` | Cross-cutting crons/sweepers (retention — including the flag-gated FT-8 storage-lifecycle retention pass, billing overage, the daily Access Kit audit-versus-usage reconciliation (`access_reconciliation`, read-only, logs gaps), SLA, jobs — plus the reward-plane/credential sweeps: stale reward-budget reservation release, reward DLQ depth gauge, expired credential rotation-overlap tombstoning, and the opt-in ledger chain verifier). Also the Reconciled Control Plane continuous-reconcile scheduler (`reconciled_control_scheduler` — one periodic §32/§35 reconcile→plan→execute loop that rides `maintenance` rather than justifying a runtime role of its own; gated on the plane master switch AND its scheduler kill-switch, both default OFF, so it stays idle until flipped). Also the Rights Authority retention deletion executor (`rights_deletion_executor` — one periodic sweep that executes the pending `delete_at_expiry` impact rows the retention seam only schedules; default OFF). |
+| `materializer` | Artifact materialization sweeps (export expiry, payment-rail sync, object-backed Bronze compaction + scheduled storage reconciler — FT-8, gated by the `settings.storage_plane` flags — and the flag-gated pattern discovery sweep). |
+| `maintenance` | Cross-cutting crons/sweepers (retention — including the flag-gated FT-8 storage-lifecycle retention pass, the 90-day deletion of imported agent sessions, billing overage, the daily Access Kit audit-versus-usage reconciliation (`access_reconciliation`, read-only, logs gaps), SLA, jobs — plus the reward-plane/credential sweeps: stale reward-budget reservation release, reward DLQ depth gauge, expired credential rotation-overlap tombstoning, and the opt-in ledger chain verifier). Also the Reconciled Control Plane continuous-reconcile scheduler (`reconciled_control_scheduler` — one periodic §32/§35 reconcile→plan→execute loop that rides `maintenance` rather than justifying a runtime role of its own; gated on the plane master switch AND its scheduler kill-switch, both default OFF, so it stays idle until flipped). Also the Rights Authority retention deletion executor (`rights_deletion_executor` — one periodic sweep that executes the pending `delete_at_expiry` impact rows the retention seam only schedules; default OFF). |
 
 The canonical role set lives in `config/settings.py::RUNTIME_ROLES`; the
 role → loop-worker mapping lives in `services/api/workers/runtime/roles.py`; canonical
@@ -217,6 +222,13 @@ tables that `AnalyticsRepository` serves to `POST /v1/analytics/events/query`,
 `GET /v1/analytics/dashboard/summary` and the Profile 360
 `/v1/profile/{user_id}/events|timeline` reads.
 
+The same consumer subscribes `location_fact_recorder`
+(`services/api/graph/geo/location_producers.py`). It turns the coarse
+network-egress place on an identified user's event into a governed location
+fact, but only when the tenant enabled that source and the subject holds a
+`location` consent. A failure never fails ingestion
+([LOCATION-FACTS.md](LOCATION-FACTS.md)).
+
 - **Idempotency:** the `events` row id is a tenant-scoped digest of
   `(tenant_id, event_id)` inserted with `ON CONFLICT DO NOTHING`; the
   per-session rollup row (`(tenant_id, session_id)` digest, with
@@ -246,11 +258,6 @@ depending on an operator manually draining a queue:
   through the rail-sender registry each tick. It is the reward plane's
   at-least-once delivery path; before it was supervised a reward left the durable
   outbox only when an operator hit the drain route.
-- **`x402_settlement_reconciliation`** (`materializer`, gated by
-  `COMMERCE_CONTROL_PLANE_ENABLED`) — re-checks PENDING settlements against the
-  tenant's RPC and advances the on-chain-final ones to SETTLED. Tenant-isolated,
-  idempotent, kill-switch aware (skips SUSPENDED x402 capabilities), durable
-  per-tenant cursor in `x402_reconciliation_cursor`.
 - **`pattern_discovery_sweep`** (`materializer`, gated by
   `AETHER_PATTERN_DISCOVERY_ENABLED` + `PATTERN_DISCOVERY_SCHEDULER_ENABLED`
   (default on, so the master flag decides), re-read every pass) — enqueues one durable `pattern_discovery.run` job per
@@ -271,7 +278,9 @@ depending on an operator manually draining a queue:
   as a stored behavior snapshot, compares the two latest stored windows for
   drift, and persists a deterministic Risk360 assessment when the behavior
   evidence yields signals. Derived, rebuildable writes only; one failing agent
-  never stops a pass. Not `required`: a stalled pass leaves the last snapshots.
+  never stops a pass. Not `required`: a stalled pass leaves the last snapshots. Each
+  pass also expires open `agent_continuity_candidate` review items not reported
+  for `AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30, `0` disables).
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs
 and continues rather than killing the supervised loop). The `/v1/ready`

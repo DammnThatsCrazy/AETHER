@@ -14,7 +14,9 @@ from typing import Any, Iterable, Optional
 from shared.logger.logger import get_logger
 
 from .baselines import update_baseline
-from .contracts import DETECTOR_VERSION, KIND_CROSS_DOMAIN, PATTERN_KINDS, RawPattern, content_hash
+from .contracts import (
+    DETECTOR_VERSION, KIND_CROSS_DOMAIN, PATTERN_KINDS, RawPattern, content_hash, is_communication_derived,
+)
 from .detectors import DETECTORS, DetectorConfig, DiscoveryFrame, correlate, known_motif_signatures
 from .detectors.schema_drift import current_profiles
 from .extraction import ExtractionResult, extract_events
@@ -52,6 +54,7 @@ def _raw_from_record(rec: dict[str, Any]) -> RawPattern:
         last_observed_at=coerce_utc_lenient(rec.get("last_observed_at")),
         risk_categories=list(rec.get("risk_categories") or []), novelty=float(rec.get("novelty") or 0.0),
         episode_count=int(rec.get("episode_count") or 0), detector=rec.get("detector", ""),
+        communication_derived=is_communication_derived(rec),
     )
 
 
@@ -72,6 +75,7 @@ def run_discovery(
     extraction: Optional[ExtractionResult] = None,
     ml_window_scores: Optional[dict[str, float]] = None,
     prior_patterns: Optional[list[dict[str, Any]]] = None,
+    communications: Optional[list[dict[str, Any]]] = None,
 ) -> EngineResult:
     """Run every selected detector over the evidence.
 
@@ -95,6 +99,7 @@ def run_discovery(
         tenant_id=tenant_id, extraction=extraction, baseline=baseline, config=cfg,
         external_edges=list(edges or []), known_motif_signatures=known_motif_signatures(),
         ml_window_scores=dict(ml_window_scores or {}),
+        communications=list(communications or []),
     )
     suppressed = suppressed_families(feedback)
 
@@ -135,7 +140,20 @@ def run_discovery(
         prior_raws.append(_raw_from_record(rec))
         prior_ids.append(rec["pattern_id"])
         prior_conf.append(float(rec.get("confidence") or 0.0))
-    if KIND_CROSS_DOMAIN in wanted and raws and len(raws) + len(prior_raws) >= 2:
+    # Composites are reassessed only when at least one constituent detector ran
+    # this time. Without one (kinds=["cross_domain"] alone, or every constituent
+    # failed) the evidence was not re-read, so cross-domain stays unmeasured and
+    # its existing patterns are not aged.
+    constituents_ran = bool(kinds_run - {KIND_CROSS_DOMAIN})
+    if KIND_CROSS_DOMAIN in wanted and not constituents_ran:
+        detector_stats["cross_domain"] = {"inputs": len(prior_raws), "skipped": "no_constituent_detectors"}
+    elif KIND_CROSS_DOMAIN in wanted and not (raws and len(raws) + len(prior_raws) >= 2):
+        # Too few inputs is a measured "no match", not an unexecuted detector:
+        # existing cross-domain patterns must still age when their inputs vanish.
+        detector_stats["cross_domain"] = {"inputs": len(raws) + len(prior_raws), "skipped": "insufficient_inputs"}
+        detectors_run.append("cross_domain")
+        kinds_run.add(KIND_CROSS_DOMAIN)
+    elif KIND_CROSS_DOMAIN in wanted:
         cross = correlate(raws + prior_raws, [r["pattern_id"] for r in records] + prior_ids, cfg,
                           [r["confidence"] for r in records] + prior_conf, current_count=len(raws))
         detector_stats["cross_domain"] = cross.stats
@@ -173,6 +191,8 @@ def run_discovery(
         "attribute_degree": contributions.get("attribute_degree", {}),
         "segment_rates": frame.segment_rates(),
         "hour_of_week": frame.hour_of_week_rates(),
+        # None when the communications detector did not read anything: keep what was learned.
+        "agent_peer_pairs": contributions.get("agent_peer_pairs"),
     }
     by_status: dict[str, int] = {}
     for r in records:

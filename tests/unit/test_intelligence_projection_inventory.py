@@ -53,6 +53,11 @@ _ROUTE_LITERAL_RE = re.compile(
 )
 
 
+
+def _limits(slot: dict) -> str:
+    """A slot's stated limits: its build gap and its disclosed limitations."""
+    return " ".join([slot.get("partialImplementationReason") or "", *(slot.get("disclosedLimitations") or ())]).strip()
+
 def _prefix2(route: str) -> str:
     """First two path segments, e.g. ``/v1/foo/bar`` -> ``/v1/foo``."""
     parts = [part for part in route.split("/") if part]
@@ -269,8 +274,8 @@ def test_profile_prediction_authorities_have_canonical_provider_bindings() -> No
     assert authorities <= set(projection["canonicalAuthorities"])
     assert authorities <= set(slot["canonicalAuthorityRefs"])
     assert authorities.isdisjoint(slot.get("unboundCanonicalAuthorityRefs", []))
-    assert "profile-state-adjudication.v1" in slot["partialImplementationReason"]
-    assert "modelCalibrationVerified remains false" in slot["partialImplementationReason"]
+    assert "profile-state-adjudication.v1" in _limits(slot)
+    assert "modelCalibrationVerified remains false" in _limits(slot)
 
 
 def test_value_confidence_binds_governance_without_claiming_calibration() -> None:
@@ -282,5 +287,5 @@ def test_value_confidence_binds_governance_without_claiming_calibration() -> Non
     assert "model_governance" in slot["canonicalAuthorityRefs"]
     assert "model_governance" not in slot.get("unboundCanonicalAuthorityRefs", [])
     assert "not a calibrated estimate" in slot["description"]
-    assert "Confidence calibration remains unvalidated" in slot["partialImplementationReason"]
-    assert "value-credit-temporal-eligibility.v1" in slot["partialImplementationReason"]
+    assert "Confidence calibration remains unvalidated" in _limits(slot)
+    assert "value-credit-temporal-eligibility.v1" in _limits(slot)

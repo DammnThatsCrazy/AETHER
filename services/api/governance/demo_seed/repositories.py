@@ -3,11 +3,11 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
+from journeys.campaign.registry_reader import CampaignRegistryReader
 from repositories.repos import (
     AdminRepository,
     AlertRepository,
     BaseRepository,
-    CampaignRepository,
     EconomicResourceRepository,
     EntityRepository,
     PaymentIntentRepository,
@@ -52,7 +52,7 @@ def domain_repositories() -> dict[str, Any]:
         "tenants": AdminRepository(),
         "users": UserRepository(),
         "entities": EntityRepository(),
-        "campaigns": CampaignRepository(),
+        "campaigns": CampaignRegistryReader(),
         "economic_resources": EconomicResourceRepository(),
         "payment_intents": PaymentIntentRepository(),
         "settlement_events": SettlementEventRepository(),

@@ -1018,6 +1018,19 @@ class RepositoryRiskSourceReader:
             )
         return observations, truncated
 
+    async def source_reliability_evaluation(
+        self,
+        *,
+        tenant_id: str,
+        source_id: str,
+    ) -> Optional[dict[str, Any]]:
+        """The latest recorded reliability evaluation for one exact source."""
+        from intelligence.risk360.source_reliability import (
+            SourceReliabilityEvaluationRepository,
+        )
+
+        return await SourceReliabilityEvaluationRepository().latest(tenant_id, source_id)
+
     async def poisoning_evidence(
         self,
         *,
@@ -1370,11 +1383,12 @@ class Risk360Provider:
             request.asOf is not None
             or context.asOf is not None
             or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
+            or request.temporalMode in {"as_of", "compare", "relative"}
         ):
             # The stored flow paths and latest entity risk outputs do not share
             # a bitemporal snapshot. Suppress both direct and joined current
-            # facts for a historical/windowed contagion-path request.
+            # facts for a historical/windowed contagion-path request. An
+            # unbounded window (no timeRange) is the frame's current read.
             assessment, assessment_degraded = None, False
             signals, signals_degraded = [], False
             source_provenance, source_provenance_degraded = [], False
@@ -1631,6 +1645,7 @@ class Risk360Provider:
             ),
             self._evidence_section(
                 evidence,
+                tenant_id=tenant_id,
                 source_degraded=(
                     assessment_degraded
                     or signals_degraded
@@ -1730,6 +1745,36 @@ class Risk360Provider:
             current_subject_read=_is_current_subject_read(request, context),
             support_case_evidence=support_case_evidence,
         )
+        if (
+            request.subject.kind == "source"
+            and source_provenance_reason is None
+            and context.tenantId == tenant_id
+        ):
+            reliability = await self._safe_source_reliability(tenant_id, request.subject)
+            if reliability is not None:
+                evaluation, reliability_refs = reliability
+                claims.append(self._source_reliability_claim(
+                    ProjectionSubject(kind=request.subject.kind, id=request.subject.id),
+                    evaluation, reliability_refs))
+                for section in sections:
+                    if section.id != "findings" or not isinstance(section.content, dict):
+                        continue
+                    section.content["sourceReliability"] = {
+                        "classification": evaluation["classification"],
+                        "evaluatorVersion": evaluation["evaluator_version"],
+                        "windowStart": evaluation["window_start"],
+                        "windowEnd": evaluation["window_end"],
+                        "counts": dict(evaluation["counts"]),
+                        "rejectionReasons": dict(evaluation.get("rejection_reasons") or {}),
+                        "openPoisoningEvidence": evaluation["open_poisoning_evidence"],
+                        "outcomeReadTruncated": evaluation["outcome_read_truncated"],
+                        "evidenceRefs": [ref.model_dump(mode="json") for ref in reliability_refs],
+                    }
+                    coverage = section.content.get("requiredSlotCoverage")
+                    if isinstance(coverage, dict) and (coverage.get("source_trust") or {}).get(
+                        "state"
+                    ) != "degraded":
+                        coverage["source_trust"] = {"state": "available"}
         claims.extend(social_path_claims)
         claims.extend(social_contagion_claims)
 
@@ -1785,6 +1830,13 @@ class Risk360Provider:
                 if isinstance(section.content, dict):
                     section.content["subject"] = requested_subject.model_dump(mode="json")
 
+        # WO-15: event evidence cites the surface its observation was assigned.
+        from tenancy.surfaces.projection import cite_item_surfaces
+
+        sections = await cite_item_surfaces(
+            sections, tenant_id, section_id="evidence", list_key="evidence", event_key="id",
+            only=lambda item: item.get("type") == "event",
+        )
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,
@@ -2780,9 +2832,15 @@ class Risk360Provider:
         self,
         evidence: list[EvidenceRef],
         *,
+        tenant_id: str,
         source_degraded: bool,
     ) -> ProjectionSection:
-        """evidence — canonical refs, with incomplete reads kept explicit."""
+        """evidence — canonical refs, with incomplete reads kept explicit.
+
+        The section is stamped with its tenant like every other Risk360
+        section, so a nested reader (Agent 360's risk summary) can check the
+        whole response belongs to the tenant it asked about.
+        """
         warnings = (
             ["one or more canonical risk sources were unavailable; evidence may be incomplete"]
             if source_degraded
@@ -2793,6 +2851,7 @@ class Risk360Provider:
             state=("degraded" if source_degraded else "available" if evidence else "empty"),
             title="Evidence",
             content={
+                "tenantId": tenant_id,
                 "count": len(evidence),
                 "evidence": [e.model_dump(mode="json") for e in evidence],
             },
@@ -2964,8 +3023,9 @@ class Risk360Provider:
             },
             warnings=warnings or None,
             canonicalAuthorityRefs=[
-                "computation_runs",
-                "gold_identity.anomaly_alert",
+                # Registered authorities: computation runs are "computation";
+                # gold identity anomaly alerts are risk signals.
+                "computation",
                 "graph",
                 "relationship_facts",
                 "risk_assessments",
@@ -4423,7 +4483,7 @@ class Risk360Provider:
             request.asOf is not None
             or context.asOf is not None
             or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
+            or request.temporalMode in {"as_of", "compare", "relative"}
         ):
             return None, False, "financial_flow_risk_bitemporal_history_unavailable"
 
@@ -4792,6 +4852,67 @@ class Risk360Provider:
             None,
         )
 
+    async def _safe_source_reliability(
+        self,
+        tenant_id: str,
+        subject: ProjectionSubject,
+    ) -> Optional[tuple[dict[str, Any], list[EvidenceRef]]]:
+        """A valid, exact-scope source reliability evaluation, or None."""
+        from intelligence.risk360.source_reliability import (
+            OUTCOMES,
+            evaluation_evidence_refs,
+        )
+
+        reader = getattr(self._sources, "source_reliability_evaluation", None)
+        if subject.kind != "source" or not callable(reader):
+            return None
+        try:
+            row = await reader(tenant_id=tenant_id, source_id=subject.id)
+        except Exception:  # noqa: BLE001 - an unreadable evaluation is no evaluation
+            return None
+        counts = row.get("counts") if isinstance(row, dict) else None
+        if (
+            not isinstance(row, dict)
+            or row.get("tenant_id") != tenant_id
+            or row.get("source_id") != subject.id
+            or row.get("classification") not in {"reliable", "degraded", "unreliable"}
+            or not isinstance(counts, dict)
+            or set(counts) != set(OUTCOMES)
+            or any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in counts.values())
+            or not isinstance(row.get("open_poisoning_evidence"), int)
+            or not isinstance(row.get("outcome_read_truncated"), bool)
+            or not all(isinstance(row.get(k), str) for k in (
+                "evaluator_version", "window_start", "window_end", "evaluated_at"))
+        ):
+            return None
+        refs = evaluation_evidence_refs(row)
+        if not refs:
+            return None
+        return row, refs
+
+    @staticmethod
+    def _source_reliability_claim(
+        subject: Any, evaluation: dict[str, Any], refs: list[EvidenceRef]
+    ) -> ClaimEnvelope:
+        counts = evaluation["counts"]
+        return ClaimEnvelope(
+            id=f"risk360.source-reliability.{evaluation['evaluation_id']}",
+            kind="source_reliability_evaluation",
+            subject=subject,
+            evidenceRefs=refs,
+            claims=[
+                f"Source {evaluation['source_id']!r} is {evaluation['classification']!r} by "
+                f"{evaluation['evaluator_version']} over {evaluation['window_start']} to "
+                f"{evaluation['window_end']}: {counts['accepted']} accepted, "
+                f"{counts['duplicate']} duplicate, {counts['rejected']} rejected, "
+                f"{evaluation['open_poisoning_evidence']} open poisoning evidence. A rule "
+                "on observed ingestion outcomes, not a calibrated reputation score."
+            ],
+            confidence=None,
+            claimState=EpistemicStatus.DERIVED,
+            domainSlotIds=["source_trust", "evidence_trace"],
+        )
+
     async def _safe_source_provenance(
         self,
         tenant_id: str,
@@ -4879,12 +5000,10 @@ class Risk360Provider:
             return [], True, "agent_policy_flag_tenant_context_mismatch"
         if subject.kind != "agent":
             return [], False, "exact_agent_subject_required"
-        if (
-            request.asOf is not None
-            or context.asOf is not None
-            or request.timeRange is not None
-            or request.temporalMode in {"window", "as_of", "compare", "relative"}
-        ):
+        # An unbounded window (how frames read the present) is a current read;
+        # any anchored or historical read is refused, as the legacy table has
+        # no bitemporal completeness contract.
+        if not _is_current_subject_read(request, context):
             return [], False, "agent_policy_flag_bitemporal_history_unavailable"
 
         reader = getattr(self._sources, "agent_policy_flag_observations", None)
@@ -5170,12 +5289,13 @@ class Risk360Provider:
         request: ProjectionRequest,
         context: ProjectionContext,
     ) -> tuple[Optional[datetime], Optional[str]]:
-        """Resolve a point-in-time anchor or explain unsupported temporal reads."""
-        if request.timeRange is not None or request.temporalMode in {
-            "window",
-            "compare",
-            "relative",
-        }:
+        """Resolve a point-in-time anchor or explain unsupported temporal reads.
+
+        An unbounded ``window`` read (no ``timeRange``, which is how a frame
+        without ``asOf`` asks for the current state) reads what is known now.
+        Bounded ranges, compare and relative reads stay unsupported.
+        """
+        if request.timeRange is not None or request.temporalMode in {"compare", "relative"}:
             return None, "poisoning_evidence_window_history_unavailable"
 
         request_anchor = _aware_datetime(request.asOf) if request.asOf is not None else None
@@ -5197,12 +5317,13 @@ class Risk360Provider:
         request: ProjectionRequest,
         context: ProjectionContext,
     ) -> tuple[Optional[datetime], Optional[str]]:
-        """Resolve an exact known-then anchor; range reads are not supported."""
-        if request.timeRange is not None or request.temporalMode in {
-            "window",
-            "compare",
-            "relative",
-        }:
+        """Resolve an exact known-then anchor; range reads are not supported.
+
+        An unbounded ``window`` read (no ``timeRange``, which is how a frame
+        without ``asOf`` asks for the current state) reads what is known now.
+        Bounded ranges, compare and relative reads stay unsupported.
+        """
+        if request.timeRange is not None or request.temporalMode in {"compare", "relative"}:
             return None, "risk_intervention_window_history_unavailable"
         request_anchor = _aware_datetime(request.asOf) if request.asOf is not None else None
         context_anchor = _aware_datetime(context.asOf) if context.asOf is not None else None

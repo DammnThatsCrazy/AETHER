@@ -59,6 +59,52 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
     experience360: Object.freeze({
       frame: (input) => invoke('experience360.frame.get', input),
     }),
+    profile360: Object.freeze({
+      search: (identifier) => invoke('profile360.search', identifier),
+      get: (entityId, input = {}) => invoke('profile360.get', { ...input, entity_id: entityId }),
+      slots: (entityId, slots, input = {}) => invoke('profile360.slot.get', {
+        ...input, entity_id: entityId, slots,
+      }),
+      evidence: (entityId, input = {}) => invoke('profile360.evidence.get', { ...input, entity_id: entityId }),
+    }),
+    governed: Object.freeze({
+      sources: () => invoke('governed.sources', {}),
+      connection: (connectionId) => invoke('governed.connection', { connection_id: connectionId }),
+      coverage: () => invoke('governed.coverage', {}),
+      lineage: (agentId) => invoke('governed.lineage', { agent_id: agentId }),
+      graphChanges: (subjectId, input = {}) => invoke('governed.graph_changes', { ...input, subject_id: subjectId }),
+    }),
+    attribution: Object.freeze({
+      timeline: (input) => invoke('attribution.timeline', input),
+      taskChain: (taskRef) => invoke('attribution.task_chain', { task_ref: taskRef }),
+      findings: (input = {}) => invoke('attribution.findings', input),
+      finding: (findingId) => invoke('attribution.finding', { finding_id: findingId }),
+    }),
+    origins: Object.freeze({
+      explain: (requestRef) => invoke('origins.explain', { request_ref: requestRef }),
+      coverage: (input = {}) => invoke('origins.coverage', input),
+    }),
+    executions: Object.freeze({
+      explain: (actionId, { run } = {}) => invoke('executions.explain', { action_id: actionId, run }),
+    }),
+    devices: Object.freeze({
+      list: (input = {}) => invoke('devices.list', input),
+    }),
+    communications: Object.freeze({
+      list: (input = {}) => invoke('communications.observations', input),
+      get: (observationId) => invoke('communications.observation', { observation_id: observationId }),
+      message: (observationId) => invoke('communications.message', { observation_id: observationId }),
+      contacts: (agentEntityId, input = {}) => invoke('communications.contacts', { agent_entity_id: agentEntityId, ...input }),
+      run: (runId, input = {}) => invoke('communications.run', { run_id: runId, ...input }),
+      analysis: () => invoke('communications.analysis', {}),
+      interpretations: (input = {}) => invoke('communications.interpretations', input),
+    }),
+    records: Object.freeze({
+      entity: (entityId, input = {}) => invoke('records.entity.get', { ...input, entity_id: entityId }),
+      relationship: (sourceEntityId, targetEntityId) => invoke('records.relationship.get', {
+        source_entity_id: sourceEntityId, target_entity_id: targetEntityId,
+      }),
+    }),
     continuations: Object.freeze({
       create: async (input) => {
         const result = await createContinuation(input, env, { sourceClient: 'agent' });
@@ -83,3 +129,8 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
 }
 
 export { getAccessOperation, listAccessOperations };
+export { findAccessOperations, pageOfferedOperations } from './access-find.mjs';
+export { diagnoseAccess, strictExitCode } from './access-diagnose.mjs';
+export {
+  CAMPAIGN360_OFFERED_SLOTS, maskAccount, projectAdSources, projectVisibilityOverview,
+} from './domain-reads.mjs';

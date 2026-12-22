@@ -16,10 +16,21 @@ runtime:
   flags:
     unlisted_default: 'off'
     "on":
+      # Per-tenant gateway enforce once recorded parity and digest checks pass
+      # (C2 decision 4). Acts only while AETHER_MUTATION_GATEWAY_MODE is shadow.
+      - AETHER_MUTATION_GATEWAY_AUTO_ENFORCE
+      # Identity from server-derived subject hints only: client-sent
+      # identityConfidence never feeds attribution (fidelity audit; decision
+      # 2026-11-24, after the staging identity + attribution check).
+      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - BRONZE_OBJECT_COMPACTION_ENABLED
+      - DUNE_SOURCE_GRANT_REQUIRED
+      - FEED_SOURCE_GRANT_REQUIRED
+      - ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED
       - INGESTION_V2_ENABLED
       - OUTBOX_RELAY_ENABLED
       - ROUTE_REGISTRY_ENFORCED
+      - SSO_SIGNUP_EMAIL_CODE_REQUIRED
       - SSO_SELF_SIGNUP_ENABLED
       - STORAGE_EXTERNALIZATION_ENABLED
       - STORAGE_LIFECYCLE_RETENTION_ENABLED
@@ -45,7 +56,6 @@ runtime:
       - AGENTIC_PROTOCOL_OBSERVABILITY_ENABLED
       - AUTHORITATIVE_CONSENT_ENFORCEMENT_ENABLED
       - CIS_QUARANTINE_HIGH_RISK
-      - COMMERCE_CONTROL_PLANE_ENABLED
       - CONNECTOR_COMMS_CONSENT_ENFORCEMENT_ENABLED
       - ENABLE_OUTPUT_NOISE
       - ENABLE_QUERY_ANALYSIS
@@ -56,7 +66,6 @@ runtime:
       - IMPORTS_CONSENT_POLICY_ENABLED
       - INGESTION_ENVELOPE_REQUIRED_FIELDS_ENFORCED
       - KYBER_BACKEND_AUTHZ_ENFORCED
-      - KYBER_DEVICE_TRUST_REQUIRED
       - KYBER_OPERATOR_GATE_ENFORCED
       - KYBER_SCOPE_V2_ENABLED
       - KYBER_SESSION_COOKIE_SECURE
@@ -74,7 +83,13 @@ runtime:
       - WORKER_ROLES_ENABLED
       - PATTERN_DISCOVERY_GRAPH_MOTIFS_ENABLED
       - PATTERN_DISCOVERY_SCHEDULER_ENABLED
+      # ── Agent detection reliability: signed agent events need the registry
+      #    (attestation-key registration). docs/architecture/AGENT-DETECTION-RELIABILITY.md
+      - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
     "off":
+      # Agent session import is development only.
+      - AGENT_SESSION_IMPORT_ENABLED
+      - CHOICE360_ENABLED
       - IDENTITY_RESOLUTION_ENABLED
       - IDENTITY_AUTO_MERGE_ENABLED
       - IDENTITY_MANUAL_REVIEW_ENABLED
@@ -97,7 +112,6 @@ runtime:
       - AETHER_ACTIVATION_ENABLED
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
-      - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED
       - AETHER_AGENT_WORKER_BRIDGE_ENABLED
       - AETHER_AI_EFFICIENCY_RECOMMENDATIONS_ENABLED
@@ -120,7 +134,6 @@ runtime:
       - AETHER_CLOUDFLARE_PROXY_ENABLED
       - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
       - AETHER_COMMAND_CENTER_ENABLED
-      - AETHER_COMMS_SUPPRESSION_WRITE_BACK
       - AETHER_COMPARISON_INTELLIGENCE_ENABLED
       - AETHER_CONNECTORS_ENABLED
       - AETHER_CONNECTOR_DATA_RIGHTS_ENABLED
@@ -205,7 +218,6 @@ runtime:
       - AETHER_STABLECOIN_VALUATION_ENABLED
       - AETHER_STAGED_GRAPH_MUTATION_REVIEW_ENABLED
       - AETHER_STRIPE_BILLING_ENABLED
-      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - AETHER_SUGGESTIONS_ENABLED
       - AETHER_SUGGESTIONS_EXECUTION_ENABLED
       - AETHER_TARGETING_EXPORTS_ENABLED
@@ -267,6 +279,8 @@ runtime:
       - SEMANTIC_RETENTION_ENABLED
       - STRIPE_BILLING_ENABLED
       - PATTERN_DISCOVERY_ML_ENABLED
+      - AETHER_PROPAGATION_LENS_ENABLED
+      - AETHER_VENUE_ACCOUNT_LINKS_ENABLED
     required_on:
       - TRUST_PLANE_ENABLED
       - HUMAN_SESSIONS_ENABLED
@@ -275,7 +289,6 @@ runtime:
       - ROUTE_REGISTRY_ENFORCED
       - KYBER_OPERATOR_GATE_ENFORCED
       - KYBER_WORKFORCE_IDENTITY_ENABLED
-      - KYBER_DEVICE_TRUST_REQUIRED
       - KYBER_BACKEND_AUTHZ_ENFORCED
       - KYBER_SCOPE_V2_ENABLED
       - KYBER_STEP_UP_REQUIRED
@@ -359,11 +372,13 @@ cost_guardrails:
   status_api_url: "https://api.olympuslabsml.com/health"
 sdk_release:
   package_families:
-    - "@aether/shared"
-    - "@aether/web"
-    - "@aether/react-native"
+    - "@olympuslabs/aether-shared"
+    - "@olympuslabs/aether-web"
+    - "@olympuslabs/aether-server"
+    - "@olympuslabs/aether-react-native"
     - AetherSDK (CocoaPods)
-    - com.aether:sdk-android
+    - AetherSDK (Swift Package Manager, DammnThatsCrazy/aether-ios mirror)
+    - com.olympuslabsml:aether-android (Maven Central)
   publish_workflow: .github/workflows/publish-sdk.yml
   publish_mode: manual_workflow_dispatch_with_dry_run
   mobile_apps_included: false

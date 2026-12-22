@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:b71f250a3fc16797858f1ad58f62c0acdc06c4fbce2c39dda9d690f24acdca62"
+  "scripts/production_status.py": "sha256:34a976d62f948b7ba724b6e03ed34edce3a3a8441255649d6299801373c51b2b"
 ---
 
 # AETHER Productization Audit
@@ -195,7 +195,7 @@ Rubric: 0 absent · 1 stub/scaffold · 2 partial/pilot · 3 pre-production ·
 | Area | Score |
 |------|-------|
 | backend/API | 4 |
-| SDKs | 4 |
+| SDKs | 3 |
 | identity resolution | 4 |
 | Profile 360 | 5 |
 | Neptune relationships (H2H/H2A/A2H/A2A) | 4 |
@@ -225,9 +225,19 @@ Rubric: 0 absent · 1 stub/scaffold · 2 partial/pilot · 3 pre-production ·
 | semantic intelligence | 2 |
 | card-linked payment rails | 2 |
 | pattern discovery | 2 |
+| Access Kit (MCP / CLI / API) | 3 |
 
-**Overall: ~3.68/5 — pre-production** (canonical live figure from
+**Overall: ~3.62/5 — pre-production** (canonical live figure from
 `make production-status`; this table is a dated excerpt of the full scorecard).
+The 2026-11-19 pass lowered **SDKs from 4 to 3** and split it into a per-platform
+L0–L7 ladder (`SDK PLATFORM READINESS` in `make production-status`). Web, React,
+React Native, iOS, Android and Server are each at **L3 (release pipeline)**: built,
+tested, install-documented and wired into the dry-run-capable publish workflow.
+None is published to a public registry (L4) and no install has been observed
+sending a real event (L6), so "release-ready" was not true of any of them.
+Onboarding already issues each its correct key class (L5: site-bound
+publishable keys for every client SDK, bound by app ID on native, and a secret
+key for Server), which the ladder reports without counting it past the unmet L4.
 The 2026-11-14 pass added **pattern discovery at 2/5 (partial/pilot)**: a
 complete, flag-gated discovery plane (schema-on-read extraction, segmented and
 seasonal baselines, 13 detectors, a lifecycle that surfaces patterns
@@ -237,6 +247,14 @@ erasure, consent gates, Risk360 and graph promotion, scheduler, Kyber and
 Aether surfaces) held at 2 because no detector has measured precision on production
 data. Like the semantic intelligence addition, the lower average is honest
 denominator growth, not a regression in any existing area.
+The 2026-11-15 pass added **Access Kit (MCP / CLI / API) at 3/5
+(pre-production)**: one closed read-operation table behind the CLI, local and
+hosted MCP and the Node client; named Profile360 reads (identifier search in
+the request body, frame, slots, evidence) with per-slot source-watermark
+freshness; delegated MCP OAuth with an exact read allowlist and an opt-in
+read-only host-registration path; and staging wake/sleep coverage for the
+hosted MCP. It stays at 3 until the W3 real-tenant certification runs in
+staging and the hosted MCP is deployed (two pre-production blockers).
 A W3C trace-context seam (correlation-id + traceparent propagation across the
 jobs platform, no-op unless `AETHER_OTEL_ENABLED`) landed with a matching
 declared pre-production blocker: no OpenTelemetry SDK/exporter is integrated,
@@ -286,6 +304,12 @@ pilot-ready are deliberately distinguished from production-ready throughout.
    trained/published for serving.
 6. **Connector real API calls** — medium. Framework + vault secrets are
    real; per-provider pulls are mocked TODOs.
+7. **Graph history not yet authoritative** — medium (blocks customer-facing
+   time travel). Every graph write goes through the mutation gateway, but
+   production runs it `off` and staging in `shadow`.
+   `historical_reconstruction_ready` stays false until a staging run records
+   parity and replay digest evidence and production moves to `enforce`
+   (`docs/architecture/GRAPH-HISTORY.md`).
 
 ## 5. Scale Blockers
 

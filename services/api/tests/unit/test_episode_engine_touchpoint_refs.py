@@ -31,6 +31,12 @@ class MemoryEpisodeStore:
     async def get(self, tenant_id: str, episode_id: str) -> EpisodeRecord | None:
         return self.records.get((tenant_id, episode_id))
 
+    async def update(self, tenant_id: str, episode_id: str, mutate) -> EpisodeRecord:
+        current = self.records.get((tenant_id, episode_id))
+        record = mutate(current.model_copy(deep=True) if current is not None else None)
+        self.records[(tenant_id, episode_id)] = record
+        return record
+
     async def list_for_subject(
         self, tenant_id: str, kind: str, subject_id: str
     ) -> list[EpisodeRecord]:

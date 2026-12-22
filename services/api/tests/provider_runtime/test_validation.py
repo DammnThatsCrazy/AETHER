@@ -254,7 +254,26 @@ def test_assert_plugin_honest_passes_clean_plugin() -> None:
 
 def test_readiness_level_on_honest_manifest() -> None:
     """A credential-waiting connector stays hidden until replay evidence exists."""
+    from shared.certification.readiness import CredentialReadiness
+    from shared.integration_contracts.manifest import (
+        EnvironmentAvailability,
+        ManifestValidationError,
+        validate_manifest,
+    )
+
     manifest: ProviderManifest = ShopifyOrdersPlugin().manifest()
     assert isinstance(manifest.readiness, ManifestReadiness)
-    assert manifest.readiness.level == 2
-    assert manifest.availability.environments.any_enabled() is False
+    waiting = manifest.model_copy(
+        update={"readiness": ManifestReadiness(state=CredentialReadiness.CREDENTIAL_WAITING, level=2)}
+    )
+    visible = waiting.model_copy(
+        update={"availability": waiting.availability.model_copy(
+            update={"environments": EnvironmentAvailability(local=True)})}
+    )
+    with pytest.raises(ManifestValidationError):
+        validate_manifest(visible)
+    hidden = waiting.model_copy(
+        update={"availability": waiting.availability.model_copy(
+            update={"environments": EnvironmentAvailability()})}
+    )
+    assert validate_manifest(hidden).availability.environments.any_enabled() is False

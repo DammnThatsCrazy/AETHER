@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Icon, cn, type IconName } from '@aether/ui';
 import { Panel } from '@aether-app/components/ae-ui';
+import { AgentsSection } from './agents-section';
 import { ApiKeysSection } from './api-keys-section';
 import { IntegrationsSection } from './integrations-section';
 import { SdkFleetSection } from './sdk-fleet-section';
@@ -17,7 +18,8 @@ type SettingsSection =
   | 'notifications'
   | 'notification-preferences'
   | 'data-exchange'
-  | 'webhooks';
+  | 'webhooks'
+  | 'agents';
 
 interface SettingsNavItem {
   readonly section: SettingsSection;
@@ -41,6 +43,7 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { section: 'notifications', to: '/settings/notifications', label: 'Notifications' },
   { section: 'notification-preferences', to: '/settings/notification-preferences', label: 'Notification Preferences' },
   { section: 'webhooks', to: '/settings/webhooks', label: 'Webhooks' },
+  { section: 'agents', to: '/settings/agents', label: 'AI Agents' },
 ];
 
 export function resolveSettingsSection(pathname: string): SettingsSection {
@@ -51,6 +54,7 @@ export function resolveSettingsSection(pathname: string): SettingsSection {
   if (pathname.startsWith('/settings/notifications')) return 'notifications';
   if (pathname.startsWith('/settings/notification-preferences')) return 'notification-preferences';
   if (pathname.startsWith('/settings/webhooks')) return 'webhooks';
+  if (pathname.startsWith('/settings/agents')) return 'agents';
   return 'api-keys';
 }
 
@@ -91,7 +95,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     label: 'Connections & Data',
     icon: 'cable',
     title: 'Connections & Data',
-    sub: 'Systems Aether reads from, data in and out, SDKs, webhooks and API keys.',
+    sub: 'Systems Aether reads from, data in and out, SDKs, webhooks, API keys and AI agents.',
     tabs: [
       { kind: 'section', label: 'Connectors', section: 'integrations' },
       { kind: 'page', label: 'Imports', to: '/imports' },
@@ -99,6 +103,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       { kind: 'section', label: 'SDKs', section: 'sdk-fleet' },
       { kind: 'section', label: 'Webhooks', section: 'webhooks' },
       { kind: 'section', label: 'API Keys', section: 'api-keys' },
+      { kind: 'section', label: 'AI Agents', section: 'agents' },
     ],
   },
   {
@@ -276,6 +281,7 @@ export function SettingsPage() {
                 {section === 'notifications' && <NotificationsSection />}
                 {section === 'notification-preferences' && <NotificationPreferencesSection />}
                 {section === 'webhooks' && <WebhooksSection />}
+                {section === 'agents' && <AgentsSection />}
               </div>
             </Panel>
           )}

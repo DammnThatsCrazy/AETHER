@@ -1,0 +1,50 @@
+{
+  "_comment": "Recorded AgenC demo tasks (WO-17). Synthetic wallets and signatures; the tenant's creator wallet is CreatorDemo1111111111111111111111111111111. Shows a matched receipt, a missing receipt, a paid task with an unknown business outcome, a settlement with no signature, and a task another creator posted.",
+  "recorded_at": "2026-12-17T12:00:00Z",
+  "tasks": [
+    {
+      "task_id": "task-matched", "cluster": "mainnet", "status": "completed",
+      "creator": "CreatorDemo1111111111111111111111111111111", "worker_agent": "agent-refund-reconciler",
+      "signer": "WorkerSigner11111111111111111111111111111111", "payout_wallet": "WorkerPayout11111111111111111111111111111111",
+      "reward": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "amount_atomic": "2500000"},
+      "settlement": {"signature": "5mAtchedSig1111111111111111111111111111111111111111111111111111111111111111111", "slot": 301000001,
+                     "payer": "EscrowPda111111111111111111111111111111111111",
+                     "destination_token_account": "WorkerUsdcAta1111111111111111111111111111111"},
+      "commerce_order_ref": "shopify:order:1001", "updated_at": "2026-12-17T11:30:00Z"
+    },
+    {
+      "task_id": "task-missing-receipt", "cluster": "mainnet", "status": "completed",
+      "creator": "CreatorDemo1111111111111111111111111111111", "worker_agent": "agent-refund-reconciler",
+      "signer": "WorkerSigner11111111111111111111111111111111", "payout_wallet": "WorkerPayout11111111111111111111111111111111",
+      "reward": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "amount_atomic": "1000000"},
+      "settlement": null,
+      "commerce_order_ref": "shopify:order:1002", "updated_at": "2026-12-17T10:00:00Z"
+    },
+    {
+      "task_id": "task-unknown-outcome", "cluster": "mainnet", "status": "completed",
+      "creator": "CreatorDemo1111111111111111111111111111111", "worker_agent": "agent-catalog-tagger",
+      "signer": "TaggerSigner11111111111111111111111111111111", "payout_wallet": "TaggerPayout11111111111111111111111111111111",
+      "reward": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "amount_atomic": "750000"},
+      "settlement": {"signature": "3unKnownoutcomeSig11111111111111111111111111111111111111111111111111111111111", "slot": 301000009,
+                     "payer": "EscrowPda111111111111111111111111111111111111",
+                     "destination_token_account": "WorkerUsdcAta1111111111111111111111111111111"},
+      "updated_at": "2026-12-17T09:00:00Z"
+    },
+    {
+      "task_id": "task-unsigned", "cluster": "mainnet", "status": "completed",
+      "creator": "CreatorDemo1111111111111111111111111111111", "worker_agent": "agent-catalog-tagger",
+      "signer": "TaggerSigner11111111111111111111111111111111", "payout_wallet": "TaggerPayout11111111111111111111111111111111",
+      "reward": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "amount_atomic": "500000"},
+      "settlement": {"signature": null, "slot": null},
+      "updated_at": "2026-12-17T08:00:00Z"
+    },
+    {
+      "task_id": "task-other-creator", "cluster": "mainnet", "status": "completed",
+      "creator": "SomeoneElse111111111111111111111111111111111", "worker_agent": "agent-unrelated",
+      "signer": "OtherSigner111111111111111111111111111111111", "payout_wallet": "OtherPayout111111111111111111111111111111111",
+      "reward": {"mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "amount_atomic": "9000000"},
+      "settlement": {"signature": "4otherCreatorSig111111111111111111111111111111111111111111111111111111111111", "slot": 301000010},
+      "updated_at": "2026-12-17T07:00:00Z"
+    }
+  ]
+}

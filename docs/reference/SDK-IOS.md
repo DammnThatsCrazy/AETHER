@@ -13,11 +13,12 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "181af52f4"
     reason: "Reviewed the iOS sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
+  - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:af11bf4068796b601e6d9e4a35c10911059e8d05fc3632661c2dd39fd269af93"
+  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:cff5be6d610c496327bdb4ef94d7a40105f6b172057d37a999d634a1ad5d55eb"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
-  "packages/shared/events.ts": "sha256:0d7ed2ce418588cecb617545f6d9694ef28d7d5e37469552073a88c0275305cc"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
 ---
 
 # Aether iOS SDK v0.1.0-alpha.0 — Integration Guide
@@ -30,7 +31,7 @@ Add to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/AetherSDK/aether-ios.git", from: "0.1.0-alpha.0")
+    .package(url: "https://github.com/DammnThatsCrazy/aether-ios.git", from: "0.1.0-alpha.0")
 ]
 ```
 
@@ -48,8 +49,19 @@ pod 'AetherSDK', '= 0.1.0-alpha.0'
 import AetherSDK
 
 // In AppDelegate.application(_:didFinishLaunchingWithOptions:)
-Aether.shared.initialize(config: AetherConfig(apiKey: "your-api-key"))
+var config = AetherConfig(apiKey: "pk_live_...")   // publishable key from onboarding
+config.siteId = "site_..."                         // the site the key is bound to
+Aether.shared.initialize(config: config)
 ```
+
+Onboarding issues the publishable key and site id together, binding the site to
+your app's bundle ID. The key ships inside the app and can be read out of it, so
+the backend accepts it only on requests that declare its site (`X-Aether-Site`,
+sent on every request when `siteId` is set). A publishable key reaches
+`/v1/batch`, the SDK manifest, the health heartbeat, App Attest device
+integrity, and the deferred and Apple Ads attribution resolves. Canonical consent receipts
+(`recordCanonicalConsentReceipt`) and identity resolution (`autoResumeJourney`)
+need a secret key, so send those from your backend.
 
 ## Core API
 
@@ -128,6 +140,25 @@ when `respectATT` is enabled it is omitted unless the user authorized tracking
 via App Tracking Transparency (iOS 14.5+). Only the composite hash is sent —
 raw device signals are never transmitted.
 
+### Automation Evidence
+
+Every event's `device.automation` carries two booleans for agent / automation
+detection: `testHarness` (XCTest is hosting the app process) and `emulator`
+(running in the Simulator). Aether classifies `testHarness: true` as automation;
+`emulator` is evidence only. Accessibility state (VoiceOver, Switch Control) is
+never read. XCUITest and Appium drive the app from a separate process and are
+not detectable from inside it. See
+[Agent Detection Reliability](../architecture/AGENT-DETECTION-RELIABILITY.md).
+
+### Device Integrity (App Attest)
+
+Opt in with `config.deviceIntegrity = true` (requires the App Attest capability).
+The SDK attests a fresh App Attest key against a single-use Aether challenge
+once per token lifetime and attaches the server-issued token to every event as
+`device.integrity.token`. A failed attestation is treated as automation; a
+verified one is device-integrity evidence, never proof of a human. See
+[Agent Detection Reliability](../architecture/AGENT-DETECTION-RELIABILITY.md) §4.7.
+
 ## Wallet Tracking
 
 ```swift
@@ -166,7 +197,7 @@ payment, or finality in the graph.
 ## Consent Management
 
 The platform's canonical consent registry
-(`packages/shared/contracts/consent-registry.json`) defines **12 purposes**:
+(`packages/shared/contracts/consent-registry.json`) defines the purposes:
 base purposes `analytics`, `marketing`, `personalization`, `web3`, `agent`,
 `commerce`, plus explicit opt-in purposes `financial_activity`, `credit`,
 `location`, `economic_observability`, `cross_chain_observability`, and
@@ -174,19 +205,16 @@ base purposes `analytics`, `marketing`, `personalization`, `web3`, `agent`,
 by an accept-all path. Present each explicit opt-in purpose as a separate
 consent choice in your UI.
 
-The iOS runtime exposes `canonicalConsentPurposes` (8 purposes, listed below)
-with `explicitOptInPurposes = ["credit", "location"]`; the extended purposes
-`financial_activity`, `economic_observability`, and `cross_chain_observability`
-are used by the event gating map and stamped into per-event `context.consent`.
-The registry's `fraud_prevention` purpose is not yet surfaced by the iOS
-runtime lists (grant it via `grantConsent` if your integration collects
-fraud-prevention signals; it is never included in `grantAll()`).
+The iOS runtime exposes every registry purpose as `canonicalConsentPurposes`, each stamped into
+per-event `context.consent`, and the explicit opt-in purposes as
+`explicitOptInPurposes`. `grantAll()` grants the canonical purposes minus the explicit opt-in ones.
+`validate_sdk_parity` fails if either list drifts from `packages/shared/consent.ts`.
 
 ```swift
 // Grant specific purposes
 Aether.shared.grantConsent(categories: ["analytics", "marketing"])
 
-// Grant all non-explicit-opt-in purposes (excludes credit and location)
+// Grant every base purpose (never an explicit opt-in purpose)
 Aether.shared.grantAll()
 
 // Explicitly grant credit after showing separate consent UI
@@ -200,7 +228,9 @@ let state = Aether.shared.getConsentState() // ["analytics", ...]
 
 // Runtime canonical purposes
 let purposes = Aether.canonicalConsentPurposes
-// ["analytics", "marketing", "personalization", "web3", "agent", "commerce", "credit", "location"]
+// ["analytics", "marketing", "personalization", "web3", "agent", "commerce",
+//  "financial_activity", "credit", "location", "economic_observability",
+//  "cross_chain_observability", "fraud_prevention"]
 ```
 
 ### Consent receipts
@@ -212,6 +242,18 @@ let receipt = try Aether.shared.buildCanonicalConsentReceipt(input)
 // Build AND persist it to the backend (POST /v1/consent/records)
 Aether.shared.recordConsentReceipt(input) { result in ... }
 ```
+
+The install's site-bound publishable key may record receipts: the request
+carries `X-Aether-Site` like event batches, and the backend refuses a
+site-bound key without it.
+
+### Event envelope
+
+Every event's context carries the canonical envelope fields ingestion requires
+(`ENVELOPE_REQUIRED_FIELDS`): `sequence`, `schemaVersion: "1.0.0"` and
+`surface` (`"ios"` on iOS, `"macos"` on macOS). With envelope enforcement on
+(staging), an event missing any of them is rejected (`envelope_missing:<field>`);
+`tests/unit/test_sdk_envelope_fields.py` fails when an SDK stops stamping one.
 
 ## Ecommerce
 
@@ -241,6 +283,19 @@ Aether.shared.trackPurchase(
     ]
 )
 ```
+
+
+The commerce helpers emit the canonical registry types with flat properties,
+the same as the Web SDK: `trackProductView` sends `product_viewed`,
+`trackAddToCart` sends `cart_item_added`, `trackRemoveFromCart` sends
+`cart_item_removed`, `trackBeginCheckout` sends `checkout_started`,
+`trackApplyCoupon` sends `coupon_applied` and `trackPurchase` sends
+`order_completed` (`orderId`, `total`, `currency`, `items`). `id` is accepted
+and sent as `productId`. So a product view reaches the Commerce 360 catalog and
+a purchase becomes a revenue fact. Earlier versions sent `track`/`conversion`
+events with the product nested, which the server could not use. All mobile
+SDKs are certified against one shared script,
+`packages/shared/contracts/sdk-certification-v1.json`.
 
 ## Feature Flags
 
@@ -272,6 +327,13 @@ The SDK captures **12 ad platform click IDs** and all UTM parameters from deep l
 **Supported click IDs:** `gclid`, `msclkid`, `fbclid`, `ttclid`, `twclid`, `li_fat_id`, `rdt_cid`, `scid`, `dclid`, `epik`, `irclickid`, `aff_id`
 
 **Campaign context fields:** `source`, `medium`, `campaign`, `content`, `term`, `clickIds` (dictionary), `referrerDomain`
+
+**Email click tokens:** a signed per-recipient click token in the `ae`
+parameter (`v<ver>.<payload>.<sig>`) is captured as
+`acquisitionEvidence.clickToken` and stripped from every transmitted URL. An
+`ae` value without that shape is the app's own parameter and is left alone. The
+backend verifies the token and decides whether the visit belongs to the email
+recipient (see `docs/product/comms/COMMS_GENERIC_WEBHOOK.md`).
 
 Every attribution entry point runs through one canonical funnel: URL+timestamp
 dedup → canonical acquisition-evidence parse (shared `AcquisitionEvidence`
@@ -364,7 +426,7 @@ struct AetherConfig {
     let apiKey: String
     var environment: Environment = .production   // .production, .staging, .development
     var debug: Bool = false                      // Console logging
-    var endpoint: String = "https://api.aether.io"
+    var endpoint: String = "https://api.olympuslabsml.com"
     var modules: ModuleConfig = ModuleConfig()
     var privacy: PrivacyConfig = PrivacyConfig()
     var batchSize: Int = 10                      // Events per batch
@@ -376,6 +438,7 @@ struct AetherConfig {
           _ resolvedUserId: String?) -> Void)? = nil
     var subjectHintsOnly: Bool = false           // Subject-hints identity (default OFF = legacy client-side canonical re-stamp)
     var encryptedDurableQueue: Bool = false      // AES-GCM durable queue + server ack (default OFF = plaintext delete-before-ack)
+    var siteId: String? = nil                    // Site a publishable key is bound to; sent as X-Aether-Site
 }
 
 struct ModuleConfig {
@@ -418,7 +481,7 @@ not establish iOS device or customer-tenant graph behavior.
 
 ### What the SDK sends (event context):
 - Event type, name, and raw properties
-- `library` `{name: "aether-ios", version}`, `device` `{osName: "iOS"|"macOS", osVersion, locale, timezone}`
+- `library` `{name: "aether-ios", version}`, `device` `{osName: "iOS"|"macOS", osVersion, locale, timezone, automation: {testHarness, emulator}}`
 - Temporal provenance captured at the event's occurrence instant:
   `utcOffsetMinutes` (zone-at-instant, DST-correct), `timeZoneSource: "device"`,
   `clockSource: "device"`
@@ -510,6 +573,8 @@ events are not publicly SDK-emittable under the current registry contract.
 
 Separately, the 37 agent behavior taxonomy types added for agent behavioral intelligence (objectives, decisions, candidates, authorization, tool retry/switch, execution, quotes and transactions, information and memory references) are `sdkEmitable` for the server agent SDK. Ingestion accepts them, and `agent_subagent_spawned`, only with a validated deployment context; see the [external agent telemetry plane](source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md).
 
+One further event is `sdkEmitable` for client apps: `ai_invocation_client_observed`, a client app's report of one model call (requested and served model, where it ran, status, tokens and an estimated cost, with no prompt or completion content). It is stored apart from server model-call facts, in `ai_client_observations`, is always graded `declared`, and never becomes a server fact; a report whose server fact arrives later is linked to it, not merged. See the [execution explain API](api/EXECUTION_EXPLAIN_API.md).
+
 ## x402 Lifecycle Emitters
 
 ```swift
@@ -552,7 +617,7 @@ Emit using `Aether.shared.track()` with `campaignId`, `ruleId`, and `rewardIdemp
 
 ## Agentic Observability Event Types
 
-47 event types are present in SDK-facing type or wrapper surfaces for passive observation of external agentic activity. Consent-map registration controls consent handling, not public ingestion eligibility; only the seven agent events listed under the lifecycle emitters are `sdkEmitable` for public SDK use; the agent behavior taxonomy types are `sdkEmitable` only for server agent SDKs with a validated deployment context. The source registry's acceptance boundary and trust classes govern `POST /v1/batch`; wrapper exposure alone does not.
+47 event types are present in SDK-facing type or wrapper surfaces for passive observation of external agentic activity. Consent-map registration controls consent handling, not public ingestion eligibility; only the seven agent events listed under the lifecycle emitters (and the client model-call report `ai_invocation_client_observed`) are `sdkEmitable` for public SDK use; the agent behavior taxonomy types are `sdkEmitable` only for server agent SDKs with a validated deployment context. The source registry's acceptance boundary and trust classes govern `POST /v1/batch`; wrapper exposure alone does not.
 
 **Consent purpose:** `"agent"` for agentic observation events and `"commerce"` for x402 protocol observation events, with five exceptions: the Robinhood-style trading-state observations `agent_trade_order_observed`, `agent_trade_fill_observed`, `agent_position_observed`, `agent_portfolio_snapshot_observed`, and `agent_performance_snapshot_observed` are consent-gated on the explicit opt-in purpose `financial_activity` (grant it via `grantConsent(categories: ["financial_activity"])`; it is never included in `grantAll()`).
 

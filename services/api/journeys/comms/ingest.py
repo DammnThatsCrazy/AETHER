@@ -254,6 +254,10 @@ async def _ingest_communication(
         "batch_id": f"connector:{provider}",
         "schema_version": "1.0.0",
         "source": "connector",
+        # Server-only marker carried into the Silver envelope: only this
+        # server-built payload may vouch for the recipient binding and consent
+        # lineage in its context (an SDK client controls its own context).
+        "connector_ingress": True,
     }
     participant_roster = data.get("participant_roster")
     participant_roster_authoring = data.get("participant_roster_authoring")

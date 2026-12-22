@@ -24,20 +24,30 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/user_agents.py": "sha256:eaceae5394305883231eba2d664c49141d078d15b730eb82f7b8d8f0f603fe7a"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
+  "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/value/x402/": "sha256:61d9f14062b059ef88a54e8ebd88b6ff4811fb76c5403bbc0bac1840de5d09fc"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/value/x402/": "sha256:4cd3b8c9b93865ae75dec21d750a8516b0a9e39b8908eb5bdd05ee82d6f7dcbc"
 ---
 # x402 Protocol Support Audit — Aether Repository
+
+> **Dated audit; partly superseded by [ADR-012](../architecture/decisions/ADR-012-observation-only-everywhere.md).**
+> The x402 commerce control plane audited here (challenge, approval,
+> settlement tracker, entitlement, signer authority) was retired. Current
+> x402 behaviour is capture plus on-chain settlement observation; see
+> [Commerce Control Plane (Retired)](../architecture/COMMERCE-CONTROL-PLANE.md).
+
 
 **Date:** 2026-04-04
 **Scope:** Full repository audit for x402 protocol support with emphasis on the intelligence graph
@@ -102,7 +112,7 @@ This is not speculative or merely extensible infrastructure. The x402 support is
 | **Facilitator / Institution** | Implemented | `services/api/value/x402/facilitators.py` — `FacilitatorRegistry` with per-chain facilitator lookup, filtered by the authorization environment (`supported_environments`) so a live authorization never routes through a sandbox-only facilitator; `services/api/value/x402/verification.py` — `VerificationEngine` delegates to an external facilitator via HTTP (x402 wire format), attaching the facilitator's tenant/environment-bound API key (credential authority slot `facilitator_api_key`) as a bearer token — falling through to the on-chain RPC verifier when the key is not configured, rather than firing a doomed unauthenticated request |
 | **Payment deduplication (idempotency)** | Implemented | `services/api/value/x402/idempotency.py` — async `_InMemoryIdempotencyStore` (local) + `_RedisIdempotencyStore` (staging/production, key: `aether:x402:idempotency:{tenant_id}:{payment_identifier}`); multi-instance safe |
 | **Settlement state machine** | Implemented | `services/api/value/x402/settlement.py` — multi-state lifecycle (pending → clearing → settled / failed); `SettlementEngine.start()` transitions `PaymentReceipt` through states |
-| **On-chain verification** | Implemented | `services/api/value/x402/verification.py` — facilitator-delegated verification (primary); direct on-chain RPC fallback via `_verify_evm()` (Base: `eth_getTransactionReceipt` + ERC-20 Transfer log) and `_verify_solana()` (Solana: `getTransaction` + SPL token transfer). Active when `AETHER_ENV != "local"`. Fail-closed on RPC error/timeout. |
+| **On-chain verification** | Implemented | `services/api/value/x402/verification.py` — facilitator-delegated verification (primary); direct on-chain RPC fallback via `_verify_evm()` (Base: `eth_getTransactionReceipt` + ERC-20 Transfer log) and `_verify_solana()` (Solana: `getTransaction` + SPL token transfer). Active when `AETHER_ENV != "local"`. Fail-closed on RPC error/timeout. `VerificationEngine.check_transfer()` runs the same local check read-only — no store, event or facilitator call — so work evidence (WO-17) can corroborate an AgenC Solana receipt; in local/test environments it returns `verification_unavailable` instead of trusting the stub. |
 | **Entitlement / access gating** | Latent | Reward eligibility engine exists (`services/api/value/rewards/eligibility.py`) but x402 does not gate access — it is observational/capture-only |
 | **HTTP 402 response middleware** | Implemented | `services/api/value/x402/challenge_middleware.py` — `X402ChallengeMiddleware` intercepts requests to registered protected resources, returns HTTP 402 with `PAYMENT-REQUIRED` header, honors `X-Payment-Identifier` idempotency and active entitlements (SIWX reuse). Wired via `register_challenge_middleware()` controlled by `commerce_enable_challenge_middleware` setting. |
 | **Signer-authority enforcement** | Implemented | `services/api/value/x402/signer_authority.py` + `services/api/value/x402/verification.py` — fail-closed payer gate at the proof-verification boundary: a tenant that has registered signer references only accepts payment proofs from an active, tenant-authorized signer (unregistered or deactivated payer → `unauthorized_signer` verdict), while a tenant with no signer registry (the default) is unaffected |

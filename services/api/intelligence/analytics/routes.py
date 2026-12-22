@@ -440,8 +440,8 @@ async def graphql_endpoint(
         data = [{f: row.get(f) for f in fields} for row in raw]
 
     elif root_type == "campaigns":
-        from repositories.repos import CampaignRepository
-        camp_repo = CampaignRepository()
+        from journeys.campaign.registry_reader import CampaignRegistryReader
+        camp_repo = CampaignRegistryReader()
         raw = await camp_repo.find_many(filters={"tenant_id": tenant.tenant_id}, limit=50)
         data = [{f: row.get(f) for f in fields} for row in raw]
 

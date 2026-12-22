@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from shared.common.common import AetherError
-from repositories.repos import CampaignRepository
+from journeys.campaign.repository import CampaignRegistryRepository
 from governance.command_center.routes import router as command_center_router
 from intelligence.intelligence.repositories import (
     OutcomeRepository,
@@ -78,15 +78,7 @@ def _seed(tenant_id: str) -> None:
     """Seed a campaign + a completed ledger loop so several sections go live."""
 
     async def _run() -> None:
-        await CampaignRepository().insert(
-            f"{tenant_id}-camp",
-            {
-                "tenant_id": tenant_id,
-                "name": "HTTP Campaign",
-                "status": "active",
-                "created_at": "2026-01-01T00:00:00Z",
-            },
-        )
+        await CampaignRegistryRepository().create(tenant_id, "HTTP Campaign", status="active")
         await RecommendationRepository().insert(
             f"{tenant_id}-rec",
             {

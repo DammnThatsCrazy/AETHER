@@ -12,11 +12,11 @@ toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:43cafac0205f69a989aa26ba63b89075b9d4acbacfdeb672f5768099c19a4bd9"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:56ebf7f346abbd3d9edd84908563baed5baf8967fd8ae4294c2fa0b32ce7c27c"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:7b3f6cdb71101a726f21444595ef22224b8cc57f7b02fa37313f478e546eebb8"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:98bb17dd43058e20aef6b5430e1d33f69efbd66558a7ac58afd3e460ca63f20e"
+  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
+  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:82b6088ca090ce182bd2ee40c1c9e2799313b4619dfa84968e9e41c4c15b4614"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:16a1ce3af69c324c2af66f630ea1f5c1928110afea4bff837f3051ff3ad41af0"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -65,7 +65,7 @@ stage.
 | `observed` | Any entity that generated at least one campaign touchpoint | `silver_campaign_touchpoint_facts` |
 | `resolved` | Observed entities with a non-null `profile_id` or `cluster_id` | `silver_campaign_touchpoint_facts` (identity join) |
 | `engaged` | Resolved entities with at least one interaction touchpoint (click, open, reply, visit — not impression-only). Email engagement touchpoints (`email_open`, `email_click`, `email_reply`) are created only for human-qualified activity: suspected machine events and automated replies never become engagement touchpoints (ADR-C8) | `silver_campaign_touchpoint_facts` WHERE touchpoint_type NOT IN ('impression', 'viewable_impression', 'ad_exposure', 'email_delivery', 'push_presentation') |
-| `converted` | Entities with at least one canonical conversion linked to this campaign | `canonical_conversions` (reverse lookup via touchpoint profile match) |
+| `converted` | Entities with at least one canonical conversion linked to this campaign | `canonical_conversions` (reverse lookup via touchpoint profile match; touchpoints carry the SDK user id, so a canonical conversion also links when that SDK user id resolves to its canonical entity) |
 | `attributed` | Entities with at least one active attribution credit for this campaign | `attribution_credits` JOIN `attribution_runs` WHERE is_active=TRUE |
 
 The touchpoint-based populations above are complemented by the comms-specific
@@ -130,11 +130,24 @@ touchpoint join, or change the campaign-scoped `list_by_campaign()` path.
 Signals360 uses a separate event-to-campaign read through
 `TouchpointRepository.list_by_source_event(tenant_id, source_event_id)`. The
 query requires both exact keys. A touchpoint's campaign ID is exposed only
-after `CampaignRepository.get_by_id()` resolves that exact ID for the same
+after `CampaignRegistryRepository.get_by_id()` resolves that exact ID for the same
 tenant. This projection read does not infer links from campaign names, source
 labels, or external IDs; malformed, unresolved, cross-tenant, and truncated
 results keep the slot partial or degraded. It does not add a public Campaign
 360 endpoint.
+
+AI visibility (WO-16) reads AI-referred traffic through
+`TouchpointRepository.ai_referrals(tenant_id, since=, limit=)`: the tenant's
+touchpoints already classified `source_class='ai_referral'`, grouped by engine
+and landing page with visitor, converter, conversion and revenue totals (the
+overall visitor and converter totals count each person once across engines).
+`TouchpointRepository.ai_referred_visitors(tenant_id, since=, limit=)` returns
+one row per referred person (profile and cluster ids, first AI arrival, and
+touchpoint-flagged conversions). Conversions and revenue are then read from
+`canonical_conversions` for that person after their first AI arrival and
+credited to that arrival's engine; touchpoint flags count only for people with
+no canonical conversion. It reads the existing classification only and adds no
+Campaign 360 endpoint.
 
 Source classification is evidence carried through the canonical touchpoint,
 journey step, attribution credit, and Campaign 360 read models. Campaign 360
@@ -148,6 +161,14 @@ classification ID against the immutable revision store before treating that
 revision as a source fact. It compares the current pointer's class, classifier
 version, and time, and keeps campaign registry source provenance unresolved.
 
+**Automatic attribution and generic conversions.** Writing a canonical
+conversion queues `attribution.conversion_run` on the durable jobs plane
+(idempotent per conversion deduplication key and source event; kill switch
+`ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`), so credits no longer wait for
+`POST /v1/attribution/runs`. The generic SDK `conversion` event projects into
+`canonical_conversions` at client-observed authority (50), below commerce
+webhooks such as `order_completed` (90).
+
 **Money in credit rollups.** `canonical_conversions` keeps the native amount
 and currency; `exchange_rate` is a real recorded rate (with
 `provenance.fx_conversion`), exactly `1.0` for same-currency rows, or **NULL**
@@ -159,7 +180,42 @@ credits are excluded and counted in `unconverted_credit_count` (the summary's
 `data_quality` becomes `partial`). The canonical row for a dedup key is owned
 by the greatest `(authority_rank, occurred_at, source_event_id)` source record,
 so it does not depend on arrival order (Silver conversions are written through
-`ConversionRepository`, not the generic first-write-wins insert).
+`ConversionRepository`, not the generic first-write-wins insert). The winner
+also carries ownership: when it names a `profile_id` (a provider-confirmed order
+resolves the canonical buyer), that replaces the profile an earlier client
+report carried; a winner with no profile keeps the existing one. When the
+order ledger later stops confirming a purchase it confirmed (for example an
+order revision puts it in `amount_conflict`), the commerce conversion producer
+marks its own row `unconfirmed` (`ConversionRepository.mark_unconfirmed`,
+attribution-ineligible), deactivates the conversion's active attribution runs
+(campaign credit summaries read only active runs), and marks the outcome-truth
+rows it wrote `superseded`; readers count only `confirmed`/`adjusted`. A later
+confirming pass restores the row: `attribution_eligible` follows the winning
+source in the merge (never for a `privacy_tombstoned` row), and attribution is
+queued again. A client or webhook report the ledger did not write is never withdrawn.
+A privacy tombstone is terminal: a replayed winning record never restores the
+status, eligibility or erased identity fields. Each pass also supersedes the
+conversion's campaign-scoped outcome rows for campaigns that no longer justify
+one (the order names none, or more than one, canonical campaign).
+
+**Money in spend totals.** `spend_records` follows the same rule as
+conversions: `exchange_rate` is a recorded rate with `provenance.fx_conversion`,
+exactly `1.0` for same-currency rows, or **NULL** when no rate is known
+(migration `20261201` drops the old `1.0` default). Campaign spend sums only
+rows it can state in the normalized currency (`normalized_spend_amount`: same
+currency, or a priced conversion whose rate matches). The overview reports
+`spend_state` (`available`, `partial` with `unconverted_spend_records`, or
+`unavailable`); `spend_usd` is `null` when spend cannot be read or no row
+converts, and `roas`, `cpm` and `cpc` are then `null`, never computed from 0.
+
+**Identity confidence in credits.** Attribution excludes a touchpoint only when a
+server-derived identity score is known and below the configured minimum. A
+client-sent `identityConfidence` never admits or excludes (that score is used only
+when `AETHER_SUBJECT_HINTS_ONLY_ENABLED` is on, where the client sends hints, not
+scores). A touchpoint with unknown identity is kept and its credit carries
+`identity_confidence: null`. Campaign summaries report
+`identity_verified_conversions` and `identity_unverified_conversions` separately; they
+add up to `total_attributed_conversions`.
 
 ### Ad-platform source connect (WS-2, additive)
 
@@ -235,6 +291,53 @@ Only edges that exist in the local or PostgreSQL graph store are returned.
 Phantom edges (edges implied by touchpoint data but not yet persisted to the
 graph) are not synthesized.
 
+Structural edges that tie the campaign anchor to its population carry
+`"layer": null` and `"structural": true` with no weight: they are not an
+observed relationship layer (no human-to-human or other relationship is
+implied). When a request names `relationship_layers` (top level or under
+`filters`), structural edges are omitted so only edges of the requested layers
+are returned.
+
+### Attribution reader and the `attribution_v1` view
+
+One reader (`journeys/campaign/attribution_reader.py`) answers "why did this
+campaign get credit for this conversion" for every surface: the Influence tab
+drill-down, the graph page's campaign overlay, the
+`/{campaign_id}/attribution/...` routes, MCP and the CLI. It reads the active
+attribution run and its credits, and takes spend and ROAS from the Campaign 360
+performance projection, so coverage uses the same spend-completeness and
+currency rules as the Campaign 360 page. A failed read is `unavailable`, never
+zero, and timestamps are printed in one UTC form.
+
+Agent proof (`attribution_proof.py`) maps a conversion's Stripe payment or
+Shopify order to the correlation engine's verified system-of-record binding
+and walks its merged chain. A conversion is `proven` only when that chain
+reaches an agent-runtime or tool-bridge observation; time-window candidates
+are shown and never counted, and a task's principal is declared, not proof.
+
+The opt-in `attribution_v1` graph view (`attribution_graph.py`) seeds from the
+conversion, its credited touchpoints and the proof chain's action records,
+walks up to three hops through tenant-visible edges, and classifies each edge
+into the H2H, H2A, A2H or A2A layer. Credits are virtual
+`ATTRIBUTION_CREDIT` edges with `counted: false`. A credited touchpoint is a
+Silver ledger row, not a vertex: the view reads it back through
+`TouchpointRepository.get`, shows it as a virtual `Touchpoint` node, and seeds
+the walk from the person and session the row was projected onto (uncounted
+`TOUCHPOINT_SUBJECT` edges). The walk is done whole under
+a 5000-edge ceiling and paged in a stable order; list and graph cursors are
+bound to tenant, rights, filters and a data snapshot (`attribution_cursor.py`),
+so a cursor replayed under other filters is refused (403) and one whose data
+changed, including the walked edges, is stale (409).
+
+The overview reads credits for its own time window, the same window as spend
+and touchpoints, and reports `credit_state`. Campaign credit summaries carry
+the conversion's `occurred_at` (`conversion_occurred_at`), so the reader
+orders and windows conversions without a per-conversion lookup; list amounts
+follow the same normalized-currency rule as explain. One window rule
+(`attribution_boundary`: a date-only end includes that day) serves the legacy
+attribution route, the overview's credit read, the reader routes and the graph view, and a graph or credit
+store failure in the view is `unavailable`, never a partial graph.
+
 ---
 
 ## 6. Security and Tenant Isolation
@@ -274,6 +377,13 @@ Audit events are emitted for:
 - Route: `/campaigns/:id`
 - Hooks: `apps/aether-web/src/features/campaigns/use-campaign-360.ts`
 - Same tab structure as Kyber, minus operator diagnostics
+- With the `attribution_graph_v1` flag on, the Influence (attribution) tab adds
+  a conversion drill-down (`features/campaigns/attribution-drilldown.tsx`):
+  the conversion list, every credit on the run with this campaign's rows
+  marked, the unattributed share, the agent proof and gaps. The selected
+  conversion is kept in `?conversion=`, so Access Kit deep links open it
+  directly. The graph page's campaign overlay renders the `attribution_v1`
+  view as a layered edge list (`attribution-graph-panel.tsx`).
 
 ### Cross-feature integration
 

@@ -24,7 +24,7 @@ def test_every_registered_kind_declares_known_roles() -> None:
         for entry in kinds.values():
             assert entry.roles and entry.roles <= set(SOURCE_ROLES)
     providers = {row["provider"] for row in catalog()}
-    assert providers == {"shopify", "stripe", "ramp", "cloudflare", "openai", "aether_mcp"}
+    assert providers == {"shopify", "stripe", "ramp", "cloudflare", "openai", "aether_mcp", "hyperliquid", "polymarket"}
 
 
 def test_roles_per_vendor_follow_what_each_stream_proves() -> None:
@@ -152,6 +152,14 @@ def test_routes_register_ingest_and_explain(client) -> None:
     assert client.get(f"{base}/tasks/ctk_unknownunknownunk/chain").status_code == 404
     assert client.get(f"{base}/catalog").json()["token_issuance_available"] is True
 
+    # The WO-13 timeline for the agent shows the task and its proven Stripe effect.
+    timeline = client.get(f"{base}/timeline", params={"agent_entity_id": "bot"})
+    assert timeline.status_code == 200
+    rows = timeline.json()["rows"]
+    assert any(r["row_id"] == f"task:{task['task_ref']}" for r in rows)
+    assert any(r["kind"] == "effect" and r["link"] == "proven" and r["provider_family"] == "stripe" for r in rows)
+    assert client.get(f"{base}/timeline").status_code == 422
+
 
 def test_routes_reject_bad_records_and_execution(client) -> None:
     base = correlation_routes.PREFIX
@@ -159,6 +167,14 @@ def test_routes_reject_bad_records_and_execution(client) -> None:
     assert client.post(f"{base}/observations/stripe/event",
                        json={"record": {"execution_by_aether": True}}).status_code == 422
     assert client.post(f"{base}/tasks", json={"agent_platform": "Not Valid"}).status_code == 422
+
+
+def test_task_route_stores_the_cited_grant(client) -> None:
+    url = f"{correlation_routes.PREFIX}/tasks"
+    task = client.post(url, json={"agent_platform": "xai_grok", "delegation_id": "grant-1"}).json()
+    chain = client.get(f"{url}/{task['task_ref']}/chain").json()
+    assert chain["task"]["delegation_id"] == "grant-1"
+    assert client.post(url, json={"agent_platform": "xai_grok", "delegation_id": "x" * 257}).status_code == 422
 
 
 def test_mcp_route_handles_batches_and_notifications(client) -> None:

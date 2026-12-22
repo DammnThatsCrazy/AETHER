@@ -18,6 +18,12 @@ import re
 import urllib.parse
 from typing import Any, Optional
 
+from connectors.providers.shopify.app_token import (
+    GRAPHQL_APP_MODE,
+    AdminTokenUnavailable,
+    is_graphql_mode,
+    resolve_admin_token,
+)
 from shared.credentials.types import to_plaintext_dict
 from shared.integration_contracts.acquisition import AcquisitionContext
 from shared.integration_contracts.results import (
@@ -28,7 +34,7 @@ from shared.integration_contracts.results import (
 
 DEFAULT_API_VERSION = "2024-10"
 REQUIRED_CREDENTIAL_FIELDS = ("api_key", "password", "shop_domain")
-ORDERS_API_MODES = frozenset({"rest", "rest_webhook", "graphql"})
+ORDERS_API_MODES = frozenset({"rest", "rest_webhook", "graphql", "graphql_app"})
 _REQUEST_TIMEOUT_SECONDS = 10.0
 
 # SSRF gate: real Shopify admin API hosts are always ``{shop}.myshopify.com``.
@@ -70,7 +76,14 @@ def _credential_dict(context: AcquisitionContext) -> dict[str, Any]:
         # unwrap only the exact components this adapter understands.
         return {
             name: component["api_key"]
-            for name in ("api_key", "password", "shop_access_token", "webhook_secret")
+            for name in (
+                "api_key",
+                "password",
+                "shop_access_token",
+                "client_id",
+                "client_secret",
+                "webhook_secret",
+            )
             if isinstance((component := components.get(name)), dict)
             and component.get("type") == "api_key"
             and isinstance(component.get("api_key"), str)
@@ -82,6 +95,8 @@ def _credential_dict(context: AcquisitionContext) -> dict[str, Any]:
         "password",
         "shop_domain",
         "shop_access_token",
+        "client_id",
+        "client_secret",
         "webhook_secret",
     ):
         value = plain.get(key)
@@ -206,10 +221,15 @@ def _api_version(context: AcquisitionContext) -> str:
 def _missing_fields(context: AcquisitionContext) -> list[str]:
     cred = _credential_dict(context)
     orders_api = _orders_api_mode(context)
-    if orders_api == "graphql":
+    if is_graphql_mode(orders_api):
+        secret_fields = (
+            ("client_id", "client_secret")
+            if orders_api == GRAPHQL_APP_MODE
+            else ("shop_access_token",)
+        )
         return [
             name
-            for name in ("shop_access_token", "shop_domain")
+            for name in (*secret_fields, "shop_domain")
             if not str(
                 (cred.get(name) if name != "shop_domain" else _raw_shop_domain(context)) or ""
             ).strip()
@@ -274,9 +294,9 @@ class ShopifyAuthAdapter:
                 status=AdapterStatus.PERMANENT_ERROR,
                 error_code="orders_api_invalid",
                 retryable=False,
-                data={"detail": "orders_api must be rest, rest_webhook, or graphql"},
+                data={"detail": "orders_api must be rest, rest_webhook, graphql, or graphql_app"},
             )
-        if orders_api == "graphql" and not _source_account_realm(context):
+        if is_graphql_mode(orders_api) and not _source_account_realm(context):
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,
@@ -320,9 +340,9 @@ class ShopifyAuthAdapter:
                 status=AdapterStatus.PERMANENT_ERROR,
                 error_code="orders_api_invalid",
                 retryable=False,
-                data={"detail": "orders_api must be rest, rest_webhook, or graphql"},
+                data={"detail": "orders_api must be rest, rest_webhook, graphql, or graphql_app"},
             )
-        if orders_api == "graphql" and not _source_account_realm(context):
+        if is_graphql_mode(orders_api) and not _source_account_realm(context):
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,
@@ -350,7 +370,7 @@ class ShopifyAuthAdapter:
                 retryable=False,
                 data={"detail": "shop_domain is not a valid *.myshopify.com host"},
             )
-        if orders_api == "graphql":
+        if is_graphql_mode(orders_api):
             from connectors.providers.shopify.graphql_pull import (
                 GRAPHQL_API_VERSION,
                 _GraphQLFailure,
@@ -362,10 +382,14 @@ class ShopifyAuthAdapter:
             url = f"https://{shop_domain}/admin/api/{GRAPHQL_API_VERSION}/graphql.json"
             try:
                 async with _http_client() as client:
+                    try:
+                        token = await resolve_admin_token(client, orders_api, shop_domain, cred)
+                    except AdminTokenUnavailable as exc:
+                        raise _GraphQLFailure(exc.status, exc.code) from None
                     body = await _post(
                         client,
                         url,
-                        str(cred["shop_access_token"]),
+                        token,
                         "query AetherShopProbe { shop { id } currentAppInstallation { accessScopes { handle } } }",
                         {},
                     )

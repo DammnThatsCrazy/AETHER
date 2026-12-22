@@ -22,6 +22,7 @@ const SITE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const OAUTH_JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const MCP_ALLOWED_CORS_HEADERS = [
   'authorization',
+  'x-api-key',
   'content-type',
   'accept',
   'mcp-protocol-version',
@@ -159,9 +160,20 @@ function successfulHealth(status, data) {
   });
 }
 
+// Hosts that cannot set an Authorization header (Copilot Studio takes an API
+// key "in a header" by name) may send the raw Aether API key in X-API-Key, as
+// the REST API accepts. Only an API key is read there, never a session or OAuth
+// token, and an Authorization header always takes precedence.
+function readApiKeyHeader(request) {
+  const value = request.headers.get('x-api-key');
+  if (!value || value.length > 64) return null;
+  return API_KEY_PATTERN.test(value.trim()) ? { kind: 'api_key', token: value.trim() } : null;
+}
+
 function readBearer(request, oauth) {
   const header = request.headers.get('authorization');
-  if (!header || header.length > (oauth ? 8199 : 80)) return null;
+  if (!header) return readApiKeyHeader(request);
+  if (header.length > (oauth ? 8199 : 80)) return null;
   const match = /^Bearer (.+)$/i.exec(header);
   if (!match) return null;
   const token = match[1];
@@ -347,6 +359,9 @@ export function createRemoteMcpFetchHandler({ env = process.env } = {}) {
     }
     const requestEnv = buildTenantEnv(config.apiOrigin, credential, observeInput.observe,
       env.AETHER_MCP_SERVICE_ASSERTION_KEY);
+    // The harness's own User-Agent, forwarded as a client-reported label only.
+    const client = request.headers.get('user-agent');
+    if (client) requestEnv.AETHER_ACCESS_CLIENT = client;
 
     const handler = createMcpHandler(
       () => createAccessMcpServer(requestEnv, {
@@ -354,7 +369,9 @@ export function createRemoteMcpFetchHandler({ env = process.env } = {}) {
         surface: 'mcp_http',
       }),
       {
-        legacy: 'reject',
+        // 2025-era clients (ChatGPT, Copilot, Gemini CLI, Grok and others) are served
+        // statelessly from the same factory; the bearer check above already ran.
+        legacy: 'stateless',
         keepAliveMs: 0,
         maxRequestBodySize: MAX_REMOTE_MCP_BODY_BYTES,
       },

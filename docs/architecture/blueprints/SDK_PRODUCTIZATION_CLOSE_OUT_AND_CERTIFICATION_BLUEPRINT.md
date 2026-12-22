@@ -47,7 +47,7 @@ PR #648 directly addresses the prior gap where the SDK existed but could not be 
 
 It adds:
 
-- build artifacts for `@aether/web`
+- build artifacts for `@olympuslabs/aether-web`
 - publish-surface gates
 - CDN release pipeline
 - standardized API/CDN domains
@@ -180,7 +180,7 @@ sdk/{version}/aether-sdk.esm​.min.js
 The new canonical convention is:
 
 ```txt
-https://cdn.aether.network/v1.js
+https://cdn.olympuslabsml.com/v1.js
 ```
 
 This means the repo still has two SDK distribution stories.

@@ -12,8 +12,9 @@ class RiskGraphNode(BaseModel):
     entity_id: str
     entity_type: str
     label: Optional[str] = None
-    risk_score: float = Field(ge=0.0, le=100.0)
-    confidence: float = Field(ge=0.0, le=1.0)
+    # None when the source recorded no score: never shown as zero risk.
+    risk_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     role: Optional[str] = None
     is_source: bool = False
     is_sink: bool = False
@@ -25,7 +26,7 @@ class RiskGraphEdge(BaseModel):
     source: str
     target: str
     edge_type: str
-    risk_score: float = Field(ge=0.0, le=100.0)
+    risk_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     transfer_count: int = Field(ge=0)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -35,7 +36,10 @@ class RiskOverlayGraph(BaseModel):
     edges: list[RiskGraphEdge] = Field(default_factory=list)
     node_count: int = Field(ge=0)
     edge_count: int = Field(ge=0)
-    overlay_risk_score: float = Field(ge=0.0, le=100.0)
+    # The source's own recorded score. None (score_state "unscored") when the
+    # source carries no numeric score; an unscored overlay is never zero risk.
+    overlay_risk_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    score_state: Literal["scored", "unscored"] = "unscored"
     computed_at: str
 
 

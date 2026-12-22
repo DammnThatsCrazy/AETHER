@@ -156,10 +156,17 @@ def test_manifest_passes_validate_manifest(plugin: ShopifyOrdersPlugin) -> None:
     manifest = plugin.manifest()
     validate_manifest(manifest)
     assert manifest.identity_key == "shopify.admin.orders_read"
-    assert manifest.readiness.level == 2  # credential waiting, not replay certified
-    assert manifest.availability.environments.any_enabled() is False
+    # Sandbox-validated by its committed live record (graphql_app profile);
+    # production stays off until a live-mode record exists.
+    from shared.integration_contracts.live_evidence import evidence_problem
+
+    assert manifest.readiness.state.value == "sandbox_validated"
+    assert manifest.readiness.level == 4
+    assert manifest.availability.environments.staging is True
+    assert manifest.availability.environments.production is False
+    assert evidence_problem("shopify.admin.orders_read", "1.0.0", manifest.readiness.state) is None
     assert manifest.category == "commerce"
-    assert len(manifest.streams) == 4
+    assert len(manifest.streams) == 5
     streams = {stream.stream_id: stream for stream in manifest.streams}
     config_fields = {field.name: field for field in manifest.configuration.fields}
     assert config_fields["orders_api"].default_value == "rest"
@@ -230,7 +237,7 @@ def test_manifest_declares_webhook_secret(plugin: ShopifyOrdersPlugin) -> None:
 
 def test_install_shopify_providers_matches_runtime_registry(plugin: ShopifyOrdersPlugin) -> None:
     """install_shopify_providers must satisfy Team C's registry.register(plugin,
-    *, source=...) signature and register exactly the one capability."""
+    *, source=...) signature and register exactly the declared capabilities."""
     from connectors.provider_runtime.plugin import clear_registered_providers
     from connectors.provider_runtime.registry import ProviderRegistry
 
@@ -238,7 +245,10 @@ def test_install_shopify_providers_matches_runtime_registry(plugin: ShopifyOrder
         registry = ProviderRegistry(entry_points_enabled=False, auto_install_legacy=False)
         install_shopify_providers(registry)
         assert "shopify.admin.orders_read" in registry
-        assert registry.sources() == {"shopify.admin.orders_read": "shopify"}
+        assert registry.sources() == {
+            "shopify.admin.orders_read": "shopify",
+            "shopify.admin.products_read": "shopify",
+        }
         assert registry.get("shopify.admin.orders_read").identity().key == (
             "shopify.admin.orders_read"
         )

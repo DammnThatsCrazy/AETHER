@@ -4,11 +4,13 @@ import { cn } from '../utils/cn';
 interface ModalProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  /** Accessible name of the dialog. */
+  readonly label?: string;
   readonly children: ReactNode;
   readonly className?: string;
 }
 
-export function Modal({ open, onClose, children, className }: ModalProps) {
+export function Modal({ open, onClose, label, children, className }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -29,6 +31,7 @@ export function Modal({ open, onClose, children, className }: ModalProps) {
   return (
     <dialog
       ref={dialogRef}
+      aria-label={label}
       className={cn(
         'backdrop:bg-black/60 bg-surface-overlay border border-border-default rounded-lg p-0 max-w-2xl w-full text-text-primary',
         className,

@@ -6,6 +6,8 @@ import {
 } from '@aether/ui';
 import { useAgent360Deployments, useAgentRecentRuns, useAgentRunEvidence } from './use-agent360';
 import type { AgentDeploymentRecord } from '@aether-app/features/deployments';
+import { RunCommunicationSequence } from '@aether-app/features/agent-communication';
+import { RunWorkEvidence } from '@aether-app/features/work-evidence';
 
 type ValueRecord = Record<string, unknown>;
 
@@ -507,6 +509,11 @@ export function AgentRunEvidence({ agentId }: { agentId: string }) {
                   <Coverage coverage={evidence.coverage} />
                 )}
                 <RunTimeline evidence={evidence.evidence ?? []} />
+                <section aria-label="Agent messages in this run" className="space-y-2">
+                  <h3 className="text-sm font-medium text-text-primary">Agent messages in this run</h3>
+                  <RunCommunicationSequence runId={evidence.run_id} />
+                </section>
+                <RunWorkEvidence runId={evidence.run_id} />
                 <p className="rounded border border-border-subtle bg-surface-raised p-3 text-xs text-text-secondary">
                   {evidence.explanation_boundary ?? 'Observed references establish sequence and attribution only; they do not establish hidden reasoning or independently verify source claims.'}
                 </p>

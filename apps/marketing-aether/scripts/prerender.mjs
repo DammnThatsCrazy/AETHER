@@ -243,6 +243,20 @@ export function runPrerender(seoPath, distDir) {
 
   writeFileSync(path.join(distDir, 'robots.txt'), renderRobotsTxt(robotsDisallow));
   writeFileSync(path.join(distDir, 'sitemap.xml'), renderSitemap(origin, ['/', ...routes.map((route) => route.path)]));
+  writeAgentDiscovery(distDir);
+}
+
+// Agent discovery files are generated from the live MCP server factory by
+// packages/access-kit/scripts/generate-agent-catalog.mjs; they are copied, never edited.
+const CONTRACTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/shared/contracts');
+
+export function writeAgentDiscovery(distDir, contractsDir = CONTRACTS_DIR) {
+  const llms = readFileSync(path.join(contractsDir, 'agent-llms.txt'), 'utf8');
+  const catalog = readFileSync(path.join(contractsDir, 'agent-operation-catalog.json'), 'utf8');
+  JSON.parse(catalog); // refuse to publish a malformed catalog
+  writeFileSync(path.join(distDir, 'llms.txt'), llms);
+  mkdirSync(path.join(distDir, '.well-known'), { recursive: true });
+  writeFileSync(path.join(distDir, '.well-known', 'aether-agents.json'), catalog);
 }
 
 const isMain =
@@ -251,5 +265,5 @@ const isMain =
 if (isMain) {
   const [seoArg = DEFAULT_SEO, distArg = DEFAULT_DIST] = process.argv.slice(2);
   runPrerender(seoArg, distArg);
-  process.stdout.write(`prerender: wrote per-route shells, robots.txt, and sitemap.xml into ${distArg}\n`);
+  process.stdout.write(`prerender: wrote per-route shells, robots.txt, sitemap.xml, llms.txt and .well-known/aether-agents.json into ${distArg}\n`);
 }

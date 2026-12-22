@@ -1,0 +1,43 @@
+{
+  "provenance": "Synthetic fixture in the shape of Hyperliquid testnet perp events (WO-18 S7). Not captured from a live account; a testnet capture happens at staging with approval.",
+  "journey": "A perp agent on testnet (reported as practice mode) records its strategy, opens a leveraged long, reports the position, and a session summary; a control event pauses it.",
+  "observations": [
+    {
+      "kind": "strategy", "provider": "hyperliquid_testnet", "provider_event_id": "hl-strat-1",
+      "observed_at": "2026-12-20T08:00:00Z", "market_family": "web3", "mode": "practice",
+      "actor": {"kind": "agent", "id": "perp-agent"}, "portfolio_id": "pf-hl-test",
+      "strategy_id": "funding-carry-v2", "details": {"description": "funding carry on majors"}
+    },
+    {
+      "kind": "order", "provider": "hyperliquid_testnet", "provider_event_id": "hl-ord-77",
+      "observed_at": "2026-12-20T08:01:00Z", "market_family": "web3", "mode": "practice",
+      "actor": {"kind": "agent", "id": "perp-agent"}, "portfolio_id": "pf-hl-test",
+      "route": [{"role": "venue", "platform_id": "hyperliquid-perps"}],
+      "instrument": {"asset_class": "perp", "symbol": "ETH-PERP", "chain_id": "hyperliquid"}, "quote_asset": "USDC",
+      "strategy_id": "funding-carry-v2",
+      "details": {"order_id": "77", "status": "filled", "side": "buy", "quantity": "0.5", "limit_price": "3412.5",
+                  "stop": {"kind": "intended", "stop_price": "3300"}}
+    },
+    {
+      "kind": "position", "provider": "hyperliquid_testnet", "provider_event_id": "hl-pos-eth-1",
+      "observed_at": "2026-12-20T08:05:00Z", "market_family": "web3", "mode": "practice",
+      "actor": {"kind": "agent", "id": "perp-agent"}, "portfolio_id": "pf-hl-test",
+      "route": [{"role": "venue", "platform_id": "hyperliquid-perps"}],
+      "instrument": {"asset_class": "perp", "symbol": "ETH-PERP", "chain_id": "hyperliquid"}, "quote_asset": "USDC",
+      "details": {"direction": "long", "quantity": "0.5", "leverage": "3", "entry_price": "3412.4", "unrealized_pnl": "2.10"}
+    },
+    {
+      "kind": "session", "provider": "hyperliquid_testnet", "provider_event_id": "hl-session-2026-12-20",
+      "observed_at": "2026-12-20T20:00:00Z", "market_family": "web3", "mode": "practice",
+      "actor": {"kind": "agent", "id": "perp-agent"}, "portfolio_id": "pf-hl-test",
+      "details": {"screened": 40, "passed": 6, "blocked": 34, "trades": 3, "wins": 2, "losses": 1,
+                  "start_balance": "1000.00", "end_balance": "1012.40"}
+    },
+    {
+      "kind": "control", "provider": "hyperliquid_testnet", "provider_event_id": "hl-ctl-pause-1",
+      "observed_at": "2026-12-20T20:01:00Z", "market_family": "web3", "mode": "practice",
+      "actor": {"kind": "agent", "id": "perp-agent"}, "portfolio_id": "pf-hl-test",
+      "details": {"action": "pause", "reason": "daily_loss_budget_review"}
+    }
+  ]
+}

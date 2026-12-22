@@ -47,16 +47,16 @@ estimated_read_minutes: 18
 toc_depth: 3
 source_hashes:
   ".github/workflows/amplify-status-production.yml": "sha256:552a549e6f681c8052495a269211d0ff883686349b025b7d9b1b34525f8f4b14"
-  ".github/workflows/deploy.yml": "sha256:76a685c742a3a57790baecd1f774ed606e30a3237d339c017ca9aa0bba6be73e"
-  ".github/workflows/pilot-staging.yml": "sha256:36ebc8a80d84008b4b55c2fd562b28aa67f6a02e08478de9e4a4cbd77897a07a"
+  ".github/workflows/deploy.yml": "sha256:79de8fa1460c67f7cfff1ebc9a1d23e1f1afc341f7a71af64bd83cb606610bf4"
+  ".github/workflows/pilot-staging.yml": "sha256:4636a6b03a56bb25e5584571e6055f427dcfd74d29d112abe5b5318e6634e1d3"
   ".github/workflows/reconcile-staging-plan-role.yml": "sha256:0b3192802e7b8ad76dfb121339946c08a5f4b5efee5e8c36019145cb08df70e0"
-  ".github/workflows/staging-business-hours.yml": "sha256:b48c4f2b4edfc25be0b4de2aba35213dca689af9684e13d34856ee76c77e08b1"
-  ".github/workflows/staging-lifecycle.yml": "sha256:7a1ca755a832d43137268b2d50ea032f241fa79aa0a57cb187099402e4f186a6"
-  ".github/workflows/staging-smoke.yml": "sha256:c9cd095386a95ef344a52bb4261a5e042fb1ca371060caa416d81f3fb884ac0e"
+  ".github/workflows/staging-business-hours.yml": "sha256:40357f1171be423d58ec1d088c31f8b6068d0bb04e42542bf5bcbe56de10df40"
+  ".github/workflows/staging-lifecycle.yml": "sha256:3a07c77a56df785623f3909c27b79e5755e89df1d8e3f1009e13214f62050a88"
+  ".github/workflows/staging-smoke.yml": "sha256:d85fe1de874af09533e6bfbc9c823c5ffad4c2bc9887e86becff8dee3616f981"
   ".github/workflows/staging-ttl-guard.yml": "sha256:6c6b04054ca5d8b6ce180557662b2b3379e0afc1f9f28fa22899604a22a78060"
-  ".github/workflows/terraform-promote.yml": "sha256:a4c235b5777e0dc0ec1e41faabe964314fa751d9c4239d60f156517e3c7eb84c"
+  ".github/workflows/terraform-promote.yml": "sha256:e0877d6c1f31a6aa95d9dfe9dd180a8270e3fdbfdc60434098ba48f6f19efbd2"
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
-  "config/runtime_deployment.yaml": "sha256:cd65f4902ed9062c2526bd9b83b99e2c0ecc58f012a3fa1c90ba9660b874a332"
+  "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/staging_lifecycle_iam_policy.yaml": "sha256:b6c9ae760b6e408c63a2b4fcf277499fa4764650f32854cee9b52943a9b3e4b1"
   "config/staging_plan_iam_policy.yaml": "sha256:4339039d8d5a8e7d7b44f5679f27491129c54171cd9298a869ac91aa9402df71"
   "config/staging_plan_reconcile_iam_policy.json": "sha256:8cd18e4c0f1f2f1f0583c3705f6352e990a399cab3f08315f393ed9106cea12d"
@@ -64,20 +64,20 @@ source_hashes:
   "config/staging_secret_preflight_iam_policy.yaml": "sha256:06ad4ef9c7777eff1190d01b02536542b902692051532f640635e128d5c1403d"
   "config/staging_secret_preflight_trust_policy.json": "sha256:38c81fbb5674275998114973bd151fccb23e510d999560e14f6c3dbf591e2fc5"
   "config/terraform_plan_state_access_policy.yaml": "sha256:3ef6bc24c567f84eb9a44c8a180d0f6f14e6c4a9fabb76138cb3543e4cf150e0"
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:f0500e7d769c491ae522cd617b42c960ceaca0ea2cf4e7e2bee06a153bcafed4"
-  "infra/aws/terraform/profiles.tf": "sha256:da63e1f50e4030924713679445e3c365883a23821ac78df83bebe14436c67f60"
-  "infra/aws/terraform/profiles/staging.tfvars": "sha256:efa09f987f2178d6a4e336f99954258a63df80756d24970fa5597ac6b35a786c"
-  "infra/aws/terraform/variables.tf": "sha256:ca0ecdd26f0d7212e4ab11cd7361af4ae6e562915a9f36b7e5d76cb97c1a4b6e"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:4fe45766d02b96e3ea2b5887f35f1d1d790265f33b0647b38e6904e435cbd4e4"
+  "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
+  "infra/aws/terraform/profiles/staging.tfvars": "sha256:6f905b6e5aec03125db74aa3288cf81fb99b4d23f817685744105d6cb82e6b9f"
+  "infra/aws/terraform/variables.tf": "sha256:2998c1fa0e770f4f79c5a3b1ef5c5578f8d850c98978a1e23b632e49eff3e3ac"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_amplify_app_contract.py": "sha256:b8ce2e914ba4878098b41c3bdfcf1ec5f0163876578610af5a5362004bc7bdfa"
   "scripts/release/check_staging_awake_lease.py": "sha256:7e13acfed4fef002cbf39b26e9e0c4e10ef4e9a4b1cf6445e44dbf0f90b6b704"
   "scripts/release/check_staging_credential_contract.py": "sha256:01c7eed02e4873e19be2477fe2a131c0bc0641aa7bcf9ab647187bb9575b6f23"
-  "scripts/release/check_staging_lane_contract.py": "sha256:385a5e2316e8c38d33e10119f996854af3a7f3bc9034ca3b3545829638c8122d"
+  "scripts/release/check_staging_lane_contract.py": "sha256:1ed6f5168b7cec0885df48405e49eaee82dfad286049b21172ec9fd6bc4e2cf3"
   "scripts/release/check_staging_lifecycle_policy.py": "sha256:001a5330f78fb4c334c3ddf56448c464355bee4b16c1640a1cbd5041be499fb5"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
   "scripts/release/check_staging_secret_payload_contract.py": "sha256:4108624b378be9fe306c7a24608fd6f747a7598cd175b120a524a31cd67f6e4c"
   "scripts/release/check_staging_secret_preflight_policy.py": "sha256:c1d8e7f3e28de4e0dd2fcf259cdbd3da95f2186ecee32c0dffcfca1443cd5f04"
-  "scripts/release/check_staging_task_definition_contract.py": "sha256:3b38ca65a936f122927c214b814d9742913e6b65f7b7b9295f040fdac5e61fa3"
+  "scripts/release/check_staging_task_definition_contract.py": "sha256:bacb7137644328be95c7ddc027d197449413e9beb7bd7ff4451761a9f61985c6"
   "scripts/release/ensure_staging_autoscaling_target_tags.py": "sha256:2f0733c66a6df555537336d88edf30dab740b1d8c30bbaf8140bab9463cb6b00"
   "scripts/release/reconcile_staging_plan_role.py": "sha256:57bba3c35673af5cac235028f22cb716829afab7a8c2d34b3f7281ba5d2fd8ae"
   "services/api/alembic/versions/20260702_delivery_infrastructure.py": "sha256:df8a6bf971bd9db9a907414a8b7e8f0695b6a7c01aa55719e40f869509510916"
@@ -99,11 +99,60 @@ not prorate them either.
 
 ## The mechanism
 
-The customer-facing Access Kit MCP Fargate service is deliberately excluded
-from staging. Its fixed task count is not covered by the staging awake/asleep
-multiplier, exact service inventory, autoscaling checks, or sleep cleanup.
-Terraform and the reviewed promotion workflow reject enabling it in staging
-until those lifecycle owners add equivalent coverage.
+The customer-facing Access Kit MCP Fargate service can run in staging under
+the same lifecycle as the other services. It is declared outside the worker
+matrix, under `profiles.staging.customer_services.access-mcp` in
+`config/runtime_deployment.yaml`, with one switch (`enabled`) and a fixed
+`desired_count` (1). Each lifecycle owner covers it:
+
+- **Multiplier.** `profiles.tf` multiplies its count by `staging_state`
+  (1 awake, 0 asleep).
+- **No autoscaling target.** The service has none, so no request or queue
+  metric can scale it back out while staging sleeps. The plan policy
+  (`staging.access_mcp_lifecycle`) fails a staging plan that adds one.
+- **Exact inventory.** The wake and sleep plan assertions, the sleep drain and
+  the sleep verification add `AETHER-staging-access-mcp` to their exact service
+  inventory only when `enabled` is true, through
+  `scripts/release/staging_customer_services.py`.
+- **Sleep cleanup.** It runs in the staging cluster, so the drain scales it to
+  zero and stops its tasks like any other service. Its staging name matches the
+  lifecycle role's `AETHER-staging-*` service grant.
+- **Image check.** The rehearsal requires the MCP service to run a
+  digest-pinned `aether-access-mcp` image rather than the backend image.
+- **Agreement.** Terraform's `enable_access_mcp` must equal `enabled`; an
+  output precondition fails the plan otherwise.
+
+Enabling it is ordered, because the staging account owns its own
+`aether-access-mcp` repository. Every step is a reviewed change to
+`profiles.staging.customer_services.access-mcp`. Every staging planner reads
+that entry: the lifecycle wake and sleep plans and the `pilot-staging.yml` plan
+pass it as workflow inputs (`staging_customer_services.py --promote-inputs`, reading
+the file at the release commit Terraform plans, via `--runtime-file`),
+and the `infrastructure.yml` remote CI plan passes it as Terraform variables
+(`--terraform-vars`). The applied MCP state therefore survives every wake, sleep
+and pilot plan. A direct `terraform-promote.yml` staging dispatch must pass the
+same values (print them with `--promote-inputs`), or the agreement precondition
+fails the plan:
+
+1. Set `repository: true` and plan and apply staging (which passes
+   `enable_access_mcp_repository=true`). *Declared in the runtime matrix; the
+   repository exists once the next reviewed staging apply runs.*
+2. Publish an image with **Publish Access Kit MCP image** (`target: staging`,
+   from `main` or `staging`), using the staging environment's
+   `AWS_ACCESS_MCP_PUBLISH_ROLE_ARN`.
+3. Set `image_digest` to the published digest and `enabled: true`; for
+   delegated sign-in also `oauth: true`, and for host self-registration
+   `dcr: true`. Plan and apply.
+4. Before that apply, update the live `AetherStagingDeploy` policy to the
+   reviewed `config/staging_apply_iam_policy.yaml`. It adds management and
+   `iam:PassRole` for `AETHER-staging-access-mcp-execution` and
+   `AETHER-staging-access-mcp-task`. The role is managed outside Terraform, and
+   the effective-policy check blocks the apply until it matches.
+
+The helper rejects inconsistent states (enabled without a repository and
+digest, OAuth without the service, DCR without OAuth, a mutable tag), and a
+Terraform output precondition fails any staging plan whose MCP inputs differ
+from the entry.
 
 `staging_state` is a **root Terraform variable**, not a tfvars constant, with
 a validated domain of `awake | asleep` and a default of `awake`. It resolves
@@ -300,6 +349,11 @@ also mount the yearly `aether/stripe-price-{beta,gamma,delta}-annual` secrets;
 the same preflights then require those three to hold a current version, and
 the pilot plan requires them at their canonical Terraform addresses (bootstrap
 them, then run `staging-state-reconcile`, which discovers and imports them).
+Both lanes also mount the optional feature keys the staging profile lists in
+`feature_secrets_enabled` (`aether/work-evidence-signing-key`,
+`serpapi-api-key`, `dataforseo-login`, `dataforseo-password`, `dune-api-key`);
+the same preflights require each listed key to hold a current version and to
+sit at its canonical Terraform address before a plan.
 Epsilon, Omicron, and Omega remain contract-tier operator mappings and are not
 part of the self-service pilot critical path. The secure bootstrap rejects
 malformed or placeholder values before writing them; the workflow preflight
@@ -430,6 +484,12 @@ otherwise, in New York time:
 |---|---|
 | 08:15 | `plan-wake` for the newest release built from `staging`, then `apply-wake` with that run's reviewed `plan_run_id`/`plan_checksum` and `max_awake_hours=8`. Staging is ready at about 08:45. |
 | 17:00 | `apply-sleep` with the same newest release's backend digest and commit (`backend_image_digest`, `intended_release_sha`), so the reconcile can bind Terraform to an image tagged with the reviewed commit. If no release can be found or read (listing, download, checksum or release JSON errors), the sleep still runs and stops staging; only the Terraform state reconcile fails, loudly. |
+
+"Newest release" is the newest successful push-to-`staging` delivery run that
+still carries its `release-<sha>` artifact. The workflow lists runs unfiltered
+and selects successful ones itself, because GitHub's `?status=success` run
+index can lag a finished run by over half an hour and would otherwise pick an
+older release whose commit no longer matches the staging Amplify build.
 
 It holds no AWS credentials and runs no Terraform. It dispatches the same
 lifecycle actions an operator would, so every check above still applies:
@@ -639,7 +699,8 @@ Steps, in order, with what each proves:
    enables `stripe_annual_prices_enabled`; Kyber Google credentials are
    deferred. Full requires the base
    application secrets and Kyber pair, not the pilot-only Stripe price
-   secrets. Value-safe checks validate `sk_test_`, `whsec_`, and `price_`
+   secrets. Both lanes also require every optional feature key that
+   `feature_secrets_enabled` lists. Value-safe checks validate `sk_test_`, `whsec_`, and `price_`
    formats, verify the Stripe test catalog, and use the dedicated
    `AetherStagingSecretPreflight` role. The lifecycle role's only application
    secret exception is `aether/first-admin-bootstrap-token-*`, with KMS decrypt

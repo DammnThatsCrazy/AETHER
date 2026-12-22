@@ -46,17 +46,17 @@ architecture validator hard-fails on anything else.
 
 ## 2. The tetris inventory — what exists today
 
-The technical projection registry currently has **24 projections**: 9 are
-marked `implemented` and 15 are `in_flight`. These are projection-plane
+The technical projection registry currently has **25 projections**: 9 are
+marked `implemented` and 16 are `in_flight`. These are projection-plane
 convergence states, not claims that all product 360 requirements are complete.
 The registry is the authoritative technical inventory and maps each projection
 to its routes, surfaces, services, dependencies, and declared pending
 authorities.
 
 The product 360 contract is a separate catalog in the same registry. It has
-**18 product surfaces** with subject kinds, required and optional domain slots,
+**19 product surfaces** with subject kinds, required and optional domain slots,
 canonical authority references, candidate projection/section bindings,
-policy, freshness, evidence, and lens requirements. As of 2026-10-23, all 18
+policy, freshness, evidence, and lens requirements. As of 2026-12-22, all 19
 are marked `source_aligned`, confirming that the product contract has been
 reconciled with the original full blueprint. This is a catalog-level source
 alignment state; it does not attest that every required slot has a complete
@@ -74,7 +74,7 @@ provider convergence across required slots.
 
 ### Surface capability catalog (21 entries) — `packages/shared/contracts/surface-capability-registry.json`
 
-This exploration/query capability catalog is distinct from the 18 product
+This exploration/query capability catalog is distinct from the 19 product
 360 surfaces: `graph`, `profile360`, `campaign360`, `cluster360`, `geo`,
 `journeys`, `timeline`, `product_intelligence`, `temporal_observatory`,
 `comparison_workbench`, `outcome360`, `economic360`, `connection360`,
@@ -96,7 +96,7 @@ route classified in `config/route_registry.yaml`.
 | social360 | relationship_360 | `/v1/profile/{id}/social-intelligence` (single endpoint, served by the profile handler) | profile360 | thin — folded into profile |
 | episode360 | sequence_360 | `/v1/journeys`, `/v1/events`; `services/api/journeys/measurement/episodes/`; exact episode-recorded observation and canonical outcome ID joins | journeys, timeline | spine `journey_continuity`; full activity/session, policy, and freshness coverage |
 | communication360 | sequence_360 | `/v1/comms`, `/v1/contact`, `/v1/delivery`, `/v1/notifications`; `services/api/journeys/comms/repository` feeds profile summary | timeline, profile360 | metricRefs: `email_open_rate`/`click`/`reply` resolve |
-| execution360 | sequence_360 | `/v1/agents/{id}/execute`, `/v1/agent/runs`, `/v1/jobs`, `/v1/flows`, `/v1/computations`; exact `workflow_run` joins through stored tenant-scoped AgentExecution references and matched invocation evidence | timeline | workflow-wide step coverage, standalone run and telemetry joins, external execution receipts |
+| execution360 | sequence_360 | historical `/v1/agents/{id}/executions` rows, `/v1/agent/runs`, `/v1/jobs`, `/v1/flows`, `/v1/computations`; exact `workflow_run` joins through stored tenant-scoped AgentExecution references and matched invocation evidence | timeline | workflow-wide step coverage, standalone run and telemetry joins, external execution receipts |
 | workflow360 | context_360 | shared frame route; `services/api/intelligence/workflow/`; exact tenant/run invocation, AgentExecution, trigger, approval, and referenced outcome evidence | timeline | workflow definitions/state, complete steps and actors, causal outcome attribution, risk, policy, freshness |
 | signals360 | context_360 | shared frame route; `services/api/intelligence/signals/`; exact SDK event classification and source-event campaign touchpoint joins | profile360 | source attribution, semantic normalization, risk authority, complete subject coverage, freshness |
 | temporal360 | context_360 | **`implemented`** (T2.4) — `Temporal360Provider` in `services/api/graph/temporal360/`; the `graph_history_replay` spine resolved by a read-side knowledge-time reconstruction (`shared/graph replay_state` + ledger-prefix reads, `services/api/graph/temporal360/history_replay.py`); reads bitemporal `as_of`/`compare` | temporal360 | — (zero pending; `converged`, `docs/architecture/blueprints/temporal360.md`) |
@@ -107,7 +107,7 @@ route classified in `config/route_registry.yaml`.
 | economic360 | measurement_360 | **`implemented`** (S3) — `Economic360Provider` in `services/api/value/economic/`; reads `ai_costs`/`ai_models`/`computed_results`/`value_diagnostics` + `economic-metrics.ts` taxonomy; USD-safe value semantics (`value.value`), no cross-currency sums | campaign360, product_intelligence, economic360 | — (metricRefs `revenue`/`campaign_spend`/`campaign_roas`/`campaign_cac`/`campaign_ltv` all resolve; zero pending; `converged`, `docs/architecture/blueprints/economic360.md`; `projectionDependencies profile360/relationship360` remain `in_flight` → those sections degrade, never lie) |
 | commerce360 | context_360 | shared frame route; `Commerce360Provider` reads tenant-scoped product/offer catalog lifecycle evidence | product_intelligence | inventory availability, current offer price, and freshness |
 | campaign360 | measurement_360 | `/v1/campaigns`, `/v1/campaign-sources`, `/v1/mapping-review`, `/v1/campaign-quality`; campaign materializer; measurement campaign engine | campaign360, comparison_workbench | metricRefs `conversion_rate`/`attributed_conversions`/`revenue`/`touchpoints` resolve |
-| risk360 | risk_360 | `/v1/risk-overlays` (flag-gated OFF), `/v1/capability-risk`; CIS gateway | graph, comparison_workbench | flag-gated today |
+| risk360 | risk_360 | `/v1/risk-overlays` (`FEATURE_RISK_OVERLAYS`: classified in the route registry, on in staging, off by default and in production), `/v1/capability-risk`; CIS gateway | graph, comparison_workbench | flag-gated today |
 | fraud360 | risk_360 | `/v1/fraud`, `/v1/fraud/networks`; `services/api/intelligence/fraud/`, `fraud_networks/` | graph | — |
 | source360 | operational_workbench | `/v1/imports`, `/v1/kyber/imports`, `/v1/providers`; UPR; `services/api/journeys/traffic/classifier.py` | campaign360 | — |
 | connection360 | operational_workbench | `/v1/integrations/connectors`, `/v1/provider-connections`, `/v1/client-sync`; `provider_runtime` connections/credentials/health | (**new surface `connection360` added in P0**) | spine `reconciled_control_plane` (`in_flight` as of the Post-734 Program A+B slice; formerly a pending authority) |
@@ -123,7 +123,7 @@ other fifteen remain `in_flight`, including `agent360`, `execution360`, and
 One unformalized spine (`journey_continuity`) remains a declared pending
 authority for `episode360`. `reconciled_control_plane` is now an `in_flight`
 spine with a real registry row, so `connection360`'s hard dependency resolves
-directly and its earlier pending-authority declaration was removed. The 18 product-surface contract rows are
+directly and its earlier pending-authority declaration was removed. The 19 product-surface contract rows are
 source-aligned and still have unbound required subject/slot combinations.
 These are the current follow-up pieces; they are not considered closed by the
 catalog or generic frame route. Earlier vertical slices such as
@@ -156,8 +156,8 @@ binding alone.
 
 The **Intelligence Projection Registry**
 (`packages/shared/contracts/intelligence-projection-registry.json`) is the
-single canonical registry for the 24 technical projections and the separate
-18-surface product catalog. `schemaVersion` /
+single canonical registry for the 25 technical projections and the separate
+19-surface product catalog. `schemaVersion` /
 `contractVersion` are present; vocab arrays (`projectionKinds`,
 `implementationStates`, `graphMutationPolicies`, `sectionStates`,
 `temporalModes`, `migrationModes`, `subjectKinds`) are non-empty unique

@@ -1422,6 +1422,27 @@ def _communication_required_slot_coverage(
         author_slot = slot(
             "unknown", "unknown", "historical_agent_authorship_replay_unavailable"
         )
+    elif (
+        author_refs
+        and author_delegations
+        and not author_delegations_truncated
+        and all(read.state in {"allowed", "denied"} for read in author_delegations)
+    ):
+        # Every observed agent author binding resolved to an exact tenant
+        # delegation evaluated at its event time (allowed or denied) and no
+        # read was capped. The author roster, current action authority and
+        # freshness stay disclosed limitations.
+        author_slot = slot(
+            "available",
+            "complete_for_observed_author_bindings",
+            "observed_agent_author_bindings_with_exact_event_time_delegation_decisions",
+            _dedupe_refs([*author_refs, *delegation_refs]),
+        )
+        author_slot["limitations"] = [
+            "agent_author_roster_completeness_unknown",
+            "agent_current_action_authority_not_evaluated",
+            "agent_authorship_freshness_sla_unconfigured",
+        ]
     elif author_refs:
         author_slot = slot(
             "degraded",
@@ -2535,7 +2556,9 @@ class Communication360Provider:
             scope.identity_evidence,
         )
         claims.extend(self._journey_link_claims(request, journey_links))
+        claims.extend(self._profile_link_claims(request, profile_links))
         claims.extend(self._risk_flag_claims(request, risk_flags))
+        claims.extend(self._policy_state_claims(request, policy_state))
         claims.extend(self._author_delegation_claims(request, scope, in_scope_rows, author_delegations))
         claims.extend(self._response_event_claims(request, response_links))
         requested_domains = set(request.includeSections or []) & DOMAIN_SECTIONS
@@ -2567,6 +2590,36 @@ class Communication360Provider:
             claims = [claim.model_copy(update={
                 "domainSlotIds": sorted(set(claim.domainSlotIds or []) & requested_domains),
             }) for claim in claims]
+        # WO-15: agent ↔ agent communication, additive under agentToAgent in the
+        # sections this request carries (interactions for Agent 360's slot; the
+        # message inventory and evidence trace for the Communications 360 surface).
+        # A required Communications 360 slot shows the view only with a claim
+        # routed to it, so each view also carries one observed claim.
+        from actions.agent_communication.projection import communication_authorized, not_authorized
+
+        communication_allowed = communication_authorized(context, request.tenantId, self.projection_id,
+                                                         request.subject)
+        if request.subject.kind in ("agent", "message") and not communication_allowed:
+            from actions.agent_communication.projection import attach
+
+            attach(sections, not_authorized(), section_ids=("interactions", "message_inventory", "evidence_trace"))
+        elif request.subject.kind == "agent":
+            from actions.agent_communication.projection import agent_view, attach, slot_claims
+
+            a2a = await agent_view(
+                request.tenantId,
+                scope.participant_entity_id if scope.identity_resolution_state == "resolved" else None,
+                historical=request.timeRange is not None)
+            attach(sections, a2a, section_ids=("interactions", "message_inventory", "evidence_trace"))
+            claims.extend(slot_claims(a2a, request.subject, ("message_inventory", "evidence_trace")))
+        elif request.subject.kind == "message":
+            from actions.agent_communication.projection import attach, message_view, slot_claims
+
+            detail = await message_view(request.tenantId, request.subject.id)
+            if detail.get("state") != "missing":
+                attach(sections, detail,
+                       section_ids=("interactions", "message_inventory", "evidence_trace"))
+                claims.extend(slot_claims(detail, request.subject, ("message_inventory", "evidence_trace")))
         if (
             request.subject.kind in {"agent", "entity"}
             and scope.identity_resolution_state != "resolved"
@@ -3809,6 +3862,92 @@ class Communication360Provider:
             else "profile_identity_authority_unavailable"
         )
         return ProfileLinksRead(state, reason, tuple(all_refs), tuple(links))
+
+    def _profile_link_claims(
+        self, request: ProjectionRequest, read: ProfileLinksRead
+    ) -> list[ClaimEnvelope]:
+        """Ground each resolved profile link in its communication fact and identity records."""
+        if read.state != "available":
+            return []
+        domain_slot_ids = _communication_slot_ids(
+            request.subject.kind, {"profile_links"}, {"evidence", "state"}
+        )
+        claims: list[ClaimEnvelope] = []
+        for link in read.links:
+            if link.get("resolutionState") != "resolved":
+                continue
+            refs = [EvidenceRef.model_validate(ref) for ref in link.get("evidenceRefs") or []]
+            if not refs:
+                continue
+            profile_id = link["profileId"]
+            claims.append(
+                ClaimEnvelope(
+                    id=f"profile-link.{profile_id}",
+                    kind="communication_profile_link",
+                    subject=request.subject,
+                    evidenceRefs=refs,
+                    claims=[
+                        f"An evidence-backed communication fact references profile {profile_id}, "
+                        "which resolves to the same tenant profile and canonical human entity."
+                    ],
+                    confidence=1.0,
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=domain_slot_ids,
+                )
+            )
+        return claims
+
+    def _policy_state_claims(
+        self, request: ProjectionRequest, read: ConsentPolicyRead
+    ) -> list[ClaimEnvelope]:
+        """One claim per exact recipient/purpose the consent authority decided now.
+
+        Only a decided evaluation is claimed: ``allowed`` must cite the server
+        receipt the authority returned, ``denied`` cites the message and binding
+        evidence it was evaluated for. An unverifiable or unavailable decision
+        claims nothing. The claim covers current consent only; non-consent
+        policy and the write-time decision stay disclosed as not evaluated.
+        """
+        if read.state not in {"available", "degraded"}:
+            return []
+        domain_slot_ids = _communication_slot_ids(
+            request.subject.kind, {"policy_state"}, {"policy_state"}
+        )
+        claims: list[ClaimEnvelope] = []
+        for entry in read.content.get("currentEvaluations") or []:
+            decision = entry.get("decision")
+            subject_id = entry.get("subjectEntityId")
+            purpose = entry.get("purpose")
+            authority_refs = [
+                EvidenceRef.model_validate(ref) for ref in entry.get("authorityEvidenceRefs") or []
+            ]
+            subject_refs = [
+                EvidenceRef.model_validate(ref) for ref in entry.get("subjectEvidenceRefs") or []
+            ]
+            if decision not in {"allowed", "denied"} or not subject_refs:
+                continue
+            if decision == "allowed" and not any(
+                ref.source == "governance.consent.authority" for ref in authority_refs
+            ):
+                continue
+            claims.append(
+                ClaimEnvelope(
+                    id=f"consent-policy.{subject_id}.{purpose}",
+                    kind="communication_current_consent_decision",
+                    subject=request.subject,
+                    evidenceRefs=_dedupe_refs([*subject_refs, *authority_refs]),
+                    claims=[
+                        f"The consent authority currently {decision} purpose {purpose} for "
+                        f"recipient {subject_id}, bound to these messages by a verified "
+                        "provider identity.",
+                        "Only current consent is evaluated; other policy is not.",
+                    ],
+                    confidence=1.0,
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=domain_slot_ids,
+                )
+            )
+        return claims
 
     def _journey_link_claims(
         self, request: ProjectionRequest, read: JourneyLinkRead

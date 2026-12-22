@@ -483,11 +483,13 @@ module "ecs" {
   kyber_app_url                    = var.kyber_app_url
   api_base_url                     = "https://${var.domain_name}"
   kyber_google_hosted_domain       = var.kyber_google_hosted_domain
+  kyber_bootstrap_founder_email    = var.kyber_bootstrap_founder_email
   deployment_profile               = var.deployment_profile
   auth0_domain                     = var.auth0_domain
   auth0_api_audience               = var.auth0_api_audience
   auth0_mcp_audience               = var.enable_access_mcp_oauth ? "https://${var.domain_name}${var.access_mcp_path}" : ""
   enable_access_continuations      = var.enable_access_continuations
+  enable_agent_deployment_registry = var.enable_agent_deployment_registry
   mcp_service_assertion_secret_arn = var.enable_access_mcp_oauth ? aws_secretsmanager_secret_version.access_mcp_service_assertion[0].arn : ""
   aether_app_url                   = local.aether_app_base_url
   # The pilot lane is staging-only and keeps the one-time first-admin route
@@ -497,19 +499,20 @@ module "ecs" {
   first_admin_bootstrap_email = var.deployment_lane == "pilot" ? var.alert_email : ""
   # Internal staff who join the operator tenant as owner on a verified
   # sign-in. Pilot staging only; no other lane admits anyone by email.
-  platform_operator_emails     = var.deployment_lane == "pilot" ? var.platform_operator_emails : []
-  platform_operator_tenant_ids = var.platform_operator_tenant_ids
-  deployment_lane              = var.deployment_lane
+  platform_operator_emails              = var.deployment_lane == "pilot" ? var.platform_operator_emails : []
+  platform_operator_tenant_ids          = var.platform_operator_tenant_ids
+  deployment_lane                       = var.deployment_lane
   identity_verification_secrets_enabled = var.identity_verification_secrets_enabled
-  email_enabled                = var.email_enabled
-  self_signup_enabled          = local.self_signup_enabled
-  email_sender_domain          = var.email_sender_domain
-  lead_notification_email      = var.lead_notification_email
-  stripe_billing_enabled       = var.deployment_lane == "pilot"
-  stripe_annual_prices_enabled = var.stripe_annual_prices_enabled
-  stripe_checkout_success_url  = "${local.aether_app_base_url}/billing/success?session_id={CHECKOUT_SESSION_ID}"
-  stripe_checkout_cancel_url   = "${local.aether_app_base_url}/billing/cancel"
-  stripe_portal_return_url     = "${local.aether_app_base_url}/billing"
+  email_enabled                         = var.email_enabled
+  self_signup_enabled                   = local.self_signup_enabled
+  email_sender_domain                   = var.email_sender_domain
+  lead_notification_email               = var.lead_notification_email
+  stripe_billing_enabled                = var.deployment_lane == "pilot"
+  stripe_annual_prices_enabled          = var.stripe_annual_prices_enabled
+  feature_secrets_enabled               = var.feature_secrets_enabled
+  stripe_checkout_success_url           = "${local.aether_app_base_url}/billing/success?session_id={CHECKOUT_SESSION_ID}"
+  stripe_checkout_cancel_url            = "${local.aether_app_base_url}/billing/cancel"
+  stripe_portal_return_url              = "${local.aether_app_base_url}/billing"
 
   # E3: Aurora Serverless v2 replaces RDS as the active database.
   # entrypoint.sh reads this ARN via DATABASE_URL_SECRET and builds DATABASE_URL.
@@ -660,7 +663,7 @@ module "access_mcp" {
   service_assertion_secret_arn  = var.enable_access_mcp_oauth ? aws_secretsmanager_secret_version.access_mcp_service_assertion[0].arn : ""
   service_assertion_kms_key_arn = module.secrets.kms_key_arn
   log_retention_days            = var.log_retention_days
-  desired_count                 = var.access_mcp_desired_count
+  desired_count                 = local.access_mcp_desired_count
 }
 
 # ---------------------------------------------------------------------------
@@ -771,6 +774,8 @@ module "auth0" {
   environment      = var.environment
   api_audience     = var.auth0_api_audience
   mcp_resource_uri = var.enable_access_mcp_oauth ? "https://${var.domain_name}${var.access_mcp_path}" : ""
+  # Self-registration for MCP hosts (DCR / CIMD), read-only by default grant.
+  enable_mcp_client_registration = var.enable_access_mcp_dcr
 
   # Per-PR previews (pr-<N>.<preview app domain>) sign in against the same
   # staging Auth0 application; Auth0 accepts a leading subdomain wildcard.
@@ -788,7 +793,32 @@ module "auth0" {
   # social-provider credential. Do not let the module default turn those
   # optional connections back on with empty credentials; that would make a
   # lean staging plan depend on providers that are explicitly out of scope.
-  enable_social_connections = var.deployment_lane == "pilot" ? false : var.enable_social_connections
+  enable_social_connections = local.auth0_social_enabled
+  social_providers          = local.auth0_social_providers
+  google_client_id          = var.auth0_google_client_id
+  google_client_secret      = var.auth0_google_client_secret
+  apple_client_id           = var.auth0_apple_client_id
+  apple_client_secret       = var.auth0_apple_client_secret
+  apple_team_id             = var.auth0_apple_team_id
+  apple_key_id              = var.auth0_apple_key_id
+  # Kyber identity is deferred in the pilot: its Google association holds only
+  # the Aether clients there.
+  social_kyber_enabled = var.deployment_lane != "pilot"
+}
+
+locals {
+  # A social provider is created only when its credentials are provisioned.
+  # In the pilot lane that is the only way one turns on (no connection is
+  # ever created with empty credentials); the full lane keeps honoring
+  # enable_social_connections for every provider.
+  auth0_provisioned_social = compact([
+    var.auth0_google_client_id != "" && var.auth0_google_client_secret != "" ? "google" : "",
+    alltrue([for v in [var.auth0_apple_client_id, var.auth0_apple_client_secret, var.auth0_apple_team_id, var.auth0_apple_key_id] : v != ""]) ? "apple" : "",
+  ])
+  auth0_social_providers = var.deployment_lane == "pilot" ? local.auth0_provisioned_social : (
+    var.enable_social_connections ? ["google", "apple", "twitter", "microsoft", "slack"] : local.auth0_provisioned_social
+  )
+  auth0_social_enabled = length(local.auth0_social_providers) > 0
 }
 
 # Release the two legacy full-set Auth0 resources without deleting any remote

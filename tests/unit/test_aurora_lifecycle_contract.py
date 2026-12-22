@@ -57,6 +57,10 @@ def test_legacy_staging_aurora_preserves_unmanaged_existing_attributes() -> None
         "enable_global_write_forwarding",
         "enable_local_write_forwarding",
         "skip_final_snapshot",
+        # AWS applies minor-version upgrades itself; the plan must not revert
+        # them (2cc82835, "Stop the legacy staging Aurora plan from reverting
+        # AWS minor upgrades").
+        "engine_version",
     }
 
 

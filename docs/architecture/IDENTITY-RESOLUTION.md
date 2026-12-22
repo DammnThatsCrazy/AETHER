@@ -25,27 +25,32 @@ canonical_owner: identity@aether
 estimated_read_minutes: 12
 toc_depth: 3
 reviewed_source_commits:
+  - commit: "461c56f9"
+    reason: "Reviewed the person vertex change: identity resolution ensures the ENTITY vertex of each resolved canonical person (identity_resolved marker) through the mutation gateway, and POST /v1/entities marks tenant registrations (tenant_registered, registration_source tenant_api); neither overwrites the other."
   - commit: "fcfe08b7b"
     reason: "Reviewed the SDK batch envelope refactor and V2 parity. The helper preserves the existing authenticated identity namespace stamp and only adds the optional flag-gated observation envelope; identity resolution behavior is unchanged."
   - commit: "5da9690b0"
     reason: "Reviewed request-to-usage correlation in the batch handler. The request ID becomes metering correlation metadata and actual usage references are returned; source namespace, canonical identity, and resolution decisions are unchanged."
   - commit: "40af67902"
     reason: "Reviewed the accepted-observation consent receipt correlation addition. The batch response and audit metadata now retain real receipt IDs; source namespace, canonical identity, and resolution decisions are unchanged."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/shared/identity.ts": "sha256:574974d03d8c4f8b99ad414c7b738b675cc293723f764e2ca3b76dc2ca40d8a2"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:2a587366dc8faa4cf6560a0c5c794b0a3f59b3d076bb313103c2c9f813916a76"
-  "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
+  "services/api/identity/identity/": "sha256:f9d769fc8569386732cbe4a96a8870cebb46c1f8a12b68e15c59d4909e6b6eae"
+  "services/api/identity/profile/aggregator.py": "sha256:b7d6440c17a92ba52a34544131ce939001d8988ebb50bf6e3e2c5092c55c218f"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
-  "services/api/ingestion/ingestion/batch.py": "sha256:c1fddf5e0e2d31384b586ef0f4e73429f397c9351d35e8d6a12fdedd94896955"
-  "services/api/intelligence/analytics/routes.py": "sha256:b51cb890d703eb9c495b723fd79b6e03bf292300db82441024b5b645e6b341b7"
+  "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
+  "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/workers/runtime/consumer_specs.py": "sha256:c78159537971b6e5eeb0ef86cd982118f47f34f82349e86f5f4536872137c5d5"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
 ---
 # Aether Identity Resolution v0.1.0-alpha.0 — Technical Guide
 
@@ -80,7 +85,7 @@ Reads return the same flat record shape. Signal observations are written before 
 `source_identities` and `identity_claims` have no migration and stay on the
 runtime-created JSONB store.
 
-The graph writer's graph mirror routes through the canonical **Graph Mutation Gateway** (`shared/graph/mutation_gateway.py`): merge edges are expressed as `identity_merged` mutations (other identity edges as `edge_created`, split revokes as `identity_split`), each carrying the decision's reason codes, source-event evidence, and confidence as ledger metadata. At `AETHER_MUTATION_GATEWAY_MODE=off` the gateway delegates straight to the GraphClient (pre-gateway behavior); in `shadow`/`enforce` modes every mirror write is also recorded in the append-only `graph_mutation_ledger`. Repo-backed identity edges remain the source of truth — mirror failures stay non-fatal.
+The graph writer's graph mirror routes through the canonical **Graph Mutation Gateway** (`shared/graph/mutation_gateway.py`): merge edges are expressed as `identity_merged` mutations (other identity edges as `edge_created`, split revokes as `identity_split`), each carrying the decision's reason codes, source-event evidence, and confidence as ledger metadata. At `AETHER_MUTATION_GATEWAY_MODE=off` the gateway delegates straight to the GraphClient (pre-gateway behavior); in `shadow`/`enforce` modes every mirror write is also recorded in the append-only `graph_mutation_ledger`. Repo-backed identity edges remain the source of truth — mirror failures stay non-fatal. Every create, link or merge decision for a person (`subject_is_human`: no `agent_id` or `org_id` signal among the decision's signals) also ensures the canonical person's `ENTITY` vertex as a `node_versioned` write (`ensure_person_vertex`); agents and organizations never get an `Entity` vertex from resolution, so their own registration keeps the vertex type it gives them. This means a tenant never has to register a resolved person before graph reads (such as social FOLLOWS paths) can start from them. That write merges only `tenant_id` and `identity_resolved: true`. A tenant registration through `POST /v1/entities` separately marks the vertex `tenant_registered: true` with `registration_source: tenant_api`, and neither write overwrites the other's marker.
 
 SDK identity resolution is owned by the `identity-worker` consumer on
 `SDK_EVENTS_VALIDATED`. The V1 batch path writes Bronze and publishes the
@@ -88,6 +93,30 @@ validated event; V2 writes Bronze plus its outbox row transactionally and the
 relay publishes it. The worker registers a source identity before invoking the
 resolver, and retries use stable tenant/event/policy identities. It publishes
 `IDENTITY_RESOLVED` only after an accepted canonical decision.
+
+When an event lands on a canonical entity and identifies a person, agent or
+organization, resolution also registers that canonical id in the entity
+registry (`entities`), including when an anonymous entity becomes identified.
+For an identified person it also creates the profile record keyed by the
+canonical id (`profiles`, `user_id` = canonical entity id). Both writes are
+insert-only (an existing row, such as one written through a profile or entity
+route, is never changed), a row held by another tenant is never touched, and a
+failure never fails resolution. Anonymous visitors, devices and wallets are not
+registry entities. Identity360 calls an identity joined only when the registry
+row and the identity subject both exist, and Profile360 joins on the profile and
+registry rows, so without this step SDK-identified people could not present on
+either surface.
+
+The canonical entity id is the one profile id. Canonical activity, and the
+journeys compiled from it, still carry the SDK user id as `profile_id`; they are
+not re-keyed. `identity/identity/profile_identity.py` joins the two at read
+time: the SDK user ids on the entity's source identities are re-verified
+against the live tenant-scoped `user_id` alias, so after a merge or split an SDK
+id and its journeys follow the alias. Profile360 journey participation includes
+the journeys of those verified SDK ids (claims say they joined through the
+resolved alias), and `/v1/profile/resolve` answers the canonical entity id for
+an SDK `user_id` or `customer` before falling back to the legacy graph. An
+ambiguous or unresolved alias never resolves; anonymous ids are never profiles.
 
 ### Identity360 read boundary
 
@@ -109,7 +138,11 @@ recorded time; neither establishes current control or complete wallet
 ownership. The response distinguishes linked wallets from historical proofs,
 reports read coverage and truncation, and exposes opaque evidence references
 without wallet addresses, wallet identifiers, or identifier hashes. No rows in
-these authorities leaves wallet presence unknown rather than empty.
+these authorities leaves wallet presence unknown rather than empty. A complete
+exact read of linked wallets (registry and proof reads both succeed, nothing
+truncated) makes the slot `available` with reason
+`complete_exact_wallet_inventory_current_control_unknown`; proofs alone, or a
+failed proof read, keep it `partial`.
 
 The `devices_sessions` slot exposes identifier-type metadata only
 (`device_id`, `installation_id`, or `session_id`) from exact tenant-scoped
@@ -198,6 +231,10 @@ through a validated deployment as an unresolved `agent` source identity in the
 namespace `<identity namespace>:agent:deployment:<deployment_id>`, using the
 registry agent id rather than the payload's. It never resolves that record to a
 person; agent refs without a validated deployment create no identity record.
+Silver execution facts keep sub-agents apart within one deployment: a claimed agent id
+under a validated deployment is stored as `<registry agent id>/<claimed id>`, never as
+the bare claimed id, so the identity record above (keyed by the registry agent id) is
+the deployment's agent and its sub-agents are distinct lineage subjects beneath it.
 The worker re-reads the deployment registry (active status, registry agent id)
 and builds the namespace from the tenant, not from client context. When the
 same agent id is registered under another deployment, it queues an
@@ -206,7 +243,7 @@ returns only `late_binding_candidate` items by default, so the existing
 approve/merge routes cannot load an agent continuity item. A reviewer decides one through
 `POST /v1/agent/agents/{agent_ref}/continuity-reviews/{review_id}/confirm|reject`
 (`agent:manage`). The decision records the reviewer, reason and time with
-`merge_performed: false`; it touches no source identity and resolves nothing. Agent 360 shows decided items as `continuity_decisions` (basis `reviewer_asserted`); no identity claim or binding is derived from them. Continuity and termination count only from facts with a
+`merge_performed: false`; it touches no source identity and resolves nothing. Agent 360 shows decided items as `continuity_decisions` (basis `reviewer_asserted`); no identity claim or binding is derived from them. An open item nobody decides is expired by the `agent_behavior_jobs` worker once it has not been reported for `AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30). Expiry is not a decision: the item leaves the queue, nothing is merged or deleted, it can no longer be confirmed or rejected, and it reopens when the same evidence is reported again. Continuity and termination count only from facts with a
 validated deployment, and an inferred continuity is never a fact until
 reviewed.
 
@@ -244,7 +281,98 @@ The SDK batch path stamps `context.identity_namespace` from the authenticated
 `X-Aether-Site` binding. Caller-provided identity namespace values are ignored.
 Tenant-wide secret credentials use a tenant-local namespace. This keeps equal
 SDK user IDs from separately bound sites from being treated as the same app
-identity by default.
+identity by default. The batch model also accepts the registry-declared
+`actor_context`, `authority_context`, `execution_context` and `protocol_context`
+blocks on agent events. They are source claims and do not change identity
+binding.
+
+When `FEATURE_TENANT_SURFACES` is on, the same path also stamps
+`context.tenant_surface` (WO-15; see BACKEND-API "Tenant surfaces"). That
+stamp records only where an event happened. It does not change the identity
+namespace. Under the WO-15 rule, linking identities across two surfaces needs
+the tenant to allow that pair for `identity_link`.
+
+The resolver checks that rule (WO-15 step 2e) after it finds candidate
+entities and before it checks for conflicting strong aliases:
+
+- It is active only when the feature is on, the tenant's registry is readable
+  and the event carries a `context.tenant_surface.id`. Otherwise resolution is
+  unchanged.
+- Each candidate's surfaces come from `identity_entity_surfaces`, keyed by
+  tenant and canonical entity. A row holds two sets. `tenant_surface_ids` is
+  observed activity: the resolver adds the event's surface after each
+  decision. `reserved_surface_ids` holds the gate's policy reservations
+  (below). Writes are atomic unions (no read-modify-write, so concurrent
+  decisions never drop a surface), with no cap. When entities merge,
+  automatically or by an operator, the source's activity is folded into the
+  target's activity and its reservations into the target's reservations. The
+  gate checks both sets. `tenant_surface` population predicates read only
+  activity, so a reservation never makes an entity qualify for a surface it
+  was not active on.
+- A candidate is kept only when every pair in the joined set is allowed:
+  the event's surface, the candidate's surfaces and those of the other kept
+  candidates. Merged surfaces are followed to their target. A link through a
+  third surface is never implied. A candidate with no recorded surface is
+  kept.
+- The check and the record are one step. After checking a snapshot, the gate
+  reserves, on each kept candidate, every surface the joined identity will
+  span, as a reservation rather than activity. Each reservation is a
+  compare-and-set against both of the entity's sets as they stand at the
+  write. If a concurrent event recorded a surface blocked with
+  any of them, the reservation fails and that candidate is dropped like any
+  other. So two events on mutually blocked surfaces (A–B and A–C allowed,
+  B–C not) cannot both join an entity on A. A contended reservation fails
+  closed after eight tries. A reservation stays when the resolution then does
+  not join that candidate. Only surfaces the policy already allowed together
+  are reserved, and the gate errs toward keeping identities apart.
+- The check, the reservations and the merge are serialized across the whole
+  candidate set. Before reserving, the gate takes a join lease (`join_lease`
+  on the entity's row) on every candidate its snapshot keeps, in sorted
+  order, then re-reads both sets and checks again under the leases. The
+  resolver holds the leases until its merge commits, then releases them.
+  While a lease is held, another resolution's reservation on that entity
+  waits (up to about two seconds) and then fails closed. So when an event
+  joins two candidates on A, concurrent events cannot add B to one and C to
+  the other (A–B and A–C allowed, B–C not) before the merge. A candidate
+  whose lease stays held, or that was merged into another entity meanwhile
+  (`merged_into`, set when a merge folds it), is dropped with the outcome
+  `restricted` and the reason that a concurrent resolution held or merged
+  it. A lease left by a resolution that died expires after 30 seconds and is
+  taken over. A merge repair that restores the pre-merge entity
+  (`fragment_split`, `restore_pre_merge_entity`) clears its `merged_into`
+  mark along with the subject's, so the restored identity resolves again.
+- Dropped candidates leave the match. Matching types, the surviving canonical
+  entity and the source entity are recomputed from the kept ones, so the event
+  can start a new entity. The decision gains the reason code
+  `cross_surface_restricted`, and `identity_cross_surface_restricted_total`
+  is incremented.
+- The decision evidence row gains a `tenant_surface` block when the gate is
+  active: `tenant_surface_ids`, `policy_result` (`allowed` or `blocked`),
+  `policy_version`, `supersedes_decision_id`, `restricted_reason`, `outcome`
+  and `dropped_entity_ids`. Rows without the gate keep their earlier shape.
+
+An allowed pair only lets the resolver see the candidate. The existing rules,
+including the strong-alias veto, still decide the outcome. The index is
+erased with the entity's other identity rows by the DSR identity plane.
+
+Identity confidence is server-derived or unknown. A cluster with no score is
+unknown (`None`), not 1.0. When no cluster is scored, the profile's
+`overall_confidence` is null, not 0. Its `evidence_state` (`no_identity_clusters`,
+`unscored`, `partially_scored`, `scored`) says why. A client-sent
+`identityConfidence` never admits or excludes a touchpoint from attribution.
+
+Identify events need no explicit resolve call: the identity ingestion worker
+resolves every accepted identity-bearing SDK observation (behind
+`IDENTITY_RESOLUTION_ENABLED`, `SDK_LATE_BINDING_ENABLED` and
+`ANONYMOUS_TO_KNOWN_BINDING_ENABLED`, on in staging, off in production). Because
+it hashes the namespaced id, the profile join
+(`identity.identity.profile_identity`) looks a raw SDK user id up under every
+namespace that id is recorded in for the tenant (the tenant namespace, the bare
+id, and each site namespace on the tenant's source identities), and re-verifies
+each candidate under its own namespace. One raw id owned by different people in
+different apps is ambiguous and joins no profile: it resolves to no entity, and
+neither entity's profile is handed that raw id, because downstream joins
+(journey versions) key on the raw id within the tenant, not its namespace.
 
 ## Identity Graph Schema
 
@@ -347,7 +475,7 @@ These produce `confidence = 1.0` and trigger immediate merging:
 
 **Email normalization**: lowercase, trim whitespace, remove dots from Gmail local part (j.doe@gmail.com = jdoe@gmail.com), remove plus aliases (user+tag@domain.com = user@domain.com).
 
-> **Observed vs. verified email.** A merely *observed* `email_hash` (asserted in event traits) is **strong** evidence, not deterministic — it does not prove the subject controls the mailbox, and does not auto-merge in staging/production. Only **verified email ownership** (`email_ownership_verified`, established by the backend verification layer — OTP, scanner-safe magic link, or a server-validated OIDC `email_verified` claim) is deterministic. Verified email still requires identity-linking consent, respects identifier suppression, and opens a conflict rather than merging when candidates carry contradictory deterministic identifiers. A client-supplied `email_verified` flag is never trusted.
+> **Observed vs. verified email.** A merely *observed* `email_hash` (asserted in event traits) is **strong** evidence, not deterministic — it does not prove the subject controls the mailbox, and does not auto-merge in staging/production. Only **verified email ownership** (`email_ownership_verified`, established by the backend verification layer — OTP, scanner-safe magic link, or a server-validated OIDC `email_verified` claim) is deterministic. Verified email still requires identity-linking consent, respects identifier suppression, and opens a conflict rather than merging when candidates carry contradictory deterministic identifiers. A client-supplied `email_verified` flag is never trusted. The identity worker may also add a server-derived observed `email_hash` from a verified email click token (`signed_click`): only with identity-stitching consent, only on the first device that opens that link, and only when the visitor is not already an entity different from the known recipient (a known visitor may pick up a recipient alias that is not yet registered). It is supplied through a private worker-only field that public resolve routes cannot set, and it goes through the same suppression, consent and merge policy as any observed email.
 
 **Phone normalization**: E.164 format (+1234567890), strip spaces/dashes/parens.
 
@@ -513,7 +641,7 @@ Production routes are served under `/v1/identity/` by `services/api/identity/ide
 
 ```bash
 curl -H "Authorization: Bearer YOUR_API_KEY" \
-  -X POST https://api.aether.io/v1/identity/resolve \
+  -X POST https://api.olympuslabsml.com/v1/identity/resolve \
   -d '{"entity_id": "user-123", "signals": {...}}'
 ```
 
@@ -555,6 +683,7 @@ curl -H "Authorization: Bearer YOUR_API_KEY" \
 | **Cooldown** | Don't re-evaluate rejected pairs for 24 hours. |
 | **Fraud gate** | If either profile has fraud score > 40, route to manual review regardless of identity confidence. |
 | **Undo capability** | `RESOLVED_AS` edges store full signal snapshots. Merges can be reversed by restoring the secondary profile and reassigning graph edges. |
+| **Reference data is not identity evidence** | Provider records under the reserved `olympus` scope (Olympus and public reference sources) never become source identities or claims (`capture_durable_provider_customer_evidence` returns 0), so reference data cannot seed or merge a tenant's private profiles (source-authority invariant #12). |
 | **Privacy** | All PII (email, phone, IP) stored as HMAC-SHA256 hashes only (`services/api/identity/identity/hashing.py`). Raw values never persisted in graph or audit trail. |
 
 ## Audit Trail

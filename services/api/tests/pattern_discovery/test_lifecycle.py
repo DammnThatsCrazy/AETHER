@@ -340,6 +340,24 @@ async def test_erasure_redacts_the_subject_and_drops_patterns_it_would_reidentif
 
 
 @pytest.mark.asyncio
+async def test_erasure_removes_the_subjects_learned_contact_pairs():
+    from intelligence.pattern_discovery.baselines import PatternBaselineRepository
+    from intelligence.pattern_discovery.erasure import erase_pattern_discovery
+
+    repo = PatternBaselineRepository()
+    pairs = ["agent:alice|agent:bob", "agent:bob|agent:carol", "agent_ref:alice|agent:dave",
+             "agent:erin|agent:frank"]
+    await repo.save(T, lambda b: {**b, "agent_peer_pairs": list(pairs)})
+    await repo.save("other-tenant", lambda b: {**b, "agent_peer_pairs": list(pairs)})
+    out = await erase_pattern_discovery(T, frozenset({"alice"}))
+    assert out["status"] == "completed" and out["detail"]["baseline_peer_pairs_removed"] == 2
+    assert (await repo.get(T))["agent_peer_pairs"] == ["agent:bob|agent:carol", "agent:erin|agent:frank"]
+    assert (await repo.get("other-tenant"))["agent_peer_pairs"] == pairs
+    again = await erase_pattern_discovery(T, frozenset({"alice"}))
+    assert again["detail"]["baseline_peer_pairs_removed"] == 0
+
+
+@pytest.mark.asyncio
 async def test_erasure_deletes_patterns_left_with_one_entity():
     from intelligence.pattern_discovery.erasure import erase_pattern_discovery
 

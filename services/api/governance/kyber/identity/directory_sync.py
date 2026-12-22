@@ -188,6 +188,10 @@ class DirectorySyncService:
             return DirectorySyncResult(operator_id, "not_found", "principal_unknown")
         if principal.employment_status == "offboarded":
             return DirectorySyncResult(operator_id, "skipped", "already_offboarded")
+        if principal.is_agent:
+            # It has no Workspace account, so absence says nothing about it.
+            # Its key stops with the owner who connected it.
+            return DirectorySyncResult(operator_id, "skipped", "not_a_person")
 
         if not self.is_configured():
             logger.info(
@@ -244,7 +248,7 @@ class DirectorySyncService:
         return DirectorySyncResult(operator_id, "reconciled", None, changed=bool(patch))
 
     async def reconcile_all(self) -> dict[str, int | bool]:
-        """Reconcile every non-offboarded principal. Returns counts."""
+        """Reconcile every person not yet offboarded. Returns counts."""
         counts: dict[str, int | bool] = {
             "checked": 0,
             "reconciled": 0,
@@ -256,7 +260,7 @@ class DirectorySyncService:
         }
         principals = await principal_service.list_principals(limit=1000)
         for principal in principals:
-            if principal.employment_status == "offboarded":
+            if principal.employment_status == "offboarded" or principal.is_agent:
                 continue
             counts["checked"] = int(counts["checked"]) + 1
             result = await self.reconcile_principal(principal.operator_id)

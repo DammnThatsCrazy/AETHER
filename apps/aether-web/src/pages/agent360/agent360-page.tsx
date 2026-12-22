@@ -10,6 +10,10 @@ import {
   AgentLineagePanel,
   useAgent360,
 } from '@aether-app/features/agent360';
+import { AgentCommunicationPanel } from '@aether-app/features/agent-communication';
+import { AgentWorkEvidencePanel } from '@aether-app/features/work-evidence';
+import { AgentTradingPanel } from '@aether-app/features/trading';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 import { PatternSectionPanel } from '@aether-app/features/pattern-discovery';
 
 type RecordValue = Record<string, unknown>;
@@ -108,7 +112,9 @@ export function Agent360Page() {
             {executions.length ? <ul className="divide-y divide-border-default">
               {executions.map((execution, index) => (
                 <li className="flex flex-wrap justify-between gap-2 py-2 text-xs" key={display(execution.execution_id, String(index))}>
-                  <span className="font-mono text-text-primary">{display(execution.execution_id)}</span>
+                  {typeof execution.execution_id === 'string' && typeof execution.workflow_run_id === 'string' && execution.workflow_run_id
+                    ? <Link className="font-mono text-text-primary underline" to={`/executions/${encodeURIComponent(execution.execution_id)}?run=${encodeURIComponent(execution.workflow_run_id)}`}>{display(execution.execution_id)}</Link>
+                    : <span className="font-mono text-text-primary">{display(execution.execution_id)}</span>}
                   <span className="text-text-secondary">{display(execution.status)} · {display(execution.ended_at || execution.started_at)}</span>
                 </li>
               ))}
@@ -175,11 +181,16 @@ export function Agent360Page() {
         </CardContent>
       </Card>
 
+      <ExperienceFrameGroup frames={[{ surfaceId: 'agent360', kind: 'agent' }, { surfaceId: 'execution360', kind: 'agent' }]} subjectId={agentId} />
+
       <AgentLineagePanel agentId={agentId} />
       <PatternSectionPanel surface="agent360" entityId={agentId} />
       <PatternSectionPanel surface="risk360" entityId={agentId} riskKind="agent" />
       <AgentMarketplaceCatalogPanel />
       <AgentBehaviorPanel agentRef={agentId} />
+      <AgentCommunicationPanel agentEntityId={agentId} />
+      <AgentWorkEvidencePanel agentRef={agentId} />
+      <AgentTradingPanel agentId={agentId} />
       <AgentRunEvidencePanel agentId={agentId} />
     </main>
   );

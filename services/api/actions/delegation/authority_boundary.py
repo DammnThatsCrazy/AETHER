@@ -9,7 +9,9 @@ proof of intent.
 
 Scope shape extends the engine's (``actions``, ``resources``, ``max_amount``)
 with the economic constraints the work orders require. Every key is optional;
-an absent constraint is "not constrained", not "violated":
+an absent constraint is "not constrained", not "violated". A constraint whose
+value the action did not report is ``unknown`` with ``<field>_not_reported``,
+and a limit or grant time that cannot be read is ``unknown``, never "no limit":
 
     {
       "actions": ["purchase", "invoke_tool"],
@@ -44,9 +46,10 @@ def _dec(value: Any) -> Optional[Decimal]:
     if value in (None, "", "*") or isinstance(value, bool):
         return None
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
+    return number if number.is_finite() else None
 
 
 def _resource_matches(pattern: str, resource: str) -> bool:
@@ -88,6 +91,7 @@ class ObservedAction:
     protocol: Optional[str] = None
     asset: Optional[str] = None
     human_approval_ref: Optional[str] = None
+    grant_ref: Optional[str] = None  # the grant the action says it acted under
 
 
 @dataclass
@@ -119,6 +123,7 @@ def grant_active_at(grant: dict[str, Any], at: str) -> Optional[bool]:
     moment = _ts(at)
     if moment is None:
         return None
+    bounds = [grant.get(name) for name in ("starts_at", "ends_at", "revoked_at")]
     start, end, revoked = _ts(grant.get("starts_at")), _ts(grant.get("ends_at")), _ts(grant.get("revoked_at"))
     if start and moment < start:
         return False
@@ -126,7 +131,17 @@ def grant_active_at(grant: dict[str, Any], at: str) -> Optional[bool]:
         return False
     if revoked and moment >= revoked:
         return False
-    return True
+    # A bound that is set but unreadable may still rule the grant out.
+    return None if any(b not in (None, "") and _ts(b) is None for b in bounds) else True
+
+
+AMOUNT_LIMITS = ("max_amount", "daily_limit", "human_approval_threshold")
+
+
+def _unreadable_limits(scope: dict[str, Any]) -> list[str]:
+    """Amount limits that are set but cannot be read, so may have been broken."""
+    return [f"{k}_unreadable" for k in AMOUNT_LIMITS
+            if scope.get(k) not in (None, "", "*") and _dec(scope[k]) is None]
 
 
 def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: Decimal) -> list[str]:
@@ -152,6 +167,18 @@ def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: D
     return reasons
 
 
+def _missing_evidence(scope: dict[str, Any], act: ObservedAction) -> list[str]:
+    """Limits the grant sets on something the action did not report."""
+    amount_limited = any(_dec(scope.get(k)) is not None for k in AMOUNT_LIMITS)
+    return [f"{name}_not_reported" for name, limited, value in (
+        ("resource", scope.get("resources") and "*" not in scope["resources"], act.resource),
+        ("amount", amount_limited, _dec(act.amount)),
+        ("merchant", scope.get("merchant_allowlist"), act.merchant),
+        ("protocol", scope.get("protocol_allowlist"), act.protocol),
+        ("asset", scope.get("asset_allowlist"), act.asset),
+    ) if limited and value in (None, "")]
+
+
 def check_action(
     act: ObservedAction,
     grants: Iterable[dict[str, Any]],
@@ -159,13 +186,20 @@ def check_action(
 ) -> BoundaryResult:
     """Classify one observed action against the actor's recorded grants.
 
+    An action that cites a grant is checked against that grant alone; another
+    person's wider grant never excuses it. Without a citation the best result
+    across the grants is reported: inside, then unknown, then outside.
+
     ``prior_actions`` are the actor's earlier observed spends, used only for
     the daily limit; spends Aether did not observe make the daily check a
     lower bound, which the result says.
     """
     grants = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
+    if act.grant_ref:
+        grants = [g for g in grants if g.get("delegation_id") == act.grant_ref]
     if not grants:
-        return BoundaryResult(UNKNOWN, None, ["no_recorded_grant"], evidence=[act.event_id])
+        return BoundaryResult(UNKNOWN, None,
+                              ["cited_grant_not_found" if act.grant_ref else "no_recorded_grant"], evidence=[act.event_id])
     spent = Decimal(0)
     key = _spend_order(act)
     if key is not None:
@@ -188,9 +222,12 @@ def check_action(
         needs_human = bool(threshold is not None and amount is not None and amount >= threshold)
         if needs_human and not act.human_approval_ref:
             reasons.append("human_approval_required_not_observed")
-        status = OUTSIDE if reasons else (UNKNOWN if active is None else INSIDE)
+        missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
+        if active is None:
+            missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")
+        status = OUTSIDE if reasons else UNKNOWN if missing else INSIDE
         result = BoundaryResult(
-            status, grant.get("delegation_id"), reasons or (["action_time_unknown"] if active is None else []),
+            status, grant.get("delegation_id"), reasons + missing,
             requires_human_approval=needs_human,
             human_approval_observed=bool(act.human_approval_ref),
             evidence=[act.event_id],
@@ -200,7 +237,7 @@ def check_action(
             result.notes.append("daily_limit_checked_against_observed_spend_only")
         if status == INSIDE:
             return result
-        if best is None or len(result.reasons) < len(best.reasons):
+        if best is None or (status == OUTSIDE, len(result.reasons)) < (best.status == OUTSIDE, len(best.reasons)):
             best = result
     assert best is not None
     return best

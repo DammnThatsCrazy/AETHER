@@ -1,0 +1,66 @@
+{
+  "format": "aether.agent_session/1",
+  "limits": {
+    "bytes": 5242880,
+    "events": 20000,
+    "programs": 20,
+    "considered": 10,
+    "retention_days": 90
+  },
+  "patterns": {
+    "mcp_tool": "mcp__[A-Za-z0-9_-]{1,60}__[A-Za-z0-9_-]{1,60}",
+    "model": "[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]{0,99}",
+    "reference": "[0-9a-f]{32}",
+    "repository": "[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}",
+    "tool": "[A-Za-z][A-Za-z0-9_.:-]{0,127}"
+  },
+  "agent_products": ["claude_code"],
+  "environments": ["cloud", "local"],
+  "event_kinds": [
+    "session_started", "session_ended", "request_received", "turn_finished", "context_compacted",
+    "tool_started", "tool_finished", "tool_failed",
+    "permission_requested", "permission_denied",
+    "subagent_started", "subagent_finished",
+    "test_result", "pull_request", "fork_reported"
+  ],
+  "gap_kinds": [
+    "built_in_tools_not_recorded", "call_without_result", "events_not_exported",
+    "permission_without_call", "program_not_read", "recorder_error"
+  ],
+  "test_results": ["failed", "passed", "unknown"],
+  "pull_request_actions": ["opened", "updated"],
+  "fork_actions": ["gave_up", "switched"],
+  "fork_reasons": [
+    "cost", "failed", "instructed", "missing_capability", "not_permitted", "other", "quality", "slow"
+  ],
+  "agent_types": ["Explore", "Plan", "claude", "claude-code-guide", "general-purpose", "statusline-setup", "web-fetch"],
+  "tools": [
+    "Agent", "AskUserQuestion", "Bash", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep", "NotebookEdit",
+    "PowerShell", "Read", "SendMessage", "Skill", "Task", "TaskCreate", "TaskStop", "TaskUpdate", "TodoWrite",
+    "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"
+  ],
+  "connected_tools": {
+    "figma": ["create_new_file", "generate_diagram", "get_code_connect_map", "get_design_context", "get_figjam", "get_metadata", "get_screenshot", "get_variable_defs", "search_design_system", "use_figma"],
+    "github": ["add_issue_comment", "create_branch", "create_or_update_file", "create_pull_request", "get_commit", "get_file_contents", "issue_read", "issue_write", "list_commits", "list_issues", "list_pull_requests", "merge_pull_request", "pull_request_read", "push_files", "search_code", "search_issues", "search_pull_requests", "search_repositories", "update_pull_request"],
+    "google_drive": ["create_file", "download_file_content", "get_file_metadata", "list_recent_files", "read_file_content", "search_files"],
+    "playwright": ["browser_click", "browser_close", "browser_console_messages", "browser_evaluate", "browser_fill_form", "browser_navigate", "browser_network_requests", "browser_press_key", "browser_snapshot", "browser_take_screenshot", "browser_type", "browser_wait_for"],
+    "slack": ["slack_read_channel", "slack_read_thread", "slack_search_channels", "slack_search_public", "slack_search_users", "slack_send_message"]
+  },
+  "test_programs": [
+    "bun", "cargo", "go", "jest", "make", "mocha", "npm", "playwright", "pnpm", "pytest", "unittest", "vitest", "yarn"
+  ],
+  "programs": [
+    "alembic", "awk", "aws", "az", "basename", "bash", "black", "bun", "cargo", "cat", "cd", "chmod", "chown", "clang",
+    "claude", "cmake", "codex", "column", "comm", "command", "cp", "curl", "cut", "date", "deno", "df", "diff",
+    "dirname", "docker", "dotnet", "du", "echo", "env", "eslint", "eval", "exec", "exit", "export", "false", "file",
+    "find", "flake8", "gcc", "gcloud", "gh", "git", "go", "gradle", "grep", "gunzip", "gzip", "head", "helm",
+    "hostname", "id", "java", "javac", "jest", "jobs", "jq", "kill", "kubectl", "ln", "ls", "make", "md5sum", "mkdir",
+    "mktemp", "mocha", "mv", "mvn", "mypy", "nice", "node", "nohup", "npm", "npx", "nproc", "opencode", "openssl",
+    "patch", "perl", "pgrep", "php", "pip", "pip3", "pkill", "playwright", "pnpm", "poetry", "prettier", "printf",
+    "ps", "psql", "pwd", "pyright", "pytest", "python", "python3", "read", "readlink", "realpath", "redis-cli", "rg",
+    "rm", "rmdir", "rsync", "ruby", "ruff", "rustc", "scp", "sed", "seq", "set", "sh", "sha256sum", "sleep", "sort",
+    "source", "sqlite3", "ssh", "stat", "sudo", "swift", "tail", "tar", "tee", "terraform", "test", "time", "timeout",
+    "touch", "tr", "tree", "true", "tsc", "tsx", "uname", "uniq", "unset", "unzip", "uv", "uvicorn", "vite", "vitest",
+    "wait", "wc", "wget", "which", "xargs", "xcodebuild", "yarn", "zip", "zsh"
+  ]
+}

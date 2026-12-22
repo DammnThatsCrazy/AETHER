@@ -155,10 +155,19 @@ class TestRoutePermissions:
         except Exception:
             pass  # UnauthorizedError expected
 
-    def test_kyber_reprocess_forbidden_for_wrong_tenant(self):
+    @pytest.mark.parametrize("open_scope", [None, "another-tenant"])
+    def test_kyber_reprocess_forbidden_for_wrong_tenant(self, open_scope):
         """Kyber operator cannot reprocess another tenant's data."""
+        from types import SimpleNamespace
+
         from journeys.measurement.routes.kyber import campaign_tenant_reprocess, CampaignReprocessRequest
-        req = _mock_request("operator-tenant")
+        from shared.auth.auth import TenantContext
+
+        scope = SimpleNamespace(tenant_id=open_scope) if open_scope else None
+        req = SimpleNamespace(state=SimpleNamespace(
+            tenant=TenantContext(tenant_id="operator-tenant"),
+            kyber_context=SimpleNamespace(scope=scope),
+        ))
         body = CampaignReprocessRequest(limit=10, dry_run=True)
         from shared.common.common import ForbiddenError
         with pytest.raises(ForbiddenError):

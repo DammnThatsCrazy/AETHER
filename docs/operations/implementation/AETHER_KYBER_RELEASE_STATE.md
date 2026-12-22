@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 14
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:b71f250a3fc16797858f1ad58f62c0acdc06c4fbce2c39dda9d690f24acdca62"
+  "scripts/production_status.py": "sha256:34a976d62f948b7ba724b6e03ed34edce3a3a8441255649d6299801373c51b2b"
 ---
 
 # AETHER × Kyber Release State
@@ -146,7 +146,7 @@ with evidence paths.
 | Area | Score |
 |------|-------|
 | backend/API | 4 |
-| SDKs | 4 |
+| SDKs | 3 |
 | identity resolution | 4 |
 | Profile 360 | 5 |
 | Neptune relationships (H2H/H2A/A2H/A2A) | 4 |
@@ -204,6 +204,7 @@ Severities mirror the blockers emitted by `scripts/production_status.py`.
 | P1 | Derivatives streams on local transport (Kafka topics unprovisioned) | derivatives intelligence | pre-production | Provision Kafka topics in staging |
 | P1 | Gold ClickHouse DDL for economic domains unexecuted | interoperability intelligence | pre-production | Execute DDL in a provisioned ClickHouse |
 | P1 | Payment-rail plane has no live provider polling/validation | payment rail observability | pre-production | Validate one live rail in staging (flags default OFF) |
+| P1 | Graph history not authoritative (production gateway `off`, staging `shadow`, parity unverified) | graph history (temporal 360) | pre-production | Record staging parity + replay digest evidence, then set production to `enforce` |
 | P2 | No staging load baselines recorded | scale readiness | scale-blocker | `make load-baselines` against staging |
 | P2 | Neptune capacity/cost + merge throughput unvalidated | Neptune relationships | scale-blocker | Replay synthetic merge/traversal against provisioned Neptune |
 

@@ -26,6 +26,14 @@ from shared.integration_contracts.acquisition import AcquisitionContext
 from shared.integration_contracts.events import ReadBatch, compute_checksum, make_raw_record
 from shared.integration_contracts.results import AdapterResult, AdapterStatus, RateLimitInfo
 
+from connectors.providers.shopify.app_token import (
+    GRAPHQL_APP_MODE,
+    GRAPHQL_STREAM_BY_MODE,
+    AdminTokenUnavailable,
+    credential_present,
+    orders_api_mode,
+    resolve_admin_token,
+)
 from connectors.providers.shopify.auth import (
     _credential_dict,
     _raw_shop_domain,
@@ -85,6 +93,26 @@ query AetherOrders($first: Int!, $after: String, $search: String!) {{
   }}
 }}
 """
+# Coarse address fields (country / province / city only; never street or zip).
+# Shopify serves order addresses only to apps approved for Protected Customer
+# Data, and an unapproved field fails the whole query, so they are requested
+# only when the connection says the app holds that approval (C3).
+_ADDRESS_FIELDS = "countryCodeV2 provinceCode city"
+ORDERS_QUERY_WITH_ADDRESSES = ORDERS_QUERY.replace(
+    "customer { id legacyResourceId email phone firstName lastName }",
+    "customer { id legacyResourceId email phone firstName lastName }\n"
+    f"      billingAddress {{ {_ADDRESS_FIELDS} }}\n"
+    f"      shippingAddress {{ {_ADDRESS_FIELDS} }}",
+)
+assert ORDERS_QUERY_WITH_ADDRESSES != ORDERS_QUERY
+
+
+def orders_query(config: Any) -> str:
+    """The orders query for a connection: addresses only with PCD approval."""
+    approved = isinstance(config, dict) and config.get("protected_customer_data_approved") is True
+    return ORDERS_QUERY_WITH_ADDRESSES if approved else ORDERS_QUERY
+
+
 LINE_ITEMS_QUERY = f"""
 query AetherOrderLines($id: ID!, $after: String) {{
   order(id: $id) {{
@@ -556,16 +584,23 @@ class ShopifyGraphQLPullAdapter:
     async def fetch(
         self, context: AcquisitionContext, *, cursor: Optional[str], limit: Optional[int] = None
     ) -> AdapterResult[ReadBatch]:
-        if context.stream_id not in (None, "orders"):
+        mode = orders_api_mode(context.config)
+        stream_id = GRAPHQL_STREAM_BY_MODE.get(mode, "orders")
+        if context.stream_id not in (None, stream_id):
             return self._failure(AdapterStatus.PERMANENT_ERROR, "shopify_stream_mode_mismatch")
         raw_domain = _raw_shop_domain(context)
         shop = _shop_domain(context)
         if not raw_domain or not shop:
             code = "shop_domain_missing" if not raw_domain else "shop_domain_invalid"
             return self._failure(AdapterStatus.PERMANENT_ERROR, code)
-        token = str(_credential_dict(context).get("shop_access_token") or "").strip()
-        if not token:
-            return self._failure(AdapterStatus.PERMANENT_ERROR, "shop_access_token_missing")
+        cred = _credential_dict(context)
+        if not credential_present(mode, cred):
+            code = (
+                "client_credentials_missing"
+                if mode == GRAPHQL_APP_MODE
+                else "shop_access_token_missing"
+            )
+            return self._failure(AdapterStatus.PERMANENT_ERROR, code)
         if context.account_id != f"shop:{shop}":
             return self._failure(AdapterStatus.PERMANENT_ERROR, "account_mismatch")
         realm = _source_account_realm(context)
@@ -620,11 +655,15 @@ class ShopifyGraphQLPullAdapter:
         url = f"https://{shop}/admin/api/{GRAPHQL_API_VERSION}/graphql.json"
         try:
             async with _http_client() as client:
+                try:
+                    token = await resolve_admin_token(client, mode, shop, cred)
+                except AdminTokenUnavailable as exc:
+                    raise _GraphQLFailure(exc.status, exc.code) from None
                 body = await _post(
                     client,
                     url,
                     token,
-                    ORDERS_QUERY,
+                    orders_query(context.config),
                     {
                         "first": page_size,
                         "after": state.after,
@@ -713,7 +752,7 @@ class ShopifyGraphQLPullAdapter:
                 source_object_type="order",
                 source_object_id=node["id"],
                 source_revision_key=_source_revision_key(node),
-                stream_id="orders",
+                stream_id=stream_id,
                 provider_occurred_at=node["updatedAt"],
                 payload=node,
                 payload_schema_version=PAYLOAD_SCHEMA_VERSION,
@@ -816,6 +855,8 @@ __all__ = [
     "PAYLOAD_SCHEMA_VERSION",
     "GRAPHQL_CURSOR_PREFIX",
     "ORDERS_QUERY",
+    "ORDERS_QUERY_WITH_ADDRESSES",
+    "orders_query",
     "LINE_ITEMS_QUERY",
     "ShopifyGraphQLPullAdapter",
 ]

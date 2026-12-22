@@ -20,6 +20,7 @@ Canonical outcome-type vocabulary the Outcome360 projection consumes — every t
 | `institutional` | `governance_proposal_passed` | Governance Proposal Passed | A governance proposal reached quorum and passed according to the governing policy. |
 | `commercial` | `journey_completion` | Journey Completion | A journey reached its terminal converted state (backed by the measurement journey engine). |
 | `onchain` | `onchain_settlement_completed` | On-Chain Settlement Completed | An on-chain settlement finalized on its target chain with the expected finality. |
+| `commercial` | `purchase_conversion` | Purchase Conversion | A paid, reconciled order for one buyer, observed from its payment ledger; reversible while it can still be refunded. |
 | `operational` | `reconciliation_completed` | Reconciliation Completed | A ledger or system reconciliation reached zero outstanding variance within the window. |
 | `product` | `retention_window_achieved` | Retention Window Achieved | A subject retained engagement past a contractual or product retention window. |
 | `economic` | `revenue_attainment` | Revenue Attainment | Recognized revenue attained the declared target within the measurement window. |

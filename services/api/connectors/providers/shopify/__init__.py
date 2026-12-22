@@ -1,6 +1,6 @@
 """Shopify provider plugin for the Universal Provider Runtime."""
 
-from connectors.providers.shopify.plugin import ShopifyOrdersPlugin
+from connectors.providers.shopify.plugin import ShopifyOrdersPlugin, ShopifyProductsPlugin
 
 try:
     from connectors.provider_runtime.plugin import register_provider
@@ -10,7 +10,7 @@ except ImportError:  # Team C has not landed yet — self-registration degrades 
     register_provider = None  # type: ignore[assignment]
     _REGISTRATION_AVAILABLE = False
 
-SHOPIFY_PLUGINS: list[type[ShopifyOrdersPlugin]] = [ShopifyOrdersPlugin]
+SHOPIFY_PLUGINS: list[type] = [ShopifyOrdersPlugin, ShopifyProductsPlugin]
 
 
 def install_shopify_providers(registry) -> None:
@@ -24,8 +24,9 @@ def install_shopify_providers(registry) -> None:
 # load_all()).
 if _REGISTRATION_AVAILABLE:
     try:
-        register_provider(ShopifyOrdersPlugin())
+        for _cls in SHOPIFY_PLUGINS:
+            register_provider(_cls())
     except Exception:  # pragma: no cover - defensive: runtime not yet present
         pass
 
-__all__ = ["SHOPIFY_PLUGINS", "ShopifyOrdersPlugin", "install_shopify_providers"]
+__all__ = ["SHOPIFY_PLUGINS", "ShopifyOrdersPlugin", "ShopifyProductsPlugin", "install_shopify_providers"]

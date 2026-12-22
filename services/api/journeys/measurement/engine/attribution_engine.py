@@ -150,6 +150,16 @@ class AttributionEngine:
         engaged_view_threshold_ms = int(
             model_config.get("engaged_view_threshold_ms", 0)
         )
+        # Markov runs use the tenant's persisted trained chain: the run records
+        # that exact training version, and an untrained tenant is refused rather
+        # than silently attributed by the position-based fallback.
+        markov_model = None
+        markov_record: dict[str, Any] = {}
+        if effective_model == "markov":
+            from journeys.measurement.engine.markov_training import load_trained_model
+
+            markov_model, markov_record = await load_trained_model(tenant_id)
+            effective_model_version = str(markov_record["model_version"])
         model_config_snapshot = {
             **model_config,
             "model_config_id": (
@@ -163,6 +173,17 @@ class AttributionEngine:
             "fraud_policy": effective_fraud_policy,
             "direct_traffic_policy": effective_direct_policy,
             "engaged_view_threshold_ms": engaged_view_threshold_ms,
+            **(
+                {
+                    "markov_training": {
+                        "converting_journeys": markov_record.get("converting_journeys"),
+                        "null_journeys": markov_record.get("null_journeys"),
+                        "trained_at": markov_record.get("trained_at"),
+                    }
+                }
+                if markov_model is not None
+                else {}
+            ),
         }
 
         # 2. Create pending run
@@ -217,6 +238,16 @@ class AttributionEngine:
                     profile_id,
                     identity_type=identity_type,
                 )
+                if not journey_versions and identity_type == "profile":
+                    # A canonical person's conversion is recorded on the journey
+                    # compiled under the SDK user it was built from (exact
+                    # activity-evidence join in the compiler). Use that journey
+                    # only when exactly one current version records it.
+                    recorded = await self._journey_repo.find_current_by_conversion_id(
+                        tenant_id, str(conversion_id), limit=2,
+                    )
+                    if len(recorded) == 1:
+                        journey_versions = recorded
                 if journey_versions:
                     jv = journey_versions[0]
                     journey_id = jv.get("journey_id")
@@ -255,11 +286,9 @@ class AttributionEngine:
             else:
                 # No journey — try to find touchpoints by profile/anonymous_id
                 if profile_id:
-                    candidates = await self._touchpoint_repo.list_by_profile(
-                        tenant_id, profile_id,
-                        identity_type=identity_type,
+                    candidates = await _identity_touchpoints(
+                        self._touchpoint_repo, tenant_id, profile_id, identity_type,
                         before_occurred=conversion_ts,
-                        limit=500,
                     )
 
             for tp in candidates:
@@ -291,7 +320,11 @@ class AttributionEngine:
             )
 
             # 6. Run attribution model
-            result = await _resolver.resolve(
+            resolver = _resolver
+            if markov_model is not None:
+                resolver = AttributionResolver(_resolver.config)
+                resolver.register_model(markov_model)
+            result = await resolver.resolve(
                 user_id=profile_id or conversion_id,
                 event={
                     "event_type": "conversion",
@@ -309,6 +342,18 @@ class AttributionEngine:
                     effective_view_lookback_hours,
                 ),
             )
+
+            model_confidence: Optional[float] = None
+            if markov_model is not None:
+                from journeys.measurement.engine.markov_training import training_coverage
+
+                if result.model_used != "markov":
+                    # The chain covers none of these channels: the model fell
+                    # back, so this is not a Markov attribution.
+                    raise ValueError("markov_model_covers_no_conversion_channel")
+                model_confidence = training_coverage(
+                    [credit.touchpoint.channel for credit in result.credits], markov_model,
+                )
 
             # 7. Build credit rows
             # Normalized-currency revenue (see the run's ``currency`` above).
@@ -368,6 +413,13 @@ class AttributionEngine:
                     "source_classification_id": tp_meta.get("source_classification_id") if tp_meta else None,
                     "attribution_eligible": tp_meta.get("attribution_eligible", True) if tp_meta else True,
                     "verified_referral_link_id": tp_meta.get("verified_referral_link_id") if tp_meta else None,
+                    # Null = identity unverified (unknown or client-asserted);
+                    # rollups report verified and unverified credit apart.
+                    "identity_confidence": (
+                        decision_identity_confidence(tp_meta) if tp_meta else None
+                    ),
+                    # Markov runs: the run's training coverage (null otherwise).
+                    "model_confidence": model_confidence,
                     "credit_weight": str(weight),
                     "attributed_conversion_count": str(weight),
                     "attributed_gross_revenue": _scaled(weight, gross_revenue),
@@ -401,6 +453,11 @@ class AttributionEngine:
                     "completed_at": datetime.now(timezone.utc).isoformat(),
                     "credit_total": str(total_weight),
                     "unattributed_credit": str(unattributed),
+                    **(
+                        {"model_confidence": model_confidence}
+                        if model_confidence is not None
+                        else {}
+                    ),
                     "input_touchpoint_ids": input_touchpoint_ids,
                     "excluded_touchpoint_ids": excluded_ids,
                     "exclusion_reasons": exclusion_reasons,
@@ -535,11 +592,8 @@ class AttributionEngine:
                 profile_id = conversion.get("cluster_id")
             raw_touchpoints: list[dict[str, Any]] = []
             if profile_id:
-                raw_touchpoints = await self._touchpoint_repo.list_by_profile(
-                    tenant_id,
-                    profile_id,
-                    identity_type=identity_type,
-                    limit=500,
+                raw_touchpoints = await _identity_touchpoints(
+                    self._touchpoint_repo, tenant_id, profile_id, identity_type,
                 )
             raw_touchpoints = [
                 tp for tp in raw_touchpoints
@@ -590,12 +644,11 @@ class AttributionEngine:
 
 def _touchpoint_to_resolver_dict(tp: dict[str, Any]) -> dict[str, Any]:
     """Convert a canonical touchpoint row to the dict format expected by AttributionResolver."""
+    # An identity (profile/anonymous id) proves who the record belongs to, not
+    # that a human acted: absent actor evidence stays "unknown".
     actor_type = tp.get("actor_type")
     if not actor_type:
-        if tp.get("agent_id"):
-            actor_type = "agent"
-        elif tp.get("profile_id") or tp.get("anonymous_id"):
-            actor_type = "human"
+        actor_type = "agent" if tp.get("agent_id") else "unknown"
     return {
         "channel": tp.get("channel", "unknown"),
         "source": tp.get("source", "unknown"),
@@ -642,10 +695,7 @@ def _build_resolver_touchpoints(raw: list[dict[str, Any]]) -> list[Touchpoint]:
         # receives on the production path.
         props = _touchpoint_to_resolver_dict(tp)["properties"]
         if not props.get("actor_type"):
-            if tp.get("agent_id"):
-                props["actor_type"] = "agent"
-            elif tp.get("profile_id") or tp.get("anonymous_id"):
-                props["actor_type"] = "human"
+            props["actor_type"] = "agent" if tp.get("agent_id") else "unknown"
         if tp.get("agent_id"):
             props["agent_id"] = tp["agent_id"]
         if tp.get("wallet_id"):
@@ -673,6 +723,34 @@ def _find_touchpoint_by_id(
         (tp for tp in touchpoints if str(tp.get("touchpoint_id")) == expected),
         None,
     )
+
+
+#: Per-row provenance marking an ``identity_confidence`` computed by the server.
+SERVER_DERIVED_IDENTITY = "server_derived"
+
+
+def decision_identity_confidence(tp: dict[str, Any]) -> Optional[float]:
+    """The identity confidence a decision may use, or ``None`` when unknown.
+
+    In legacy SDK mode (subject hints off) Silver holds the client-sent
+    ``identityConfidence`` verbatim, so a client could raise its own score; it is
+    never a decision input. Turning subject hints on stops new client scores,
+    but rows written before the switch keep theirs, so the flag alone proves
+    nothing about a row: a score counts only when the row itself says it was
+    server-derived (``identity_confidence_source == "server_derived"``).
+    Anything else is unknown identity, never verified.
+    """
+    from config.settings import settings
+
+    if not settings.subject_hints.enabled:
+        return None
+    if tp.get("identity_confidence_source") != SERVER_DERIVED_IDENTITY:
+        return None
+    value = tp.get("identity_confidence")
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _touchpoint_exclusion_reason(
@@ -724,8 +802,10 @@ def _touchpoint_exclusion_reason(
             return "view_engagement_threshold"
 
     if identity_confidence_min > 0.0:
-        confidence = tp.get("identity_confidence")
-        if confidence is not None and float(confidence) < identity_confidence_min:
+        # Only a server-derived score can exclude. Unknown identity (no score, or
+        # a client-asserted one) is included and its credit marked unverified.
+        confidence = decision_identity_confidence(tp)
+        if confidence is not None and confidence < identity_confidence_min:
             return "low_identity_confidence"
 
     eligible, reason = _comms_eligibility(tp)
@@ -780,3 +860,33 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except Exception:
         return None
+
+
+async def _identity_touchpoints(
+    repo: Any,
+    tenant_id: str,
+    identity_id: str,
+    identity_type: str,
+    *,
+    before_occurred: Optional[datetime] = None,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    """Touchpoints for a conversion identity.
+
+    A canonical profile also owns the touchpoints observed under its SDK user
+    ids (``list_by_canonical_profile``); a cluster identity reads its own rows.
+    """
+    # Looked up on the class, so only a repository that defines the canonical
+    # read uses it (a test double's auto-attribute does not count).
+    if identity_type == "profile" and callable(
+        getattr(type(repo), "list_by_canonical_profile", None)
+    ):
+        return await repo.list_by_canonical_profile(
+            tenant_id, identity_id, before_occurred=before_occurred, limit=limit,
+        )
+    return await repo.list_by_profile(
+        tenant_id, identity_id,
+        identity_type=identity_type,
+        before_occurred=before_occurred,
+        limit=limit,
+    )

@@ -392,6 +392,9 @@ suites:
       [
         "services/api/journeys/campaign",
         "services/api/tests/campaign",
+        "services/api/journeys/measurement/connectors",
+        "services/api/tests/measurement/test_google_meta_adapters.py",
+        "services/api/tests/measurement/test_spend_writer_grain.py",
       ]
     runner:
       [
@@ -399,6 +402,8 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/campaign",
+        "services/api/tests/measurement/test_google_meta_adapters.py",
+        "services/api/tests/measurement/test_spend_writer_grain.py",
         "-v",
         "--tb=short",
       ]
@@ -463,6 +468,7 @@ suites:
       [
         "services/api/actions/agent",
         "services/api/tests/agent",
+        "services/api/tests/one_person_ops",
       ]
     runner:
       [
@@ -470,6 +476,7 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/agent",
+        "services/api/tests/one_person_ops",
         "-v",
         "--tb=short",
       ]
@@ -732,6 +739,189 @@ suites:
     evidence_artifact: "ci-evidence/suites/backend-observability.json"
     quarantine: null
 
+  # Backend unit tests and the seeded public-route 360 journeys. Both trees
+  # were owned only by the regression-lane aggregate, so an ordinary PR never
+  # ran them (a renamed episode index method silently broke paid-order
+  # episode links and the Episode360 slot proofs with every PR check green).
+  - id: backend-unit
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [backend-unit]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 360
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/unit"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/unit", "--workers", "6"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/backend-unit.json"
+    quarantine: null
+
+  - id: experience360-journeys
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [experience360-journeys]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 240
+    hard_runtime_budget_seconds: 600
+    paths: ["tests/unit/experience360"]
+    runner: ["python", "scripts/run_pytest_files.py", "tests/unit/experience360", "--workers", "6"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/experience360-journeys.json"
+    quarantine: null
+
+  # Contracts the agent attribution work relies on: provider scope, staging
+  # identity flags and cross-service campaign flows. In memory, no network.
+  - id: root-baseline-contracts
+    suite_role: component
+    subsystem: root
+    owner: platform
+    components: [verification-control-plane]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: medium
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 20
+    hard_runtime_budget_seconds: 180
+    paths: ["tests/chaos", "tests/integration", "tests/unit"]
+    runner: [
+      "python",
+      "scripts/run_pytest_files.py",
+      "tests/chaos/test_certification_readiness.py",
+      "tests/integration/test_backend_e2e.py",
+      "tests/unit/test_staging_identity_runtime_flags.py",
+      "--workers", "3",
+    ]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/root-baseline-contracts.json"
+    quarantine: null
+
+  # Cross-role agent correlation (WO-13) and the seeded work-evidence journey
+  # (WO-17): public routes end to end, in-memory stores, no network.
+  - id: agent-correlation-journeys
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [agent-correlation-journeys]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 120
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_sessions"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_sessions", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/agent-correlation-journeys.json"
+    quarantine: null
+
+  # Data subject erasure (DSR): every erasure plane, the propagation ledger,
+  # domain-store erasure, pseudonymized audit references and the coverage
+  # registry, against in-memory stores. No network.
+  - id: dsr-erasure
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [dsr-erasure]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 90
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/dsr"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/dsr", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/dsr-erasure.json"
+    quarantine: null
+
+  # One-person operations: supervised agent runs, mutation review and commit,
+  # the worker bridge, fleet stop, halting running steps and person approval,
+  # against in-memory stores. No network.
+  - id: one-person-ops
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [one-person-ops]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 90
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/one_person_ops"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/one_person_ops", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/one-person-ops.json"
+    quarantine: null
+
   # ---------------------------------------------------------------------------
   - id: root-unit-control
     suite_role: component
@@ -800,10 +990,12 @@ suites:
       "tests/unit/test_test_suite_registry.py",
       "tests/unit/test_validate_canonical_ingestion_trees.py",
       "tests/unit/test_validate_contracts.py",
+      "tests/unit/test_validate_cross360_monetary_fx.py",
       "tests/unit/test_validate_field_trust_parity.py",
       "tests/unit/test_validate_frontend_branding.py",
       "tests/unit/test_validate_frontend_data_truth.py",
       "tests/unit/test_validate_frontmatter.py",
+      "tests/unit/test_validate_meter_names.py",
       "tests/unit/test_validate_sdk_import_boundary.py",
       "tests/unit/test_verification_disposition.py",
       "tests/unit/test_verification_execution_plan.py",
@@ -988,6 +1180,7 @@ suites:
       "tests/unit/test_intelligence_projection_order_resilience.py",
       "tests/unit/test_intelligence_projection_registry_schema.py",
       "tests/unit/test_projection_engine_generation.py",
+      "tests/unit/test_product_360_surface_catalog.py",
       "tests/unit/test_semantic_boundary.py",
       "tests/unit/test_semantic_observability_assets.py",
       "tests/unit/test_signal_use_matrix.py",
@@ -1126,6 +1319,7 @@ suites:
       "scripts/run_pytest_files.py",
       "tests/unit/test_context_has_no_identity_merge_path.py",
       "tests/unit/test_cors_preflight_bypass.py",
+      "tests/unit/test_governance_domains.py",
       "tests/unit/test_ml_security_fixes.py",
       "tests/unit/test_model_governance.py",
       "tests/unit/test_privacy_manifests.py",
@@ -1161,6 +1355,7 @@ suites:
     runner: [
       "python",
       "scripts/run_pytest_files.py",
+      "tests/unit/test_agent_session_recorder.py",
       "tests/unit/test_aws_deployment_runtime.py",
       "tests/unit/test_aws_operational_fail_closed.py",
       "tests/unit/test_cache_layer.py",
@@ -1212,6 +1407,7 @@ suites:
       "tests/unit/test_artifact_builder_defaults.py",
       "tests/unit/test_backend_inmemory_guards.py",
       "tests/unit/test_backend_reachability.py",
+      "tests/unit/test_validate_test_file_ownership.py",
       "tests/unit/test_canonical_activity.py",
       "tests/unit/test_canonical_environments.py",
       "tests/unit/test_capability_matrix_join.py",

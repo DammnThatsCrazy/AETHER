@@ -45,6 +45,7 @@ EXPECTED_SOURCES: dict[str, str] = {
     "memory360": "services/api/intelligence/semantic_intelligence",
     "commerce360": "services/api/value/commerce",
     "workflow360": "services/api/intelligence/workflow/workflow360_provider",
+    "choice360": "services/api/intelligence/agent_choice/choice360_provider",
 }
 
 
@@ -75,7 +76,7 @@ def test_wiring_registration_order_matches_implemented_ids() -> None:
 
 
 def test_every_product_surface_projection_binding_has_a_boot_registered_provider() -> None:
-    """Keep the product-to-runtime crosswalk connected for all 18 surfaces."""
+    """Keep the product-to-runtime crosswalk connected for all 19 surfaces."""
     catalog_projection_ids = {
         binding["projectionId"]
         for surface in PRODUCT_360_SURFACE_DEFINITIONS.values()
@@ -84,7 +85,7 @@ def test_every_product_surface_projection_binding_has_a_boot_registered_provider
         if isinstance(binding, dict) and isinstance(binding.get("projectionId"), str)
     }
 
-    assert len(PRODUCT_360_SURFACE_DEFINITIONS) == 18
+    assert len(PRODUCT_360_SURFACE_DEFINITIONS) == 19
     assert catalog_projection_ids <= set(REGISTERED_PROJECTION_IDS)
 
 

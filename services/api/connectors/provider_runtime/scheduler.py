@@ -404,7 +404,7 @@ class PullScheduler:
         config = dict(getattr(connection, "config", None) or {})
         if (
             provider_identity == "shopify.admin.orders_read"
-            and str(config.get("orders_api") or "rest").lower() == "graphql"
+            and str(config.get("orders_api") or "rest").lower() in ("graphql", "graphql_app")
         ):
             selected_id = account_id
             selected = (
@@ -599,7 +599,9 @@ class PullScheduler:
                     ) from exc
                 if events:
                     try:
-                        accepted = await self._bridge().ingest_events(tenant_id, events)
+                        accepted = await self._bridge().ingest_events(
+                            tenant_id, events, raw_records=persisted_records
+                        )
                     except Exception as exc:
                         raise _pull_failed(
                             f"provider event persistence failed for {provider_identity}",

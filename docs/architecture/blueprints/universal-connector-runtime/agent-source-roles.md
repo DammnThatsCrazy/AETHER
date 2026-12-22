@@ -28,18 +28,18 @@ estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
   "scripts/certify_agent_correlation.py": "sha256:9d0bd1ef8e4e9100182487db07425f4acdb041bb55376b807d9f6dc4e3dcc5af"
-  "services/api/actions/agent_correlation/bindings.py": "sha256:a6ca53cae6bca133e09fd5a9016c2e17c436aeff086a6dc93c96f4c2d8cb3bdb"
-  "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:13bef311e6a1c855939f7fa3edf8ef52bf6a6d97e1564ff2bf317773fce0a19f"
+  "services/api/actions/agent_correlation/bindings.py": "sha256:0f096382374681626761a80e8bc75f086468f8aba0105545936e1542a00cfc4b"
+  "services/api/actions/agent_correlation/certification/fixtures.py": "sha256:17f25d536f73928ac18b8d1dfe6e3b7ca76f51e844c09eaf6d597caa5bd0df58"
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
-  "services/api/actions/agent_correlation/engine.py": "sha256:f032ab826de7727baa1a11065bd720a4bd79072ab59fba7bc16ad17f21605331"
-  "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:6f74fb42e57a1657fe5c142ccfb97944b3f0f6dcdbf3bc89f63fceb6c0faa27b"
-  "services/api/actions/agent_correlation/mcp_server.py": "sha256:b20c135f39ae243eb5df8073f45df2a69c5ae8e00b635b2a84dd72ba3e6f4cde"
+  "services/api/actions/agent_correlation/engine.py": "sha256:325354def07c0fe1c682e945f525d189e464a278fec4c23f9def2d64f365e62e"
+  "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
+  "services/api/actions/agent_correlation/mcp_server.py": "sha256:ebc984316cd1cca5c21324d154be3889ee90cac4bed455b3ed69e9d4776d8710"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
-  "services/api/actions/agent_correlation/routes.py": "sha256:6cc7bbf489ed282446b32fddbf8d8ca348aa26286b8173fb0160d723de5e7067"
-  "services/api/actions/agent_correlation/service.py": "sha256:b8bf7252ce075d8f503da63a474956b20b4e9d1bb32cfc57b3acd6780ee33880"
-  "services/api/shared/integration_contracts/correlation.py": "sha256:3e0ab93ccd0bc9a1148f26e79aa4720fbc47f9cbdadf7d55b2db0a6e774dbb30"
+  "services/api/actions/agent_correlation/routes.py": "sha256:b2800ecad2196a8f64e0a9d0710594027ac8f0302e9931e9482a402a571a337c"
+  "services/api/actions/agent_correlation/service.py": "sha256:35a792290bd0b3517f4f36f89914c570c08c231b9105353622f40347f4930533"
+  "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
   "services/api/shared/integration_contracts/streams.py": "sha256:cea0cdc53f61bbb90b57a627cd69f032d7cc8d1e2899b4099f04d2cf52ab36ac"
@@ -52,8 +52,8 @@ source_hashes:
 - **Contracts:** source roles on stream descriptors, role-pair join rules, and
   the Aether correlation token.
 - **Runtime:** vendor mappers for Shopify, Stripe, Ramp, Cloudflare, OpenAI
-  Agents, and the Aether MCP channel, plus stored tasks, observations, join
-  keys, and append-only verdicts.
+  Agents, Hyperliquid, Polymarket, and the Aether MCP channel, plus stored
+  tasks, observations, join keys, and append-only verdicts.
 - **Correlation:** an engine that correlates every new observation and a
   projector that writes only proven links to the graph.
 - **Interfaces:** REST routes and an MCP endpoint, mounted by default
@@ -79,9 +79,25 @@ the task by `aether_correlation_token` (`DETERMINISTIC_BINDING`), and its
 inventory level was read back after a quantity change. The run also found two
 Admin API changes, now fixed in the token recorder: `inventorySetQuantities`
 takes the compare value per quantity (`changeFromQuantity`), and it requires an
-`@idempotent` key. Preview stores cannot read orders, so `order_graphql` and
-the webhook-format Shopify kinds stay `uncertified` until a signed-in store or
-an Admin API token is recorded. That recording showed that newer events name the owning
+`@idempotent` key. Preview stores cannot read orders, so `order_graphql` was
+then certified on the signed-in development store: a $1.00 custom-item draft
+order, completed into order `#1001`, carried the token in its note and a custom
+attribute and joined the task by `aether_correlation_token`. That run found
+that `Order.staffMember` requires the `read_users` scope, which Shopify grants
+only to finance embedded apps and Plus or Advanced stores. On other stores the
+staff actor is absent, so a Shopify order's provider-reported actor is usually
+only the app. `access_grant_graphql` is certified from the same store's
+app installation. Its app is the one that created order `#1001`, but the
+order predates the observed grant, so the standing-authority rule correctly
+does not link them. A test over the two recorded records shows this, and
+shows that the same order arriving after the grant links as a
+`PROVIDER_ASSERTED` candidate. That recording also caught a scrubber
+limit: it truncated lists at 50 entries, which would have dropped 15 of the
+65 scopes and changed the observation. The limit is now 200, and the
+record-time mapping check blocks any recording that truncation would alter.
+Stripe also has the payment's `charge.succeeded` event recorded. The
+webhook-format Shopify kinds stay `uncertified` until an Admin API token is
+recorded. That recording showed that newer events name the owning
 account in `context`, and the mapper now reads it. The other vendor kinds
 report `uncertified` in `config/agent_correlation_certification.json` until
 their sandboxes are recorded. Token issuance
@@ -137,6 +153,8 @@ is still open:
 | Shopify | `system_of_record` (orders, inventory, products); `authority_issuer` (app and connector access grants) |
 | Stripe | `system_of_record` (payments, refunds, disputes) |
 | Ramp | `system_of_record` (card transactions, bills); `authority_issuer` (card limits, spend policies, approvals) |
+| Hyperliquid | `system_of_record` (perpetual fills on a tenant wallet) |
+| Polymarket | `system_of_record` (event-contract trades on a tenant proxy wallet) |
 | Cloudflare | `network_observer` (AI gateway logs and agent traffic on tenant-owned zones) |
 | OpenAI | `agent_runtime` (traces) and `tool_bridge` (function spans) from the tenant's tracing export |
 | Grok and other platforms | `agent_runtime` and `tool_bridge` through the Aether MCP endpoint |
@@ -198,7 +216,11 @@ meaningful between those roles:
   belong to domain reconciliation (see
   [canonical contracts §5](canonical-contracts.md#5-source-authority-and-reconciliation)).
 
-An object, actor, or infrastructure match also requires proximity in time.
+An object, actor, or infrastructure match also requires proximity in time,
+with one exception: an actor match with an `authority_issuer` record. A grant
+stands until it is revoked, so it matches a later act by the same actor
+however much later, and it never matches an earlier act, because a grant
+observed after the act does not show it was in effect.
 Without that, an agent that once read an order would bind to every later
 change of it. A unit test keeps vendor names out of the join code itself.
 
@@ -247,10 +269,13 @@ tenant-scoped through the authenticated tenant context and observation-only.
 
 | Route (`/v1/observability/agent/correlation`) | Purpose |
 |---|---|
-| `POST /tasks` | Register an agent task; returns the token and where to stamp it per system |
+| `POST /tasks` | Register an agent task; returns the token and where to stamp it per system. An optional `delegation_id` (text, at most 256 characters, also enforced for `aether_register_task`) names the recorded grant the task runs under |
 | `POST /observations/{provider}/{kind}` | Map one vendor record and correlate it; returns each link decision |
 | `PUT /account-bindings/{family}` | Declare the tenant's account for a provider family (scopes agent-side object IDs) |
 | `GET /tasks/{task_ref}/chain`, `GET /observations/{id}/chain` | The evidence-graded chain: observations in time order, proven links, unproven links, and gaps |
+| `GET /timeline` | The WO-13 person (or agent) timeline built over these chains: proven links, candidates and gaps side by side. A person sees only tasks tied to them by a recorded grant; tasks tied to nobody are counted (`unassigned_tasks`), and an agent sees all its own |
+| `POST /findings`, `GET /findings`, `GET /findings/{finding_id}` | WO-13 suspicious-activity findings for a person: evidence and open competing hypotheses labelled `unusual` or `unexplained`, never a verdict. Agent communication observations (WO-15) are read and returned only to a caller holding `agent_behavior`; for anyone else that source is `not_authorized` and stored ones are removed from the response |
+| `POST /findings/{finding_id}/review` | A named admin reviewer records a conclusion; `malicious` and `benign` need evidence, and observations never change |
 | `GET /catalog` | Mapped providers, kinds, and roles; whether token issuance is available |
 | `POST /mcp` | MCP endpoint (JSON-RPC 2.0, streamable HTTP with JSON responses) |
 
@@ -263,20 +288,47 @@ way, because Grok exposes no public telemetry API.
 |---|---|---|---|
 | `shopify` / `order`, `inventory_level`, `product` | `system_of_record` | Admin webhook payloads | Exact object refs; `shopify_app:` and `shopify_staff:` actors; tokens in the order note, note attributes, or tags |
 | `shopify` / `order_graphql`, `inventory_level_graphql`, `product_graphql` | `system_of_record` | Admin GraphQL nodes (the provider runtime's GraphQL readers and the Shopify connector) | Translated to webhook field names and mapped by the kinds above, so one object revision yields one observation whichever path delivered it |
+| `shopify` / `access_grant_graphql` | `authority_issuer` | The app installation's granted access scopes (`currentAppInstallation`), placed at the time the connection read them | `shopify_app:` actor; the scope set is part of the observation ID, so a changed grant is a new revision |
 | `shopify` / `access_grant` | `authority_issuer` | The connection's capture of an app or connector approval | App and staff actors |
 | `stripe` / `event` | `system_of_record` | PaymentIntent, Charge, Refund, Dispute events | Exact object refs (realm from `livemode`); tokens in metadata or description |
 | `ramp` / `transaction` | `system_of_record` | Card transaction | Exact object ref; `ramp_card:` and `ramp_user:` actors; token in memo |
 | `ramp` / `limit` | `authority_issuer` | Limit or spend program | Card and holder actors; token in display name |
+| `hyperliquid` / `fill` | `system_of_record` | One `userFillsByTime` fill plus the requested wallet as `user` (`network` `testnet` is the test realm) | Exact `order` (oid) and `transaction` (hash) refs scoped to the wallet; `wallet:` actor (which wallet traded, never who holds its keys); token in `cloid` |
+| `polymarket` / `trade` | `system_of_record` | One Data API trade | Exact `transaction` ref scoped to the proxy wallet; `wallet:` actor |
 | `cloudflare` / `ai_gateway_log` | `network_observer` | AI Gateway log | Token in metadata; gateway log ref |
 | `cloudflare` / `http_request` | `network_observer` | Tenant-exported request row (`RayID`, `EdgeStartTimestamp`, signature nonce and check) | Signed request; Ray ID |
 | `openai` / `export` | `agent_runtime`, `tool_bridge` | Agents tracing export batch | Trace token inherited by its function spans; object IDs in function input and output |
 | `aether_mcp` / `task_registered`, `tool_call_reported`, `outcome_reported` | `agent_runtime`, `tool_bridge` | Aether MCP tool calls | Token; object IDs in input and output; signature nonce |
 
+Agent-side records name a venue fill by its 0x transaction hash, as a
+`transaction` ref inside the tenant's default wallet binding for that venue;
+with no binding for the venue the hash is dropped. Venue fills cannot carry
+an Aether correlation token (a Hyperliquid `cloid` is 16 bytes), so a proven
+venue link needs a verified wallet scope. A wallet is verified (live realm)
+when an active `wallet_proof` venue account link cites
+`wallet_ownership_verified` evidence that is still active and unexpired (a
+past or malformed `expires_at` fails), belongs to the
+tenant, hashes to the link's address and namespace, and is bound to the link's
+subject; the binding's verification ref is `venue_account_link:<link_id>`, and
+the evidence is re-checked on every read. A match on a verified wallet is
+`shared_object_ref` (`DETERMINISTIC_BINDING`). A wallet that rests on the
+tenant's declaration makes the match `declared_object_ref`
+(`TENANT_DECLARED`). Once a venue has a verified wallet, records naming
+another wallet of that venue are rejected, as for any verified family; an
+unreadable link or evidence store verifies nothing. The `hyperliquid/fill` and
+`polymarket/trade` kinds are `uncertified` in the certification report until
+venue fixtures are recorded.
+
 When a record arrives, the engine:
 
 1. Stores it. A repeated delivery is a no-op.
 2. Indexes its join keys: verified task refs, object refs, signed request IDs,
-   actors, infrastructure refs, and its time bucket.
+   actors, infrastructure refs, and its time bucket. This happens *before* the
+   candidate lookup, so two matching records ingested at the same moment
+   cannot both look before either is indexed: whichever looks second finds the
+   first. Verdict IDs are symmetric in the pair and recorded with an atomic
+   create-if-absent, so when both sides find each other they converge on one
+   verdict.
 3. Finds candidates that share a key or fall in an adjacent bucket, capped at
    500.
 4. Runs the join rules.
@@ -291,12 +343,31 @@ and correlation finish. A repeated delivery of an observation without it (the
 first delivery failed after the save) resumes indexing and correlation, both
 idempotent, before the row counts as complete.
 
+With `FEATURE_TENANT_SURFACES` on, each new observation row also stores a
+`tenant_surface` (WO-15). It is assigned from the account the mapper scoped
+the observation to (its first object ref of the same provider family, so a
+Stripe Connect event naming account B is B's), with that account's realm as
+the environment. An observation naming no account of its own falls back to the
+account bound for its family. A family with no account at all, such as Aether
+MCP task registrations, is `unknown`. The assignment is fixed when the row is first saved. The chain
+nodes, and the timeline and finding rows built from them, carry it as
+`tenant_surface_id` and `tenant_surface_status`.
+
 A repeated delivery stores nothing new, but it does retry the graph
 projection of every linked verdict for that observation whose checkpoint is
 incomplete, so a transient graph outage does not lose a proven link.
 
 The chain view lists, for each role, a gap message when no observation of that
 role is linked. An answer never implies coverage it does not have.
+
+Each chain observation also carries its provider-reported `actor_refs` (for
+example `wallet:<address>`). They say who the provider reports as acting, not
+who controls the account; the WO-13 person timeline
+(`actions/agent_attribution/timeline.py`) shows a wallet as controlled by a
+person only with an active wallet-signature link bound to that person, and
+it applies the same proof check as a verified wallet binding below
+(`verified_wallet_proof`): an active link row alone is not control once its
+evidence is revoked or expired.
 
 ## Verified bindings
 
@@ -380,7 +451,7 @@ proxy. Missing credentials skip a provider; they never certify it.
 | 3. Aether MCP bridge (done) | Agents register tasks and receive tokens; keys from `AGENT_CORRELATION_TOKEN_KEYS` | An end-to-end test registers a task over MCP, stamps the token into Stripe metadata, and links it |
 | 4. Projection (done) | `linked` verdicts become `CORRELATED_ACROSS_SOURCES` edges through the graph mutation gateway | Projected edges pass the graph write validator; candidates never project |
 | 5. Vendors per role (done for six) | Shopify, Stripe, Ramp, Cloudflare, OpenAI Agents, Aether MCP | No change to `correlation.py`, lineage, graph mutation, Profile 360, or Value 360 |
-| 6. Sandbox certification (harness built; Stripe recorded) | Record, scrub, and replay provider sandbox payloads; report per kind | `stripe/event`, `shopify/product_graphql`, and `shopify/inventory_level_graphql` certified from real sandbox records, with token round trips; Shopify, Ramp, Cloudflare, and OpenAI become `sandbox_certified` once their sandboxes are recorded |
+| 6. Sandbox certification (harness built; Stripe recorded) | Record, scrub, and replay provider sandbox payloads; report per kind | `stripe/event` and `shopify/{product,inventory_level,order,access_grant}_graphql` certified from real sandbox records, with token round trips; Shopify, Ramp, Cloudflare, and OpenAI become `sandbox_certified` once their sandboxes are recorded |
 | 7. Verified bindings (done) | Bindings from verified provider connections; declared scopes graded `TENANT_DECLARED` | Tests cover verified, declared, spoofed, realm-mismatched, revoked, and cross-tenant cases |
 
 Step 5 is the modularity test. A vendor that needs a change outside its own

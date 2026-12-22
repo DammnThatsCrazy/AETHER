@@ -21,6 +21,7 @@ import httpx
 from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
+from workers import outbound
 from workers.base import BaseWorker
 
 logger = logging.getLogger("aether.worker.chain_monitor")
@@ -234,7 +235,7 @@ class ChainMonitorWorker(BaseWorker):
             params["apikey"] = api_key
 
         try:
-            resp = httpx.get(
+            resp = outbound.get(
                 explorer_url,
                 params=params,
                 timeout=_HTTP_TIMEOUT,
@@ -335,7 +336,7 @@ class ChainMonitorWorker(BaseWorker):
         }
 
         try:
-            resp = httpx.post(
+            resp = outbound.post(
                 rpc_url,
                 json=payload,
                 timeout=_HTTP_TIMEOUT,
@@ -397,7 +398,7 @@ class ChainMonitorWorker(BaseWorker):
         }
 
         try:
-            resp = httpx.post(
+            resp = outbound.post(
                 rpc_url,
                 json=payload,
                 timeout=_HTTP_TIMEOUT,
@@ -437,7 +438,7 @@ class ChainMonitorWorker(BaseWorker):
             params["apikey"] = api_key
 
         try:
-            resp = httpx.get(
+            resp = outbound.get(
                 explorer_url,
                 params=params,
                 timeout=_HTTP_TIMEOUT,

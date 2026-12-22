@@ -152,7 +152,7 @@ async def test_journey_dispatch_claims_require_exact_authority_and_isolate_evide
         "occurred_at": "2026-10-16T09:30:00Z", "recorded_at": "2026-10-16T09:31:00Z",
         "evidence_refs": [
             {"id": VERSION_ID, "type": "event", "source": "journey_versions", "uri": f"store://journey_versions/{VERSION_ID}"},
-            {"id": "step-1", "type": "event", "source": "journey_steps", "uri": "store://journey_steps/step-1"},
+            {"id": "step-1", "type": "event", "source": "services/api/journeys/measurement/repositories/journey_step_repo.py:journey_steps", "uri": "store://journey_steps/step-1"},
         ],
     }
 
@@ -517,7 +517,7 @@ async def test_exact_episode_subject_uses_tenant_scoped_episode_key() -> None:
     assert required_slots["attribution_links"]["state"] == "unknown"
     assert required_slots["risk_flags"]["state"] == "unknown"
     assert required_slots["evidence_trace"]["state"] == "degraded"
-    assert _section(result, "timeline").state == "degraded"
+    assert _section(result, "timeline").state == "available"
     assert _section(result, "interactions").state == "degraded"
     assert _section(result, "outcomes").state == "degraded"
     assert {slot for claim in result.claims for slot in claim.domainSlotIds} == {
@@ -726,7 +726,7 @@ async def test_entity_relationship_context_composition_is_graph_scoped_and_degra
         item for item in slot.provenance if item.projectionId == "episode360"
     )
     assert episode_provenance.sectionId == "episode_context"
-    assert episode_provenance.canonicalAuthorityRefs == ["episode_facts", "graph"]
+    assert episode_provenance.canonicalAuthorityRefs == ["episode_facts", "graph", "temporal"]
     assert [ref.id for ref in episode_provenance.evidenceRefs] == ["graph-mutation-19"]
 
 

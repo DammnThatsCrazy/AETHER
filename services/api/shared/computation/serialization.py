@@ -28,6 +28,8 @@ def presentation_metadata(result: CanonicalResult) -> dict[str, Any]:
         warnings.append("allocated")
     return {
         "display_value": result.value,
+        # Exact decimal for money; format this, not the float, at the UI boundary.
+        "display_amount": result.amount,
         "display_unit": result.unit,
         "display_currency": result.currency,
         "display_status": status,

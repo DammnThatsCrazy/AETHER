@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from shared.agent_lineage import vocabulary as vocab
 
-PROJECTION_VERSION = "1.0.0"
+PROJECTION_VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)

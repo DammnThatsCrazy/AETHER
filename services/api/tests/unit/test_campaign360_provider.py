@@ -24,6 +24,7 @@ from journeys.campaign.campaign360_provider import (  # noqa: E402
     CampaignRiskAssessmentRead,
     Campaign360Provider,
     CampaignRead,
+    CampaignSpendCoverageRead,
     CampaignSpendRead,
     ConversionRecordRead,
     MAX_CAMPAIGN_ANOMALIES,
@@ -743,7 +744,10 @@ async def test_campaign_population_links_bind_exact_explicit_cohort_association(
 
     assert source.population_link_calls == [("tenant-a", CAMPAIGN_ID, 101)]
     slot = _slot(result, "cohorts_syndicates")
-    assert slot["state"] == "partial"
+    # The explicit link resolved with nothing capped or failed; broader cohort
+    # and syndicate authorities stay unknown dimensions, not a partial slot.
+    assert slot["state"] == "available"
+    assert slot["reason"] == "explicit_campaign_population_links_resolved"
     assert slot["explicitPopulationLinkCount"] == 1
     assert slot["dimensionStates"] == {
         "explicitPopulationLinks": "available",
@@ -1093,7 +1097,7 @@ class RiskAssessmentCampaign360Source(FakeCampaign360Source):
 
 
 @pytest.mark.asyncio
-async def test_campaign_risk_assessment_exact_subject_is_independent_partial_output() -> None:
+async def test_campaign_risk_assessment_exact_subject_is_independent_output() -> None:
     source = RiskAssessmentCampaign360Source(
         CampaignRiskAssessmentRead([_campaign_risk_assessment()], True, True)
     )
@@ -1106,7 +1110,16 @@ async def test_campaign_risk_assessment_exact_subject_is_independent_partial_out
         "riskOutputs": "available",
         "sourceAnomalies": "unknown",
     }
-    assert context["state"] == "partial"
+    # Both exact reads completed and one recorded an output: available, with
+    # source anomalies, producer coverage and freshness disclosed.
+    assert context["state"] == "available"
+    assert context["reason"] == "exact_campaign_anomaly_reads_complete"
+    assert context["limitations"] == [
+        "campaign_source_anomaly_authority_unbound",
+        "campaign_risk_producer_coverage_unknown",
+        "campaign_anomalies_freshness_sla_unconfigured",
+    ]
+    assert _section(result, "anomalies").state == "available"
     assert context["riskAssessmentRead"]["producerCoverageState"] == "unknown"
     assert context["riskAssessments"][0]["assessmentId"] == "campaign-risk-assessment-1"
     assert context["riskAssessments"][0]["claimState"] == "derived"
@@ -1120,7 +1133,37 @@ async def test_campaign_risk_assessment_exact_subject_is_independent_partial_out
     assert {ref.id for ref in claim.evidenceRefs} == {
         "campaign-risk-assessment-1", "risk-source-event-1"
     }
-    assert _slot(result, "anomalies")["state"] == "partial"
+    assert _slot(result, "anomalies")["state"] == "available"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("risk_read", "expected_reason"),
+    [
+        # Capped Risk360 read: more assessments exist than were read.
+        (CampaignRiskAssessmentRead([_campaign_risk_assessment()], True, False),
+         "exact_campaign_risk_assessments_and_targeting_findings_partial_coverage"),
+        # Risk360 authority down: the targeting read alone cannot complete it.
+        (CampaignRiskAssessmentRead([], False, False),
+         "targeting_leakage_findings_only_other_anomaly_authorities_unresolved"),
+        # Both reads complete but nothing recorded: no all-clear is inferred.
+        (CampaignRiskAssessmentRead([], True, True),
+         "targeting_leakage_findings_only_other_anomaly_authorities_unresolved"),
+    ],
+)
+async def test_campaign_anomalies_stay_partial_unless_complete_reads_record_output(
+    risk_read: CampaignRiskAssessmentRead, expected_reason: str
+) -> None:
+    result = await Campaign360Provider(RiskAssessmentCampaign360Source(risk_read)).project(
+        _request(), _context()
+    )
+    context = _section(result, "state").content["domainContexts"]["anomalies"]
+    assert context["state"] in {"partial", "truncated"}
+    assert context["state"] != "available"
+    assert _section(result, "anomalies").state != "available"
+    assert context["limitations"] == []
+    if context["state"] == "partial":
+        assert context["reason"] == expected_reason
 
 
 @pytest.mark.parametrize(
@@ -2058,3 +2101,306 @@ async def test_campaign_projects_population_relationship_only_with_social_slot_a
     assert source.calls == 1 and len(relationships) == 1
     claim = next(claim for claim in result.claims if claim.kind == "campaign_linked_population_relationship")
     assert {ref.source for ref in claim.evidenceRefs} >= {"relationship_facts", "entity_graph", "graph_mutation_ledger", "governance.consent.authority"}
+
+
+def _coverage_source(
+    attestations: list[dict[str, object]], *, start_date: str | None = "2026-10-01"
+) -> PerformanceCampaign360Source:
+    conversion = ConversionRecordRead(
+        {
+            "tenant_id": "tenant-a", "conversion_id": "conversion-1",
+            "conversion_type": "purchase", "conversion_status": "confirmed",
+            "occurred_at": "2026-10-05T10:05:00Z", "observed_at": "2026-10-05T10:05:01Z",
+            "currency": "USD", "normalized_currency": "USD",
+            "gross_value": "39.00", "net_value": "35.00", "quantity": 1,
+        },
+        available=True,
+    )
+    credit = {
+        "credit_id": "credit-performance-1", "tenant_id": "tenant-a",
+        "campaign_id": CAMPAIGN_ID, "attribution_run_id": "run-performance-1",
+        "conversion_id": "conversion-1", "touchpoint_id": "tp-1",
+        "credit_weight": "1.000000", "attributed_conversion_count": "1.000000",
+        "attributed_gross_revenue": "39.00", "attributed_net_revenue": "35.00",
+        "run_completed_at": "2026-10-06T10:05:00Z",
+    }
+    spend = CampaignSpendRead(
+        rows=[{
+            "spend_record_id": "spend-1", "tenant_id": "tenant-a", "campaign_id": CAMPAIGN_ID,
+            "period_start": "2026-10-01T00:00:00Z", "period_end": "2026-10-02T00:00:00Z",
+            "total_cost": "100.00", "billing_currency": "USD", "normalized_currency": "USD",
+        }],
+        available=True,
+        reason="campaign_spend_coverage_not_attested",
+    )
+    source = PerformanceCampaign360Source(conversion=conversion, credits=[credit], spend=spend)
+    record = dict(source.campaign_result.record)
+    if start_date is not None:
+        record["start_date"] = start_date
+        record["end_date"] = "2026-10-31"
+    source.campaign_result = CampaignRead(record=record, available=True)
+
+    async def campaign_spend_coverage(tenant_id: str, campaign_id: str) -> CampaignSpendCoverageRead:
+        return CampaignSpendCoverageRead(attestations=attestations, available=True)
+
+    source.campaign_spend_coverage = campaign_spend_coverage  # type: ignore[attr-defined]
+    return source
+
+
+def _attestation(covered_from: str, covered_through: str, **extra: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "id": f"spend_cov_{covered_from[:10]}_{covered_through[:10]}",
+        "tenant_id": "tenant-a", "campaign_id": CAMPAIGN_ID,
+        "covered_from": covered_from, "covered_through": covered_through,
+        "scope": "campaign_all_platforms", "source": "spend_import",
+        "attested_at": "2026-11-01T00:00:00Z",
+    }
+    row.update(extra)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_is_available_when_attested_coverage_spans_the_campaign_lifetime() -> None:
+    # Two touching attestations merge to cover 1 Oct up to the end of 31 Oct.
+    source = _coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-10-15T00:00:00Z"),
+        _attestation("2026-10-15T00:00:00Z", "2026-11-01T00:00:00Z"),
+    ])
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    assert _slot(result, "performance")["state"] == "available"
+    performance = _section(result, "state").content["domainContexts"]["performance"]
+    spend = performance["spendObservations"]
+    assert spend["complete"] is True
+    assert spend["coverage"] == "source_attested"
+    assert spend["totalsByCurrency"] == {"USD": "100.00"}
+    assert spend["coverageAttestation"]["state"] == "attested"
+    assert spend["coverageAttestation"]["requiredWindow"] == {
+        "start": "2026-10-01T00:00:00+00:00",
+        "end": "2026-11-01T00:00:00+00:00",
+        "source": "campaign_lifetime",
+    }
+    assert performance["roas"] == {
+        "state": "available", "value": "0.3900", "currency": "USD",
+        "attributedGrossRevenue": "39.00", "spend": "100.00", "reason": None,
+    }
+    assert performance["roi"]["state"] == "unknown"
+    roas_claim = next(claim for claim in result.claims if claim.kind == "campaign_roas")
+    assert roas_claim.domainSlotIds == ["performance"]
+    assert {ref.id for ref in roas_claim.evidenceRefs} >= {
+        "spend-1", "spend_cov_2026-10-01_2026-10-15", "spend_cov_2026-10-15_2026-11-01",
+    }
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_stays_partial_when_coverage_leaves_a_gap() -> None:
+    source = _coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-10-10T00:00:00Z"),
+        _attestation("2026-10-12T00:00:00Z", "2026-11-01T00:00:00Z"),
+    ])
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    assert _slot(result, "performance")["state"] == "partial"
+    performance = _section(result, "state").content["domainContexts"]["performance"]
+    assert performance["spendObservations"]["complete"] is False
+    assert performance["spendObservations"]["reason"] == "campaign_spend_coverage_does_not_span_window"
+    assert performance["roas"]["state"] == "unknown"
+    assert not any(claim.kind == "campaign_roas" for claim in result.claims)
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_ignores_another_tenants_or_platform_scoped_coverage() -> None:
+    source = _coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", tenant_id="tenant-b"),
+        _attestation("2026-09-01T00:00:00Z", "2026-11-01T00:00:00Z", scope="platform"),
+    ])
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is False
+    assert spend["coverageAttestation"]["invalidAttestationCount"] == 2
+    assert spend["reason"] == "campaign_spend_coverage_not_attested"
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_open_window_needs_a_campaign_start_date() -> None:
+    source = _coverage_source(
+        [_attestation("2026-01-01T00:00:00Z", "2026-12-01T00:00:00Z")], start_date=None
+    )
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is False
+    assert spend["reason"] == "campaign_start_unknown_for_open_spend_window"
+
+
+@pytest.mark.asyncio
+async def test_campaign_spend_coverage_never_vouches_past_its_attestation_time() -> None:
+    # Attested on 20 Oct for the whole month: only 1-20 Oct is covered.
+    source = _coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z",
+                     attested_at="2026-10-20T00:00:00Z"),
+    ])
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is False
+    assert spend["reason"] == "campaign_spend_coverage_does_not_span_window"
+
+
+@pytest.mark.asyncio
+async def test_campaign_performance_reads_the_registry_lifetime_instants() -> None:
+    """The canonical registry row stores ``start_at``/``end_at`` instants, not
+    the API's date strings; they bound the open window as UTC calendar days."""
+    source = _coverage_source(
+        [_attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")], start_date=None
+    )
+    record = dict(source.campaign_result.record)
+    record.pop("start_date", None)
+    record.pop("end_date", None)
+    record["start_at"] = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    record["end_at"] = datetime(2026, 10, 31, tzinfo=timezone.utc)
+    source.campaign_result = CampaignRead(record=record, available=True)
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is True
+    assert spend["coverageAttestation"]["requiredWindow"] == {
+        "start": "2026-10-01T00:00:00+00:00",
+        "end": "2026-11-01T00:00:00+00:00",
+        "source": "campaign_lifetime",
+    }
+
+
+@pytest.mark.asyncio
+async def test_performance_section_carries_only_the_performance_join_state() -> None:
+    complete = await Campaign360Provider(_coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z"),
+    ])).project(_request(), _context())
+    section = _section(complete, "performance")
+    assert section.state == "available"
+    assert section.content["domainSlotIds"] == ["performance"]
+    assert section.content["roas"]["state"] == "available"
+
+    gap = await Campaign360Provider(_coverage_source([
+        _attestation("2026-10-01T00:00:00Z", "2026-10-10T00:00:00Z"),
+    ])).project(_request(), _context())
+    assert _section(gap, "performance").state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_campaign_spend_rows_outside_the_attested_window_keep_spend_partial() -> None:
+    # October is attested, but a November row is also summed: the attestation
+    # does not vouch for it, so totals and ROAS must not read complete.
+    source = _coverage_source([_attestation("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")])
+    november = {
+        "spend_record_id": "spend-nov", "tenant_id": "tenant-a", "campaign_id": CAMPAIGN_ID,
+        "period_start": "2026-11-03T00:00:00Z", "period_end": "2026-11-04T00:00:00Z",
+        "total_cost": "50.00", "billing_currency": "USD", "normalized_currency": "USD",
+    }
+    source.spend_result = CampaignSpendRead(
+        rows=[*source.spend_result.rows, november],
+        available=True,
+        reason="campaign_spend_coverage_not_attested",
+    )
+
+    result = await Campaign360Provider(source).project(_request(), _context())
+
+    assert _slot(result, "performance")["state"] == "partial"
+    spend = _section(result, "state").content["domainContexts"]["performance"]["spendObservations"]
+    assert spend["complete"] is False
+    assert spend["totalsByCurrency"] == {}
+    assert spend["coverageAttestation"]["reason"] == "campaign_spend_rows_extend_beyond_attested_window"
+    assert spend["coverageAttestation"]["rowsOutsideWindow"] == 1
+    assert not any(claim.kind == "campaign_roas" for claim in result.claims)
+
+
+STATE_BOUND_SLOTS = (
+    "campaign_identity", "source_classification", "signal_sources", "touchpoints", "journeys", "performance",
+)
+
+
+@pytest.mark.asyncio
+async def test_shared_state_section_gives_each_slot_only_its_own_context() -> None:
+    source = ConversionCampaign360Source(
+        ConversionRecordRead(
+            {"tenant_id": "tenant-a", "conversion_id": "conversion-1", "conversion_type": "purchase",
+             "occurred_at": "2026-10-05T10:05:00Z", "currency": "USD", "gross_value": "39.00"},
+            available=True,
+        )
+    )
+    result = await Campaign360Provider(source).project(_request(), _context())
+    state = _section(result, "state")
+    # The shared content still serves projection-level readers unchanged.
+    assert "conversions" in state.content["domainContexts"]
+    assert set(state.slotContents) == set(STATE_BOUND_SLOTS)
+    for slot_id in STATE_BOUND_SLOTS:
+        own = state.slotContents[slot_id]
+        assert set(own["domainContexts"]) <= {slot_id}, slot_id
+        assert [slot["id"] for slot in own["slots"]] == [slot_id]
+        assert own["temporalScope"] == state.content["temporalScope"]
+    identity = state.slotContents["campaign_identity"]
+    assert identity["domainContexts"] == {}
+    assert "39.00" not in str(identity)
+    assert set(state.slotContents["source_classification"]["domainContexts"]) == {"source_classification"}
+
+
+@pytest.mark.asyncio
+async def test_shared_evidence_section_keeps_touchpoints_for_the_touchpoint_slot_only() -> None:
+    result = await Campaign360Provider(FakeCampaign360Source()).project(_request(), _context())
+    evidence = _section(result, "evidence")
+    assert "touchpoints" in evidence.content
+    assert "touchpoints" in evidence.slotContents["touchpoints"]
+    for slot_id in ("campaign_identity", "source_classification", "journeys", "attribution", "evidence_trace"):
+        own = evidence.slotContents[slot_id]
+        assert "touchpoints" not in own, slot_id
+        assert own["items"] == [
+            item for item in evidence.content["items"] if slot_id in item["domainSlotIds"]
+        ], slot_id
+    assert evidence.slotContents["evidence_trace"]["items"] == evidence.content["items"]
+
+
+@pytest.mark.asyncio
+async def test_a_frame_for_campaign_identity_alone_carries_no_sibling_slot_data() -> None:
+    from shared.intelligence_projections.composition import compose_experience360_frame
+    from shared.intelligence_projections.contracts import (
+        Experience360FrameRequest,
+        Experience360PolicyDisposition,
+    )
+
+    source = ConversionCampaign360Source(
+        ConversionRecordRead(
+            {"tenant_id": "tenant-a", "conversion_id": "conversion-1", "conversion_type": "purchase",
+             "occurred_at": "2026-10-05T10:05:00Z", "currency": "USD", "gross_value": "39.00"},
+            available=True,
+        )
+    )
+    result = await Campaign360Provider(source).project(_request(), _context())
+    frame = compose_experience360_frame(
+        Experience360FrameRequest(
+            surfaceId="campaign360", tenantId="tenant-a",
+            subject=ProjectionSubject(kind="campaign", id=CAMPAIGN_ID),
+            requestedSlotIds=["campaign_identity"], includeEvidence=True,
+        ),
+        [result],
+        frame_policy=Experience360PolicyDisposition(state="allowed"),
+        generated_at="2026-10-16T10:02:00Z",
+    )
+    assert [slot.id for slot in frame.slots] == ["campaign_identity"]
+    content = frame.slots[0].content
+    assert content is not None
+    state = next(item for item in content["sections"] if item["sectionId"] == "state")["content"]
+    assert state["domainContexts"] == {}
+    assert [slot["id"] for slot in state["slots"]] == ["campaign_identity"]
+    evidence = next(item for item in content["sections"] if item["sectionId"] == "evidence")["content"]
+    assert "touchpoints" not in evidence
+    assert all("campaign_identity" in item["domainSlotIds"] for item in evidence["items"])
+    text = str(content)
+    for leak in ("39.00", "conversion-1"):
+        assert leak not in text, leak

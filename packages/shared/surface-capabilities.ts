@@ -133,7 +133,7 @@ export const surfaceCapabilities: Record<ExplorationSurfaceId, SurfaceCapability
   geographic360: {
     surfaceId: 'geographic360',
     supportedFieldCategories: ['entity', 'time', 'geography', 'truth'],
-    supportedTemporalModes: ['window', 'compare', 'relative'],
+    supportedTemporalModes: ['window', 'as_of', 'compare', 'relative'],
     supportedViews: ['map', 'table'],
     supportsFacets: true,
     supportsComparison: true,

@@ -19,6 +19,16 @@ variable "mcp_resource_uri" {
   }
 }
 
+variable "enable_mcp_client_registration" {
+  type        = bool
+  description = "Open MCP client registration (Dynamic Client Registration and Client ID Metadata Documents) with a read-only third-party default grant on the MCP audience. Requires mcp_resource_uri."
+  default     = false
+  validation {
+    condition     = !var.enable_mcp_client_registration || var.mcp_resource_uri != ""
+    error_message = "enable_mcp_client_registration requires remote MCP OAuth (mcp_resource_uri)."
+  }
+}
+
 # ── Aether SPA ────────────────────────────────────────────────────────────
 
 variable "aether_callback_urls" {
@@ -57,6 +67,23 @@ variable "enable_social_connections" {
   type        = bool
   description = "Create optional Google, Apple, Twitter, Microsoft, and Slack connections only when their provider credentials are ready."
   default     = false
+}
+
+variable "social_kyber_enabled" {
+  type        = bool
+  description = "Also enable the Kyber client on the Google social connection. The pilot lane defers Kyber identity, so it passes false and the association holds only the Aether clients."
+  default     = true
+}
+
+variable "social_providers" {
+  type        = list(string)
+  description = "Which social connections to create when enable_social_connections is true (google, apple, twitter, microsoft, slack). The root module lists only providers whose credentials are provisioned."
+  default     = ["google", "apple", "twitter", "microsoft", "slack"]
+
+  validation {
+    condition     = alltrue([for p in var.social_providers : contains(["google", "apple", "twitter", "microsoft", "slack"], p)])
+    error_message = "social_providers may only contain google, apple, twitter, microsoft and slack."
+  }
 }
 
 # ── Social connection credentials ─────────────────────────────────────────

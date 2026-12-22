@@ -34,6 +34,15 @@ def _clean_message_id(value: Optional[str]) -> Optional[str]:
     return value.strip().strip("<>") or None
 
 
+def _opaque(value: Any) -> Optional[str]:
+    """An opaque provider id: a non-empty string with no whitespace or ``@``."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        return None
+    if "@" in value or any(char.isspace() for char in value):
+        return None
+    return value
+
+
 def extract_reply_token(to_address: str) -> Optional[str]:
     match = _REPLY_TOKEN_RE.search(to_address or "")
     return match.group(1) if match else None
@@ -131,6 +140,10 @@ def normalize_inbound_reply(
     properties: dict[str, Any] = {
         "provider": provider,
         "provider_account_id": payload.get("provider_account_id"),
+        # Opaque provider identity keys, when the provider reports them: the
+        # ingress identity bridge resolves them exactly (never the address).
+        "provider_profile_id": _opaque(payload.get("provider_profile_id")),
+        "provider_recipient_id": _opaque(payload.get("provider_recipient_id")),
         "provider_event_id": provider_event_id,
         "channel": "email",
         "direction": "inbound",

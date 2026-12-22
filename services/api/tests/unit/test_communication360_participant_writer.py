@@ -287,7 +287,6 @@ class _WebhookTenant:
     tenant_id = "tenant-a"
     user_id = "user-author-1"
     credential_class = "tenant_api_key"
-    webhook_secret = "whsec-test"
 
     @staticmethod
     def require_permission(_permission):
@@ -318,7 +317,10 @@ async def test_signed_webhook_route_adds_server_auth_context_and_roster_to_inges
     body = CommsWebhookBody(provider="provider-a", events=[event])
     ingest = AsyncMock(return_value={"communications": 1})
 
-    with patch("journeys.comms.ingest.ingest_normalized_events", new=ingest):
+    with patch("journeys.comms.ingest.ingest_normalized_events", new=ingest), patch(
+        "journeys.comms.webhook_secret.verification_secrets",
+        new=AsyncMock(return_value=["whsec-test"]),
+    ):
         await generic_comms_webhook(_WebhookRequest(raw, headers), body)
 
     normalized = ingest.await_args.args[1][0]
@@ -334,7 +336,6 @@ async def test_signed_webhook_route_adds_server_auth_context_and_roster_to_inges
 @pytest.mark.asyncio
 async def test_signed_webhook_route_rejects_roster_without_configured_hmac():
     tenant = _WebhookTenant()
-    tenant.webhook_secret = None
     raw = b"{}"
     request = _WebhookRequest(raw, {})
     request.state.tenant = tenant
@@ -350,8 +351,52 @@ async def test_signed_webhook_route_rejects_roster_without_configured_hmac():
             }
         ],
     )
-    with pytest.raises(BadRequestError):
+    with patch(
+        "journeys.comms.webhook_secret.verification_secrets", new=AsyncMock(return_value=[]),
+    ), pytest.raises(BadRequestError):
         await generic_comms_webhook(request, body)
+
+
+@pytest.mark.asyncio
+async def test_signed_webhook_route_reads_the_previous_secret_during_rotation_overlap():
+    raw = b'{"provider":"provider-a","events":[]}'
+    body = CommsWebhookBody(provider="provider-a", events=[{
+        "event_type": "email_sent", "occurred_at": NOW, "external_id": "evt-overlap-1",
+        "properties": {"provider_account_id": "account-7"},
+        "participant_roster": _roster().model_dump(mode="json", exclude_none=True),
+    }])
+    ingest = AsyncMock(return_value={"communications": 1})
+    secrets = AsyncMock(return_value=["whsec-new", "whsec-previous"])
+    with patch("journeys.comms.ingest.ingest_normalized_events", new=ingest), patch(
+        "journeys.comms.webhook_secret.verification_secrets", new=secrets,
+    ):
+        await generic_comms_webhook(
+            _WebhookRequest(raw, sign_payload("whsec-previous", raw)), body,
+        )
+        with pytest.raises(BadRequestError):
+            await generic_comms_webhook(
+                _WebhookRequest(raw, sign_payload("whsec-revoked", raw)), body,
+            )
+    assert ingest.await_count == 1
+    secrets.assert_awaited_with("tenant-a")
+
+
+@pytest.mark.asyncio
+async def test_unreadable_secret_authority_fails_closed_instead_of_accepting_unsigned():
+    from journeys.comms.webhook_secret import WebhookSecretUnavailable
+    from shared.common.common import ServiceUnavailableError
+
+    body = CommsWebhookBody(provider="provider-a", events=[{
+        "event_type": "email_sent", "occurred_at": NOW, "external_id": "evt-down-1",
+        "properties": {"provider_account_id": "account-7"},
+    }])
+    ingest = AsyncMock(return_value={"communications": 1})
+    with patch("journeys.comms.ingest.ingest_normalized_events", new=ingest), patch(
+        "journeys.comms.webhook_secret.verification_secrets",
+        new=AsyncMock(side_effect=WebhookSecretUnavailable("down")),
+    ), pytest.raises(ServiceUnavailableError):
+        await generic_comms_webhook(_WebhookRequest(b"{}", {}), body)
+    ingest.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -420,3 +465,17 @@ async def test_ingest_persists_roster_after_consent_and_bronze_before_publish():
 
     assert accepted is True
     assert order == ["bronze", "participant_facts", "publish"]
+
+
+@pytest.mark.asyncio
+async def test_admin_minted_secret_is_stored_in_the_authority_and_verifies_deliveries():
+    """The secret route's store and the webhook's lookup are the same slot:
+    a minted secret verifies, and a rotation keeps the previous one in overlap."""
+    from journeys.comms.webhook_secret import rotate_secret, verification_secrets
+
+    first = await rotate_secret("tenant-secret-a", actor="admin-1")
+    assert first.startswith("whsec_")
+    assert await verification_secrets("tenant-secret-a") == [first]
+    second = await rotate_secret("tenant-secret-a", actor="admin-1")
+    assert (await verification_secrets("tenant-secret-a"))[:2] == [second, first]
+    assert await verification_secrets("tenant-secret-b") == []

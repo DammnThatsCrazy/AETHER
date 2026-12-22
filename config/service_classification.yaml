@@ -33,11 +33,19 @@ services:
   agent: {class: experimental, stage: intelligence, reason: "agent orchestration, task management and worker coordination"}
   agent_access_intelligence: {class: experimental, stage: intelligence, reason: "agent capability catalog, authority and governance"}
   agent_behavior: {class: experimental, stage: intelligence, reason: "derived, rebuildable agent behavior projections over canonical agent facts (ADR-AB-001)"}
+  agent_choice: {class: experimental, stage: intelligence, reason: "reads one imported agent session as an ordered run (Flight Recorder) and explains one agent decision (Choice 360); stores and changes nothing"}
+  agent_interface: {class: beta, stage: product, reason: "Agent Interface read over the access audit ledger: agent clients, reads, outcomes, evidence"}
   agent_lineage: {class: experimental, stage: intelligence, reason: "derived, rebuildable principal to agent lineage read model over canonical evidence"}
+  agent_communication: {class: experimental, stage: intake, reason: "WO-15 observation-only agent-to-agent communication capture, crosswalk resolution and audited payload access (FEATURE_AGENT_COMMUNICATIONS)"}
   agent_correlation: {class: experimental, stage: intake, reason: "observation-only cross-role agent correlation routes, MCP tools, and evidence-graded graph links"}
+  agent_attribution: {class: experimental, stage: intelligence, reason: "read-only person-centred agent timeline: proven links, candidates and gaps across agents (WO-13)"}
+  agent_sessions: {class: experimental, stage: intake, reason: "content-free records of agent sessions, imported by the person who ran them and deleted after 90 days (AGENT_SESSION_IMPORT_ENABLED)"}
+  origin: {class: experimental, stage: intelligence, reason: "observation-only origin attribution: origin records, per-call receipts, graded origin chains and coverage (Workstream B)"}
   agent_comm_observability: {class: experimental, stage: intake, reason: "observation-only agent communication routes"}
   agent_marketplace: {class: experimental, stage: intake, reason: "provider-neutral, observation-only agent marketplace catalog and run lineage"}
   agentic_observability: {class: experimental, stage: intake, reason: "observation-only agent activity routes"}
+  work_evidence: {class: experimental, stage: intelligence, reason: "WO-17 work evidence and accountability for AI-agent work: cases, observed grants, attempts, verdicts, costs, evidence packets and scorecards; observes and assesses, never executes, approves or pays (ADR-012, ADR-014; FEATURE_WORK_EVIDENCE)"}
+  ai_visibility: {class: experimental, stage: intelligence, reason: "WO-16 AI visibility / answer engine optimisation: governed measurement probes (ADR-013), site and source checks, draft-only fixes (FEATURE_AI_VISIBILITY)"}
   analytics: {class: beta, stage: product, reason: "dashboard, report and export query engine"}
   analytics_automation: {class: beta, stage: intelligence, reason: "automated campaign performance monitoring pipeline"}
   assets: {class: experimental, stage: graph, reason: "universal asset registry (chain deployments)"}
@@ -67,6 +75,7 @@ services:
   delivery: {class: core, stage: action, reason: "durable provider dispatch and outcome tracking"}
   demo_seed: {class: internal, stage: product, reason: "explicit backend-owned synthetic demonstration data"}
   derivatives: {class: experimental, stage: intake, reason: "observation-only derivatives intelligence"}
+  device_integrity: {class: experimental, stage: intake, reason: "flag-gated (AETHER_DEVICE_INTEGRITY_ENABLED, default off) App Attest / Play Integrity device-integrity evidence for agent detection"}
   diagnostics: {class: internal, stage: control-plane, reason: "diagnostics and error monitoring"}
   dsr_propagation: {class: core, stage: control-plane, reason: "data subject request propagation records"}
   dune_feeder: {class: beta, stage: intake, reason: "governed Dune analytics feeder (admin-only)"}
@@ -87,6 +96,7 @@ services:
   geo: {class: experimental, stage: graph, reason: "geographic intelligence pipeline (returns null until provisioned)"}
   geographic360: {class: beta, stage: product, reason: "Geographic360 intelligence projection provider"}
   governance: {class: internal, stage: control-plane, reason: "governance decision evaluation and audit routes"}
+  governed_reads: {class: beta, stage: product, reason: "governed reads of source health, connections, coverage, lineage and graph changes (WO-09)"}
   identity: {class: core, stage: resolution, reason: "backend-owned identity resolution authority"}
   imports: {class: core, stage: intake, reason: "tenant file import engine"}
   incentive_context: {class: beta, stage: intelligence, reason: "Social360 incentive context resolution"}
@@ -124,8 +134,9 @@ services:
   policy: {class: core, stage: control-plane, reason: "consent policy decision evidence"}
   population: {class: beta, stage: intelligence, reason: "population segmentation and macro-to-micro intelligence"}
   population360: {class: beta, stage: product, reason: "Population360 projection provider and demographic lens"}
-  prediction_markets: {class: experimental, stage: intake, reason: "observation-only Polymarket and Kalshi market normalization"}
+  prediction_markets: {class: experimental, stage: intake, reason: "observation-only Polymarket and Kalshi market observation store; normalizers live in derivatives event contracts"}
   product_catalog: {class: beta, stage: product, reason: "product catalog and instrumentation registry"}
+  propagation: {class: experimental, stage: intelligence, reason: "flag-gated tenant exposure-to-adoption propagation lens over Relationship360/Social360; read-only, default off"}
   profile: {class: core, stage: product, reason: "Profile 360 entity omniview composition"}
   profile360_workers: {class: core, stage: intelligence, reason: "Profile 360 derived-data workers"}
   projections: {class: core, stage: graph, reason: "projection restatement after identity changes"}
@@ -137,6 +148,7 @@ services:
   realtime: {class: beta, stage: product, reason: "Profile 360 real-time fan-out over SSE and WebSocket"}
   recommendations: {class: beta, stage: action, reason: "retarget recommendation engine and executor"}
   reconciliation: {class: core, stage: control-plane, reason: "data-availability and dimension-state reconciliation"}
+  records: {class: beta, stage: product, reason: "Entity and Relationship Records composed from governed 360 frames (C5)"}
   registration: {class: core, stage: tenant, reason: "public tenant registration and key recovery"}
   relationship_fidelity: {class: experimental, stage: graph, reason: "Social360 relationship fidelity orchestration"}
   relationship_intelligence: {class: experimental, stage: graph, reason: "Social360 relationship intelligence read surfaces"}
@@ -161,9 +173,11 @@ services:
   silver: {class: core, stage: normalization, reason: "Bronze to typed Silver fact normalization"}
   stablecoin: {class: experimental, stage: intake, reason: "bounded stablecoin observation domain"}
   stablecoins: {class: experimental, stage: intake, reason: "canonical stablecoin intelligence domain"}
+  stages: {class: core, stage: intelligence, reason: "tenant-declared journey stage taxonomy read by Journey360 stages"}
   storage_lifecycle: {class: core, stage: control-plane, reason: "object-backed Bronze storage lifecycle workers"}
   suggestions: {class: beta, stage: action, reason: "OODA suggestion intelligence"}
   support360: {class: beta, stage: product, reason: "tenant-scoped support case and workflow intelligence projection"}
+  surfaces: {class: experimental, stage: tenant, reason: "WO-15 tenant surface registry, proposals and cross-surface policy (FEATURE_TENANT_SURFACES)"}
   targeting_intelligence: {class: beta, stage: intelligence, reason: "cluster targeting observation"}
   temporal360: {class: beta, stage: product, reason: "Temporal360 contextual time projection"}
   temporal_preferences: {class: beta, stage: product, reason: "viewer and tenant temporal preferences"}

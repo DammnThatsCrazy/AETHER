@@ -11,10 +11,10 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:228b48e5b06d6f4355c1d5fda2363ef5e3265570e750863bd7fd98941a41109f"
-  "services/api/identity/profile/intelligence.py": "sha256:63e2e79507cb46e63b3e1f7cb606db7da2cb9e8e283d70cc9a478e5251e5d7e0"
+  "services/api/identity/profile/aggregator.py": "sha256:b7d6440c17a92ba52a34544131ce939001d8988ebb50bf6e3e2c5092c55c218f"
+  "services/api/identity/profile/intelligence.py": "sha256:3f03fa88f1950baa21e51dd46570d72ae41dd1051bb44fc83096b450ddd57e74"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:8b085907602875b4bdad089fdbc084f1d5308c4559fb5678d2a836eb8134c589"
+  "services/api/identity/profile/routes.py": "sha256:658b562c58efe318af51024b93407ae55d8c587d5994d5ed50f74baea5f25ab9"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -128,6 +128,7 @@ is what is documented below.
 | GET    | `/v1/profile/{id}/flows`                                   | Asset transfers (raw list)                         |
 | GET    | `/v1/profile/{id}/campaigns`                               | Campaign attribution (derived from event stream)   |
 | GET    | `/v1/profile/resolve`                                      | Resolve any identifier to canonical id             |
+| POST   | `/v1/profile/resolve`                                      | Same, with one identifier in the body (keeps PII out of URLs) |
 
 ### Identity cluster and quality endpoints
 
@@ -137,7 +138,7 @@ Added after v8.8.0 (`services/api/identity/profile/routes.py`):
 |--------|-----------------------------------------------------|-----------------------------------------------------------|
 | GET    | `/v1/profile/{id}/cluster`                          | Primary identity cluster (confidence, membership)         |
 | GET    | `/v1/profile/{id}/clusters`                         | All cluster memberships for this entity                   |
-| GET    | `/v1/profile/{id}/identity-confidence`              | Confidence breakdown by identifier type                   |
+| GET    | `/v1/profile/{id}/identity-confidence`              | Confidence breakdown by identifier type. `overall_confidence` is null, not 0, when no cluster is scored; `evidence_state` is `no_identity_clusters`, `unscored`, `partially_scored` or `scored`, with `scored_cluster_count`. An unscored cluster is unknown, not 1.0. |
 | GET    | `/v1/profile/{id}/merge-history`                    | Historical merge events (pagination supported)            |
 | GET    | `/v1/profile/{id}/split-history`                    | Historical split events (pagination supported)            |
 | GET    | `/v1/profile/{id}/attribution`                      | Multi-touch attribution; supports `?window=`              |
@@ -227,6 +228,8 @@ When no Gold data exists for an entity they return an empty `items` list — nev
 | GET    | `/v1/profile/{id}/asset-composition`              | On-chain portfolio by asset category + USD values           |
 | GET    | `/v1/profile/{id}/pnl`                            | Realized + unrealized PNL, TVL delta (FIFO cost basis)      |
 | GET    | `/v1/profile/{id}/trading-profile`                | Favorite pairs, protocol loyalty, gas strategy, slippage    |
+| GET    | `/v1/profile/{id}/trading-activity`               | Reported trading observations (WO-18, flag-gated)           |
+| GET    | `/v1/profile/{id}/agent/trading`                  | Agent trading decisions, strategy, desk roles (WO-18)       |
 | GET    | `/v1/profile/{id}/location-history`               | City-level location history with classification             |
 | GET    | `/v1/profile/{id}/temporal-heatmap`               | 24×7 activity density matrix + streak data                  |
 | GET    | `/v1/profile/{id}/social-intelligence`            | Cross-platform social (Twitter/Farcaster/Lens/Discord/GH)   |

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from config.settings import Environment, settings
 from shared.auth.auth import Permissions
@@ -17,6 +17,8 @@ from .memory_authorities import (
     SemanticEmbeddingMetadata,
     SemanticEmbeddingMetadataRepository,
 )
+from .memory_records import SemanticMemoryRecord, SemanticMemoryRecordRepository
+from .models import SubjectType
 
 router = APIRouter(prefix="/v1/semantic", tags=["Semantic Sentiment Intelligence"])
 kyber_router = APIRouter(
@@ -49,7 +51,36 @@ class ObservationCreate(BaseModel):
     occurred_at: str | None = Field(default=None, description="ISO 8601 source event timestamp")
 
 
-class ContextCardCreate(BaseModel):
+#: Purposes a memory write may be evaluated for. The subject's current
+#: consent for that purpose is checked by the consent authority at write time.
+MemoryPurpose = Literal["analytics", "personalization", "agent"]
+
+
+class _PolicyChoice(BaseModel):
+    """Either cite an existing exact decision, or name a purpose to decide now."""
+
+    @model_validator(mode="after")
+    def _one_policy_source(self):  # noqa: ANN202
+        if (getattr(self, "policy_decision_ref", None) is None) == (getattr(self, "purpose", None) is None):
+            raise ValueError("exactly one of policy_decision_ref or purpose is required")
+        return self
+
+
+class MemoryRecordCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    memory_id: str = Field(min_length=8, max_length=128)
+    subject_ref: str = Field(min_length=1, max_length=512)
+    subject_type: SubjectType
+    memory_kind: Literal["fact", "preference", "operational_learning", "reminder"]
+    summary: str = Field(min_length=1, max_length=2000)
+    confidence: float = Field(ge=0, le=1)
+    source_observation_ids: list[str] = Field(min_length=1, max_length=10)
+    purpose: MemoryPurpose
+    supersedes_memory_id: Optional[str] = Field(default=None, min_length=8, max_length=128)
+
+
+class ContextCardCreate(_PolicyChoice):
     model_config = ConfigDict(extra="forbid")
 
     card_id: str = Field(min_length=8, max_length=128)
@@ -58,10 +89,11 @@ class ContextCardCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     summary: str = Field(min_length=1, max_length=2000)
     source_memory_ids: list[str] = Field(min_length=1, max_length=20)
-    policy_decision_ref: str = Field(min_length=1, max_length=256)
+    policy_decision_ref: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    purpose: Optional[MemoryPurpose] = None
 
 
-class EmbeddingMetadataCreate(BaseModel):
+class EmbeddingMetadataCreate(_PolicyChoice):
     model_config = ConfigDict(extra="forbid")
 
     embedding_id: str = Field(min_length=8, max_length=128)
@@ -75,7 +107,8 @@ class EmbeddingMetadataCreate(BaseModel):
     namespace: str = Field(min_length=1, max_length=256)
     vector_ref: str = Field(min_length=1, max_length=512)
     producer_receipt_id: str = Field(min_length=1, max_length=256)
-    policy_decision_ref: str = Field(min_length=1, max_length=256)
+    policy_decision_ref: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    purpose: Optional[MemoryPurpose] = None
     observed_at: datetime
 
 
@@ -154,6 +187,66 @@ async def create_observation(body: ObservationCreate, request: Request):
     ).to_dict()
 
 
+async def _write_time_policy_decision(
+    actor: Any, *, subject_ref: str, resource_type: str, resource_id: str, purpose: str,
+) -> str:
+    """Record AETHER's consent decision for one memory-plane write.
+
+    The consent authority decides whether the subject currently consents to
+    ``purpose``; the decision is persisted (``generate_feature`` always is) and
+    cited by the write as its policy evidence. A denied or undecidable
+    decision refuses the write.
+    """
+    from governance.consent.authority import evaluate_consent
+    from governance.policy.engine import consent_policy_engine
+
+    try:
+        allowed, _reason = await evaluate_consent(actor.tenant_id, subject_ref, None, purpose)
+    except Exception:  # noqa: BLE001 - an unreachable authority fails closed
+        raise HTTPException(status_code=503, detail="consent_authority_unavailable") from None
+    decision = await consent_policy_engine.decide(
+        tenant_id=actor.tenant_id,
+        actor_id=actor.actor_id,
+        actor_type=actor.actor_type,
+        action="generate_feature",
+        resource_type=resource_type,
+        resource_id=resource_id,
+        subject_ref=subject_ref,
+        purpose=purpose,
+        granted_purposes=[purpose] if allowed else [],
+        ip_address=actor.ip_address,
+        user_agent=actor.user_agent,
+    )
+    if not decision.allowed:
+        raise HTTPException(status_code=403, detail="subject_consent_missing_for_purpose")
+    return decision.policy_decision_id
+
+
+@router.post("/memory/records")
+async def create_memory_record(body: MemoryRecordCreate, request: Request):
+    """Persist one explicit memory tied to exact observations and a consent decision."""
+    require_write_access(request)
+    actor = tenant_actor(request)
+    if not actor.tenant_id:
+        raise UnauthorizedError("authenticated tenant required")
+    fields = body.model_dump(exclude={"purpose"})
+    decision_id = await _write_time_policy_decision(
+        actor, subject_ref=body.subject_ref, resource_type="semantic_memory",
+        resource_id=body.memory_id, purpose=body.purpose,
+    )
+    try:
+        record = SemanticMemoryRecord(
+            **fields,
+            tenant_id=actor.tenant_id,
+            policy_decision_ref=decision_id,
+            created_at=datetime.now(timezone.utc),
+        )
+        stored = await SemanticMemoryRecordRepository().create(record)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return APIResponse(data=stored.model_dump(mode="json")).to_dict()
+
+
 @router.post("/memory/cards")
 async def create_context_card(body: ContextCardCreate, request: Request):
     """Persist an exact-memory-linked card under the authenticated tenant actor."""
@@ -161,8 +254,14 @@ async def create_context_card(body: ContextCardCreate, request: Request):
     actor = tenant_actor(request)
     if not actor.tenant_id:
         raise UnauthorizedError("authenticated tenant required")
+    fields = body.model_dump(exclude={"purpose"})
+    if body.purpose is not None:
+        fields["policy_decision_ref"] = await _write_time_policy_decision(
+            actor, subject_ref=body.subject_ref, resource_type="semantic_context_card",
+            resource_id=body.card_id, purpose=body.purpose,
+        )
     record = SemanticContextCard(
-        **body.model_dump(),
+        **fields,
         tenant_id=actor.tenant_id,
         actor_ref=actor.actor_id,
         created_at=datetime.now(timezone.utc),
@@ -181,8 +280,14 @@ async def create_embedding_metadata(body: EmbeddingMetadataCreate, request: Requ
     actor = tenant_actor(request)
     if not actor.tenant_id:
         raise UnauthorizedError("authenticated tenant required")
+    fields = body.model_dump(exclude={"purpose"})
+    if body.purpose is not None:
+        fields["policy_decision_ref"] = await _write_time_policy_decision(
+            actor, subject_ref=body.subject_ref, resource_type="semantic_embedding",
+            resource_id=body.embedding_id, purpose=body.purpose,
+        )
     record = SemanticEmbeddingMetadata(
-        **body.model_dump(),
+        **fields,
         tenant_id=actor.tenant_id,
         actor_ref=actor.actor_id,
         created_at=datetime.now(timezone.utc),

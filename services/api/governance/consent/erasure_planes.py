@@ -32,7 +32,8 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
 
   identity_aliases         identity_aliases + identity_signal_observations (hard delete)
   identity_subjects        identity_subjects + identity_clusters_v2 + identity_clusters
-                           + entities (hard delete)
+                           + entities + dsr_subject_index rows for the subject's refs
+                           (hard delete)
   graph_edges              identity_edges rows (hard delete) + graph-store edges
                            incident to the subject's vertices (governed soft-revoke
                            through GraphMutationGateway; the append-only mutation
@@ -56,13 +57,49 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   reward_decisions         reward_eligibility_decisions — legal retention
                            (``preserve``) → ``skipped_legal_hold`` with the count
   connector_derived_records comms_provider_identities (tombstone) + source_identities
-                           + identity_claims (hard delete)
+                           + identity_claims + identity_pending_reviews and
+                           provider_identity_evidence_anchors on those source
+                           identities + stablecoin_identity_links (hard delete)
   financial_value_snapshots derivatives_pnl_snapshots of the subject's trading
                            accounts (hard delete); the value_* / valuation snapshot
                            stores carry no subject key (asset-level)
   pattern_discovery        discovered_patterns redacted (subject removed from affected
                            entities and evidence; patterns left with <2 entities and the
                            run records listing them hard deleted); legal hold skips
+  venue_account_links      venue_account_links rows of the subject (hard delete); the
+                           venue's own public activity is not Aether-held data
+  propagation_runs         saved propagation runs that name the subject (hard delete)
+  semantic_facts           canonical facts the subject performed, was acted for, or that
+                           were about it (hard delete); rebuildable from erased Bronze
+  agentic_observability_records  an agent subject's inboxes, messages (also by exact
+                           sender/recipient), attachments, extracted entities, external
+                           and brokerage accounts with budgets and portfolio snapshots,
+                           x402 interactions with every lifecycle record (hard delete)
+  financial_holdings_records cd_accounts owned by the subject and their positions,
+                           orders, executions, balances and cash movements;
+                           cd_business_events, cd_identity_links, rwa_holders
+                           (hard delete); cd_compliance_actions are legal retention
+  agent_correlation_records correlation observations naming the subject and their key
+                           index rows (hard delete); verdicts are legal retention
+  agent_communication_records agent communication observations naming the subject
+                           anywhere (sender, recipients, resolution) and their
+                           captured bodies (hard delete)
+  agent_session_records    agent sessions the subject imported (hard delete)
+  ai_visibility_records    buyer questions mined from a source the subject is named by
+                           (``source_ref`` is a subject ref), removed from every
+                           question set; answers and scores hold no subject data
+  activity_session_episodes the subject's person-session episodes (subject
+                           ``user:<id>``, kind ``activity_session``), their
+                           episode_session_index rows and the episode_source_event_index
+                           rows pointing at them (hard delete); legal hold skips
+  subject_computed_results computed results whose subject is ``entity:<id>``
+                           (active and superseded) and their restatement rows
+                           (hard delete); legal hold skips
+  intelligence_subject_findings risk_assessments and risk_signals (every source),
+                           recommendations with their feedback, outcome_observations,
+                           and fraud / fleet hypotheses, exploration snapshots and
+                           external outcome events naming the subject anywhere
+                           (deleted whole)
   agent_lineage_projection principal_agent_lineage + summary, clusters, nodes,
                            restatements, tenant-declared bindings and delegations naming
                            the subject (hard delete); Delegation vertices projected from
@@ -81,6 +118,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import json
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
@@ -115,6 +153,21 @@ RISK_INTERVENTION_RECORDS_COMPONENT = "risk_intervention_records"
 SOCIAL_RELATIONSHIP_EVIDENCE_COMPONENT = "social_relationship_evidence_events"
 AGENT_LINEAGE_COMPONENT = "agent_lineage_projection"
 PATTERN_DISCOVERY_COMPONENT = "pattern_discovery"
+VENUE_ACCOUNT_LINKS_COMPONENT = "venue_account_links"
+PROPAGATION_RUNS_COMPONENT = "propagation_runs"
+SEMANTIC_FACTS_COMPONENT = "semantic_facts"
+AGENTIC_OBSERVABILITY_COMPONENT = "agentic_observability_records"
+FINANCIAL_HOLDINGS_COMPONENT = "financial_holdings_records"
+AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
+AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
+AGENT_SESSION_COMPONENT = "agent_session_records"
+AI_VISIBILITY_COMPONENT = "ai_visibility_records"
+WORK_EVIDENCE_COMPONENT = "work_evidence_records"
+INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
+ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
+SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
+SUBJECT_APP_STATE_COMPONENT = "subject_app_state"
+AUDIT_SUBJECT_PSEUDONYMS_COMPONENT = "audit_subject_pseudonyms"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -215,12 +268,44 @@ async def _bound_agent_source_refs(tenant_id: str, entity_ids: Iterable[str]) ->
     return frozenset(found)
 
 
+async def subject_alias_keys(
+    tenant_id: str, user_id: str, anonymous_id: Optional[str] = None, *, repository: Any = None,
+) -> dict[str, frozenset[str]]:
+    """Every ``alias_value_hash`` the resolver may have stored for these ids.
+
+    The resolver keys a ``user_id`` alias by a tenant-scoped hash of
+    ``<namespace>:<user_id>`` (``tenant:<tenant>``, each ``site:<site>`` the
+    id was seen under, or the bare id), and an ``anonymous_id`` alias by the
+    namespaced raw value. Older rows hold the raw value. Erasure has to match
+    all of them: matching only the raw value finds nothing for current rows.
+    """
+    from identity.identity.profile_identity import (
+        _namespaces_for_sdk_user,
+        _repository,
+        _scoped_user_id,
+        _user_id_hash,
+    )
+
+    repo = _repository(repository)
+    namespaces = await _namespaces_for_sdk_user(repo, tenant_id, user_id) if user_id else set()
+    namespaces |= {f"tenant:{tenant_id}", ""}
+    user_keys = {user_id} if user_id else set()
+    if user_id:
+        user_keys |= {_user_id_hash(tenant_id, _scoped_user_id(ns, user_id)) for ns in namespaces}
+    anon_keys = set()
+    if anonymous_id:
+        anon_keys = {anonymous_id} | {_scoped_user_id(ns, anonymous_id) for ns in namespaces}
+    return {"user_id": frozenset(k for k in user_keys if k),
+            "anonymous_id": frozenset(k for k in anon_keys if k)}
+
+
 async def resolve_subject(
     tenant_id: str, user_id: str, anonymous_id: Optional[str] = None,
 ) -> ErasureSubject:
     """Resolve the subject's canonical entity ids from the identity plane.
 
-    * owners of the ``user_id`` alias (stored un-hashed) are the subject;
+    * owners of the ``user_id`` alias (under every key the resolver stores it
+      by: see :func:`subject_alias_keys`) are the subject;
     * owners of the ``anonymous_id`` alias are included ONLY when that entity
       carries no ``user_id`` alias for a DIFFERENT user — a shared device that
       resolved to another identified person is never erased as this subject;
@@ -246,9 +331,14 @@ async def resolve_subject(
         )
         return {r["canonical_entity_id"] for r in rows if r.get("canonical_entity_id")}
 
-    entities |= await _owners("user_id", user_id)
+    keys = await subject_alias_keys(tenant_id, user_id, anonymous_id, repository=repo)
+    for key in sorted(keys["user_id"]):
+        entities |= await _owners("user_id", key)
     if anonymous_id:
-        for entity in await _owners("anonymous_id", anonymous_id):
+        anon_owners: set[str] = set()
+        for key in sorted(keys["anonymous_id"]):
+            anon_owners |= await _owners("anonymous_id", key)
+        for entity in sorted(anon_owners):
             user_aliases = await repo._aliases.find_many(  # noqa: SLF001
                 filters={
                     "tenant_id": tenant_id,
@@ -257,7 +347,8 @@ async def resolve_subject(
                 },
                 limit=_PAGE,
             )
-            if any(a.get("alias_value_hash") not in (None, "", user_id) for a in user_aliases):
+            if any(a.get("alias_value_hash") not in ({None, ""} | set(keys["user_id"]))
+                   for a in user_aliases):
                 continue  # another identified person's entity — not this subject
             entities.add(entity)
 
@@ -298,6 +389,85 @@ async def _delete_where(repo: Any, tenant_id: str, fields: Iterable[str], values
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+class ErasureTombstoneNotRecorded(RuntimeError):
+    """The ledger did not durably record an erasure tombstone; the plane must retry."""
+
+
+async def _tombstone_subject_vertices(tenant_id: str, vertex_ids: Iterable[str]) -> int:
+    """Tombstone the subject's own graph vertices and verify the ledger recorded it.
+
+    The ledger tombstone (``node_tombstoned``, reason ``dsr_erasure``) is what
+    ``graph_history_replay`` reads to serve history as structure only: earlier
+    versions stay in the preserved ledger, but their personal payload is hidden
+    from every reconstruction. Ledgered history can exist even while the global
+    gateway mode is ``off`` (some writers force ``shadow``), so the tombstone is
+    written with ``mode_override="shadow"`` in every rollout mode and its ledger
+    row is verified; a tombstone the ledger did not record raises
+    :class:`ErasureTombstoneNotRecorded` so the erasure job retries.
+
+    A graph upsert merges properties, so each personal property is blanked by
+    name; structural properties (ids, type, times) stay. Only vertices whose
+    tenant property equals ``tenant_id`` are touched. A vertex that already has
+    a recorded tombstone is skipped; one that was blanked by an earlier run but
+    never recorded is tombstoned again, so a retry repairs it.
+    """
+    from graph.temporal360.history_replay import ERASURE_REASON as HISTORY_ERASURE_REASON
+    from graph.temporal360.history_replay import STRUCTURAL_PROPERTIES, ErasureIndex
+    from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
+    from shared.graph.graph import Vertex, get_graph_client, tenant_of
+    from shared.graph.mutation_gateway import GraphMutationGateway
+    from shared.graph.mutation_intents import vertex_intent
+
+    client = get_graph_client()
+    ledger = GraphMutationLedgerRepository()
+    gateway = GraphMutationGateway(graph_client=client, ledger=ledger)
+    recorded = ErasureIndex.from_rows(
+        await ledger.list_erasure_records(tenant_id, HISTORY_ERASURE_REASON)
+    ).vertices
+    tombstoned = 0
+    for vertex_id in sorted(vertex_ids):
+        if vertex_id in recorded:
+            continue
+        vertex = await client.get_vertex(vertex_id)
+        if vertex is None or str(tenant_of(vertex.properties) or "") != tenant_id:
+            continue
+        blanked = {
+            key: (value if key in STRUCTURAL_PROPERTIES else None)
+            for key, value in vertex.properties.items()
+        }
+        blanked["erased"] = True
+        outcome = await gateway.apply(vertex_intent(
+            Vertex(vertex_type=vertex.vertex_type, vertex_id=vertex_id, properties=blanked),
+            operation="node_tombstoned",
+            tenant_id=tenant_id,
+            actor_id=ERASURE_ACTOR,
+            reason_code=ERASURE_REASON,
+            idempotency_key=f"dsr_erasure:{tenant_id}:{vertex_id}",
+        ), mode_override="shadow")
+        if not (outcome.ledger_recorded or outcome.deduplicated):
+            raise ErasureTombstoneNotRecorded(
+                f"erasure tombstone for a subject vertex was not recorded (tenant {tenant_id})"
+            )
+        tombstoned += 1
+    return tombstoned
+
+
+async def _delete_unlinked_aliases(repo: Any, tenant_id: str, alias_type: str,
+                                   values: Iterable[str]) -> int:
+    """Delete alias rows of ``alias_type`` with one of ``values`` that no entity owns."""
+    deleted = 0
+    for value in sorted(set(values)):
+        rows = await repo._aliases.find_many(  # noqa: SLF001
+            filters={"tenant_id": tenant_id, "alias_type": alias_type, "alias_value_hash": value},
+            limit=_PAGE,
+        )
+        for row in rows:
+            if row.get("tenant_id") == tenant_id and not row.get("canonical_entity_id") and row.get("id"):
+                await repo._aliases.delete(row["id"])  # noqa: SLF001
+                deleted += 1
+    return deleted
+
+
 async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Hard-delete the subject's identity-resolution rows + revoke graph edges.
 
@@ -311,38 +481,63 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
 
     tenant = subject.tenant_id
     ids = sorted(subject.entity_refs)
-    direct = [r for r in (subject.user_id, subject.anonymous_id) if r]
     repo = IdentityResolutionRepository()
+    keys = await subject_alias_keys(tenant, subject.user_id, subject.anonymous_id, repository=repo)
+    # The raw ids (older rows and un-hashed signal observations) plus every
+    # stored alias key, so a row never linked to a resolved entity is reached too.
+    direct = sorted({subject.user_id} | set(keys["user_id"])) if subject.user_id else []
 
-    # Aliases/observations owned by the subject's entities, plus the raw
-    # user_id / anonymous_id signal rows themselves (stored un-hashed) even
-    # when an alias was never linked to a resolved entity.
+    # Aliases/observations owned by the subject's entities, plus the
+    # user_id / anonymous_id alias and signal rows themselves (by every stored
+    # key) even when an alias was never linked to a resolved entity.
     alias_count = await _delete_where(
         repo._aliases, tenant, ["canonical_entity_id"], ids  # noqa: SLF001
     )
     alias_count += await _delete_where(
         repo._aliases, tenant, ["alias_value_hash"], direct  # noqa: SLF001
     )
+    # An anonymous id may be a shared device another identified person also
+    # resolved through: only its unlinked alias rows go here (the subject's own
+    # were removed with its entities above).
+    alias_count += await _delete_unlinked_aliases(repo, tenant, "anonymous_id", keys["anonymous_id"])
     observations = await _delete_where(
         repo._observations, tenant, ["canonical_entity_id"], ids  # noqa: SLF001
     )
     observations += await _delete_where(
-        repo._observations, tenant, ["signal_value_hash"], direct  # noqa: SLF001
+        repo._observations, tenant, ["signal_value_hash"],  # noqa: SLF001
+        sorted(set(direct) | ({subject.anonymous_id} if subject.anonymous_id else set())),
     )
 
     subjects = await _delete_where(repo._subjects, tenant, ["canonical_entity_id"], ids)  # noqa: SLF001
     clusters_v2 = await _delete_where(repo._clusters, tenant, ["canonical_entity_id"], ids)  # noqa: SLF001
     legacy_clusters = await _delete_where(IdentityClusterRepository(), tenant, ["entity_id"], ids)
     entities = await _delete_where(EntityRepository(), tenant, ["entity_id"], ids)
+    # WO-15: which tenant surfaces each erased entity spanned.
+    from tenancy.surfaces.identity_gate import EntitySurfaceRepository
+
+    entity_surfaces = await _delete_where(EntitySurfaceRepository(), tenant, ["canonical_entity_id"], ids)
 
     identity_edges = await _delete_where(
         repo._edges, tenant, ["source_entity_id", "target_entity_id"], ids  # noqa: SLF001
     )
     from shared.graph.graph import user_vertex_id
 
-    graph_revoked = await _revoke_graph_edges(
-        tenant, set(subject.refs) | {user_vertex_id(tenant, subject.user_id)},
-    )
+    subject_vertices = set(subject.refs) | {user_vertex_id(tenant, subject.user_id)}
+    # Reported-party vertices (trading observability, derivatives accounts) name a
+    # person ``entity:human:<ref>`` and an agent ``agent:<ref>``. Those ids are not
+    # tenant-scoped, so only their incident edges are revoked here (the revocation
+    # binds the tenant); the shared vertices themselves are not tombstoned.
+    party_vertices = {f"{prefix}{ref}" for ref in subject.refs
+                      for prefix in ("entity:human:", "agent:")}
+    graph_revoked = await _revoke_graph_edges(tenant, subject_vertices | party_vertices)
+    graph_tombstoned = await _tombstone_subject_vertices(tenant, subject_vertices)
+    history_checkpoints = await _purge_history_checkpoints(tenant)
+    # The DSR subject index maps the subject's refs to record ids; once every
+    # plane has run it only says the subject existed.
+    from governance.dsr_propagation.indexes import DSRSubjectIndexRepository
+
+    subject_index = await _delete_where(
+        DSRSubjectIndexRepository(), tenant, ["subject_ref"], sorted(subject.refs))
 
     return {
         IDENTITY_ALIASES_COMPONENT: Receipt(
@@ -351,15 +546,32 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
                     "identity_signal_observations": observations},
         ),
         IDENTITY_SUBJECTS_COMPONENT: Receipt(
-            records_impacted=subjects + clusters_v2 + legacy_clusters + entities,
+            records_impacted=(subjects + clusters_v2 + legacy_clusters + entities
+                              + subject_index + entity_surfaces),
             detail={"identity_subjects": subjects, "identity_clusters_v2": clusters_v2,
-                    "identity_clusters": legacy_clusters, "entities": entities},
+                    "identity_clusters": legacy_clusters, "entities": entities,
+                    "identity_entity_surfaces": entity_surfaces,
+                    "dsr_subject_index": subject_index},
         ),
         GRAPH_EDGES_COMPONENT: Receipt(
             records_impacted=identity_edges + graph_revoked,
-            detail={"identity_edges": identity_edges, "graph_edges_revoked": graph_revoked},
+            detail={"identity_edges": identity_edges, "graph_edges_revoked": graph_revoked,
+                    "graph_vertices_tombstoned": graph_tombstoned,
+                    "graph_history_checkpoints_deleted": history_checkpoints},
         ),
     }
+
+
+async def _purge_history_checkpoints(tenant_id: str) -> int:
+    """Delete the tenant's graph history checkpoints (C2).
+
+    A checkpoint is a raw replay snapshot, so after an erasure it could still
+    hold the subject's payload. Deleting every checkpoint for the tenant is
+    cheap (they are rebuilt from the ledger) and guarantees none outlives it.
+    """
+    from graph.temporal360.history_checkpoints import HistoryCheckpointStore
+
+    return await HistoryCheckpointStore().delete_tenant(tenant_id)
 
 
 async def _revoke_graph_edges(tenant_id: str, vertex_ids: Iterable[str]) -> int:
@@ -397,7 +609,8 @@ async def _revoke_graph_edges(tenant_id: str, vertex_ids: Iterable[str]) -> int:
                 subject_kind="entity",
                 subject_id=vertex_id,
                 reason_code=ERASURE_REASON,
-            ))
+            # Ledgered in every rollout mode: history redaction reads this row.
+            ), mode_override="shadow")
             revoked += 1
     return revoked
 
@@ -1023,6 +1236,16 @@ async def erase_connector_plane(subject: ErasureSubject) -> dict[str, Receipt]:
                 filters={"tenant_id": tenant, field_name: value}, limit=_PAGE,
             ))
     source_ids = sorted({s["id"] for s in sources if s.get("tenant_id") == tenant})
+    # Identity review records hang off these source identities (and the
+    # subject's entities); erase them while the ids are still known.
+    from governance.consent import domain_erasure as domain
+
+    review_counts = await domain.erase_component(
+        (domain.PENDING_REVIEW_SPEC, domain.EVIDENCE_ANCHOR_SPEC),
+        tenant, set(source_ids) | set(ids),
+    )
+    review_counts = await domain.erase_component(
+        (domain.STABLECOIN_LINK_SPEC,), tenant, ids, review_counts)
     claims = await identity._claims.delete_for_tenant_where(  # noqa: SLF001
         tenant, "source_identity_id", source_ids,
     )
@@ -1031,9 +1254,10 @@ async def erase_connector_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     )
     return {
         CONNECTOR_RECORDS_COMPONENT: Receipt(
-            records_impacted=tombstoned + source_count + claims,
+            records_impacted=tombstoned + source_count + claims + sum(review_counts.values()),
             detail={"comms_provider_identities": tombstoned,
-                    "source_identities": source_count, "identity_claims": claims},
+                    "source_identities": source_count, "identity_claims": claims,
+                    **review_counts},
         ),
     }
 
@@ -1560,7 +1784,7 @@ async def _erase_delegation_projection(tenant_id: str, grants: dict[str, dict]) 
     gateway = GraphMutationGateway(graph_client=get_graph_client())
     for vertex_id in sorted(vertex_ids):
         # A graph upsert merges properties, so each one is blanked by name.
-        await gateway.apply(vertex_intent(
+        outcome = await gateway.apply(vertex_intent(
             Vertex(vertex_type=VertexType.DELEGATION, vertex_id=vertex_id, properties={
                 "tenant_id": tenant_id, "delegation_id": "", "grantor_entity_id": "",
                 "grantee_entity_id": "", "starts_at": None, "ends_at": None, "revoked_at": None,
@@ -1570,7 +1794,14 @@ async def _erase_delegation_projection(tenant_id: str, grants: dict[str, dict]) 
             tenant_id=tenant_id,
             actor_id=ERASURE_ACTOR,
             reason_code=ERASURE_REASON,
-        ))
+        # Ledgered in every rollout mode: history redaction reads this row.
+        ), mode_override="shadow")
+        # Verified before the grant rows go: they are how a retry finds these
+        # vertices, so an unrecorded tombstone must fail the plane now.
+        if not (outcome.ledger_recorded or outcome.deduplicated):
+            raise ErasureTombstoneNotRecorded(
+                f"erasure tombstone for a delegation vertex was not recorded (tenant {tenant_id})"
+            )
     return revoked
 
 
@@ -1603,8 +1834,8 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
 
     async def rows_by_id(repo: Any, *fields: str) -> dict[str, dict]:
         found: dict[str, dict] = {}
-        for field in fields:
-            for row in await _rows_naming(repo, tenant, field, refs):
+        for field_name in fields:
+            for row in await _rows_naming(repo, tenant, field_name, refs):
                 found[str(row.get("id") or row.get("delegation_id") or row.get("agent_id"))] = row
         return found
 
@@ -1612,7 +1843,12 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
     grants_asserted = await rows_by_id(delegations, "asserted_by_entity_id", "revoked_by_entity_id")
     agents_owned = await rows_by_id(configs, "owner_entity_id", "asserted_by_entity_id")
     agents_subject = await rows_by_id(configs, "agent_id")
-    declared = await rows_by_id(bindings, "principal_entity_id", "agent_entity_id")
+    # claim_ref holds a signed-in user id for aether_user identity bindings.
+    declared = await rows_by_id(bindings, "principal_entity_id", "agent_entity_id", "claim_ref")
+    from actions.agent_lineage.calibration import CalibrationLabelRepository
+
+    label_repo = CalibrationLabelRepository()
+    labels = await rows_by_id(label_repo, "principal_entity_id")
     verdicts = await rows_by_id(adjudications, "agent_entity_id")
     verdicts_by = await rows_by_id(adjudications, "adjudicated_by")
     identity_bindings = AgentDeploymentIdentityBindingRepository()
@@ -1622,7 +1858,7 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
         (store, ref) for ref in refs
         for store in (AGENT_LINEAGE_COMPONENT, *READ_MODEL_TABLES, "delegations", "agent_configs",
                       "risk_signals", "agent_lineage_principal_bindings", "agent_lineage_adjudications",
-                      "agent_deployment_identity_bindings")
+                      "agent_deployment_identity_bindings", "agent_lineage_calibration_labels")
     }
     for grant_id, row in {**grants, **grants_asserted}.items():
         checks.add(("delegations", grant_id))
@@ -1655,7 +1891,7 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
     changed = await _erase_delegation_projection(tenant, grants)
     for repo, rows in (
         (delegations, grants), (configs, agents_subject), (bindings, declared), (adjudications, verdicts),
-        (identity_bindings, bound),
+        (identity_bindings, bound), (label_repo, labels),
     ):
         for row_id in rows:
             if await repo.delete(row_id):
@@ -1725,6 +1961,424 @@ async def erase_pattern_discovery_plane(subject: ErasureSubject) -> dict[str, Re
     )}
 
 
+async def erase_venue_account_links_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete the subject's tenant venue account links, revoking their grants and credentials.
+
+    Links are keyed by the tenant's subject id, so every subject ref is tried;
+    deletion is tenant-exact and idempotent. An active legal hold on
+    ``venue_account_links`` for any subject ref skips the plane.
+    """
+    from repositories.repos import VenueAccountLinkRepository
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "venue_account_links", ref)
+        if hold is not None:
+            return {VENUE_ACCOUNT_LINKS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+
+    from value.derivatives.account_links import VenueAccountLinkService
+
+    # The service revokes each link's grant (no further raw admission) and
+    # deletes its stored credential before the rows go.
+    service = VenueAccountLinkService(repo=VenueAccountLinkRepository())
+    deleted = 0
+    for ref in sorted(subject.refs):
+        deleted += int(await service.erase_subject(subject.tenant_id, ref))
+    return {VENUE_ACCOUNT_LINKS_COMPONENT: Receipt(
+        records_impacted=deleted,
+        requires_recompute=bool(deleted),
+        detail={"venue_account_links": deleted},
+    )}
+
+
+async def erase_semantic_facts_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete semantic facts naming the subject as actor, principal or object.
+
+    Facts are derived from Bronze, so the Bronze plane's erasure removes their
+    source; this removes the derived copy. An active legal hold on
+    ``semantic_facts`` for any subject ref skips the plane.
+    """
+    from shared.semantic.store import SemanticFactStore
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "semantic_facts", ref)
+        if hold is not None:
+            return {SEMANTIC_FACTS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    deleted = await SemanticFactStore().erase_subject(subject.tenant_id, subject.refs)
+    return {SEMANTIC_FACTS_COMPONENT: Receipt(
+        records_impacted=int(deleted), requires_recompute=bool(deleted),
+        detail={"semantic_facts": int(deleted)},
+    )}
+
+
+async def erase_propagation_runs_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete saved propagation runs that name the subject.
+
+    A run is derived intelligence over many subjects; one naming the erased
+    subject is deleted whole rather than redacted, because its metrics and
+    classification were computed with that subject. An active legal hold on
+    ``propagation_runs`` for any subject ref skips the plane.
+    """
+    from intelligence.propagation.runs import PropagationRunStore
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "propagation_runs", ref)
+        if hold is not None:
+            return {PROPAGATION_RUNS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    store = PropagationRunStore()
+    deleted = 0
+    for ref in sorted(subject.refs):
+        deleted += int(await store.erase_subject(subject.tenant_id, ref))
+    return {PROPAGATION_RUNS_COMPONENT: Receipt(
+        records_impacted=deleted,
+        requires_recompute=False,
+        detail={"propagation_runs": deleted},
+    )}
+
+
+async def _erase_domain_component(subject: ErasureSubject, component: str,
+                                  specs: tuple, *, recompute: bool = False) -> dict[str, Receipt]:
+    """Erase one domain-module component (``governance/consent/domain_erasure.py``).
+
+    Exact subject refs only; an active legal hold on any of the component's
+    tables for any subject ref skips the component.
+    """
+    from governance.consent import domain_erasure as domain
+
+    hold = await domain.held_by(subject.tenant_id, domain.tables_of(specs), subject.refs)
+    if hold is not None:
+        return {component: Receipt(
+            status="skipped_legal_hold",
+            policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+            blocked_reason=str(hold.get("reason") or "legal hold"),
+        )}
+    counts = await domain.erase_component(specs, subject.tenant_id, subject.refs)
+    total = sum(counts.values())
+    return {component: Receipt(records_impacted=total, requires_recompute=recompute and bool(total),
+                               detail=dict(counts))}
+
+
+async def erase_agentic_observability_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """An agent subject's inboxes, messages, accounts, brokerages and x402 records."""
+    from governance.consent.domain_erasure import AGENTIC_OBSERVABILITY_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENTIC_OBSERVABILITY_COMPONENT, AGENTIC_OBSERVABILITY_SPECS)
+
+
+async def erase_financial_holdings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """The subject's cross-domain accounts and their records, business events,
+    identity links and RWA holdings."""
+    from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS
+
+    return await _erase_domain_component(
+        subject, FINANCIAL_HOLDINGS_COMPONENT, FINANCIAL_HOLDINGS_SPECS, recompute=True)
+
+
+async def erase_agent_correlation_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Correlation observations naming the subject and their key index rows."""
+    from governance.consent.domain_erasure import AGENT_CORRELATION_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENT_CORRELATION_COMPONENT, AGENT_CORRELATION_SPECS)
+
+
+async def erase_agent_communication_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Agent communication observations naming the subject and their captured bodies."""
+    from governance.consent.domain_erasure import AGENT_COMMUNICATION_SPECS
+
+    return await _erase_domain_component(
+        subject, AGENT_COMMUNICATION_COMPONENT, AGENT_COMMUNICATION_SPECS)
+
+
+async def erase_agent_session_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Agent sessions the subject imported.
+
+    The hashed ID of each stays in ``agent_session_erasures``, with no person or
+    content, so the same file cannot bring the session back. It is written first:
+    an import that overlaps the erasure then meets the block.
+    """
+    from actions.agent_sessions.store import AgentSessionStore
+    from governance.consent.domain_erasure import AGENT_SESSION_SPECS, held_by, tables_of
+
+    if await held_by(subject.tenant_id, tables_of(AGENT_SESSION_SPECS), subject.refs) is None:
+        for ref in sorted(subject.refs):
+            await AgentSessionStore().block_reimport(subject.tenant_id, ref)
+    return await _erase_domain_component(subject, AGENT_SESSION_COMPONENT, AGENT_SESSION_SPECS)
+
+
+async def erase_ai_visibility_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Remove mined buyer questions whose source (a call, a ticket) names the subject.
+
+    Mined questions are already redacted and keep only an opaque ``source_ref``;
+    a tenant that mines with subject ids as refs gets those questions removed
+    from every question set. An active legal hold on
+    ``ai_visibility_question_sets`` for any subject ref skips the plane.
+    """
+    from intelligence.ai_visibility.store import erase_source_refs
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
+    for ref in sorted(subject.refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, "ai_visibility_question_sets", ref)
+        if hold is not None:
+            return {AI_VISIBILITY_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    removed = await erase_source_refs(subject.tenant_id, sorted(subject.refs))
+    return {AI_VISIBILITY_COMPONENT: Receipt(records_impacted=removed, policy_decision_id="ai_visibility_source_refs")}
+
+
+async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Replace the subject as reviewer, requester, sponsor, actor or grantor in work evidence.
+
+    Cases, verdicts, events and grants stay countable for the tenant's
+    scorecard; who made them does not survive, and a verdict's note goes with
+    its reviewer. An active legal hold for any subject ref on any table the
+    plane rewrites skips the whole plane.
+    """
+    from intelligence.work_evidence.store import erase_subject_refs, held_tables
+    from shared.storage.lifecycle import StorageLifecycle
+
+    # Work-evidence writers name a signed-in person as ``user:<id>`` (an annotating reviewer,
+    # a disclosure's authorizer), so the subject's user id is matched in that form as well.
+    refs = sorted(set(subject.refs) | {f"user:{subject.user_id}"} if subject.user_id else set(subject.refs))
+    lifecycle = StorageLifecycle()
+    for resource_type, ref in itertools.product(held_tables(), refs):
+        hold = await lifecycle.active_hold(subject.tenant_id, resource_type, ref)
+        if hold is not None:
+            return {WORK_EVIDENCE_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    changed = await erase_subject_refs(subject.tenant_id, refs)
+    return {WORK_EVIDENCE_COMPONENT: Receipt(records_impacted=changed, policy_decision_id="work_evidence_subject_refs")}
+
+
+async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Risk assessments and signals (every source), recommendations with their
+    feedback, outcomes, fraud and fleet hypotheses, exploration snapshots and
+    external outcome events naming the subject."""
+    from governance.consent.domain_erasure import INTELLIGENCE_FINDINGS_SPECS
+
+    return await _erase_domain_component(
+        subject, INTELLIGENCE_FINDINGS_COMPONENT, INTELLIGENCE_FINDINGS_SPECS, recompute=True)
+
+
+async def erase_subject_app_state_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Noesis conversations the subject had or that name them (by principal, an
+    exact reference anywhere, or a whole-token mention in a message), reward
+    rows naming them, and their display preferences: hard delete."""
+    from governance.consent.domain_erasure import SUBJECT_APP_STATE_SPECS
+
+    return await _erase_domain_component(subject, SUBJECT_APP_STATE_COMPONENT, SUBJECT_APP_STATE_SPECS)
+
+
+async def pseudonymize_audit_subject_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Legal-retention audit rows (the recommendation-execution log and identity
+    decision evidence) are kept; the subject's references in their person
+    fields are replaced with a keyed, tenant-scoped pseudonym. A legal hold on
+    either table for any subject ref skips the plane, keeping the rows as they
+    were recorded."""
+    from governance.consent import domain_erasure as domain
+
+    tables = [spec.table for spec in domain.AUDIT_PSEUDONYM_SPECS]
+    hold = await domain.held_by(subject.tenant_id, tables, subject.refs)
+    if hold is not None:
+        return {AUDIT_SUBJECT_PSEUDONYMS_COMPONENT: Receipt(
+            status="skipped_legal_hold",
+            policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+            blocked_reason=str(hold.get("reason") or "legal hold"),
+        )}
+    counts = await domain.pseudonymize_component(domain.AUDIT_PSEUDONYM_SPECS, subject.tenant_id, subject.refs)
+    return {AUDIT_SUBJECT_PSEUDONYMS_COMPONENT: Receipt(
+        records_impacted=sum(counts.values()), detail=dict(counts),
+        policy_decision_id="storage_policy:audit_tables:legal/pseudonymize_subject")}
+
+
+#: Every store the session-episode plane deletes from; a hold on any keeps all.
+_SESSION_EPISODE_HOLD_RESOURCES = (
+    "episode_session_index",
+    "episode_source_event_index",
+    "episode_conversion_outcome_index",
+)
+
+
+async def erase_activity_session_episodes_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Hard-delete the subject's person-session episodes and the indexes naming them.
+
+    The session producer records one ``activity_session`` episode per identified
+    person per session (subject ``user:<profile id>``) and two indexes: the
+    ``(person, session) -> episode`` map and the ``source event -> episode`` map.
+    All three name the person or their activity, so all three go, as does every
+    ``conversion -> [(episode, outcome)]`` index row that links one of the
+    erased episodes (the conversion linker's exact episode links). Episodes are
+    found both through the index and by subject, so an episode whose index row
+    was never written is still erased. An active legal hold on any of the
+    stores this plane deletes from (``episode_session_index``,
+    ``episode_source_event_index`` or ``episode_conversion_outcome_index``)
+    covering any subject ref, or resource-wide, skips the whole plane.
+    """
+    from journeys.measurement.episodes.reference_linker import EpisodeSourceEventIndex
+    from journeys.measurement.episodes.session_producer import (
+        SESSION_EPISODE_KIND,
+        EpisodeSessionIndex,
+    )
+    from shared.backend_interpretation.stores import EpisodeStore
+    from shared.storage.lifecycle import StorageLifecycle
+
+    tenant = subject.tenant_id
+    ids = sorted(subject.entity_refs)
+    lifecycle = StorageLifecycle()
+    for resource_type, ref in itertools.product(_SESSION_EPISODE_HOLD_RESOURCES, ids):
+        hold = await lifecycle.active_hold(tenant, resource_type, ref)
+        if hold is not None:
+            return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+
+    session_index = EpisodeSessionIndex()
+    episode_ids: set[str] = set()
+    for profile_id in ids:
+        offset = 0
+        while True:
+            page = await session_index.find_many(
+                filters={"tenant_id": tenant, "profile_id": profile_id}, limit=500, offset=offset,
+            )
+            episode_ids.update(
+                r["episode_id"] for r in page
+                if r.get("tenant_id") == tenant and isinstance(r.get("episode_id"), str)
+            )
+            if len(page) < 500:
+                break
+            offset += 500
+
+    store = EpisodeStore()
+    for profile_id in ids:
+        for record in await store.list_for_subject(tenant, "user", profile_id):
+            if record.kind == SESSION_EPISODE_KIND:
+                episode_ids.add(record.episode_id)
+
+    episodes = 0
+    for episode_id in sorted(episode_ids):
+        record = await store.get(tenant, episode_id)
+        # Only this person's session episodes, never another subject's or kind's.
+        if (record is None or record.kind != SESSION_EPISODE_KIND
+                or record.subject.kind != "user" or record.subject.id not in ids):
+            continue
+        if await store.delete(tenant, episode_id):
+            episodes += 1
+    index_rows = await session_index.delete_for_tenant_where(tenant, "profile_id", ids)
+    event_index_rows = (
+        await EpisodeSourceEventIndex().delete_for_tenant_where(tenant, "episode_id", sorted(episode_ids))
+        if episode_ids else 0
+    )
+    conversion_index_rows = (
+        await _erase_conversion_episode_links(tenant, episode_ids) if episode_ids else 0
+    )
+    return {ACTIVITY_SESSION_EPISODES_COMPONENT: Receipt(
+        records_impacted=episodes + index_rows + event_index_rows + conversion_index_rows,
+        requires_recompute=False,
+        detail={
+            "activity_session_episodes": episodes,
+            "episode_session_index": index_rows,
+            "episode_source_event_index": event_index_rows,
+            "episode_conversion_outcome_index": conversion_index_rows,
+        },
+    )}
+
+
+async def _erase_conversion_episode_links(tenant: str, episode_ids: set[str]) -> int:
+    """Delete every conversion index row that links one of ``episode_ids``.
+
+    A row is keyed by conversion and lists its episodes, so the tenant's rows
+    are scanned (paged) and a row naming any erased episode is deleted whole.
+    """
+    from journeys.measurement.episodes.conversion_linker import EpisodeConversionOutcomeIndex
+
+    index = EpisodeConversionOutcomeIndex()
+    doomed: list[str] = []
+    offset = 0
+    while True:
+        page = await index.find_many(filters={"tenant_id": tenant}, limit=500, offset=offset)
+        for row in page:
+            links = row.get("links") if isinstance(row, dict) else None
+            if (
+                row.get("tenant_id") == tenant
+                and isinstance(row.get("conversion_id"), str)
+                and isinstance(links, list)
+                and any(isinstance(link, dict) and link.get("episode_id") in episode_ids
+                        for link in links)
+            ):
+                doomed.append(index._key(tenant, row["conversion_id"]))
+        if len(page) < 500:
+            break
+        offset += 500
+    deleted = 0
+    for key in doomed:
+        if await index.delete(key):
+            deleted += 1
+    return deleted
+
+
+async def erase_subject_computed_results_plane(subject: Any) -> dict[str, Receipt]:
+    """Hard-delete computed results whose subject is the erased person.
+
+    Producers such as the commerce value producer persist a person's own
+    totals as computed results with subject dimensions ``entity:<id>``. Active
+    and superseded results, and the restatement rows naming them, are deleted
+    for each of the subject's entity refs, within the tenant. An active legal
+    hold on ``computed_results`` for any subject ref skips the plane.
+    """
+    from intelligence.computation.repositories import get_computation_repository
+    from shared.storage.lifecycle import StorageLifecycle
+
+    tenant = subject.tenant_id
+    ids = sorted(subject.entity_refs)
+    lifecycle = StorageLifecycle()
+    for ref in ids:
+        hold = await lifecycle.active_hold(tenant, "computed_results", ref)
+        if hold is not None:
+            return {SUBJECT_COMPUTED_RESULTS_COMPONENT: Receipt(
+                status="skipped_legal_hold",
+                policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"),
+            )}
+    repo = get_computation_repository()
+    results = restatements = 0
+    for ref in ids:
+        deleted = await repo.delete_for_subject(tenant, "entity", ref)
+        results += deleted["computed_results"]
+        restatements += deleted["computation_restatements"]
+    return {SUBJECT_COMPUTED_RESULTS_COMPONENT: Receipt(
+        records_impacted=results + restatements,
+        requires_recompute=False,
+        detail={"computed_results": results, "computation_restatements": restatements},
+    )}
+
+
 # Entity-keyed planes, run in this order before the identity plane. The ML
 # artifact assessment is sequenced by the job right after ``feature_rows``
 # (it reads the feature plane's training-eligible count).
@@ -1758,6 +2412,29 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ),
     ("agent_lineage", (AGENT_LINEAGE_COMPONENT,), erase_agent_lineage_plane),
     ("pattern_discovery", (PATTERN_DISCOVERY_COMPONENT,), erase_pattern_discovery_plane),
+    ("venue_account_links", (VENUE_ACCOUNT_LINKS_COMPONENT,), erase_venue_account_links_plane),
+    ("propagation_runs", (PROPAGATION_RUNS_COMPONENT,), erase_propagation_runs_plane),
+    ("semantic_facts", (SEMANTIC_FACTS_COMPONENT,), erase_semantic_facts_plane),
+    ("agentic_observability", (AGENTIC_OBSERVABILITY_COMPONENT,), erase_agentic_observability_plane),
+    ("financial_holdings", (FINANCIAL_HOLDINGS_COMPONENT,), erase_financial_holdings_plane),
+    ("agent_correlation", (AGENT_CORRELATION_COMPONENT,), erase_agent_correlation_plane),
+    ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
+    ("agent_sessions", (AGENT_SESSION_COMPONENT,), erase_agent_session_plane),
+    ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
+    ("work_evidence", (WORK_EVIDENCE_COMPONENT,), erase_work_evidence_plane),
+    ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
+    ("subject_app_state", (SUBJECT_APP_STATE_COMPONENT,), erase_subject_app_state_plane),
+    ("audit_subject_pseudonyms", (AUDIT_SUBJECT_PSEUDONYMS_COMPONENT,), pseudonymize_audit_subject_plane),
+    (
+        "activity_session_episodes",
+        (ACTIVITY_SESSION_EPISODES_COMPONENT,),
+        erase_activity_session_episodes_plane,
+    ),
+    (
+        "subject_computed_results",
+        (SUBJECT_COMPUTED_RESULTS_COMPONENT,),
+        erase_subject_computed_results_plane,
+    ),
     ("cached_views", (CACHED_VIEWS_COMPONENT,), erase_cached_views_plane),
 )
 ML_ARTIFACT_COMPONENTS = (TRAINING_DATASETS_COMPONENT, MODEL_ARTIFACTS_COMPONENT)

@@ -15,15 +15,16 @@ reviewed_source_commits:
     reason: "Reviewed the CSV Rights Authority import-admission change. This runbook now describes the required purposes/source grant, fail-closed no-write behavior, persisted attempt history, and recovery path."
   - commit: "af851e21c"
     reason: "Reviewed commit failure and retry handling for missing graph-ledger Rights ancestry, including repair of an already projected same-commit edge."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
 source_hashes:
-  "services/api/ingestion/imports/commit.py": "sha256:8c9a53efb8ff51e7a28a301ca2d047d91c8732bc49782608ac547c1f596a9cf8"
+  "services/api/ingestion/imports/commit.py": "sha256:b493c07c8e9b0756f6b979d4411d2a88a1fb2a3c9f3cbdb6cea29a8937604d7c"
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
-  "services/api/ingestion/imports/service.py": "sha256:6d9c346282442e8af10b462367ebb187ca0d574521fe5f13b2f68152aeeacd98"
-  "services/api/repositories/graph_mutation_ledger.py": "sha256:b347022c798f92360a89fb13cae1a2086792510cd37cb9b92c3ddc9988640f31"
+  "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
+  "services/api/repositories/graph_mutation_ledger.py": "sha256:e21bf715cd4d5fd1d0e1e0e4d2051a2f81b295946d3100d87cbec292370c1f13"
   "services/api/repositories/imports_repo.py": "sha256:6bdc0f6089e66d63b93456e5cf99b79653b896a338e3548f19551c48ae3c4f0e"
-  "services/api/shared/graph/graph.py": "sha256:455fee6db2e5a19392a8fd86e9084b41a5fe26291f139952a70a54ed1bce089d"
-  "services/api/shared/graph/mutation_gateway.py": "sha256:0539972689a73905af7f29440cfc4331883b8979ba2c7e8293cd876fb74e07ea"
+  "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
+  "services/api/shared/graph/mutation_gateway.py": "sha256:69452d84207d19d028a52e087958df50e35b1ffdbfa3bc84ec6f0eba62700c9b"
 ---
 
 # Runbook — Tenant Import Failures
@@ -199,12 +200,28 @@ Common reasons include `approver_missing`, `source_grant_missing_or_ambiguous`,
 `rights_authority_unavailable`, `grant_store_not_durable`, and
 `grant_store_unavailable`. Policy-specific denial codes may also be present.
 
+An import created without a `source_id` (the onboarding panel and the
+Imports page) uses the tenant's file-imports source
+`tenant_file_imports:<tenant>`; its `organization_system` grant is created once,
+on the first such import. If that grant could not be created (the grant store
+was unavailable; `import_file_source_grants_created_total` did not move and the
+API logged `file-imports grant unavailable`), the import has no `source_id` and
+its commit is denied with `source_grant_missing_or_ambiguous`: start a new
+import once the store is healthy. A tenant that revoked the file-imports grant
+is never re-granted automatically.
+
 Have the tenant administrator establish or restore an active grant for the
 exact source through the Rights Authority workflow, or have the platform owner
 repair the configured durable rights store. Then requeue the failed import so
 the retry records fresh decisions. Do not edit import rows or rights ledgers
 directly. A refusal before data writes is expected fail-closed behavior; a
 successful HTTP or job acknowledgement alone is not proof of graph hydration.
+
+### Accepted import stuck at `awaiting_approval`
+`POST /v1/imports/{id}/accept` approves and enqueues the commit only for a
+caller with `admin`; a `write`-only caller's import is mapped and validated and
+waits. An admin approves it (`POST /v1/imports/{id}/approve`) and commits
+(`POST /v1/imports/{id}/commit`), or opens it on the Imports page.
 
 ### `partially_committed`
 Some rows failed a transform at commit time (rare — validation runs first). The
@@ -219,7 +236,15 @@ tenant — the uploaded file bytes are never touched, so the import can be
 corrected and re-committed via **replay**. A commit with more than 10,000
 matching Bronze rows is refused before graph or Bronze mutation; escalate the
 case for an approved recovery plan rather than deleting rows directly.
-This import rollback does not remove the commit's best-effort
+Rollback deletes the import's canonical semantic facts
+(`semantic_facts_deleted` in the rollback manifest; a later commit or replay
+re-derives them). It retracts the declared-address location facts the commit
+made active (soft revoke, `location_facts_retracted`) and expires their
+`LOCATED_AT` / `UNDER_JURISDICTION` edges unless another active fact of the same
+entity still needs the edge. A fact that was already active before the commit is
+left alone, and a fact the import superseded is not reinstated (a new
+observation re-establishes it). Replay retracts the prior commit's location
+facts before re-staging, so the replay commit owns them. It does not remove the commit's best-effort
 `silver_import_facts` projection; do not treat rollback success as proof of
 Silver cleanup. Escalate any required Silver cleanup for an approved recovery
 plan.

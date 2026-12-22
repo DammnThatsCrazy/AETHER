@@ -13,7 +13,7 @@ source_hashes:
   "services/api/intelligence/noesis/models.py": "sha256:8074780a825f74e9bfbb7de48517e42a9e235ea52a3f68b6d4bddca200795700"
   "services/api/intelligence/noesis/provider.py": "sha256:a391409eba9cc92102f93082ded535354fad7c73ba34f4c7e4c7d7444b930244"
   "services/api/intelligence/noesis/routes.py": "sha256:aab16a72c04293078fb629ed0d15518e19a6a681ae4081293599ec3be3d6ea76"
-  "services/api/intelligence/noesis/service.py": "sha256:81aee501e9730ff10210e3514fa14bf0f25e8193322ba0e43d56f08a5c49cdb2"
+  "services/api/intelligence/noesis/service.py": "sha256:0165390cfb24980d9cae111cfe1e70f4a49ba521d395cb06cf12252b8906e615"
 ---
 
 # Noesis
@@ -116,6 +116,9 @@ which builds the read model with the same bounded Silver read and governance
 inputs as `GET /v1/agent/agents/{agent_ref}/behavior`. A disabled registry
 returns `service_disabled`, a caller without `agent:manage` gets `forbidden`
 (nothing is read), and fleet-wide scope or a missing agent ref asks the user to refine.
+A canonical Agent id is read under its one bound runtime reference, limited to the
+deployments that binding names; when several are
+bound, or the binding cannot be read, the answer says so and `sufficient=False`.
 No observed facts gives `sufficient=False`, which does not mean the agent is inactive.
 
 Any prompt that does not match a supported intent falls back to a safe refinement response. Unsupported intents never execute.

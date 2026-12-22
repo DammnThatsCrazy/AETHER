@@ -14,8 +14,10 @@ import {
 } from '@aether-app/features/graph/use-graph-data';
 import type { GraphNode, GraphEdge } from '@aether-app/components/graph/graph-canvas';
 import { PathInspector } from '@aether-app/components/graph/path-inspector';
-import type { RelationshipPath, PathExplanation, PathMode } from '@aether/shared/operational-intelligence';
+import type { RelationshipPath, PathExplanation, PathMode } from '@olympuslabs/aether-shared/operational-intelligence';
 import { api } from '@aether-app/lib/api/endpoints';
+import { AttributionGraphPanel } from '@aether-app/features/campaigns/attribution-graph-panel';
+import { isFeatureEnabled } from '@aether-app/lib/featureFlags';
 
 // ── Tenant ID resolution ──────────────────────────────────────────────────────
 
@@ -465,6 +467,10 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
   const navigate = useNavigate();
   const deepLinkedEntity = searchParams.get('entity') ?? searchParams.get('selected_entity');
   const deepLinkedCluster = searchParams.get('cluster');
+  const attributionCampaign = searchParams.get('overlay') === 'campaign' && isFeatureEnabled('attribution_graph_v1')
+    ? searchParams.get('campaign')
+    : null;
+  const attributionConversion = attributionCampaign ? searchParams.get('conversion') : null;
 
   // Declared before useGraphData so they can be passed as options
   const [replayDate, setReplayDate] = useState<string | null>(null);
@@ -763,6 +769,10 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
         <div className="text-xs px-3 py-2 rounded bg-warning/10 border border-warning/30 text-warning">
           Graph shows the first 500 entities. Relationships may be partial. Use filters or zoom to a specific cluster to see complete data.
         </div>
+      )}
+
+      {attributionCampaign && (
+        <AttributionGraphPanel campaignId={attributionCampaign} conversionId={attributionConversion} />
       )}
 
       {/* Toolbar */}

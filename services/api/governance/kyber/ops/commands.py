@@ -344,6 +344,7 @@ class CommandService:
         policy_decision_id: Optional[str] = None,
         dry_run: bool = False,
         metadata: Optional[dict[str, Any]] = None,
+        owner_approval_pending: bool = False,
     ) -> CommandRequest:
         """Record one intent to change state, with everything needed to judge it.
 
@@ -409,7 +410,11 @@ class CommandService:
                 metadata=dict(metadata or {}),
             )
 
-            stepped_up = await self._assert_step_up(spec, session_id)
+            # The platform agent only drafts here. The gap stays open on the
+            # command until the owner's approval closes it at execution.
+            stepped_up = (
+                False if owner_approval_pending else await self._assert_step_up(spec, session_id)
+            )
             command.step_up_verified = stepped_up
 
             # Assessed BEFORE anything is approved, and an unavailable assessment
@@ -456,8 +461,11 @@ class CommandService:
                 )
 
             templates = list(role_template_ids or ())
-            command.metadata.setdefault("founder_authority", approval_policy.is_founder(templates))
-            command.metadata.setdefault("role_template_ids", templates)
+            # Assigned, never defaulted: ``metadata`` arrives from the caller, who
+            # must not be able to declare their own authority.
+            command.metadata["founder_authority"] = approval_policy.is_founder(templates)
+            command.metadata["role_template_ids"] = templates
+            command.metadata.pop("owner_approval", None)
             if typed_confirmation is not None:
                 command.metadata["typed_confirmation"] = typed_confirmation
 
@@ -664,6 +672,41 @@ class CommandService:
         await self._persist(command)
         logger.info(
             f"kyber: command {command_id} approved by {approver_id}; remaining gaps={gaps}"
+        )
+        return command
+
+    async def apply_owner_approval(
+        self, command_id: str, *, owner_id: str, action_id: str
+    ) -> CommandRequest:
+        """Close the gaps only a person can close, on the owner's approval.
+
+        The owner saw this command, its targets, its blast radius and its dry
+        run, and approved executing exactly it. That stands for the step-up,
+        the founder authority and the typed confirmation. A missing dry run,
+        rollback plan or blast radius is not the owner's to wave through and
+        still blocks.
+        """
+        command = await self.require(command_id)
+        if command.status in _TERMINAL_STATUSES:
+            return command
+        command.step_up_verified = True
+        command.approval_mode = "solo"
+        command.required_approvals = 0
+        command.approvals.append(
+            {"approver_id": owner_id, "role_template_ids": ["founder_operator"],
+             "approved_at": now_iso(), "agent_action_id": action_id}
+        )
+        command.metadata.update(
+            founder_authority=True, typed_confirmation=command.command_type,
+            owner_approval=action_id,
+        )
+        command.metadata["approval_gaps"] = approval_policy.approval_gaps(
+            command, require_command_spec(command.command_type)
+        )
+        await self._persist(command)
+        await self._audit(
+            command, actor_id=owner_id, event_type="kyber.command.approved", action="approve",
+            metadata={"agent_action_id": action_id},
         )
         return command
 

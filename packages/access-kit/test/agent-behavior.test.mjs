@@ -45,12 +45,31 @@ test('operation table keeps read as the default and declares agent:manage only f
   assert.deepEqual(accessOperationIds, [
     'account.context', 'entities.list', 'entities.get', 'entities.neighborhood',
     'agent_access.observed.list', 'agent_access.observed.overview', 'agent_access.observed.get',
-    'agents.behavior', 'agents.decision', 'experience360.frame.get', 'usage.summary',
+    'agents.behavior', 'agents.decision', 'experience360.frame.get',
+    'profile360.get', 'profile360.slot.get', 'profile360.evidence.get', 'profile360.search',
+    'records.entity.get', 'records.relationship.get',
+    'governed.sources', 'governed.connection', 'governed.coverage', 'governed.lineage',
+    'governed.graph_changes',
+    'attribution.timeline', 'attribution.task_chain', 'attribution.findings', 'attribution.finding',
+    'origins.explain', 'origins.coverage',
+    'communications.observations', 'communications.observation', 'communications.message',
+    'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
+    'usage.summary',
+    'ads.sources', 'campaigns.list', 'campaigns.show', 'visibility.overview', 'visibility.gaps',
+    'executions.explain', 'devices.list',
+    'attribution.explain_conversion', 'attribution.conversions', 'attribution.campaign_graph', 'attribution.coverage',
+    'trading.activity', 'trading.agent', 'trading.reconciliation', 'trading.coverage', 'trading.platforms', 'trading.classify',
   ]);
+  const campaignReads = new Set(['ads.sources', 'attribution.explain_conversion', 'attribution.conversions',
+    'attribution.campaign_graph', 'attribution.coverage']);
   const permissions = Object.fromEntries(listAccessOperations()
     .map(({ id, required_server_permission }) => [id, required_server_permission]));
   for (const id of accessOperationIds) {
-    assert.equal(permissions[id], id.startsWith('agents.') ? 'agent:manage' : 'read', id);
+    const expected = id.startsWith('agents.') ? 'agent:manage'
+      : id.startsWith('communications.') ? 'agent_behavior'
+        : campaignReads.has(id) ? 'campaign:read'
+          : id.startsWith('visibility.') ? 'analytics' : 'read';
+    assert.equal(permissions[id], expected, id);
   }
   assert.deepEqual(getAccessOperation('agents.behavior'), {
     id: 'agents.behavior',
@@ -61,6 +80,7 @@ test('operation table keeps read as the default and declares agent:manage only f
     owner: 'agent_behavior',
     cli: 'aether agents behavior show',
     mcp: 'agents_behavior',
+    delegated: true,
     mcp_invoke: 'access_invoke_read',
     authorization: 'server_decides_per_request',
   });

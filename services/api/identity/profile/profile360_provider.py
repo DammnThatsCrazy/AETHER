@@ -40,21 +40,28 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PRODUCT_360_SURFACE_DEFINITIONS,
     PROJECTION_SECTION_STATES,
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
-from shared.temporal.instant import parse_instant_strict, to_iso_utc
+from shared.temporal.instant import assume_utc, parse_instant_strict, to_iso_utc
 from graph.operational_intelligence.models import EvidenceRef
 from graph.temporal360.history_replay import GraphHistoryReplay, SubjectHistory
 from journeys.communication360.contracts import CommunicationMessage
 
+
+#: Relationship360 coverage values: "unknown" for a possibly partial ledger
+#: prefix, "complete_through_mutation_ledger" when the replay read the whole
+#: tenant ledger.
+_RELATIONSHIP_COVERAGE_STATES = frozenset({"unknown", "complete_through_mutation_ledger"})
 
 PROJECTION_ID = "profile360"
 
 # Canonical registry section order for provider result sorting.
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "agent_delegations",
+    "agent_timeline",
     "evidence",
     "findings",
     "interactions",
@@ -315,6 +322,9 @@ class JourneyRead:
     scope_known: bool
     truncated: bool = False
     reason: Optional[str] = None
+    # SDK user ids the source verified resolve to the canonical subject through
+    # identity resolution's live user_id alias; their journeys belong to it.
+    profile_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -672,30 +682,54 @@ class RepositoryProfile360Source:
         if subject.kind != "entity" or not tenant_id or not subject.id:
             return JourneyRead([], available=True, scope_known=False,
                                reason="profile_journey_subject_kind_unsupported")
+        # The canonical entity id is the profile id. Journeys are compiled per
+        # SDK user id, so also read the journeys of SDK user ids that identity
+        # resolution currently resolves to this entity (live alias evidence).
+        from identity.identity import profile_identity
+
+        alias_read = await profile_identity.resolved_sdk_user_ids(tenant_id, subject.id)
+        profile_ids = [subject.id] + [
+            user_id for user_id in alias_read.user_ids if user_id != subject.id
+        ]
+        rows: list = []
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
 
-            rows = await JourneyRepository().find_current_for_profile(
-                tenant_id, subject.id, identity_type="profile", limit=limit + 1
-            )
+            repository = JourneyRepository()
+            for profile_id in profile_ids:
+                found = await repository.find_current_for_profile(
+                    tenant_id, profile_id, identity_type="profile", limit=limit + 1
+                )
+                if not isinstance(found, list):
+                    return JourneyRead([], available=False, scope_known=False,
+                                       reason="profile_journey_source_invalid_response")
+                rows.extend(found)
         except Exception as exc:  # noqa: BLE001 - typed authority degradation
             return JourneyRead([], available=False, scope_known=False,
                                reason=f"profile_journey_source_{type(exc).__name__}")
-        if not isinstance(rows, list):
-            return JourneyRead([], available=False, scope_known=False,
-                               reason="profile_journey_source_invalid_response")
+        allowed = set(profile_ids)
         if any(
             not isinstance(row, dict)
             or row.get("tenant_id") != tenant_id
-            or row.get("profile_id") != subject.id
+            or row.get("profile_id") not in allowed
             or row.get("journey_type") == "anonymous"
             or row.get("is_current") is not True
             for row in rows
         ):
             return JourneyRead([], available=True, scope_known=False,
                                reason="profile_journey_source_scope_mismatch")
-        return JourneyRead(rows[:limit], available=True, scope_known=True,
-                           truncated=len(rows) > limit)
+        unique: dict = {}
+        for row in rows:
+            unique.setdefault(row.get("journey_version_id") or row.get("journey_id"), row)
+        rows = sorted(unique.values(), key=lambda row: str(row.get("computed_at") or ""), reverse=True)
+        if not alias_read.available:
+            return JourneyRead(rows[:limit], available=True, scope_known=False,
+                               truncated=len(rows) > limit,
+                               reason=alias_read.reason or "profile_sdk_alias_join_unavailable")
+        return JourneyRead(rows[:limit], available=True,
+                           scope_known=not alias_read.truncated,
+                           truncated=len(rows) > limit or alias_read.truncated,
+                           profile_ids=tuple(profile_ids[1:]))
 
     async def resolved_session_identities(
         self, tenant_id: str, subject: ProjectionSubject, *, limit: int
@@ -1555,6 +1589,87 @@ class _TemporalRequest:
     error: Optional[str] = None
 
 
+async def canonical_activity_dimension(
+    tenant_id: str, actor_ids: list[str], as_of: Optional[str], *, store: Any = None,
+) -> dict[str, Any]:
+    """The subject's canonical activity from ``semantic_facts`` (WO-03 adoption).
+
+    Facts the subject performed, or that were performed on its behalf, counted
+    by action, source type and object kind; with an as-of read, only facts that
+    occurred by then. ``unknown`` with a reason when there are none; ``degraded``
+    when the fact store cannot be read. No fact content is returned.
+    """
+    base = {"id": "canonical_activity", "authority": "semantic_facts"}
+    until = None
+    if as_of:
+        try:
+            until = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
+            if until.tzinfo is None:
+                until = assume_utc(until)
+        except ValueError:
+            return {**base, "state": "unknown", "reason": "invalid_as_of"}
+    try:
+        from shared.semantic.store import SemanticFactStore
+
+        summary = await (store or SemanticFactStore()).activity_summary(tenant_id, actor_ids, until=until)
+    except Exception as exc:  # noqa: BLE001 - a read gap is reported, never hidden
+        return {**base, "state": "degraded", "reason": f"semantic_facts_unavailable:{type(exc).__name__}"}
+    if not summary.get("total"):
+        return {**base, "state": "unknown", "reason": "no_canonical_facts_for_subject", **summary}
+    return {**base, "state": "observed", **summary}
+
+
+async def _with_canonical_activity(
+    result: Any, request: ProjectionRequest, temporal: "_TemporalRequest", identity: "ProfileRead",
+) -> Any:
+    record = identity.record or {}
+    actor_ids = [request.subject.id, record.get("user_id"), record.get("canonical_user_id")]
+    dimension = await canonical_activity_dimension(
+        request.tenantId, [str(a) for a in actor_ids if a], temporal.as_of)
+    sections = []
+    for section in result.sections:
+        if section.id == "state" and isinstance(section.content, dict):
+            content = dict(section.content)
+            content["dimensions"] = [*(content.get("dimensions") or []), dimension]
+            section = section.model_copy(update={"content": content})
+        sections.append(section)
+    return result.model_copy(update={"sections": sections})
+
+
+async def _with_surface_activity(result: Any, request: ProjectionRequest, events: "EventRead") -> Any:
+    """WO-15: per-surface activity in ``state`` and the effective surface on each timeline observation.
+
+    Unchanged when ``FEATURE_TENANT_SURFACES`` is off or the event read was not scoped.
+    """
+    from tenancy.surfaces.projection import profile_surface_dimension
+
+    if not events.available or not events.scope_known:
+        return result
+    rows = [r for r in events.rows if isinstance(r, dict) and r.get("tenant_id") == request.tenantId]
+    dimension, effective = await profile_surface_dimension(request.tenantId, rows, truncated=bool(events.truncated))
+    if dimension is None:
+        return result
+    sections = []
+    for section in result.sections:
+        if section.id == "state" and isinstance(section.content, dict):
+            content = dict(section.content)
+            content["dimensions"] = [*(content.get("dimensions") or []), dimension]
+            section = section.model_copy(update={"content": content})
+        elif section.id == "timeline" and isinstance(section.content, dict) and effective:
+            content = dict(section.content)
+            items = []
+            for item in content.get("items") or []:
+                if isinstance(item, dict) and item.get("kind") == "observation" and item.get("id") in effective:
+                    assignment = effective[item["id"]] or {}
+                    item = {**item, "tenantSurfaceId": assignment.get("id"),
+                            "tenantSurfaceStatus": assignment.get("status")}
+                items.append(item)
+            content["items"] = items
+            section = section.model_copy(update={"content": content})
+        sections.append(section)
+    return result.model_copy(update={"sections": sections})
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1777,8 +1892,36 @@ def _safe_entity(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _identity_freshness_max_age(slot_id: str) -> Optional[float]:
+    """The Profile 360 contract's freshness threshold for one identity slot."""
+    policy = PRODUCT_360_SURFACE_DEFINITIONS.get("profile360", {}).get("freshnessPolicy") or {}
+    slot_policy = (policy.get("slots") or {}).get(slot_id) or {}
+    value = slot_policy.get("maxAgeSeconds", policy.get("maxAgeSeconds"))
+    return float(value) if isinstance(value, (int, float)) and value > 0 else None
+
+
+def _record_freshness(observed_at: Optional[str], slot_id: str) -> dict[str, Any]:
+    """Evaluate one record timestamp against the contract threshold for ``slot_id``."""
+    max_age = _identity_freshness_max_age(slot_id)
+    age = _age_seconds(observed_at)
+    state = (
+        "unknown"
+        if age is None or max_age is None
+        else "fresh"
+        if age <= max_age
+        else "stale"
+    )
+    return {
+        "state": state,
+        "observedAt": observed_at,
+        "ageSeconds": age,
+        "maxAgeSeconds": max_age,
+        "policy": "profile360_contract_freshness_policy" if max_age is not None else "not_evaluated",
+    }
+
+
 def _age_seconds(observed_at: Optional[str]) -> Optional[float]:
-    """Compute descriptive age only; the provider has no freshness threshold."""
+    """Compute a record's age from its own timestamp."""
     if observed_at is None:
         return None
     try:
@@ -1806,10 +1949,13 @@ class Profile360Provider:
         *,
         agent_provider: Optional[IntelligenceProjectionProvider] = None,
         relationship_provider: Optional[IntelligenceProjectionProvider] = None,
+        attribution_timeline_reads: Optional[Any] = None,
     ) -> None:
         self._source = source if source is not None else RepositoryProfile360Source()
         self._agent_provider = agent_provider
         self._relationship_provider = relationship_provider
+        # WO-13 timeline reads (TimelineReads); None uses the governed reads.
+        self._attribution_timeline_reads = attribution_timeline_reads
 
     async def project(
         self,
@@ -1822,6 +1968,7 @@ class Profile360Provider:
         needs_journeys = "journeys" in requested_sections
         needs_sessions = "sessions" in requested_sections
         needs_agent_delegations = SLOT_AGENT_DELEGATIONS in requested_sections
+        needs_agent_timeline = "agent_timeline" in requested_sections
         needs_likely_next_states = SLOT_LIKELY_NEXT_STATES in requested_sections
         needs_relationships = SLOT_RELATIONSHIPS in requested_sections
         relationship_authorized = (
@@ -1841,6 +1988,7 @@ class Profile360Provider:
                 "sessions",
                 "interactions",
                 SLOT_AGENT_DELEGATIONS,
+                "agent_timeline",
             }
             & requested_sections
             or relationship_authorized
@@ -1964,6 +2112,10 @@ class Profile360Provider:
             history,
             limit=limit,
         )
+        if "state" in requested_sections:
+            result = await _with_canonical_activity(result, request, temporal, identity)
+        if "state" in requested_sections or "timeline" in requested_sections:
+            result = await _with_surface_activity(result, request, events)
         if needs_agent_delegations:
             agent_delegation_section, agent_delegation_claims = (
                 await self._agent_delegations(request, temporal, canonical_entity, context)
@@ -1975,6 +2127,19 @@ class Profile360Provider:
                         key=lambda section: OUTPUT_SECTIONS.index(section.id),
                     ),
                     "claims": [*result.claims, *agent_delegation_claims],
+                }
+            )
+        if needs_agent_timeline:
+            timeline_section, timeline_claims = await self._agent_timeline_section(
+                request, temporal, canonical_entity, context
+            )
+            result = result.model_copy(
+                update={
+                    "sections": sorted(
+                        [*result.sections, timeline_section],
+                        key=lambda section: OUTPUT_SECTIONS.index(section.id),
+                    ),
+                    "claims": [*result.claims, *timeline_claims],
                 }
             )
         if needs_relationships:
@@ -2228,8 +2393,8 @@ class Profile360Provider:
             or summary_content.get("subject")
             != {"kind": request.subject.kind, "id": request.subject.id}
             or summary_content.get("readAuthority") != "graph_history_replay"
-            or summary_content.get("coverage") != "unknown"
-            or interaction_content.get("coverage") != "unknown"
+            or summary_content.get("coverage") not in _RELATIONSHIP_COVERAGE_STATES
+            or interaction_content.get("coverage") not in _RELATIONSHIP_COVERAGE_STATES
             or not isinstance(interaction_content.get("edges"), list)
             or not isinstance(evidence_content.get("items"), list)
         ):
@@ -3126,7 +3291,10 @@ class Profile360Provider:
             state = "degraded"
             reason = read.reason
         elif memberships:
-            state = "degraded"
+            # Every candidate verified as a live MEMBER_OF edge of an opted-in
+            # population, with nothing capped: available, with roster
+            # completeness kept as a disclosed limitation.
+            state = "available"
             reason = "profile_syndicate_membership_completeness_unknown"
         else:
             state = "unknown"
@@ -3242,6 +3410,69 @@ class Profile360Provider:
             ),
             [],
         )
+
+    async def _agent_timeline_section(
+        self,
+        request: ProjectionRequest,
+        temporal: _TemporalRequest,
+        canonical_entity: CanonicalEntityRead,
+        context: Optional[ProjectionContext],
+    ) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+        """WO-13: the shared agent timeline as its own section.
+
+        For a person it covers all their agents; for a canonical Agent entity
+        it is the same rows filtered to that agent. It has the timeline's own
+        state, uses the ``agent_behavior`` authorization issued for
+        ``agent_delegations`` (the slot it is bound to), and is current state.
+        """
+        from actions.agent_attribution.reads import read_attribution_timeline
+        from actions.agent_attribution.section import agent_timeline_section
+        from config.settings import settings
+
+        def gate(state: str, reason: str) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+            return agent_timeline_section(
+                {"state": state, "reason": reason}, request.subject, SLOT_AGENT_DELEGATIONS
+            )
+
+        telemetry = settings.external_agent_telemetry
+        if not (telemetry.enabled or telemetry.registry_enabled):
+            return gate("not_applicable", "external agent telemetry is not enabled")
+        if request.subject.kind != "entity":
+            return gate("not_applicable", "the agent timeline is read for a person or a canonical agent entity")
+        entity = canonical_entity.record
+        if (
+            entity is None
+            or entity.get("tenant_id") != request.tenantId
+            or _safe_text(entity.get("entity_id")) != request.subject.id
+        ):
+            return gate("unknown", "the subject does not resolve to an exact tenant entity")
+        authorizations = getattr(context, "experience360ReadAuthorizations", None) or []
+        authorized = any(
+            auth.capabilityKey == "agent_behavior"
+            and auth.policyState == "allowed"
+            and auth.tenantId == request.tenantId
+            and auth.targetProjectionId == "profile360"
+            and auth.sourceSlotId == SLOT_AGENT_DELEGATIONS
+            and auth.sourceSubject.kind == request.subject.kind
+            and auth.sourceSubject.id == request.subject.id
+            for auth in authorizations
+        )
+        if not authorized:
+            return gate("suppressed", "the agent timeline requires an agent:manage read authorization")
+        if (temporal.error is not None or temporal.as_of is not None or temporal.mode == "compare"
+                or request.timeRange is not None):
+            return gate("unknown", "the agent timeline holds current state; time anchors are not applied")
+        if entity.get("entity_type") == "agent":
+            content = await read_attribution_timeline(
+                request.tenantId, agent_entity_id=request.subject.id,
+                reads=self._attribution_timeline_reads,
+            )
+        else:
+            content = await read_attribution_timeline(
+                request.tenantId, principal_entity_id=request.subject.id,
+                reads=self._attribution_timeline_reads,
+            )
+        return agent_timeline_section(content, request.subject, SLOT_AGENT_DELEGATIONS)
 
     async def _agent_delegations(
         self,
@@ -3737,10 +3968,14 @@ class Profile360Provider:
         }
         if read.truncated:
             reasons.add("profile_communication_read_truncated")
+        # Every message the exact read returned joined as a consent-bound
+        # recipient message and nothing was capped: the read is available,
+        # with the recipient-only spine kept as a disclosed limitation.
+        exact_complete = reasons == {"profile_communication_recipient_message_spine_only"}
         return (
             ProjectionSection(
                 id="interactions",
-                state="degraded",
+                state="available" if exact_complete else "degraded",
                 title="Profile communication activity",
                 content={
                     "coverage": "recipient_message_spine_with_recorded_consent_only",
@@ -3888,10 +4123,11 @@ class Profile360Provider:
         if not sessions:
             return unknown("profile_session_identity_links_not_observed")
 
-        reasons = {
+        disclosed_limits = {
             "profile_session_roster_completeness_unknown",
             "profile_session_event_roster_completeness_unknown",
         }
+        reasons = set(disclosed_limits)
         rollups_by_session: dict[str, dict[str, Any]] = {}
         rollup_reader = getattr(self._source, "analytics_session_rollups", None)
         rollup_read: Optional[SessionRollupRead] = None
@@ -4106,10 +4342,21 @@ class Profile360Provider:
                 )
         if read.truncated:
             reasons.add("profile_session_identity_read_capped")
+        # An exact, complete read is available: every resolved session link
+        # joins its canonical rollup and observed events, and no read was
+        # capped or partial. Timeline completeness stays a disclosed limit.
+        exact_complete = (
+            reasons <= disclosed_limits
+            and bool(items)
+            and all(
+                item["eventCount"] > 0 and item["sessionRollup"] is not None
+                for item in items
+            )
+        )
         return (
             ProjectionSection(
                 id="sessions",
-                state="degraded",
+                state="available" if exact_complete else "degraded",
                 title="Profile session identity history",
                 content={
                     "coverage": "resolved_identity_session_links_and_exact_canonical_session_reads",
@@ -4209,11 +4456,15 @@ class Profile360Provider:
         items: list[dict[str, Any]] = []
         claims: list[ClaimEnvelope] = []
         missing_timestamp = False
+        alias_profile_ids = {
+            value for value in (read.profile_ids or ()) if isinstance(value, str) and value
+        }
+        accepted_profile_ids = {request.subject.id} | alias_profile_ids
         for row in read.rows:
             if (
                 not isinstance(row, dict)
                 or row.get("tenant_id") != request.tenantId
-                or row.get("profile_id") != request.subject.id
+                or row.get("profile_id") not in accepted_profile_ids
                 or row.get("journey_type") == "anonymous"
                 or row.get("is_current") is not True
             ):
@@ -4260,6 +4511,10 @@ class Profile360Provider:
                     evidenceRefs=[evidence_ref],
                     claims=[
                         "A current tenant-scoped journey version records this exact typed profile ID."
+                        if row.get("profile_id") == request.subject.id
+                        else "A current tenant-scoped journey version records an SDK user ID that "
+                        "identity resolution's resolved user_id alias currently assigns to this "
+                        "canonical entity."
                     ],
                     claimState=EpistemicStatus.OBSERVED,
                     domainSlotIds=["journey_participation"],
@@ -4674,7 +4929,36 @@ class Profile360Provider:
             if history_obj is not None and (history_obj.present or history_obj.event_count)
             else "unknown"
         )
-        freshness_state = "unknown"
+        profile_observed_at = (
+            _safe_text(record.get("updated_at") or record.get("created_at")) if record else None
+        )
+        entity_observed_at = (
+            _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
+            if entity_record
+            else None
+        )
+        # Current reads are evaluated against the Profile 360 contract freshness
+        # threshold from each record's own timestamp; historical reads are not.
+        profile_freshness = (
+            _record_freshness(profile_observed_at, SLOT_ENTITY_IDENTITY)
+            if temporal.as_of is None
+            else {**_record_freshness(None, SLOT_ENTITY_IDENTITY), "observedAt": profile_observed_at}
+        )
+        entity_freshness = (
+            _record_freshness(entity_observed_at, SLOT_KNOWN_UNKNOWN_RESOLUTION)
+            if temporal.as_of is None
+            else {
+                **_record_freshness(None, SLOT_KNOWN_UNKNOWN_RESOLUTION),
+                "observedAt": entity_observed_at,
+            }
+        )
+        freshness_state = (
+            "fresh"
+            if profile_freshness["state"] == "fresh" and entity_freshness["state"] == "fresh"
+            else "stale"
+            if "stale" in {profile_freshness["state"], entity_freshness["state"]}
+            else "unknown"
+        )
 
         summary_state = (
             "degraded"
@@ -4693,7 +4977,7 @@ class Profile360Provider:
             if "available" in {profile_state, entity_state, event_state, history_state}
             else "unknown"
         )
-        if freshness_state == "unknown" and state_state == "available":
+        if freshness_state != "fresh" and state_state == "available":
             state_state = "degraded"
 
         limited_profile = _safe_profile(record) if record else None
@@ -4707,20 +4991,7 @@ class Profile360Provider:
                 "record": _safe_entity(entity_record) if entity_record else None,
                 "source": "entity_registry" if entity_record else None,
                 "evidenceRef": entity_ref.model_dump() if entity_ref else None,
-                "freshness": {
-                    "state": "unknown",
-                    "observedAt": (
-                        _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                        if entity_record
-                        else None
-                    ),
-                    "ageSeconds": _age_seconds(
-                        _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                        if entity_record
-                        else None
-                    ),
-                    "policy": "not_evaluated",
-                },
+                "freshness": entity_freshness,
                 "reason": canonical_entity.reason,
             },
             "canonicalResolution": {
@@ -4942,14 +5213,8 @@ class Profile360Provider:
                             "id": "identity",
                             "state": profile_state,
                             "reason": identity.reason,
-                            "freshness": {
-                                "state": freshness_state,
-                                "observedAt": _safe_text(record.get("updated_at")) if record else None,
-                                "ageSeconds": _age_seconds(
-                                    _safe_text(record.get("updated_at")) if record else None
-                                ),
-                                "policy": "not_evaluated",
-                            },
+                            "evidenceRef": profile_ref.model_dump() if profile_ref else None,
+                            "freshness": profile_freshness,
                         },
                         {
                             "id": SLOT_KNOWN_UNKNOWN_RESOLUTION,
@@ -4957,25 +5222,16 @@ class Profile360Provider:
                             "authority": "entity_registry",
                             "resolution": identity_content["canonicalResolution"],
                             "reason": canonical_entity.reason,
-                            "freshness": {
-                                "state": "unknown",
-                                "observedAt": (
-                                    _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                                    if entity_record
-                                    else None
-                                ),
-                                "ageSeconds": _age_seconds(
-                                    _safe_text(entity_record.get("updated_at") or entity_record.get("created_at"))
-                                    if entity_record
-                                    else None
-                                ),
-                                "policy": "not_evaluated",
-                            },
+                            "evidenceRef": entity_ref.model_dump() if entity_ref else None,
+                            "freshness": entity_freshness,
                         },
                         {
                             "id": "freshness",
-                            "state": "unknown",
-                            "reason": "No canonical Profile360 freshness policy is available.",
+                            "state": freshness_state,
+                            "reason": (
+                                "Identity and canonical entity records are evaluated from their "
+                                "own timestamps against the Profile 360 contract freshness policy."
+                            ),
                         },
                         {
                             "id": "session_history",
@@ -5002,8 +5258,11 @@ class Profile360Provider:
                     "temporalMode": temporal.mode,
                     "asOf": temporal.as_of,
                     "freshness": {
-                        "state": "unknown",
-                        "reason": "No canonical Profile360 freshness policy is available.",
+                        "state": freshness_state,
+                        "reason": (
+                            "Identity and canonical entity records are evaluated from their own "
+                            "timestamps against the Profile 360 contract freshness policy."
+                        ),
                     },
                 },
                 warnings=[temporal.error] if temporal.error else None,

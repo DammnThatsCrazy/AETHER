@@ -16,6 +16,8 @@ export {
   replayImport,
   rollbackImport,
   fetchImportCommits,
+  fetchSuggestedMapping,
+  acceptImportMapping,
   importSessionSchema,
   importFileMetaSchema,
   columnProfileSchema,
@@ -27,6 +29,11 @@ export {
   importCommitSchema,
 } from './api';
 export type {
+  SuggestedMapping,
+  SuggestedRule,
+  StarterTemplateView,
+  AcceptResult,
+  AcceptMappingInput,
   ImportListParams,
   ImportListResult,
   ImportSessionRecord,

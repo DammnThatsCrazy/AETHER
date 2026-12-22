@@ -25,19 +25,26 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "609a3ad37"
     reason: "Reviewed the linked root main.tf change; it updates the Auth0 section comment only. The dedicated Native CLI client change does not alter lean AWS topology, deployment lane, or runtime settings described here."
+  - {'commit': 'ddb2934b', 'reason': 'Reviewed ddb2934b: staging can own the Access Kit MCP under the wake/sleep lifecycle (customer_services.access-mcp, fixed count times staging_state, no autoscaling target, exact inventory, image check, plan policy, apply IAM roles, staging publish target); the Access Kit MCP staging statements here are updated.'}
+  - {'commit': '03b42818', 'reason': 'Reviewed 03b42818: opt-in MCP host self-registration (enable_access_mcp_dcr, Auth0 DCR and CIMD with a read-only third-party default grant, MCP audience denies client credentials, domain-level DB connection only while on), its promotion input and pilot plan-policy allowance. Documents that describe the Access Kit MCP options are updated; the others need no change.'}
+  - {'commit': '55078498', 'reason': 'Reviewed 55078498: Terraform plan tests now encode staging as the second Access Kit MCP owner (repository allowed, service gated by repository and the lifecycle-matrix precondition). Test-only change; the staging MCP description here already matches.'}
+  - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': '61cd0dd6', 'reason': 'Reviewed 61cd0dd6: staging customer_services.access-mcp.repository is now true (the staging aether-access-mcp ECR repository is provisioned on the next reviewed apply; the service stays disabled), and staging plan tests pass the declared flag. Only the staging enablement status changes; cost impact is one ECR repository.'}
+  - {'commit': '5797361b', 'reason': 'Two staging plan test runs now pass the declared MCP repository flag; no documented behavior changes.'}
+  - {'commit': 'd8f94809', 'reason': 'Pilot and remote CI staging plans now carry the declared MCP state; MCP docs updated to name every planner, other docs describe the workflows generally and are unchanged.'}
 source_hashes:
-  ".github/workflows/infrastructure.yml": "sha256:94f3ca18d86f2d5b9e56a319bc7d41db56d524c009458b50bfe226e59d2f9a53"
-  ".github/workflows/terraform-promote.yml": "sha256:a4c235b5777e0dc0ec1e41faabe964314fa751d9c4239d60f156517e3c7eb84c"
+  ".github/workflows/infrastructure.yml": "sha256:92f140fd0db133d881197c15f370cb89f97f2eee9a42d2b8b9574fafc1c055fc"
+  ".github/workflows/terraform-promote.yml": "sha256:e0877d6c1f31a6aa95d9dfe9dd180a8270e3fdbfdc60434098ba48f6f19efbd2"
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
-  "config/runtime_deployment.yaml": "sha256:cd65f4902ed9062c2526bd9b83b99e2c0ecc58f012a3fa1c90ba9660b874a332"
+  "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/terraform_resource_contracts.yaml": "sha256:b1414be3c53b0309d484b8029aadf336618bd88d94d31de72ed0f54865493d59"
   "infra/aws/terraform/DECOMMISSION.md": "sha256:7d1aa3e9fd042bbb27d8173ea690f41747eee0ea91c5ddcab6c85a5edd688ea6"
-  "infra/aws/terraform/main.tf": "sha256:b6f5669c78ac87a35f01642cf0840a96293c6bd836f4f3ecc5079ecec15483d0"
+  "infra/aws/terraform/main.tf": "sha256:457d472e55eeb5cf45c72d76a1f627541cdae019b9f094fe36c3315ddd39a213"
   "infra/aws/terraform/moved.tf": "sha256:3a816e2a5b402a98a89d949b1801bd6c3cd99242a26cc17039c6d140faa3a342"
-  "infra/aws/terraform/profiles.tf": "sha256:da63e1f50e4030924713679445e3c365883a23821ac78df83bebe14436c67f60"
-  "infra/aws/terraform/profiles/production.tfvars": "sha256:85f0417ff14534587c2210d4164adc3e9e775170f01495f62c2884c6f308c36c"
-  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:65c25850344e2b70121207e64f5883d48677feaab93d3a39d6f7aa474908d8d8"
-  "infra/aws/terraform/variables.tf": "sha256:ca0ecdd26f0d7212e4ab11cd7361af4ae6e562915a9f36b7e5d76cb97c1a4b6e"
+  "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
+  "infra/aws/terraform/profiles/production.tfvars": "sha256:b4751af2d3cff4e49c8be3985ba9d9d6490048e397793f8da12c92fa6803545f"
+  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:5f86fbf246ee0a7cf887dfa3f1ae0c8db4d79d09818d054af2d4a3a1c3adb1dd"
+  "infra/aws/terraform/variables.tf": "sha256:2998c1fa0e770f4f79c5a3b1ef5c5578f8d850c98978a1e23b632e49eff3e3ac"
 ---
 
 # AWS Lean Production
@@ -315,11 +322,15 @@ about USD 0.50/month for 5 GiB of ECR storage. At roughly USD 207.45/month
 before variable ALB and CloudWatch charges, that option exceeds the fixed USD
 200 hard ceiling. The existing Terraform cost gate rejects the production
 plan unless an active, time-bounded cost exception authorizes the overage.
-Access Kit MCP is currently constrained to the canonical `production`
-state because that state owns the globally named ECR repository; this
-production figure is a cost comparison, not an allowed deployment
-profile. Optional delegated OAuth adds a Secrets Manager secret and its
-associated variable charges beyond this base estimate. See the
+Access Kit MCP is constrained to each account's persistent state owner
+(`production`, or `staging` under its wake/sleep lifecycle), because that state
+owns the account's ECR repository; this production figure is a cost
+comparison, not an allowed deployment profile. Optional delegated OAuth adds a Secrets Manager secret and its
+associated variable charges beyond this base estimate. Decision 2026-11-24:
+hosted MCP is enabled in production. `profiles/production.tfvars` now sets
+`enable_access_mcp_repository = true` (ECR storage only); the image digest,
+`enable_access_mcp = true` and the time-bounded cost exception for the
+overage are set in the credential step, before the service is applied. See the
 [Access Kit MCP AWS deployment runbook](../../infra/aws/terraform/ACCESS_KIT_MCP_DEPLOYMENT.md).
 
 | Scenario | Fixed | Variable | Total |
@@ -408,6 +419,11 @@ Secrets Manager entries to have `AWSCURRENT` versions before planning or
 applying that revision. For an initial deployment, set it false for the first
 plan and apply, populate both values with the secure bootstrap, then generate a
 fresh reviewed plan with it true.
+
+`feature_secrets_enabled` lists the optional feature keys the tasks mount
+(Work Evidence signing, SerpAPI, DataForSEO, Dune). It defaults to an empty
+list, the production profile sets none, and an unknown or repeated name fails
+plan validation.
 
 The reviewed plan supplies the API and Kyber application origins separately to
 the ECS module. Kyber's Google workforce client ID and secret remain mounted

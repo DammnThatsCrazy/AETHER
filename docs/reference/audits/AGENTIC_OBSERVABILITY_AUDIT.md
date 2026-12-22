@@ -8,19 +8,36 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/value/x402/, services/api/actions/agent/, services/api/actions/delegation/engine.py, services/api/actions/agentic_observability/, services/api/actions/agent_marketplace/, services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py, services/api/alembic/versions/20261011_agent_delegated_to_namespace.py, services/api/alembic/versions/20261022_execution_approval_decisions.py, services/api/alembic/versions/20261022_risk_poisoning_evidence.py, services/api/alembic/versions/20261023_commerce_intent_authority.py, services/api/alembic/versions/20261023_support_callback_authority.py, services/api/value/commerce/, services/api/value/economic/economic360_contracts.py, services/api/value/economic/operation_linkage.py, services/api/value/economic/journey_operation_evidence.py, services/api/value/economic/economic360_provider.py, services/api/value/economic/ai_aggregation.py, services/api/journeys/communication360/, services/api/journeys/support360/, services/api/intelligence/workflow/workflow360_provider.py, services/api/identity/account360_provider.py, services/api/shared/intelligence_projections/frame_runtime.py, services/api/repositories/repos.py, services/api/intelligence/fraud_networks/risk360_projection.py, services/api/connectors/integrations/providers/payment_rails/models.py, services/api/connectors/integrations/providers/payment_rails/service.py, services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py, services/api/identity/profile/agent.py, services/api/intelligence/risk360/, services/api/ingestion/ingestion/lifecycle_worker.py, services/api/ingestion/silver/projectors/agent_execution_projector.py, services/api/ingestion/silver/projectors/silver_graph_projector.py, services/api/shared/store.py, services/api/workers/runtime/specs.py, packages/sdk/server/src/agent-telemetry.ts, packages/shared/events.ts, packages/shared/contracts/event-registry.json, packages/shared/contracts/intelligence-projection-registry.json, packages/shared/agentic-observability.ts]
 reviewed_source_commits:
+  - {'commit': '0791c025', 'reason': 'Reviewed the chargeback signal observed_at change: the buyer and product chargeback RiskSignals take the reported adjustment time when present. The chargeback paragraph now notes its use as correlated Social360 contagion evidence.'}
+  - {'commit': 'd1173be9', 'reason': 'Reviewed the hard-bounce replay fix: the ingestion worker feeds the Risk360 recipient producer only the canonical silver_comms_facts rows the Silver writer stored or found already stored, so a replayed bounce cites the original fact and a failed write is never assessed. Agentic observability statements are unchanged.'}
+  - commit: "d1173be9"
+    reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. The chargeback product risk statement was updated."
   - commit: "fa28339e9"
     reason: "Reviewed fa28339e9 and 9b7d55daa: malformed or padded Agent360 authority identifiers and Workflow360 action join identifiers fail closed; exact Tool evidence is required. Updated the current-state notes below."
   - commit: "9b7d55daa"
     reason: "Reviewed the follow-up exact persisted Tool identity validation and Workflow360 incomplete action-read coverage behavior; partial observations do not establish effects."
+  - {'commit': 'b8530123', 'reason': 'Reviewed atomic objective idempotency claims in services/api/actions/agent/runtime_repository.py. Retry and changed-content conflict semantics are unchanged; simultaneous first submissions now create one objective. No change to this document is needed.'}
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': '01beec62', 'reason': 'Reviewed 01beec62: Outcome360 accepts entity subjects matching only same-id human (user) outcome rows, and Profile360 value_summary / economic_value_context bind it for entity subjects; this document needs no other change.'}
+  - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Agentic observability statements are unchanged; this document needs no other change.'}
+  - {'commit': 'e2e4f6e2', 'reason': 'Reviewed (on top of e2e4f6e2) reported-chargeback payment risk producer for Value360 financial_risk'}
+  - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
+  - {'commit': '3999e7b2', 'reason': 'Support case escalation/reopen Risk360 producer documented under Support360 risk.'}
+  - {'commit': '77bd50fc', 'reason': 'Disputed-product payment risk producer documented after the support escalation producer.'}
+  - commit: "4aaaeb25"
+    reason: "Reviewed the Communications360 hard-bounce Risk360 producer and documented it beside the other provider risk producers."
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "packages/sdk/server/src/agent-telemetry.ts": "sha256:6f93c34a5fce45f690b7daa8bf2b8771f7331af6fc1fc15c6f7ff649c3b11903"
+  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:1dcf0c126f477760a98c6877653edd4a9a19bb4d1ba78f5b94a77ef15bf51d1b"
-  "packages/shared/events.ts": "sha256:0d7ed2ce418588cecb617545f6d9694ef28d7d5e37469552073a88c0275305cc"
-  "services/api/actions/agent/": "sha256:025cce7ed567fc62907c183fb866619b04601dacf01811c76ca8e2ac081b9e03"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:174eacf761d8001ead402048f51bc82981fa91aa14dd035de0fbec66d6856999"
+  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "services/api/actions/agent/": "sha256:1c68d6437bc860554ab2cad4134187295e04a2bcafa14f12f336f07288a9d7c7"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
-  "services/api/actions/agentic_observability/": "sha256:0153a7ccb49d8950fd38207044f932213db7ce191df455e6951b6483d5bf8e00"
+  "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -29,32 +46,39 @@ source_hashes:
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
-  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
-  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/account360_provider.py": "sha256:a320533cd4d718ef9c616e4ed627b0581271bfc3d66484a2fa4ad92a5e5fe166"
-  "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
+  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
+  "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
+  "services/api/identity/profile/agent.py": "sha256:2b61b764301b8767ea6ee7cd8ee99b3abaa53b336f644d0597401d32f5504982"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:da54a46eae7a289f28c6dd56feb6b5a94bbfdd24104c03872ad940d82d5ea408"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
-  "services/api/journeys/communication360/": "sha256:21ee4cb483aa3d4cd48f85f4d78c643749de053b7390aa4f89900ead25bc4862"
-  "services/api/journeys/support360/": "sha256:7c1c21f1b3240e0a4778b09898c8aafcba65ffdd5f97b69dd19a9b2458977a97"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:7ded6e7485446260858dbb211146d813dd892929ad5d76a608fb9742c4777796"
+  "services/api/intelligence/risk360/": "sha256:16f73207730275f0e74e2977b5ca3da68b26e8927d037b306000b59f040ff1e6"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
+  "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
+  "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
-  "services/api/value/commerce/": "sha256:a23de7b3fd18ecf25fa78e7da791916c4b881c009cc03047b7a545d554c80cd7"
+  "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:075dd15490f0ead55d8eaaae0c88580d7ea496b1173da190e28c3459ff74cb29"
+  "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
-  "services/api/value/x402/": "sha256:61d9f14062b059ef88a54e8ebd88b6ff4811fb76c5403bbc0bac1840de5d09fc"
-  "services/api/workers/runtime/specs.py": "sha256:bed3da6f0117ac5a47f856c6405b6e2553bf0ad568c740e5716d14f3c0b9b884"
+  "services/api/value/x402/": "sha256:4cd3b8c9b93865ae75dec21d750a8516b0a9e39b8908eb5bdd05ee82d6f7dcbc"
+  "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 
 # Agentic Observability Audit
+
+> **Dated audit; partly superseded by [ADR-012](../../architecture/decisions/ADR-012-observation-only-everywhere.md).**
+> Since this audit, Aether retired every path that acted: the agent execute
+> route and its status callback, server-side MCP tool invocation, the backend
+> agent lifecycle consumer and mapper, and the x402 commerce control plane.
+> Rows below that describe those paths are historical.
+
 
 > AETHER may observe economic, protocol, trading, communication, and agentic activity.
 > AETHER must not execute, originate, sign, custody, settle, or facilitate those actions
@@ -107,14 +131,14 @@ source-of-truth documents.
 ## 360 provider addendum (2026-10-23)
 
 The backend mounts `POST /v1/experience360/frames` and
-`GET /v1/experience360/catalog` for the exact 18-surface backend contract in
+`GET /v1/experience360/catalog` for the exact 19-surface backend contract in
 `docs/reference/source-of-truth/AETHER_360_BACKEND_SINGLE_SOURCE_OF_TRUTH.md`.
 The supplemental architectural blueprint is supporting context; it does not
-expand that backend catalog. All 18 catalog entries now carry source-aligned
+expand that backend catalog. All 19 catalog entries now carry source-aligned
 contract metadata and required-slot IDs. This source-alignment marker does not
 mean that a provider fills every required slot or meets the complete surface
-contract. The registry contains 24 technical projections; 9 are marked
-`implemented` and 15 `in_flight`, and all 24 register at startup.
+contract. The registry contains 25 technical projections; 9 are marked
+`implemented` and 16 `in_flight`, and all 25 register at startup.
 
 Journey360 and Risk360 associated action requests can include the execution's
 tenant-scoped, time-checked recorded delegation decision. The execute endpoint
@@ -132,8 +156,9 @@ do not establish connector execution or external effects. A separate credential-
 Jira read-back now verifies the requested issue key, project, and title, with exact
 tenant, subject, dispatch, policy, receipt, provider-site, and payload bindings.
 That producer-to-reader path binds the Journey and Risk actions registry references.
-Both slots remain partial: other providers, complete producer coverage, freshness,
-and independent business outcomes are not established.
+Both slots disclose that other providers, complete producer coverage, freshness,
+and independent business outcomes are not established (`disclosedLimitations`);
+neither is accepted until a seeded scenario proves it.
 Dispatch records now carry an `action.dispatch` policy decision created after
 the authenticated principal's tenant `dispatch` permission check. Journey360
 and Risk360 require that decision to match the dispatch ID, tenant, principal,
@@ -166,9 +191,15 @@ not establish current or historical effective authorization; action and
 resource authorities remain unbound. Its
 `policy_boundary` section now carries historical, action-scoped server
 decisions when observed while keeping effective policy unknown; it does not
-expose a standing policy snapshot. Its `risk_summary` composes canonical
+expose a standing policy snapshot. The section is `available` when the stored
+active scopes and the recorded decisions are read completely and exactly and
+every decision's delegation reference resolves (a deny made against the run's
+reported grant resolves to that stored grant, state
+`asserted_record_does_not_cover_request`); otherwise it stays `degraded`. A
+denied request is also observed `agentic` risk on the agent itself, so
+`risk_summary` has an exact agent assessment. Its `risk_summary` composes canonical
 Risk360 evidence under the product frame's risk-summary binding and does not
-compute a local risk score. Agent360 no longer reads raw `obs_agent_risk_signals`
+compute a local risk score. Agent360's shared `state` section no longer lets an incomplete sibling read cap `risk_summary` (an agent with no observed capability installations has an unknown capability profile, which makes the section `partial`). When the section is `partial` and both the actor identity read and Agent360's own canonical Risk360 read are complete, in scope and tenant-exact, the section claims `risk_summary` as `available` through `slotStates`; in every other case it makes no slot claim and the section state decides the slot as before. Risk360's `evidence` section carries `tenantId` like its other sections, so that nested read can pass Agent360's exact-scope check. Agent360 no longer reads raw `obs_agent_risk_signals`
 for this slot. Its provider-level nested Risk360 reader requires exact Agent
 identity, a current analytics-consent receipt, evidence lineage, and an
 explicit `risk_summary` plus `risk360.read` authorization decision. The Agent
@@ -181,13 +212,21 @@ projection declares the required capability. The envelope carries the exact
 tenant, surface, subject, slot, consumer, target, capability, and policy result.
 An independent actor-granted `risk360.read` authority remains unrepresented.
 Agent-specific freshness, historical replay, and causal contagion remain
-unknown. Its `spawned_agents` slot reads only outgoing `SPAWNED_SUBAGENT` graph
-ledger evidence through Relationship360. No observed edge is unknown rather
-than empty, and any observed edge remains degraded because the ledger has no
-completeness watermark. Account360's `communications` slot can now consume
-Communication360 evidence only for an exact tenant-owned entity subject with
-matching endpoint identity bindings; account/workspace aliases, membership
-fanout, source freshness, and historical consent coverage remain unresolved.
+unknown. Its `spawned_agents` slot (decision 2026-11-24, WO-08) reads, through
+Relationship360, the agent's direct children in the persisted agent lineage fold
+(agents it delegated tasks to inside its own deployment; tenant intake never
+reports a spawn as such) beside outgoing `SPAWNED_SUBAGENT` graph edges, each
+entry labelled with its basis (`lineage_delegation` or `graph_spawn_edge`) and
+backed by its own evidence claim. A `complete` lineage node gives `available`, or
+`empty` when it has no children; a partial fold or a cut page is `degraded` with
+the reason; with no lineage node, graph edges alone stay degraded (the ledger has
+no completeness watermark) and no edge is `unknown`. Account360's `communications` slot now fans out to
+current human members joined through exact `MEMBER_OF` evidence, reading each
+member's own policy-checked Profile360 messages; it is available only for a
+complete roster with every member read. Delivery completeness, the recipient
+spine and freshness remain disclosed limitations. Account360 `value` likewise
+reads each member's own policy-checked Value360 value summary and sums the USD
+totals only for a complete roster of complete rollups.
 Value360's `confidence` slot now carries Economic360 model confidence only when
 the score and model type/version are present. It remains model-reported and
 uncalibrated for realized value or ROI. Exact run/config lineage and durable
@@ -196,6 +235,15 @@ A separately identified temporal eligibility evaluation rejoins canonical
 credit/conversion/touchpoint samples and its manifest. Approval and temporal
 eligibility do not establish calibration, causal credit or independent value.
 
+Execution360 `failures` lists `agent_execution_failed` / `agent_execution_aborted`
+events by the same rule as the `source_reported_run_failure` claim, so the
+failure inventory never contradicts the claim it supports.
+Agent360 reads a canonical Agent's observed capability installations under the
+runtime reference its single active tenant-admin deployment binding maps to it;
+several active bindings, or a runtime reference that is also bound to another
+canonical Agent (a forward or reverse binding scan past its cap counts as
+such), leave the
+capability profile and behavior unknown.
 Execution360 derives server-recorded lifecycle elapsed time from valid,
 timezone-aware start and end timestamps and carries the lifecycle evidence
 into `latency_cost`. A new bounded join also admits canonical AI invocation
@@ -235,17 +283,73 @@ edge-idempotency evidence. An observed edge proves only that AETHER recorded a
 tool-call lifecycle fact; graph completeness, tool outcome, action authority,
 and external effect remain unknown.
 
+Since ADR-012 retired Aether-authored execution records, Execution360 also
+claims `execution_summary`, `latency_cost`, `tool_calls` and `failures` from
+observed runs in `silver_agent_execution_facts`. Only facts that carry a source
+run reference and whose actor resolved through deployment binding and
+delegation to the canonical agent are grouped by run, keyed by canonical agent
+and source run id (a run id is source-local, so two agents reporting the same
+one stay separate runs). A sub-agent of a validated deployment is keyed by
+its scoped id (`<registered agent>/<claimed id>`), so its runs are its own and never
+merge with the registered agent's. The claims
+(`source_reported_run_state`, `source_reported_run_span`,
+`source_reported_run_tool_call`, `source_reported_run_failure`) stay `observed`,
+say they are source-reported and not verified by an independent receipt, and
+never merge with `server_recorded_*` claims. The span is source-reported
+start-to-terminal time, not provider or tool latency.
+Approval events (authorization requested, granted or denied, escalations and
+human overrides) claim `approval_chain` and task or step events claim
+`plan_steps`, both as source-reported. A definitive delegation-scope verdict
+(`within_scope` or `out_of_scope`) from the tenant's canonical delegation
+record claims `authority_check` as `resolved`; indeterminate verdicts are not
+claimed. Context-received, information- and memory-retrieved and grounding
+events claim `inputs_outputs` as source-reported metadata only; their content
+is never exposed. Risk-signal, guardrail and policy-evaluation events claim
+`risk_events` as source-reported, never as Risk360 assessments, and spoofed risk
+ids never join. The run-state claim also fills Agent360 `execution_history`. A seeded agentic
+journey (`tests/unit/experience360/test_seeded_agentic_journey.py`) drives these
+paths through public routes with the staging flag set and fails if they stop
+presenting.
+With `FEATURE_AGENT_COMMUNICATIONS` on, the run's observed agent ↔ agent
+messages add one `agent_communication_observed` claim (`observed`, at most 25
+evidence refs; with a `timeRange`, only messages inside it) to `inputs_outputs`, and the run's tool-call messages add one to
+`tool_calls`. Communication 360 gets the same claim for `message_inventory` and
+`evidence_trace`. The claim records only that the messages were observed:
+meaning, authority and authorship are not established, and it never merges
+with `server_recorded_*` or source-reported run claims. A seeded journey
+(`tests/unit/experience360/test_seeded_agent_communication_journey.py`) checks
+that the claims' evidence ids equal those of the agent-communication routes,
+and that a caller without the `agent_behavior` permission gets a suppressed
+communication view, with no evidence, in every frame.
+With `FEATURE_WORK_EVIDENCE` on, Agent 360 and Execution 360 attach the
+recorded work attempts (WO-17) under `interactions.workEvidence`, joined only
+by exact `agent_ref` (the frame's source agent id or its bound canonical id),
+`task_ref` or `trace_id`, with reviewer verdicts from the
+case tool ranked above Aether annotations. It needs a `work_evidence` read
+authorization (the caller's `analytics` permission); otherwise the view is
+`suppressed` and nothing is read. It adds no claim: acceptance is what the
+tenant's reviewers said, not an Aether assessment.
+
+Agent 360 adds `trading` (WO-18, ADR-015) behind `FEATURE_TRADING_OBSERVABILITY`:
+the agent's reported trading decisions, strategies, desk roles and the
+platforms they routed through, read from trading observations that brokers,
+exchanges and the tenant's own bots report. Aether records these; it never
+places orders, signs or moves funds (ADR-012). Revoked or unauthorized sources
+are suppressed, and platform names follow the label grant. Value 360 shows
+the same reported trading in its optional `reported_trading` slot, by mode,
+with no return computed.
+
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.
 Delegation parties resolve only through exact tenant-scoped canonical entity
 rows; a missing or duplicate party binding leaves the authority slot unknown
 or conflicted. Event-time delegation evidence remains separate from verified
-external execution. All 24 technical providers register at app startup (9
-`implemented`, 15 `in_flight`), but registration does not prove required-slot
+external execution. All 25 technical providers register at app startup (9
+`implemented`, 16 `in_flight`), but registration does not prove required-slot
 conformance. Unknown, missing, and degraded states are preserved. Complete
 episode-to-payment references, complete source evidence, policy and freshness
 behavior, and surface-level golden coverage remain follow-on work across the
-18 surfaces; none is claimed by the mounted route or catalog.
+19 surfaces; none is claimed by the mounted route or catalog.
 
 The 2026-10-23 provider wave adds three bounded joins without closing their
 product surfaces. Episode360 `timeline` resolves only observation IDs persisted
@@ -266,9 +370,11 @@ campaign registry source, broader source facts, complete event coverage, and
 freshness remain unknown. Memory360
 `policy_state` renders exact
 tenant-and-subject historical allow decisions with timestamped consent-policy
-evidence; this records the decision made at memory write time and does not
-evaluate current consent or policy. These joins are partial slot capabilities,
-not surface completion or authority to execute actions.
+evidence recorded at memory write time; on a complete, fully policy-joined read
+it also evaluates the subject's current consent for each written purpose, while
+policy beyond consent stays unevaluated. These joins are bounded slot capabilities
+with disclosed limitations, not surface completion or authority to execute
+actions.
 
 Signals360 `quality` now exposes separate current site-install signal status
 only for an accepted SDK observation with an authenticated server-stamped site
@@ -282,7 +388,13 @@ canonical event registry validation. It does not join tenant source attribution,
 semantic model output, policy, or freshness in that slice. Workflow360 resolves human
 execution initiators and approval deciders through unique active tenant
 USER_ID aliases and joins exact x402 approvals referenced by run-linked
-AgentExecutions. The writer stores workflow and invocation references only when
+AgentExecutions. Tenant-reported `approval_resolved` decisions are recorded as
+observed decisions linked to their exact execution; their deciders resolve
+through the tenant's SDK user id, and Workflow360 `approvals` is available when
+every referenced decision is observed and resolved (observation only; outcomes
+are never read as approvals). Execution360 `approval_chain` claims the same
+observed decision for its exact run as an observation, never an authorization.
+The writer stores workflow and invocation references only when
 a unique tenant-scoped AI invocation has `action_id` equal to the stable
 execution ID; Workflow360 rechecks tenant, run, agent, and action equality.
 An allowed approvals slot can join the human permission receipt and exact
@@ -333,14 +445,19 @@ run-linked AgentExecution `triggered_by_event_id` references when the event
 source reports an available read. It suppresses any supplied rows when the
 source reports unavailable or not-read. The output proves the stored reference,
 not event causation or complete trigger coverage; temporal requests suppress
-this current-state read. Account360 adds bounded member
+this current-state read. Workflow360 `failures` lists the run's failed AI
+invocations and failed or timed-out AgentExecutions once both exact-run reads
+are complete; external workflow-engine failures remain unknown. Account360 adds bounded member
 Risk360 frames only after the `MEMBER_OF` candidate resolves to a live exact
 tenant graph-mutation-ledger aggregate and canonical tenant entity, followed by
 account-slot and per-member policy checks. Roster completeness, temporal reads,
 related-account aggregation, and freshness remain unknown.
 Account360 contract evidence now requires the billing authority's explicit
 `contract_profile_id`; a generic repository row ID cannot stand in for it.
-Obligation execution, history, and freshness remain partial. Communications360 reads
+Obligation execution, history, and freshness remain partial. Tagged Stripe
+subscriptions (signed `customer.subscription.*` webhooks) are also account
+contracts, bound only by the tenant's exact `metadata.aether_account_id`.
+Communications360 reads
 exact-subject RiskSignals for mapped recipients and resolved sources under
 current analytics consent; the resolved-agent path now also requires an exact
 canonical identity and current analytics-consent receipt before reading
@@ -357,14 +474,24 @@ still records model output, not causal proof or the subject's state at run time.
 Risk360's required `policy_flags` slot also exposes exact tenant-and-Agent
 `obs_agent_risk_signals` as reported observations with evidence. It states that
 policy evaluation is unattested and the model-governance version is absent;
-non-Agent and historical requests remain unknown. `anomaly_events` now admits
+non-Agent and historical requests remain unknown. An exact current read (`asOf`
+or an unbounded window) is available with those limits disclosed. A reported
+record with an `agent_id` also becomes an observed, unscored agentic
+RiskSignal and Agent assessment citing its `obs_agent_risk_signals` record. `anomaly_events` now admits
 exact typed-subject Gold alerts with a matching RiskSignal event reference and
 can verify one explicitly referenced tenant Bronze SDK event record without
 reading payload. A RiskSignal alone remains an assessment input, not an anomaly
 finding; detector coverage, cause, event completeness, and freshness are open.
-Episode360 `agent_handoffs` remains unknown because episode records and
-observations do not reference a canonical execution or handoff ID. Event labels
-and agent metadata do not establish that relationship.
+Episode360 `agent_handoffs` is available when an agent episode and a run-linked
+AgentExecution share one exact event: the execution's verified
+`triggered_by_event_id` is the source event of one of the episode's recorded
+semantic observations (`journeys/measurement/episodes/handoff_linker.py`, tried
+from both sides, when the execution is recorded and when the agent episode is
+written). The authority writer re-checks the agent, that event, and the
+delegation grant valid at the execution start, and stores the matched
+observation id on the handoff record. Event labels and agent metadata are
+never used; complete handoff inventory and current authorization remain
+unknown.
 
 The next provider slice adds bounded Communications360 `policy_state`, Risk360
 `propagation_paths`, and Value360 `reconciliation` evidence. Communications360
@@ -376,14 +503,25 @@ unknown. Value360 preserves separate economic and commerce observations and
 resolves only explicit settlement-to-payment references within the same order;
 it does not match economic rows across sources or calculate reconciled totals.
 All three are partial slot paths and do not complete their product surfaces.
+Value360 `reconciliation` later drops its build gap (WO-08): each canonical
+purchase conversion now carries its commerce order reference and provider
+payment ID and is matched to the commerce ledger by those exact IDs with equal
+amount, refund and currency, reading each order at its effective revision.
+Aggregate computed rows are still not matched, an order with a second
+completed payment, an ambiguous revision or a ledger conflict is never
+reconciled, and no reconciled
+cross-currency totals are calculated. Journey360 `stages` likewise drops its
+build gap by reading the tenant's declared stage taxonomy rather than
+inferring stages.
 
 A further slice adds partial Profile360 `syndicates` and Commerce360
 `availability_price` paths. Profile360 verifies exact current
 `MEMBER_OF:<entity>:<population>` ledger edges only for explicitly opted-in,
 tenant-owned Syndicates populations and cites the live mutation ID. Historical
 membership, roster completeness, and freshness remain unknown. Commerce360
-exposes product/offer catalog lifecycle evidence only; inventory availability,
-current offer price, and freshness remain unknown. Location360 `timezone`
+exposes product/offer catalog lifecycle evidence, and the provider snapshot's
+price and availability on each offer revision once every live offer reports
+them (not a live inventory or pricing feed). Location360 `timezone`
 remains unknown because no exact tenant-scoped geographic timezone mapping is
 connected; coordinates and place names are not used to infer it. None of these
 changes completes a product surface or adds agent execution authority.
@@ -405,7 +543,7 @@ claim currently supports an Agent driver score; source-reported telemetry alone
 does not. Agent360's typed two-edge delegation view requires one complete,
 continuous path with exact records and canonical party evidence. The view does
 not establish transitive authority, effective authorization, or permission to
-execute. These are partial backend paths and do not complete the 18 surfaces.
+execute. These are partial backend paths and do not complete the 19 surfaces.
 
 The 2026-10-23 provider slice also adds Value360 `ltv` evidence over exact
 subject-linked canonical conversions. Only confirmed or adjusted rows with
@@ -433,7 +571,8 @@ campaign only after a same-tenant canonical campaign lookup. Episode360
 rows and admits registered conversion definitions with canonical evidence.
 Workflow360 `outcomes` follows outcome IDs referenced by exact tenant/run AI
 invocation facts through `OutcomeTruthStore`, without claiming workflow
-causality; historical reads are suppressed. These paths preserve incomplete
+causality; a complete exact read of the referenced outcomes is available,
+anything less degraded, and historical reads are suppressed. These paths preserve incomplete
 coverage and unknown policy/freshness. They do not complete any of the 18
 product surfaces or add action authority.
 
@@ -462,16 +601,26 @@ touchpoints now resolve only explicitly recorded episode touchpoint IDs, with
 legacy records, complete link inventory, policy, freshness, and attribution
 links unknown; Risk360 anomaly events have only exact Gold alert and optional
 Bronze event evidence, without detector coverage or cause; and Memory360
-cards/embedding metadata lack canonical records. Timing and
+embedding metadata is available only on a complete exact read (vector existence and provider
+inventory stay disclosed unknowns; an incomplete read is degraded). Timing and
 generic identifiers are not used to invent these links.
 The Value360 risk binding now requests only Risk360's narrow `financial_risk`
 section, excluding unrelated findings, poisoning evidence, policy flags, and
 social propagation from the composed value slot.
+A tenant-reported chargeback on an exact canonical purchase is now the first
+production payment-dimension producer for that slot: it is assessed as observed
+payment risk on the matched purchase's own buyer (never on a reporter who
+resolves to someone else), from the persisted adjustment so replays keep one
+signal, scored only as the disputed share of the purchase, and never read as a
+fraud finding. Observed approval decision ids are reserved with a conditional
+write before any execution link, so one decision id cannot be bound to two
+executions under concurrency.
 
-The latest backend slice adds partial Commerce360 `intent` evidence for
+The latest backend slice adds Commerce360 `intent` evidence for
 explicit human declarations against exact tenant-owned product/offer records;
-views, carts, checkout, and payments are not treated as intent, while agent
-writers and freshness remain unsupported. Support360 `callbacks` reads typed,
+views, carts, checkout, and payments are not treated as intent. The slot reads
+available in staging (`IG_COMMERCE_LAYER` on) with agent writers, SKU/checkout
+intent and freshness disclosed as unread. Support360 `callbacks` reads typed,
 idempotent callback schedule/execution events bound to an exact case and
 verified provider connection; provider signature, writer identity, source
 history, and freshness remain unproved. Communication360 `participants` now
@@ -488,7 +637,7 @@ covering the recorded event, and both canonical fact and trusted provider role
 evidence. Loose agent, principal, or actor references do not qualify.
 Historical requests keep authorship unknown until participant-role replay is
 available; signed provider rosters alone do not establish canonical
-Conversation membership or complete authorship.
+Conversation membership or complete authorship. The slot reads available on an Agent frame when every observed agent author binding resolves to an exact tenant delegation (by grant id, or by a unique provider delegation reference in the grant metadata) and that delegation's `communication.author` scope on the thread is decided, allowed or denied, at the binding's event time with no capped read. Author roster completeness, current action authority and freshness stay disclosed limitations; any unknown decision keeps the slot degraded.
 
 For Agent360 and Execution360, the delegation engine now records an explicit
 timezone-aware `evaluated_at` on the action/resource-scoped decision log. The
@@ -515,12 +664,13 @@ historical replay, or additional authority scopes.
 | `services/api/ingestion/ingestion/lifecycle_worker.py` | Only closed-registry server-authoritative x402 topics project agent PaymentIntent/SettlementEvent records to existing graph vertices and registered edges; SDK terminal claims remain excluded. |
 | `services/api/actions/agent/lifecycle_mapper.py` | Routes agent events to repositories and graph. Observational. |
 | `services/api/actions/agent/worker_bridge.py` (2026-07-10) | Publishes internal objective-step envelopes to AETHER's own Agent Layer Celery broker by task name. Internal work dispatch only — no external execution, no payments, no trades. Hosted modes fail closed when the broker is unreachable. |
-| `services/api/actions/agent/worker_routes.py` (2026-07-10) | Worker status callbacks (`agent:run_update` service credential). Records run state; executes nothing. |
-| `services/api/actions/agent/mutation_commit.py` (2026-07-10) | Commits staged graph mutations ONLY after explicit human approval of a review batch; GraphWriteValidator + CIS quarantine gate every write. Mutates AETHER's internal graph, never external systems. |
+| `services/api/actions/agent/worker_routes.py` (2026-07-10) | Worker status callbacks and the stop check workers ask before each outside call (a signed pass per run, or an `agent:run_update` key). Records run state and, while the agent is stopped, ends the run and refuses its result; executes nothing. |
+| `services/api/actions/agent/mutation_commit.py` (2026-07-10) | Commits staged graph mutations ONLY after a signed-in person approves the review batch (keys and service credentials are refused since 2026-12-22); GraphWriteValidator + CIS quarantine gate every write. Mutates AETHER's internal graph, never external systems. |
 | `services/api/actions/agent/briefings.py`, `services/api/actions/agent/ops_alerts.py` (2026-07-10) | Durable operator briefings and compressed ops alerts generated from internal runtime state. Read/aggregate only. |
 | `services/agents/workers/discovery/` | Web crawling, chain monitoring, social listening. All observational. |
 | `services/agents/workers/enrichment/` | Entity resolution, profile enrichment, semantic tagging. Data transformation only. |
 | `packages/shared/trading-profile.ts` | Aggregated trading/financial profile data model. Observational. |
+| `services/api/connectors/external_account_observability/trading.py`, `trading_service.py`, `trading_routes.py` (WO-18) | Reported trading observations (15 kinds, from control and strategy through intent, order, fill, rejection, position and performance) with platform classification. Observation-only: no order placement, signing or fund movement. |
 | `docs/reference/source-of-truth/REWARD_NO_CUSTODY_MODEL.md` | Explicit non-execution policy. Correctly defines AETHER as non-custodial. |
 
 ## Bucket 2 — Ambiguous: could imply AETHER executes
@@ -529,7 +679,7 @@ historical replay, or additional authority scopes.
 |---|---|---|
 | `docs/architecture/AGENTIC_COMMERCE_BUILD_SPEC.md` | Phrases like "AETHER settles" or "control plane settles payment" imply execution | Reframe as "externally observed settlement" and "AETHER records settlement" |
 | `docs/reference/source-of-truth/EVENT_REGISTRY.md` | Events `x402_payment_submitted`, `x402_payment_settled` could imply AETHER submits/settles | **Partially resolved:** canonical x402 observation events now added in `packages/shared/contracts/event-registry.json` (`x402_payment_required_observed`, `x402_payment_initiated_observed`, `x402_payment_verified_observed`, `x402_payment_failed_observed`, `x402_resource_unlocked_observed`, `x402_settlement_confirmed_observed`). Legacy ambiguous names remain in non-generated section and should be deprecated in a follow-up PR. |
-| `packages/shared/events.ts` | Same events in TypeScript union | **Partially resolved:** observation-style events added to the generated section. `x402_signature_observed`, `x402_settlement_observed` present. Legacy `x402_payment_submitted`, `x402_payment_settled` remain in non-generated section. **2026-07-08 update:** 5 sensitive agent trading events (`agent_trade_order_observed`, `agent_trade_fill_observed`, `agent_position_observed`, `agent_portfolio_snapshot_observed`, `agent_performance_snapshot_observed`) now require `financial_activity` consent purpose in `EVENT_CONSENT_PURPOSE`. Their `EVENT_FAMILY` remains `'agent'`. This gates sensitive financial data behind explicit user consent. **2026-07-08 update (derivatives):** 11 derivatives SDK lifecycle events (`trading_account_connected`, `trading_account_disconnected`, `trading_account_authorized`, `trading_account_deauthorized`, `trading_agent_enabled`, `trading_agent_disabled`, `trade_intent_created`, `trade_approval_requested`, `trade_approval_resolved`, `risk_policy_updated`, `human_trade_override_recorded`) added to the generated section with `financial_activity` consent and `financial_7y` retention. All are observation-only; `execution_by_aether` remains false. Web, Android, and iOS SDK event dispatch tables updated. **2026-07-09 update (AI economics):** `ai_invocation_observed` added to the generated section (family `agent`, consent purpose `agent`, retention `standard_90d`) — an observation-only AI execution telemetry event carrying identity/usage/cost/latency/quality metadata and never raw prompt or completion content; `execution_by_aether` semantics are unaffected. Web, Android, and iOS consent maps updated in the same commit. **2026-07-09 update (deployment telemetry):** `AgenticObservationRecord` gains an optional additive `deployment_id`; `graph_mutations.py` gains a flag-gated aggregate deployment projection reusing `EXTERNAL_AGENTIC_ACCOUNT` vertex + `AGENT_LINKED_TO_EXTERNAL_ACCOUNT` edge with `kind="agent_deployment"` (one vertex/edge per deployment, never per event). Observation-only; `execution_by_aether` unchanged. |
+| `packages/shared/events.ts` | Same events in TypeScript union | **Partially resolved:** observation-style events added to the generated section. `x402_signature_observed`, `x402_settlement_observed` present. Legacy `x402_payment_submitted`, `x402_payment_settled` remain in non-generated section. **2026-07-08 update:** 5 sensitive agent trading events (`agent_trade_order_observed`, `agent_trade_fill_observed`, `agent_position_observed`, `agent_portfolio_snapshot_observed`, `agent_performance_snapshot_observed`) now require `financial_activity` consent purpose in `EVENT_CONSENT_PURPOSE`. Their `EVENT_FAMILY` remains `'agent'`. This gates sensitive financial data behind explicit user consent. **2026-07-08 update (derivatives):** 11 derivatives SDK lifecycle events (`trading_account_connected`, `trading_account_disconnected`, `trading_account_authorized`, `trading_account_deauthorized`, `trading_agent_enabled`, `trading_agent_disabled`, `trade_intent_created`, `trade_approval_requested`, `trade_approval_resolved`, `risk_policy_updated`, `human_trade_override_recorded`) added to the generated section with `financial_activity` consent and `financial_7y` retention. All are observation-only; `execution_by_aether` remains false. Web, Android, and iOS SDK event dispatch tables updated. **2026-07-09 update (AI economics):** `ai_invocation_observed` added to the generated section (family `agent`, consent purpose `agent`, retention `standard_90d`) — an observation-only AI execution telemetry event carrying identity/usage/cost/latency/quality metadata and never raw prompt or completion content; `execution_by_aether` semantics are unaffected. Web, Android, and iOS consent maps updated in the same commit. **2026-07-09 update (deployment telemetry):** `AgenticObservationRecord` gains an optional additive `deployment_id`; `graph_mutations.py` gains a flag-gated aggregate deployment projection reusing `EXTERNAL_AGENTIC_ACCOUNT` vertex + `AGENT_LINKED_TO_EXTERNAL_ACCOUNT` edge with `kind="agent_deployment"` (one vertex/edge per deployment, never per event). Observation-only; `execution_by_aether` unchanged. **2026-12-19 update (Workstream E):** `ai_invocation_client_observed` added (family `agent`, `sdkEmitable`): a client app's report of one model call, projected into `ai_client_observations` as declared evidence and never into `ai_execution_facts`; no prompt or completion content. |
 | `services/api/value/x402/settlement.py` | `SettlementState.SETTLED` transition could be misread as fund settlement | Resolved beyond comment level: outside local, `_advance` parks settlements in `PENDING` — `SETTLED` is asserted only by reconciliation or explicit operator action, so the recorded state can no longer overstate observed settlement |
 
 ## Bucket 3 — Incorrect: AETHER appears to originate/execute
@@ -586,9 +736,11 @@ and stored action/resource references where available. An action or resource
 conflict suppresses the linked request and decision evidence. The view retains
 the latest decision pointer and supported decision history, but covers x402
 commerce only; effective authorization, other approval systems, historical run
-replay, and a freshness threshold remain unknown. Risk360 can read
+replay, and a source freshness timestamp remain unknown. Risk360 can read
 typed, tenant-scoped poisoning evidence with lifecycle and restatement history,
-but no production detector currently writes those records. These additions
+and one detector writes them: an SDK event claiming a canonical campaign id
+the tenant does not own records `campaign_spoofing` evidence on the resolved
+person. Other poisoning types have no detector yet. These additions
 close evidence-path pieces; they do not complete Agent360, Execution360,
 Risk360, or the full 18-surface contract.
 
@@ -647,6 +799,11 @@ and names the same journey. Live context ingestion now writes that immutable
 association when episode production is enabled; replay repairs a failed episode
 write. Historical state, population completeness, and freshness are unproven.
 
+A denied delegation check now also becomes observed `agentic` risk on that
+execution (subject `execution:<id>`, uncalibrated, `score` null) with a
+persisted assessment, so Workflow360 `risk` has an execution-subject producer;
+allowed or undecided checks produce nothing.
+
 Execution360's `authority_check` now exposes the delegation-engine outcome
 stored in `agent_executions.policy_log.delegation_check` only when it joins to
 the same exact tenant-scoped lifecycle record with its action, resource, and
@@ -655,7 +812,10 @@ evaluation timestamp, and the provider accepts it only when it does not
 postdate the execution record. Legacy missing timestamps remain unknown; the
 recorded decision still does not claim current or standing authority.
 Duplicate, malformed, or incomplete joins remain degraded, while x402
-approvals and other authority sources remain separate or unknown.
+approvals and other authority sources remain separate or unknown. The
+decision is written by the run-linked execution writer: a bound agent's run
+start that names its requested action and resource gets AETHER's own
+delegation-engine evaluation, recorded once before the row is created.
 If the persisted execution delegation ID and the stored policy decision's
 delegation ID conflict, the provider omits that decision and its observed
 authority claim, degrades the scope, and leaves the frame action outcome
@@ -668,6 +828,47 @@ and RiskSignal records and includes both risk and support-case evidence. If the
 case record is missing, expired, unavailable, or out of tenant scope, risk
 reads are suppressed. Case risk-history completeness, signal coverage,
 freshness, business outcome, and contagion authority remain unknown.
+
+A support case also has a Risk360 producer: when the tenant's verified
+provider reports a `support_case_escalated` or `support_case_reopened`
+lifecycle event on the exact case, ingestion assesses one observed,
+unscored `operational` RiskSignal (`provider.support_case_lifecycle`) on
+`support_case:<id>`, citing the same provider event and verified connection
+the case event carries. It records that the case escalated or reopened, never
+why, how severe it was, or that anyone acted badly; a risk-store outage never
+fails the recorded case event.
+
+A person's network egress also has a Risk360 producer: once a visit's coarse
+place is recorded (the tenant enabled network-egress places and the person
+consented to location), a ready lookup with a datacenter likelihood above zero
+becomes one inferred `geographic` RiskSignal (`geo.enrichment`) on
+`entity:<id>`, scored with that likelihood and citing the exact SDK event, and
+the person is assessed. Residential or unknown networks produce nothing, no
+raw IP is stored, and a risk-store outage never fails ingestion. Location360
+`risk` joins that signal and assessment to the place by the same event; the
+signal id includes the event, so each place keeps its own signal.
+
+A reported chargeback is also recorded on each persisted catalog product its
+purchase named, as observed, unscored `payment` risk on `product:<id>`
+(`tenant.reported_chargeback.product`), never as a product defect. Commerce360
+product `risk` then reads exact Risk360 records as available, disclosing that
+freshness, history and causality are unresolved; truncated or invalid reads
+stay degraded. The buyer-side chargeback signal carries the reported
+adjustment time as its `observed_at` (never fabricated when absent), which
+lets a tenant cite it as source-asserted Social360 contagion evidence over an
+observed FOLLOWS path; Social360 and Risk360 `social_contagion` render that
+record as correlated, never causal.
+
+A provider-reported hard email bounce on a recipient resolved through a
+verified identity binding is observed, unscored `communication` risk on that
+recipient entity (`provider.email_hard_bounce`), citing the persisted comms
+fact and the binding. It says delivery to that address failed permanently,
+never why; soft bounces and SDK-asserted recipients produce nothing.
+Communications360 `risk_flags` reads it.
+
+Risk360 `agent_amplification` reads delegated transfer fan-out. When `POST /v1/flows/transfers` records a transfer carrying both `attributed_agent_id` and `delegation_id`, the agent's transfers under that delegation are read (at most 200; a truncated read assesses nothing). Five or more distinct recipients inside the grant window (from `starts_at`, before `ends_at` and `revoked_at`) become one derived, unscored `agentic` RiskSignal on the Agent, citing the delegation and each transfer. It counts observed fan-out; it does not show abuse, and other amplification paths (messages, tool calls, sub-agents) are not read.
+
+Risk360 `source_trust` reads a recorded reliability evaluation. The provider-runtime bridge records each event's ingestion outcome (accepted, duplicate, or rejected with `ingress_decision_denied`) against the rights-admitted source (`provider-account:<connection>:<account>`) in `source_ingestion_outcomes`, then re-evaluates that source over the last 30 days (at most 1000 outcomes) into `source_reliability_evaluations`: fewer than 3 outcomes is `insufficient_evidence`; a rejected share above 5% is `degraded` and above 25% `unreliable`; a duplicate share above 50% is `degraded`; any open or acknowledged poisoning evidence is `unreliable`. A classified evaluation becomes a derived `data_quality` RiskSignal and assessment on the `source` subject, and Risk360 reads it as a `source_reliability_evaluation` claim citing up to 50 outcome records. It says how the source's deliveries fared at ingestion, not that their content is true; SDK-only sources are not evaluated.
 
 The latest provider pass adds bounded standing-delegation observations to
 Agent360 only after exact canonical agent and party evidence; the provider
@@ -699,7 +900,7 @@ semantic observation. The live validated-event consumer now produces that
 association for classified observations with a supported resolved subject type,
 authenticated namespace, aware occurrence time, and evidence. Unsupported inputs
 remain unlinked; full timeline coverage, policy, freshness, historical completeness,
-and continuity remain unknown. These changes leave the 18 product surfaces partial.
+and continuity remain unknown. These changes leave the 19 product surfaces partial.
 
 ## Bucket 6 — Profile360/graph gap
 

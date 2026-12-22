@@ -23,6 +23,7 @@ import {
   type RelNode,
 } from '@aether-app/features/relationships/use-relationships';
 import { ArcDiagram, FormationStrip, RadialNetwork, layerColor, verb } from './relationships-visuals';
+import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -568,6 +569,11 @@ export function RelationshipsPage() {
   return (
     <GlassPage>
       {entityId ? <AnchoredRelationships anchorId={entityId} key={entityId} /> : <AnchorPicker />}
+      {entityId ? (
+        <div className="ae-legacy mt-6">
+          <ExperienceFrameGroup frames={[{ surfaceId: 'social360', kind: 'entity' }, { surfaceId: 'risk360', kind: 'entity' }]} subjectId={entityId} />
+        </div>
+      ) : null}
     </GlassPage>
   );
 }

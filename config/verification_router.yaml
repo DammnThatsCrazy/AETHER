@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -23,6 +23,11 @@ checks:
     risk: high
     command: [python, scripts/validate_makefile.py]
     runtime_budget_seconds: 5
+  test_file_ownership:
+    owner: quality
+    risk: high
+    command: [python, scripts/validate_test_file_ownership.py]
+    runtime_budget_seconds: 10
   test_inventory:
     owner: quality
     risk: high
@@ -90,6 +95,13 @@ checks:
     risk: high
     command: [python, scripts/validate_service_classification.py]
     runtime_budget_seconds: 10
+  # Governance registry: domain map, invariants, catalog domain tags, and the
+  # legacy compliance inventory's evidence paths (INV-EVIDENCE-INTEGRITY).
+  governance_domains:
+    owner: security
+    risk: high
+    command: [python, scripts/validate_governance_domains.py]
+    runtime_budget_seconds: 10
   # Any frontend change can orphan a file, and any ledger change can strand an
   # allowlist row, so the reachability check also runs in every PR-lane plan.
   frontend_reachability:
@@ -142,25 +154,45 @@ checks:
 domains:
   delivery:
     owner: platform
-    paths: [Makefile, scripts/**, config/**, .github/workflows/**, .env*.example]
+    paths: [Makefile, scripts/**, config/**, .claude/settings.json, .github/workflows/**, .env*.example]
     checks: [toolchain, repository_metadata, delivery_metadata]
     path_checks:
       .github/workflows/**: [workflow_authority]
       config/delivery_workflow_authority.yaml: [workflow_authority]
       scripts/release/check_delivery_workflow_authority.py: [workflow_authority]
+      scripts/agent_sessions/**: [root-unit-operations]
+      .claude/settings.json: [root-unit-operations]
+      config/release/feature_flags/**: [toolchain, repository_metadata, delivery_metadata, root-baseline-contracts]
+      config/governance_domains.yaml: [governance_domains]
+      config/control_catalog.yaml: [governance_domains]
+      scripts/compliance/**: [governance_domains]
+      scripts/validate_governance_domains.py: [governance_domains]
     minimum_lane: fast
   backend:
     owner: backend
     paths: [services/api/**, services/agents/**, services/compliance/**, docs/archive/legacy-architecture/backend/**, tests/**]
     # Component suites are the ordinary-PR authority. The aggregate backend
     # suite remains registered for regression/release lanes only.
-    checks: [backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
+    checks: [backend-unit, experience360-journeys, agent-correlation-journeys, dsr-erasure, one-person-ops, root-baseline-contracts, backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
     path_checks:
+      services/api/tests/unit/**: [backend-unit]
+      tests/unit/experience360/**: [experience360-journeys]
+      services/api/tests/agent_correlation/**: [agent-correlation-journeys]
+      services/api/tests/dsr/**: [dsr-erasure]
+      services/api/tests/one_person_ops/**: [one-person-ops]
+      services/api/actions/agent/**: [one-person-ops]
+      services/api/governance/kyber/ops/**: [one-person-ops]
+      services/api/governance/consent/**: [dsr-erasure]
+      services/api/governance/dsr_propagation/**: [dsr-erasure]
+      services/api/tests/agent_sessions/**: [agent-correlation-journeys]
+      services/api/actions/agent_sessions/**: [agent-correlation-journeys]
+      services/api/shared/agent_sessions/**: [agent-correlation-journeys, root-unit-operations]
+      services/api/intelligence/agent_choice/**: [agent-correlation-journeys, experience360-journeys]
       services/api/identity/identity/**: [backend-identity]
       services/api/ingestion/ingestion/**: [backend-ingestion]
       services/api/intelligence/semantic_intelligence/**: [backend-semantic]
       services/api/tests/semantic_intelligence/**: [backend-semantic]
-      services/api/journeys/campaign/**: [backend-campaigns]
+      services/api/journeys/campaign/**: [backend-campaigns, root-baseline-contracts]
       services/api/identity/profile/**: [backend-profile360]
       services/api/workers/profile360_workers/**: [backend-profile360]
       services/api/actions/agent/**: [backend-agent]
@@ -174,7 +206,7 @@ domains:
       services/agents/**: [agent-layer]
       services/compliance/**: [compliance]
       docs/archive/legacy-architecture/backend/services/journey-service/**: [journey-service]
-      tests/**: [root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
+      tests/**: [root-baseline-contracts, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
       tests/mocks/**: [functionality-proof-ts]
       tests/contracts/**: [functionality-proof-ts]
       tests/sdk/**: [functionality-proof-ts]
@@ -229,7 +261,7 @@ domains:
     minimum_lane: integration
   documentation:
     owner: docs
-    paths: [docs/**, README.md, docs/operations/DEVELOPMENT.md, CONTRIBUTING.md, docs/architecture/ARCHITECTURE.md, docs/operations/RELEASES.md, SECURITY.md, VERSION, CHANGELOG.md, .github/CODEOWNERS, .github/pull_request_template.md, AGENTS.md, CLAUDE.md, .codex/instructions.md]
+    paths: [docs/**, README.md, docs/operations/DEVELOPMENT.md, CONTRIBUTING.md, docs/architecture/ARCHITECTURE.md, docs/operations/RELEASES.md, SECURITY.md, LICENSE, VERSION, CHANGELOG.md, .github/CODEOWNERS, .github/pull_request_template.md, AGENTS.md, CLAUDE.md, .codex/instructions.md]
     checks: [docs]
     minimum_lane: fast
 

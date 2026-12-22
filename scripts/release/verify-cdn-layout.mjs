@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = join(ROOT, '.artifacts', 'sdk', 'cdn');
-const CDN_BASE = 'https://cdn.aether.network';
+const CDN_BASE = 'https://cdn.olympuslabsml.com';
 
 const pkg = JSON.parse(readFileSync(join(ROOT, "packages", "sdk", "web", 'package.json'), 'utf-8'));
 const VERSION = pkg.version;
@@ -244,4 +244,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`\nCDN layout verified for @aether/web v${VERSION}: paths present, manifest hashes match, no maps published.`);
+console.log(`\nCDN layout verified for @olympuslabs/aether-web v${VERSION}: paths present, manifest hashes match, no maps published.`);

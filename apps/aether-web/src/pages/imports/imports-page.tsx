@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -12,7 +12,7 @@ import {
   useToast,
   type TimeContext,
 } from '@aether/ui';
-import type { ImportStatus } from '@aether/shared';
+import type { ImportStatus } from '@olympuslabs/aether-shared';
 import { useImports, useCreateImport } from '@aether-app/features/imports';
 import type { ImportSessionRecord } from '@aether-app/features/imports';
 
@@ -120,6 +120,9 @@ export function ImportsPage() {
         <div>
           <h1 className="text-xl font-semibold text-text-primary">Import Engine</h1>
           <p className="text-sm text-text-secondary mt-0.5">{IMPORT_COPY}</p>
+          <Link to="/imports/agent-sessions" className="mt-2 inline-block text-sm text-accent hover:underline">
+            Agent sessions
+          </Link>
         </div>
         <Button onClick={() => void handleNewImport()} disabled={creating}>
           {creating ? 'Creating…' : 'New import'}

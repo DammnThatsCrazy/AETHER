@@ -289,6 +289,35 @@ def _communication_message(
 
 
 @pytest.mark.asyncio
+async def test_fresh_identity_records_make_the_state_section_available(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import identity.profile.profile360_provider as provider_module
+
+    recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    real_age = provider_module._age_seconds
+    monkeypatch.setattr(
+        provider_module,
+        "_age_seconds",
+        lambda observed_at: real_age(recent) if observed_at else None,
+    )
+    result = await _project(
+        Profile360Provider(_FakeProfileSource()),
+        _request(
+            mode="window",
+            time_range=TimeRangeFilter(**{"from": WINDOW_START, "to": WINDOW_END}),
+        ),
+    )
+    dimensions = {
+        item["id"]: item for item in _section(result, "state").content["dimensions"]
+    }
+    assert dimensions["identity"]["freshness"]["state"] == "fresh"
+    assert dimensions["known_unknown_resolution"]["freshness"]["state"] == "fresh"
+    assert dimensions["freshness"]["state"] == "fresh"
+    assert _section(result, "state").state == "available"
+
+
+@pytest.mark.asyncio
 async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads():
     source = _FakeProfileSource()
     result = await _project(
@@ -321,8 +350,11 @@ async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads()
         "updatedAt": "2026-05-29T00:00:00Z",
     }
     assert "private" not in str(canonical_entity)
-    assert canonical_entity["freshness"]["state"] == "unknown"
-    assert canonical_entity["freshness"]["policy"] == "not_evaluated"
+    # The fixture records were last updated months ago: past the Profile 360
+    # contract threshold, so they read stale (never silently fresh).
+    assert canonical_entity["freshness"]["state"] == "stale"
+    assert canonical_entity["freshness"]["policy"] == "profile360_contract_freshness_policy"
+    assert canonical_entity["freshness"]["maxAgeSeconds"] == 86400
     assert summary.canonicalAuthorityRefs == ["entity_registry", "identity"]
     timeline = _section(result, "timeline")
     assert timeline.content["items"][0]["id"] == "event-profile-1"
@@ -332,7 +364,8 @@ async def test_window_projects_catalog_slots_and_evidence_without_raw_payloads()
     dimensions = {
         item["id"]: item for item in _section(result, "state").content["dimensions"]
     }
-    assert dimensions["freshness"]["state"] == "unknown"
+    assert dimensions["freshness"]["state"] == "stale"
+    assert _section(result, "state").state == "degraded"
     assert dimensions["known_unknown_resolution"]["state"] == "available"
     assert dimensions["session_history"]["state"] == "unknown"
     assert "entity_registry" in _section(result, "evidence").canonicalAuthorityRefs
@@ -370,7 +403,10 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "communications", TENANT, "entity", USER_ID, 100, WINDOW_START
     )
     section = _section(result, "interactions")
-    assert section.state == "degraded"
+    # An exact, complete recipient read is available; the recipient-only
+    # spine stays a disclosed limitation.
+    assert section.state == "available"
+    assert section.content["reasonCodes"] == ["profile_communication_recipient_message_spine_only"]
     assert section.canonicalAuthorityRefs == ["communication_facts"]
     assert section.content["coverage"] == "recipient_message_spine_with_recorded_consent_only"
     assert section.content["complete"] is False
@@ -396,6 +432,28 @@ async def test_profile_communications_requires_exact_recipient_identity_and_cons
         "governance.consent.authority",
     }
     assert "private@example.invalid" not in str(section.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["sender_only", "truncated"])
+async def test_profile_communications_stay_degraded_when_the_read_is_incomplete(variant):
+    rows = [_communication_message()]
+    if variant == "sender_only":
+        rows.append(_communication_message(
+            recipient_entity_id=None, sender_entity_id=USER_ID, consent_state="unknown",
+        ))
+    source = _FakeProfileSource(
+        communications=CommunicationRead(
+            rows=rows, available=True, scope_known=True,
+            truncated=variant == "truncated",
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["interactions"])
+    )
+    section = _section(result, "interactions")
+    assert section.state == "degraded"
+    assert len(section.content["items"]) == 1
 
 
 @pytest.mark.asyncio
@@ -717,6 +775,46 @@ async def test_current_journey_participation_uses_exact_typed_profile_versions_o
 
 
 @pytest.mark.asyncio
+async def test_journey_participation_accepts_only_verified_sdk_alias_rows():
+    """Rows keyed by an SDK user id present only when the source verified that
+    id resolves to this canonical entity; any other profile id is refused."""
+    def _row(profile_id):
+        return {
+            "tenant_id": TENANT, "profile_id": profile_id, "journey_type": "profile",
+            "is_current": True, "journey_id": f"journey-{profile_id}",
+            "journey_version_id": f"version-{profile_id}", "journey_state": "open",
+            "computed_at": "2026-05-30T00:00:00Z",
+        }
+
+    class _AliasSource(_FakeProfileSource):
+        def __init__(self, rows, verified):
+            super().__init__()
+            self._rows, self._verified = rows, verified
+
+        async def current_journeys(self, tenant_id, subject, *, limit):
+            return JourneyRead(
+                rows=self._rows, available=True, scope_known=True,
+                profile_ids=self._verified,
+            )
+
+    ok = await _project(
+        Profile360Provider(_AliasSource([_row("sdk-user-1")], ("sdk-user-1",))),
+        _request(include_sections=["journeys"]),
+    )
+    section = _section(ok, "journeys")
+    assert section.state == "available"
+    assert section.content["items"][0]["journeyId"] == "journey-sdk-user-1"
+    assert "resolved user_id alias" in ok.claims[0].claims[0]
+
+    refused = await _project(
+        Profile360Provider(_AliasSource([_row("sdk-user-other")], ("sdk-user-1",))),
+        _request(include_sections=["journeys"]),
+    )
+    assert _section(refused, "journeys").state == "unknown"
+    assert not refused.claims
+
+
+@pytest.mark.asyncio
 async def test_current_journey_participation_rejects_cross_tenant_source_row():
     class _JourneySource(_FakeProfileSource):
         async def current_journeys(self, tenant_id, subject, *, limit):
@@ -761,6 +859,74 @@ async def test_bounded_journey_request_never_reads_current_journey_versions():
     )
     assert _section(result, "journeys").state == "unknown"
     assert not any(call[0] in {"journeys", "events", "history"} for call in source.calls)
+
+
+@pytest.mark.asyncio
+async def test_repository_profile_journeys_join_resolved_sdk_user_ids(monkeypatch):
+    """Canonical entity id is the profile id; journeys keyed by the SDK user id
+    join through identity resolution's live user_id alias evidence."""
+    from identity.identity.profile_identity import SdkUserIdsRead
+
+    calls = []
+
+    class _Journeys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            calls.append(profile_id)
+            assert tenant_id == TENANT and identity_type == "profile"
+            return [
+                {
+                    "tenant_id": TENANT,
+                    "profile_id": profile_id,
+                    "journey_type": "profile",
+                    "is_current": True,
+                    "journey_id": f"journey-{profile_id}",
+                    "journey_version_id": f"version-{profile_id}",
+                }
+            ] if profile_id == "sdk-user-1" else []
+
+    async def _resolved(tenant_id, canonical_entity_id, **_kwargs):
+        assert (tenant_id, canonical_entity_id) == (TENANT, "canonical-ent-1")
+        return SdkUserIdsRead(user_ids=("sdk-user-1",))
+
+    monkeypatch.setattr(
+        "journeys.measurement.repositories.journey_repo.JourneyRepository",
+        lambda: _Journeys(),
+    )
+    monkeypatch.setattr(
+        "identity.identity.profile_identity.resolved_sdk_user_ids", _resolved
+    )
+    read = await RepositoryProfile360Source().current_journeys(
+        TENANT, ProjectionSubject(kind="entity", id="canonical-ent-1"), limit=5
+    )
+    assert read.available is True and read.scope_known is True
+    assert [row["journey_id"] for row in read.rows] == ["journey-sdk-user-1"]
+    assert read.profile_ids == ("sdk-user-1",)
+    assert calls == ["canonical-ent-1", "sdk-user-1"]
+
+
+@pytest.mark.asyncio
+async def test_repository_profile_journeys_unknown_scope_when_alias_read_fails(monkeypatch):
+    from identity.identity.profile_identity import SdkUserIdsRead
+
+    class _Journeys:
+        async def find_current_for_profile(self, tenant_id, profile_id, *, identity_type, limit):
+            return []
+
+    async def _unavailable(tenant_id, canonical_entity_id, **_kwargs):
+        return SdkUserIdsRead(available=False, reason="source_identities_RuntimeError")
+
+    monkeypatch.setattr(
+        "journeys.measurement.repositories.journey_repo.JourneyRepository",
+        lambda: _Journeys(),
+    )
+    monkeypatch.setattr(
+        "identity.identity.profile_identity.resolved_sdk_user_ids", _unavailable
+    )
+    read = await RepositoryProfile360Source().current_journeys(
+        TENANT, ProjectionSubject(kind="entity", id="canonical-ent-1"), limit=5
+    )
+    # An empty result is not proof of no journeys when the alias join failed.
+    assert read.scope_known is False
 
 
 @pytest.mark.asyncio
@@ -959,6 +1125,74 @@ async def test_resolved_session_identity_projects_partial_profile_history_withou
     assert slot.state == "degraded"
     assert slot.evidenceRefs[0].source == "identity_source_identities"
     assert slot.provenance[0].projectionId == "profile360"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drop", [None, "rollup", "events", "foreign_event"])
+async def test_an_exact_complete_session_read_is_available(drop):
+    class _SessionSource(_FakeProfileSource):
+        async def resolved_session_identities(self, tenant_id, subject, *, limit):
+            return SessionIdentityRead(
+                rows=[{
+                    "id": "source-identity-12",
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": USER_ID,
+                    "status": "resolved",
+                    "source_system_id": "sdk-system",
+                    "source_namespace": "sdk:site-a",
+                    "session_id": "session-exact",
+                    "first_seen_at": "2026-05-01T00:00:00Z",
+                    "last_seen_at": "2026-05-02T00:00:00Z",
+                }],
+                available=True,
+                scope_known=True,
+            )
+
+        async def analytics_session_rollups(self, tenant_id, session_ids, *, limit):
+            rows = [] if drop == "rollup" else [{
+                "tenant_id": TENANT,
+                "session_id": "session-exact",
+                "record_type": "analytics_session",
+                "id": "analytics-session-row-2",
+                "first_seen_at": "2026-05-01T12:00:00Z",
+                "last_seen_at": "2026-05-01T12:05:00Z",
+                "event_count": 1,
+                "page_views": 1,
+                "last_event_type": "page_view",
+            }]
+            return SessionRollupRead(rows=rows, available=True, scope_known=True)
+
+        async def session_events(self, tenant_id, subject, session_ids, *, limit, start, end):
+            rows = [] if drop == "events" else [{
+                "tenant_id": TENANT,
+                "canonical_entity_id": USER_ID,
+                "event_id": "event-session-2",
+                "event_type": "page_view",
+                "session_id": "session-exact",
+                "occurred_at": "2026-05-01T12:00:00Z",
+            }]
+            if drop == "foreign_event":
+                rows.append({
+                    "tenant_id": TENANT,
+                    "canonical_entity_id": "another-entity",
+                    "event_id": "event-session-foreign",
+                    "event_type": "page_view",
+                    "session_id": "session-exact",
+                    "occurred_at": "2026-05-01T12:01:00Z",
+                })
+            return EventRead(
+                rows=rows, available=True, scope_known=True, canonical_subject_id=USER_ID
+            )
+
+    result = await _project(
+        Profile360Provider(_SessionSource()), _request(include_sections=["sessions"])
+    )
+    section = _section(result, "sessions")
+    assert section.state == ("available" if drop is None else "degraded")
+    # Completeness stays a disclosed limitation either way.
+    assert section.content["complete"] is False
+    assert section.content["timeline"]["complete"] is False
+    assert "profile_session_roster_completeness_unknown" in section.content["reasonCodes"]
 
 
 @pytest.mark.asyncio
@@ -2198,7 +2432,39 @@ async def test_repository_syndicate_read_rejects_inactive_state_on_live_edge(mon
 
 
 @pytest.mark.asyncio
-async def test_profile_syndicates_exposes_verified_partial_membership_with_evidence():
+@pytest.mark.parametrize("truncated,reason", [(True, None), (False, "profile_syndicate_membership_state_unrecognized")])
+async def test_profile_syndicates_stay_degraded_when_the_scan_is_incomplete(truncated, reason):
+    source = _FakeProfileSource(
+        syndicates=SyndicateMembershipRead(
+            rows=[
+                SyndicateMembership(
+                    tenant_id=TENANT,
+                    entity_id=USER_ID,
+                    population_id="population-syndicate-1",
+                    population_type="community",
+                    joined_at="2026-05-21T12:00:00Z",
+                    evidence_ref=EvidenceRef(
+                        id="mutation-membership-1",
+                        type="relationship",
+                        source="graph_mutation_ledger",
+                        observedAt="2026-05-21T12:00:00Z",
+                    ),
+                )
+            ],
+            available=True,
+            scope_known=True,
+            truncated=truncated,
+            reason=reason,
+        )
+    )
+    result = await _project(
+        Profile360Provider(source), _request(include_sections=["syndicates"])
+    )
+    assert _section(result, "syndicates").state == "degraded"
+
+
+@pytest.mark.asyncio
+async def test_profile_syndicates_exposes_verified_membership_with_evidence():
     source = _FakeProfileSource(
         syndicates=SyndicateMembershipRead(
             rows=[
@@ -2226,7 +2492,9 @@ async def test_profile_syndicates_exposes_verified_partial_membership_with_evide
     )
 
     section = _section(result, "syndicates")
-    assert section.state == "degraded"
+    # Verified, uncapped membership is available; roster completeness stays a
+    # disclosed limitation.
+    assert section.state == "available"
     assert section.content["memberships"][0]["membershipState"] == "active"
     assert section.content["memberships"][0]["evidenceRef"]["id"] == (
         "mutation-membership-1"
@@ -2409,7 +2677,7 @@ def _behavior_auth(subject_id: str, *, slot: str = "agent_delegations", target: 
     )
 
 
-async def _project_person(monkeypatch, authorizations, built=None):
+async def _project_person(monkeypatch, authorizations, built=None, timeline_reads=None, time_range=None):
     from actions.agent import behavior_read_model
 
     calls = []
@@ -2422,9 +2690,13 @@ async def _project_person(monkeypatch, authorizations, built=None):
 
     monkeypatch.setattr(behavior_read_model, "build_principal_agents", fake_build)
     request = _request(include_sections=["agent_delegations"], subject_kind="entity", subject_id="person-1")
+    if time_range is not None:
+        request = request.model_copy(update={"timeRange": time_range})
     context = await ProviderRegistry().build_context(
         "profile360", request, experience360_read_authorizations=authorizations)
-    result = await Profile360Provider(_person_profile_source("person-1")).project(request, context)
+    result = await Profile360Provider(
+        _person_profile_source("person-1"), attribution_timeline_reads=timeline_reads,
+    ).project(request, context)
     return _section(result, "agent_delegations"), calls
 
 
@@ -2437,6 +2709,112 @@ async def test_person_agent_delegations_lists_agents_acting_for_them(monkeypatch
     assert section.content["subjectRole"] == "principal"
     assert section.content["identityMerge"] == "not_performed"
     assert section.content["principalAgents"]["agents"][0]["agent_ref"] == "agent-7"
+
+
+class _PersonTimelineReads:
+    """One bound agent, one task proven by an independent venue fill."""
+
+    def __init__(self, *, wallets_readable: bool = True) -> None:
+        self.wallets_readable = wallets_readable
+
+    async def agents_for_principal(self, tenant_id, principal, limit):
+        assert (tenant_id, principal) == (TENANT, "person-1")
+        return [{"agent_entity_id": "agent-7", "attribution_class": "verified"}], False
+
+    async def grants_for_agent(self, tenant_id, refs):
+        return [{"delegation_id": "g-1", "grantor_entity_id": "person-1", "starts_at": "2026-11-01T00:00:00Z",
+                 "created_at": "2026-11-01T00:00:00Z"}]
+
+    async def source_refs_for_agent(self, tenant_id, agent):
+        return {("claude", "claude-src-7")}
+
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
+        return [{"task_ref": "t-1", "agent_ref": "claude-src-7", "agent_platform": "claude",
+                 "issued_at": "2026-12-01T10:00:00+00:00"}], False
+
+    async def chain_for_task(self, tenant_id, task_ref):
+        node = lambda oid, role, fam: {  # noqa: E731
+            "observation_id": oid, "source_role": role, "provider": fam, "kind": "record",
+            "provider_family": fam, "occurred_at": "2026-12-01T10:01:00+00:00", "actor_refs": []}
+        return {
+            "observations": [node("claude:report:1", "agent_runtime", "claude"),
+                             node("hl:fill:1", "system_of_record", "hyperliquid")],
+            "proven_links": [{"verdict_id": "v1", "from": "claude:report:1", "to": "hl:fill:1",
+                              "status": "linked", "evidence_class": "DETERMINISTIC_BINDING",
+                              "key_kind": "aether_correlation_token",
+                              "supporting_keys": ["aether_correlation_token"], "reason": "matched"}],
+            "unproven_links": [], "gaps": [], "truncated": False,
+        }
+
+    async def proven_wallets(self, tenant_id, principal):
+        return set() if self.wallets_readable else None
+
+
+async def _project_timeline(monkeypatch, authorizations, timeline_reads, time_range=None):
+    request = _request(include_sections=["agent_timeline"], subject_kind="entity", subject_id="person-1")
+    if time_range is not None:
+        request = request.model_copy(update={"timeRange": time_range})
+    context = await ProviderRegistry().build_context(
+        "profile360", request, experience360_read_authorizations=authorizations)
+    result = await Profile360Provider(
+        _person_profile_source("person-1"), attribution_timeline_reads=timeline_reads,
+    ).project(request, context)
+    return _section(result, "agent_timeline"), [c for c in result.claims if c.kind == "agent_attribution_timeline"]
+
+
+@pytest.mark.asyncio
+async def test_the_person_agent_timeline_is_its_own_section_with_evidence(monkeypatch):
+    _registry_on(monkeypatch)
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads())
+    timeline = section.content
+    assert section.state == "available" and timeline["state"] == "available"
+    assert timeline["principal_entity_id"] == "person-1"
+    assert {row["agent_entity_id"] for row in timeline["rows"]} == {"agent-7"}
+    # Only proven rows are evidence: the task and the venue fill, never the report.
+    assert {ref["id"] for ref in timeline["evidence"]} == {
+        "agent_correlation:t-1", "agent_correlation:hl:fill:1"}
+    (claim,) = claims
+    assert claim.kind == "agent_attribution_timeline"
+    assert claim.domainSlotIds == ["agent_delegations"]
+    assert {ref.id for ref in claim.evidenceRefs} == {ref["id"] for ref in timeline["evidence"]}
+
+
+@pytest.mark.asyncio
+async def test_an_incomplete_agent_timeline_is_a_degraded_section(monkeypatch):
+    _registry_on(monkeypatch)
+    section, _ = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads(wallets_readable=False))
+    assert section.state == "degraded"
+    assert section.content["gaps"][0]["kind"] == "wallet_proofs_unreadable"
+
+
+@pytest.mark.asyncio
+async def test_the_agent_timeline_is_not_served_for_a_time_window(monkeypatch):
+    from graph.operational_intelligence.models import TimeRangeFilter
+
+    _registry_on(monkeypatch)
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("person-1")], _PersonTimelineReads(),
+        time_range=TimeRangeFilter(**{"from": "2026-11-01T00:00:00Z", "to": "2026-12-01T00:00:00Z"}))
+    assert section.state == "unknown" and section.content["evidence"] == [] and claims == []
+
+
+@pytest.mark.asyncio
+async def test_the_agent_timeline_needs_the_behavior_authorization(monkeypatch):
+    _registry_on(monkeypatch)
+    section, claims = await _project_timeline(
+        monkeypatch, [_behavior_auth("someone-else")], _PersonTimelineReads())
+    assert section.state == "suppressed" and claims == []
+    assert "rows" not in section.content
+
+
+@pytest.mark.asyncio
+async def test_the_agent_delegations_section_no_longer_nests_the_timeline(monkeypatch):
+    _registry_on(monkeypatch)
+    section, _ = await _project_person(
+        monkeypatch, [_behavior_auth("person-1")], timeline_reads=_PersonTimelineReads())
+    assert "agentTimeline" not in section.content
 
 
 @pytest.mark.asyncio

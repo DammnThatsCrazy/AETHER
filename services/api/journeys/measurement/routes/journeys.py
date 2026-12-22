@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-from shared.common.common import APIResponse, NotFoundError
+from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
 from shared.logger.logger import get_logger
 from shared.temporal.instant import TemporalError, parse_instant_strict
 from journeys.measurement.repositories.activity_repo import ActivityRepository
@@ -55,6 +55,60 @@ def _decode_step_cursor(cursor: str) -> Optional[int]:
 
 class RebuildRequest(BaseModel):
     trigger_reason: str = "manual"
+
+
+# ── Tenant-declared journey stages ────────────────────────────────────────────
+
+@router.put("/stage-definitions")
+async def declare_stage_definition(request: Request, body: dict):
+    """Declare the tenant's ordered journey stages (a new immutable version).
+
+    Each stage lists the step activity types and/or typed source roles that
+    enter it; a value may belong to one stage only. Journey360 ``stages`` maps
+    each journey's exact current-version steps onto the current version.
+    """
+    from pydantic import ValidationError
+    from journeys.stages.definitions import (
+        JourneyStageDefinitionInput, JourneyStageDefinitionRepository,
+    )
+
+    tenant = _require_tenant(request)
+    tenant.require_permission("write")
+    try:
+        definition = JourneyStageDefinitionInput.model_validate(body)
+    except ValidationError as exc:
+        raise BadRequestError(
+            "; ".join(str(error.get("msg")) for error in exc.errors()[:5])
+        ) from exc
+    declared_by = str(getattr(tenant, "user_id", None) or getattr(tenant, "api_key_id", None)
+                      or "tenant")
+    from journeys.stages.definitions import StageDefinitionConflict
+
+    try:
+        record = await JourneyStageDefinitionRepository().record(
+            tenant.tenant_id, definition, declared_by=declared_by,
+        )
+    except StageDefinitionConflict as exc:
+        raise ConflictError(str(exc)) from exc
+    return APIResponse(data={
+        "version_id": record.get("version_id"), "version": record.get("version"),
+        "stages": record.get("stages"), "declared_at": record.get("declared_at"),
+    }).to_dict()
+
+
+@router.get("/stage-definitions/current")
+async def current_stage_definition(request: Request):
+    """The tenant's current declared journey stages."""
+    from journeys.stages.definitions import JourneyStageDefinitionRepository
+
+    tenant = _require_tenant(request)
+    record = await JourneyStageDefinitionRepository().current(tenant.tenant_id)
+    if record is None:
+        raise NotFoundError("Journey stage definition")
+    return APIResponse(data={
+        "version_id": record.get("version_id"), "version": record.get("version"),
+        "stages": record.get("stages"), "declared_at": record.get("declared_at"),
+    }).to_dict()
 
 
 # ── Journey list and detail ───────────────────────────────────────────────────
@@ -419,6 +473,77 @@ async def rebuild_journey(journey_id: str, request: Request, body: RebuildReques
         trigger_reason=body.trigger_reason,
     )
     return APIResponse(data=new_version, meta={"rebuilt": True}).to_dict()
+
+
+class ActionIntentRequest(BaseModel):
+    """A proposed, non-executable action on the journey's current version."""
+
+    recommendation_id: str = Field(min_length=1, max_length=256)
+    action_key: str = Field(min_length=1, max_length=128)
+    action_type: str = Field(min_length=1, max_length=128)
+    label: str = Field(min_length=1, max_length=256)
+    step_ids: list[str] = Field(min_length=1, max_length=20)
+    policy_decision_ref: Optional[str] = Field(default=None, max_length=256)
+    occurred_at: Optional[str] = None
+
+
+@router.post("/{journey_id}/action-intents")
+async def record_action_intent(journey_id: str, request: Request, body: ActionIntentRequest):
+    """Record a governed action recommendation bound to the current version.
+
+    The intent is non-executable: it cannot authorize or dispatch an action.
+    The version, step evidence and actor are server-derived; every cited step
+    must belong to the current version.
+    """
+    from journeys.measurement.episodes.related_authorities import (
+        EpisodeJourneyAuthorityWriter, JourneyActionIntentRecord,
+        _JOURNEY_STEP_SOURCE, _stable_record_id,
+    )
+    from graph.operational_intelligence.models import EvidenceRef
+
+    tenant = _require_tenant(request)
+    tenant.require_permission("write")
+    current = await _journey_repo.get_current(tenant.tenant_id, journey_id)
+    if current is None or current.get("is_current") is not True:
+        raise NotFoundError("Journey")
+    version_id = str(current.get("journey_version_id") or "")
+    steps = await _step_repo.list_by_version(tenant.tenant_id, version_id, limit=201)
+    version_steps = {str(step.get("step_id")) for step in steps or []
+                     if str(step.get("journey_id") or "") == str(journey_id)}
+    cited = list(dict.fromkeys(body.step_ids))
+    if not version_id or len(steps or []) > 200 or not set(cited) <= version_steps:
+        raise BadRequestError("every cited step must belong to the journey's current version")
+    now = datetime.now(timezone.utc)
+    try:
+        occurred_at = parse_instant_strict(body.occurred_at) if body.occurred_at else now
+    except TemporalError as exc:
+        raise BadRequestError("occurred_at must be an RFC 3339 instant") from exc
+    record_id = _stable_record_id(
+        tenant.tenant_id, "journey_action_intent", version_id,
+        f"{body.recommendation_id}\0{body.action_key}",
+    )
+    record = JourneyActionIntentRecord(
+        record_id=record_id, tenant_id=tenant.tenant_id, journey_id=journey_id,
+        journey_version_id=version_id, action_intent_id=record_id,
+        recommendation_id=body.recommendation_id, action_key=body.action_key,
+        action_type=body.action_type, label=body.label,
+        actor_ref=f"user:{tenant.user_id}" if tenant.user_id else f"tenant:{tenant.tenant_id}",
+        policy_decision_ref=body.policy_decision_ref,
+        occurred_at=occurred_at, recorded_at=now,
+        evidence_refs=[
+            EvidenceRef(id=version_id, type="entity", source="journey_versions",
+                        uri=f"store://journey_versions/{version_id}"),
+            *[EvidenceRef(id=step_id, type="event", source=_JOURNEY_STEP_SOURCE,
+                          uri=f"store://journey_steps/{step_id}") for step_id in cited],
+        ],
+    )
+    try:
+        stored = await EpisodeJourneyAuthorityWriter().record_action_intent(record)
+    except ValueError as exc:
+        if "append_only" in str(exc):
+            raise ConflictError("action intent already recorded") from exc
+        raise BadRequestError("action intent lacks exact current-version evidence") from exc
+    return APIResponse(data=stored.model_dump(mode="json")).to_dict()
 
 
 # ---------------------------------------------------------------------------

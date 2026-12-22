@@ -56,6 +56,12 @@ _MAX_SIGNAL_RECORDS = 100
 _MAX_SIGNAL_CAMPAIGN_TOUCHPOINTS = 100
 _MAX_RISK_SIGNALS = 100
 _MAX_SEMANTIC_EVENT_OBSERVATIONS = 100
+#: Bound on the recorded analytics events read to trace engine signals back
+#: to their source events, and on the source-event refs a section carries.
+_MAX_SIGNAL_SOURCE_EVENTS = 1000
+_MAX_SIGNAL_SOURCE_EVENT_REFS = 200
+#: Signals360's contract freshness threshold (surface ``freshnessPolicy``).
+_SIGNAL_FRESHNESS_MAX_AGE_SECONDS = 900
 _SUMMARY_SOURCE = "repositories.repos.SignalRepository:behavioral_signals"
 _RISK_SUBJECT_KINDS = frozenset({"event", "observation", "signal", "source", "stream"})
 
@@ -171,6 +177,24 @@ class CampaignLinksRead:
 
 
 @dataclass(frozen=True)
+class SignalSourceEventsRead:
+    """Bounded read of the subject's recorded analytics events by event id.
+
+    ``observed_at`` maps each event id found for the exact tenant and canonical
+    entity to its recorded time (``None`` when the row carries no safe time).
+    """
+
+    tenant_id: str
+    entity_id: str
+    observed_at: dict[str, Optional[str]]
+    available: bool
+    complete: bool
+    reason: Optional[str] = None
+    #: Record time of the newest event recorded for the entity in the read.
+    newest_recorded_at: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class RiskFlagsRead:
     """Bounded exact-subject read of canonical RiskSignal records."""
 
@@ -263,6 +287,10 @@ class Signal360Source(Protocol):
     async def risk_signals_for_subject(
         self, *, tenant_id: str, subject_kind: str, subject_id: str, limit: int
     ) -> RiskFlagsRead: ...
+
+    async def signal_source_events(
+        self, *, tenant_id: str, entity_id: str, event_ids: tuple[str, ...]
+    ) -> SignalSourceEventsRead: ...
 
 
 class RepositorySignal360Source:
@@ -383,7 +411,7 @@ class RepositorySignal360Source:
         complete = len(rows) <= min(max(int(limit), 1), _MAX_SIGNAL_RECORDS)
         scoped: list[dict[str, Any]] = []
         scope_invalid = False
-        for row in rows:
+        for row in map(_normalize_signal_row, rows):
             if (
                 not isinstance(row, dict)
                 or row.get("tenant_id") != tenant_id
@@ -433,6 +461,18 @@ class RepositorySignal360Source:
                 },
                 limit=2,
             )
+            if isinstance(rows, list) and not rows:
+                # The /v1/batch V2 writer (``bronze_bulk``) stores the typed row
+                # under its exact SDK ``event_id`` (unique per tenant and schema
+                # version) and has no ``provider_record_id`` column. Read it by
+                # that exact id; the row is then addressed by the same id.
+                rows = [
+                    _typed_sdk_row(row, observation_id)
+                    for row in await self._bronze.find_many(
+                        filters={"tenant_id": tenant_id, "event_id": observation_id},
+                        limit=2,
+                    )
+                ]
         except Exception:  # noqa: BLE001 - storage diagnostics stay private
             return ObservationQualityRead(None, False, False, "sdk_observation_bronze_unavailable")
 
@@ -747,9 +787,9 @@ class RepositorySignal360Source:
 
         if self._campaign_repository is None:
             try:
-                from journeys.campaign.repository import CampaignRepository
+                from journeys.campaign.repository import CampaignRegistryRepository
 
-                self._campaign_repository = CampaignRepository()
+                self._campaign_repository = CampaignRegistryRepository()
             except Exception:  # noqa: BLE001 - authority diagnostics stay private
                 return _campaign_links_read(
                     tenant_id,
@@ -803,6 +843,65 @@ class RepositorySignal360Source:
             available=True,
             complete=complete,
             reason=reason,
+        )
+
+    async def signal_source_events(
+        self, *, tenant_id: str, entity_id: str, event_ids: tuple[str, ...]
+    ) -> SignalSourceEventsRead:
+        """Find the recorded analytics events behind engine signals.
+
+        Reads the exact tenant's most recent events for the exact canonical
+        entity (bounded) and keeps those whose own ``event_id`` was requested.
+        Rows of another tenant or entity are dropped and mark the read
+        incomplete; ids are never matched across subjects.
+        """
+        if not _safe_identifier(tenant_id) or not _safe_identifier(entity_id):
+            return SignalSourceEventsRead(
+                tenant_id, entity_id, {}, False, False, "exact_entity_scope_required"
+            )
+        wanted = {event_id for event_id in event_ids if _safe_identifier(event_id)}
+        try:
+            from dependencies.providers import get_cache
+            from repositories.repos import AnalyticsRepository
+
+            rows = await AnalyticsRepository(get_cache()).query_events(
+                tenant_id,
+                {"canonical_entity_id": entity_id},
+                limit=_MAX_SIGNAL_SOURCE_EVENTS + 1,
+            )
+        except Exception:  # noqa: BLE001 - source details stay private
+            return SignalSourceEventsRead(
+                tenant_id, entity_id, {}, False, False, "analytics_event_repository_unavailable"
+            )
+        complete = len(rows) <= _MAX_SIGNAL_SOURCE_EVENTS
+        observed_at: dict[str, Optional[str]] = {}
+        newest_recorded_at: Optional[str] = None
+        for row in rows[:_MAX_SIGNAL_SOURCE_EVENTS]:
+            if not isinstance(row, dict) or row.get("tenant_id") != tenant_id:
+                complete = False
+                continue
+            row_entity = row.get("canonical_entity_id")
+            if row_entity is not None and row_entity != entity_id:
+                complete = False
+                continue
+            recorded_at = _safe_timestamp(row.get("created_at"))
+            if recorded_at is not None and (
+                newest_recorded_at is None or recorded_at > newest_recorded_at
+            ):
+                newest_recorded_at = recorded_at
+            event_id = row.get("event_id")
+            if event_id in wanted:
+                observed_at[event_id] = _safe_timestamp(
+                    row.get("occurred_at") or row.get("timestamp")
+                )
+        return SignalSourceEventsRead(
+            tenant_id,
+            entity_id,
+            observed_at,
+            True,
+            complete,
+            None if complete else "analytics_event_read_bounded_or_scope_invalid",
+            newest_recorded_at,
         )
 
     async def risk_signals_for_subject(
@@ -1443,6 +1542,36 @@ class Signals360Provider(IntelligenceProjectionProvider):
         )
         refs = [_record_evidence(row) for row in rows]
         valid_refs = [ref for ref in refs if ref is not None]
+        source_events_read: Optional[SignalSourceEventsRead] = None
+        if (
+            {"evidence_trace", "freshness"} & requested_sections
+            and request.subject.kind == "entity"
+            and rows
+        ):
+            wanted_ids = tuple(
+                dict.fromkeys(
+                    event_id
+                    for row in rows
+                    for event_id in _signal_source_event_ids(row)
+                )
+            )
+            reader = getattr(self._source, "signal_source_events", None)
+            if callable(reader):
+                try:
+                    source_events_read = await reader(
+                        tenant_id=tenant_id,
+                        entity_id=request.subject.id,
+                        event_ids=wanted_ids,
+                    )
+                except Exception:  # noqa: BLE001 - source details stay private
+                    source_events_read = SignalSourceEventsRead(
+                        tenant_id,
+                        request.subject.id,
+                        {},
+                        False,
+                        False,
+                        "analytics_event_repository_unavailable",
+                    )
         records = [_public_signal(row) for row in rows]
         if read is not None and read.available and read.complete and not read.rows:
             summary_state = "empty"
@@ -1460,7 +1589,8 @@ class Signals360Provider(IntelligenceProjectionProvider):
             "tenantId": tenant_id,
             "subject": {"kind": request.subject.kind, "id": request.subject.id},
             "authority": _SUMMARY_SOURCE,
-            "signalKind": "translator_derived_behavioral_signal",
+            "signalKind": _TRANSLATOR_SIGNAL_KIND,
+            "signalKinds": sorted({record["signalKind"] for record in records}),
             "scopeState": "complete" if read_complete else "partial_or_unknown",
             "signals": records,
             "evidenceRefs": [ref.model_dump(mode="json") for ref in valid_refs],
@@ -1484,7 +1614,9 @@ class Signals360Provider(IntelligenceProjectionProvider):
                         subject=request.subject,
                         evidenceRefs=[evidence],
                         claims=[
-                            "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
+                            "A behavioral-engine observation is stored for this entity; it is a derived model output and is not a source-event truth claim."
+                            if record["signalKind"] == _ENGINE_SIGNAL_KIND
+                            else "A translator-derived behavioral signal record is stored for this entity; its label is a derived signal and is not a source-event truth claim."
                         ],
                         confidence=_confidence(row.get("confidence")),
                         claimState=EpistemicStatus.OBSERVED,
@@ -1571,24 +1703,31 @@ class Signals360Provider(IntelligenceProjectionProvider):
                 claims.extend(risk_claims)
             else:
                 sections.append(_unknown_section(slot_id))
+        trace_section, trace_claims = _evidence_trace_section(
+            request.subject,
+            tenant_id=tenant_id,
+            refs=valid_refs,
+            available=read_available,
+            complete=read_complete,
+            reason=read_reason,
+            rows=rows,
+            source_events=source_events_read,
+        )
+        claims.extend(trace_claims)
+        freshness_section, freshness_claims = _freshness_section(
+            request.subject,
+            tenant_id=tenant_id,
+            rows=rows,
+            available=read_available,
+            complete=read_complete,
+            reason=read_reason,
+            source_events=source_events_read,
+        )
+        claims.extend(freshness_claims)
         sections.extend(
             [
-                _freshness_section(
-                    request.subject,
-                    tenant_id=tenant_id,
-                    rows=rows,
-                    available=read_available,
-                    complete=read_complete,
-                    reason=read_reason,
-                ),
-                _evidence_trace_section(
-                    request.subject,
-                    tenant_id=tenant_id,
-                    refs=valid_refs,
-                    available=read_available,
-                    complete=read_complete,
-                    reason=read_reason,
-                ),
+                freshness_section,
+                trace_section,
             ]
         )
         return ProjectionResult(
@@ -1749,9 +1888,10 @@ def _risk_flags_section(
         state = "unknown"
         reason = "no_exact_subject_risk_signals_observed"
     else:
-        # The linked records are usable, but the lack of producer coverage,
-        # policy, history and freshness still makes the posture partial.
-        state = "degraded"
+        # A complete exact read of usable, evidence-backed records is an
+        # available record; producer coverage, policy, history and freshness
+        # stay disclosed as unknown on the slot.
+        state = "available"
 
     claims = [
         ClaimEnvelope(
@@ -2612,7 +2752,12 @@ def _quality_section(
     quality_evidence = [evidence, *([site_evidence] if site_evidence else [])]
     section = ProjectionSection(
         id="quality",
-        state="degraded",
+        # Both quality observations the slot names (the gateway's accepted
+        # validation of this exact event and its authenticated site's current
+        # install signal) are joined: the record is available, with source
+        # reliability, semantics and freshness SLA disclosed as unknown. An
+        # event with no site install join keeps only one dimension: degraded.
+        state="available" if site_evidence else "degraded",
         title="Observation ingestion quality",
         content={
             "tenantId": tenant_id,
@@ -2665,7 +2810,7 @@ def _normalization_section(
 
     The envelope proves that the gateway accepted one normalized event. It
     does not prove semantic correctness, complete source mapping, or producer
-    coverage, so the slot remains degraded even with a valid record.
+    coverage; those stay disclosed as unknown on an otherwise available record.
     """
     reason: Optional[str] = None
     row: Optional[dict[str, Any]] = None
@@ -2756,7 +2901,11 @@ def _normalization_section(
     )
     section = ProjectionSection(
         id="normalization",
-        state="degraded",
+        # The exact event's full normalization lineage (adapter, adapter
+        # version, envelope schema, registry-valid type and family, gateway
+        # acceptance) is verified above; semantic correctness, producer
+        # coverage and freshness stay disclosed as unknown in the content.
+        state="available",
         title="Canonical observation normalization",
         content={
             "tenantId": tenant_id,
@@ -3046,19 +3195,109 @@ def _freshness_section(
     available: bool,
     complete: bool,
     reason: Optional[str],
-) -> ProjectionSection:
-    observed = [
-        {
-            "signalId": _safe_identifier(row.get("signal_id")),
+    source_events: Optional[SignalSourceEventsRead] = None,
+    now: Optional[datetime] = None,
+) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+    """Say whether each stored signal still reflects the entity's recorded events.
+
+    A behavioral-engine signal is ``current`` when no analytics event was
+    recorded for the exact entity in this tenant after the signal was
+    computed, and ``behind`` when one was. Its age is reported against the
+    contract threshold. The section is ``available`` only for a complete
+    signal read where every signal is an engine signal with a computed time
+    and the entity's newest recorded event time is known; translator signals
+    carry no computation time against the event record, so they keep it
+    degraded.
+    """
+    current_time = now or datetime.now(timezone.utc)
+    newest = source_events.newest_recorded_at if source_events is not None else None
+    evaluated: list[dict[str, Any]] = []
+    claims: list[ClaimEnvelope] = []
+    unevaluated = 0
+    for row in rows:
+        signal_id = _safe_identifier(row.get("signal_id"))
+        if signal_id is None:
+            continue
+        computed_at = (
+            _safe_timestamp(row.get("created_at"))
+            if row.get("_signal_kind") == _ENGINE_SIGNAL_KIND
+            else None
+        )
+        entry: dict[str, Any] = {
+            "signalId": signal_id,
+            "computedAt": computed_at,
             "lastDetected": _safe_timestamp(row.get("last_detected")),
             "translatorStaleFlag": row.get("is_stale")
             if isinstance(row.get("is_stale"), bool)
             else None,
         }
-        for row in rows
-        if _safe_identifier(row.get("signal_id"))
-    ]
-    state = "degraded" if available and observed else "unknown"
+        if computed_at is None or newest is None:
+            unevaluated += 1
+            entry["sourceFreshnessState"] = "unknown"
+            evaluated.append(entry)
+            continue
+        age_seconds = max(
+            0,
+            int((current_time - datetime.fromisoformat(computed_at)).total_seconds()),
+        )
+        verdict = "current" if computed_at >= newest else "behind"
+        entry.update(
+            {
+                "sourceFreshnessState": verdict,
+                "newestRecordedEventAt": newest,
+                "ageSeconds": age_seconds,
+                "withinThreshold": age_seconds <= _SIGNAL_FRESHNESS_MAX_AGE_SECONDS,
+            }
+        )
+        evaluated.append(entry)
+        signal_ref = _record_evidence(row)
+        if subject.kind == "entity" and signal_ref is not None:
+            claims.append(
+                ClaimEnvelope(
+                    id=f"signals360.signal_freshness.{signal_id}",
+                    kind="behavioral_signal_source_freshness",
+                    subject=subject,
+                    evidenceRefs=[signal_ref],
+                    claims=[
+                        (
+                            "No analytics event was recorded for this entity after this signal was computed."
+                            if verdict == "current"
+                            else "Analytics events were recorded for this entity after this signal was computed; it does not reflect them."
+                        )
+                    ],
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=["freshness"],
+                )
+            )
+    reasons: list[str] = []
+    if not available or not evaluated:
+        reasons.append(reason or "canonical_signal_freshness_not_available")
+    if available and not complete:
+        reasons.append(reason or "behavioral_signal_read_incomplete")
+    if source_events is None or not source_events.available:
+        if evaluated:
+            reasons.append(
+                (source_events.reason if source_events is not None else None)
+                or "analytics_event_recency_not_read"
+            )
+    elif newest is None and evaluated:
+        reasons.append("analytics_event_recency_not_observed")
+    if unevaluated and newest is not None:
+        reasons.append("signal_computation_time_not_recorded")
+    verdicts = {entry["sourceFreshnessState"] for entry in evaluated}
+    if not available or not evaluated:
+        state = "unknown"
+    elif reasons or "unknown" in verdicts:
+        state = "degraded"
+    else:
+        state = "available"
+    overall = (
+        "unknown"
+        if "unknown" in verdicts or not verdicts
+        else "behind"
+        if "behind" in verdicts
+        else "current"
+    )
     return ProjectionSection(
         id="freshness",
         state=state,
@@ -3066,25 +3305,24 @@ def _freshness_section(
         content={
             "tenantId": tenant_id,
             "subject": {"kind": subject.kind, "id": subject.id},
-            "derivedSignalTimestamps": observed,
-            "sourceFreshnessState": "unknown",
-            "freshnessThresholdSeconds": None,
+            "derivedSignalTimestamps": evaluated,
+            "sourceFreshnessState": overall,
+            "newestRecordedEventAt": newest,
+            "freshnessThresholdSeconds": _SIGNAL_FRESHNESS_MAX_AGE_SECONDS,
             "readComplete": complete,
-            "reasonCode": (
-                "translator_stale_flag_is_not_a_canonical_source_freshness_sla"
-                if observed
-                else reason or "canonical_signal_freshness_not_available"
-            ),
+            "reasonCode": reasons[0] if reasons else None,
         },
-        warnings=(
-            [
-                "only translator timestamps and local stale flags are available; canonical freshness is unknown"
-            ]
-            if observed
-            else [reason or "canonical signal freshness is unknown"]
-        ),
-        canonicalAuthorityRefs=["behavioral_signals"],
-    )
+        warnings=reasons or None,
+        canonicalAuthorityRefs=["behavioral_signals", "events"],
+    ), claims
+
+
+def _signal_source_event_ids(row: dict[str, Any]) -> list[str]:
+    """Return the safe analytics event ids an engine signal declares it read."""
+    declared = row.get("source_events")
+    if not isinstance(declared, (list, tuple)):
+        return []
+    return [event_id for event_id in declared if _safe_identifier(event_id)]
 
 
 def _evidence_trace_section(
@@ -3095,8 +3333,112 @@ def _evidence_trace_section(
     available: bool,
     complete: bool,
     reason: Optional[str],
-) -> ProjectionSection:
-    state = "degraded" if available and refs else "unknown"
+    rows: Optional[list[dict[str, Any]]] = None,
+    source_events: Optional[SignalSourceEventsRead] = None,
+) -> tuple[ProjectionSection, list[ClaimEnvelope]]:
+    """Trace stored signal records to the recorded events they were read from.
+
+    A record is traced when it declares the analytics event ids it read and
+    every one of them is found among the subject's recorded events in the same
+    tenant. The section is ``available`` only when the signal read is complete
+    and every record is traced; otherwise it is ``degraded`` with the reason.
+    """
+    if not (available and refs):
+        return ProjectionSection(
+            id="evidence_trace",
+            state="unknown",
+            title="Signal evidence trace",
+            content={
+                "tenantId": tenant_id,
+                "subject": {"kind": subject.kind, "id": subject.id},
+                "storedSignalRecordRefs": [ref.model_dump(mode="json") for ref in refs],
+                "sourceEventEvidenceState": "unknown",
+                "readComplete": complete,
+                "reasonCode": reason or "signal_evidence_trace_not_available",
+            },
+            warnings=[reason or "canonical signal evidence trace is unknown"],
+            canonicalAuthorityRefs=["behavioral_signals"],
+        ), []
+    found = source_events.observed_at if source_events is not None else {}
+    traces: list[dict[str, Any]] = []
+    event_refs: list[EvidenceRef] = []
+    seen_events: set[str] = set()
+    untraced = 0
+    missing_total = 0
+    claims: list[ClaimEnvelope] = []
+    for row in rows or []:
+        signal_id = _safe_identifier(row.get("signal_id"))
+        if signal_id is None:
+            continue
+        declared = _signal_source_event_ids(row)
+        joined = [event_id for event_id in declared if event_id in found]
+        missing = len(declared) - len(joined)
+        missing_total += missing
+        traced = bool(declared) and missing == 0
+        if not traced:
+            untraced += 1
+        traces.append(
+            {
+                "signalId": signal_id,
+                "declaredSourceEventCount": len(declared),
+                "joinedSourceEventCount": len(joined),
+                "traced": traced,
+            }
+        )
+        if traced and subject.kind == "entity":
+            signal_ref = _record_evidence(row)
+            claims.append(
+                ClaimEnvelope(
+                    id=f"signals360.signal_source_events.{signal_id}",
+                    kind="behavioral_signal_source_event_trace",
+                    subject=subject,
+                    evidenceRefs=[
+                        *([signal_ref] if signal_ref is not None else []),
+                        *(
+                            EvidenceRef(
+                                id=event_id,
+                                type="event",
+                                source="analytics_events",
+                                observedAt=found.get(event_id),
+                            )
+                            for event_id in joined[:_MAX_SIGNAL_SOURCE_EVENT_REFS]
+                        ),
+                    ],
+                    claims=[
+                        "Every analytics event this stored signal declares it read is recorded for this entity in this tenant; the trace shows the signal's inputs, not why it was emitted."
+                    ],
+                    claimState=EpistemicStatus.OBSERVED,
+                    domainSlotIds=["evidence_trace"],
+                )
+            )
+        for event_id in joined:
+            if event_id not in seen_events:
+                seen_events.add(event_id)
+                event_refs.append(
+                    EvidenceRef(
+                        id=event_id,
+                        type="event",
+                        source="analytics_events",
+                        observedAt=found.get(event_id),
+                    )
+                )
+    reasons: list[str] = []
+    if not complete:
+        reasons.append(reason or "behavioral_signal_read_incomplete")
+    if any(trace["declaredSourceEventCount"] == 0 for trace in traces):
+        reasons.append("signal_source_events_not_recorded")
+    if source_events is not None and not source_events.available:
+        reasons.append(source_events.reason or "analytics_event_repository_unavailable")
+    elif missing_total:
+        reasons.append("signal_source_event_not_found")
+    all_traced = bool(traces) and untraced == 0
+    state = "available" if complete and all_traced and not reasons else "degraded"
+    if state == "available":
+        evidence_state = "joined"
+    elif event_refs:
+        evidence_state = "partial"
+    else:
+        evidence_state = "not_joined"
     return ProjectionSection(
         id="evidence_trace",
         state=state,
@@ -3105,23 +3447,71 @@ def _evidence_trace_section(
             "tenantId": tenant_id,
             "subject": {"kind": subject.kind, "id": subject.id},
             "storedSignalRecordRefs": [ref.model_dump(mode="json") for ref in refs],
-            "sourceEventEvidenceState": "unknown",
+            "signalTraces": traces,
+            "sourceEventRefs": [
+                ref.model_dump(mode="json")
+                for ref in event_refs[:_MAX_SIGNAL_SOURCE_EVENT_REFS]
+            ],
+            "sourceEventRefCount": len(event_refs),
+            "sourceEventRefsTruncated": len(event_refs) > _MAX_SIGNAL_SOURCE_EVENT_REFS,
+            "sourceEventEvidenceState": evidence_state,
             "readComplete": complete,
-            "reasonCode": (
-                "signal_source_event_lineage_not_joined"
-                if refs
-                else reason or "signal_evidence_trace_not_available"
-            ),
+            "reasonCode": reasons[0] if reasons else None,
         },
-        warnings=(
-            [
-                "stored signal records are referenced, but translator evidence strings are not typed source EvidenceRefs"
-            ]
-            if refs
-            else [reason or "canonical signal evidence trace is unknown"]
-        ),
-        canonicalAuthorityRefs=["behavioral_signals"],
-    )
+        warnings=reasons or None,
+        canonicalAuthorityRefs=["behavioral_signals", "events"],
+    ), claims
+
+
+_TRANSLATOR_SIGNAL_KIND = "translator_derived_behavioral_signal"
+_ENGINE_SIGNAL_KIND = "behavioral_engine_observation"
+#: Writers that share ``behavioral_signals`` with the translators but store the
+#: observation shape (``id``/``signal_family``/``outputs``): the behavioral
+#: engines (``POST /v1/behavioral/scan/{entity_id}``).
+_ENGINE_SOURCE_TAGS = frozenset({"behavioral_engine"})
+
+
+def _typed_sdk_row(row: Any, observation_id: str) -> Any:
+    """Address a typed V2 Bronze SDK row by its exact ``event_id``.
+
+    Only a row whose own ``event_id`` equals the requested id and that carries
+    no conflicting ``provider_record_id`` is addressed; anything else is
+    returned unchanged so the caller's exact-scope checks reject it.
+    """
+    if (
+        isinstance(row, dict)
+        and row.get("event_id") == observation_id
+        and row.get("provider_record_id") in (None, observation_id)
+    ):
+        return {**row, "provider_record_id": observation_id}
+    return row
+
+
+def _normalize_signal_row(row: Any) -> Any:
+    """Read an engine observation row in the translator row's terms.
+
+    Engine rows carry ``id`` and ``signal_family`` where translator rows carry
+    ``signal_id`` and ``signal_type``. Without this they were dropped as
+    invalid, which also marked the whole read incomplete. Only the identity,
+    family and time are mapped; ``outputs`` and ``explanation`` stay private
+    like translator features. Anything else is returned unchanged.
+    """
+    if (
+        not isinstance(row, dict)
+        or row.get("signal_id")
+        or row.get("source_tag") not in _ENGINE_SOURCE_TAGS
+        or not _safe_identifier(row.get("id"))
+        or not _safe_token(row.get("signal_family"))
+    ):
+        return row
+    return {
+        **row,
+        "signal_id": row["id"],
+        "signal_type": row["signal_family"],
+        "family": row["signal_family"],
+        "last_detected": row.get("created_at"),
+        "_signal_kind": _ENGINE_SIGNAL_KIND,
+    }
 
 
 def _scoped_rows(
@@ -3132,7 +3522,7 @@ def _scoped_rows(
 ) -> tuple[list[dict[str, Any]], bool]:
     scoped: list[dict[str, Any]] = []
     scope_mismatch = False
-    for row in rows:
+    for row in map(_normalize_signal_row, rows):
         if (
             not isinstance(row, dict)
             or row.get("tenant_id") != tenant_id
@@ -3161,7 +3551,7 @@ def _public_signal(row: dict[str, Any]) -> dict[str, Any]:
         "translatorStaleFlag": row.get("is_stale")
         if isinstance(row.get("is_stale"), bool)
         else None,
-        "signalKind": "translator_derived_behavioral_signal",
+        "signalKind": row.get("_signal_kind") or _TRANSLATOR_SIGNAL_KIND,
     }
 
 

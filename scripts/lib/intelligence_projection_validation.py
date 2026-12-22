@@ -93,6 +93,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # pending) in the same change.
 AUTHORITY_INDEX = frozenset(
     {
+        "account_subscription_contracts",
         "actions",
         "agent_access",
         "agent_entities",
@@ -266,6 +267,24 @@ _MEASUREMENT_OR_RISK_KINDS = frozenset({"measurement_360", "risk_360"})
 
 _OUTPUT_SECTIONS = frozenset(
     {
+        # Economic360 per-observation sections (each carries only its own state).
+        "conversion_inventory",
+        "revenue_events",
+        "ltv",
+        "attribution_credits",
+        "value_reconciliation",
+        # Choice360: one section per slot, so no slot carries another's content.
+        "decision_request",
+        "decision_available",
+        "decision_permitted",
+        "decision_recommended",
+        "decision_selected",
+        "decision_attempted",
+        "decision_replaced",
+        "decision_fulfilled",
+        "decision_evidence_trace",
+        # Economic360 trading reported for a person or agent (WO-18).
+        "reported_trading",
         "summary",
         "state",
         "financial_risk",
@@ -274,6 +293,8 @@ _OUTPUT_SECTIONS = frozenset(
         "interactions",
         "journeys",
         "anomalies",
+        # Campaign360's own attributed-outcome, attested-spend and ROAS join.
+        "performance",
         "normalization",
         "stages",
         "paths",
@@ -289,6 +310,8 @@ _OUTPUT_SECTIONS = frozenset(
         "policy_boundary",
         "agent_spawned_agents",
         "agent_delegations",
+        # WO-13: the shared agent timeline (Profile 360 and Agent 360).
+        "agent_timeline",
         "support_case_summary",
         "support_conversation_history",
         "support_callbacks",
@@ -336,6 +359,12 @@ _OUTPUT_SECTIONS = frozenset(
         "availability_price",
         "value",
         "risk",
+        # Location 360 slot-scoped Geographic 360 sections: content from an
+        # authority beyond the shared location authorities renders apart from
+        # the shared state section (with "journeys", "value" and "risk").
+        "activity_density",
+        "campaigns",
+        "profiles",
         "workflow_summary",
         "journey_attribution",
         "likely_next_states",
@@ -478,6 +507,7 @@ EXPECTED_PRODUCT_360_SURFACE_IDS = frozenset(
         "account360",
         "agent360",
         "campaign360",
+        "choice360",
         "commerce360",
         "communications360",
         "episode360",
@@ -514,9 +544,12 @@ EXPECTED_DIRECT_PROVIDER_BINDINGS = {
                 "risk",
                 "journeys",
                 "contracts",
+                "communications",
             ],
             "canonicalAuthorityRefs": [
+                "account_subscription_contracts",
                 "commerce",
+                "communication_facts",
                 "entities",
                 "entity_registry",
                 "graph",
@@ -1873,8 +1906,71 @@ def validate_outcome_registry(reg: dict, ctx: Optional[dict] = None) -> list[Vio
     return violations
 
 
+# Authorities whose writers advance a per-tenant source watermark. Mirrors
+# ``services/api/shared/freshness/source_watermarks.WATERMARKED_AUTHORITIES``;
+# a unit test keeps the two equal.
+WATERMARKED_AUTHORITIES = frozenset(
+    {
+        "agent_access",
+        "ai_execution_facts",
+        "analytics_events",
+        "campaign_touchpoints",
+        "commerce_product_offer_graph",
+        "communication_facts",
+        "economic_facts",
+        "execution_facts",
+        "geo_observations",
+        "journeys",
+        "relationship_facts",
+        "risk_outputs",
+    }
+)
+
+
+def _validate_slot_freshness(slots: object, surface: dict, sid: str) -> list[Violation]:
+    """``freshnessPolicy.slots``: per-slot thresholds bound to watermarked sources."""
+    out: list[Violation] = []
+    if not isinstance(slots, dict) or not slots:
+        return [Violation("product_surface_catalog", "error", "freshnessPolicy.slots must be a non-empty object", sid)]
+    declared = {
+        slot.get("id"): slot
+        for slot in surface.get("domainSlots", [])
+        if isinstance(slot, dict)
+    }
+    for slot_id, entry in slots.items():
+        where = f"{sid}:{slot_id}"
+        slot = declared.get(slot_id)
+        if slot is None:
+            out.append(Violation("product_surface_catalog", "error", "freshnessPolicy.slots names an undeclared slot", where))
+            continue
+        if not isinstance(entry, dict) or set(entry) != {"maxAgeSeconds", "watermarkAuthorities"}:
+            out.append(Violation("product_surface_catalog", "error", "slot freshness needs exactly maxAgeSeconds and watermarkAuthorities", where))
+            continue
+        max_age = entry["maxAgeSeconds"]
+        if not isinstance(max_age, int) or isinstance(max_age, bool) or max_age <= 0:
+            out.append(Violation("product_surface_catalog", "error", "slot maxAgeSeconds must be a positive integer", where))
+        authorities = entry["watermarkAuthorities"]
+        slot_authorities = set(slot.get("canonicalAuthorityRefs") or [])
+        if (
+            not isinstance(authorities, list)
+            or not authorities
+            or len(set(authorities)) != len(authorities)
+            or not all(isinstance(a, str) and a in WATERMARKED_AUTHORITIES for a in authorities)
+            or not set(authorities) <= slot_authorities
+        ):
+            out.append(
+                Violation(
+                    "product_surface_catalog",
+                    "error",
+                    "watermarkAuthorities must be unique watermarked authorities the slot already reads",
+                    where,
+                )
+            )
+    return out
+
+
 def validate_product_surface_catalog(reg: dict) -> list[Violation]:
-    """Validate the 18-product 360 catalog and its projection crosswalk.
+    """Validate the 19-product 360 catalog and its projection crosswalk.
 
     Product surfaces are a distinct catalog from technical projection
     providers. ``catalog_only`` bindings state only that an explicit mapping
@@ -1932,12 +2028,12 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                 "product surface ids must be strings and unique",
             )
         )
-    if valid_ids != EXPECTED_PRODUCT_360_SURFACE_IDS or len(surfaces) != 18:
+    if valid_ids != EXPECTED_PRODUCT_360_SURFACE_IDS or len(surfaces) != 19:
         violations.append(
             Violation(
                 "product_surface_catalog",
                 "error",
-                "productSurfaces must contain exactly the registered 18 product 360 ids",
+                "productSurfaces must contain exactly the registered 19 product 360 ids",
             )
         )
 
@@ -2080,6 +2176,21 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                         "product_surface_catalog",
                         "error",
                         "partialImplementationReason requires a bound slot and non-empty reason",
+                        sid,
+                    )
+                )
+            disclosed = slot.get("disclosedLimitations")
+            if disclosed is not None and (
+                not isinstance(disclosed, list)
+                or not disclosed
+                or not all(isinstance(item, str) and item.strip() for item in disclosed)
+                or not (bindings or direct_authorities)
+            ):
+                violations.append(
+                    Violation(
+                        "product_surface_catalog",
+                        "error",
+                        "disclosedLimitations requires a bound slot and a non-empty list of non-empty strings",
                         sid,
                     )
                 )
@@ -2484,6 +2595,8 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
             violations.append(
                 Violation("product_surface_catalog", "error", "maxAgeSeconds must be null or a positive integer", sid)
             )
+        if isinstance(freshness, dict) and "slots" in freshness:
+            violations.extend(_validate_slot_freshness(freshness["slots"], surface, sid))
 
         policy = surface.get("policyBehavior")
         if (
@@ -2608,7 +2721,45 @@ def validate_product_surface_catalog(reg: dict) -> list[Violation]:
                 Violation("product_surface_catalog", "error", "unverified non-Agent lens counts must remain unset", sid)
             )
 
+    violations.extend(_validate_surface_subject_kinds_served(surfaces))
     return violations
+
+
+def _validate_surface_subject_kinds_served(surfaces: object) -> list[Violation]:
+    """A surface may only accept subject kinds a slot or direct provider serves.
+
+    A kind the surface lists but no binding serves passes the frames route's
+    422 check and then returns a frame where every slot is unknown, which
+    reads like missing data rather than an unsupported subject.
+    """
+    out: list[Violation] = []
+    if not isinstance(surfaces, list):
+        return out
+    for surface in surfaces:
+        if not isinstance(surface, dict):
+            continue
+        served: set[str] = set()
+        for slot in surface.get("domainSlots") or []:
+            if not isinstance(slot, dict):
+                continue
+            for binding in slot.get("projectionBindings") or []:
+                if isinstance(binding, dict):
+                    served.update(k for k in binding.get("subjectKinds") or [] if isinstance(k, str))
+        for binding in surface.get("directProviderBindings") or []:
+            if isinstance(binding, dict):
+                served.update(k for k in binding.get("subjectKinds") or [] if isinstance(k, str))
+        accepted = surface.get("subjectKinds") if isinstance(surface.get("subjectKinds"), list) else []
+        unserved = sorted(k for k in accepted if isinstance(k, str) and k not in served)
+        if unserved:
+            out.append(
+                Violation(
+                    "product_surface_catalog",
+                    "error",
+                    f"subjectKinds {unserved} are accepted but no slot binding serves them",
+                    str(surface.get("id")),
+                )
+            )
+    return out
 
 
 def validate_all(reg: dict, ctx: Optional[dict] = None) -> list[Violation]:

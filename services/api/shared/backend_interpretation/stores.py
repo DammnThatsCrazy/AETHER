@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from shared.backend_interpretation.primitives import (
     EpisodeRecord,
@@ -29,13 +29,16 @@ from shared.backend_interpretation.primitives import (
     RelationshipFact,
     OUTCOME_STATES,
 )
-from shared.store import DurableStore, get_store
+from shared.store import DurableStore, get_store, update_atomically
 
 logger = logging.getLogger("aether.backend_interpretation.stores")
 
 _STORE_RELATIONSHIP_FACTS = "relationship_facts"
 _STORE_EPISODES = "episode_records"
 _STORE_OUTCOME_TRUTH = "outcome_truth"
+_STORE_OUTCOME_TRUTH_SUBJECT_INDEX = "outcome_truth_subject_index"
+#: Most outcome ids one subject read returns; more is reported as truncated.
+OUTCOME_TRUTH_SUBJECT_READ_LIMIT = 500
 _STORE_CORRELATION = "correlation_registry"
 
 # In-memory singleton factories keyed by store name (tests reset via
@@ -134,6 +137,29 @@ class EpisodeStore(BaseTruthStore):
         )
         return record
 
+    async def update(
+        self,
+        tenant_id: str,
+        episode_id: str,
+        mutate: Callable[[Optional[EpisodeRecord]], EpisodeRecord],
+    ) -> EpisodeRecord:
+        """Read-modify-write one episode without losing a concurrent update.
+
+        ``mutate`` receives the current record (``None`` when absent) and
+        returns the record to store. It must be pure and synchronous: it is
+        retried when another writer changes the episode between the read and
+        the write. Writes that merge into an episode go through here, because
+        a plain :meth:`upsert` of a stale snapshot drops another worker's
+        evidence.
+        """
+        key = self._key(tenant_id, episode_id)
+
+        def _apply(doc: Optional[dict[str, Any]]) -> dict[str, Any]:
+            current = EpisodeRecord.model_validate(doc) if doc else None
+            return mutate(current).model_dump(mode="json")
+
+        return EpisodeRecord.model_validate(await update_atomically(self._store, key, _apply))
+
     async def get(self, tenant_id: str, episode_id: str) -> Optional[EpisodeRecord]:
         doc = await self._get_doc(self._key(tenant_id, episode_id))
         if not doc:
@@ -217,16 +243,101 @@ class OutcomeTruthStore(BaseTruthStore):
 
     store_name = _STORE_OUTCOME_TRUTH
 
+    def __init__(self) -> None:
+        super().__init__()
+        # Subject id -> outcome ids, in its own store so tenant scans of the
+        # outcome rows never see index documents. Reads for one subject go
+        # through this index instead of scanning the whole tenant.
+        self._subject_index = _kv(_STORE_OUTCOME_TRUTH_SUBJECT_INDEX)
+
     @staticmethod
     def _key(tenant_id: str, outcome_id: str) -> str:
         return f"{tenant_id}:{outcome_id}"
 
+    @staticmethod
+    def _subject_key(tenant_id: str, subject_id: str) -> str:
+        return f"{tenant_id}:subject-index:{subject_id}"
+
+    @staticmethod
+    def _subject_id(record: OutcomeTruthRecord) -> Optional[str]:
+        value = getattr(record.subject, "id", None) if record.subject is not None else None
+        return value if isinstance(value, str) and value else None
+
+    async def _index(self, tenant_id: str, subject_id: str, outcome_id: str, *, add: bool) -> None:
+        def mutate(current: Optional[dict]) -> dict:
+            ids = set((current or {}).get("outcome_ids") or ())
+            (ids.add if add else ids.discard)(outcome_id)
+            return {"tenant_id": tenant_id, "subject_id": subject_id, "outcome_ids": sorted(ids)}
+
+        await self._subject_index.atomic_update(self._subject_key(tenant_id, subject_id), mutate)
+
     async def upsert(self, record: OutcomeTruthRecord) -> OutcomeTruthRecord:
+        previous = await self.get(record.tenant_id, record.outcome_id)
         await self._store.set(
             self._key(record.tenant_id, record.outcome_id),
             record.model_dump(mode="json"),
         )
+        subject_id = self._subject_id(record)
+        previous_subject = self._subject_id(previous) if previous is not None else None
+        if previous_subject and previous_subject != subject_id:
+            await self._index(record.tenant_id, previous_subject, record.outcome_id, add=False)
+        if subject_id:
+            await self._index(record.tenant_id, subject_id, record.outcome_id, add=True)
         return record
+
+    async def _backfill_subject_index(self, tenant_id: str, subject_id: str) -> dict:
+        """Index a subject's pre-index records; writes an index doc even when empty."""
+        found = sorted({
+            record.outcome_id
+            for record in await self.list_by_tenant(tenant_id)
+            if record.tenant_id == tenant_id and self._subject_id(record) == subject_id
+        })
+
+        def mutate(current: Optional[dict]) -> dict:
+            ids = set((current or {}).get("outcome_ids") or ()) | set(found)
+            return {"tenant_id": tenant_id, "subject_id": subject_id, "outcome_ids": sorted(ids)}
+
+        await self._subject_index.atomic_update(self._subject_key(tenant_id, subject_id), mutate)
+        return await self._subject_index.get(self._subject_key(tenant_id, subject_id)) or {
+            "outcome_ids": found,
+        }
+
+    async def list_for_subject_id(
+        self,
+        tenant_id: str,
+        subject_id: str,
+        *,
+        limit: int = OUTCOME_TRUTH_SUBJECT_READ_LIMIT,
+    ) -> tuple[list[OutcomeTruthRecord], bool]:
+        """Records whose subject id is ``subject_id``, read through the index.
+
+        Returns ``(records, truncated)``: at most ``limit`` records, and
+        ``truncated`` when the subject holds more. Index entries whose record is
+        gone or belongs to another tenant or subject are skipped.
+        """
+        if not tenant_id or not subject_id:
+            return [], False
+        index = await self._subject_index.get(self._subject_key(tenant_id, subject_id))
+        if index is None:
+            # Records written before the index existed have no entry: build
+            # this subject's index once from a tenant scan, then read it.
+            index = await self._backfill_subject_index(tenant_id, subject_id)
+        ids = [i for i in (index.get("outcome_ids") or ()) if isinstance(i, str) and i]
+        truncated = len(ids) > limit
+        records: list[OutcomeTruthRecord] = []
+        for outcome_id in sorted(ids)[:limit]:
+            try:
+                record = await self.get(tenant_id, outcome_id)
+            except Exception:  # noqa: BLE001 - a malformed row is skipped, not guessed
+                logger.warning("Skipping non-outcome row in %s", self.store_name)
+                continue
+            if (
+                record is not None
+                and record.tenant_id == tenant_id
+                and self._subject_id(record) == subject_id
+            ):
+                records.append(record)
+        return records, truncated
 
     async def get(self, tenant_id: str, outcome_id: str) -> Optional[OutcomeTruthRecord]:
         doc = await self._get_doc(self._key(tenant_id, outcome_id))
@@ -235,7 +346,12 @@ class OutcomeTruthStore(BaseTruthStore):
         return OutcomeTruthRecord.model_validate(doc)
 
     async def delete(self, tenant_id: str, outcome_id: str) -> bool:
-        return await self._delete_doc(self._key(tenant_id, outcome_id))
+        previous = await self.get(tenant_id, outcome_id)
+        deleted = await self._delete_doc(self._key(tenant_id, outcome_id))
+        subject_id = self._subject_id(previous) if previous is not None else None
+        if subject_id:
+            await self._index(tenant_id, subject_id, outcome_id, add=False)
+        return deleted
 
     async def list_by_tenant(self, tenant_id: str) -> list[OutcomeTruthRecord]:
         records: list[OutcomeTruthRecord] = []
@@ -409,6 +525,12 @@ _PROJECTION_SUBJECT_KINDS = frozenset(
 )
 
 
+def _row_subject_kind(subject: Any) -> Optional[str]:
+    if isinstance(subject, dict):
+        return subject.get("kind")
+    return getattr(subject, "kind", None)
+
+
 def subject_matches_request(subject: Any, request_kind: str, request_id: str) -> bool:
     """Match a durable row's ``EntityRef`` subject to a coarse request subject.
 
@@ -461,14 +583,28 @@ class OutcomeTruthStoreReader:
         self._store = store or OutcomeTruthStore()
 
     async def list_outcomes(self, tenant_id: str, subject: Any) -> list[Any]:
+        outcomes, _ = await self.list_outcomes_bounded(tenant_id, subject)
+        return outcomes
+
+    async def list_outcomes_bounded(self, tenant_id: str, subject: Any) -> tuple[list[Any], bool]:
+        """Subject outcomes read through the subject index, never a tenant scan.
+
+        Returns ``(outcomes, truncated)``; a truncated read must be reported
+        by the caller, never rendered as the subject's complete outcome set.
+        """
         from journeys.measurement.outcome.contracts import Outcome, OutcomeState
 
-        rows = await self._store.list_by_tenant(tenant_id)
-        outcomes: list[Outcome] = []
         subject_id = getattr(subject, "id", None)
         subject_kind = getattr(subject, "kind", None)
+        rows, truncated = await self._store.list_for_subject_id(tenant_id, subject_id)
+        outcomes: list[Outcome] = []
         for row in rows:
             if not subject_matches_request(row.subject, subject_kind, subject_id):
+                continue
+            if subject_kind == "entity" and _row_subject_kind(row.subject) != "user":
+                # A Profile360 entity subject is a canonical human: only the
+                # same-id human (``user``) outcome row is that entity, never a
+                # same-id campaign, agent or other resource row.
                 continue
             value: Optional[float] = None
             if row.value_state in ("present", "zero", "empty", "degraded"):
@@ -499,7 +635,7 @@ class OutcomeTruthStoreReader:
                     updated_at=row.updated_at,
                 )
             )
-        return outcomes
+        return outcomes, truncated
 
 
 def relationship_fact_store() -> RelationshipFactStore:

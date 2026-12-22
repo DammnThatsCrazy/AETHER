@@ -158,7 +158,6 @@ release-evidence/
 # Scratch + throwaway (excluded from PR)
 tmp/
 Smart Contracts/
-.claude/settings.json
 scripts/fix_logger_kwargs.py
 
 # Site prerender server bundle (removed after each build)

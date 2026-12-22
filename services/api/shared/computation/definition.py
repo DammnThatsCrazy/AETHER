@@ -81,6 +81,9 @@ class ComputationDefinition(BaseModel):
     optional_inputs: list[str] = Field(default_factory=list)
     dependency_definitions: list[str] = Field(default_factory=list)
 
+    #: The eligible population the value is measured over (what one unit of the
+    #: denominator is), so two metrics with one name cannot mean two things.
+    population: Optional[str] = None
     scope_dimensions: list[str] = Field(default_factory=list)
     supported_grains: list[str] = Field(default_factory=list)
     default_grain: Optional[str] = None

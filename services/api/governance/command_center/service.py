@@ -18,7 +18,7 @@ Section → in-process source (all tenant-scoped, all tenant-safe):
 * ``graph_snapshot``      → ``graph.operational_intelligence.routes.graph_health``
   (own, shorter timeout — the graph read can be heavy)
 * ``campaign_movement``   → the tenant campaign registry read
-  (``repositories.repos.CampaignRepository``)
+  (``journeys.campaign.registry_reader.CampaignRegistryReader``)
 * ``data_confidence``     → ``governance.data_quality`` tenant overview
 * ``integration_health``  → SDK fleet + imports list + connectors list
 * ``outcomes``            → the FULL outcome ledger (SAME read as ``value_strip``:
@@ -75,7 +75,7 @@ _SECTION_SOURCES: dict[str, str] = {
     "value_strip": "intelligence.intelligence.outcome_ledger.summary",
     "ops_feed": "intelligence.intelligence.recommendations+governance.reliability.tenant_impact",
     "graph_snapshot": "graph.operational_intelligence.graph_health",
-    "campaign_movement": "repositories.CampaignRepository.find_many",
+    "campaign_movement": "journeys.campaign.registry_reader.CampaignRegistryReader.find_many",
     "data_confidence": "governance.data_quality.IntelligenceQualityService.overview",
     "integration_health": "ingestion.sdk_health.fleet+ingestion.imports.list+connectors.integrations.connectors",
     "outcomes": "intelligence.intelligence.outcome_ledger",
@@ -284,9 +284,9 @@ class CommandCenterService:
     async def _build_campaign_movement(
         self, tenant_id: str
     ) -> tuple[SectionState, Any]:
-        from repositories.repos import CampaignRepository
+        from journeys.campaign.registry_reader import CampaignRegistryReader
 
-        campaigns = await CampaignRepository().find_many(
+        campaigns = await CampaignRegistryReader().find_many(
             filters={"tenant_id": tenant_id}, limit=50, offset=0
         )
         if not campaigns:

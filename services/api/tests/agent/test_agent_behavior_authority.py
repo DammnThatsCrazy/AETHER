@@ -1,14 +1,19 @@
 """Authority boundaries, responsibility roles and influence semantics (WO-020–WO-023)."""
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from actions.delegation.authority_boundary import INSIDE, OUTSIDE, UNKNOWN, ObservedAction, check_action
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+from intelligence.agent_behavior.dynamics import influence_graph
 from intelligence.agent_behavior.facts import normalize_rows
+from intelligence.agent_behavior.read_models import agent360_behavior
 from intelligence.agent_behavior.responsibility import (
     CIRCUMSTANTIAL_CAP, ROLES, InfluenceEdge, decompose, infer_influence, observed_influence,
 )
+from intelligence.risk360.agent_behavior_signals import signals_from_authority_checks
 
 T = "tenant-auth"
 GRANT = {
@@ -46,6 +51,87 @@ def test_inside_boundary_explains_that_it_is_not_an_authorization_decision():
 def test_outside_boundary_names_the_violation(kwargs, reason):
     r = check_action(act(**kwargs), [GRANT])
     assert r.status == OUTSIDE and reason in r.reasons
+
+
+def _grant(ref, person="person-1", **scope):
+    return {"delegation_id": ref, "grantor_entity_id": person, "grantee_entity_id": "agent-1",
+            "starts_at": "2026-10-01T00:00:00Z", "scope": scope}
+
+
+def test_a_cited_grant_is_the_only_one_considered():
+    grants = [_grant("g1", max_amount="10"), _grant("g2", "person-2", max_amount="100")]
+    r = check_action(act(amount="25", grant_ref="g1"), grants)
+    assert (r.status, r.grant_id, r.reasons) == (OUTSIDE, "g1", ["max_transaction_exceeded"])
+    assert check_action(act(amount="25"), grants).grant_id == "g2"
+
+
+@pytest.mark.parametrize("grants", [[], [_grant("g2")]])
+def test_citing_a_grant_that_is_not_recorded_is_unknown(grants):
+    r = check_action(act(grant_ref="g9"), grants)
+    assert (r.status, r.grant_id, r.reasons) == (UNKNOWN, None, ["cited_grant_not_found"])
+
+
+@pytest.mark.parametrize("scope, missing, reason", [
+    ({"merchant_allowlist": ["shop-1"]}, "merchant", "merchant_not_reported"),
+    ({"protocol_allowlist": ["uniswap"]}, "protocol", "protocol_not_reported"),
+    ({"asset_allowlist": ["USD"]}, "asset", "asset_not_reported"),
+    ({"resources": ["merchant:*"]}, "resource", "resource_not_reported"),
+    ({"max_amount": "10"}, "amount", "amount_not_reported"),
+    ({"daily_limit": "10"}, "amount", "amount_not_reported"),
+    ({"human_approval_threshold": "10"}, "amount", "amount_not_reported"),
+])
+def test_a_limit_without_its_evidence_is_unknown_not_inside(scope, missing, reason):
+    r = check_action(act(**{missing: None}), [_grant("g1", **scope)])
+    assert (r.status, r.reasons) == (UNKNOWN, [reason])
+    assert signals_from_authority_checks(T, "agent-1", [r.to_dict()]) == []
+    # The same value missing under a grant that does not limit it is no problem.
+    assert check_action(act(**{missing: None}), [_grant("g1")]).status == INSIDE
+
+
+@pytest.mark.parametrize("limit", ["max_amount", "daily_limit", "human_approval_threshold"])
+@pytest.mark.parametrize("value", ["ten dollars", "NaN", True])
+def test_a_grant_limit_that_cannot_be_read_is_unknown_not_unlimited(limit, value):
+    r = check_action(act(), [_grant("g1", **{limit: value})])
+    assert (r.status, r.reasons) == (UNKNOWN, [f"{limit}_unreadable"])
+    assert signals_from_authority_checks(T, "agent-1", [r.to_dict()]) == []
+    # "*" and an absent value still mean no limit.
+    assert all(check_action(act(), [_grant("g1", **{limit: v})]).status == INSIDE for v in ("*", None))
+
+
+@pytest.mark.parametrize("bound", ["starts_at", "ends_at", "revoked_at"])
+def test_a_grant_time_that_cannot_be_read_is_unknown_not_active(bound):
+    r = check_action(act(), [{**_grant("g1"), bound: "soon"}])
+    assert (r.status, r.reasons) == (UNKNOWN, ["grant_window_unreadable"])
+    # A bound that can be read and rules the grant out still decides.
+    ended = {**_grant("g1"), "ends_at": "2026-10-02T00:00:00Z", "revoked_at": "2026-10-02T00:00:00Z", bound: "soon"}
+    assert check_action(act(), [ended]).reasons == ["grant_not_active_at_action_time"]
+    assert check_action(act(at="soon"), [_grant("g1")]).reasons == ["action_time_unknown"]
+
+
+def test_a_grant_open_to_any_resource_needs_no_resource():
+    assert check_action(act(resource=None), [_grant("g1", resources=["*"])]).status == INSIDE
+
+
+def test_a_broken_limit_outranks_missing_evidence_and_names_both():
+    r = check_action(act(amount="25", merchant=None), [_grant("g1", max_amount="10", merchant_allowlist=["shop-1"])])
+    assert r.status == OUTSIDE
+    assert r.reasons == ["max_transaction_exceeded", "merchant_not_reported"]
+
+
+def test_uncited_grants_prefer_inside_then_unknown_then_outside():
+    outside, unknown = _grant("g1", max_amount="1"), _grant("g2", merchant_allowlist=["x"], protocol_allowlist=["y"])
+    missing = act(merchant=None)
+    assert check_action(missing, [outside, unknown]).grant_id == "g2"
+    assert check_action(missing, [outside, unknown, _grant("g3")]).grant_id == "g3"
+
+
+def test_the_agent_page_checks_each_action_against_the_grant_it_cites():
+    grants = [_grant("g1", max_amount="3"), _grant("g2", "person-2", max_amount="100")]
+    facts = _facts(_acts(agent="agent-1", delegationId="g1", actionId="buy-1"),
+                   ("agent_transaction_settled", "agent-1", {"amount": "5", "actionId": "buy-1"}))
+    checks = agent360_behavior(facts, "agent-1", grants=grants)["sections"]["authority"]["data"]
+    # The settled phase does not repeat the citation; it is still the same purchase.
+    assert [(chk["status"], chk["grant_id"]) for chk in checks] == [("outside", "g1")] * 2
 
 
 def test_human_approval_and_daily_limit():
@@ -93,6 +179,93 @@ def test_roles_are_independent_and_never_copied():
     assert roles["funding_actor"]["epistemic_status"] == "unavailable"
     assert roles["beneficiary_actor"]["value"] is None and roles["beneficiary_actor"]["basis"] == "unknown"
     assert roles["influencing_actor"]["value"] in {"orch", "advisor"}
+
+
+def _delegates(parent, task=None, child="w", **extra):
+    return ("agent_delegated_task", parent, {"delegatedToAgentId": child, **({"taskId": task} if task else {}), **extra})
+
+
+def _acts(task=None, agent="w", **extra):
+    return ("agent_transaction_initiated", agent, {"amount": "5", **({"taskId": task} if task else {}), **extra})
+
+
+def _instructed(action, facts):
+    role = decompose(action, facts)["instruction_source"]
+    return role["value"], role["basis"]
+
+
+def test_each_task_names_its_own_parent_in_any_order():
+    facts = _facts(_delegates("P1", "t1"), _delegates("P2", "t2"), _acts("t1"), _acts("t2"))
+    for order in permutations(facts):
+        assert _instructed(facts[2], order) == ("P1", "observed")
+        assert _instructed(facts[3], order) == ("P2", "observed")
+
+
+def test_a_later_assignment_does_not_change_an_earlier_action():
+    facts = _facts(_delegates("P1"), _acts(), _delegates("P2"))
+    assert _instructed(facts[1], facts[::-1]) == ("P1", "observed")
+
+
+def test_two_possible_parents_are_unknown():
+    facts = _facts(_delegates("P1"), _delegates("P2"), _acts())
+    assert _instructed(facts[2], facts) == (None, "unknown")
+    assert decompose(facts[2], facts)["initiating_actor"]["basis"] == "unknown"
+
+
+def test_a_handoff_for_another_task_does_not_name_the_parent():
+    facts = _facts(_delegates("P1", "t1"), _acts("t2"))
+    assert _instructed(facts[1], facts) == (None, "unknown")
+
+
+def test_the_parent_run_decides_when_two_parents_reuse_a_task_name():
+    facts = _facts(_delegates("P1", "t1", runId="r1"), _delegates("P2", "t1", runId="r2"),
+                   _acts("t1", runId="r3", parentRunId="r2"), _acts("t1", runId="r4"))
+    assert _instructed(facts[2], facts) == ("P2", "observed")
+    assert _instructed(facts[3], facts) == (None, "unknown")
+
+
+def test_the_chain_above_follows_the_same_task():
+    facts = _facts(_delegates("R1", "t1", child="mid"), _delegates("R2", "t2", child="mid"),
+                   _delegates("mid", "t2"), _acts("t2"))
+    assert decompose(facts[3], facts)["initiating_actor"]["value"] == "R2"
+    # Two people's agents above, and nothing says which: no guess at the top.
+    facts = _facts(_delegates("R1", child="mid"), _delegates("R2", child="mid"), _delegates("mid", "t2"), _acts("t2"))
+    assert _instructed(facts[3], facts) == ("mid", "observed")
+    assert decompose(facts[3], facts)["initiating_actor"]["basis"] == "unknown"
+
+
+def test_a_step_handed_down_under_its_own_name_keeps_its_root():
+    facts = _facts(_delegates("root", "t1", child="mid"), _delegates("mid", "t1-step"), _acts("t1-step"))
+    assert decompose(facts[2], facts)["initiating_actor"]["value"] == "root"
+
+
+def test_a_later_phase_keeps_the_task_and_time_the_purchase_began_with():
+    settled = ("agent_transaction_settled", "w", {"amount": "5", "actionId": "buy-1"})
+    facts = _facts(_delegates("P1", "t1"), _acts("t2", actionId="buy-1"), settled)
+    assert _instructed(facts[2], facts) == (None, "unknown")
+    facts = _facts(_delegates("P1", "t1"), _acts("t1", actionId="buy-1"), _delegates("P2", "t2"), settled)
+    assert _instructed(facts[3], facts) == ("P1", "observed")
+    # No task anywhere: only P1 had handed over work when the purchase began.
+    facts = _facts(_delegates("P1"), _acts(actionId="buy-1"), _delegates("P2"), settled)
+    assert _instructed(facts[3], facts) == ("P1", "observed")
+
+
+def test_influence_shows_only_what_reaches_this_agent():
+    mine = [_delegates("top", child="parent"), _delegates("parent", child="a"), _delegates("a", child="helper"),
+            ("agent_policy_evaluated", "a", {"policyId": "spend", "decision": "deny"})]
+    unrelated = [_delegates("parent", child="sibling"), _delegates("stranger", child="other"),
+                 _delegates("stranger", child="helper"),
+                 ("agent_policy_evaluated", "other", {"policyId": "secret", "decision": "deny"})]
+    graph = influence_graph(_facts(*mine), subject="a")
+    assert graph["nodes"] == ["a", "helper", "parent", "policy:spend", "top"]
+    both = influence_graph(_facts(*mine, *unrelated), subject="a")
+    assert both == graph
+
+
+def test_the_agent_page_scopes_its_influence_section():
+    facts = _facts(_acts(agent="a"), _delegates("stranger", child="other"))
+    data = agent360_behavior(facts, "a")["sections"]["influence"]["data"]
+    assert data["nodes"] == [] and data["edges"] == []
 
 
 def test_grant_backed_authorization_and_ambiguity():

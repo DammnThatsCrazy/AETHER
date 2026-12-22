@@ -1,6 +1,6 @@
 """WooCommerce provider plugin for the Universal Provider Runtime."""
 
-from connectors.providers.woocommerce.plugin import WooCommerceOrdersPlugin
+from connectors.providers.woocommerce.plugin import WooCommerceOrdersPlugin, WooCommerceProductsPlugin
 
 try:
     from connectors.provider_runtime.plugin import register_provider
@@ -10,7 +10,7 @@ except ImportError:  # runtime not present — self-registration degrades to a n
     register_provider = None  # type: ignore[assignment]
     _REGISTRATION_AVAILABLE = False
 
-WOOCOMMERCE_PLUGINS: list[type[WooCommerceOrdersPlugin]] = [WooCommerceOrdersPlugin]
+WOOCOMMERCE_PLUGINS: list[type[WooCommerceOrdersPlugin]] = [WooCommerceOrdersPlugin, WooCommerceProductsPlugin]
 
 
 def install_woocommerce_providers(registry) -> None:
@@ -24,12 +24,14 @@ def install_woocommerce_providers(registry) -> None:
 # load_all()).
 if _REGISTRATION_AVAILABLE:
     try:
-        register_provider(WooCommerceOrdersPlugin())
+        for _cls in WOOCOMMERCE_PLUGINS:
+            register_provider(_cls())
     except Exception:  # pragma: no cover - defensive: runtime not yet present
         pass
 
 __all__ = [
     "WOOCOMMERCE_PLUGINS",
     "WooCommerceOrdersPlugin",
+    "WooCommerceProductsPlugin",
     "install_woocommerce_providers",
 ]

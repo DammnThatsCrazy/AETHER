@@ -58,6 +58,9 @@ class GeoLookup:
     country_code: Optional[str] = None
     region_code: Optional[str] = None
     city: Optional[str] = None
+    #: IANA zone the provider gives for the looked-up place (MaxMind
+    #: ``location.time_zone``): an assertion about the place, not the device.
+    time_zone: Optional[str] = None
     asn: Optional[int] = None
     asn_class: Optional[str] = None  # datacenter | network | None
     provider: Optional[str] = None
@@ -160,7 +163,7 @@ class MaxMindGeoProvider:
         if not self._ensure():
             return GeoLookup(state="not_provisioned")
         try:
-            country = region = city = None
+            country = region = city = time_zone = None
             asn = None
             if self._city_reader is not None:
                 record = self._city_reader.get(raw_ip) or {}
@@ -168,6 +171,7 @@ class MaxMindGeoProvider:
                 subdivisions = record.get("subdivisions") or []
                 region = subdivisions[0].get("iso_code") if subdivisions else None
                 city = ((record.get("city") or {}).get("names") or {}).get("en")
+                time_zone = (record.get("location") or {}).get("time_zone")
             if self._asn_reader is not None:
                 asn_record = self._asn_reader.get(raw_ip) or {}
                 asn = asn_record.get("autonomous_system_number")
@@ -177,6 +181,7 @@ class MaxMindGeoProvider:
                 country_code=country,
                 region_code=region,
                 city=city,
+                time_zone=time_zone if isinstance(time_zone, str) and time_zone else None,
                 asn=asn,
                 asn_class="datacenter" if is_dc else ("network" if asn else None),
                 provider="maxmind_geolite2",

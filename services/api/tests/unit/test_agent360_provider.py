@@ -549,6 +549,42 @@ async def test_agent360_risk_summary_requires_exact_outer_slot_authority_before_
 
 
 @pytest.mark.asyncio
+async def test_agent360_risk_summary_slot_is_not_capped_by_an_unknown_capability_profile():
+    # An agent with no observed capability installations has an unknown
+    # capability profile. That degrades the shared state section, but says
+    # nothing about the agent's risk: risk_summary keeps its own read's state.
+    class _NoInstallations(FakeSource):
+        async def capability_access_profile(self, tenant_id, agent_id, canonical_agent_entity_id):
+            return Agent360ReadBatch(rows=[], scope_known=False)
+
+    async def authorize(**kwargs):
+        return True
+
+    async def deny(**kwargs):
+        return False
+
+    allowed = await Agent360Provider(
+        _NoInstallations(), risk_slot_authorizer=authorize
+    ).project(_request(), _context())
+    state = _sections(allowed)["state"]
+    assert state.state == "degraded"
+    assert "capability_access_profile_scope_unknown" in (state.warnings or [])
+    assert state.slotStates == {"risk_summary": "available"}
+
+    denied = await Agent360Provider(
+        _NoInstallations(), risk_slot_authorizer=deny
+    ).project(_request(), _context())
+    # No nested read was made: the section aggregate applies, as before.
+    assert _sections(denied)["state"].slotStates is None
+
+    unresolved = await Agent360Provider(
+        FakeSource(empty=True), risk_slot_authorizer=authorize
+    ).project(_request(), _context())
+    # An unresolved identity is never promoted: the section aggregate applies.
+    assert _sections(unresolved)["state"].slotStates is None
+
+
+@pytest.mark.asyncio
 async def test_agent360_risk_summary_fails_closed_without_outer_slot_authority():
     source = FakeSource()
     result = await Agent360Provider(source).project(_request(), _context())
@@ -1055,7 +1091,7 @@ async def test_repository_agent_identity_uses_explicit_tenant_binding_and_agent_
 
 
 @pytest.mark.asyncio
-async def test_repository_active_delegation_read_marks_repository_cap_as_incomplete():
+async def test_repository_active_delegation_read_is_complete_at_any_size():
     class DelegationSource:
         async def active_for(self, canonical_agent_entity_id, tenant_id):
             assert canonical_agent_entity_id == "canonical-agent-a"
@@ -1076,7 +1112,8 @@ async def test_repository_active_delegation_read_marks_repository_cap_as_incompl
 
     assert isinstance(result, Agent360ReadBatch)
     assert len(result.rows) == 200
-    assert result.truncated is True
+    # active_for() reads every recorded grant, so 200 rows is not a cut-short read.
+    assert result.truncated is False
 
 
 @pytest.mark.asyncio
@@ -1640,7 +1677,7 @@ async def test_agent360_projects_scoped_evidence_without_inventing_authority_or_
         "policy_boundary",
     ]
     policy_boundary = sections["policy_boundary"]
-    assert policy_boundary.state == "degraded"
+    assert policy_boundary.state == "available"  # complete exact read; standing policy stays disclosed
     assert policy_boundary.content["effectivePolicyState"] == "unknown"
     assert policy_boundary.content["decisionScope"] == "historical_action_scoped_only"
     assert policy_boundary.content["decisions"][0]["id"] == decision_claim.id
@@ -2497,7 +2534,7 @@ async def test_agent360_policy_boundary_shows_stored_grant_without_action_decisi
     result = await Agent360Provider(NoActionDecisionSource()).project(_request(), _context())
     policy_boundary = _sections(result)["policy_boundary"]
 
-    assert policy_boundary.state == "degraded"
+    assert policy_boundary.state == "available"  # complete exact read; standing policy stays disclosed
     assert policy_boundary.content["effectivePolicyState"] == "unknown"
     assert policy_boundary.content["decisionScope"] == "no_action_scoped_decision_observed"
     assert policy_boundary.content["decisions"] == []
@@ -2552,6 +2589,41 @@ async def test_agent360_policy_boundary_degrades_when_execution_decision_read_is
     assert policy_boundary.content["decisionScope"] == "historical_action_scoped_only"
     assert len(policy_boundary.content["decisions"]) == 1
     assert "action_scoped_policy_decision_read_truncated" in policy_boundary.warnings
+
+
+@pytest.mark.asyncio
+async def test_agent360_policy_boundary_degrades_when_a_decision_reference_is_unresolved():
+    class UnresolvedReferenceSource(FakeSource):
+        async def executions(self, tenant_id, agent_id, limit):
+            rows = await super().executions(tenant_id, agent_id, limit)
+            rows[0]["delegation_id"] = "grant-never-stored"
+            rows[0]["policy_log"]["delegation_check"]["delegation_id"] = "grant-never-stored"
+            return rows
+
+    result = await Agent360Provider(UnresolvedReferenceSource()).project(_request(), _context())
+    policy_boundary = _sections(result)["policy_boundary"]
+
+    assert policy_boundary.state == "degraded"
+    assert policy_boundary.content["state"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_agent360_a_deny_against_the_reported_grant_resolves_to_that_grant():
+    class DeniedAgainstGrantSource(FakeSource):
+        async def executions(self, tenant_id, agent_id, limit):
+            rows = await super().executions(tenant_id, agent_id, limit)
+            check = rows[0]["policy_log"]["delegation_check"]
+            check.update({"allowed": False, "delegation_id": None, "matched_scope": None,
+                          "reason": "action_not_in_scope"})
+            return rows
+
+    result = await Agent360Provider(DeniedAgainstGrantSource()).project(_request(), _context())
+    policy_boundary = _sections(result)["policy_boundary"]
+    assert len(policy_boundary.content["decisions"]) == 1
+    # The run's reported grant is the stored record the deny was made against,
+    # so the reference resolves and the complete read is available.
+    assert policy_boundary.state == "available"
+    assert "agent_execution_delegation_reference_unresolved" not in result.degradedReasons
 
 
 @pytest.mark.asyncio
@@ -3468,3 +3540,109 @@ async def test_agent_social_risk_reaches_allowed_frame_slot(monkeypatch, subject
     assert any(claim.kind == "agent_social_risk_context" for claim in slot.claims)
     assert any(ref.source == "relationship_facts" for ref in slot.evidenceRefs)
     assert slot.state == "degraded"
+
+
+async def test_a_canonical_agent_reads_the_capability_profile_of_its_bound_runtime_ref(monkeypatch):
+    """WO-08: installations are observed under the deployment's runtime ref; a
+    canonical Agent subject reads that ref's profile through its tenant-admin
+    binding, and several bindings stay unknown rather than being picked."""
+    from actions.agent import agent360_provider as A
+    from actions.agent_access_intelligence import authority as auth_mod
+    from actions.agent_access_intelligence import profiles as prof_mod
+
+    asked = []
+
+    async def profile(tenant_id, agent_id):
+        asked.append(agent_id)
+        return {"subject": {"kind": "agent", "id": agent_id}, "profile_known": True,
+                "identity": {"installation_ids": ["inst_1"]}, "reach": {"capabilities": []}}
+
+    async def grants(**_):
+        return []
+
+    monkeypatch.setattr(prof_mod.capability_profile_service, "profile", profile)
+    monkeypatch.setattr(auth_mod.capability_authority_service, "list", grants)
+
+    class Bindings:
+        def __init__(self, refs):
+            self.refs = refs
+
+        async def find_many(self, filters=None, limit=100):
+            return [{"tenant_id": "t", "canonical_agent_entity_id": "agent-c", "status": "active",
+                     "binding_authority": "tenant_admin_explicit", "source_agent_ref": r} for r in self.refs]
+
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings(["agent-src"])
+    batch = await source.capability_access_profile("t", "agent-c", "agent-c")
+    row = batch.rows[0]
+    assert asked == ["agent-src"]
+    assert row["profile"]["subject"] == {"kind": "agent", "id": "agent-c"}
+    assert row["profile"]["runtime_agent_ref"] == "agent-src"
+
+    source._identity_bindings = Bindings(["src-a", "src-b"])
+    ambiguous = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert ambiguous.rows == [] and ambiguous.scope_known is False
+
+    source._identity_bindings = Bindings([])
+    asked.clear()
+    direct = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert asked == ["agent-c"] and direct.rows[0]["profile"]["subject"]["id"] == "agent-c"
+
+
+async def test_a_runtime_ref_also_bound_to_another_canonical_agent_is_ambiguous():
+    """A canonical Agent's one bound runtime ref must be forward-owned: when the
+    same ref is also bound to another canonical Agent (another namespace binding),
+    the binding reads as ambiguous, and a capped forward scan fails closed."""
+    from actions.agent import agent360_provider as A
+
+    def row(canonical, ref):
+        return {"tenant_id": "t", "canonical_agent_entity_id": canonical, "status": "active",
+                "binding_authority": "tenant_admin_explicit", "source_agent_ref": ref}
+
+    class Bindings:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def find_many(self, filters=None, limit=100):
+            return [r for r in self.rows if all(r.get(k) == v for k, v in (filters or {}).items())][:limit]
+
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings([row("agent-c", "rt-1")])
+    assert await source.bound_runtime_refs("t", "agent-c") == {"rt-1"}
+
+    source._identity_bindings = Bindings([row("agent-c", "rt-1"), row("agent-d", "rt-1")])
+    for canonical in ("agent-c", "agent-d"):
+        bound = await source.bound_runtime_refs("t", canonical)
+        assert bound is not None and len(bound) > 1
+    profile = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert profile.rows == [] and profile.scope_known is False
+
+    capped = [row("agent-c", "rt-1")] * (A._BINDING_SCAN + 1)
+    source._identity_bindings = Bindings(capped)
+    bound = await source.bound_runtime_refs("t", "agent-c")
+    assert bound is not None and len(bound) > 1
+
+
+async def test_a_capped_reverse_binding_scan_is_ambiguous():
+    """Duplicate namespaced bindings to one runtime ref must not hide a second
+    ref beyond the reverse scan's cap."""
+    from actions.agent import agent360_provider as A
+
+    def row(ref, ns):
+        return {"tenant_id": "t", "canonical_agent_entity_id": "agent-c", "status": "active",
+                "binding_authority": "tenant_admin_explicit", "source_agent_ref": ref, "namespace": ns}
+
+    class Bindings:
+        def __init__(self, rows):
+            self.rows = rows
+
+        async def find_many(self, filters=None, limit=100):
+            return [r for r in self.rows if all(r.get(k) == v for k, v in (filters or {}).items())][:limit]
+
+    rows = [row("rt-a", f"ns-{i}") for i in range(A._BINDING_SCAN)] + [row("rt-b", "ns-b")]
+    source = A.RepositoryAgent360Source.__new__(A.RepositoryAgent360Source)
+    source._identity_bindings = Bindings(rows)
+    bound = await source.bound_runtime_refs("t", "agent-c")
+    assert bound is not None and len(bound) > 1
+    profile = await source.capability_access_profile("t", "agent-c", "agent-c")
+    assert profile.rows == [] and profile.scope_known is False

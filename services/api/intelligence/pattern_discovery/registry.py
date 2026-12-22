@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -42,10 +43,10 @@ from repositories.repos import BaseRepository
 from shared.common.common import ConflictError, utc_now
 
 from .contracts import (
-    DETECTOR_VERSION, MAX_AFFECTED_ENTITIES, PROMOTABLE_STATUSES, REVIEWED_STATUSES,
+    COMMUNICATION_KINDS, DETECTOR_VERSION, MAX_AFFECTED_ENTITIES, PROMOTABLE_STATUSES, REVIEWED_STATUSES,
     STALE_AFTER_RUNS, STATUS_CANDIDATE, STATUS_DEPRECATED, STATUS_DUPLICATE, STATUS_HIDDEN,
     STATUS_SURFACED, STATUS_PROMOTED, SYSTEM_STATUSES, VERDICT_STATUS, RawPattern, content_hash,
-    entity_ref, pattern_id, size_bucket,
+    entity_ref, is_communication_derived, pattern_id, size_bucket,
 )
 
 _VERDICT_TARGETS = frozenset(VERDICT_STATUS.values())
@@ -138,6 +139,7 @@ def build_record(tenant_id: str, raw: RawPattern, scored: dict[str, Any], *, run
         "detector": raw.detector,
         "detector_version": DETECTOR_VERSION,
         "member_pattern_ids": raw.member_pattern_ids,
+        "communication_derived": bool(raw.communication_derived or raw.kind in COMMUNICATION_KINDS),
         "duplicate_of": None,
         "run_ids": [run_id],
         "last_run_id": run_id,
@@ -186,6 +188,7 @@ def merge_redetection(existing: dict[str, Any], fresh: dict[str, Any]) -> dict[s
         record["base_entity_keys"] = list(record.get("affected_entity_keys") or [])
         record["base_entity_count"] = int(record.get("affected_entity_count") or 0)
         record["base_occurrence_count"] = int(record.get("occurrence_count") or 0)
+        record["base_communication_derived"] = bool(record.get("communication_derived"))
         _apply_duplicates(record)
     record["surfaced_at"] = existing.get("surfaced_at")
     record["changed_at"] = now if changed else existing.get("changed_at") or existing.get("created_at")
@@ -376,6 +379,11 @@ def _apply_duplicates(record: dict[str, Any]) -> dict[str, Any]:
     record["affected_entities_truncated"] = len(keys) > MAX_AFFECTED_ENTITIES
     record["entity_kinds"] = sorted({k.split(":", 1)[0] for k in record["affected_entity_keys"]})
     record["occurrence_count"] = base_occ + sum(int(d.get("occurrence_count") or 0) for d in dups)
+    # A merged duplicate's members now show through this record, so its
+    # communication protection does too (WO-15).
+    base_protected = bool(record.get("base_communication_derived", record.get("communication_derived")))
+    record["base_communication_derived"] = base_protected
+    record["communication_derived"] = base_protected or any(is_communication_derived(d) for d in dups)
     return record
 
 
@@ -403,7 +411,10 @@ def remove_duplicate(target: dict[str, Any], duplicate_id: str) -> dict[str, Any
         updated["affected_entities_truncated"] = len(base_keys) > MAX_AFFECTED_ENTITIES
         updated["entity_kinds"] = sorted({k.split(":", 1)[0] for k in updated["affected_entity_keys"]})
         updated["occurrence_count"] = base_occ
-        for key in ("base_entity_keys", "base_entity_count", "base_occurrence_count"):
+        if "base_communication_derived" in updated:
+            updated["communication_derived"] = bool(updated["base_communication_derived"])
+        for key in ("base_entity_keys", "base_entity_count", "base_occurrence_count",
+                    "base_communication_derived"):
             updated.pop(key, None)
     updated["review_history"] = [*updated.get("review_history", []), {
         "decision": "duplicate_withdrawn", "duplicate_pattern_id": duplicate_id, "at": utc_now().isoformat(),
@@ -436,7 +447,9 @@ def merge_duplicate(target: dict[str, Any], duplicate: dict[str, Any]) -> dict[s
         updated["base_entity_keys"] = list(updated.get("affected_entity_keys") or [])
         updated["base_entity_count"] = int(updated.get("affected_entity_count") or 0)
         updated["base_occurrence_count"] = int(updated.get("occurrence_count") or 0)
+        updated["base_communication_derived"] = bool(updated.get("communication_derived"))
     seen[dup_id] = {"pattern_id": dup_id, "kind": duplicate.get("kind"),
+                    "communication_derived": is_communication_derived(duplicate),
                     "evidence_fingerprint": duplicate.get("evidence_fingerprint"),
                     "entity_keys": entity_keys,
                     "occurrence_count": occurrence_count,
@@ -470,20 +483,48 @@ _SCAN_PAGE = 500
 _SCAN_LIMIT = 5_000
 
 
+# Whether the current request may see patterns derived from agent
+# communication metadata (WO-15). Tenant routes set it from the caller's
+# ``agent_behavior`` permission; internal callers (workers, erasure) keep the
+# default and see everything.
+_COMMUNICATION_VISIBLE: ContextVar[bool] = ContextVar("pattern_communication_visible", default=True)
+
+
+def set_communication_visibility(allowed: bool) -> None:
+    _COMMUNICATION_VISIBLE.set(bool(allowed))
+
+
+def communication_visible() -> bool:
+    return _COMMUNICATION_VISIBLE.get()
+
+
+def _visible(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if _COMMUNICATION_VISIBLE.get():
+        return rows
+    return [r for r in rows if not is_communication_derived(r)]
+
+
 class PatternRegistryRepository(BaseRepository):
-    """Tenant-scoped JSONB store of discovered patterns (``discovered_patterns``)."""
+    """Tenant-scoped JSONB store of discovered patterns (``discovered_patterns``).
+
+    Every read hides communication-derived patterns from a request that may not
+    see agent communication metadata; writes always work on the stored row."""
 
     def __init__(self) -> None:
         super().__init__("discovered_patterns")
 
-    async def get(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
+    async def _get_stored(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
         row = await self.find_by_id(pid)
         return copy.deepcopy(row) if row and row.get("tenant_id") == tenant_id else None
+
+    async def get(self, tenant_id: str, pid: str) -> Optional[dict[str, Any]]:
+        row = await self._get_stored(tenant_id, pid)
+        return row if row is not None and _visible([row]) else None
 
     async def upsert_detected(self, record: dict[str, Any]) -> dict[str, Any]:
         tenant_id = record["tenant_id"]
         for _ in range(_MAX_WRITE_ATTEMPTS):
-            existing = await self.get(tenant_id, record["pattern_id"])
+            existing = await self._get_stored(tenant_id, record["pattern_id"])
             if existing is None:
                 fresh = copy.deepcopy(record)
                 fresh["revision"] = 1
@@ -501,9 +542,10 @@ class PatternRegistryRepository(BaseRepository):
                      fn: Callable[[dict[str, Any]], dict[str, Any]]) -> Optional[dict[str, Any]]:
         """Apply ``fn`` atomically; ``None`` when the pattern does not exist.
         ``LifecycleError`` from ``fn`` propagates unchanged."""
+        visible = communication_visible()
         for _ in range(_MAX_WRITE_ATTEMPTS):
-            row = await self.get(tenant_id, pid)
-            if row is None:
+            row = await self._get_stored(tenant_id, pid)
+            if row is None or (not visible and not _visible([row])):
                 return None
             expected = row.get("revision", 0)  # before fn, which may mutate row in place
             updated = fn(copy.deepcopy(row))
@@ -527,7 +569,7 @@ class PatternRegistryRepository(BaseRepository):
             if len(page) < _SCAN_PAGE:
                 break
             offset += _SCAN_PAGE
-        return out[:limit]
+        return _visible(out)[:limit]
 
     async def list_patterns(self, tenant_id: str, *, statuses: Optional[set[str]] = None,
                             kind: Optional[str] = None, min_confidence: float = 0.0,
@@ -555,7 +597,7 @@ class PatternRegistryRepository(BaseRepository):
             tenant_id, keys, max(1, min(int(limit), 5_000)),
         )
         rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
-        return [r for r in rows if r.get("tenant_id") == tenant_id]
+        return _visible([r for r in rows if r.get("tenant_id") == tenant_id])
 
     async def for_entities(self, tenant_id: str, entity_keys: list[str], limit: int = 2_000) -> list[dict[str, Any]]:
         """Patterns implicating any of ``entity_keys`` (graph overlay)."""
@@ -587,7 +629,7 @@ class PatternRegistryRepository(BaseRepository):
                 tenant_id, entity_key, max(1, min(int(limit) * 4, 2_000)),
             )
             rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
-            rows = [r for r in rows if r.get("tenant_id") == tenant_id]
+            rows = _visible([r for r in rows if r.get("tenant_id") == tenant_id])
         else:
             rows = [r for r in await self.scan(tenant_id) if entity_key in (r.get("affected_entity_keys") or [])]
         rows.sort(key=lambda r: (-float(r.get("severity_score") or 0), r.get("pattern_id", "")))

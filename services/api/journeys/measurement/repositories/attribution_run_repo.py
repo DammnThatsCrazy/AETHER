@@ -824,8 +824,16 @@ class AttributionRunRepository:
                 run_id for run_id, run in _local_runs.items()
                 if run.get("tenant_id") == tenant_id and run.get("is_active")
             }
+            # Project the run fields the SQL path joins (model type/version and
+            # run completion), so local credits carry the same shape.
             credits = [
-                c for c in _local_credits
+                {
+                    **c,
+                    "model_type": _local_runs[c["attribution_run_id"]].get("model_type"),
+                    "model_version": _local_runs[c["attribution_run_id"]].get("model_version"),
+                    "run_completed_at": _local_runs[c["attribution_run_id"]].get("completed_at"),
+                }
+                for c in _local_credits
                 if c.get("tenant_id") == tenant_id
                 and c.get("attribution_run_id") in active_run_ids
                 and c.get("campaign_id") == campaign_id
@@ -874,7 +882,8 @@ class AttributionRunRepository:
                 ac.*,
                 ar.model_type,
                 ar.model_version,
-                ar.completed_at AS run_completed_at
+                ar.completed_at AS run_completed_at,
+                cc.occurred_at AS conversion_occurred_at
             FROM attribution_credits ac
             JOIN attribution_runs ar
               ON ar.tenant_id = ac.tenant_id
@@ -1185,6 +1194,8 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
             "model_type": model_type,
             "data_quality": "not_provisioned",
             "unconverted_credit_count": 0,
+            "identity_verified_conversions": Decimal("0"),
+            "identity_unverified_conversions": Decimal("0"),
             "dimension_rollups": _dimension_rollups([]),
             "credits": [],
         }
@@ -1208,8 +1219,16 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
         1 for c in credits
         if "attributed_net_revenue" in c and c["attributed_net_revenue"] is None
     )
+    # Credit whose touchpoint identity is unknown (or only client-asserted) is
+    # kept, and reported apart from credit resting on a server-derived identity.
+    verified = sum(
+        _to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
+        if c.get("identity_confidence") is not None
+    )
 
     return {
+        "identity_verified_conversions": verified,
+        "identity_unverified_conversions": total_conversions - verified,
         "total_attributed_conversions": total_conversions,
         "total_attributed_gross_revenue": total_gross,
         "total_attributed_net_revenue": total_net,

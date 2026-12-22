@@ -19,8 +19,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:4fa95e07354c324881e678764057d4fa14edadbadc97b1a5aefe55a8fff96875"
-  "services/api/connectors/providers/shopify/": "sha256:3d9cd3b533fb526c24f93af1d921164f29699f4ad7ae59803dce62b5597958f2"
+  "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
+  "services/api/connectors/providers/shopify/": "sha256:805efa3c72a458f83fc1337850089ba96e3ebf7b5d7fc98e116184327a0115c5"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
   "services/api/shared/integration_contracts/identity.py": "sha256:8264880ababfa1eb2c6be6cbc099478d3e140e7caf1afcb52b664921b6b2871b"
@@ -241,6 +241,8 @@ consent-denied event is skipped — no Bronze row, no publish, a metric and a
 warning — so individual events inside a verified delivery can be dropped by
 tenant data-policy or consent independently of `verify()`; the delivery itself
 is never silently failed wholesale.
+With `FEATURE_TENANT_SURFACES` on, the bridge adds `context.tenant_surface` to each admitted event before the durable write (WO-15). It assigns the event from its provider source account: the discovered account record's `shop_domain` when the record has one, else the provider-side account id. The surface environment is the source account's realm (`live` or `test`, read from the event or payload context), so a test-mode event never lands on a live surface. A plugin therefore needs nothing new, but it must set `account_id` on its events for them to be assigned.
+After the Bronze write, the bridge records each event's ingestion outcome (accepted, duplicate, or consent-rejected) against the rights-admitted source in `source_ingestion_outcomes` and re-evaluates that source's reliability for Risk360 `source_trust`; a failure there is logged and never fails the delivery.
 
 Pull sync uses the same tenant rights gate as webhooks: before any raw payload is
 written, `ProviderRawRightsAdmission` resolves an allowed `RightsDecision` and an
@@ -308,10 +310,21 @@ Registration is additive and does not touch central type unions:
   is a retryable discovery failure rather than a shop without an id.
 - `pull.py` — `PullAdapter`: REST orders with `page_info` or `since_id`
   compatibility cursors; batches honor `has_more ⇒ next_cursor`.
+- `app_token.py` — the `graphql_app` profile: the app's `client_id` and
+  `client_secret` mint short-lived Admin API tokens (client-credentials grant),
+  cached in memory only until a minute before expiry; `graphql` keeps a stored
+  `shop_access_token`. Each profile activates its own orders stream (`orders`,
+  `orders_app`).
+- `products.py` — a second capability in the same package,
+  `shopify.admin.products_read`: its own auth/account adapters (they require
+  `read_products`, not `read_orders`), an `updatedAt`-ordered products pull and a
+  `commerce.product.updated` normalizer. A family may ship several capability
+  plugins; list each in the package's `*_PLUGINS`.
 - `graphql_pull.py` — opt-in, version-pinned GraphQL Admin order snapshots with
   scoped updated-at cursors, complete line items, explicit realm and scope
   checks, and separate raw acquisition and economic fact revisions. This
-  slice does not implement Shopify bulk historical export or live certification.
+  slice does not implement Shopify bulk historical export; its `graphql_app`
+  profile has a committed live record over a recent window.
 - `webhook.py` — `WebhookAdapter`: constant-time `base64(HMAC-SHA256(secret,
   raw_body)) == X-Shopify-Hmac-SHA256` verification computed over the RAW
   body; on a missing secret it returns `False` (never auto-verifies), and the
@@ -407,6 +420,8 @@ class AcmePlugin(BaseProviderPlugin):
       certification (`certify_provider`).
 - [ ] No secrets anywhere — credentials only as `credential_service` refs.
 - [ ] Replay fixtures exist so certification can reach at least level 3.
+- [ ] Level 4 or 5 only with a committed live record
+      (`scripts/certify_provider_live.py record`), refreshed within 90 days.
 
 ## Related docs
 

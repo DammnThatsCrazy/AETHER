@@ -930,9 +930,11 @@ async def test_failures_keep_server_and_source_reported_boundaries_distinct() ->
     assert unlinked["sourceEventId"] == "silver-event-1"
     assert "executionId" not in unlinked
     assert all(record["externalEffect"] == "unknown" for record in failures["records"])
+    # ADR-012: an observed run's failure also claims the slot, as a distinct
+    # source-reported kind that never merges with the server-recorded one.
     assert {
         claim.kind for claim in result.claims if "failures" in claim.domainSlotIds
-    } == {"server_recorded_execution_failure"}
+    } == {"server_recorded_execution_failure", "source_reported_run_failure"}
     assert any(
         claim.kind == "source_reported_agent_failure_telemetry"
         and claim.domainSlotIds == ["evidence_trace"]
@@ -980,7 +982,30 @@ async def test_source_failure_without_execution_id_is_unlinked_context_only() ->
     assert failures["count"] == 0
     assert failures["unlinkedSourceReportedCount"] == 1
     assert failures["reason"] == "source_reported_failure_unlinked_to_execution"
-    assert not any("failures" in claim.domainSlotIds for claim in result.claims)
+    failure_claims = [c for c in result.claims if "failures" in c.domainSlotIds]
+    assert {c.kind for c in failure_claims} == {"source_reported_run_failure"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in failure_claims)
+
+
+async def test_failure_lifecycle_event_without_status_is_listed_like_its_claim() -> None:
+    # An ``agent_execution_failed`` event with no status field still claims the
+    # failure; the failures inventory must list the same event.
+    observed = {**_observed_row(), "eventName": "agent_execution_failed", "reportedStatus": None}
+    source = FakeSource(
+        server=ExecutionRead([], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead([observed], available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    failures = next(s for s in result.sections if s.id == "state").content["failures"]
+    assert failures["unlinkedSourceReportedCount"] == 1
+    [unlinked] = failures["unlinkedSourceReportedFailures"]
+    assert unlinked["eventName"] == "agent_execution_failed"
+    assert failures["reason"] == "source_reported_failure_unlinked_to_execution"
+    assert {c.kind for c in result.claims if "failures" in c.domainSlotIds} == {
+        "source_reported_run_failure"
+    }
 
 
 async def test_plan_steps_join_exact_task_decomposition_without_lifecycle_pollution() -> None:
@@ -1359,6 +1384,94 @@ async def test_commerce_approval_decision_joins_exact_tenant_execution_and_lifec
     assert request_claim.domainSlotIds == ["approval_chain", "evidence_trace"]
 
 
+def _observed_decision_source(observed: dict | None) -> FakeSource:
+    server = _server_row()
+    server.update({"approval_id": "approval-1", "approval_decision_id": "decision-1"})
+    source = FakeSource(
+        server=ExecutionRead(rows=[server], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead([], available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+
+    async def observed_approval_decision(tenant_id: str, decision_id: str):
+        if observed is None or tenant_id != TENANT or decision_id != observed.get("decision_id"):
+            return None
+        return observed
+
+    source.observed_approval_decision = observed_approval_decision
+    return source
+
+
+_OBSERVED = {
+    "tenant_id": TENANT,
+    "decision_id": "decision-1",
+    "approval_id": "approval-1",
+    "execution_id": "exec-1",
+    "action": "approve",
+    "decided_by": "person-1",
+    "decided_at": "2026-10-16T09:59:00+00:00",
+    "source_event_id": "evt-approval-1",
+    "evidence_basis": "source_reported_approval_decision",
+}
+
+
+async def test_observed_approval_decision_claims_the_approval_chain_without_authorizing() -> None:
+    source = _observed_decision_source(dict(_OBSERVED))
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    linkage = interactions.content["approvalChainLinkage"]
+    assert linkage["state"] == "partial"
+    assert linkage["reason"] == "observed_approval_decisions_only_other_approval_authorities_not_joined"
+    assert linkage["scopeKnown"] is True
+    assert linkage["joinedExecutionApprovalRequests"] == []
+    decision = linkage["joinedExecutionApprovals"][0]
+    assert decision["evidenceBasis"] == "source_reported_approval_decision"
+    assert decision["authorizedExecutionDecision"] is False
+    assert decision["sourceEventId"] == "evt-approval-1"
+    assert decision["evidenceRef"]["source"] == "approval_resolved"
+    assert linkage["effectiveAuthorization"]["state"] == "unknown"
+    claim = next(c for c in result.claims if c.kind == "source_reported_approval_decision")
+    assert claim.claimState == EpistemicStatus.OBSERVED
+    assert claim.domainSlotIds == ["approval_chain", "evidence_trace"]
+    assert not [c for c in result.claims if c.kind.startswith("canonically_linked_commerce_approval")]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"approval_id": "approval-other"},
+        {"execution_id": "exec-other"},
+        {"tenant_id": "tenant-other"},
+        {"evidence_basis": "x402_authority"},
+        {"action": "grant"},
+        {"decided_at": "2026-10-16T09:59:00"},
+    ],
+    ids=["approval_conflict", "execution_conflict", "foreign_tenant", "not_observed_basis",
+         "unknown_action", "naive_time"],
+)
+async def test_observed_approval_decision_conflict_is_degraded_and_not_claimed(change: dict) -> None:
+    source = _observed_decision_source({**_OBSERVED, **change})
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    linkage = interactions.content["approvalChainLinkage"]
+    assert linkage["state"] == "degraded"
+    assert linkage["joinedExecutionApprovals"] == []
+    assert not [c for c in result.claims if "approval_chain" in c.domainSlotIds]
+
+
+async def test_missing_observed_approval_decision_keeps_the_run_reference_unresolved() -> None:
+    source = _observed_decision_source(None)
+
+    result = await Execution360Provider(source).project(_request(), await _context(_request()))
+
+    interactions = next(section for section in result.sections if section.id == "interactions")
+    assert interactions.content["approvalChainLinkage"]["state"] == "degraded"
+    assert not [c for c in result.claims if "approval_chain" in c.domainSlotIds]
+
+
 @pytest.mark.parametrize(
     "approval_request",
     [
@@ -1694,7 +1807,7 @@ async def test_execution_tool_receipt_requires_exact_edge_bindings(
     principal: str,
     accepted: bool,
 ) -> None:
-    import actions.agent.invocation_runtime as invocation_runtime
+    import actions.agent.invocation_receipts as invocation_runtime
     from actions.agent.execution360_provider import _read_execution_tool_receipt
 
     raw = {
@@ -1853,10 +1966,12 @@ async def test_untrusted_tool_and_risk_ids_do_not_complete_execution_slots() -> 
     request = _request()
     result = await Execution360Provider(source).project(request, await _context(request))
 
-    assert not any(
-        "tool_calls" in claim.domainSlotIds or "risk_events" in claim.domainSlotIds
-        for claim in result.claims
-    )
+    assert not any("risk_events" in claim.domainSlotIds for claim in result.claims)
+    # Spoofed execution ids never join; the observed run's tool call claims the
+    # slot only as a source-reported run fact.
+    tool_claims = [c for c in result.claims if "tool_calls" in c.domainSlotIds]
+    assert {c.kind for c in tool_claims} == {"source_reported_run_tool_call"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in tool_claims)
     interactions = next(section for section in result.sections if section.id == "interactions")
     assert interactions.content["toolInvocationLinkage"]["state"] == "unknown"
     assert interactions.content["toolInvocationLinkage"]["joinedExecutionToolCalls"] == []
@@ -4945,3 +5060,303 @@ async def test_execution_evidence_rejects_foreign_provenance_from_injected_reade
     assert evidence.content["sourceProvenance"]["records"] == []
     assert evidence.content["sourceProvenance"]["reason"] == "source_provenance_response_scope_mismatch"
     assert all(ref["source"] != "bronze_sdk_events" for ref in evidence.content["evidence"])
+
+
+def _run_events() -> list[dict]:
+    """One source-reported run: started, a tool call, then a failure."""
+    base = _observed_row()
+    return [
+        {**base, "sourceEventId": "run-evt-start", "eventName": "agent_execution_started",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-evt-tool", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:01+00:00", "toolName": "search", "reportedStatus": None},
+        {**base, "sourceEventId": "run-evt-end", "eventName": "agent_execution_failed",
+         "occurredAt": "2026-10-16T10:00:05.500000+00:00", "toolName": None,
+         "reportedStatus": "failed"},
+    ]
+
+
+async def test_source_reported_runs_fill_execution_slots_without_server_records() -> None:
+    """ADR-012: observed runs are the execution record; claims stay source-reported."""
+    source = FakeSource(
+        observed=ExecutionRead(
+            rows=_run_events(), available=True, scope_known=True, agent_ids=(AGENT,)
+        ),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    def kinds(slot: str) -> set[str]:
+        return {claim.kind for claim in result.claims if slot in claim.domainSlotIds}
+
+    assert "source_reported_run_state" in kinds("execution_summary")
+    assert "source_reported_run_state" in kinds("execution_history")
+    assert "source_reported_run_span" in kinds("latency_cost")
+    assert "source_reported_run_tool_call" in kinds("tool_calls")
+    assert "source_reported_run_failure" in kinds("failures")
+    for claim in result.claims:
+        if claim.kind.startswith("source_reported_run_"):
+            assert claim.claimState == EpistemicStatus.OBSERVED
+            assert all("not verified" in text for text in claim.claims)
+    state_claim = next(c for c in result.claims if c.kind == "source_reported_run_state")
+    assert "agent_execution_failed" in state_claim.claims[0]
+    span_claim = next(c for c in result.claims if c.kind == "source_reported_run_span")
+    assert "5500" in span_claim.claims[0]
+
+
+async def test_source_reported_run_claims_need_a_run_and_a_resolved_actor() -> None:
+    rows = [
+        {**row, "runId": None} for row in _run_events()[:1]
+    ] + [
+        {**row, "actorIdentityStatus": "unresolved"} for row in _run_events()[1:]
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    assert not [c for c in result.claims if c.kind.startswith("source_reported_run_")]
+
+
+async def test_source_reported_runs_claim_approvals_steps_and_scope_verdicts() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate"}
+    rows = [
+        {**base, "sourceEventId": "run-approval-req", "eventName": "agent_authorization_requested",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-approval-ok", "eventName": "agent_authorization_granted",
+         "occurredAt": "2026-10-16T10:00:01+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-step", "eventName": "agent_task_started",
+         "occurredAt": "2026-10-16T10:00:02+00:00", "toolName": None, "reportedStatus": None},
+        {**base, "sourceEventId": "run-in-scope", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:03+00:00", "authorizationStatus": "within_scope"},
+        {**base, "sourceEventId": "run-indeterminate", "eventName": "agent_tool_called",
+         "occurredAt": "2026-10-16T10:00:04+00:00", "authorizationStatus": "indeterminate"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+
+    def ids(kind: str) -> set[str]:
+        return {c.id for c in result.claims if c.kind == kind}
+
+    approvals = [c for c in result.claims if c.kind == "source_reported_run_approval_event"]
+    assert {c.id for c in approvals} == {
+        "execution360:run-approval:run-approval-req", "execution360:run-approval:run-approval-ok",
+    }
+    assert all("approval_chain" in c.domainSlotIds for c in approvals)
+    steps = [c for c in result.claims if c.kind == "source_reported_run_step"]
+    assert [c.id for c in steps] == ["execution360:run-step:run-step"]
+    assert steps[0].domainSlotIds[0] == "plan_steps"
+    verdicts = [c for c in result.claims if c.kind == "delegation_scope_evaluated_run_action"]
+    # Only definitive verdicts are claimed; indeterminate stays unclaimed.
+    assert [c.id for c in verdicts] == ["execution360:run-scope:run-in-scope"]
+    assert verdicts[0].claimState == EpistemicStatus.RESOLVED
+    assert "authority_check" in verdicts[0].domainSlotIds
+    assert "within_scope" in verdicts[0].claims[0]
+    assert "source-reported" in verdicts[0].claims[0]
+
+
+async def test_source_reported_runs_claim_input_output_events_without_content() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-ctx", "eventName": "agent_context_received",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "secretPrompt": "must-not-leak"},
+        {**base, "sourceEventId": "run-retrieve", "eventName": "agent_information_retrieved",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    io = [c for c in result.claims if c.kind == "source_reported_run_io_event"]
+    assert {c.id for c in io} == {
+        "execution360:run-io:run-ctx", "execution360:run-io:run-retrieve",
+    }
+    assert all("inputs_outputs" in c.domainSlotIds for c in io)
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in io)
+    assert "must-not-leak" not in result.model_dump_json()
+
+
+async def test_source_reported_run_risk_events_claim_risk_events() -> None:
+    base = {**_observed_row(), "authorizationStatus": "indeterminate", "toolName": None}
+    rows = [
+        {**base, "sourceEventId": "run-risk", "eventName": "agent_risk_signal_observed",
+         "occurredAt": "2026-10-16T10:00:00+00:00", "riskLevel": "high", "riskEventId": "spoofed-risk-join"},
+        {**base, "sourceEventId": "run-guard", "eventName": "agent_guardrail_observed",
+         "occurredAt": "2026-10-16T10:00:01+00:00"},
+    ]
+    source = FakeSource(
+        observed=ExecutionRead(rows=rows, available=True, scope_known=True, agent_ids=(AGENT,)),
+    )
+    request = _request()
+    result = await Execution360Provider(source).project(request, await _context(request))
+    risk = [c for c in result.claims if "risk_events" in c.domainSlotIds]
+    assert {c.kind for c in risk} == {"source_reported_run_risk_event"}
+    assert {c.id for c in risk} == {"execution360:run-risk:run-risk", "execution360:run-risk:run-guard"}
+    assert all(c.claimState == EpistemicStatus.OBSERVED for c in risk)
+    assert all("not a Risk360 assessment" in c.claims[0] for c in risk)
+    assert "spoofed-risk-join" not in result.model_dump_json()
+
+
+def test_two_agents_reporting_the_same_run_id_are_separate_runs() -> None:
+    # runId is source-local: agent A's start and agent B's failure under
+    # "source-run-1" must not merge into one run state or a fabricated span.
+    from actions.agent import execution360_provider as provider
+
+    start = {**_observed_row(actor_id="agent-a"), "sourceEventId": "a-start",
+             "eventName": "agent_execution_started", "occurredAt": "2026-10-16T10:00:00+00:00"}
+    fail = {**_observed_row(actor_id="agent-b"), "sourceEventId": "b-fail",
+            "eventName": "agent_execution_failed", "occurredAt": "2026-10-16T10:09:00+00:00"}
+    subject = _request().subject
+    claims = provider._source_reported_run_claims([start, fail], subject)
+    states = sorted(c.id for c in claims if c.kind == "source_reported_run_state")
+    assert states == ["execution360:run-state:agent-a:source-run-1",
+                      "execution360:run-state:agent-b:source-run-1"]
+    assert not [c for c in claims if c.kind == "source_reported_run_span"]
+
+
+async def test_execution_subject_carries_the_runs_agent_messages_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WO-15 3.8: interactions.agentToAgent lists the run's messages by exact run id."""
+    from actions.agent_communication import projection
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+    from repositories import repos
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    repos.reset_in_memory_stores()
+    request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"))
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+
+    off = await Execution360Provider(source).project(request, await _context(request))
+    interactions = next(section for section in off.sections if section.id == "interactions")
+    assert "agentToAgent" not in interactions.content  # flag off: nothing read, nothing attached
+
+    monkeypatch.setattr(projection, "_enabled", lambda: True)
+    store = AgentCommunicationObservationRepository()
+    for oid, tenant in (("m1", TENANT), ("m2", "tenant-other")):
+        await store.save({"tenant_id": tenant, "observation_id": oid, "occurred_at": "2026-12-01T10:00:00+00:00",
+                          "sender": "planner", "recipients": ["tool:search"], "channel": "tool_call",
+                          "run_id": "exec-1", "decode_state": "decoded"})
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    plain = await _context(request)
+    authorized = plain.model_copy(update={"experience360ReadAuthorizations": [ProjectionReadAuthorization(
+        tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+        sourceSlotId="agent_communication", consumerProjectionId="execution360",
+        targetProjectionId="execution360", capabilityKey="agent_communication", policyState="allowed",
+        policyIds=["tenant_permission:agent_behavior"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
+    try:
+        denied = await Execution360Provider(source).project(request, plain)
+        on = await Execution360Provider(source).project(request, authorized)
+    finally:
+        repos.reset_in_memory_stores()
+    hidden = next(section for section in denied.sections if section.id == "interactions")
+    assert hidden.content["agentToAgent"]["state"] == "suppressed"  # no server-derived decision: not read
+    assert "steps" not in hidden.content["agentToAgent"]
+    interactions = next(section for section in on.sections if section.id == "interactions")
+    sequence = interactions.content["agentToAgent"]
+    assert sequence["state"] == "available" and [s["observationId"] for s in sequence["steps"]] == ["m1"]
+    assert sequence["steps"][0]["tool"] == "search"
+
+
+async def test_a_windowed_execution_view_attaches_only_communication_inside_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Communication evidence honours the request's timeRange like the run's other evidence."""
+    from actions.agent_communication import projection
+    from actions.agent_communication.store import AgentCommunicationObservationRepository
+    from repositories import repos
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setattr(projection, "_enabled", lambda: True)
+    repos.reset_in_memory_stores()
+    store = AgentCommunicationObservationRepository()
+    for oid, at in (("msg-in-october", "2026-10-16T10:00:00+00:00"), ("msg-in-december", "2026-12-01T10:00:00+00:00")):
+        await store.save({"tenant_id": TENANT, "observation_id": oid, "occurred_at": at, "sender": "planner",
+                          "recipients": ["tool:search"], "channel": "tool_call", "run_id": "exec-1",
+                          "decode_state": "decoded"})
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+
+    async def project(**window):
+        request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"), **window)
+        context = (await _context(request)).model_copy(update={"experience360ReadAuthorizations": [
+            ProjectionReadAuthorization(
+                tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+                sourceSlotId="agent_communication", consumerProjectionId="execution360",
+                targetProjectionId="execution360", capabilityKey="agent_communication", policyState="allowed",
+                policyIds=["tenant_permission:agent_behavior"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
+        return await Execution360Provider(source).project(request, context)
+
+    try:
+        october = await project(timeRange=TimeRangeFilter(**{"from": "2026-10-16T00:00:00+00:00",
+                                                             "to": "2026-10-17T00:00:00+00:00"}))
+        november = await project(timeRange=TimeRangeFilter(**{"from": "2026-11-01T00:00:00+00:00",
+                                                              "to": "2026-11-30T00:00:00+00:00"}))
+    finally:
+        repos.reset_in_memory_stores()
+    seq = next(s for s in october.sections if s.id == "interactions").content["agentToAgent"]
+    assert [s["observationId"] for s in seq["steps"]] == ["msg-in-october"]
+    assert "msg-in-december" not in october.model_dump_json()
+    empty = next(s for s in november.sections if s.id == "interactions").content.get("agentToAgent")
+    assert empty is None or not empty.get("steps")
+    assert not [c for c in november.claims if c.kind == "agent_communication_observed"]
+
+
+async def test_execution_subject_carries_work_evidence_only_under_the_analytics_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WO-17: interactions.workEvidence lists attempts whose task_ref is the run, gated like the REST reads."""
+    from intelligence.work_evidence import projection as work_evidence
+    from intelligence.work_evidence.store import AttemptRepository
+    from repositories import repos
+    from shared.intelligence_projections.contracts import ProjectionReadAuthorization
+
+    async def no_pool():
+        return None
+
+    monkeypatch.setattr(repos, "get_pool", no_pool)
+    monkeypatch.setattr(work_evidence, "_enabled", lambda: True)
+    repos.reset_in_memory_stores()
+    await AttemptRepository().put(TENANT, "att-1", {
+        "attempt_id": "att-1", "agent_ref": "agent:recon", "case_id": "case-1", "case_revision": 1,
+        "task_ref": "exec-1", "started_at": "2026-12-01T10:00:00Z", "state": "finished", "actions": []})
+    request = _request(subject=ProjectionSubject(kind="execution", id="exec-1"))
+    source = FakeSource(
+        server=ExecutionRead(rows=[_server_row()], available=True, scope_known=True, agent_ids=(AGENT,)),
+        observed=ExecutionRead(rows=[], available=True, scope_known=False,
+                               reason="execution_source_telemetry_join_unavailable"),
+    )
+    plain = await _context(request)
+    authorized = plain.model_copy(update={"experience360ReadAuthorizations": [ProjectionReadAuthorization(
+        tenantId=TENANT, sourceSurfaceId="execution360", sourceSubject=request.subject,
+        sourceSlotId="work_evidence", consumerProjectionId="execution360",
+        targetProjectionId="execution360", capabilityKey="work_evidence", policyState="allowed",
+        policyIds=["tenant_permission:analytics"], policyEvaluatedAt="2026-12-01T10:00:00+00:00")]})
+    try:
+        denied = await Execution360Provider(source).project(request, plain)
+        on = await Execution360Provider(source).project(request, authorized)
+    finally:
+        repos.reset_in_memory_stores()
+    hidden = next(section for section in denied.sections if section.id == "interactions")
+    assert hidden.content["workEvidence"]["state"] == "suppressed" and not hidden.content["workEvidence"]["attempts"]
+    shown = next(section for section in on.sections if section.id == "interactions").content["workEvidence"]
+    assert shown["state"] == "available" and [a["attemptId"] for a in shown["attempts"]] == ["att-1"]

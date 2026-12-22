@@ -18,6 +18,15 @@ from typing import Any, Optional
 from shared.integration_contracts.acquisition import AcquisitionContext, ProviderAccount
 from shared.integration_contracts.results import AdapterResult, AdapterStatus
 
+from connectors.providers.shopify.app_token import (
+    GRAPHQL_APP_MODE,
+    GRAPHQL_MODES,
+    AdminTokenUnavailable,
+    credential_present,
+    is_graphql_mode,
+    orders_api_mode,
+    resolve_admin_token,
+)
 from connectors.providers.shopify.auth import (
     _api_version,
     _credential_dict,
@@ -60,19 +69,23 @@ async def _fetch_shop_account(
     """Authenticated shop lookup; returns ``None`` on failure for caller classification."""
     import httpx
 
-    if str(context.config.get("orders_api") or "rest").lower() == "graphql":
+    mode = orders_api_mode(context.config)
+    if is_graphql_mode(mode):
         from connectors.providers.shopify.graphql_pull import GRAPHQL_API_VERSION, _SHOP_GID_RE, _post
 
-        token = cred.get("shop_access_token")
-        if not token:
+        if not credential_present(mode, cred):
             return None
         url = f"https://{shop_domain}/admin/api/{GRAPHQL_API_VERSION}/graphql.json"
         try:
             async with _http_client() as client:
+                try:
+                    token = await resolve_admin_token(client, mode, shop_domain, cred)
+                except AdminTokenUnavailable as exc:
+                    raise _ShopifyAccountFailure(exc.status, exc.code) from None
                 body = await _post(
                     client,
                     url,
-                    str(token),
+                    token,
                     "query AetherShopAccount { shop { id name } currentAppInstallation { accessScopes { handle } } }",
                     {},
                 )
@@ -155,13 +168,13 @@ class ShopifyAccountAdapter:
         self, context: AcquisitionContext
     ) -> AdapterResult[list[ProviderAccount]]:
         orders_api = str(context.config.get("orders_api") or "rest").lower()
-        if orders_api not in {"rest", "rest_webhook", "graphql"}:
+        if orders_api not in {"rest", "rest_webhook", *GRAPHQL_MODES}:
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,
                 error_code="orders_api_invalid",
                 retryable=False,
-                data={"detail": "orders_api must be rest, rest_webhook, or graphql"},
+                data={"detail": "orders_api must be rest, rest_webhook, graphql, or graphql_app"},
             )
         raw_domain = _raw_shop_domain(context)
         shop_domain = _shop_domain(context)  # validated allowlisted host
@@ -181,7 +194,7 @@ class ShopifyAccountAdapter:
                 retryable=False,
                 data={"detail": "shop_domain is not a valid *.myshopify.com host"},
             )
-        if orders_api == "graphql" and not _source_account_realm(context):
+        if is_graphql_mode(orders_api) and not _source_account_realm(context):
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,
@@ -193,7 +206,9 @@ class ShopifyAccountAdapter:
         account: Optional[ProviderAccount] = None
         # Live lookup only when a credential is present; structural discovery
         # must never require live auth.
-        if any(cred.get(key) for key in ("shop_access_token", "api_key")):
+        if any(cred.get(key) for key in ("shop_access_token", "api_key")) or (
+            orders_api == GRAPHQL_APP_MODE and credential_present(orders_api, cred)
+        ):
             try:
                 account = await _fetch_shop_account(context, shop_domain, cred)
             except _ShopifyAccountFailure as exc:
@@ -205,7 +220,7 @@ class ShopifyAccountAdapter:
                     in (AdapterStatus.RETRYABLE_ERROR, AdapterStatus.RATE_LIMITED),
                     data={"detail": exc.code.replace("_", " ")},
                 )
-        if orders_api == "graphql" and (account is None or not account.external_id):
+        if is_graphql_mode(orders_api) and (account is None or not account.external_id):
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.RETRYABLE_ERROR,
@@ -222,7 +237,7 @@ class ShopifyAccountAdapter:
     ) -> AdapterResult[Any]:
         """Validate the selected account matches the resolved shop."""
         orders_api = str(context.config.get("orders_api") or "rest").lower()
-        if orders_api not in {"rest", "rest_webhook", "graphql"}:
+        if orders_api not in {"rest", "rest_webhook", *GRAPHQL_MODES}:
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,
@@ -230,7 +245,7 @@ class ShopifyAccountAdapter:
                 retryable=False,
             )
         shop_domain = _shop_domain(context)
-        if orders_api == "graphql" and not _source_account_realm(context):
+        if is_graphql_mode(orders_api) and not _source_account_realm(context):
             return AdapterResult(
                 success=False,
                 status=AdapterStatus.PERMANENT_ERROR,

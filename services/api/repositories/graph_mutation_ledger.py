@@ -43,13 +43,15 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
-from shared.common.common import parse_iso, utc_now
+from shared.common.common import BadRequestError, utc_now
+from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.mutation_models import MutationRecord
 from shared.logger.logger import get_logger
+from shared.freshness.source_watermarks import advances_watermark
 
 logger = get_logger("aether.repository.graph_mutation_ledger")
 
@@ -180,12 +182,21 @@ _REF_FIELDS = ("evidence_refs", "model_refs", "policy_refs", "consent_refs")
 
 
 def _to_dt(value: Any) -> Optional[datetime]:
-    """Coerce ISO string / datetime / None to a tz-aware datetime (via parse_iso)."""
+    """Coerce an exact instant (ISO string / datetime / None) to aware UTC.
+
+    History ordering compares these instants, so a naive value is rejected
+    rather than silently read in some assumed zone (``parse_instant_strict``).
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value
-    return parse_iso(str(value))
+        if value.tzinfo is None:
+            raise BadRequestError("exact instant must carry a timezone offset")
+        return value.astimezone(timezone.utc)
+    try:
+        return parse_instant_strict(str(value))
+    except TemporalError as exc:
+        raise BadRequestError(f"invalid exact instant: {value}") from exc
 
 
 def _iso(value: Any) -> Optional[str]:
@@ -290,6 +301,14 @@ WHERE version_id = $1
 """
 
 
+def _touches(row: dict, vertex_id: str) -> bool:
+    """A ledger row mutates ``vertex_id`` or an edge with it at either endpoint."""
+    if row.get("aggregate_type") == "node":
+        return row.get("aggregate_id") == vertex_id
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return vertex_id in (payload.get("from_vertex_id"), payload.get("to_vertex_id"))
+
+
 class GraphMutationLedgerRepository:
     """Append-only ledger + bitemporal versions + replay checkpoints."""
 
@@ -316,6 +335,7 @@ class GraphMutationLedgerRepository:
 
     # ── Append (transactional close-and-append) ──────────────────────────────
 
+    @advances_watermark("relationship_facts")
     async def append(
         self,
         record: MutationRecord,
@@ -554,9 +574,16 @@ class GraphMutationLedgerRepository:
         limit: int = 1000,
         *,
         since_offset: Optional[int] = None,
+        touching_vertex: Optional[str] = None,
     ) -> list[dict]:
         """Ledger rows in ledger order, each joined with its after-version
         ``payload`` (the replay input shape for ``replay_ledger``).
+
+        ``touching_vertex`` selects every mutation of that vertex *and* of any
+        edge (or edge revocation) with it at either endpoint. An edge aggregate
+        id is ``edge_type:from:to`` and vertex ids contain ``:``, so endpoints
+        are matched on the version payload's ``from_vertex_id`` /
+        ``to_vertex_id``, never parsed from the id.
 
         ``since_offset`` returns only rows *after* that ledger offset. Without
         it a resuming consumer must re-read everything it has already seen and
@@ -574,6 +601,8 @@ class GraphMutationLedgerRepository:
                 and (aggregate_id is None or r["aggregate_id"] == aggregate_id)
                 and (since_offset is None or (r.get("ledger_offset") or 0) > since_offset)
             ]
+            if touching_vertex is not None:
+                rows = [r for r in rows if _touches(r, touching_vertex)]
             rows.sort(key=lambda r: r["ledger_offset"])
             return [_normalize_row(r) for r in rows[:limit]]
         await self._ensure_schema(pool)
@@ -582,6 +611,14 @@ class GraphMutationLedgerRepository:
         if aggregate_id is not None:
             conditions += f" AND l.aggregate_id = ${len(args) + 1}"
             args.append(aggregate_id)
+        if touching_vertex is not None:
+            n = len(args) + 1
+            conditions += (
+                f" AND ((l.aggregate_type = 'node' AND l.aggregate_id = ${n})"
+                f" OR (l.aggregate_type = 'edge' AND (v.payload->>'from_vertex_id' = ${n}"
+                f" OR v.payload->>'to_vertex_id' = ${n})))"
+            )
+            args.append(touching_vertex)
         if since_offset is not None:
             conditions += f" AND l.ledger_offset > ${len(args) + 1}"
             args.append(int(since_offset))
@@ -604,8 +641,12 @@ class GraphMutationLedgerRepository:
         as_of: str,
         aggregate_id: Optional[str] = None,
         limit: int = 1000,
+        after_offset: Optional[int] = None,
     ) -> list[dict]:
         """The ledger prefix "closed at" the knowledge instant ``as_of``.
+
+        ``after_offset`` resumes past a history checkpoint: only rows with a
+        greater ledger offset are returned (still ``recorded_at <= as_of``).
 
         Rows whose mutation was recorded at or before ``as_of`` (system time —
         when Aether knew), in ledger order, joined with the after-version
@@ -631,6 +672,8 @@ class GraphMutationLedgerRepository:
                 recorded = _to_dt(r.get("recorded_at"))
                 if recorded is None or recorded > cutoff:
                     continue
+                if after_offset is not None and int(r.get("ledger_offset") or 0) <= after_offset:
+                    continue
                 rows.append(
                     dict(
                         r,
@@ -649,6 +692,9 @@ class GraphMutationLedgerRepository:
             args.append(aggregate_id)
         conditions += f" AND l.recorded_at <= ${len(args) + 1}::timestamptz"
         args.append(cutoff)
+        if after_offset is not None:
+            conditions += f" AND l.ledger_offset > ${len(args) + 1}"
+            args.append(int(after_offset))
         rows = await pool.fetch(
             f"""
             SELECT l.*, v.payload AS payload
@@ -661,6 +707,61 @@ class GraphMutationLedgerRepository:
             *args,
         )
         return [_normalize_row(dict(r)) for r in rows]
+
+    async def list_erasure_records(
+        self,
+        tenant_id: str,
+        reason_code: str = "dsr_erasure",
+        page_size: int = 10_000,
+    ) -> list[dict]:
+        """Every ledger row a data-subject erasure wrote for this tenant.
+
+        Erasure appends ``node_tombstoned`` / ``edge_tombstoned`` rows with
+        ``reason_code = dsr_erasure``; the rows themselves are preserved (the
+        ledger is the lawful audit trail). ``graph_history_replay`` reads them
+        to serve history as structure only: under the current erasure, a past
+        snapshot still shows that the fact existed, never its personal payload.
+
+        This is a privacy index, so it is always complete: rows are read in
+        ``ledger_offset`` pages until none remain (no row ceiling). Read-only;
+        joined with the after-version ``payload`` like :meth:`list_records`.
+        """
+        pool = await get_pool()
+        if pool is None:
+            rows = [
+                dict(
+                    r,
+                    payload=(
+                        _MEM_VERSIONS.get(r.get("after_version_id") or "") or {}
+                    ).get("payload"),
+                )
+                for r in _MEM_LEDGER.values()
+                if r["tenant_id"] == tenant_id and r.get("reason_code") == reason_code
+            ]
+            rows.sort(key=lambda r: r["ledger_offset"])
+            return [_normalize_row(r) for r in rows]
+        await self._ensure_schema(pool)
+        page_size = max(1, int(page_size))
+        out: list[dict] = []
+        after = -1
+        while True:
+            rows = await pool.fetch(
+                f"""
+                SELECT l.*, v.payload AS payload
+                FROM graph_mutation_ledger l
+                LEFT JOIN graph_fact_versions v ON v.version_id = l.after_version_id
+                WHERE l.tenant_id = $1 AND l.reason_code = $2 AND l.ledger_offset > $3
+                ORDER BY l.ledger_offset
+                LIMIT {page_size}
+                """,
+                tenant_id,
+                reason_code,
+                after,
+            )
+            out.extend(_normalize_row(dict(r)) for r in rows)
+            if len(rows) < page_size:
+                return out
+            after = int(rows[-1]["ledger_offset"])
 
     async def list_fact_versions(
         self,

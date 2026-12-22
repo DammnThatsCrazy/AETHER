@@ -7,11 +7,20 @@ import {
   isFrameForRequest,
 } from './experience360.mjs';
 
-const DEFAULT_API_URL = 'https://api.aether.io';
+const DEFAULT_API_URL = 'https://api.olympuslabsml.com';
 const REQUEST_TIMEOUT_MS = 15_000;
 const CAPABILITY_ID_PATTERN = /^cap_[a-f0-9]{24}$/;
 const SITE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_INGEST_BODY_BYTES = 64 * 1024;
+// A self-reported label for the calling agent client (for the hosted MCP, the
+// harness's own User-Agent). It is recorded beside each interaction as
+// client-reported evidence; it never authenticates or authorizes anything.
+export function accessClientLabel(value) {
+  if (typeof value !== 'string') return undefined;
+  const label = value.replace(/\s+/g, ' ').trim().slice(0, 128);
+  return /^[\x20-\x7e]{1,128}$/.test(label) ? label : undefined;
+}
+
 export const MAX_ENTITY_PAGE_SIZE = 50;
 export const MAX_OVERVIEW_BUCKETS = 50;
 const ACCESS_SURFACES = new Set(['cli', 'mcp_stdio', 'mcp_http', 'access_sdk']);
@@ -154,6 +163,8 @@ export async function requestAether(
         ...authHeaders,
         'x-correlation-id': correlationId,
         ...(surface ? { 'x-aether-access-surface': surface } : {}),
+        ...(accessClientLabel(env.AETHER_ACCESS_CLIENT)
+          ? { 'x-aether-access-client': accessClientLabel(env.AETHER_ACCESS_CLIENT) } : {}),
         ...(oauthToken ? mcpServiceAssertionHeaders({
           method, url, token: oauthToken, secret: env.AETHER_MCP_SERVICE_ASSERTION_KEY,
         }) : {}),
@@ -185,6 +196,7 @@ export async function requestAether(
     });
   }
 
+  const originReceipt = response.headers.get('x-aether-origin-receipt') ?? undefined;
   const apiRequestId = typeof payload?.meta?.request_id === 'string'
     ? payload.meta.request_id
     : (typeof payload?.request_id === 'string' ? payload.request_id : undefined);
@@ -213,7 +225,7 @@ export async function requestAether(
           : {}),
         interaction: normalizeInteractionOutcome({
           operation, httpStatus: response.status, requestId: headerRequestId,
-          apiRequestId, responseOk: false, code: errorCode, data: interactionData,
+          apiRequestId, responseOk: false, code: errorCode, data: interactionData, originReceipt,
         }),
       },
     );
@@ -238,7 +250,7 @@ export async function requestAether(
       responseRequestId: undefined,
       interaction: normalizeInteractionOutcome({
         operation, httpStatus: response.status, requestId: headerRequestId,
-        responseOk: true, data: interactionData,
+        responseOk: true, data: interactionData, originReceipt,
       }),
     };
   }
@@ -264,7 +276,7 @@ export async function requestAether(
     responseRequestId,
     interaction: normalizeInteractionOutcome({
       operation, httpStatus: response.status, requestId: headerRequestId,
-      apiRequestId: responseRequestId, responseOk: true, data: interactionData,
+      apiRequestId: responseRequestId, responseOk: true, data: interactionData, originReceipt,
     }),
   };
 }
@@ -760,7 +772,7 @@ export function buildTrackBatch({
       anonymousId: anonymousId.trim(),
       properties: { ...properties, event: eventName.trim() },
       context: {
-        library: { name: '@aether/access-kit', version: '0.1.0-alpha.0' },
+        library: { name: '@olympuslabs/aether-access-kit', version: '0.1.0-alpha.0' },
         surface,
         schemaVersion: '1.0.0',
         sequence: { event: eventSequence },

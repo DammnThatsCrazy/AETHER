@@ -567,3 +567,105 @@ async def test_activity_commerce_campaign_reader_is_tenant_status_and_as_of_scop
 
 async def _no_pool():
     return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alias_available", [True, False])
+async def test_entity_commerce_evidence_reads_sdk_user_ids_resolved_to_the_profile(
+    monkeypatch: pytest.MonkeyPatch, alias_available: bool
+) -> None:
+    """Canonical activity keys a profile's rows by its SDK user id (WO-08)."""
+    from identity.identity import profile_identity
+
+    async def resolved_sdk_user_ids(tenant_id: str, canonical_entity_id: str, **_: Any):
+        assert (tenant_id, canonical_entity_id) == ("tenant-a", "entity-a")
+        return profile_identity.SdkUserIdsRead(
+            user_ids=("sdk-user-a",) if alias_available else (),
+            available=alias_available,
+        )
+
+    reads: list[str] = []
+
+    class FakeActivityRepository:
+        async def list_commerce_by_profile(
+            self, tenant_id: str, profile_id: str, *, limit: int, as_of: str | None
+        ):
+            reads.append(profile_id)
+            if profile_id != "sdk-user-a":
+                return []
+            return [
+                {
+                    "tenant_id": "tenant-a",
+                    "profile_id": "sdk-user-a",
+                    "activity_family": "commerce",
+                    "activity_status": "confirmed",
+                    "activity_id": "activity-sdk-order",
+                    "commerce_order_ref": "order:entity-2",
+                    "silver_table": "silver_revenue_facts",
+                    "server_received_at": "2026-10-17T10:30:00Z",
+                },
+                {
+                    # Another person's row can never join this profile.
+                    "tenant_id": "tenant-a",
+                    "profile_id": "sdk-user-b",
+                    "activity_family": "commerce",
+                    "activity_status": "confirmed",
+                    "activity_id": "activity-other",
+                    "commerce_order_ref": "order:other",
+                    "silver_table": "silver_revenue_facts",
+                },
+            ]
+
+    class FakeLedger:
+        async def get(self, tenant_id: str, reference: str):
+            assert reference == "order:entity-2"
+            return _ledger_record("order:entity-2", payments=[])
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", resolved_sdk_user_ids)
+    monkeypatch.setattr(activity_repo, "ActivityRepository", FakeActivityRepository)
+    monkeypatch.setattr(order_payment_reconciliation, "CommerceOrderPaymentLedger", FakeLedger)
+
+    result = await entity_commerce_operation_evidence("tenant-a", "entity-a")
+
+    if alias_available:
+        assert reads == ["entity-a", "sdk-user-a"]
+        assert [e["activityId"] for e in result["association_evidence"]] == ["activity-sdk-order"]
+        assert result["association_evidence"][0]["subjectId"] == "entity-a"
+        assert result["evidence_truncated"] is False
+    else:
+        # An unavailable alias read is partial, never a complete empty read.
+        assert reads == ["entity-a"]
+        assert result["association_evidence"] == []
+        assert result["evidence_truncated"] is True
+
+
+def test_commerce_value_counts_a_revised_order_once_and_its_refund() -> None:
+    from value.economic.commerce_value_producer import commerce_value_totals
+
+    payment = {
+        "provider": "stripe", "providerPaymentId": "pay-1", "amount": "11.00",
+        "currency": "USD", "status": "succeeded",
+        "observedAt": "2026-10-17T11:02:00Z",
+    }
+    facts = _commerce_payment_facts(_ledger_record("ref-1", payments=[payment]), as_of=None)
+
+    totals = commerce_value_totals(facts)
+
+    # Two stored revisions of one order: only the current one (11.00) is value.
+    assert totals is not None
+    assert totals["orders"] == 1
+    assert str(totals["gross"]) == "11.00"
+    assert str(totals["refunds"]) == "2.00"
+    assert str(totals["net"]) == "9.00"
+
+
+def test_commerce_value_publishes_nothing_for_conflicting_order_revisions() -> None:
+    from value.economic.commerce_value_producer import commerce_value_totals
+
+    record = _ledger_record("ref-1", payments=[])
+    record["orderRevisions"][1]["sourceRevisionAt"] = "2026-10-17T10:00:00Z"
+    assert commerce_value_totals(_commerce_payment_facts(record, as_of=None)) is None
+
+    record = _ledger_record("ref-1", payments=[])
+    record["conflictReason"] = "divergent_order_revisions_with_equal_source_time"
+    assert commerce_value_totals(_commerce_payment_facts(record, as_of=None)) is None

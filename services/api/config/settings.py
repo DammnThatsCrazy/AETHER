@@ -186,8 +186,10 @@ class IntelligenceGraphConfig:
     enable_x402_layer: bool = _env_bool("IG_X402_LAYER", False)             # L3b
     enable_onchain_layer: bool = _env_bool("IG_ONCHAIN_LAYER", False)       # L0
     enable_trust_scoring: bool = _env_bool("IG_TRUST_SCORING", False)       # Composite
-    # Agentic Commerce (L3b+) — extends x402 capture into full control plane.
-    enable_commerce_control_plane: bool = _env_bool("COMMERCE_CONTROL_PLANE_ENABLED", True)
+    # x402 is observation-only (ADR-012): there is no commerce control plane
+    # flag. These RPC URLs are the local/test-only default for on-chain
+    # settlement verification; deployed environments use the tenant's own RPC
+    # credential (value/x402/rpc_resolver.py).
     commerce_base_rpc: str = _env("COMMERCE_BASE_RPC", "https://mainnet.base.org")
     commerce_solana_rpc: str = _env("COMMERCE_SOLANA_RPC", "https://api.mainnet-beta.solana.com")
 
@@ -205,10 +207,8 @@ class CommsConfig:
     (docs/product/comms/COMMS_RELEASE_READINESS.md).
     """
     ingestion_enabled: bool = _env_bool("AETHER_COMMS_INGESTION_ENABLED", True)
-    # Provider suppression write-back is a separately-authorized capability
-    # (read permission never implies suppression-write); OFF by default,
-    # observe-only per ADR-C1.
-    suppression_write_back_enabled: bool = _env_bool("AETHER_COMMS_SUPPRESSION_WRITE_BACK", False)
+    # Aether never writes suppressions back to a provider (observation-only,
+    # ADR-012), so there is no write-back flag.
 
 
 # ---------------------------------------------------------------------------
@@ -561,6 +561,10 @@ class TrustPlaneConfig:
     sso_self_signup_enabled: bool = _env_bool(
         "SSO_SELF_SIGNUP_ENABLED", _env("AETHER_ENV", "local") != "staging"
     )
+    # A first-time Auth0 sign-up (any connection) must enter a one-time code
+    # emailed to its address before a workspace is created. Returning users and
+    # accepted invitations are never asked.
+    sso_signup_email_code_required: bool = _env_bool("SSO_SIGNUP_EMAIL_CODE_REQUIRED", True)
 
     # One-time, staging-only first-admin bootstrap.  This is deliberately
     # disabled by default and requires a high-entropy operator token plus an
@@ -629,8 +633,11 @@ class KyberWorkforceConfig:
     workforce_identity_enabled: bool = _env_bool(
         "KYBER_WORKFORCE_IDENTITY_ENABLED", _KYBER_DEFAULT_ON
     )
-    #: A Kyber session must be bound to an approved, non-revoked device.
-    device_trust_required: bool = _env_bool("KYBER_DEVICE_TRUST_REQUIRED", _KYBER_DEFAULT_ON)
+    #: A Kyber session must be bound to an approved, non-revoked device. Off by
+    #: default: Kyber is identity-approved (an invited Google Workspace identity
+    #: with Workspace 2-Step Verification signs in from any device; presented
+    #: devices are still recorded and revocable). Step-up stays required.
+    device_trust_required: bool = _env_bool("KYBER_DEVICE_TRUST_REQUIRED", False)
     #: Enforce declared route capabilities at the authorization boundary.
     #: False is an explicit observe mode (warn + metric, no denial).
     backend_authz_enforced: bool = _env_bool("KYBER_BACKEND_AUTHZ_ENFORCED", _KYBER_DEFAULT_ON)
@@ -653,7 +660,7 @@ class KyberWorkforceConfig:
     # reviewed value explicitly for staging and production.
     google_hosted_domain: str = _env(
         "KYBER_GOOGLE_HOSTED_DOMAIN",
-        "olympuslabs.ai" if _KYBER_DEFAULT_ON else "",
+        "olympuslabsml.com" if _KYBER_DEFAULT_ON else "",
     )
     google_discovery_url: str = _env(
         "KYBER_GOOGLE_DISCOVERY_URL",
@@ -821,6 +828,13 @@ class IngressConsentConfig:
     feed_ingress_consent_enforcement_enabled: bool = _env_bool(
         "FEED_INGRESS_CONSENT_ENFORCEMENT_ENABLED", True
     )
+    # First use of a feed source (``feed:<source>``) needs an active
+    # DataRightsGrant allowing the tenant lake. Sources a tenant already fed keep
+    # working as unclassified, tenant-lake-only rows until converged.
+    feed_source_grant_required: bool = _env_bool("FEED_SOURCE_GRANT_REQUIRED", True)
+    # Same rule for the Dune feeder (``dune:<source_tag>``), in the scope that will
+    # own the rows: a tenant's, or the reserved ``olympus`` scope for global ingests.
+    dune_source_grant_required: bool = _env_bool("DUNE_SOURCE_GRANT_REQUIRED", True)
     # C class — connector/communication durability seam (services/api/journeys/comms/ingest):
     # scrub + data-policy always run; the flag enables the per-subject (S)
     # server-receipt rejection (additionally gated by the authoritative flag AND
@@ -957,7 +971,11 @@ class CredentialPlatformConfig:
 
 @dataclass(frozen=True)
 class IngestionV2Config:
-    enabled: bool = _env_bool("INGESTION_V2_ENABLED", False)
+    # One SDK durable authority: deploy targets default to the transactional
+    # typed Bronze + outbox path; an explicit env var still wins.
+    enabled: bool = _env_bool(
+        "INGESTION_V2_ENABLED", _env("AETHER_ENV", "local") in ("staging", "production")
+    )
     canary_tenants: list[str] = field(
         default_factory=lambda: _env_list("INGESTION_V2_CANARY_TENANTS", "")
     )
@@ -1429,6 +1447,79 @@ class FraudIntelligenceConfig:
 
 
 # ---------------------------------------------------------------------------
+# WO-15 Tenant surfaces and agent communication
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class TenantSurfaceCommunicationConfig:
+    # Tenant surface registry, proposals, cross-surface policy and assignment.
+    tenant_surfaces_enabled: bool = _env_bool("FEATURE_TENANT_SURFACES", False)
+    # Agent-to-agent communication capture, resolution and governed payloads.
+    agent_communications_enabled: bool = _env_bool("FEATURE_AGENT_COMMUNICATIONS", False)
+    agent_communications_max_payload_bytes: int = _env_int("AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES", 262144)
+    # Model id (from the model registry) used for literal translation; empty means translation is off.
+    agent_communications_translation_model: str = _env("AGENT_COMMUNICATIONS_TRANSLATION_MODEL", "")
+    # How long captured bodies are kept: metadata_only, bodies_7d, bodies_30d (default) or bodies_90d.
+    agent_communications_retention_preset: str = _env("AGENT_COMMUNICATIONS_RETENTION_PRESET", "bodies_30d")
+
+
+@dataclass(frozen=True)
+class WorkEvidenceConfig:
+    """Work evidence and accountability for AI-agent work (intelligence/work_evidence, ADR-014).
+
+    ``enabled`` mounts ``/v1/work-evidence``: cases, observed grants, attempts,
+    verdicts, costs, evidence packets, scorecards and exports. Aether observes,
+    verifies and assesses; it never executes, approves or pays (ADR-012).
+    ``marketplace_enabled`` turns on the read-only marketplace connectors
+    (AgenC), ``chain_checks_enabled`` the Solana corroboration through the
+    tenant's or operator's RPC.
+    """
+
+    enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE", False)
+    marketplace_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_MARKETPLACE", False)
+    chain_checks_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_CHAIN_CHECKS", False)
+
+
+@dataclass(frozen=True)
+class TradingObservabilityConfig:
+    """Trading observability (connectors/external_account_observability, WO-18, ADR-015).
+
+    ``enabled`` accepts reported trading observations (15 kinds, single and
+    batch) and serves the Trading & DeFi, Agent 360 decision and coverage reads.
+    ``platform_labels_enabled`` turns on the private tenant Dune label feed and
+    the operator-managed Olympus Labs feed. Aether observes reports only; it
+    never trades, signs, protects orders or moves funds (ADR-012).
+    ``olympus_query_ids`` is the operator allowlist for the shared feed and is
+    empty by default.
+    """
+
+    enabled: bool = _env_bool("FEATURE_TRADING_OBSERVABILITY", False)
+    platform_labels_enabled: bool = _env_bool("FEATURE_TRADING_PLATFORM_LABELS", False)
+    olympus_query_ids: tuple[str, ...] = field(default_factory=lambda: tuple(
+        q.strip() for q in os.getenv("AETHER_OLYMPUS_TRADING_PLATFORM_QUERY_IDS", "").split(",") if q.strip()
+    ))
+
+
+@dataclass(frozen=True)
+class AIVisibilityConfig:
+    """AI visibility / answer engine optimisation (intelligence/ai_visibility, ADR-013).
+
+    ``enabled`` mounts ``/v1/ai-visibility``: question sets, facts, site checks,
+    sources, scores, fixes. ``probes_enabled`` lets entitled tenants send their
+    questions to answer engines through Aether's operator credentials (metered
+    and capped). ``scheduler_enabled`` runs question sets on their cadence.
+    ``harness_enabled`` turns on coding-agent install certification.
+    """
+
+    enabled: bool = _env_bool("FEATURE_AI_VISIBILITY", False)
+    probes_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_PROBES", False)
+    scheduler_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_SCHEDULER", False)
+    harness_enabled: bool = _env_bool("FEATURE_AI_VISIBILITY_HARNESS", False)
+    probe_concurrency: int = _env_int("AI_VISIBILITY_PROBE_CONCURRENCY", 4)
+    scheduler_interval_seconds: int = _env_int("AI_VISIBILITY_SCHEDULER_INTERVAL_SECONDS", 3600)
+
+
+# ---------------------------------------------------------------------------
 # Pattern Discovery & Unstructured Evidence Intelligence
 # ---------------------------------------------------------------------------
 
@@ -1522,6 +1613,24 @@ class AgentCorrelationConfig:
 
 
 @dataclass(frozen=True)
+class AgentSessionImportConfig:
+    """Import of content-free agent session files (``/v1/agent-sessions``).
+
+    Default OFF, and off in staging and production: development only.
+    """
+    enabled: bool = _env_bool("AGENT_SESSION_IMPORT_ENABLED", False)
+
+
+@dataclass(frozen=True)
+class Choice360Config:
+    """Choice 360: one agent decision explained (``/v1/choice360`` and its product frame).
+
+    Default OFF, and off in staging and production: development only.
+    """
+    enabled: bool = _env_bool("CHOICE360_ENABLED", False)
+
+
+@dataclass(frozen=True)
 class AgenticObservabilityIngestionConfig:
     """Routes agentic observations through the canonical durable ingestion spine
     (typed Bronze + event_outbox → relay → SilverDispatcher → projectors) instead
@@ -1584,6 +1693,41 @@ class ExternalAgentTelemetryConfig:
     behavior_jobs_interval_seconds: int = max(
         900, _env_int("AETHER_AGENT_BEHAVIOR_JOBS_INTERVAL_SECONDS", 21_600)
     )
+    #: Days an unreviewed agent continuity review item stays open after it was
+    #: last reported. The behavior job expires older items (it leaves the queue;
+    #: nothing is merged or deleted, and a new report reopens it). 0 disables.
+    continuity_review_expiry_days: int = max(
+        0, _env_int("AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS", 30)
+    )
+
+
+@dataclass(frozen=True)
+class DeviceIntegrityConfig:
+    """Mobile app attestation: Apple App Attest and Google Play Integrity (default OFF).
+
+    The SDKs request a single-use challenge, attest, and receive a short-lived
+    signed integrity token that ingestion verifies on every event. Verification
+    proves a genuine app on a genuine device; it is device-integrity evidence,
+    never proof that a human (rather than an agent) is acting.
+    See docs/architecture/AGENT-DETECTION-RELIABILITY.md.
+    """
+    enabled: bool = _env_bool("AETHER_DEVICE_INTEGRITY_ENABLED", False)
+    #: App Attest app IDs, "<TEAM_ID>.<bundle id>" (comma-separated).
+    apple_app_ids: list[str] = field(default_factory=lambda: _env_list("AETHER_APP_ATTEST_APP_IDS", ""))
+    #: "production" or "development" (the App Attest environment the app is signed for).
+    apple_environment: str = _env("AETHER_APP_ATTEST_ENVIRONMENT", "production")
+    #: Android package names allowed for Play Integrity (comma-separated).
+    play_package_names: list[str] = field(default_factory=lambda: _env_list("AETHER_PLAY_INTEGRITY_PACKAGES", ""))
+    #: Base64url SHA-256 digests of the app signing certificate (comma-separated).
+    play_certificate_digests: list[str] = field(
+        default_factory=lambda: _env_list("AETHER_PLAY_INTEGRITY_CERT_DIGESTS", "")
+    )
+    #: Google service-account JSON with the Play Integrity API enabled (secret).
+    play_service_account_json: str = _env("AETHER_PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON", "")
+    #: HMAC key for issued integrity tokens (secret).
+    token_secret: str = _env("AETHER_DEVICE_INTEGRITY_TOKEN_SECRET", "")
+    token_ttl_hours: int = max(1, min(24 * 30, _env_int("AETHER_DEVICE_INTEGRITY_TOKEN_TTL_HOURS", 168)))
+    challenge_ttl_seconds: int = max(30, min(900, _env_int("AETHER_DEVICE_INTEGRITY_CHALLENGE_TTL_SECONDS", 300)))
 
 
 @dataclass(frozen=True)
@@ -1876,6 +2020,9 @@ class DerivativesIntelligenceConfig:
     api_enabled: bool = _env_bool("AETHER_DERIVATIVES_API_ENABLED", False)
     noesis_enabled: bool = _env_bool("AETHER_DERIVATIVES_NOESIS_ENABLED", False)
     kyber_enabled: bool = _env_bool("KYBER_DERIVATIVES_OPS_ENABLED", False)
+    # Tenant-held venue account links (wallet proof / read-only key / OAuth /
+    # tenant push) that scope account-level venue data to one tenant subject.
+    venue_account_links_enabled: bool = _env_bool("AETHER_VENUE_ACCOUNT_LINKS_ENABLED", False)
 
 
 @dataclass(frozen=True)
@@ -1982,6 +2129,9 @@ class ContextIntelligenceConfig:
 @dataclass(frozen=True)
 class TemporalObservatoryConfig:
     mutation_gateway_mode: str = _env("AETHER_MUTATION_GATEWAY_MODE", "off")
+    # While the mode is ``shadow``, a tenant whose parity run passed is written
+    # through ``enforce`` automatically (graph/temporal360/enforcement.py).
+    auto_enforce_on_parity: bool = _env_bool("AETHER_MUTATION_GATEWAY_AUTO_ENFORCE", True)
 
 
 @dataclass(frozen=True)
@@ -2045,10 +2195,21 @@ class Social360Config:
     path_fidelity_enabled: bool = _env_bool("AETHER_PATH_FIDELITY_ENABLED", False)
     # Social lens capability on the product surfaces (M9/M10 exploration fabric).
     social_lenses_enabled: bool = _env_bool("AETHER_SOCIAL_LENSES_ENABLED", False)
+    # Propagation & Diffusion lens: tenant-scoped exposure -> adoption paths
+    # over Relationship360/Social360 (read-only derived computation).
+    propagation_lens_enabled: bool = _env_bool("AETHER_PROPAGATION_LENS_ENABLED", False)
     # Relationship / spine read-only Noesis surface (Wave 3a). Observation-only
     # NL answers over relationship spine evidence; default False (fail-closed)
     # until the read plane and its consent evaluation are verified.
     noesis_enabled: bool = _env_bool("AETHER_RELATIONSHIP_SPINE_NOESIS_ENABLED", False)
+
+@dataclass(frozen=True)
+class MeasurementAttributionConfig:
+    # Queue an attribution run on the durable jobs plane whenever a canonical
+    # conversion is written (journeys.measurement.attribution_jobs). On by
+    # default; the kill switch stops new automatic runs only.
+    auto_on_conversion_enabled: bool = _env_bool("ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED", True)
+
 
 @dataclass(frozen=True)
 class IdentityContinuityConfig:
@@ -2216,6 +2377,11 @@ class Settings:
 
     # Fraud Network Intelligence + Flow-of-Funds (disabled by default)
     fraud_intelligence: FraudIntelligenceConfig = field(default_factory=FraudIntelligenceConfig)
+    ai_visibility: AIVisibilityConfig = field(default_factory=AIVisibilityConfig)
+    work_evidence: WorkEvidenceConfig = field(default_factory=WorkEvidenceConfig)
+    trading_observability: TradingObservabilityConfig = field(default_factory=TradingObservabilityConfig)
+    tenant_surface_communication: TenantSurfaceCommunicationConfig = field(
+        default_factory=TenantSurfaceCommunicationConfig)
     pattern_discovery: PatternDiscoveryConfig = field(default_factory=PatternDiscoveryConfig)
 
     # Delivery Worker (durable provider dispatch + outcome tracking)
@@ -2227,6 +2393,10 @@ class Settings:
     # Cross-role agent correlation (source roles, join rules, correlation tokens)
     agent_correlation: AgentCorrelationConfig = field(default_factory=AgentCorrelationConfig)
 
+    # Import of content-free agent session files (default OFF)
+    agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)
+    choice360: Choice360Config = field(default_factory=Choice360Config)
+
     # Agentic observation ingestion through the canonical durable spine (default OFF)
     agentic_observability_ingestion: AgenticObservabilityIngestionConfig = field(
         default_factory=AgenticObservabilityIngestionConfig
@@ -2237,6 +2407,7 @@ class Settings:
 
     # External Agent Telemetry Plane rollout flags
     external_agent_telemetry: ExternalAgentTelemetryConfig = field(default_factory=ExternalAgentTelemetryConfig)
+    device_integrity: DeviceIntegrityConfig = field(default_factory=DeviceIntegrityConfig)
 
     # Payment Rail Observability rollout flags
     payment_rails: PaymentRailsConfig = field(default_factory=PaymentRailsConfig)
@@ -2274,6 +2445,7 @@ class Settings:
 
     # Identity Continuity runtime (blueprint §15)
     identity_continuity: IdentityContinuityConfig = field(default_factory=IdentityContinuityConfig)
+    measurement_attribution: MeasurementAttributionConfig = field(default_factory=MeasurementAttributionConfig)
 
     # Social360 + Relationship Fidelity product-surface rollout flags
     social360: Social360Config = field(default_factory=Social360Config)
@@ -2386,7 +2558,7 @@ class Settings:
         # ── Kyber workforce identity plane ────────────────────────────────────
         # Mirrors the route-policy precedent above: the workforce plane is a
         # runtime boundary, so a deploy target may never boot with it disabled,
-        # in observe mode, without device trust, with legacy operator identity
+        # in observe mode, without step-up, with legacy operator identity
         # still accepted alongside it, with the founder bootstrap path open, or
         # with its SSO / WebAuthn anchors unset. Dev/integration keep explicit
         # flag control.
@@ -2428,8 +2600,13 @@ class Settings:
                 _kyber_problems.append("KYBER_WORKFORCE_IDENTITY_ENABLED must be true")
             if not kw.backend_authz_enforced:
                 _kyber_problems.append("KYBER_BACKEND_AUTHZ_ENFORCED must be true")
-            if not kw.device_trust_required:
-                _kyber_problems.append("KYBER_DEVICE_TRUST_REQUIRED must be true")
+            # Device trust is optional (identity-approved Kyber: an invited
+            # Google Workspace identity with Workspace 2-Step Verification may
+            # sign in from any device). Step-up stays mandatory: without a
+            # device gate it is what stands before high-disclosure and
+            # high-impact actions, satisfied by a fresh Google re-authentication.
+            if not kw.step_up_required:
+                _kyber_problems.append("KYBER_STEP_UP_REQUIRED must be true")
             if kw.legacy_operator_identity_allowed and kw.workforce_identity_enabled:
                 _kyber_problems.append(
                     "KYBER_LEGACY_OPERATOR_IDENTITY_ALLOWED must be false when "

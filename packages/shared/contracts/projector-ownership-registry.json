@@ -377,6 +377,32 @@
       ]
     },
     {
+      "name": "JourneyLifecycleProjector",
+      "table": "silver_journey_step_facts",
+      "activityRole": "fact_emitter",
+      "eventFamilies": [
+        "journey"
+      ],
+      "eventTypes": [
+        "journey_abandoned",
+        "journey_checkpoint",
+        "journey_completed",
+        "journey_continued",
+        "journey_paused",
+        "journey_resumed",
+        "journey_started"
+      ],
+      "ownedActivityEventTypes": [
+        "journey_abandoned",
+        "journey_checkpoint",
+        "journey_completed",
+        "journey_continued",
+        "journey_paused",
+        "journey_resumed",
+        "journey_started"
+      ]
+    },
+    {
       "name": "ServerOperationProjector",
       "table": "silver_server_operation_facts",
       "activityRole": "no_activity",
@@ -625,6 +651,18 @@
       "ownedActivityEventTypes": []
     },
     {
+      "name": "AIClientObservationProjector",
+      "table": "ai_client_observations",
+      "activityRole": "no_activity",
+      "eventFamilies": [
+        "agent"
+      ],
+      "eventTypes": [
+        "ai_invocation_client_observed"
+      ],
+      "ownedActivityEventTypes": []
+    },
+    {
       "name": "Web3TransactionProjector",
       "table": "silver_web3_transaction_facts",
       "activityRole": "fact_emitter",
@@ -837,11 +875,13 @@
       "table": "canonical_conversions",
       "activityRole": "fact_emitter",
       "eventFamilies": [
+        "commerce",
         "ecommerce",
         "identity_lc"
       ],
       "eventTypes": [
         "checkout_completed",
+        "conversion",
         "lead_created",
         "opportunity_closed_won",
         "order_completed",
@@ -854,6 +894,7 @@
       ],
       "ownedActivityEventTypes": [
         "checkout_completed",
+        "conversion",
         "lead_created",
         "opportunity_closed_won",
         "payment_confirmed",
@@ -984,6 +1025,14 @@
         "silver_outcome_facts",
         "silver_revenue_facts",
         "silver_agent_execution_facts"
+      ]
+    },
+    {
+      "name": "ProviderCommerceOrderProjector",
+      "role": "provider_fact_projection",
+      "description": "Governed Silver path for provider commerce.order.* deliveries (AetherEvent dumps marked source_type=provider), invoked by the Silver fact worker before the provider deferral. Writes the authoritative order row with the provider's explicit commerce_order_ref; never a canonical-activity owner (the SDK order event owns the activity, ADR-C4).",
+      "tables": [
+        "silver_revenue_facts"
       ]
     }
   ],

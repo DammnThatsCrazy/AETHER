@@ -44,10 +44,15 @@ reviewed_source_commits:
     reason: "Reviewed the graph-first frontend closure: Aether route paths now map to registered exploration surface IDs, Noesis handoffs preserve graph query state, history traversal moves focus without reordering the trail, and the shared lens registry uses explicit browser-compatible ESM subpaths. The Data Exchange E2E profile now supplies the required server-owned graph scope."
   - commit: "453f71f9a"
     reason: "Reviewed the Access Kit webhook delivery-history type correction in the Aether settings UI. It reuses the API response type; the documented frontend structure and runtime behavior remain accurate."
+  - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
+  - {'commit': '2676ca17', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '418c78d4', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
+  - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:8354cb8a948fe2d1e7d0c38accfd4b1f3ef81b6cf3b1afdc4ac8b02a0692d5f7"
-  "apps/kyber-web/src/": "sha256:4c1a612756b5ca88a2a92ea22e7fd8c578f90ce74aa778e9d092f9e4714d9e06"
-  "packages/ui/core/src/": "sha256:02a14d802d773a5b7e255fa0d1b0e1c661d5fa106b3892e5370f3ecf339a5805"
+  "apps/aether-web/src/": "sha256:bfc41711c846416b4e3291655a54b53d4cce7a8e49f85b3d9fd56057ee58f785"
+  "apps/kyber-web/src/": "sha256:bb1c28c2ae3d9e7ce6da683ed68b28cf762bebb67b3760ee2e45c20691142161"
+  "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -82,19 +87,34 @@ the root.
   off; signup skips the API-key reveal step when a session is issued. A `429` from
   login, register or verify-email (the backend throttles those public endpoints)
   is shown as a wait message built from `retry_after_seconds`
-  (`features/auth/rate-limit.ts`) rather than as a wrong password or code. When the
-  build carries Auth0 settings, login offers **Continue with Olympus sign-in**
-  (Auth0 Universal Login) plus one button per social connection listed in
-  `VITE_AUTH0_SOCIAL_CONNECTIONS` (`google=aether-staging-google,…`), which
-  opens that Auth0 connection directly; Terraform lists none when social
-  connections are off (the pilot lane). Signing out also ends the Auth0
+  (`features/auth/rate-limit.ts`) rather than as a wrong password or code. Login
+  mirrors the public website's portal (shared `AuthPortal*` primitives in
+  `@aether/ui`, also used by Kyber's operator login; Kyber's session banners, including **Step-up required** with **Re-verify with Google**, are mounted once in its app shell so they show on every console page; Kyber's **Agent Lineage** page also lists the lineage fleet (latest reconcile per tenant, failures first) and the principal's investigation cases, where an operator opens a case and concludes each common-control hypothesis (confirming needs evidence references; a conclusion never changes the lineage attribution); Kyber's **Graph History** page (`/graph-history`) shows each tenant's last history parity run, gateway effective mode and promotion, replay checkpoints and readiness blockers, from `GET /v1/kyber/graph-history[/tenants/{id}]`, and can queue a parity run; Kyber's **System Sources** page (`/system-sources`) lists Olympus-owned sources in full and tenant sources aggregated by provider, from `GET /v1/admin/kyber/provider-connections/system-sources`) and is email-first; the
+  website's "Sign in" link `/app/signin` redirects to `/login`. Google and Apple
+  (full-width) and Microsoft and Slack (compact) appear for each social
+  connection listed in `VITE_AUTH0_SOCIAL_CONNECTIONS`
+  (`google=aether-staging-google,…`) and open that Auth0 connection directly;
+  Terraform lists only the providers it created: every provider when social
+  connections are on, and in the pilot lane only those whose Auth0 credentials
+  are provisioned (`TF_AUTH0_GOOGLE_*`, `TF_AUTH0_APPLE_*`). After
+  the work email: a domain listed in `VITE_AUTH0_ENTERPRISE_CONNECTIONS`
+  (`acme.com=acme-okta,…`) goes straight to that company SSO connection;
+  every other address gets the same next step, so the screen never reveals
+  whether an account exists: a password field (`/v1/auth/login`), **Email me a
+  sign-in code** when `VITE_AUTH0_PASSWORDLESS_CONNECTION` names an Auth0
+  passwordless email connection, and **Use another sign-in method** (Auth0
+  Universal Login with `login_hint`), which is how invited teammates and the
+  staging operator, who have no password here, sign in. Signing out also ends the Auth0
   session (returning to `VITE_AUTH0_LOGOUT_URI`, else the app's `/login`), so
   the next sign-in asks again instead of silently reusing it; if Auth0 cannot
   be reached the app still leaves for `/login`. `/callback` exchanges the Auth0 token through
-  `/v1/auth/sso/callback`, which links a verified email to its existing user or
+  `/v1/auth/sso/callback`; a first-time sign-up then shows **Check your email** and finishes with the emailed 6-digit code (the same token sent again with `signup_code`), and a user with two-step verification gets the **Two-step verification** code step (authenticator or recovery code, `/v1/auth/mfa/verify`), which also follows the password step on `/login` (`SignInCodeStep` in `features/auth`). Settings → Personal → Profile has the opt-in **Two-step verification** card: set up with a QR code (`qrcode-generator`) or the key, confirm with a code, save recovery codes, turn off or replace codes with a current code. `/v1/auth/sso/callback` which links a verified email to its existing user or
   pending invitation, or provisions a new tenant when self sign-up is on. With
-  Auth0 configured, `/signup` opens Auth0's hosted sign-up
-  (`screen_hint=signup`); the pricing page's `?plan=alpha|beta|gamma|delta`
+  Auth0 configured, `/signup` is the portal sign-up screen (same primitives as
+  sign-in; it shows the chosen plan, the same social buttons, and a work email
+  field). A social button opens Auth0's hosted sign-up on that connection, and
+  **Continue with email** opens it with `login_hint` (both
+  `screen_hint=signup`); nothing redirects until the person chooses. The pricing page's `?plan=alpha|beta|gamma|delta`
   (or a validated `?redirect`, else the marketing provider hand-off's
   `/settings/integrations?…`, else `/onboarding`, an alias of `/activation`) is kept in session storage
   across the round trip (`rememberPostAuthDestination` /
@@ -137,9 +157,12 @@ the root.
 - **Social Intelligence** panels — their users' social platform presence
 - **Recommendation cards** — pending retargeting / campaign actions for the tenant to approve
 - **Suggestion feed** — OODA-driven prioritised recommendations with helpful/not helpful/dismiss feedback
-- Campaign management, attribution dashboards, Campaign 360 (`/campaigns/:id`) — per-campaign overview, population, clusters, conversions, and attribution with referral/source-class rollups; communication rates expose governed value state, sample sufficiency, Wilson uncertainty, and lineage, and the tenant UI withholds values that do not meet the registry minimum sample. Campaign 360 also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`): they render typed projection section states for the campaign focus (available/degraded/empty …), never recomputing projection content
+- Campaign management, attribution dashboards, Campaign 360 (`/campaigns/:id`) — per-campaign overview, population, clusters, conversions, and attribution with referral/source-class rollups; communication rates expose governed value state, sample sufficiency, Wilson uncertainty, and lineage, and the tenant UI withholds values that do not meet the registry minimum sample. Campaign 360 also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`): they render typed projection section states for the campaign focus (available/degraded/empty …), never recomputing projection content. With the `attribution_graph_v1` flag on, the attribution tab adds a conversion drill-down (`features/campaigns/attribution-drilldown.tsx`; selected conversion in `?conversion=`; pages with the server cursor, which resets when the model or window changes; amounts show with their currency or not at all) and the Graph page's campaign overlay (`/graph?overlay=campaign&campaign=…`) renders the `attribution_v1` view as a layered edge list (`attribution-graph-panel.tsx`); both read the shared attribution reader routes
+- User profile identity confidence renders the server's value, and shows "not scored" when `overall_confidence` is null (no scored cluster). It never shows 0%.
 - Profile360 and Journey Explorer source evidence — journey steps surface AI provider/product, mediation type, verification, confidence, classifier version, attribution eligibility, and attributed net revenue when backed by active credits; excluded crawler/scanner noise remains counted in journey quality metadata. Journey Explorer also renders exact-reference commerce operation links with source roles and relations, and explicitly states that the evidence does not imply settlement or add operation amounts to journey value.
 - API key management, plan management, usage metering
+- Agents (`/agent-access`) adds **Agent tools connected to Aether**: tools that called the workspace through MCP, CLI or the server SDK, with outcomes, what they read and each call's request and audit references, from `GET /v1/agent-interface/activity` (admin only; a non-admin sees why). Tool names are labelled as self-reported. Results page with **Load more**; the counts say they cover the loaded calls only, and a refreshed first page drops the pages loaded after it so two snapshots are never counted together.
+- Settings → Connections & Data → **AI Agents** (`/settings/agents`) — connect any MCP harness (Claude, ChatGPT, OpenAI Responses, Codex CLI, Gemini CLI and custom Gemini agents, Copilot, Copilot Studio, Grok, Muse, Cursor, Devin). Harnesses, earned status (conformant / unverified), config shapes and transport availability come from the generated agent catalog (`@olympuslabs/aether-shared/agent-catalog`); the endpoint is built from the app's own API origin, and the page never shows or stores a key.
 - Webhook endpoint management — create, signed-test, rotate the write-only
   signing secret, inspect bounded delivery history, and delete tenant-owned
   Access Kit interaction endpoints. New endpoints stay inactive until a test
@@ -147,8 +170,13 @@ the root.
   page shows the non-billable Access Kit interaction count without an included
   quota or price bar.
 - **Notification center** — paginated inbox for notification-intelligence and agent alerts with severity filtering, read/acknowledge state, and quiet-hours/timezone preference persistence (`pages/notifications/notification-center-page.tsx`)
-- **Governed 360 frame slots** — `ExperienceFramePanel` reads one frame from `POST /v1/experience360/frames` through `restClient` and renders each slot's state, requirement, reason codes, limitations, evidence-reference count, and policy disposition exactly as the server sent them. Unknown state words are shown verbatim, and slot `content` is never rendered (`features/experience-frame/`). It is mounted as the Campaign 360 "Frame" tab (surface `campaign360`, subject kind `campaign`). There is no Kyber twin: the route is bound to the authenticated tenant.
+- **Governed 360 frame slots** — `ExperienceFramePanel` reads one frame from `POST /v1/experience360/frames` through `restClient` and renders each slot's state, requirement, reason codes, limitations, evidence-reference count, and policy disposition exactly as the server sent them. Unknown state words are shown verbatim, and slot `content` is never rendered (`features/experience-frame/`). It is mounted as the Campaign 360 "Frame" tab (surface `campaign360`, subject kind `campaign`). `ExperienceFrameGroup` shows several surfaces for one subject id, each with a subject kind its slot bindings serve, loading and failing on its own: Agent 360 page (`agent360`, `execution360` as `agent`), the Profile "360 frames" tab (`profile360`, `risk360`, `value360`, `social360` as `entity` with the profile id, `communications360` as `profile`), the Journey "360 frames" tab (`journey360` as `journey` with the compiled journey id), Episode detail (`episode360`, `execution360` as `episode`), Relationships (`social360`, `risk360` as `entity`) and Cluster 360 (`risk360`, `value360` as `cluster`). Pages keep their own visuals; the group is the shared server-owned slot account. There is no Kyber twin: the route is bound to the authenticated tenant.
 - **Discovered patterns** (gated on the `pattern_discovery_enabled` capability) — Profile 360 overview and Agent 360 pages render the consent-gated pattern sections (`/v1/profile|agent|risk360/.../patterns`), with new / changed badges and mark-seen, the Risk overview shows the surfaced feed with a what's-new link, `/patterns` is the tenant page ("New since you last looked" and "All surfaced" views; pin / hide / rename, optional verdict, pattern graph, "Show on graph"), Explore highlights a pattern's members (`?pattern=`) and lists patterns touching the objects in view, and Campaign 360, Journey detail, Geo (country level) and Communications render the segment lenses (`features/pattern-discovery/`)
+- **Agent communication** (WO-15) — the Agent 360 "Agent communication" panel (peers, contact assessments, a swarm graph with declared trees solid and inferred swarms dashed), message detail with an explicit, audited original / translation toggle (keyed by observation, so opened content never carries over to another message), and the run's agent messages inside run evidence (`features/agent-communication/`, reading `/v1/agent-communications/{agents/:id/contacts,runs/:id,observations/:id/detail}`)
+- **Visibility 360** (WO-16, `/ai-visibility`, gated on the `ai_visibility_enabled` capability) — how answer engines see the tenant: discovery score, mention / recommendation / citation rates and share of voice per question set with changes since the last run, the domains engines cite, wrong claims traced to their pages, site and crawler findings, AI referrals, coding-agent harness results, gaps priced by impact and drafted fixes for review. "Estimate a run" prices a run against the monthly caps without sending anything; "Start run" appears only when `ai_visibility_probes_enabled` is on; the page then polls the run every 5 seconds, keeps the button disabled while it is in flight (the last overview stays on screen during a refresh, so the run keeps being followed), and refreshes the overview when it ends (completed, partial, failed or refused). Agent results show "docs check passed" for docs-only runs, which never certify. Fixes move draft → approved → shipped by hand; verified and regressed come from the next run (`features/ai-visibility/`, `/v1/ai-visibility/*`)
+- **Execution explain** (Workstream E, `/executions/:actionId?run=`) — one action's runtime story from `GET /v1/executions/{id}/explain` (`features/executions/`): who asked and from which device, attempts in retry order with each value's grade (observed, declared, unavailable), the device a call ran on, the call it retried and any separate client account, a total that says "partial" instead of showing a number when an attempt or its cost may be missing, and the gaps. A missing `run` or a failed read shows a reason, never an empty page. Agent 360 links each recent execution that has a run.
+- **Case Evidence** (WO-17, `/work-evidence`, gated on the `work_evidence_enabled` capability) — agent work on payment exceptions checked against the tenant's own records: the pilot scorecard and its gates, the case list, and per case the evidence packet (graded facts, missing evidence, contradictions, digest), each agent attempt's evaluator and scope verdicts, case-tool and annotation reviews, handling time and costs. An admin can annotate a verdict or authorize a signed summary; JSON and CSV exports download with the caller's credentials. Aether never runs, approves or pays. `?case=<id>` opens one case. Agent 360 adds a "Work evidence" panel and run evidence a "Work evidence for this run" section (`features/work-evidence/work-attempts-panel.tsx`, reading `/v1/work-evidence/{agents/:ref,runs/:id}/attempts`): each attempt links to its case with the reviewer's verdict and a tally; both render nothing while the capability is off.
+- **Trading platforms** (WO-18, `/settings/integrations/trading-platforms`, gated on the `trading_observability_enabled` capability) — the coverage dashboard (7/30/90-day classification and attribution rates as returned by `/v1/observability/external-accounts/trading-observations/coverage`), platform search, and the Dune private-label setup (save, refresh now, hourly start/stop, revoke, and a per-query roll back enabled only while the hourly refresh is stopped). Profile "Trading & DeFi" (`?tab=trading` aliases `defi`) and the Agent 360 `#trading` card render reported trading activity through `TradingActivity` (`@aether/ui-core`), with each order's reported protection (broker-held stop, intended only, none), reduced sizing and gates a seven-gate checklist left out; the Profile tab adds an order reconciliation card (7/30/90-day or all-time window: filled against quantity, fees by asset, protective stop and named issues, from `GET /v1/profile/{id}/trading-reconciliation`), and the Agent 360 card counts unprotected orders and protection per mode; platform names show only with `trading_platform_labels_enabled`. Aether only observes trading here: nothing on these surfaces places, signs or moves anything (`features/trading/`, `pages/settings/integrations/trading-platforms.tsx`)
 - **Continue-on-phone** — continuation creation, recent mobile activity, and resume surfaces backed by the `/v1/continuations` and `/v1/client-sync` planes (`features/continuation/`)
 
 **Kyber (internal operator console) contains:**
@@ -338,6 +366,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?entity={entity_id}      → network view scoped to an object (hops 1–4 or all)
 /explore?view=trace              → journey-scoped trace: flow, globe and replay
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
+/explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
@@ -377,21 +406,30 @@ has four steps over existing endpoints only: **Workspace** (organization name,
 activation intents as goals, tenant temporal-default timezone when that feature
 is enabled), **Sources** (the server's recommended connect plan per experience
 category, connected from a pop-over that follows `POST /v1/activation/connect-action`
-next actions; CSV files go through the imports pipeline and finish on the
-Imports review page; every source is optional and can be skipped), **SDKs and
+next actions; a CSV goes through the imports pipeline and finishes in the
+panel: it shows the suggested mapping — a saved template for those headers,
+else the best starter among Contacts, Orders, Products and Events, switchable —
+with per-column confidence, lets the visitor leave columns out, and accepts in
+one step (`POST /v1/imports/{id}/accept`), which saves the mapping as a
+template and, for an admin, approves and commits; every source is optional and
+can be skipped), **SDKs and
 keys** (optional: nothing is preselected, any or all SDKs can be selected, and
 every selected key must be issued and confirmed stored; one key per SDK, labelled
-`<SDK> · onboarding`. Browser SDKs (Web, React) register a site with its
-origins through `POST /v1/sdk/sites` and get a site-bound `pk_` publishable key
-from `POST /v1/sdk/sites/{site_id}/keys`, with per-site liveness from
-`/v1/sdk/sites/{site_id}/live`; they never receive a secret key. Server and app
-SDKs get a secret `ak_` ingestion key through activation `create-sdk-keys` while
-the state machine allows it, otherwise through `/v1/me/api-keys` with explicit
-`read/write/ingest/analytics` permissions. Raw keys are shown once, and a key
+`<SDK> · onboarding`. Browser and app SDKs never receive a secret key: Web and
+React register a site with its origins, and iOS, Android and React Native
+register one with their bundle ID / package name (`platform` + `app_ids`), both
+through `POST /v1/sdk/sites`, then get a site-bound `pk_` publishable key from
+`POST /v1/sdk/sites/{site_id}/keys`. Browser SDKs show per-site liveness from
+`/v1/sdk/sites/{site_id}/live`; native SDKs have no loader, so they show live
+once activation records `first_sdk_event` (an event other than the dashboard
+test event). The Server SDK gets a secret `ak_` ingestion key through
+activation `create-sdk-keys` while the state machine allows it, otherwise
+through `/v1/me/api-keys` with explicit `read/write/ingest/analytics`
+permissions. Raw keys are shown once, and a key
 counts as ready only after the visitor confirms storing it (remembered per key
 id in the browser). Activation proves first value from any ingestion path —
 SDK or site-key events, connector syncs, imports — so skipping SDKs never blocks
-completion), and **Graph** (stages from `/v1/tenant/readiness` checks, 24-hour counts
+completion), and **Graph** (stages from the launch checks of the one readiness chain, `GET /v1/activation/readiness`, 24-hour counts
 from `/v1/analytics/dashboard/summary`; "Open home" is enabled only once first
 value is ready, and completes activation first). The step a visitor resumes at
 is derived from the activation record, with SDK selections told apart by
@@ -400,6 +438,20 @@ and graph stages the readiness checklist does not report show as not reported
 rather than in progress. The previous guided page remains at
 `/activation/guided`, and the operator implementation checklist at
 `/onboarding/implementation`.
+
+`/imports/agent-sessions` (development only) imports a content-free record of a
+coding-agent session. The page shows every field of the file and what importing
+it would do before it offers the import button, sends exactly the text that was
+inspected, and lists or deletes only the signed-in person's own sessions. Where
+`AGENT_SESSION_IMPORT_ENABLED` is off it says that import is turned off.
+"Open" on a saved session leads to the Flight Recorder
+(`features/flight-recorder`, `/explore?view=flight&session=`). It draws one lane
+per agent over time, groups steps that are too close to show (at most 400 drawn
+marks, with exact counts), draws gaps as gaps, and lists every step in a table.
+It says that the run is reported and not verified, and marks what only the agent
+said. A person can read it as Aether knew it before each import. It checks the
+session again every five minutes and when the window gets focus, so a deleted
+session does not stay on screen.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the
@@ -484,7 +536,12 @@ design elements without a backing read are omitted or empty-stated.
   The Outcomes tab ends with a "Loop and decisions" section: the outcome ledger
   (value variant), the decision intelligence feed with playbooks, and model
   routing when that harness is enabled. Settings → Billing links here.
-- **Agents** (`/agent-access`) is a read-only directory: the list ends after
+- **Agents** (`/agent-access`) opens with **visiting agents**
+  (`GET /v1/analytics/visiting-agents`): the agents and crawlers detected in
+  the tenant's traffic over the last 30 days, each with its proof (a user-agent
+  claim reads "claimed", a signature or provider range "verified"), and the
+  share of agents, crawlers and other traffic — never presented as verified
+  people. Below it, "Your agents and their access" is a read-only directory: the list ends after
   the agent network and the selected-agent card, as in the design. Tenant-wide
   findings, inventory and authorizations open at
   `?view=all&tab=findings|inventory|authorizations`, and an open-agent view
@@ -497,8 +554,13 @@ design elements without a backing read are omitted or empty-stated.
   `/settings?section=<group>` and show data or link to the existing pages,
   marking unbuilt controls as not available yet. Members & Access has People
   and Invitations tabs (role change, remove, invite, revoke; a new invite
-  token is shown once); Workspace edits the name and timezone; Security lists
-  sessions with sign-out; Billing & Usage shows API limits, and a peak
+  token is shown once); People shows owners and admins each member's
+  two-step status (`two_step_enabled`) and, on other members' rows, Reset
+  two-step (when it is on) and Sign out everywhere, each behind an inline
+  confirmation. Workspace edits the name and
+  timezone; Security links each person to their own two-step verification
+  and sessions; Sessions lists the signed-in person's own sessions with
+  sign-out, for any role; Billing & Usage shows API limits, and a peak
   requests-per-minute the backend has not measured yet reads as not measured.
 
 The design pages added after those (all frameless, each with distinct loading,
@@ -752,8 +814,9 @@ view.
 The Agent 360 behavior panel renders the backend behavior read model from
 `GET /v1/agent/agents/{agent_ref}/behavior` without recomputing it: usual
 outcome, tool, authority-denial and failure-recovery rates with their sample
-sizes and intervals, recent reconstructed decisions, and what Aether cannot
-see. A rate without enough evidence says so, an agent with no facts shows an
+sizes and intervals, recent reconstructed decisions with the run they belong to
+and any human override and its result, and what Aether cannot see. An ambiguous
+or unreadable runtime binding is stated instead of showing an empty panel. A rate without enough evidence says so, an agent with no facts shows an
 empty state, and a capped read is flagged.
 
 ---
@@ -882,6 +945,9 @@ Every Profile360 panel maps to a backend sub-resource endpoint. The frontend bin
 | Asset composition | `GET /v1/profile/{id}/asset-composition` | Yes |
 | PNL | `GET /v1/profile/{id}/pnl` | Yes |
 | Trading profile | `GET /v1/profile/{id}/trading-profile` | Yes |
+| Trading activity (WO-18) | `GET /v1/profile/{id}/trading-activity` | No |
+| Trading reconciliation (WO-18) | `GET /v1/profile/{id}/trading-reconciliation` | No |
+| Agent trading (WO-18) | `GET /v1/profile/{id}/agent/trading` | No |
 | Location history | `GET /v1/profile/{id}/location-history` | Yes |
 | Temporal heatmap | `GET /v1/profile/{id}/temporal-heatmap` | Yes |
 | Journey economics | `GET /v1/profile/{id}/journey-economics` | Yes |
@@ -913,9 +979,9 @@ Both REST clients (`apps/aether-web/src/lib/api/rest/client.ts`,
 `parseProblemDetails` from `@aether/ui` (`packages/ui/core/src/problem-details.ts`),
 which normalizes the canonical RFC-7807-compatible body and both legacy error
 shapes into one structure. The canonical `ProblemDetails` **type** stays in
-`@aether/shared` (`packages/shared/problem-details.ts`) and is imported type-only;
+`@olympuslabs/aether-shared` (`packages/shared/problem-details.ts`) and is imported type-only;
 the runtime parser lives in `@aether/ui` because that ESM library is bundled from
-source by the app builds, whereas `@aether/shared` compiles to CommonJS and only
+source by the app builds, whereas `@olympuslabs/aether-shared` compiles to CommonJS and only
 its types are resolvable by the app rollup builds. `RestClientError` therefore
 carries a stable machine `code`, a `retryable` flag, the full parsed `problem`,
 and the server-echoed correlation ID. Clients send `X-Correlation-ID` on every request; the backend
@@ -1014,6 +1080,41 @@ Approve triggers human-authorized execution via the backend executor. The card s
 
 ---
 
+## Kyber workspaces and navigation
+
+Kyber's sidebar groups every page into four workspaces, in this order:
+**Fleet** (every customer at once: Fleet health, Combined graph, Waiting on
+you, Customers), **Tenant** (one customer: See it as they do, Fix it, Risk,
+Agents), **Platform** (shared machinery: Providers and sources, Pipeline,
+Models, Intelligence quality, Security and reliability) and **Business**
+(go-to-market tools, collapsed by default). Each `KYBER_NAV_ITEMS` entry in
+`apps/kyber-web/src/components/layout/sidebar.tsx` carries its `workspace` and
+`section`; paths, capability requirements and frontend flags are unchanged.
+Pages are named by what an operator is doing: Mission is **Fleet health** (the
+home page), Kyber Graph **Combined graph**, Review **Waiting on you**,
+Exceptions **Stuck data**, Commands **Fix it**, Tenant Mirror **See it as they
+do**, Ingestion Ops **Data coming in**, Model Entitlements **What they can use**.
+
+A persistent **tenant switcher** in the top bar
+(`features/tenant-switcher`) picks the tenant the operator works in and opens
+the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
+last tenant viewed. Selecting a tenant is navigation, never a grant: the
+backend's purpose-bound access scope still decides what a tenant read returns.
+The selection is remembered per browser (storage failures fall back to memory).
+
+The **Platform agent** page (`/platform-agent`, under Waiting on you) is where the
+owner approves or declines each change the agent asks for, connects it and cuts
+it off. It shows what Aether recorded beside the agent's own words, sends the
+recorded digest with the decision, and offers a fresh Google sign-in when the
+backend asks for one. A new key is held in memory and shown once. Waiting requests
+are read apart from the history, oldest first; past 500 the page says it shows the
+oldest and brings in newer ones as those are decided.
+
+The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
+search over every tenant's entities (`/v1/kyber/graph/entities/search`), with
+the notice that each search and each entity opened is recorded in History.
+A cut scan reads as "only the first N entities were searched", never as no match.
+
 ## Existing Component Inventory (Kyber)
 
 These components exist and should be extended — not replaced.
@@ -1052,11 +1153,11 @@ Type contracts for all new sub-resources are in `packages/shared/`. The frontend
 
 ## Agentic Commerce Components (Kyber, v8.9.0)
 
-Commerce control plane code in `apps/kyber-web/src/`:
-
-**Mounted:** the Review page renders `components/commerce/approval-queue.tsx`
-(`ApprovalQueue`) from `features/approvals`, using the consolidated API adapter
-`lib/api/commerce.ts` and schemas in `lib/schemas/commerce.ts`.
+The commerce control plane was retired by ADR-012, so Kyber no longer has a
+commerce approval queue: the Review page's Commerce Approvals tab,
+`components/commerce/` (`ApprovalQueue`, `LifecycleTraceView`),
+`features/approvals`, `lib/api/commerce.ts` and `lib/schemas/commerce.ts` were
+deleted with their tests.
 
 **Removed as unmounted:** the modular feature hooks (`settlement`, `policies`,
 `facilitators`, `resources`, `entitlements`), their API adapters and schemas, and
@@ -1069,11 +1170,7 @@ history, and the design intent for these surfaces stays in
 primitives and mount it in a route when it is productized. Tracked as ledger row
 `product-kyber-unmounted-code`.
 
-`components/commerce/lifecycle-trace-view.tsx` is kept only because a component
-test covers it; nothing mounts it.
-
-The commerce modules that remain call their API adapters in normal runtime.
-Reusable synthetic records, when needed by unit/component tests, live only in
+No Kyber commerce modules remain. Reusable synthetic records, when needed by unit/component tests, live only in
 test-only paths and cannot be imported by a production entrypoint.
 
 ## Reward Enablement Components (A6, v8.10.0)
@@ -1393,15 +1490,23 @@ The `api.delivery` namespace in `apps/aether-web/src/lib/api/endpoints.ts` and `
 Observation-only surfaces for the stablecoin, derivatives, and
 interoperability domains. Feature-flagged-off backends return 404, which
 both apps render as an honest "not enabled" empty state rather than an
-error. Every page states its no-execution boundary in the header copy.
+error. A route a deployment does not mount at all is refused by the route
+policy (403 `ROUTE_POLICY_UNKNOWN_ROUTE`); the shared REST client reports that
+as a 404 `NOT_ENABLED` ("This feature is not enabled for this workspace.") so
+every page shows its not-enabled state, never the raw code. The client's
+envelope helper also accepts a bare record from routes that do not envelope
+(the imports and automation reads) and lifts it into `{data, status, timestamp}`. Every page states its no-execution boundary in the header copy.
 
 ### Aether (tenant) — `apps/aether-web/src/pages/{stablecoins,derivatives,interop}/`
+
+The Integrations & Connectors page groups sources by relationship (your applications, your members' accounts, your organization, imports); the group describes a source and never decides its use. `@aether/ui` `Input` and `Select` associate their visible label with the control (`htmlFor` + `useId`), so labels name their fields for assistive technology and tests.
 
 | Route | Page |
 |-------|------|
 | `/stablecoins` | Assets, peg valuations with depeg badges, flow aggregates |
 | `/stablecoins/:assetId` | Deployments + recent observations with finality status |
-| `/derivatives` | Linked accounts, positions, P&L snapshots, reconciliation variances |
+| `/derivatives` | Linked accounts, linked venue accounts (each backed by a connection and a data-rights grant), positions, P&L snapshots, reconciliation variances |
+| `/derivatives/propagation` | Propagation runs over the tenant's linked members (saved runs, staleness, recompute) |
 | `/derivatives/accounts/:accountId` | Orders, fills, positions for one read-only account |
 | `/interoperability` | Cross-chain messages, paths, providers with honest `ImplementationStatus` |
 | `/interoperability/messages/:messageId` | Lifecycle timeline, delivery attempts, asset legs |
@@ -1471,6 +1576,6 @@ terminal `available`/`committed` artifacts that resolves the signed download
 URL.
 Typed value tuples (`dataArtifactStatuses`, `dataExchangeDirections`,
 `dataExchangeClassifications`) and the `ExportSpecContract` /
-`ReportSpecContract` shapes come from `@aether/shared`
+`ReportSpecContract` shapes come from `@olympuslabs/aether-shared`
 (`packages/shared/data-exchange.ts`), the M0 parity twin of the backend
 contracts.

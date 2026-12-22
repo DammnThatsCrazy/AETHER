@@ -107,24 +107,43 @@ def rate_result(
         )
 
     value = float(num / den)
+    low, high = definition.valid_range_low, definition.valid_range_high
+    if (low is not None and value < low) or (high is not None and value > high):
+        # A value outside the declared range is not a measurement of this
+        # definition: the inputs disagree (duplicate credit, a wrong denominator,
+        # or mixed grains). Keep the inputs for investigation, never the value.
+        return CanonicalResult(
+            status=ResultStatus.CONFLICTED,
+            value=None,
+            sample_size=int(den),
+            quality=Quality().with_dimension(
+                QualityDimensionName.VALIDITY,
+                state="error",
+                reason=(f"value {value:.6g} outside declared range [{low}, {high}]: "
+                        "numerator and denominator disagree (duplicate credit, wrong "
+                        "denominator or mixed grain)"),
+            ),
+            **base,
+        )
     uncertainty: Optional[Uncertainty] = None
-    # Attach a Wilson band only for bounded [0,1] proportions.
-    if (
-        definition.valid_range_low == 0.0
-        and definition.valid_range_high == 1.0
-        and num is not None
-        and 0 <= num <= den
-    ):
-        uncertainty = wilson(int(num), int(den))
+    quality = Quality().with_dimension(QualityDimensionName.SAMPLE_SUFFICIENCY, state="ready")
+    if low == 0.0 and high == 1.0:
+        if num == num.to_integral_value() and den == den.to_integral_value():
+            # A Wilson band describes whole successes out of whole trials.
+            uncertainty = wilson(int(num), int(den))
+        else:
+            quality = quality.with_dimension(
+                QualityDimensionName.ALLOCATION_CONFIDENCE,
+                state="degraded",
+                reason="allocated (fractional) credit: no binomial interval applies",
+            )
 
     return CanonicalResult(
         status=ResultStatus.AVAILABLE,
         value=value,
         sample_size=int(den),
         uncertainty=uncertainty,
-        quality=Quality().with_dimension(
-            QualityDimensionName.SAMPLE_SUFFICIENCY, state="ready"
-        ),
+        quality=quality,
         **base,
     )
 
@@ -157,7 +176,9 @@ def money_result(
         )
     return CanonicalResult(
         status=status,
+        # ``value`` is a display approximation; ``amount`` is the exact decimal.
         value=float(d),
+        amount=to_decimal_string(d),
         currency=currency,
         numerator=to_decimal_string(d),
         **base,

@@ -14,13 +14,13 @@ source_hashes:
   "config/aws_price_book.yaml": "sha256:428e6099d0a5d2d985c8675b6f382a30403ef9690464f75dff192cc60199ba19"
   "config/cost_exceptions.yaml": "sha256:de8e6133251fea495e15437cf890bdbdea491ff41422dc48a1b7d925a09c72da"
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
-  "config/runtime_deployment.yaml": "sha256:cd65f4902ed9062c2526bd9b83b99e2c0ecc58f012a3fa1c90ba9660b874a332"
+  "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/terraform_resource_contracts.yaml": "sha256:b1414be3c53b0309d484b8029aadf336618bd88d94d31de72ed0f54865493d59"
-  "infra/aws/terraform/profiles.tf": "sha256:da63e1f50e4030924713679445e3c365883a23821ac78df83bebe14436c67f60"
+  "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
   "scripts/release/check_cost_model.py": "sha256:e406557fe672b5af7c7cc3dc3ce83220813f19c84ba70791b0facc89e5e40717"
   "scripts/release/check_cost_policy.py": "sha256:1fd906153be98a14c66a4abcf176a8ecd7259b9af4945bd14e9af50305654916"
   "scripts/release/check_cost_policy_terraform.py": "sha256:d5dcbd7547d76dad5c46ea611d282c2652970a60aa9d420eb2b80641a0fa0469"
-  "scripts/release/check_terraform_plan_policy.py": "sha256:5c86750b929f371b4486f633be72b7cbbca53b264184e6df7c9e64ba420138ba"
+  "scripts/release/check_terraform_plan_policy.py": "sha256:d3e278a9d28d1614e3f502c43a53a12ddb0554e5378e56f199f954fe7df88954"
 ---
 
 # Cost Optimization
@@ -45,7 +45,10 @@ replacement or capacity-provider-strategy drift, autoscaling-target
 replacement or identity/role drift, workflow-managed tag drift, and Auth0
 mutations outside the preserved Aether path (the web client and, since the
 owner-approved CLI addition, the `aether_cli` client, credentials, grant and DB
-connection; deleting or replacing any of them is still rejected) before an apply
+connection; since the owner-approved social sign-in addition, the Google and
+Apple connections and their Aether client associations, created only when that
+provider's credentials are provisioned, never enabling Kyber or dropping an
+enabled client; deleting or replacing any of them is still rejected) before an apply
 is dispatched. Boolean root variables are read from Terraform's raw plan form
 (`TF_VAR_*` values are recorded as the strings `"true"`/`"false"`).
 Staging desired counts and both autoscaling bounds must match exactly one

@@ -54,6 +54,11 @@ MIRROR_PARAMS: dict[str, list[str]] = {
 NON_SURFACE: dict[str, str] = {
     "/callback": "pre-authentication OIDC landing",
     "/login": "pre-authentication",
+    "/signin": "pre-authentication (website-matching sign-in entry; same class as /login)",
+    "/derivatives/oauth/return": (
+        "OAuth redirect landing that completes the tenant's own venue link and "
+        "renders no tenant data; the linked accounts surface under /derivatives"
+    ),
     "/signup": "pre-authentication tenant creation",
     "/legal/data-retention": "static legal copy, no tenant data",
     "/": "redirect only",
@@ -81,6 +86,11 @@ NON_SURFACE: dict[str, str] = {
         "operator review runs through the admin identity review-queue API"
     ),
     "/me": "the caller's own account; an operator's own account is /v1/kyber/me",
+    "/imports/agent-sessions": (
+        "a person's own imported agent sessions; the API returns them only to the "
+        "signed-in person who imported them, not to the rest of the tenant, so "
+        "there is nothing an operator may mirror"
+    ),
     "/settings": "tenant self-configuration; operators must not mutate it from a mirror",
     "/settings/notifications": "tenant self-configuration",
     "/settings/data-exchange": "tenant self-configuration (Settings → Data Exchange)",
@@ -94,6 +104,11 @@ NON_SURFACE: dict[str, str] = {
     ),
     "/settings/notification-preferences": (
         "tenant self-configuration (notification quiet-hours / timezone / severity)"
+    ),
+    "/settings/agents": (
+        "tenant self-configuration (connect the tenant's own AI agents from the "
+        "generated agent catalog); operator agent access is reviewed in the "
+        "Agent Interface and audit ledger, not a tenant mirror"
     ),
     "/settings/sdk-fleet": (
         "tenant's own SDK fleet (installed packages / versions / activity); "
@@ -127,12 +142,54 @@ NON_SURFACE: dict[str, str] = {
         "comparison definitions and runs are not projected into the tenant graph; "
         "operator comparison parity is not implemented"
     ),
+    "/derivatives/propagation": (
+        "propagation runs are tenant-requested computations kept in the saved "
+        "propagation run store, not projected into the tenant graph; there is no "
+        "tenant-mirror store reader for them, so it is not a byte-parity Tenant "
+        "Mirror surface (same class as /compare)"
+    ),
+    "/patterns": (
+        "Kyber operators work a tenant's surfaced patterns on the dedicated operator "
+        "page (/intelligence/patterns with a tenant_id query, backed by "
+        "/v1/kyber/patterns/*), which adds the operator's own what's-new state, "
+        "curation and review history; there is no tenant-mirror store reader for the "
+        "pattern store, so it is not a byte-parity Tenant Mirror surface."
+    ),
+    "/ai-visibility": (
+        "AI visibility (WO-16) is the tenant's own measurement of answer engines: "
+        "question sets, probe runs, answers, site checks and drafted fixes live in "
+        "the ai_visibility_* stores, not in the tenant graph; there is no "
+        "tenant-mirror store reader for them and no operator page yet, so it is not "
+        "a byte-parity Tenant Mirror surface (same class as /compare)"
+    ),
+    "/settings/integrations/trading-platforms": (
+        "Trading platforms (WO-18, ADR-015) is the tenant's own label sources (registry, private Dune "
+        "label queries, granted Olympus Labs labels) and trading observation coverage; they live in the "
+        "trading_* and platform label stores, not in the tenant graph; there is no tenant-mirror store "
+        "reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface "
+        "(same class as /compare)"
+    ),
+    "/work-evidence": (
+        "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: "
+        "cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* "
+        "stores, not in the tenant graph; there is no tenant-mirror store reader for them and no operator "
+        "page yet, so it is not a byte-parity Tenant Mirror surface (same class as /compare)"
+    ),
     "/agents/:agentId": (
         "Agent 360 combines a tenant-scoped profile with deployment run evidence "
         "and a public marketplace snapshot; that composite view has no tenant "
         "graph mirror contract. Kyber agent investigation uses the separately "
         "authorized agentic-observability surface until a matching resolver and "
         "byte-parity proof exist"
+    ),
+    "/executions/:actionId": (
+        "Execution explain (Workstream E) assembles one agent action from the "
+        "agent_execution, ai_invocation and ai_client_observations stores plus "
+        "installation, agent config and delegation records; that composite "
+        "evidence is not projected into the tenant graph and has no tenant-mirror "
+        "store reader, so it is not a byte-parity Tenant Mirror surface (same "
+        "class as /agents/:agentId). Operators read it through the same "
+        "read-permission API, which is capability-audited as executions.explain.read"
     ),
 }
 

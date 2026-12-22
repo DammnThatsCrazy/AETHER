@@ -42,6 +42,13 @@ from journeys.measurement.episodes.related_authorities import (
     JourneySourceRoleMarker,
 )
 from shared.contracts_models.epistemic import EpistemicStatus
+from journeys.stages.definitions import (
+    DEFINITION_SOURCE,
+    JourneyStageDefinitionInput,
+    JourneyStageDefinitionRepository,
+    definition_evidence_uri,
+    map_steps_to_stages,
+)
 from graph.operational_intelligence.models import EvidenceRef, PageInfo
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope,
@@ -103,7 +110,7 @@ _EPISODE_AGENT_HANDOFF_GAP_REASON = (
     "episode_records_and_observations_do_not_reference_canonical_agent_execution_or_handoff_id"
 )
 _EPISODE_CONVERSION_DEFINITION_REFS = frozenset(
-    {"campaign_conversion", "journey_completion"}
+    {"campaign_conversion", "journey_completion", "purchase_conversion"}
 )
 _JOURNEY_STEP_CAP = 200
 _JOURNEY_TOUCHPOINT_CAP = 200
@@ -229,6 +236,9 @@ class JourneyEpisodeRead:
     invalid_records: bool = False
     tenant_mismatch: bool = False
     read_failed: bool = False
+    #: The reference linker scanned every touchpoint of the current journey
+    #: version, so the touchpoint-linked episode set for it is complete.
+    link_scan_complete: bool = False
 
     @property
     def scan_complete(self) -> bool:
@@ -506,6 +516,9 @@ class EpisodeSubjectGraphRead:
     subject_id: str
     events: tuple[Any, ...] = ()
     live_edges: tuple[tuple[str, str, str], ...] = ()
+    #: The replay's completeness watermark (see ``SubjectHistory``).
+    ledger_complete: Optional[bool] = None
+    ledger_through_offset: Optional[int] = None
 
 
 class EpisodeSubjectRelationshipReader(Protocol):
@@ -530,6 +543,8 @@ class RepositoryEpisodeSubjectRelationshipReader:
             subject_id=history.subject_id,
             events=history.events,
             live_edges=history.live_edges,
+            ledger_complete=getattr(history, "ledger_complete", None),
+            ledger_through_offset=getattr(history, "ledger_through_offset", None),
         )
 
 
@@ -933,7 +948,7 @@ class Episode360Provider:
         )
 
     async def _load_journey_episodes(
-        self, tenant_id: str, journey_id: str
+        self, tenant_id: str, journey_id: str, journey_version_id: Optional[str] = None,
     ) -> JourneyEpisodeRead:
         """Read explicit links from a bounded, tenant-scoped episode page.
 
@@ -970,11 +985,22 @@ class Episode360Provider:
                 value.episode_id,
             )
         )
+        link_scan_complete = False
+        if journey_version_id:
+            try:
+                from journeys.measurement.episodes.reference_linker import JourneyEpisodeLinkScan
+
+                link_scan_complete = await JourneyEpisodeLinkScan().complete_for(
+                    tenant_id, journey_id, str(journey_version_id)
+                )
+            except Exception:  # noqa: BLE001 - completeness stays unknown
+                link_scan_complete = False
         return JourneyEpisodeRead(
             episodes=tuple(episodes),
             truncated=bool(page.truncated or page.next_cursor),
             invalid_records=invalid_records,
             tenant_mismatch=tenant_mismatch,
+            link_scan_complete=link_scan_complete,
         )
 
     async def _load_episode_observations(
@@ -1617,7 +1643,9 @@ class Episode360Provider:
                 if invalid_records or tenant_mismatch
                 else "exact_episode_primary_subject_risk_signals_observed_history_policy_and_freshness_unresolved"
             )
-            state = "degraded"
+            # A complete exact read of the primary subject's signals is the
+            # slot's evidence; history, policy and freshness stay disclosed.
+            state = "degraded" if truncated or invalid_records or tenant_mismatch else "available"
         elif truncated or invalid_records or tenant_mismatch:
             reason = "episode_risk_signal_read_incomplete"
             state = "degraded"
@@ -2367,6 +2395,19 @@ class Episode360Provider:
         context: ProjectionContext,
     ) -> ProjectionResult:
         """Run one tenant-scoped episode360 projection."""
+        result = await self._project_episodes(request, context)
+        if request.subject.kind == "journey":
+            return result
+        # WO-15: the surfaces each episode crosses, with the journey pair check.
+        from tenancy.surfaces.projection import with_episode_surfaces
+
+        return await with_episode_surfaces(result, request.tenantId)
+
+    async def _project_episodes(
+        self,
+        request: ProjectionRequest,
+        context: ProjectionContext,
+    ) -> ProjectionResult:
         if request.subject.kind == "journey":
             return await self._project_journey(request, context)
         read = await self._load_episodes(request)
@@ -2654,6 +2695,7 @@ class Episode360Provider:
             communication_read=communication_read,
             episode_authority_read=episode_authority_read,
         )
+        sections = _with_episode_slot_states(sections)
         section_by_id = {section.id: section for section in sections}
         sections = [section_by_id[section_id] for section_id in _EPISODE360_SECTIONS]
         if request.includeSections is not None:
@@ -2845,13 +2887,28 @@ class Episode360Provider:
                     "evidenceRefId": mutation_id,
                 }
             )
+        truncated = len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP
+        if result.ledger_complete is True and not truncated:
+            # The replay read the tenant's whole ledger prefix: the observed
+            # relationships are complete through that ledger offset.
+            return {
+                **base,
+                "coverage": "complete_through_ledger_offset",
+                "ledgerThroughOffset": result.ledger_through_offset,
+                "state": "available" if relationships else "empty",
+                "observedRelationships": relationships,
+                "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
+                "truncated": False,
+            }
         return {
             **base,
             "state": "degraded" if relationships else "unknown",
-            "reason": "graph_history_replay_has_no_completeness_watermark",
+            "reason": "graph_history_replay_has_no_completeness_watermark"
+            if result.ledger_complete is None
+            else "graph_history_replay_ledger_read_truncated",
             "observedRelationships": relationships,
             "relationshipEvidenceRefs": [ref.model_dump() for ref in evidence_refs],
-            "truncated": len(current_events) > _EPISODE_SUBJECT_RELATIONSHIP_CAP,
+            "truncated": truncated,
         }
 
     async def _project_journey(
@@ -2995,11 +3052,15 @@ class Episode360Provider:
             and after is None
             and before is None
         )
+        stage_definition = (
+            await _load_stage_definition(request.tenantId) if steps_available else None
+        )
         stage_context = _journey_stage_context(
             steps=rendered_steps,
             step_refs=step_refs,
             steps_available=steps_available,
             step_inventory_complete=step_inventory_complete,
+            stage_definition=stage_definition,
         )
 
         agent_interventions = _journey_agent_intervention_context(
@@ -3015,7 +3076,9 @@ class Episode360Provider:
         journey_episodes = _journey_episode_context(
             request,
             journey_id=journey_id,
-            read=await self._load_journey_episodes(request.tenantId, journey_id),
+            read=await self._load_journey_episodes(
+                request.tenantId, journey_id, journey.get("journey_version_id")
+            ),
         )
         journey_episode_claims = journey_episodes.pop("claims")
         warnings.extend(journey_episodes["warnings"])
@@ -3663,8 +3726,12 @@ class Episode360Provider:
             ),
             ProjectionSection(
                 id="timeline",
+                # The timeline is the episodes' own recorded observation stream:
+                # it follows the episode read (available when complete). Activity
+                # coverage beyond the recorded stream is a disclosed limitation,
+                # not a reason to degrade a complete read.
                 state=(
-                    "degraded"
+                    availability
                     if episodes
                     else "unknown"
                     if availability not in {"empty", "missing"}
@@ -3832,6 +3899,21 @@ class Episode360Provider:
                         ],
                         claimState=EpistemicStatus.OBSERVED,
                         domainSlotIds=["participants", "evidence_trace"],
+                    )
+                )
+            if episode.kind == "activity_session" and episode.subject.kind == "user" and episode.session_id:
+                claims.append(
+                    ClaimEnvelope(
+                        id=f"episode.{episode.episode_id}.activity-session:{episode.session_id}",
+                        kind="episode_activity_session",
+                        subject=request.subject,
+                        evidenceRefs=evidence_refs,
+                        claims=[
+                            f"episode {episode.episode_id!r} is formed from the identified person "
+                            f"{episode.subject.id!r}'s own activity in session {episode.session_id!r} only"
+                        ],
+                        claimState=EpistemicStatus.OBSERVED,
+                        domainSlotIds=["sessions", "participants", "evidence_trace"],
                     )
                 )
             if episode.subject.kind == "session":
@@ -4173,22 +4255,39 @@ def _journey_episode_context(
         reason = "episode_journey_association_not_recorded_or_not_observed"
         warnings.append(reason)
 
-    if episodes and not read.read_failed and not read.tenant_mismatch and not read.invalid_records:
-        # This positive set is exact, but neither legacy-writer coverage nor
-        # relationship inventory completeness has an authoritative watermark.
+    # Complete only when the episode page was fully scanned AND the reference
+    # linker scanned every touchpoint of this current version: the
+    # touchpoint-linked episode set is then exactly known for the version.
+    linked_complete = read.scan_complete and read.link_scan_complete
+    if linked_complete:
+        reason = (
+            "exact_tenant_episode_records_explicitly_reference_journey"
+            if episodes else "no_episode_shares_a_current_version_touchpoint_event"
+        )
+        warnings = [w for w in warnings if w != "episode_journey_association_not_recorded_or_not_observed"]
+    elif episodes and not read.read_failed and not read.tenant_mismatch and not read.invalid_records:
+        # This positive set is exact, but no link scan covers this version.
         warnings.append("journey_episode_association_completeness_unknown")
 
     # ProjectionSection has a closed state vocabulary without ``partial``;
-    # positive explicit references therefore use degraded plus precise
-    # coverage metadata rather than implying a complete episode inventory.
-    state = "degraded" if episodes else "unknown"
+    # positive explicit references without a complete link scan therefore use
+    # degraded plus precise coverage metadata.
+    state = (
+        ("available" if episodes else "empty") if linked_complete
+        else "degraded" if episodes else "unknown"
+    )
     return {
         "state": state,
-        "coverage": "explicit_episode_journey_id_references" if episodes else "unknown",
+        "coverage": (
+            "complete_for_current_version_touchpoint_events" if linked_complete
+            else "explicit_episode_journey_id_references" if episodes else "unknown"
+        ),
         "requestedSubject": {"kind": request.subject.kind, "id": request.subject.id},
-        "episodeCount": None,
+        "episodeCount": len(episodes) if linked_complete else None,
         "observedEpisodeCount": len(episodes),
-        "associationCompleteness": "unknown",
+        "associationCompleteness": (
+            "complete_for_current_version_touchpoint_events" if linked_complete else "unknown"
+        ),
         "episodeStoreScanComplete": read.scan_complete,
         "freshness": {
             "state": "unknown",
@@ -4925,7 +5024,7 @@ def _journey_action_intent_context(
         action_step_refs = [
             ref for ref in record.evidence_refs
             if ref.id in step_ids
-            and ref.source == "journey_steps"
+            and ref.source == _JOURNEY_STEP_SOURCE
             and ref.uri == f"store://journey_steps/{ref.id}"
         ]
         if not version_refs or not action_step_refs:
@@ -5069,7 +5168,9 @@ def _build_journey_sections(
         "stages": ProjectionSection(
             id="stages",
             state=(
-                "degraded"
+                "available"
+                if stage_context["state"] == "available"
+                else "degraded"
                 if stage_context["state"] in {"partial", "degraded"}
                 else "empty"
                 if stage_context["state"] == "empty"
@@ -5139,7 +5240,7 @@ def _build_journey_sections(
             title=_SECTION_TITLES["evidence"],
             canonicalAuthorityRefs=[
                 "episode_journey_authority_records",
-                "journey_versions",
+                "journeys",
                 "journey_steps",
             ],
             content={
@@ -5321,8 +5422,14 @@ def _journey_stage_context(
     step_refs: list[EvidenceRef],
     steps_available: bool,
     step_inventory_complete: bool,
+    stage_definition: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Type supported source-role markers while leaving stage boundaries unknown.
+    """Type supported source-role markers and map steps onto declared stages.
+
+    Without a tenant stage definition, stage boundaries stay unknown. With one,
+    every evidenced current-version step enters at most one declared stage
+    (``journeys/stages/definitions.py``); stage completeness is established
+    only on a complete step inventory.
 
     The current canonical step row carries a versioned source-classifier role.
     Only the closed version-3.0 vocabulary is typed here. The inventory
@@ -5359,9 +5466,10 @@ def _journey_stage_context(
         try:
             typed_marker = JourneySourceRoleMarker.model_validate(
                 {
-                    "tenant_id": row.get("tenant_id"),
-                    "journey_id": row.get("journey_id"),
-                    "journey_version_id": row.get("journey_version_id"),
+                    # PostgreSQL returns native UUIDs for the id columns.
+                    "tenant_id": _journey_text(row.get("tenant_id")),
+                    "journey_id": _journey_text(row.get("journey_id")),
+                    "journey_version_id": _journey_text(row.get("journey_version_id")),
                     "step_id": step_id,
                     "activity_id": _journey_text(row.get("activity_id")),
                     "step_position": position,
@@ -5439,10 +5547,45 @@ def _journey_stage_context(
         if steps_available
         else "unavailable"
     )
+    stage_map: Optional[dict[str, Any]] = None
+    definition_ref: Optional[EvidenceRef] = None
+    if steps_available and isinstance(stage_definition, dict):
+        definition_ref = _stage_definition_ref(stage_definition)
+        # A role marker that could not be typed may belong to a role-matched
+        # stage, so a declared role stage cannot be asserted unreached.
+        role_stages_declared = any(
+            isinstance(stage, dict) and stage.get("journey_roles")
+            for stage in stage_definition.get("stages") or []
+        )
+        stage_map = map_steps_to_stages(
+            stage_definition,
+            steps,
+            typed_roles_by_step={
+                observation["stepId"]: observation["typedRole"]
+                for observation in observations
+                if observation.get("typedRole") and observation.get("stepId")
+            },
+            evidence_step_ids=set(refs_by_step_id),
+            inventory_complete=step_inventory_complete
+            and not (role_stages_declared and untyped_role_count),
+        )
     if not steps_available:
         state = "unknown"
         coverage = "unknown"
         reason = "journey_step_authority_unavailable"
+    elif stage_map is not None:
+        if stage_map["unevidencedStageStepCount"]:
+            state = "degraded"
+            coverage = "tenant_declared_stage_definition"
+            reason = "a_step_entering_a_declared_stage_lacks_exact_step_evidence"
+        elif step_inventory_complete and not (role_stages_declared and untyped_role_count):
+            state = "available"
+            coverage = "tenant_declared_stage_definition"
+            reason = "declared_stages_mapped_onto_complete_current_version_step_inventory"
+        else:
+            state = "partial"
+            coverage = "tenant_declared_stage_definition"
+            reason = "declared_stages_mapped_onto_bounded_step_page;unreached_stages_unknown"
     elif invalid_role or missing_evidence or untyped_role_count:
         state = "degraded"
         coverage = "untyped_source_role_markers"
@@ -5475,10 +5618,42 @@ def _journey_stage_context(
         "roleTaxonomyState": role_taxonomy_state,
         "roleTaxonomyAuthority": "services/api/journeys/traffic/classifier.py:SOURCE_CLASSIFIER_VERSION",
         "roleTaxonomyVersion": "3.0" if typed_role_count else None,
-        "stageTaxonomyState": "unknown",
-        "stageTaxonomyReason": "source_role_markers_do_not_define_business_stage_boundaries",
-        "stageCompletenessState": "unknown",
-        "stageCompletenessReason": "no_canonical_business_stage_inventory_or_boundary_authority",
+        "stageTaxonomyState": "available" if stage_map is not None else "unknown",
+        "stageTaxonomyReason": (
+            "tenant_declared_stage_definition"
+            if stage_map is not None
+            else "no_tenant_stage_definition_declared"
+        ),
+        "stageCompletenessState": (
+            "unknown"
+            if stage_map is None
+            else "complete"
+            if step_inventory_complete and not stage_map["unevidencedStageStepCount"]
+            else "partial"
+        ),
+        "stageCompletenessReason": (
+            "no_tenant_stage_definition_declared"
+            if stage_map is None
+            else "every_current_version_step_checked_against_declared_stages"
+            if step_inventory_complete
+            else "bounded_step_page_cannot_establish_unreached_stages"
+        ),
+        "stageDefinition": (
+            {
+                "versionId": stage_definition.get("version_id"),
+                "version": stage_definition.get("version"),
+                "declaredAt": stage_definition.get("declared_at"),
+                "authority": DEFINITION_SOURCE,
+                "evidenceRefs": [definition_ref.model_dump(mode="json", exclude_none=True)],
+            }
+            if stage_map is not None and definition_ref is not None
+            else None
+        ),
+        "declaredStages": stage_map["stages"] if stage_map is not None else [],
+        "unstagedStepCount": stage_map["unstagedStepCount"] if stage_map is not None else None,
+        "reachedInDeclaredOrder": (
+            stage_map["reachedInDeclaredOrder"] if stage_map is not None else None
+        ),
         "inventoryComplete": step_inventory_complete,
         "roleMarkerInventory": {
             "state": marker_inventory_state,
@@ -5498,8 +5673,95 @@ def _journey_stage_context(
         "stageObservations": observations,
         # A complete empty step inventory is evidence only that this source
         # recorded no explicit role markers; it does not prove no stages exist.
-        "evidenceRefs": observed_refs if observations else complete_refs if step_inventory_complete else [],
+        "evidenceRefs": (
+            [definition_ref.model_dump(mode="json", exclude_none=True)]
+            + (complete_refs if step_inventory_complete else observed_refs)
+            if stage_map is not None and definition_ref is not None
+            else observed_refs if observations else complete_refs if step_inventory_complete else []
+        ),
     }
+
+
+async def _load_stage_definition(tenant_id: str) -> Optional[dict[str, Any]]:
+    """The tenant's current declared stage definition, or None."""
+    try:
+        definition = await JourneyStageDefinitionRepository().current(tenant_id)
+    except Exception:  # noqa: BLE001 - an unreadable definition leaves stages unknown
+        return None
+    if not isinstance(definition, dict) or not definition.get("version_id"):
+        return None
+    try:
+        JourneyStageDefinitionInput.model_validate({"stages": definition.get("stages")})
+    except Exception:  # noqa: BLE001 - a malformed stored definition is not used
+        return None
+    return definition
+
+
+def _stage_definition_ref(definition: dict[str, Any]) -> EvidenceRef:
+    return EvidenceRef(
+        id=str(definition["version_id"]),
+        type="document",
+        source=DEFINITION_SOURCE,
+        observedAt=_journey_timestamp(definition.get("declared_at")),
+        uri=definition_evidence_uri(definition),
+    )
+
+
+def _declared_stage_claims(
+    request: ProjectionRequest,
+    journey_id: str,
+    version_id: str,
+    steps: list[dict[str, Any]],
+    stage_context: dict[str, Any],
+    stage_slots: list[str],
+) -> list[ClaimEnvelope]:
+    definition = stage_context["stageDefinition"]
+    try:
+        definition_ref = EvidenceRef.model_validate(definition["evidenceRefs"][0])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return []
+    step_refs = {
+        ref.id: ref for ref in (_journey_step_ref(row) for row in steps) if ref is not None
+    }
+    complete = stage_context.get("stageCompletenessState") == "complete"
+    claims = [
+        ClaimEnvelope(
+            id=f"episode360:{journey_id}:{version_id}:stage-definition:{definition['versionId']}",
+            kind="tenant_declared_journey_stage_definition",
+            subject=request.subject,
+            evidenceRefs=[definition_ref],
+            claims=[
+                f"The tenant declared {len(stage_context['declaredStages'])} ordered journey "
+                f"stages (definition version {definition.get('version')}); "
+                + ("every current-version step was checked against them."
+                   if complete else "only a bounded step page was checked against them.")
+            ],
+            claimState=EpistemicStatus.OBSERVED,
+            domainSlotIds=stage_slots,
+        )
+    ]
+    for stage in stage_context["declaredStages"]:
+        if stage.get("status") != "reached":
+            continue
+        boundary = step_refs.get(stage.get("boundaryStepId") or "")
+        if boundary is None:
+            continue
+        claims.append(
+            ClaimEnvelope(
+                id=f"episode360:{journey_id}:{version_id}:stage:{stage['stageId']}",
+                kind="journey_declared_stage_reached",
+                subject=request.subject,
+                evidenceRefs=[definition_ref, boundary],
+                claims=[
+                    f"Step {stage['boundaryStepId']!r} entered declared stage "
+                    f"{stage['stageId']!r} by its {stage['matchedBy']}; the stage is the "
+                    "tenant's definition, not an inferred business outcome."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=stage_slots,
+            )
+        )
+    return claims
 
 
 def _unknown_journey_slot_coverage(
@@ -5671,6 +5933,8 @@ def _journey_required_slot_coverage(
             "stageTaxonomyReason": stage_context["stageTaxonomyReason"],
             "stageCompletenessState": stage_context["stageCompletenessState"],
             "stageCompletenessReason": stage_context["stageCompletenessReason"],
+            "stageDefinition": stage_context.get("stageDefinition"),
+            "declaredStages": stage_context.get("declaredStages", []),
             "roleMarkerInventory": stage_context["roleMarkerInventory"],
             "evidenceRefs": stage_context["evidenceRefs"],
         },
@@ -5835,6 +6099,10 @@ def _build_journey_claims(
                 domainSlotIds=["agent_interventions"],
             )
         )
+    if stage_slots and stage_context.get("stageDefinition"):
+        claims.extend(_declared_stage_claims(
+            request, journey_id, version_id, steps, stage_context, stage_slots,
+        ))
     if stage_slots:
         for observation in stage_context["stageObservations"]:
             if len(claims) >= 201:
@@ -6718,7 +6986,8 @@ def _episode_risk_context(read: EpisodeRiskFlagRead) -> dict[str, Any]:
             else None
         ),
         "flags": list(read.signals),
-        "count": None,
+        # Only a complete exact read establishes the subject's signal count.
+        "count": len(read.signals) if read.state == "available" else None,
         "observedCount": len(read.signals),
         "truncated": read.truncated,
         "invalidRecords": read.invalid_records,
@@ -6791,7 +7060,8 @@ def _episode_conversion_context(
         coverage = "partial" if events else "unknown"
         reason = "episode_outcome_reference_read_truncated"
     elif events:
-        state = "degraded"
+        # Every referenced outcome resolved, with lineage, from canonical truth.
+        state = "available"
         coverage = "exact_episode_outcome_ids_only"
         reason = "registered_conversion_outcomes_resolved_from_explicit_episode_references"
     else:
@@ -6927,7 +7197,7 @@ def _episode_authority_read_for_as_of(
             if (
                 episode.subject.kind != "agent"
                 or record.agent_id != episode.subject.id
-                or record.source_event_id not in set(episode.observation_ids)
+                or not _handoff_names_episode_observation(record, episode)
             ):
                 invalid_records = True
                 continue
@@ -6965,6 +7235,15 @@ def _episode_authority_read_for_as_of(
     )
 
 
+def _handoff_names_episode_observation(record: Any, episode: EpisodeRecord) -> bool:
+    """A handoff's trigger is in the episode: as a recorded observation id, or
+    through the recorded semantic observation the writer matched to it."""
+    recorded = set(episode.observation_ids)
+    if record.observation_id is not None:
+        return record.observation_id in recorded
+    return record.source_event_id in recorded
+
+
 def _episode_authority_context(
     read: AuthorityFactRead,
     *,
@@ -6999,7 +7278,7 @@ def _episode_authority_context(
         if isinstance(record, EpisodeAgentHandoffRecord) and (
             episode.subject.kind != "agent"
             or record.agent_id != episode.subject.id
-            or record.source_event_id not in set(episode.observation_ids)
+            or not _handoff_names_episode_observation(record, episode)
         ):
             invalid = True
             continue
@@ -7141,15 +7420,29 @@ def _episode_required_slot_coverage(
 
     episode = episodes[0]
     subject_evidence = evidence
+    # An activity_session episode is formed from one identified person's own
+    # activity in one session (session_producer): its participant and session
+    # inventories are exactly that person and that session.
+    session_episode = (
+        episode.kind == "activity_session"
+        and episode.subject.kind == "user"
+        and bool(episode.session_id)
+    )
     participant_state = (
-        "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
+        "available" if session_episode
+        else "degraded" if episode.subject.kind in {"user", "agent"} else "unknown"
     )
     participant_reason = (
-        "only_primary_episode_subject_is_recorded"
+        "single_identified_person_activity_session"
+        if session_episode
+        else "only_primary_episode_subject_is_recorded"
         if participant_state == "degraded"
         else "episode_subject_kind_does_not_identify_a_participant"
     )
-    session_state = "degraded" if episode.subject.kind == "session" else "unknown"
+    session_state = (
+        "available" if session_episode
+        else "degraded" if episode.subject.kind == "session" else "unknown"
+    )
     conversion_context = _episode_conversion_context(outcome_read)
     touchpoint_context = _episode_touchpoint_context(touchpoint_read, episodes)
     risk_context = _episode_risk_context(risk_read)
@@ -7189,19 +7482,31 @@ def _episode_required_slot_coverage(
         },
         "participants": {
             "state": participant_state,
-            "coverage": "partial" if participant_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if participant_state == "available"
+                else "partial" if participant_state == "degraded" else "unknown"
+            ),
             "reason": participant_reason,
-            "evidenceRefs": subject_evidence if participant_state == "degraded" else [],
+            "participants": (
+                [{"kind": episode.subject.kind, "id": episode.subject.id}] if session_episode else None
+            ),
+            "evidenceRefs": subject_evidence if participant_state in {"available", "degraded"} else [],
         },
         "sessions": {
             "state": session_state,
-            "coverage": "partial" if session_state == "degraded" else "unknown",
+            "coverage": (
+                "complete" if session_state == "available"
+                else "partial" if session_state == "degraded" else "unknown"
+            ),
             "reason": (
-                "episode_record_names_one_session_without_session_inventory"
+                "activity_session_episode_spans_exactly_one_session"
+                if session_state == "available"
+                else "episode_record_names_one_session_without_session_inventory"
                 if session_state == "degraded"
                 else "episode_record_has_no_session_inventory"
             ),
-            "evidenceRefs": subject_evidence if session_state == "degraded" else [],
+            "sessionIds": [episode.session_id] if session_episode else None,
+            "evidenceRefs": subject_evidence if session_state in {"available", "degraded"} else [],
         },
         "touchpoints": {
             "state": touchpoint_context["state"],
@@ -7251,6 +7556,41 @@ def _episode_required_slot_coverage(
         },
     }
 
+
+
+#: Episode360 sections that several domain slots bind (registry bindings).
+_EPISODE_SLOTS_BY_SECTION: dict[str, tuple[str, ...]] = {
+    "interactions": ("participants", "touchpoints", "agent_handoffs"),
+    "episode_context": ("participants", "sessions"),
+    "outcomes": ("conversion_events", "attribution_links"),
+    # evidence_trace and episode_summary keep the evidence section's own state.
+    "evidence": ("agent_handoffs", "attribution_links"),
+}
+
+
+def _with_episode_slot_states(sections: list[ProjectionSection]) -> list[ProjectionSection]:
+    """Give each shared section the per-slot states the summary computed.
+
+    ``requiredSlotCoverage`` already states every required slot's own read for
+    an exact episode subject; composing each slot from it keeps one incomplete
+    sub-read (for example communications) from capping a sibling slot whose
+    own read is complete.
+    """
+    summary = next((section for section in sections if section.id == "summary"), None)
+    coverage = (summary.content or {}).get("requiredSlotCoverage") if summary is not None else None
+    if not isinstance(coverage, dict):
+        return sections
+    updated: list[ProjectionSection] = []
+    for section in sections:
+        slots = _EPISODE_SLOTS_BY_SECTION.get(section.id)
+        states = {
+            slot: coverage[slot]["state"]
+            for slot in slots or ()
+            if isinstance(coverage.get(slot), dict)
+            and coverage[slot].get("state") in {"available", "degraded", "empty", "unknown", "missing"}
+        }
+        updated.append(section.model_copy(update={"slotStates": states}) if states else section)
+    return updated
 
 _EPISODE_REQUIRED_SLOT_IDS = (
     "episode_summary",

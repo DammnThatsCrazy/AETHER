@@ -1,0 +1,55 @@
+{
+  "provenance": "Synthetic fixture in the shape of Alpaca paper-trading order and fill events (WO-18 S7). Not captured from a live account; a paper-account capture happens at staging with approval.",
+  "journey": "A brokerage agent places a paper bracket order with a broker-held stop, gets two partial fills with a fee, then reports the stop status and the position.",
+  "observations": [
+    {
+      "kind": "order", "provider": "alpaca_paper", "provider_event_id": "alp-ord-1-new",
+      "observed_at": "2026-12-19T14:30:00Z", "market_family": "brokerage", "mode": "paper",
+      "actor": {"kind": "agent", "id": "equity-bot"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-alp-1", "portfolio_id": "pf-alpaca-paper",
+      "route": [{"role": "broker", "platform_id": "alpaca"}],
+      "instrument": {"asset_class": "stock", "symbol": "AAPL"}, "quote_asset": "USD",
+      "strategy_id": "breakout-v1",
+      "details": {"order_id": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415", "status": "open", "side": "buy",
+                  "quantity": "10", "limit_price": "195.10", "order_class": "bracket",
+                  "stop": {"kind": "broker_held", "stop_order_id": "c7a1e0d2-1f53-4c1b-9d0b-0b5f2a4e9a11", "stop_price": "189.00"}}
+    },
+    {
+      "kind": "fill", "provider": "alpaca_paper", "provider_event_id": "alp-fill-1a",
+      "observed_at": "2026-12-19T14:30:02Z", "market_family": "brokerage", "mode": "paper",
+      "actor": {"kind": "agent", "id": "equity-bot"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-alp-1", "portfolio_id": "pf-alpaca-paper",
+      "route": [{"role": "broker", "platform_id": "alpaca"}],
+      "instrument": {"asset_class": "stock", "symbol": "AAPL"}, "quote_asset": "USD",
+      "details": {"order_id": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415", "quantity": "4", "price": "195.08", "fee": "0.00", "fill_type": "partial_fill"}
+    },
+    {
+      "kind": "fill", "provider": "alpaca_paper", "provider_event_id": "alp-fill-1b",
+      "observed_at": "2026-12-19T14:30:05Z", "market_family": "brokerage", "mode": "paper",
+      "actor": {"kind": "agent", "id": "equity-bot"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-alp-1", "portfolio_id": "pf-alpaca-paper",
+      "route": [{"role": "broker", "platform_id": "alpaca"}],
+      "instrument": {"asset_class": "stock", "symbol": "AAPL"}, "quote_asset": "USD",
+      "details": {"order_id": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415", "quantity": "6", "price": "195.10", "fee": "0.02", "fill_type": "fill"}
+    },
+    {
+      "kind": "order", "provider": "alpaca_paper", "provider_event_id": "alp-stop-1-held",
+      "observed_at": "2026-12-19T14:30:06Z", "market_family": "brokerage", "mode": "paper",
+      "actor": {"kind": "agent", "id": "equity-bot"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-alp-1", "portfolio_id": "pf-alpaca-paper",
+      "route": [{"role": "broker", "platform_id": "alpaca"}],
+      "instrument": {"asset_class": "stock", "symbol": "AAPL"}, "quote_asset": "USD",
+      "details": {"order_id": "c7a1e0d2-1f53-4c1b-9d0b-0b5f2a4e9a11", "status": "pending", "side": "sell",
+                  "quantity": "10", "stop_price": "189.00", "parent_order_id": "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415"}
+    },
+    {
+      "kind": "position", "provider": "alpaca_paper", "provider_event_id": "alp-pos-aapl-1",
+      "observed_at": "2026-12-19T15:00:00Z", "market_family": "brokerage", "mode": "paper",
+      "actor": {"kind": "agent", "id": "equity-bot"}, "principal": {"kind": "human", "id": "user-7"},
+      "delegation_id": "del-alp-1", "portfolio_id": "pf-alpaca-paper",
+      "route": [{"role": "broker", "platform_id": "alpaca"}],
+      "instrument": {"asset_class": "stock", "symbol": "AAPL"}, "quote_asset": "USD",
+      "details": {"direction": "long", "quantity": "10", "entry_price": "195.092", "unrealized_pnl": "-1.42"}
+    }
+  ]
+}

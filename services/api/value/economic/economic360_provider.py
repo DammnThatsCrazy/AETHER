@@ -74,13 +74,14 @@ from value.economic.revenue_adjustment_observations import (
 # Sections the registry declares for economic360 (must match outputSections).
 OUTPUT_SECTIONS: tuple[str, ...] = (
     "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
+    "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
+    "reported_trading",
 )
 
 # Product-frame slots are explicit routing metadata. The composer deliberately
 # does not infer a slot from a projection section or claim kind.
 ECONOMIC_FACTS_SLOT_ID = "economic_facts_and_state"
 PAYMENTS_COMMERCE_SLOT_ID = "payments_and_commerce_evidence"
-CAMPAIGN_PERFORMANCE_SLOT_ID = "performance"
 VALUE_SUMMARY_SLOT_ID = "value_summary"
 VALUE_WEB2_SLOT_ID = "web2_value"
 VALUE_WEB3_SLOT_ID = "web3_value"
@@ -92,8 +93,12 @@ VALUE_CONFIDENCE_SLOT_ID = "confidence"
 VALUE_EVIDENCE_TRACE_SLOT_ID = "evidence_trace"
 VALUE_RECONCILIATION_SLOT_ID = "reconciliation"
 VALUE_FINANCIAL_RISK_SLOT_ID = "financial_risk"
+VALUE_REPORTED_TRADING_SLOT_ID = "reported_trading"
 ACCOUNT_VALUE_SLOT_ID = "value"
 _MAX_CONVERSION_INVENTORY_ROWS = 500
+_REPORTED_TRADING_SUBJECTS = frozenset({"agent", "entity", "profile"})
+_REPORTED_TRADING_RESULT_KINDS = frozenset({"fill", "position", "portfolio", "performance"})
+_MAX_REPORTED_TRADING_RESULTS = 20
 _MAX_ATTRIBUTION_CONVERSIONS = 100
 _MAX_ATTRIBUTION_CREDITS_PER_RUN = 100
 _MAX_ATTRIBUTION_CREDITS_TOTAL = 500
@@ -111,16 +116,14 @@ _LTV_JOIN_BASIS_BY_SUBJECT_KIND = {
 
 
 def _economic_domain_slot_ids(subject: ProjectionSubject, primary_slot_id: str) -> list[str]:
-    """Route exact campaign-scoped economic evidence into Campaign360 performance.
+    """Route economic evidence to Economic360's own canonical value slots.
 
-    Economic360 retains its own canonical value slots. Campaign 360 also binds
-    Economic360 as the provider for its performance slot, so campaign subjects
-    receive both routing IDs without changing other subject surfaces.
+    Campaign360 performance binds its own spend/conversion/credit join
+    (``campaign360.performance``), so campaign subjects get no extra routing
+    ID here; the composer rejects economic claims requested for that slot.
     """
-    slot_ids = [primary_slot_id]
-    if subject.kind == "campaign":
-        slot_ids.append(CAMPAIGN_PERFORMANCE_SLOT_ID)
-    return slot_ids
+    del subject
+    return [primary_slot_id]
 
 
 def _with_financial_risk_slot(subject: ProjectionSubject, slot_ids: list[str]) -> list[str]:
@@ -206,6 +209,57 @@ def _dependency_missing(dep_state: list[Any], projection_id: str) -> bool:
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
+
+
+#: Per-observation sections. The combined ``evidence`` section degrades when
+#: ANY of its observations is partial (an LTV that cannot prove lifetime
+#: coverage degraded conversions, revenue and attribution with it). Each
+#: observation is also emitted as its own section carrying only its own state,
+#: so a slot binds to exactly the observation it reads.
+_OBSERVATION_SECTIONS = (
+    ("conversion_inventory", "Conversion inventory"),
+    ("revenue_events", "Revenue events"),
+    ("ltv", "Lifetime value evidence"),
+    ("attribution_credits", "Attribution credits"),
+    ("value_reconciliation", "Value reconciliation"),
+)
+_SECTION_STATES = {"available", "degraded", "empty", "missing", "unknown", "stale", "suppressed"}
+
+
+def _observation_sections(
+    *,
+    conversion_inventory: Optional[dict[str, Any]],
+    revenue_adjustments: Optional[dict[str, Any]],
+    ltv_observation: Optional[dict[str, Any]],
+    attribution_credits: Optional[dict[str, Any]],
+    value_reconciliation: Optional[dict[str, Any]],
+) -> list[ProjectionSection]:
+    observations = {
+        "conversion_inventory": conversion_inventory,
+        "revenue_events": revenue_adjustments,
+        "ltv": ltv_observation,
+        "attribution_credits": attribution_credits,
+        "value_reconciliation": value_reconciliation,
+    }
+    sections: list[ProjectionSection] = []
+    for section_id, title in _OBSERVATION_SECTIONS:
+        observation = observations[section_id]
+        if not isinstance(observation, dict) or not observation:
+            sections.append(ProjectionSection(
+                id=section_id, state="unknown", title=title,
+                content={"reasonCode": f"{section_id}_not_observed_for_subject"},
+                warnings=[f"{section_id}_not_observed_for_subject"],
+            ))
+            continue
+        state = str(observation.get("state") or "unknown")
+        if state not in _SECTION_STATES:
+            state = "unknown"
+        reason = observation.get("reason")
+        sections.append(ProjectionSection(
+            id=section_id, state=state, title=title, content=observation,
+            warnings=[str(reason)] if state != "available" and reason else None,
+        ))
+    return sections
 
 class EconomicSourceReader(Protocol):
     """Canonical economic read seam for the provider.
@@ -1266,11 +1320,12 @@ def _value_ltv_observation(
     elif eligible_count == 0:
         state = "empty"
         reason = "no_confirmed_or_adjusted_conversion_rows_for_ltv"
-    else:
-        # The exact conversion query proves row membership, but not that every
-        # source event in this subject's lifetime has reached the ledger.
-        state = "degraded"
-        reason = "canonical_ltv_lifecycle_coverage_not_proven"
+    # Otherwise the read is a complete exact read of the subject's conversion
+    # rows, every one dated, in window and carrying a net value: available.
+    # Whether every source event in the subject's lifetime has reached the
+    # ledger stays a disclosed limitation (as it already is for an empty
+    # read), and ``amount`` stays None: observed net value is LTV evidence,
+    # not a lifetime-value result.
 
     completeness = (
         "partial"
@@ -1873,6 +1928,10 @@ def _render_conversion_inventory_record(
         "conversionSource": "conversion_source",
         "sourceConnectorId": "source_connector_id",
         "sourceEventId": "source_event_id",
+        # Exact ledger identifiers the commerce conversion producer stamps:
+        # the commerce order reference and the provider payment record id.
+        "orderId": "order_id",
+        "paymentId": "payment_id",
     }
     record: dict[str, Any] = {}
     for output, source in field_map.items():
@@ -2138,7 +2197,9 @@ class RepositoryEconomicSourceReader:
             definition_id = str(row.get("definition_id") or "")
             result_id = str(row.get("result_id") or row.get("context_hash") or "")
             metric_name = "campaign_spend" if subject.kind == "campaign" else "economic_value"
-            if "gross_revenue" in definition_id or "revenue" in definition_id:
+            if definition_id in _COMMERCE_COMPONENT_METRICS:
+                metric_name = _COMMERCE_COMPONENT_METRICS[definition_id]
+            elif "gross_revenue" in definition_id or "revenue" in definition_id:
                 metric_name = "gross_value"
             currency = str(row.get("currency") or "").strip()
             explicit_usd_raw = next(
@@ -2193,6 +2254,27 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except (TypeError, ValueError, ArithmeticError):
         return None
+
+
+#: Computed commerce value (value/economic/commerce_value_producer.py) is one
+#: measurement in three components. Each keeps its own metric; only net value
+#: is a value contribution, since gross and refunds are already inside it.
+_COMMERCE_COMPONENT_METRICS = {
+    "measurement.gross_value": "gross_value",
+    "measurement.refunds": "refund_value",
+    "measurement.net_value": "net_value",
+}
+_NON_ADDITIVE_COMMERCE_COMPONENTS = frozenset({
+    "computed_results:measurement.gross_value",
+    "computed_results:measurement.refunds",
+})
+
+
+def _counts_as_value(record: dict[str, Any]) -> bool:
+    """Whether a record contributes to the subject's value total."""
+    return not _is_ai_execution_cost(record) and (
+        record.get("_source") not in _NON_ADDITIVE_COMMERCE_COMPONENTS
+    )
 
 
 def _is_ai_execution_cost(record: dict[str, Any]) -> bool:
@@ -2888,10 +2970,203 @@ def _web3_payment_legs(
     return legs
 
 
+_LEDGER_CONFLICT_STATES = frozenset({"conflict", "amount_conflict"})
+
+
+def _effective_order_amounts(
+    order_facts: list[dict[str, Any]], meta: dict[str, dict[str, Any]]
+) -> Optional[set[tuple[Optional[Decimal], str]]]:
+    """``{(amount, currency)}`` at each provider order's effective revision.
+
+    ``None`` when a provider order's effective revision cannot be determined;
+    more than one entry when the reference names several provider orders.
+    """
+    from value.economic.commerce_value_producer import _effective_order
+
+    by_provider_order: dict[str, list[dict[str, Any]]] = {}
+    for index, fact in enumerate(order_facts):
+        extra = meta.get(fact["factId"]) or {}
+        key = str(extra.get("providerOrderId") or "").strip() or f"ref:{fact['commerceOrderRef']}"
+        by_provider_order.setdefault(key, []).append(
+            {**fact, "sourceRevisionAt": extra.get("sourceRevisionAt")}
+        )
+    amounts: set[tuple[Optional[Decimal], str]] = set()
+    for revisions in by_provider_order.values():
+        effective = _effective_order(revisions)
+        if effective is None:
+            return None
+        amounts.add((_to_decimal(effective["amount"]), str(effective["currency"]).upper()))
+    return amounts
+
+
+def _reconcile_conversions_to_ledger(
+    subject: ProjectionSubject,
+    conversion_inventory: Optional[dict[str, Any]],
+    commerce_facts: list[dict[str, Any]],
+    ledger_meta: Optional[dict[str, dict[str, Any]]] = None,
+) -> tuple[dict[str, Any], list[ClaimEnvelope]]:
+    """Match purchase conversions to ledger facts by exact order and payment id.
+
+    A reference the ledger marks conflicted (for example one reference mapped
+    to several provider orders) never reconciles, even when amounts agree. An
+    order with several revisions is compared at its effective revision (the
+    commerce value producer's rule), so a superseded snapshot is not a
+    competing current amount.
+
+    A purchase conversion row carries the commerce order reference
+    (``orderId``) and the provider payment record id (``paymentId``). A row is
+    ``matched`` only when exactly one ledger order amount and currency exists
+    for that reference and equals the row's gross value and currency, exactly
+    one ledger payment with that record id names the same order and carries
+    the same amount and currency, and the row's refund value equals the
+    ledger's refunds for the order. Amounts are compared in their native
+    currency; nothing is converted. Ledger orders with no purchase conversion
+    are listed, never matched by amount or time.
+    """
+    rows: list[dict[str, Any]] = []
+    claims: list[ClaimEnvelope] = []
+    records = (
+        conversion_inventory.get("records")
+        if isinstance(conversion_inventory, dict)
+        else None
+    )
+    by_order: dict[str, list[dict[str, Any]]] = {}
+    for fact in commerce_facts:
+        by_order.setdefault(fact["commerceOrderRef"], []).append(fact)
+    seen_orders: set[str] = set()
+    for record in records if isinstance(records, list) else []:
+        if not isinstance(record, dict) or record.get("conversionType") != "purchase":
+            continue
+        order_id = record.get("orderId")
+        payment_id = record.get("paymentId")
+        gross = _to_decimal(record.get("grossValue"))
+        refund = _to_decimal(record.get("refundValue")) or Decimal("0")
+        currency = str(record.get("currency") or "").strip().upper()
+        row: dict[str, Any] = {
+            "conversionId": record.get("conversionId"),
+            "orderId": order_id,
+            "paymentId": payment_id,
+            "grossValue": record.get("grossValue"),
+            "refundValue": record.get("refundValue"),
+            "currency": currency or None,
+        }
+        if not order_id or not payment_id:
+            rows.append({**row, "state": "no_exact_ledger_ids"})
+            continue
+        seen_orders.add(order_id)
+        facts = by_order.get(order_id, [])
+        meta = ledger_meta or {}
+        conflicted = any(
+            (meta.get(fact["factId"]) or {}).get("conflictReason")
+            or str(fact.get("reconciliationState") or "").lower() in _LEDGER_CONFLICT_STATES
+            for fact in facts
+        )
+        orders = _effective_order_amounts(
+            [fact for fact in facts if fact["kind"] == "order"], meta
+        )
+        payments = [
+            fact for fact in facts
+            if fact["kind"] == "payment" and fact["sourceRecordId"] == payment_id
+        ]
+        other_completed = [
+            fact for fact in facts
+            if fact["kind"] == "payment"
+            and fact["sourceRecordId"] != payment_id
+            and str(fact.get("lifecycleState") or "").lower() in {"completed", "settled"}
+        ]
+        refunds = [fact for fact in facts if fact["kind"] == "refund"]
+        ledger_refund = sum((abs(_to_decimal(f["amount"]) or Decimal("0")) for f in refunds), Decimal("0"))
+        if conflicted:
+            state = "ledger_conflict"
+        elif orders is None:
+            state = "ledger_order_amount_ambiguous"
+        elif not orders:
+            state = "ledger_order_missing"
+        elif len(orders) != 1:
+            state = "ledger_order_amount_ambiguous"
+        elif len(payments) != 1:
+            state = "ledger_payment_missing" if not payments else "ledger_payment_ambiguous"
+        elif other_completed:
+            # A second completed payment for the same order is a possible
+            # double charge; the ledger never sums payments into order value.
+            state = "additional_completed_payment"
+        else:
+            order_amount, order_currency = next(iter(orders))
+            payment = payments[0]
+            if gross is None or order_currency != currency or payment["currency"].upper() != currency:
+                state = "currency_mismatch"
+            elif order_amount != gross or _to_decimal(payment["amount"]) != gross:
+                state = "amount_mismatch"
+            elif any(f["currency"].upper() != currency for f in refunds) or ledger_refund != refund:
+                state = "refund_mismatch"
+            else:
+                state = "matched"
+        matched_facts = [f for f in facts if f["kind"] == "order"] + payments + other_completed + refunds
+        row.update({
+            "state": state,
+            "ledgerFactIds": [fact["factId"] for fact in matched_facts],
+        })
+        rows.append(row)
+        if state != "matched":
+            continue
+        try:
+            conversion_ref = EvidenceRef.model_validate((record.get("evidenceRefs") or [])[0])
+        except (IndexError, TypeError, ValueError):
+            continue
+        ledger_refs = [
+            EvidenceRef.model_validate(raw)
+            for fact in matched_facts for raw in fact["evidenceRefs"]
+        ]
+        claims.append(
+            ClaimEnvelope(
+                id="reconciliation.order." + hashlib.sha256(
+                    f"{subject.kind}:{subject.id}:{order_id}".encode("utf-8")
+                ).hexdigest()[:32],
+                kind="purchase_conversion_reconciled_to_commerce_ledger",
+                subject=subject,
+                evidenceRefs=[conversion_ref, *ledger_refs],
+                claims=[
+                    f"purchase conversion for order {order_id} records {record.get('grossValue')} "
+                    f"{currency} gross and {record.get('refundValue') or '0'} refunded; the "
+                    f"commerce ledger order and payment {payment_id} record the same amounts "
+                    "in the same currency. Settlement finality is not established."
+                ],
+                claimState=EpistemicStatus.OBSERVED,
+                domainSlotIds=[VALUE_RECONCILIATION_SLOT_ID, VALUE_EVIDENCE_TRACE_SLOT_ID],
+            )
+        )
+    orphans = sorted(
+        order_ref for order_ref, facts in by_order.items()
+        if order_ref not in seen_orders and any(f["kind"] == "order" for f in facts)
+    )
+    unmatched = [row for row in rows if row["state"] != "matched"]
+    reason = (
+        "ledger_orders_without_purchase_conversion"
+        if orphans
+        else f"purchase_conversion_{unmatched[0]['state']}"
+        if unmatched
+        else "conversion_inventory_or_ledger_read_incomplete"
+        if rows
+        else "no_purchase_conversion_for_subject"
+    )
+    return (
+        {
+            "basis": "exact_commerce_order_ref_and_provider_payment_id",
+            "rows": rows,
+            "matchedCount": sum(1 for row in rows if row["state"] == "matched"),
+            "ledgerOrdersWithoutEconomicRecord": orphans,
+            "reason": reason,
+        },
+        claims,
+    )
+
+
 def _value_reconciliation_observations(
     subject: ProjectionSubject,
     records: list[dict[str, Any]],
     operation_evidence: Optional[dict[str, Any]],
+    *,
+    conversion_inventory: Optional[dict[str, Any]] = None,
 ) -> tuple[dict[str, Any], list[ClaimEnvelope]]:
     """Expose source-side currency/reconciliation facts without cross-source math.
 
@@ -2910,6 +3185,9 @@ def _value_reconciliation_observations(
     }.get(subject.kind)
 
     commerce_facts: list[dict[str, Any]] = []
+    # Ledger fields reconciliation needs but the rendered fact does not carry:
+    # the conflict reason and, for orders, the revision identity and time.
+    ledger_meta: dict[str, dict[str, Any]] = {}
     claims: list[ClaimEnvelope] = []
     if (
         isinstance(operation_evidence, dict)
@@ -3035,6 +3313,12 @@ def _value_reconciliation_observations(
                     "evidenceRefs": [ref.model_dump(mode="json") for ref in refs],
                 }
                 commerce_facts.append(fact_observation)
+                ledger_meta[fact_id] = {
+                    "conflictReason": fact.get("conflictReason"),
+                    "providerOrderId": fact.get("providerOrderId"),
+                    "revisionId": fact.get("revisionId"),
+                    "sourceRevisionAt": fact.get("sourceRevisionAt"),
+                }
                 seen_fact_ids.add(fact_id)
                 claims.append(
                     ClaimEnvelope(
@@ -3224,10 +3508,51 @@ def _value_reconciliation_observations(
         if isinstance(operation_evidence, dict)
         else "unknown"
     )
-    has_evidence = bool(commerce_facts or economic_records)
+    order_matches, order_claims = _reconcile_conversions_to_ledger(
+        subject, conversion_inventory, commerce_facts, ledger_meta,
+    )
+    claims.extend(order_claims)
+    # The same completeness rule the commerce value producer applies: an
+    # explicit non-truncated read with no reason, read error, invalid ledger
+    # record or unresolved/invalid order reference.
+    ledger_complete = (
+        isinstance(operation_evidence, dict)
+        and operation_evidence.get("join_basis") == expected_join_basis
+        and operation_evidence.get("evidence_truncated") is False
+        and not operation_evidence.get("reason")
+        and not operation_evidence.get("ledger_read_errors")
+        and not operation_evidence.get("invalid_ledger_records")
+        and not operation_evidence.get("unresolved_order_references")
+        and not operation_evidence.get("invalid_order_reference_count")
+    )
+    inventory_complete = (
+        isinstance(conversion_inventory, dict)
+        and conversion_inventory.get("completeness") == "complete"
+    )
+    reconciled = (
+        bool(order_matches["rows"])
+        and ledger_complete
+        and inventory_complete
+        and all(row["state"] == "matched" for row in order_matches["rows"])
+        and not order_matches["ledgerOrdersWithoutEconomicRecord"]
+    )
+    has_evidence = bool(commerce_facts or economic_records or order_matches["rows"])
     return (
         {
-            "state": "partial" if has_evidence else "unknown",
+            "state": "available" if reconciled else "partial" if has_evidence else "unknown",
+            "reason": (
+                "every_purchase_conversion_matches_its_ledger_order_and_payment_by_exact_id"
+                if reconciled
+                else order_matches["reason"]
+                if not ledger_complete or not inventory_complete or order_matches["rows"]
+                else None
+            ),
+            "orderReconciliation": {
+                **order_matches,
+                "state": "reconciled" if reconciled else "unreconciled",
+                "ledgerReadComplete": ledger_complete,
+                "conversionInventoryComplete": inventory_complete,
+            },
             "subject": {"kind": subject.kind, "id": subject.id},
             "joinBasis": expected_join_basis
             if isinstance(operation_evidence, dict)
@@ -3239,8 +3564,13 @@ def _value_reconciliation_observations(
             "settlementPaymentLinks": settlement_payment_links,
             "economicRecords": economic_records,
             "crossSourceMatch": {
-                "state": "unavailable",
-                "reason": "economic_records_do_not_retain_exact_commerce_order_payment_or_settlement_ids",
+                "state": "exact_order_and_payment_ids" if order_matches["rows"] else "unavailable",
+                "reason": (
+                    "purchase_conversions_matched_to_ledger_by_commerce_order_ref_and_provider_payment_id"
+                    if order_matches["rows"]
+                    else "no_purchase_conversion_with_exact_ledger_ids_for_subject"
+                ),
+                "aggregateEconomicRecords": "computed_aggregates_carry_no_order_ids_and_are_not_matched",
             },
             "limitations": [
                 "commerce_facts_remain_separate_source_observations",
@@ -3396,7 +3726,7 @@ class Economic360Provider:
         # AI execution costs are costs of operating the agent, not positive
         # business value. Keep them observable in their dedicated metric while
         # excluding them from the generic value rollup and its claims.
-        value_records = [record for record in tenant_filtered if not _is_ai_execution_cost(record)]
+        value_records = [record for record in tenant_filtered if _counts_as_value(record)]
 
         # Canonical safe rollup + value diagnostics over business-value records.
         rollup = self._safe_rollup(value_records)
@@ -3454,6 +3784,7 @@ class Economic360Provider:
             request.subject,
             tenant_filtered,
             operation_evidence,
+            conversion_inventory=conversion_inventory,
         )
         operation_evidence_partial = bool(
             operation_evidence
@@ -3512,6 +3843,14 @@ class Economic360Provider:
             self._outcomes_section(tenant_filtered, dep_state, source_partial),
             self._findings_section(warnings, evidence, source_partial),
             await self._agent_mediated_activity_section(request),
+            *_observation_sections(
+                conversion_inventory=conversion_inventory,
+                revenue_adjustments=revenue_adjustments,
+                ltv_observation=ltv_observation,
+                attribution_credits=attribution_credits,
+                value_reconciliation=value_reconciliation,
+            ),
+            await self._reported_trading_section(request),
         ]
         claims = self._build_claims(
             request,
@@ -3552,6 +3891,18 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # A slot whose own read is complete but produced no exact claim (no
+        # qualifying Web2/Web3 payment, no model-reported confidence) is empty,
+        # not available.
+        claimed_slots = {slot for claim in claims for slot in (claim.domainSlotIds or [])}
+        sections = [
+            section.model_copy(update={"slotStates": {
+                slot: ("empty" if state == "available" and slot not in claimed_slots else state)
+                for slot, state in section.slotStates.items()
+            }})
+            if section.slotStates else section
+            for section in sections
+        ]
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,
@@ -3631,7 +3982,7 @@ class Economic360Provider:
         gross_amounts = [_monetary_from_record(record) for record in gross_value_records]
         spend_usd, _ = safe_usd_total(spend_amounts)
         gross_usd, _ = safe_usd_total(gross_amounts)
-        value_records = [record for record in records if not _is_ai_execution_cost(record)]
+        value_records = [record for record in records if _counts_as_value(record)]
         value_usd_records = [
             record
             for record in value_records
@@ -3902,8 +4253,24 @@ class Economic360Provider:
                     or "canonical_attribution_credit_inventory_partial"
                 )
             )
+        # Several Value360 slots bind this one section. Each slot's own read
+        # decides its state, so an unrelated incomplete source (for example AI
+        # execution cost, which has no journey or campaign scope) does not cap
+        # payment value or confidence. Composition still requires each slot's
+        # exact evidence-backed claim.
+        slot_states: dict[str, str] = {}
+        if operation_evidence is not None:
+            operations_complete = (
+                not operation_evidence_partial
+                and operation_evidence.get("completeness") != "unknown"
+            )
+            for slot in (VALUE_WEB2_SLOT_ID, VALUE_WEB3_SLOT_ID):
+                slot_states[slot] = "available" if operations_complete else "degraded"
+        if attribution_credits.get("state") in {"available", "degraded"}:
+            slot_states[VALUE_CONFIDENCE_SLOT_ID] = str(attribution_credits["state"])
         return ProjectionSection(
             id="evidence",
+            slotStates=slot_states or None,
             state=(
                 "degraded"
                 if source_partial
@@ -4074,6 +4441,89 @@ class Economic360Provider:
             warnings=[content["reason"]] if state in {"degraded", "unknown"} and content.get("reason") else None,
         )
 
+    async def _reported_trading_section(self, request: ProjectionRequest) -> ProjectionSection:
+        """reported_trading — trading reported for a person or agent (WO-18, ADR-015).
+
+        Read from trading observations brokers, exchanges and the tenant's own bots
+        report, under the same visibility rules as the profile reads. Modes stay
+        apart (backtest, practice, paper, live, unknown): nothing is summed across
+        them and no return is computed. Amounts and results are as reported."""
+        title = "Reported trading"
+        section_id = "reported_trading"
+        if request.subject.kind not in _REPORTED_TRADING_SUBJECTS:
+            return ProjectionSection(
+                id=section_id, state="not_applicable", title=title,
+                content={"reason": "reported_trading_applies_to_person_and_agent_subjects"},
+            )
+        from connectors.external_account_observability.trading import observed_instant
+        from identity.profile.trading import recent_activity, summarize_activity
+
+        # A requested window bounds the read before its limits (strictly after
+        # ``from``, strictly before ``to``), so a historical window never shows
+        # recent results. A bound that is not a timezone-aware instant is not
+        # guessed at: the section is unknown.
+        time_range = request.timeRange
+        after = observed_instant(time_range.from_) if time_range and time_range.from_ else None
+        before = observed_instant(time_range.to) if time_range and time_range.to else None
+        time_scope = {
+            "mode": "explicit_observed_at_window" if time_range else "newest_reports",
+            "boundarySemantics": "strictly_after_from_and_strictly_before_to",
+            "fromExclusive": time_range.from_ if time_range else None,
+            "toExclusive": time_range.to if time_range else None,
+        }
+        if time_range and ((time_range.from_ and after is None) or (time_range.to and before is None)):
+            return ProjectionSection(
+                id=section_id, state="unknown", title=title,
+                content={"reason": "reported_trading_time_range_invalid", "timeScope": time_scope},
+                warnings=["reported_trading_time_range_invalid"],
+            )
+        try:
+            activity = await recent_activity(request.tenantId, request.subject.id, after=after, before=before)
+        except Exception:  # noqa: BLE001 - source failure is unknown, never empty
+            activity = {"state": "unavailable", "reason": "store_unavailable", "items": []}
+        state = {"available": "available", "empty": "empty",
+                 "suppressed": "suppressed"}.get(activity.get("state"), "unknown")
+        if state == "available" and activity.get("truncated"):
+            state = "degraded"
+        items = activity.get("items") or []
+        content: dict[str, Any] = {
+            **summarize_activity(items),
+            "shown": activity.get("shown", 0),
+            "suppressed": activity.get("suppressed", 0),
+            "truncated": bool(activity.get("truncated")),
+            "positionsAndResults": [
+                {"observationId": i["observation_id"], "kind": i["kind"], "mode": i["mode"],
+                 "observedAt": i["observed_at"], "provider": i["provider"],
+                 "instrument": i.get("instrument"), "details": i.get("details") or {}}
+                for i in items if i["kind"] in _REPORTED_TRADING_RESULT_KINDS
+            ][:_MAX_REPORTED_TRADING_RESULTS],
+            "timeScope": time_scope,
+            # Each shown report is evidence for the slot: the composer binds
+            # content only when it carries recognised evidence references.
+            "evidence": [
+                EvidenceRef(
+                    id=i["observation_id"], type="event", source="trading_observations",
+                    observedAt=i["observed_at"],
+                    uri=f"store://trading_observations/{quote(i['observation_id'], safe='')}",
+                ).model_dump(mode="json", by_alias=True, exclude_none=True)
+                for i in items
+            ],
+            "executionByAether": False,
+            "verified": False,
+            "note": "Reported by the source; modes are kept apart and no return is computed.",
+        }
+        if state == "unknown":
+            content["reason"] = activity.get("reason") or "reported_trading_unavailable"
+        warnings = None
+        if state == "unknown":
+            warnings = [content["reason"]]
+        elif state == "degraded":
+            warnings = ["reported_trading_history_truncated"]
+        return ProjectionSection(
+            id=section_id, state=state, title=title,  # type: ignore[arg-type]
+            content=content, warnings=warnings,
+        )
+
     def _findings_section(
         self,
         warnings: list[EconomicWarning],
@@ -4150,7 +4600,7 @@ class Economic360Provider:
         value_evidence = [
             ref
             for record in records
-            if not _is_ai_execution_cost(record)
+            if _counts_as_value(record)
             for ref in [_evidence_from_record(record)]
             if ref is not None
         ]
@@ -4184,7 +4634,7 @@ class Economic360Provider:
             unpriced_refs = [
                 ref
                 for record in records
-                if not _is_ai_execution_cost(record)
+                if _counts_as_value(record)
                 for ref in [_evidence_from_record(record)]
                 if ref is not None
             ][:5]

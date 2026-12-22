@@ -24,6 +24,11 @@ source_files:
   - services/api/workers/runtime/consumer_specs.py
   - services/api/shared/plans/service_catalog.py
   - config/storage_policies.yaml
+reviewed_source_commits:
+  - commit: "7a8c1db94"
+    reason: "Reviewed a581439c6 and 7a8c1db94 (Workstream B origin attribution): main.py only mounts the origin router beside the agent correlation router when agent correlation is enabled and adds X-Aether-Origin-Receipt to the CORS expose list; nothing this doc describes changed, so no body change was required."
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; financial observability wiring and baselines are unchanged.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/readiness/features/agentic-x402.yaml": "sha256:ec203e0b0e415c0687560b3789381b3a3a299f3aa9191f7e80455457cb6fd6d1"
   "config/readiness/features/card-linked-payments.yaml": "sha256:9ca83bcafa071741b917fc51ed0aa254df4edd16e08a32f444b01062b413454a"
@@ -32,13 +37,13 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:0d039cd6c9a8b9a9acdbdf4f39f935fa22b6126929f3e0f6661891982d5dd022"
-  "docs/_generated/adapter-certification-matrix.json": "sha256:30c99f26bb77d405851ce92caa915c358988e140e290808a21d538f594fdc7de"
-  "services/api/config/settings.py": "sha256:2536c1ddf856b7674a693bfc142c2dafec74499bd5430dda22d564365d7a0cf0"
-  "services/api/main.py": "sha256:a70c70ae4201523e1162a5b93f95f5a8785f5d9f1a214d8fbd0d0be4f45ce8e3"
+  "config/storage_policies.yaml": "sha256:1dba5ef5798ce4aaf2e050e3ca44d2251225431d7aaf3a1830774d9d30e8593a"
+  "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
-  "services/api/workers/runtime/consumer_specs.py": "sha256:c78159537971b6e5eeb0ef86cd982118f47f34f82349e86f5f4536872137c5d5"
-  "services/api/workers/runtime/specs.py": "sha256:bed3da6f0117ac5a47f856c6405b6e2553bf0ad568c740e5716d14f3c0b9b884"
+  "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
+  "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
 
 # Financial Observability Baseline Manifest
@@ -109,17 +114,18 @@ conservative relative to its code and tests (§4).
 | Interoperability intelligence | main, staging, development | 80/50, `RUNTIME_INTEGRATED`, achieved | `INFRASTRUCTURE_WAITING` | financial-platform |
 | Agentic x402 and agent lifecycle | main, staging, development | 100/100, `VERIFIED`, achieved | `ENVIRONMENT_VALIDATION_PENDING` | agent-platform |
 | Wallet ownership evidence | main, staging, development | No dedicated readiness record | Staging validation | platform / identity |
-| Prediction markets | development only | No readiness record | Provider credentials, promotion | Unassigned |
+| Prediction markets and event contracts | main, staging, development (account links and propagation lens on development) | No readiness record | Tenant-linked live validation, owner | Unassigned |
 | Financial credential turnkey | main, staging, development | 100/100, `CREDENTIAL_TURNKEY`, achieved | `CREDENTIAL_WAITING` | financial-platform |
-| Provider certification | main, staging, development | 28 providers, all `credential_waiting` | Provider credentials | financial-platform |
+| Provider certification | main, staging, development | 32 providers on development (Bybit, Coinbase Futures and Kalshi derivatives adapters added; main and staging were 28 at the last check), all `credential_waiting` | Provider credentials | financial-platform |
 
 ### 2.1 Payment rail observability
 
 - **Implementation evidence:** routes under `/v1/integrations/providers` and
   `/v1/integrations/webhooks/payment-rails`; Kyber diagnostics under
   `/v1/admin/kyber/payment-rails`; `payment_rail_sync`,
-  `payment_canonical_repair`, `payment_alert_eval`, and
-  `x402_settlement_reconciliation` workers; Silver/Gold storage policies.
+  `payment_canonical_repair` and `payment_alert_eval` workers; Silver/Gold
+  storage policies. (The x402 settlement reconciliation worker was retired
+  with the commerce control plane, ADR-012.)
 - **Stripe:** `payment_intent.succeeded` normalizes only with a verified
   signature; the webhook returns 503 rather than accepting unsigned traffic when
   the secret or SDK is absent (#812). Reconciliation requires exact order
@@ -181,10 +187,12 @@ conservative relative to its code and tests (§4).
 
 ### 2.6 Agentic x402 and agent lifecycle
 
-- **Implementation evidence:** `x402-lifecycle-projection` consumes server-owned
-  commerce topics; the ingestion worker projects validated SDK lifecycle
-  observations; the agent execution consumer applies source-authority rules.
-  Repositories are tenant-scoped; eight lifecycle consumer tests pin
+- **Implementation evidence:** `x402-lifecycle-projection` consumes only the
+  settlement topics emitted by the x402 settlement observer after on-chain
+  verification (ADR-012); the ingestion worker projects validated SDK lifecycle
+  observations. Agent run state comes from the Silver AgentExecutionProjector;
+  the former backend agent execution consumer was retired. Repositories are
+  tenant-scoped; the lifecycle consumer and settlement observer tests pin
   registration and authority behavior.
 - **Correction in this change:** the readiness record previously said no
   consumer existed and scored runtime wiring false. It now records 100%
@@ -205,17 +213,42 @@ conservative relative to its code and tests (§4).
   verification token key in hosted environments.
 - **Owner:** `platform` / `identity`, operated by `platform-ops`.
 
-### 2.8 Prediction markets
+### 2.8 Prediction markets and event contracts
 
-- **Implementation evidence:** development-only `services/api/value/prediction_markets/`,
-  `/v1/prediction-markets` normalize/read routes, Polymarket and Kalshi
-  normalizers, and migration `20261023_prediction_market_observations` (#817,
-  #830).
-- **Limits:** not on main or staging; no readiness feature record, no worker, no
-  Aether/Kyber page, no service-catalog or meter entry. Both adapters are
-  `credential_waiting` and accept caller-submitted payloads only; live polling
-  and order execution are unsupported.
-- **Activation:** promotion, credentials, and an assigned owner.
+- **Implementation evidence:** `services/api/value/prediction_markets/`
+  (observation store, `/v1/prediction-markets` normalize/read routes, migration
+  `20261023_prediction_market_observations`, #817, #830) on main and staging.
+  On development, event contracts are derivatives instruments
+  (`value/derivatives/event_contracts.py`): the market normalizers moved there,
+  Kalshi reads its current `last_price_dollars` / `volume_fp` fields, and a
+  Polymarket read-only account adapter (`adapters/polymarket.py`, Data API v2
+  trades and positions by public wallet) is registered as a venue adapter.
+  Tenant venue account links (`value/derivatives/account_links.py`,
+  `/v1/derivatives/account-links`) scope account data to a verified subject,
+  and the propagation lens (`intelligence/propagation/`,
+  `/v1/social360/propagation`) derives first-entry adoption, exposure paths,
+  and an inferred organic/viral/coordinated classification for one tenant's
+  linked users. Each link provisions a provider connection and a data-rights
+  grant; linked-account sync and tenant-pushed fills go through provider raw
+  rights admission, and propagation uses only admitted fills. Propagation runs
+  need the `derivatives.enabled` entitlement, are metered, and can be saved
+  (with staleness checks, recompute and DSR erasure). Pseudonymized
+  live captures from public Hyperliquid and Polymarket endpoints are replayed
+  in tests.
+- **Limits:** no readiness feature record, no worker, no Aether/Kyber page, no
+  service-catalog or meter entry. The market observation adapters accept
+  caller-submitted payloads only. Venue account adapters read public wallet
+  activity only when a governed tenant link exists, and no tenant-linked
+  staging run has been recorded. Nothing writes the global
+  `derivatives_markets` reference registry yet, and `derivatives_fills`
+  references it, so synced fills need market reference rows before PostgreSQL
+  accepts them. Kalshi account data is read with a member's read-only key
+  (signed requests) through a key link; live market polling and order
+  execution are unsupported.
+- **Activation:** `AETHER_VENUE_ACCOUNT_LINKS_ENABLED` and
+  `AETHER_PROPAGATION_LENS_ENABLED` default off in settings and are turned on
+  in the staging manifest (off in production). Still needed: a staging
+  rehearsal with linked accounts and an assigned owner.
 - **Owner:** unassigned; proposed `financial-platform`.
 
 ### 2.9 Financial credential turnkey
@@ -233,8 +266,12 @@ conservative relative to its code and tests (§4).
 
 - **Implementation evidence:** generated matrix at
   `docs/_generated/adapter-certification-matrix.json`.
-- **Current state:** 28 first-release providers, all `credential_waiting`, zero
-  live. Domains: communications 8, derivatives 4, interop 7, payments 5,
+- **Current state:** 32 first-release providers on development, all
+  `credential_waiting`, zero live. Domains: communications 8, derivatives 8
+  (five venue adapters read account activity by public wallet and need a
+  tenant wallet link rather than a credential; Kalshi, Bybit and Coinbase
+  Financial Markets futures need the member's read-only key, and Coinbase also
+  accepts an OAuth link through the Aether-hosted app), interop 7, payments 5,
   prediction_market 2, stablecoin_chain 2. No import errors.
 - **Rule:** `credential_waiting` is not production-ready. The generated matrix is
   authoritative for counts and per-provider state; the guide no longer hardcodes
@@ -245,17 +282,19 @@ conservative relative to its code and tests (§4).
 ### 3.1 Rollout flags
 
 All flagship economic flags default off except the card-linked restriction and
-PII blocks, which default on.
+PII blocks, which default on. The staging manifest turns on
+`AETHER_VENUE_ACCOUNT_LINKS_ENABLED` and `AETHER_PROPAGATION_LENS_ENABLED`.
 
 | Domain | Flags |
 |---|---|
 | Payment rails | `AETHER_PAYMENT_RAILS_ENABLED`, `AETHER_PROVIDER_{PRIVY,STRIPE,COINBASE,MOONPAY,BRIDGE}_ENABLED`, `KYBER_PAYMENT_RAILS_ENABLED`, webhook consent/rate-limit/quarantine, canonical outbox/repair, credential authority, usage metering, alert evaluation |
 | Card-linked | `AETHER_CARD_LINKED_PAYMENT_RAILS_ENABLED`, `AETHER_PAYMENTSCAN_{CATALOG,BENCHMARKS}_ENABLED`, `AETHER_CARD_LINKED_{PROFILE360,CAMPAIGN_ATTRIBUTION,CLUSTERING}_ENABLED`, `KYBER_CARD_LINKED_PAYMENT_RAILS_ENABLED`, `AETHER_CARD_LINKED_{EU,APAC}_RESTRICTED_MODE` (default on), `AETHER_CARD_LINKED_PROVIDER_PII_BLOCK` (default on) |
-| Derivatives | `AETHER_DERIVATIVES_{RUNTIME,RECONCILIATION,PNL,PROFILE360,API,NOESIS}_ENABLED`, `KYBER_DERIVATIVES_OPS_ENABLED` |
+| Derivatives | `AETHER_DERIVATIVES_{RUNTIME,RECONCILIATION,PNL,PROFILE360,API,NOESIS}_ENABLED`, `KYBER_DERIVATIVES_OPS_ENABLED`, `AETHER_VENUE_ACCOUNT_LINKS_ENABLED` |
 | Stablecoin | `AETHER_STABLECOIN_{INTELLIGENCE,INGESTION,VALUATION,FLOWS,PROFILE360,API,NOESIS,KILL_SWITCH,USAGE_METERING}_ENABLED` |
 | Interop | `AETHER_INTEROP_{INGESTION,ADAPTERS,LAYERZERO,GRAPH,PROFILE360,API,NOESIS}_ENABLED`, `KYBER_INTEROP_OPS_ENABLED` |
 | Prediction | `AETHER_PREDICTION_MARKET_INGESTION_ENABLED`, `AETHER_PROVIDER_{POLYMARKET,KALSHI}_ENABLED` |
-| x402 graph | `IG_X402_LAYER`; `COMMERCE_CONTROL_PLANE_ENABLED` defaults on |
+| Propagation lens | `AETHER_PROPAGATION_LENS_ENABLED` |
+| x402 graph | `IG_X402_LAYER` (capture plus on-chain settlement observation; no control plane flag) |
 
 ### 3.2 Routes
 
@@ -263,14 +302,16 @@ PII blocks, which default on.
 |---|---|
 | Payment rails | `/v1/integrations/providers`, `/v1/integrations/webhooks/payment-rails`, `/v1/admin/kyber/payment-rails` |
 | Card-linked | `/v1/integrations/providers/payment-rails/card-linked`, `/v1/admin/kyber/payment-rails/card-linked`, `/v1/kyber/card-linked/graph-projection` |
-| Derivatives | `/v1/derivatives`, `/v1/derivatives/runtime`, `/v1/admin/kyber/derivatives` |
+| Derivatives | `/v1/derivatives` (including `/v1/derivatives/account-links`), `/v1/derivatives/runtime`, `/v1/admin/kyber/derivatives` |
 | Stablecoin | `/v1/stablecoins`, `/v1/admin/kyber/stablecoins` |
 | Interop | `/v1/interoperability`, `/v1/admin/kyber/interop` |
-| Prediction markets | `/v1/prediction-markets` (development only) |
+| Prediction markets | `/v1/prediction-markets` |
+| Propagation lens | `/v1/social360/propagation` |
 | x402 | `/v1/x402` |
 | Wallet | `/v1/identity/verification/wallet/challenges` |
 
-Card-linked and prediction routes fail closed behind disabled flags. The
+Card-linked, prediction, account-link, and propagation routes fail closed
+behind disabled flags. The
 card-linked graph-projection operator plane is mounted unconditionally but each
 route re-checks the Kyber flag.
 
@@ -281,7 +322,6 @@ route re-checks the Kyber flag.
 | `payment_rail_sync` | payment rails / card-linked Gold |
 | `payment_canonical_repair` | payment rails |
 | `payment_alert_eval` | payment rails |
-| `x402_settlement_reconciliation` | x402 |
 | `card_linked_graph_outbox` | card-linked graph projection |
 | `stablecoin_provider_polling` | stablecoin |
 | `interop_scan` | interoperability |
@@ -310,8 +350,10 @@ No prediction-market worker exists.
 
 - Storage policies exist for `card_linked_*` (audit, benchmarks, flow facts,
   flows, provider health, reconciliation), `prediction_market_observations`,
-  `derivatives_*`, `stablecoin_*`, and `silver_x402_flow_facts`;
-  `check_storage_policies.py` passes 482 checks.
+  `derivatives_*`, `venue_account_links` (development; consent-invalidated and
+  erased by the `venue_account_links` DSR plane), `stablecoin_*`, and
+  `silver_x402_flow_facts`; `check_storage_policies.py` passes 505 checks on
+  development.
 - Aether reads: payment rails (including card-linked section), Campaign360
   card-linked outcomes, derivatives, stablecoins, interop, agent 360. Kyber
   reads: payment rails and card-linked diagnostics, derivatives, stablecoins,

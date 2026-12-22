@@ -153,10 +153,10 @@ async def test_episode_risk_flags_join_exact_subject_and_preserve_evidence_and_e
     ]
     risk_flags = _section(result, "risk_flags").content
     assert "riskFlags" not in _section(result, "outcomes").content
-    assert risk_flags["state"] == "degraded"
+    assert risk_flags["state"] == "available"
     assert risk_flags["coverage"] == "exact_episode_primary_subject_signals_only"
     assert risk_flags["subject"] == {"kind": SUBJECT_KIND, "id": SUBJECT_ID}
-    assert risk_flags["count"] is None
+    assert risk_flags["count"] == 1
     assert risk_flags["observedCount"] == 1
     assert risk_flags["flags"][0]["signalId"] == "signal-1"
     assert risk_flags["flags"][0]["claimState"] == "inferred"
@@ -168,7 +168,7 @@ async def test_episode_risk_flags_join_exact_subject_and_preserve_evidence_and_e
     assert risk_flags["policy"]["state"] == "unknown"
 
     slot = _section(result, "summary").content["requiredSlotCoverage"]["risk_flags"]
-    assert slot["state"] == "degraded"
+    assert slot["state"] == "available"
     assert slot["coverage"] == "exact_episode_primary_subject_signals_only"
     assert {ref["id"] for ref in slot["evidenceRefs"]} == {
         "signal-1",

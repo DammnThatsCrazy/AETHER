@@ -25,11 +25,23 @@ from shared.intelligence_projections.generated_registry import (
     PRODUCT_360_SURFACE_DEFINITIONS,
 )
 
+#: (surface, subject kind) pairs whose frames may attach agent-to-agent communication.
+AGENT_COMMUNICATION_READ_SCOPES = frozenset({
+    ("agent360", "agent"), ("execution360", "execution"), ("execution360", "workflow_run"),
+    ("communications360", "agent"), ("communications360", "message"),
+})
+
+#: (surface, subject kind) pairs whose frames may attach work evidence (WO-17).
+WORK_EVIDENCE_READ_SCOPES = frozenset({
+    ("agent360", "agent"), ("execution360", "execution"), ("execution360", "workflow_run"),
+})
+
 
 # Authority references are intentionally mapped in code rather than guessed
 # from caller-controlled purpose strings. A new catalog reference must receive
 # an explicit authorization domain before its content can be read.
 AUTHORITY_DOMAIN_BY_REF: dict[str, str] = {
+    "account_subscription_contracts": "billing",
     "actions": "actions",
     "agent_access": "governance",
     "agent_entities": "profile",
@@ -144,6 +156,21 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Projection sections a delegated MCP OAuth session may not read through a
+# frame. Parity with the direct routes kept off delegated sessions
+# (``_NOT_DELEGATED_CAPABILITIES`` in the middleware): reported trading is
+# consent-gated financial activity, so a frame must not become a side door.
+NOT_DELEGATED_SECTIONS = frozenset({"reported_trading"})
+DELEGATED_CREDENTIAL_CLASSES = frozenset({"mcp_oauth"})
+
+
+def _slot_binds_not_delegated_section(slot: dict[str, Any]) -> bool:
+    for binding in slot.get("projectionBindings") or ():
+        if isinstance(binding, dict) and NOT_DELEGATED_SECTIONS.intersection(binding.get("sectionIds") or ()):
+            return True
+    return False
+
+
 class RequestAccessPolicyEvaluator:
     """Evaluate frame and slot reads using the authenticated request actor."""
 
@@ -185,20 +212,80 @@ class RequestAccessPolicyEvaluator:
             evaluatedAt=_utc_now_iso(),
         )
 
+    async def evaluate_agent_communication_read(
+        self, frame_request: Experience360FrameRequest
+    ) -> Experience360PolicyDisposition:
+        """Server-derived ``agent_communication`` read decision (WO-15).
+
+        Parity with the ``/v1/agent-communications`` metadata reads: the caller
+        must hold the communication metadata permission on the frame's own
+        tenant. Agent, Execution and Communications 360 attach agent-to-agent
+        communication only under this decision; the frame body cannot supply it.
+        """
+        from shared.agent_communication.contracts import METADATA_PERMISSION
+
+        actor = tenant_actor(self._request)
+        if actor.tenant_id != frame_request.tenantId or (
+                frame_request.surfaceId, frame_request.subject.kind) not in AGENT_COMMUNICATION_READ_SCOPES:
+            raise ValueError("agent communication policy scope mismatch")
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        has_permission = getattr(tenant, "has_permission", None)
+        allowed = bool(
+            tenant is not None
+            and str(getattr(tenant, "tenant_id", "")) == frame_request.tenantId
+            and callable(has_permission)
+            and has_permission(METADATA_PERMISSION)
+        )
+        return Experience360PolicyDisposition(
+            state="allowed" if allowed else "denied",
+            policyIds=[f"tenant_permission:{METADATA_PERMISSION}"],
+            reasonCodes=["access_granted" if allowed else "access_denied"],
+            evaluatedAt=_utc_now_iso(),
+        )
+
+    async def evaluate_work_evidence_read(
+        self, frame_request: Experience360FrameRequest
+    ) -> Experience360PolicyDisposition:
+        """Server-derived ``work_evidence`` read decision (WO-17).
+
+        Parity with the ``/v1/work-evidence`` reads: the caller must hold
+        ``analytics`` on the frame's own tenant. Agent and Execution 360 attach
+        work evidence only under this decision; the frame body cannot supply it.
+        """
+        actor = tenant_actor(self._request)
+        if actor.tenant_id != frame_request.tenantId or (
+                frame_request.surfaceId, frame_request.subject.kind) not in WORK_EVIDENCE_READ_SCOPES:
+            raise ValueError("work evidence policy scope mismatch")
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        has_permission = getattr(tenant, "has_permission", None)
+        allowed = bool(
+            tenant is not None
+            and str(getattr(tenant, "tenant_id", "")) == frame_request.tenantId
+            and callable(has_permission)
+            and has_permission("analytics")
+        )
+        return Experience360PolicyDisposition(
+            state="allowed" if allowed else "denied",
+            policyIds=["tenant_permission:analytics"],
+            reasonCodes=["access_granted" if allowed else "access_denied"],
+            evaluatedAt=_utc_now_iso(),
+        )
+
     async def evaluate_agent_behavior_read(
         self, frame_request: Experience360FrameRequest
     ) -> Experience360PolicyDisposition:
         """Server-derived ``agent_behavior`` read decision.
 
         Used by Agent 360 behavior sections and by Profile 360's
-        ``agent_delegations`` (the agents acting for a person). Parity with ``GET /v1/agent/agents/{agent_ref}/behavior``: the caller
+        ``agent_delegations`` (the agents acting for a person), and by every slot
+        of Choice 360. Parity with ``GET /v1/agent/agents/{agent_ref}/behavior``: the caller
         must hold ``agent:manage`` on the frame's own tenant. The frame body
         cannot supply this decision; only the authenticated request can.
         """
         actor = tenant_actor(self._request)
         scope = (frame_request.surfaceId, frame_request.subject.kind)
         if actor.tenant_id != frame_request.tenantId or scope not in {
-            ("agent360", "agent"), ("profile360", "entity"),
+            ("agent360", "agent"), ("profile360", "entity"), ("choice360", "decision"),
         }:
             raise ValueError("agent behavior policy scope mismatch")
         tenant = getattr(getattr(self._request, "state", None), "tenant", None)
@@ -271,6 +358,13 @@ class RequestAccessPolicyEvaluator:
             if frame_request.requestedSlotIds is None
             else set(frame_request.requestedSlotIds)
         )
+        tenant = getattr(getattr(self._request, "state", None), "tenant", None)
+        delegated = str(getattr(tenant, "credential_class", "") or "") in DELEGATED_CREDENTIAL_CLASSES
+        not_delegated_slots = {
+            slot["id"] for slot in slot_definitions
+            if isinstance(slot, dict) and isinstance(slot.get("id"), str)
+            and _slot_binds_not_delegated_section(slot)
+        }
         domains_by_slot: dict[str, set[str]] = {}
         unresolved_by_slot: set[str] = set()
         for slot in slot_definitions:
@@ -313,6 +407,14 @@ class RequestAccessPolicyEvaluator:
 
         slot_dispositions: dict[str, Experience360PolicyDisposition] = {}
         for slot_id in sorted(requested):
+            if delegated and slot_id in not_delegated_slots:
+                slot_dispositions[slot_id] = Experience360PolicyDisposition(
+                    state="denied",
+                    policyIds=["delegated_credential_restriction"],
+                    reasonCodes=["not_available_to_delegated_sessions"],
+                    evaluatedAt=evaluated_at,
+                )
+                continue
             if slot_id in unresolved_by_slot or slot_id not in domains_by_slot:
                 slot_dispositions[slot_id] = Experience360PolicyDisposition(
                     state="unknown",

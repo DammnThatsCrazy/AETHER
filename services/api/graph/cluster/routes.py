@@ -13,9 +13,11 @@ Routes:
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -57,6 +59,10 @@ MEMBER_EDGE_TYPES = frozenset({
     EdgeType.MEMBER_OF_CLUSTER,
     EdgeType.MEMBER_OF,
 })
+
+# Clusters of one type read at once; at this many, a list says it is partial.
+CLUSTER_READ_LIMIT = 5000
+MEMBER_READS_AT_ONCE = 20
 
 
 # ── Models ────────────────────────────────────────────────────────────────────
@@ -141,12 +147,23 @@ class ClusterGeographySummary(BaseModel):
     region_distribution: dict[str, int] = Field(default_factory=dict)
     primary_country: Optional[str] = None
     geo_concentration_score: float = 0.0
+    # C3: counts are distinct members with a governed location fact; buckets
+    # below the minimum group size ``k`` are hidden and only counted here.
+    located_members: int = 0
+    suppressed_buckets: int = 0
+    k: Optional[int] = None
+    source: str = "location_facts"
 
 
 class ClusterPageMeta(BaseModel):
     total: int
     limit: int
     cursor: Optional[str] = None
+
+
+class ClusterListMeta(ClusterPageMeta):
+    # True when a cluster type has more clusters than one read returns.
+    partial: bool = False
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -189,11 +206,12 @@ def _vertex_to_record(v: Vertex, tenant_id: str, member_count: int = 0) -> Clust
 
 
 async def _get_tenant_cluster_vertices(
-    tenant_id: str, graph: GraphClient
+    tenant_id: str, graph: GraphClient, cluster_type: Optional[str] = None
 ) -> list[Vertex]:
-    """Return all cluster vertices belonging to the tenant."""
-    tenant_verts = await graph.get_vertices_for_tenant(tenant_id, limit=5000)
-    return [v for v in tenant_verts if v.vertex_type in CLUSTER_VERTEX_TYPES]
+    """The tenant's cluster vertices, read by type so other vertices cannot crowd them out."""
+    types = CLUSTER_VERTEX_TYPES if cluster_type is None else CLUSTER_VERTEX_TYPES & {cluster_type}
+    return [v for t in sorted(types) for v in await graph.get_vertices_for_tenant(
+        tenant_id, limit=CLUSTER_READ_LIMIT, vertex_type=t)]
 
 
 async def _get_cluster_vertex(
@@ -222,25 +240,16 @@ async def _get_cluster_member_vertices(
         other_id = e.from_vertex_id if e.to_vertex_id == cluster_id else e.to_vertex_id
         member_ids.add(other_id)
 
-    # Also check edges going *from* each potential member to this cluster
-    # (handles cases where edges are indexed by entity vertex)
-    scoped_verts = await graph.get_vertices_for_tenant(tenant_id, limit=5000)
-    tenant_verts = {
-        v.vertex_id: v for v in scoped_verts
-        if v.vertex_type not in CLUSTER_VERTEX_TYPES
-    }
+    # Members are read by id, so a member is found however large the tenant is,
+    # and a vertex of another tenant is never returned.
+    reads = asyncio.Semaphore(MEMBER_READS_AT_ONCE)
 
-    # Check outbound edges from each entity vertex pointing to this cluster
-    for vid, v in tenant_verts.items():
-        if vid in member_ids:
-            continue
-        vert_edges = await graph.get_edges(vid, direction="out")
-        for e in vert_edges:
-            if e.edge_type in MEMBER_EDGE_TYPES and e.to_vertex_id == cluster_id:
-                member_ids.add(vid)
-                break
+    async def read(vertex_id: str) -> Optional[Vertex]:
+        async with reads:
+            return await graph.get_vertex_for_tenant(tenant_id, vertex_id)
 
-    return [v for vid, v in tenant_verts.items() if vid in member_ids]
+    found = await asyncio.gather(*(read(vertex_id) for vertex_id in sorted(member_ids)))
+    return [v for v in found if v is not None and v.vertex_type not in CLUSTER_VERTEX_TYPES]
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -256,9 +265,8 @@ async def list_clusters(
 ) -> APIResponse:
     _require(request, tenant_id)
 
-    clusters = await _get_tenant_cluster_vertices(tenant_id, graph)
-    if cluster_type:
-        clusters = [v for v in clusters if v.vertex_type == cluster_type]
+    clusters = await _get_tenant_cluster_vertices(tenant_id, graph, cluster_type or None)
+    partial = max(Counter(v.vertex_type for v in clusters).values(), default=0) >= CLUSTER_READ_LIMIT
 
     total = len(clusters)
     offset = _cursor_decode(cursor) if cursor else 0
@@ -268,7 +276,7 @@ async def list_clusters(
     records = [_vertex_to_record(v, tenant_id).model_dump() for v in page]
     return APIResponse(data={
         "clusters": records,
-        "meta": ClusterPageMeta(total=total, limit=limit, cursor=next_cursor).model_dump(),
+        "meta": ClusterListMeta(total=total, limit=limit, cursor=next_cursor, partial=partial).model_dump(),
     }).to_dict()
 
 
@@ -644,20 +652,35 @@ async def get_cluster_geography(
     await _get_cluster_vertex(cluster_id, tenant_id, graph)
     members = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
 
-    country_dist: dict[str, int] = {}
-    region_dist: dict[str, int] = {}
-    for m in members:
-        props = m.properties
-        country = props.get("country") or props.get("geo_country")
-        region = props.get("region") or props.get("geo_region")
-        if country:
-            country_dist[country] = country_dist.get(country, 0) + 1
-        if region:
-            region_dist[region] = region_dist.get(region, 0) + 1
+    from graph.geo.location_facts import location_fact_repo
+    from graph.geo.location_policy import TenantLocationPolicyRepository, suppression_threshold
 
-    primary_country = max(country_dist, key=lambda k: country_dist[k]) if country_dist else None
-    total = sum(country_dist.values())
-    concentration = (country_dist[primary_country] / total) if primary_country and total > 0 else 0.0
+    countries: dict[str, set[str]] = {}
+    regions: dict[str, set[str]] = {}
+    roles: set[str] = set()
+    located: set[str] = set()
+    for m in members:
+        for row in await location_fact_repo.active_facts_for_subject(tenant_id, "entity", m.vertex_id):
+            region = row.get("region") or {}
+            country = region.get("country_code")
+            if not country:
+                continue
+            located.add(m.vertex_id)
+            roles.add(str(row.get("role") or ""))
+            countries.setdefault(country, set()).add(m.vertex_id)
+            admin = (region.get("region_id") if region.get("region_type") == "admin_region"
+                     else region.get("parent_region_id"))
+            if admin and str(admin).startswith("geo:admin_region:"):
+                regions.setdefault(str(admin).rsplit(":", 1)[-1], set()).add(m.vertex_id)
+
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    k = max((suppression_threshold(r, len(members), policy) for r in roles or {""}), default=None)
+    country_dist = {c: len(ids) for c, ids in countries.items() if len(ids) >= (k or 0)}
+    region_dist = {r: len(ids) for r, ids in regions.items() if len(ids) >= (k or 0)}
+    hidden = (len(countries) - len(country_dist)) + (len(regions) - len(region_dist))
+
+    primary_country = max(country_dist, key=lambda c: country_dist[c]) if country_dist else None
+    concentration = (country_dist[primary_country] / len(located)) if primary_country and located else 0.0
 
     summary = ClusterGeographySummary(
         cluster_id=cluster_id,
@@ -665,5 +688,8 @@ async def get_cluster_geography(
         region_distribution=region_dist,
         primary_country=primary_country,
         geo_concentration_score=concentration,
+        located_members=len(located),
+        suppressed_buckets=hidden,
+        k=k if located else None,
     )
     return APIResponse(data=summary.model_dump()).to_dict()

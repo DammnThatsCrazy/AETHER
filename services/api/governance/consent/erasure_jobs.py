@@ -509,6 +509,21 @@ async def _run_completeness_planes(
             "social_relationship_evidence_events",
             "agent_lineage_projection",
             "pattern_discovery",
+            "venue_account_links",
+            "propagation_runs",
+            "semantic_facts",
+            "agentic_observability_records",
+            "financial_holdings_records",
+            "agent_correlation_records",
+            "agent_communication_records",
+            "agent_session_records",
+            "ai_visibility_records",
+            "work_evidence_records",
+            "intelligence_subject_findings",
+            "activity_session_episodes",
+            "subject_computed_results",
+            "subject_app_state",
+            "audit_subject_pseudonyms",
         )
     ))
     try:

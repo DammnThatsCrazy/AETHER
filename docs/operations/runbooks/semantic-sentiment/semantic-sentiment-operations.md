@@ -16,7 +16,7 @@ canonical_owner: platform-intelligence@aether
 estimated_read_minutes: 6
 source_hashes:
   "services/api/alembic/versions/20260702_semantic_sentiment.py": "sha256:2d092c70599288b4966360b916e2c2c20a1110829524e828a4126fd9ebd3e426"
-  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:ef8111c1a47c24b70b05b9ffc99439c05b6ad7e6d43c44c5c27149848bd590d5"
+  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:c40c52f8da950cb6aaa5099b4158e7a74aaaa48e85272f49a8fcb6ba7ecd4a2a"
 ---
 
 # Semantic-Sentiment Operations Runbook
@@ -27,6 +27,17 @@ source_hashes:
 2. Confirm active model versions and abstention rate.
 3. Keep classification in deterministic fallback or abstain; do not fabricate sentiment.
 4. Reprocess bounded tenant/time windows after recovery.
+
+## Memory write refused
+
+`POST /v1/semantic/memory/records` (and cards or embeddings written with a
+`purpose`) asks the consent authority at write time. A 403
+`subject_consent_missing_for_purpose` means the subject has no current consent
+for that purpose; the denied `generate_feature` decision is in
+`GET /v1/policy/decisions`. A 503 `consent_authority_unavailable` means the
+authority could not be reached and nothing was written; retry once it recovers.
+A 422 names the failed exact check (source observations, decision binding or
+append-only memory id).
 
 ## Queue lag or backlog
 

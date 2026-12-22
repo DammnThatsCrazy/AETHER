@@ -107,6 +107,7 @@ class TemporalReader(Protocol):
         tenant_id: str,
         subject_id: str,
         as_of: Optional[str] = None,
+        valid_at: Optional[str] = None,
     ) -> SubjectHistory:
         ...
 
@@ -123,9 +124,10 @@ class LedgerTemporalReader:
         tenant_id: str,
         subject_id: str,
         as_of: Optional[str] = None,
+        valid_at: Optional[str] = None,
     ) -> SubjectHistory:
         return await self._replay.subject_history(
-            tenant_id, subject_id, as_of=as_of
+            tenant_id, subject_id, as_of=as_of, valid_at=valid_at
         )
 
 
@@ -307,11 +309,14 @@ class Temporal360Provider:
         subject = request.subject
         anchor = _resolve_anchor(request.temporalMode, request.timeRange)
 
+        # World time applies to both reads, so a comparison holds the world
+        # instant fixed and varies only what Aether knew.
+        valid_at = getattr(request, "validAt", None)
         history_now, now_ok = await self._safe_subject_history(
-            tenant_id, subject.id, as_of=None
+            tenant_id, subject.id, as_of=None, valid_at=valid_at
         )
         history_then, then_ok = (
-            await self._safe_subject_history(tenant_id, subject.id, as_of=anchor.as_of)
+            await self._safe_subject_history(tenant_id, subject.id, as_of=anchor.as_of, valid_at=valid_at)
             if anchor.requires_then
             else (None, True)
         )
@@ -753,11 +758,17 @@ class Temporal360Provider:
         subject_id: str,
         *,
         as_of: Optional[str],
+        valid_at: Optional[str] = None,
     ) -> tuple[Optional[SubjectHistory], bool]:
-        """Reconstructed subject history; a reader failure degrades, never raises."""
+        """Reconstructed subject history; a reader failure degrades, never raises.
+
+        ``valid_at`` (world time) is passed only when set, so readers without
+        valid-time support keep working for plain knowledge-time reads.
+        """
         try:
+            extra = {"valid_at": valid_at} if valid_at is not None else {}
             history = await self._reader.subject_history(
-                tenant_id=tenant_id, subject_id=subject_id, as_of=as_of
+                tenant_id=tenant_id, subject_id=subject_id, as_of=as_of, **extra
             )
             return history, True
         except Exception:  # noqa: BLE001 - backing authority unavailable -> degrade

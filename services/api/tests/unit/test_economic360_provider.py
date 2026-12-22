@@ -230,6 +230,8 @@ async def test_project_emits_exact_registry_sections(healthy_source: FakeSource)
     assert [s.id for s in result.sections] == list(OUTPUT_SECTIONS)
     assert OUTPUT_SECTIONS == (
         "summary", "state", "evidence", "outcomes", "findings", "agent_mediated_activity",
+        "conversion_inventory", "revenue_events", "ltv", "attribution_credits", "value_reconciliation",
+        "reported_trading",
     )
 
 
@@ -281,11 +283,10 @@ async def test_economic_claims_route_to_value360_facts_slot(
     spend_claim = next(claim for claim in result.claims if claim.id == "summary.campaign_spend")
     assert summary_claim.domainSlotIds == [
         "economic_facts_and_state",
-        "performance",
         "value_summary",
         "evidence_trace",
     ]
-    assert spend_claim.domainSlotIds == ["economic_facts_and_state", "performance"]
+    assert spend_claim.domainSlotIds == ["economic_facts_and_state"]
     assert summary_claim.evidenceRefs
 
 
@@ -317,39 +318,35 @@ async def test_exact_subject_economic_claim_routes_to_value360_financial_risk() 
     assert "financial_risk" in economic_claim.domainSlotIds
 
 
-async def test_economic_campaign_claims_compose_into_campaign_performance_slot(
+async def test_economic_campaign_claims_do_not_feed_campaign_performance_slot(
     healthy_source: FakeSource,
 ) -> None:
+    """Campaign360 performance binds campaign360's own join, not Economic360."""
     from shared.intelligence_projections.composition import compose_experience360_frame
     from shared.intelligence_projections.contracts import (
         Experience360FrameRequest,
         Experience360PolicyDisposition,
     )
+    from shared.intelligence_projections.errors import ProjectionError
 
     subject = ProjectionSubject(kind="campaign", id="camp_1")
     result = await Economic360Provider(sources=healthy_source).project(
         _request(subject=subject), await _make_context(ProviderRegistry())
     )
-    frame = compose_experience360_frame(
-        Experience360FrameRequest(
-            surfaceId="campaign360",
-            tenantId="tenant-a",
-            subject=subject,
-            requestedSlotIds=["performance"],
-            includeEvidence=True,
-        ),
-        [result],
-        frame_policy=Experience360PolicyDisposition(state="allowed"),
-        generated_at="2026-10-20T12:00:00Z",
-    )
-
-    performance_slot = frame.slots[0]
-    assert performance_slot.id == "performance"
-    assert {claim.kind for claim in performance_slot.claims} >= {
-        "economic_rollup",
-        "campaign_spend",
-    }
-    assert {ref.id for ref in performance_slot.evidenceRefs} >= {"a_spend", "a_gross"}
+    assert all("performance" not in claim.domainSlotIds for claim in result.claims)
+    with pytest.raises(ProjectionError, match="not bound to a requested 360 slot"):
+        compose_experience360_frame(
+            Experience360FrameRequest(
+                surfaceId="campaign360",
+                tenantId="tenant-a",
+                subject=subject,
+                requestedSlotIds=["performance"],
+                includeEvidence=True,
+            ),
+            [result],
+            frame_policy=Experience360PolicyDisposition(state="allowed"),
+            generated_at="2026-10-20T12:00:00Z",
+        )
 
 
 @pytest.mark.parametrize("evaluation_sources_valid", [True, False])
@@ -1990,7 +1987,6 @@ async def test_campaign_commerce_payment_claim_routes_to_value360_slot_with_evid
     payment_claim = next(claim for claim in result.claims if claim.kind == "commerce_economic_fact")
     assert payment_claim.domainSlotIds == [
         "payments_and_commerce_evidence",
-        "performance",
         "evidence_trace",
         "revenue_events",
     ]
@@ -2159,7 +2155,8 @@ async def test_value_reconciliation_exposes_separate_exact_source_observations(
     assert reconciliation["economicRecords"][0]["amountUsd"] == "11.00"
     assert reconciliation["crossSourceMatch"] == {
         "state": "unavailable",
-        "reason": "economic_records_do_not_retain_exact_commerce_order_payment_or_settlement_ids",
+        "reason": "no_purchase_conversion_with_exact_ledger_ids_for_subject",
+        "aggregateEconomicRecords": "computed_aggregates_carry_no_order_ids_and_are_not_matched",
     }
     assert "subject_economic_and_commerce_amounts_are_not_compared_or_aggregated" in (
         reconciliation["limitations"]
@@ -2988,14 +2985,16 @@ async def test_value_ltv_uses_exact_confirmed_rows_and_keeps_currency_partitions
     assert ltv["tenantId"] == "tenant-a"
     assert ltv["subject"] == subject.model_dump()
     assert ltv["canonicalAuthorityRefs"] == ["canonical_conversions"]
-    assert ltv["state"] == "degraded"
+    # A complete exact read with every net value known is available; lifetime
+    # completeness stays disclosed (timeScope / claims), never a total.
+    assert ltv["state"] == "available"
     assert ltv["amount"] is None
     assert ltv["currency"] is None
     assert ltv["amountBasis"] is None
     assert ltv["observedNetValueByCurrency"] == {"EUR": "7.25", "USD": "18.50"}
-    assert ltv["reason"] == "canonical_ltv_lifecycle_coverage_not_proven"
+    assert ltv["reason"] is None
     assert ltv["sourceCompleteness"] == "complete"
-    assert ltv["completeness"] == "partial"
+    assert ltv["completeness"] == "complete"
     assert ltv["eligibleConversionCount"] == 2
     assert ltv["excludedNonFinalCount"] == 1
     assert ltv["coverage"] == {
@@ -3761,3 +3760,39 @@ def test_provider_contract_version_matches_registry() -> None:
     assert Economic360Provider.contract_version == INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION
     # The default reader is the repository-backed one (no injection).
     assert isinstance(Economic360Provider()._sources, RepositoryEconomicSourceReader)
+
+
+async def test_computed_commerce_components_stay_separate_measures(monkeypatch) -> None:
+    from intelligence.computation import repositories
+
+    def row(definition_id: str, value: int) -> dict:
+        return {
+            "tenant_id": "tenant-a", "result_id": definition_id, "definition_id": definition_id,
+            "context_hash": "commerce-context", "computed_at": "2026-11-01T00:00:00Z",
+            "dimensions": {"subject_type": "campaign", "subject_id": "camp-a"},
+            "value": value, "currency": "USD",
+        }
+
+    class FakeRepository:
+        async def list_for_subject(self, tenant_id, subject_type, subject_id, *, limit):
+            return [row("measurement.gross_value", 100), row("measurement.refunds", 20),
+                    row("measurement.net_value", 80)]
+
+    monkeypatch.setattr(repositories, "get_computation_repository", FakeRepository)
+    subject = ProjectionSubject(kind="campaign", id="camp-a")
+    records = await RepositoryEconomicSourceReader()._computed_metric_records("tenant-a", subject)
+
+    assert {r["_evidence_id"]: r["_metric_name"] for r in records} == {
+        "measurement.gross_value": "gross_value",
+        "measurement.refunds": "refund_value",
+        "measurement.net_value": "net_value",
+    }
+
+    result = await Economic360Provider(sources=FakeSource(records)).project(
+        _request(subject=subject), await _make_context(ProviderRegistry())
+    )
+    summary = next(section for section in result.sections if section.id == "summary")
+    # Only net value is a contribution: gross and refunds are already inside it.
+    assert summary.content["total_usd"] == "80"
+    assert summary.content["metrics"]["gross_value"]["usd_value"] == "100"
+    assert summary.content["metrics"]["campaign_spend"]["state"] == "missing"

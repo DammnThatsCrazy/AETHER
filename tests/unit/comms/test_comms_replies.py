@@ -118,3 +118,32 @@ class TestNormalization:
     def test_rejects_missing_sender(self):
         from journeys.comms.replies import normalize_inbound_reply
         assert normalize_inbound_reply("t1", {"subject": "hi"}) is None
+
+
+class TestReplyProviderIdentity:
+    """The reply keeps the provider's opaque identity keys so the ingress
+    identity bridge can resolve its sender exactly; addresses never qualify."""
+
+    def test_opaque_provider_keys_pass_through(self):
+        from journeys.comms.replies import normalize_inbound_reply
+
+        event = normalize_inbound_reply("tenant-a", {
+            "from": "person@example.com", "message_id": "<reply-1@mail>",
+            "in_reply_to": "<sent-1@mail>", "provider_profile_id": "esp-profile-1",
+            "provider_recipient_id": "esp-recipient-1",
+        }, provider="klaviyo")
+        properties = event["properties"]
+        assert properties["provider_profile_id"] == "esp-profile-1"
+        assert properties["provider_recipient_id"] == "esp-recipient-1"
+        assert properties["reply_to_external_message_id"] == "sent-1@mail"
+
+    @pytest.mark.parametrize("value", ["person@example.com", " padded", "two words", "", 7])
+    def test_non_opaque_keys_are_dropped(self, value):
+        from journeys.comms.replies import normalize_inbound_reply
+
+        event = normalize_inbound_reply("tenant-a", {
+            "from": "person@example.com", "message_id": "reply-2",
+            "provider_profile_id": value, "provider_recipient_id": value,
+        })
+        assert "provider_profile_id" not in event["properties"]
+        assert "provider_recipient_id" not in event["properties"]

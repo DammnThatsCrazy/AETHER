@@ -167,6 +167,7 @@ Routes:
     GET  /v1/attribution/runs                  List attribution runs
     POST /v1/attribution/runs                  Trigger attribution run
     POST /v1/attribution/backfills             Schedule attribution backfill
+    POST /v1/attribution/markov/train          Train the tenant Markov attribution model
     GET  /v1/spend                             List spend records
     POST /v1/spend/imports                     Manual spend import
     GET  /v1/measurement/overview              Measurement quality overview
@@ -347,6 +348,7 @@ from graph.readiness_graph.routes import (
 from billing.metering_evidence.routes import router as metering_evidence_router
 from ingestion.events.routes import router as events_router
 from ingestion.sdk.routes import router as sdk_router
+from ingestion.device_integrity.routes import router as device_integrity_router
 from ingestion.sdk.lifecycle_routes import router_lifecycle as sdk_lifecycle_router
 from journeys.journeys.routes import admin_router as journey_health_router
 from ingestion.sdk_health.routes import router as sdk_health_router
@@ -374,6 +376,7 @@ from governance.kyber.access.routes import router as kyber_scopes_router
 from governance.kyber.access.routes import emergency_router as kyber_emergency_router
 from governance.kyber.graph.routes import router as kyber_graph_router
 from governance.kyber.mirror.routes import router as kyber_mirror_router
+from governance.kyber.agent.routes import router as kyber_agent_router
 from governance.kyber.ops.routes import router as kyber_ops_router
 from governance.kyber.ops.mobile_actions import mobile_actions_router
 from governance.kyber.devices.mobile_proof_routes import mobile_proof_router
@@ -684,6 +687,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             "(set KYBER_MISSION_MONITORING_ENABLED=true to enable)"
         )
 
+    # AI visibility cadence scheduler: question sets run on their cadence
+    # through the same entitled, capped, metered probe path as manual runs.
+    app.state.ai_visibility_scheduler_task = None
+    if (settings.ai_visibility.enabled and settings.ai_visibility.probes_enabled
+            and settings.ai_visibility.scheduler_enabled):
+        from intelligence.ai_visibility.scheduler import run_forever as _ai_visibility_scheduler
+
+        app.state.ai_visibility_scheduler_task = asyncio.create_task(
+            _ai_visibility_scheduler(settings.ai_visibility.scheduler_interval_seconds)
+        )
+        logger.info("AI visibility: scheduler started (interval=%ss)",
+                    settings.ai_visibility.scheduler_interval_seconds)
+
     from governance.demo_seed.startup import maybe_seed_demo_on_start
 
     if await maybe_seed_demo_on_start(app, environment=settings.env.value):
@@ -707,6 +723,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         _mission_monitor_task.cancel()
         try:
             await _mission_monitor_task
+        except asyncio.CancelledError:
+            pass
+    _ai_visibility_task = getattr(app.state, "ai_visibility_scheduler_task", None)
+    if _ai_visibility_task is not None:
+        _ai_visibility_task.cancel()
+        try:
+            await _ai_visibility_task
         except asyncio.CancelledError:
             pass
     if supervisor is not None:
@@ -820,6 +843,7 @@ def create_app() -> FastAPI:
             "X-Quota-Overage",
             "X-Aether-Audit-Event-ID",
             "X-Aether-Usage-Event-ID",
+            "X-Aether-Origin-Receipt",
         ],
     )
 
@@ -859,6 +883,8 @@ def create_app() -> FastAPI:
     app.include_router(notification_router)
     app.include_router(jobs_router)          # /v1/jobs — durable job control plane
     app.include_router(jobs_kyber_router)    # /v1/kyber/jobs — operator job timeline
+    from graph.temporal360.kyber_routes import router as graph_history_kyber_router
+    app.include_router(graph_history_kyber_router)  # /v1/kyber/graph-history — parity and enforce health
     app.include_router(exports_router)       # /v1/exports — durable artifact exports
     app.include_router(admin_router)
     app.include_router(traffic_router)
@@ -921,6 +947,7 @@ def create_app() -> FastAPI:
     # services/api/governance/kyber/ops/routes.py: a command's capability and action class come
     # from its own spec, which is not known until the body has been read.
     app.include_router(kyber_ops_router)
+    app.include_router(kyber_agent_router)                   # /v1/kyber/agent (owner + platform agent)
     # M6 — Kyber mobile governed-action surfaces. READ-ONLY action-availability
     # digest (reuses the ops command plane — never a second plane) and mobile-bound
     # device proof-key attestation (reuses DeviceProofService/DeviceProofKey). Both
@@ -948,6 +975,12 @@ def create_app() -> FastAPI:
     from services.social360.routes import router as social360_evidence_router
 
     app.include_router(social360_evidence_router)
+    from services.social360.routes import records_router as social360_records_router
+
+    app.include_router(social360_records_router)  # /v1/social360/records
+    from intelligence.propagation.routes import router as propagation_router
+
+    app.include_router(propagation_router)  # /v1/social360/propagation — flag-gated
     app.include_router(sdk_coverage_router)
     app.include_router(population_router)
     app.include_router(semantic_intelligence_router)
@@ -1011,6 +1044,7 @@ def create_app() -> FastAPI:
     app.include_router(events_router)
     app.include_router(user_agents_router)  # Profile 360: user/org-owned agents (always-on)
     app.include_router(sdk_router)          # SDK utilities: cross-device identity resolution
+    app.include_router(device_integrity_router)  # Mobile app attestation (App Attest / Play Integrity)
     if settings.identity_continuity.journey_handoff_enabled:
         from journeys.handoff.routes import router as journey_handoff_router
         app.include_router(journey_handoff_router)  # SDK + tenant: /sdk/journey-handoff
@@ -1033,6 +1067,14 @@ def create_app() -> FastAPI:
     app.include_router(measurement_quality_router)       # GET /v1/measurement/*
     app.include_router(measurement_integrity_router)     # GET /v1/measurement/definitions|results|results/{id}/explain
     app.include_router(computation_router)               # GET /v1/computations/definitions|results|results/{id}/explain|runs/{id}
+    # Records (C5): registered before the relationship/profile routers' catch-alls.
+    from identity.records.routes import profile_records_router, relationship_records_router
+    app.include_router(profile_records_router)        # GET /v1/profile/{id}/record
+    app.include_router(relationship_records_router)   # GET /v1/relationships/{a}/{b}/record
+    from intelligence.governed_reads.routes import router as governed_reads_router
+    app.include_router(governed_reads_router)         # /v1/governed-reads — WO-09 governed reads
+    from actions.agent_interface.routes import router as agent_interface_router
+    app.include_router(agent_interface_router)        # GET /v1/agent-interface/activity
     app.include_router(relationship_intelligence_router) # GET /v1/relationships/{source}/{target}/fidelity|explain|influence
     app.include_router(measurement_kyber_router)         # GET/POST /v1/kyber/measurement/*
     app.include_router(measurement_experiments_router)   # GET/POST /v1/experiments
@@ -1048,6 +1090,10 @@ def create_app() -> FastAPI:
     app.include_router(onboarding_admin_router) # Kyber implementation lifecycle
 
     # ── Tenant Activation (feature-flagged, OFF by default) ─────────────
+    # One readiness chain: mounted whatever the activation flag, because Home,
+    # Explore and onboarding read it in every environment.
+    from tenancy.activation.routes import readiness_router as activation_readiness_router
+    app.include_router(activation_readiness_router)  # GET /v1/activation/readiness
     if settings.activation.activation_enabled:
         from tenancy.activation.routes import router as activation_router
         app.include_router(activation_router)   # /v1/activation
@@ -1086,6 +1132,11 @@ def create_app() -> FastAPI:
         logger.info(
             "Intelligence Graph: Agent layer disabled (set IG_AGENT_LAYER=true to enable)"
         )
+
+    # Workstream E runtime reads. Read-only and safe to mount always: each
+    # source that is switched off is reported as unavailable, never guessed.
+    from actions.agent.execution_explain_routes import router as runtime_reads_router
+    app.include_router(runtime_reads_router)  # /v1/executions/{id}/explain, /v1/devices
 
     if ig.enable_commerce_layer:
         from value.commerce.routes import router as commerce_router
@@ -1265,24 +1316,12 @@ def create_app() -> FastAPI:
         )
 
     if ig.enable_x402_layer:
+        # Observation only (ADR-012): capture x402 payments a tenant's server saw
+        # and verify their settlement on-chain. Aether issues no 402 challenge,
+        # approves no spend and grants no entitlement.
         from value.x402.routes import router as x402_router
-        from value.x402.challenge_middleware import register_challenge_middleware
         app.include_router(x402_router)
-        register_challenge_middleware(app)
-        logger.info("Intelligence Graph: x402 Interceptor service (L3b) mounted")
-
-        # Agentic Commerce control plane (L3b+) — mounted alongside legacy capture.
-        from value.x402.commerce_routes import (
-            router as commerce_cp_router,
-            approvals_router,
-            entitlements_router,
-            diagnostics_router as commerce_diag_router,
-        )
-        app.include_router(commerce_cp_router)
-        app.include_router(approvals_router)
-        app.include_router(entitlements_router)
-        app.include_router(commerce_diag_router)
-        logger.info("Intelligence Graph: Agentic Commerce control plane (L3b+) mounted")
+        logger.info("Intelligence Graph: x402 capture and settlement observation (L3b) mounted")
 
     # ── Suggestion Intelligence (OODA) ────────────────────────────────────
     sug = settings.suggestions
@@ -1344,6 +1383,45 @@ def create_app() -> FastAPI:
     else:
         logger.info("Risk Overlays: disabled (set FEATURE_RISK_OVERLAYS=true to enable)")
 
+    if settings.tenant_surface_communication.tenant_surfaces_enabled:
+        from tenancy.surfaces.routes import router as tenant_surfaces_router
+        app.include_router(tenant_surfaces_router)
+        logger.info("Tenant surfaces: routes mounted (/v1/tenant-surfaces)")
+    else:
+        logger.info("Tenant surfaces: disabled (set FEATURE_TENANT_SURFACES=true to enable)")
+
+    if settings.tenant_surface_communication.agent_communications_enabled:
+        from actions.agent_communication.routes import router as agent_communication_router
+        app.include_router(agent_communication_router)
+        logger.info("Agent communication: routes mounted (/v1/agent-communications)")
+    else:
+        logger.info("Agent communication: disabled (set FEATURE_AGENT_COMMUNICATIONS=true to enable)")
+
+    if settings.ai_visibility.enabled:
+        from intelligence.ai_visibility.routes import router as ai_visibility_router
+        app.include_router(ai_visibility_router)
+        logger.info("AI visibility: routes mounted (/v1/ai-visibility)")
+    else:
+        logger.info("AI visibility: disabled (set FEATURE_AI_VISIBILITY=true to enable)")
+
+    if settings.trading_observability.enabled:
+        from connectors.external_account_observability.trading_routes import (
+            admin_router as trading_platforms_admin_router,
+            router as trading_observability_router,
+        )
+        app.include_router(trading_observability_router)
+        app.include_router(trading_platforms_admin_router)
+        logger.info("Trading observability: routes mounted (trading observations, platform labels)")
+    else:
+        logger.info("Trading observability: disabled (set FEATURE_TRADING_OBSERVABILITY=true to enable)")
+
+    if settings.work_evidence.enabled:
+        from intelligence.work_evidence.routes import router as work_evidence_router
+        app.include_router(work_evidence_router)
+        logger.info("Work evidence: routes mounted (/v1/work-evidence)")
+    else:
+        logger.info("Work evidence: disabled (set FEATURE_WORK_EVIDENCE=true to enable)")
+
     # ── Risk360 / Fraud360 intelligence-projection convergence (flag-gated) ──
     # Read-only projection planes over the shipped fraud/risk subsystems
     # (services/api/intelligence/risk360, services/api/intelligence/fraud360). Each plane's provider is registered
@@ -1370,6 +1448,14 @@ def create_app() -> FastAPI:
     else:
         logger.info("Fraud360: disabled (set AETHER_FRAUD360_ENABLED=true to enable)")
 
+    if settings.agent_session_import.enabled:
+        from actions.agent_sessions.routes import router as agent_sessions_router
+        app.include_router(agent_sessions_router)
+
+    if settings.choice360.enabled:
+        from intelligence.agent_choice.routes import router as choice360_router
+        app.include_router(choice360_router)
+
     # Agentic Observability Layer — observation-only; AETHER never executes.
     agentic_flags = settings.agentic_observability
     if agentic_flags.enabled:
@@ -1387,6 +1473,8 @@ def create_app() -> FastAPI:
         if settings.agent_correlation.enabled:
             from actions.agent_correlation.routes import router as agent_correlation_router
             app.include_router(agent_correlation_router, tags=["Agent Correlation"])
+            from actions.origin.routes import router as origin_router
+            app.include_router(origin_router)  # /v1/observability/agent/origins/*
         if agentic_flags.external_accounts_enabled:
             from connectors.external_account_observability.routes import router as ext_account_obs_router
             app.include_router(ext_account_obs_router, tags=["External Account Observability"])
@@ -1756,6 +1844,10 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+# A dependency raises Python's recursion limit when it is imported. The standard
+# limit is what makes the JSON parser refuse a deeply nested body.
+sys.setrecursionlimit(1000)
 
 
 # ═══════════════════════════════════════════════════════════════════════

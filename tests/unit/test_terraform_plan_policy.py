@@ -148,6 +148,52 @@ def test_service_cardinality_accepts_only_the_explicit_access_mcp_service():
     )["status"] == "fail"
 
 
+def test_staging_access_mcp_must_match_lifecycle_matrix_without_scaling_target():
+    def runtime(enabled: bool) -> dict:
+        return {
+            "profiles": {
+                "staging": {
+                    "services": {"api": {}, "lean-worker": {}},
+                    "customer_services": {"access-mcp": {"enabled": enabled, "desired_count": 1}},
+                    "remote_ml": False,
+                    "execution_mode": "consolidated",
+                }
+            }
+        }
+
+    services = [
+        "module.ecs.aws_ecs_service.backend",
+        'module.ecs.aws_ecs_service.runtime_role["lean-worker"]',
+        "module.access_mcp[0].aws_ecs_service.this",
+    ]
+
+    def check(declared: bool, enabled: bool, extra: list[dict] | None = None):
+        reporter = MODULE.Reporter("staging Access MCP lifecycle unit")
+        results: list[dict] = []
+        resources = [
+            {"type": "aws_ecs_service", "address": address, "actions": ["no-op"]}
+            for address in (services if enabled else services[:2])
+        ] + (extra or [])
+        plan = {"variables": {"enable_access_mcp": {"value": enabled}}}
+        MODULE.check_service_cardinality(
+            reporter, results, "staging", runtime(declared), resources, plan,
+        )
+        row = next(r for r in results if r["check"] == "staging.access_mcp_lifecycle")
+        return row["status"]
+
+    assert check(True, True) == "pass"
+    assert check(False, False) == "pass"
+    assert check(False, True) == "fail"
+    assert check(True, False) == "fail"
+    scaling = {
+        "type": "aws_appautoscaling_target",
+        "address": "module.access_mcp[0].aws_appautoscaling_target.this",
+        "actions": ["create"],
+        "values": {"resource_id": "service/AETHER-staging/AETHER-staging-access-mcp"},
+    }
+    assert check(True, True, [scaling]) == "fail"
+
+
 def test_access_mcp_service_cost_sizing_resolves_its_task_definition():
     module_address = "module.access_mcp[0]"
     resources = [
@@ -1393,3 +1439,102 @@ def test_pilot_may_create_the_aether_cli_auth0_path_but_never_destroy_it():
     assert replaced.get("pilot.auth0_destructive_change") == [cli[0]]
     kyber = MODULE.pilot_plan_safety_violations(plan(("module.auth0.auth0_client.kyber", ["update"])))
     assert kyber.get("pilot.auth0_scope") == ["module.auth0.auth0_client.kyber"]
+
+
+def test_pilot_may_create_google_and_apple_social_sign_in_but_never_destroy_it():
+    """Provisioned Google/Apple credentials create a connection and its Aether
+    association; that is in pilot scope, deletion is not, and the other social
+    providers stay out (Codex P1 on #897)."""
+    def plan(*changes):
+        return {"resource_changes": [
+            {"address": address, "type": address.split(".")[2].split("[")[0], "change": {"actions": actions}}
+            for address, actions in changes
+        ]}
+
+    social = (
+        "module.auth0.auth0_connection.google[0]",
+        "module.auth0.auth0_connection_clients.google_aether[0]",
+        "module.auth0.auth0_connection.apple[0]",
+        "module.auth0.auth0_connection_clients.apple_aether[0]",
+    )
+    created = MODULE.pilot_plan_safety_violations(plan(*[(a, ["create"]) for a in social]))
+    assert not created.get("pilot.auth0_scope")
+    assert not created.get("pilot.auth0_destructive_change")
+    updated = MODULE.pilot_plan_safety_violations(plan((social[0], ["update"])))
+    assert not updated.get("pilot.auth0_scope")
+    replaced = MODULE.pilot_plan_safety_violations(plan((social[1], ["delete", "create"])))
+    assert replaced.get("pilot.auth0_destructive_change") == [social[1]]
+    twitter = "module.auth0.auth0_connection.twitter[0]"
+    assert MODULE.pilot_plan_safety_violations(plan((twitter, ["create"]))).get("pilot.auth0_scope") == [twitter]
+
+
+def test_pilot_social_associations_never_enable_kyber_or_drop_a_client():
+    """The association sets the whole client list: enabling the deferred Kyber
+    client or removing an enabled client is refused (Codex P2 on #899)."""
+    google = "module.auth0.auth0_connection_clients.google_aether[0]"
+    kyber_client = {"address": "module.auth0.auth0_client.kyber", "type": "auth0_client",
+                    "change": {"actions": ["no-op"], "before": {"client_id": "kyb"}, "after": {"client_id": "kyb"}}}
+
+    def plan(actions, before, after):
+        return {"resource_changes": [kyber_client, {
+            "address": google, "type": "auth0_connection_clients",
+            "change": {"actions": actions, "before": before, "after": after},
+        }]}
+
+    aether_only = MODULE.pilot_plan_safety_violations(
+        plan(["create"], None, {"enabled_clients": ["aeth", "cli"]}))
+    assert not aether_only.get("pilot.auth0_scope")
+    assert not aether_only.get("pilot.auth0_destructive_change")
+
+    with_kyber = MODULE.pilot_plan_safety_violations(
+        plan(["create"], None, {"enabled_clients": ["aeth", "kyb", "cli"]}))
+    assert with_kyber.get("pilot.auth0_scope") == [google]
+
+    dropped = MODULE.pilot_plan_safety_violations(
+        plan(["update"], {"enabled_clients": ["aeth", "cli"]}, {"enabled_clients": ["aeth"]}))
+    assert dropped.get("pilot.auth0_destructive_change") == [google]
+
+    kyber_in_prior_state = {"resource_changes": [{
+        "address": google, "type": "auth0_connection_clients",
+        "change": {"actions": ["create"], "before": None, "after": {"enabled_clients": ["kyb"]}},
+    }], "prior_state": {"values": {"root_module": {"child_modules": [{"resources": [
+        {"address": "module.auth0.auth0_client.kyber", "values": {"client_id": "kyb"}},
+    ]}]}}}}
+    assert MODULE.pilot_plan_safety_violations(kyber_in_prior_state).get("pilot.auth0_scope") == [google]
+
+
+def test_pilot_allows_mcp_oauth_and_registration_auth0_resources_but_not_deletion():
+    mcp = (
+        "module.auth0.auth0_resource_server.access_mcp[0]",
+        "module.auth0.auth0_resource_server_scope.access_mcp_read[0]",
+        "module.auth0.auth0_tenant.access_mcp_client_registration[0]",
+        "module.auth0.auth0_client_grant.access_mcp_third_party_read[0]",
+    )
+
+    def plan(*changes):
+        return {"resource_changes": [
+            {"address": address, "type": address.split(".")[2].split("[")[0], "change": change}
+            for address, change in changes
+        ]}
+
+    created = MODULE.pilot_plan_safety_violations(plan(*[(a, {"actions": ["create"]}) for a in mcp]))
+    assert not created.get("pilot.auth0_scope")
+    assert not created.get("pilot.auth0_destructive_change")
+    deleted = MODULE.pilot_plan_safety_violations(plan((mcp[3], {"actions": ["delete"]})))
+    assert deleted.get("pilot.auth0_destructive_change") == [mcp[3]]
+
+    db = "module.auth0.auth0_connection.database"
+    domain_only = MODULE.pilot_plan_safety_violations(plan((db, {
+        "actions": ["update"],
+        "before": {"name": "aether-staging-db", "is_domain_connection": False},
+        "after": {"name": "aether-staging-db", "is_domain_connection": True},
+    })))
+    assert not domain_only.get("pilot.auth0_scope")
+    other_change = MODULE.pilot_plan_safety_violations(plan((db, {
+        "actions": ["update"],
+        "before": {"name": "aether-staging-db", "is_domain_connection": False, "show_as_button": False},
+        "after": {"name": "aether-staging-db", "is_domain_connection": True, "show_as_button": True},
+    })))
+    assert other_change.get("pilot.auth0_scope") == [db]
+    replaced = MODULE.pilot_plan_safety_violations(plan((db, {"actions": ["delete", "create"]})))
+    assert replaced.get("pilot.auth0_scope") == [db]

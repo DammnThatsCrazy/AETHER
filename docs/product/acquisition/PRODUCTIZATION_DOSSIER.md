@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 13
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:b71f250a3fc16797858f1ad58f62c0acdc06c4fbce2c39dda9d690f24acdca62"
+  "scripts/production_status.py": "sha256:34a976d62f948b7ba724b6e03ed34edce3a3a8441255649d6299801373c51b2b"
 ---
 
 # Acquisition Productization Dossier

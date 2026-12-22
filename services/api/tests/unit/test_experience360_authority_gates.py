@@ -179,18 +179,43 @@ async def test_journey_dispatch_requires_separate_policy(slot_state, dispatch_st
     ("entity", "allowed", "allowed", False),
 ])
 async def test_agent_behavior_requires_slot_and_agent_manage(kind, slot_state, behavior_state, expected):
+    behavior = await _agent360_behavior_authorizations(["agent_behavior"], kind, slot_state, behavior_state)
+    assert bool(behavior) is expected
+    if expected:
+        [auth] = behavior
+        assert auth.tenantId == "tenant-a" and auth.sourceSubject == ProjectionSubject(kind=kind, id="agent-1")
+        assert auth.targetProjectionId == "agent360" and auth.consumerProjectionId == "agent360"
+        assert auth.policyIds == ["tenant_permission:agent:manage"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slots, behavior_state, expected", [
+    (["actor_attribution"], "allowed", ["actor_attribution"]),
+    (["agent_behavior", "actor_attribution"], "allowed", ["actor_attribution", "agent_behavior"]),
+    (["actor_attribution"], "denied", []),
+    (["identity"], "allowed", []),
+])
+async def test_each_agent_slot_gets_its_own_authorization(slots, behavior_state, expected):
+    # Asking for the timeline alone must not depend on also asking for behavior,
+    # and must not authorize the behavior sections.
+    behavior = await _agent360_behavior_authorizations(slots, "agent", "allowed", behavior_state)
+    assert sorted(auth.sourceSlotId for auth in behavior) == expected
+
+
+async def _agent360_behavior_authorizations(slots, kind, slot_state, behavior_state):
     seen = []
     subject = ProjectionSubject(kind=kind, id="agent-1")
     request = Experience360FrameRequest(surfaceId="agent360", tenantId="tenant-a", subject=subject,
-                                        requestedSlotIds=["agent_behavior"])
+                                        requestedSlotIds=slots)
 
     class Policy:
         async def evaluate(self, frame_request):
             return Experience360PolicyEvaluation(
                 surfaceId="agent360", tenantId="tenant-a", evaluatedAt="2026-11-14T10:00:00Z",
                 frameDisposition=Experience360PolicyDisposition(state="allowed"),
-                slotDispositions={"agent_behavior": Experience360PolicyDisposition(
-                    state=slot_state, policyIds=["slot-policy"], evaluatedAt="2026-11-14T10:00:00Z")},
+                slotDispositions={slot: Experience360PolicyDisposition(
+                    state=slot_state, policyIds=["slot-policy"], evaluatedAt="2026-11-14T10:00:00Z")
+                    for slot in slots},
             )
 
         async def evaluate_agent_behavior_read(self, frame_request):
@@ -212,13 +237,7 @@ async def test_agent_behavior_requires_slot_and_agent_manage(kind, slot_state, b
             )
 
     await build_experience360_frame(request, policy_evaluator=Policy(), projection_runtime=Runtime())
-    behavior = [item for item in seen if item.capabilityKey == "agent_behavior"]
-    assert bool(behavior) is expected
-    if expected:
-        [auth] = behavior
-        assert auth.tenantId == "tenant-a" and auth.sourceSubject == subject
-        assert auth.targetProjectionId == "agent360" and auth.consumerProjectionId == "agent360"
-        assert auth.policyIds == ["tenant_permission:agent:manage"]
+    return [item for item in seen if item.capabilityKey == "agent_behavior"]
 
 
 @pytest.mark.asyncio
@@ -284,3 +303,62 @@ async def test_profile360_agent_delegations_issue_agent_behavior_for_people(beha
         [(pid, auth)] = behavior
         assert pid == "profile360" and auth.targetProjectionId == "profile360"
         assert auth.sourceSlotId == "agent_delegations" and auth.sourceSubject == subject
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision,expected", [("allowed", True), ("denied", False), ("error", False)])
+async def test_agent_communication_needs_a_server_derived_decision(decision, expected):
+    seen = []
+    subject = ProjectionSubject(kind="execution", id="run-1")
+    request = Experience360FrameRequest(surfaceId="execution360", tenantId="tenant-a", subject=subject)
+
+    class Policy:
+        async def evaluate(self, frame_request):
+            return Experience360PolicyEvaluation(
+                surfaceId="execution360", tenantId="tenant-a", evaluatedAt="2026-12-01T10:00:00Z",
+                frameDisposition=Experience360PolicyDisposition(state="allowed"), slotDispositions={})
+
+        async def evaluate_agent_communication_read(self, frame_request):
+            if decision == "error":
+                raise RuntimeError("unavailable")
+            return Experience360PolicyDisposition(state=decision, policyIds=["tenant_permission:agent_behavior"],
+                                                   evaluatedAt="2026-12-01T10:00:00Z")
+
+    class Runtime:
+        async def execute_projection(self, projection_request, **kwargs):
+            seen.extend(kwargs.get("experience360_read_authorizations", []))
+            return ProjectionResult(
+                projectionId=projection_request.projectionId, tenantId="tenant-a",
+                contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+                sections=[ProjectionSection(id=section, state="unknown", content={})
+                          for section in projection_request.includeSections or []],
+                claims=[], dependencyState=[], generatedAt="2026-12-01T10:00:00Z", degradedReasons=[],
+            )
+
+    await build_experience360_frame(request, policy_evaluator=Policy(), projection_runtime=Runtime())
+    comms = [item for item in seen if item.capabilityKey == "agent_communication"]
+    assert bool(comms) is expected
+    assert all(a.tenantId == "tenant-a" and a.sourceSubject == subject for a in comms)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("granted,tenant,expected", [
+    (True, "tenant-a", "allowed"), (False, "tenant-a", "denied"), (True, "tenant-b", "denied"),
+])
+async def test_request_evaluator_agent_communication_mirrors_the_rest_permission(monkeypatch, granted, tenant,
+                                                                                 expected):
+    from types import SimpleNamespace
+
+    from shared.agent_communication.contracts import METADATA_PERMISSION
+    from shared.intelligence_projections import policy
+
+    monkeypatch.setattr(policy, "tenant_actor", lambda _r: SimpleNamespace(tenant_id="tenant-a"))
+    state_tenant = SimpleNamespace(tenant_id=tenant, has_permission=lambda p: granted and p == METADATA_PERMISSION)
+    evaluator = policy.RequestAccessPolicyEvaluator(SimpleNamespace(state=SimpleNamespace(tenant=state_tenant)))
+    for surface, kind in sorted(policy.AGENT_COMMUNICATION_READ_SCOPES):
+        frame = Experience360FrameRequest(surfaceId=surface, tenantId="tenant-a",
+                                          subject=ProjectionSubject(kind=kind, id="s1"))
+        assert (await evaluator.evaluate_agent_communication_read(frame)).state == expected
+    with pytest.raises(ValueError):
+        await evaluator.evaluate_agent_communication_read(Experience360FrameRequest(
+            surfaceId="risk360", tenantId="tenant-a", subject=ProjectionSubject(kind="agent", id="s1")))

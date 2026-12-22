@@ -192,6 +192,8 @@ run "staging_profile_plan" {
   command = plan
 
   variables {
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
     deployment_profile           = "staging"
     environment                  = "staging"
     network_egress_mode          = null
@@ -201,6 +203,21 @@ run "staging_profile_plan" {
     skip_aurora                  = true
     log_retention_days           = 3
     stripe_annual_prices_enabled = true
+    feature_secrets_enabled      = ["work-evidence-signing-key", "dune-api-key"]
+  }
+
+  # Optional feature keys are mounted exactly as listed, in every lane: a
+  # listed key reaches the tasks and an unlisted stub never becomes a task
+  # dependency.
+  assert {
+    condition = alltrue([
+      contains(module.ecs.backend_secret_environment_names, "WORK_EVIDENCE_SIGNING_KEY"),
+      contains(module.ecs.backend_secret_environment_names, "DUNE_API_KEY"),
+      !contains(module.ecs.backend_secret_environment_names, "SERPAPI_API_KEY"),
+      !contains(module.ecs.backend_secret_environment_names, "DATAFORSEO_LOGIN"),
+      !contains(module.ecs.backend_secret_environment_names, "DATAFORSEO_PASSWORD"),
+    ])
+    error_message = "Staging does not mount exactly the feature key secrets listed in feature_secrets_enabled."
   }
 
   # Full staging does not run Stripe billing, so the yearly flag the staging
@@ -455,6 +472,8 @@ run "staging_pilot_profile_plan" {
   command = plan
 
   variables {
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
     deployment_profile           = "staging"
     deployment_lane              = "pilot"
     environment                  = "staging"
@@ -526,16 +545,18 @@ run "staging_pilot_asleep_profile_plan" {
   command = plan
 
   variables {
-    deployment_profile  = "staging"
-    deployment_lane     = "pilot"
-    environment         = "staging"
-    staging_state       = "asleep"
-    network_egress_mode = null
-    aurora_min_acu      = 0
-    aurora_max_acu      = 2
-    aurora_express_mode = true
-    skip_aurora         = true
-    log_retention_days  = 3
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
+    deployment_profile           = "staging"
+    deployment_lane              = "pilot"
+    environment                  = "staging"
+    staging_state                = "asleep"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = true
+    log_retention_days           = 3
     # Monthly-only billing: with the flag off no yearly secret is mounted, so
     # an unpopulated yearly stub never blocks a task.
     stripe_annual_prices_enabled = false
@@ -570,6 +591,8 @@ run "staging_listener_maintenance_transition" {
   command = plan
 
   variables {
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository      = true
     deployment_profile                = "staging"
     environment                       = "staging"
     network_egress_mode               = null
@@ -595,6 +618,8 @@ run "staging_consolidated_hosts_skip_legacy_dns" {
   command = plan
 
   variables {
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository    = true
     deployment_profile              = "staging"
     environment                     = "staging"
     network_egress_mode             = null
@@ -619,15 +644,17 @@ run "staging_asleep_profile_plan" {
   command = plan
 
   variables {
-    deployment_profile  = "staging"
-    environment         = "staging"
-    staging_state       = "asleep"
-    network_egress_mode = null
-    aurora_min_acu      = 0
-    aurora_max_acu      = 2
-    aurora_express_mode = true
-    skip_aurora         = true
-    log_retention_days  = 3
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
+    deployment_profile           = "staging"
+    environment                  = "staging"
+    staging_state                = "asleep"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = true
+    log_retention_days           = 3
   }
 
   assert {
@@ -682,13 +709,23 @@ run "production_profile_plan" {
   command = plan
 
   variables {
-    deployment_profile  = "production"
-    environment         = "production"
-    network_egress_mode = null
-    aurora_min_acu      = 0.5
-    aurora_max_acu      = 4
-    log_retention_days  = 3
-    skip_aurora         = false
+    deployment_profile      = "production"
+    environment             = "production"
+    network_egress_mode     = null
+    aurora_min_acu          = 0.5
+    aurora_max_acu          = 4
+    log_retention_days      = 3
+    skip_aurora             = false
+    feature_secrets_enabled = []
+  }
+
+  # The production profile lists no optional feature keys (a unit test pins
+  # profiles/production.tfvars), so its tasks mount none.
+  assert {
+    condition = length(setintersection(toset(module.ecs.backend_secret_environment_names), toset([
+      "WORK_EVIDENCE_SIGNING_KEY", "SERPAPI_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "DUNE_API_KEY",
+    ]))) == 0
+    error_message = "Production mounts an optional feature key secret it never listed."
   }
 
   # Production keeps self-serve sign-up unless a profile turns it off: the
@@ -975,16 +1012,18 @@ run "staging_awake_applied" {
   # prevent_destroy = true — a real plan that would retire the CMK still fails
   # closed.
   variables {
-    deployment_profile    = "staging"
-    environment           = "staging"
-    staging_state         = "awake"
-    network_egress_mode   = null
-    aurora_min_acu        = 0
-    aurora_max_acu        = 2
-    aurora_express_mode   = true
-    skip_aurora           = false
-    log_retention_days    = 3
-    enable_credential_kms = false
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
+    deployment_profile           = "staging"
+    environment                  = "staging"
+    staging_state                = "awake"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
+    enable_credential_kms        = false
   }
 
   # The baseline this sleeps FROM. Without it a multiplier stuck at 0 would
@@ -1004,15 +1043,17 @@ run "staging_sleep_plan_against_applied" {
 
 
   variables {
-    deployment_profile  = "staging"
-    environment         = "staging"
-    staging_state       = "asleep"
-    network_egress_mode = null
-    aurora_min_acu      = 0
-    aurora_max_acu      = 2
-    aurora_express_mode = true
-    skip_aurora         = false
-    log_retention_days  = 3
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
+    deployment_profile           = "staging"
+    environment                  = "staging"
+    staging_state                = "asleep"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
   }
 
   # desired_count must be a MANAGED attribute of the applied api service. This
@@ -1115,21 +1156,27 @@ run "access_mcp_service_requires_repository_and_digest" {
   command = plan
 
   variables {
-    deployment_profile  = "staging"
-    environment         = "staging"
-    network_egress_mode = null
-    aurora_min_acu      = 0
-    aurora_max_acu      = 2
-    aurora_express_mode = true
-    skip_aurora         = false
-    log_retention_days  = 3
-    enable_access_mcp   = true
+    # Matches customer_services.access-mcp.repository in runtime_deployment.yaml.
+    enable_access_mcp_repository = true
+    deployment_profile           = "staging"
+    environment                  = "staging"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
+    enable_access_mcp            = true
   }
 
   expect_failures = [var.enable_access_mcp]
 }
 
-run "access_mcp_service_is_rejected_on_staging" {
+# Staging is the second per-account owner of the MCP repository and service.
+# The service runs under the staging wake/sleep lifecycle, so Terraform must
+# agree with config/runtime_deployment.yaml customer_services.access-mcp.enabled.
+
+run "access_mcp_service_on_staging_requires_repository" {
   command = plan
 
   variables {
@@ -1143,16 +1190,63 @@ run "access_mcp_service_is_rejected_on_staging" {
     log_retention_days      = 3
     enable_access_mcp       = true
     access_mcp_image_digest = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    # Explicit: the CI job loads the profile's tfvars as profile.auto.tfvars,
+    # and production.tfvars provisions the repository. This run checks the
+    # service without one, so it must not inherit that default.
+    enable_access_mcp_repository = false
   }
 
   expect_failures = [var.enable_access_mcp]
 }
 
-run "access_mcp_repository_is_rejected_on_staging" {
+run "access_mcp_repository_on_staging_cannot_be_planned_away" {
   command = plan
+
+  # The runtime matrix declares repository: true, so a staging plan that would
+  # drop the provisioned repository must fail the agreement guard.
 
   variables {
     deployment_profile           = "staging"
+    environment                  = "staging"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
+    enable_access_mcp_repository = false
+  }
+
+  expect_failures = [output.access_mcp_service_name]
+}
+
+run "access_mcp_service_on_staging_must_match_lifecycle_matrix" {
+  command = plan
+
+  # customer_services.access-mcp.enabled is false in the runtime matrix, so a
+  # staging plan that enables the service must fail the agreement guard.
+  variables {
+    deployment_profile           = "staging"
+    environment                  = "staging"
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
+    enable_access_mcp_repository = true
+    enable_access_mcp            = true
+    access_mcp_image_digest      = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  }
+
+  expect_failures = [output.access_mcp_service_name]
+}
+
+run "access_mcp_repository_is_rejected_for_mismatched_profile_and_environment" {
+  command = plan
+
+  variables {
+    deployment_profile           = "production"
     environment                  = "staging"
     network_egress_mode          = null
     aurora_min_acu               = 0
@@ -1239,12 +1333,13 @@ run "access_mcp_origin_accepts_dns_ipv4_and_valid_ports" {
       "https://console.example.test:65535",
       "https://192.0.2.10:1",
     ]
-    network_egress_mode = null
-    aurora_min_acu      = 0
-    aurora_max_acu      = 2
-    aurora_express_mode = true
-    skip_aurora         = false
-    log_retention_days  = 3
+    enable_access_mcp_repository = true
+    network_egress_mode          = null
+    aurora_min_acu               = 0
+    aurora_max_acu               = 2
+    aurora_express_mode          = true
+    skip_aurora                  = false
+    log_retention_days           = 3
   }
 
   assert {
@@ -1258,8 +1353,20 @@ run "aether_app_url_with_trailing_slash_is_rejected" {
   command = plan
 
   variables {
-    aether_app_url = "https://app.ci.aether.invalid/"
+    aether_app_url               = "https://app.ci.aether.invalid/"
+    enable_access_mcp_repository = true
   }
 
   expect_failures = [var.aether_app_url]
+}
+
+run "feature_secrets_reject_unknown_names" {
+  command = plan
+
+  variables {
+    feature_secrets_enabled      = ["openai-api-key"]
+    enable_access_mcp_repository = true
+  }
+
+  expect_failures = [var.feature_secrets_enabled]
 }

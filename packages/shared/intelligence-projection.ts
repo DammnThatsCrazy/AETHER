@@ -92,6 +92,10 @@ export interface ProjectionSection {
   warnings?: string[];
   /** Authorities that produced this section; omit to use the slot binding's declared set. */
   canonicalAuthorityRefs?: string[];
+  /** Per-slot states when several domain slots bind to this section; a listed slot uses its own state. */
+  slotStates?: Record<string, SectionState>;
+  /** Per-slot content when several domain slots bind to this section; a listed slot reads only its own content. */
+  slotContents?: Record<string, unknown>;
 }
 
 /** One claim a projection makes about its subject, backed by evidence refs. */

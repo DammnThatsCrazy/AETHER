@@ -28,19 +28,17 @@ SOURCES = ["silver_agent_execution_facts", "delegation_repository"]
 
 
 async def read_agent_behavior(tenant_id: str, agent_ref: str) -> dict[str, Any]:
-    """Build the Agent360 behavior read model exactly as the HTTP route does."""
-    from actions.agent.deployment_routes import _agent_continuity_reviews, _behavior_facts
-    from intelligence.agent_behavior.read_models import agent360_behavior
-    from repositories.repos import DelegationRepository
+    """The Agent360 behavior read model, from the reader the HTTP route uses."""
+    from actions.agent import behavior_read_model
 
-    facts, truncated = await _behavior_facts(tenant_id, agent_ref)
-    # Same grant history as the HTTP behavior read model, so both surfaces judge
-    # historical actions against the grant that applied when they happened.
-    grants = await DelegationRepository().history_for(agent_ref, tenant_id)
-    return agent360_behavior(
-        facts, agent_ref, truncated=truncated, grants=grants,
-        queued_reviews=await _agent_continuity_reviews(tenant_id, agent_ref),
-    )
+    return await behavior_read_model.read_agent_behavior(tenant_id, agent_ref)
+
+
+# Why a named agent has no behavior to explain, when the reason is its binding.
+_UNREAD_BINDING = {
+    "ambiguous_runtime_binding": "is bound to several runtime references, so its behavior is not merged or guessed",
+    "runtime_binding_unreadable": "has a runtime binding that could not be read, so its behavior is unknown",
+}
 
 
 def _section_value(sections: dict[str, Any], name: str) -> tuple[str, Any]:
@@ -57,6 +55,10 @@ def summarize(read_model: dict[str, Any]) -> dict[str, Any]:
     _, observability = _section_value(sections, "observability")
     cannot_see = list((observability or {}).get("what_aether_cannot_see") or [])
 
+    unread = _UNREAD_BINDING.get(str(read_model.get("source_status")))
+    if unread:
+        return {"answer": f"Agent {agent_ref} {unread}.", "results": [read_model],
+                "sources": SOURCES, "sufficient": False}
     if behavior_status == "unavailable" or not behavior:
         answer = (
             f"No observed behavior facts for agent {agent_ref} in this tenant. "

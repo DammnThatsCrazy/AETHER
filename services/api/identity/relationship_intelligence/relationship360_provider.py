@@ -160,8 +160,10 @@ class Relationship360Provider:
         source_subject_scope_reader: Optional[SourceSubjectScopeReader] = None,
         profile_identity_binding_reader: Optional[ProfileIdentityBindingReader] = None,
         consent_reader: Any = None,
+        lineage_children_reader: Any = None,
     ) -> None:
         self._reader = reader if reader is not None else LedgerRelationshipReader()
+        self._lineage_children = lineage_children_reader or _lineage_children
         self._agent_identity = (
             agent_identity_reader
             if agent_identity_reader is not None
@@ -375,6 +377,10 @@ class Relationship360Provider:
         ]
         event_refs = _evidence_refs(edge_events)
         live_edges = _live_edge_views(history, edge_events, pair)
+        lineage = (await _read_lineage_children(self._lineage_children, request.tenantId, request.subject.id)
+                   if request.subject.kind == "agent" else None)
+        if lineage is not None and anchor is not None:
+            lineage = _anchor_lineage(lineage, anchor)
 
         sections = [
             _evidence_section(
@@ -413,9 +419,15 @@ class Relationship360Provider:
                 spawned_agent_events,
                 history,
                 read_error,
+                lineage=lineage,
             ),
         ]
-        claims = _claims(request, edge_events, event_refs)
+        claims = [*_claims(request, edge_events, event_refs), *_lineage_child_claims(request, lineage)]
+        # WO-15: each ledger timeline entry cites the surface of the observation behind it.
+        from tenancy.surfaces.projection import cite_item_surfaces
+
+        sections = await cite_item_surfaces(sections, request.tenantId, section_id="timeline",
+                                            list_key="events", event_key="sourceEventId")
         if identity_binding_refs:
             section_authorities = {
                 "evidence": ["graph", "identity", "relationship_facts"],
@@ -815,12 +827,30 @@ def _section_state(
 ) -> str:
     if read_error:
         return "degraded"
-    if history is None or not (history.present or history.event_count):
+    if history is None:
         return "unknown"
+    if _ledger_complete(history) and not (history.present or history.event_count):
+        # A complete ledger read that never mentions the subject proves it has
+        # no recorded relationships.
+        return "empty"
+    if not (history.present or history.event_count):
+        return "unknown"
+    if _ledger_complete(history):
+        # The replay read the tenant's whole ledger prefix: what it shows is
+        # complete through that ledger offset (an empty read proves absence).
+        return "available" if has_data else "empty"
     if not has_data:
         return "unknown"
-    # The canonical replay APIs do not expose a completeness watermark.
+    # Without the replay's completeness watermark the prefix may be partial.
     return "degraded"
+
+
+def _ledger_complete(history: Optional[SubjectHistory]) -> bool:
+    return history is not None and getattr(history, "ledger_complete", None) is True
+
+
+def _coverage(history: Optional[SubjectHistory]) -> str:
+    return "complete_through_mutation_ledger" if _ledger_complete(history) else "unknown"
 
 
 def _evidence_section(
@@ -920,7 +950,9 @@ def _interactions_section(
 ) -> ProjectionSection:
     rendered_edges = live_edges[:_MAX_INTERACTION_EDGES]
     warnings = (
-        ["edge_state_is_limited_to_the_replayed_ledger_prefix"] if history is not None else []
+        ["edge_state_is_limited_to_the_replayed_ledger_prefix"]
+        if history is not None and not _ledger_complete(history)
+        else []
     )
     if len(live_edges) > _MAX_INTERACTION_EDGES:
         warnings.append("live_relationship_edge_cap_applied")
@@ -934,7 +966,7 @@ def _interactions_section(
             "renderedCount": len(rendered_edges),
             "truncated": len(rendered_edges) < len(live_edges),
             "stateBasis": "GraphHistoryReplay over the tenant graph mutation ledger",
-            "coverage": "unknown",
+            "coverage": _coverage(history),
         },
         warnings=warnings or None,
     )
@@ -997,7 +1029,15 @@ def _summary_section(
     source_scope: Optional[SourceSubjectScopeRead] = None,
 ) -> ProjectionSection:
     has_subject = bool(history and (history.present or history.event_count))
-    state = "degraded" if read_error or history is not None else "unknown"
+    if read_error:
+        state = "degraded"
+    elif history is None:
+        state = "unknown"
+    elif _ledger_complete(history):
+        # Complete through the mutation ledger: the summary is a whole read.
+        state = "available" if has_subject else "empty"
+    else:
+        state = "degraded"
     return ProjectionSection(
         id="summary",
         state=state,  # type: ignore[arg-type]
@@ -1008,7 +1048,7 @@ def _summary_section(
             "knowledgeAnchor": anchor or "known_now",
             "relationshipEventCount": len(edge_events),
             "replayedLiveEdgeCount": len(live_edges),
-            "coverage": "unknown",
+            "coverage": _coverage(history),
             "freshness": {
                 "state": "unknown",
                 "latestRecordedAt": _latest_recorded_at(edge_events),
@@ -1051,7 +1091,7 @@ def _summary_section(
             ),
         },
         warnings=(
-            ["ledger_replay_completeness_is_unknown"]
+            (None if _ledger_complete(history) else ["ledger_replay_completeness_is_unknown"])
             if history is not None
             else ([read_error] if read_error else None)
         ),
@@ -1087,6 +1127,7 @@ def _timeline_section(
             "validFrom": event.valid_from,
             "mutationId": event.mutation_id,
             "aggregateId": event.aggregate_id,
+            "sourceEventId": event.source_event_id,
             # Free-form revocation reasons are not copied into the projection.
         }
         for event in events
@@ -1101,7 +1142,9 @@ def _timeline_section(
             "coverage": "unknown",
             "temporalBasis": "recordedAt is knowledge time; validFrom is valid time",
         },
-        warnings=page_warnings or (["ledger_replay_completeness_is_unknown"] if history else None),
+        warnings=page_warnings or (
+            ["ledger_replay_completeness_is_unknown"] if history and not _ledger_complete(history) else None
+        ),
     )
 
 
@@ -1144,6 +1187,33 @@ def _claims(
     return claims
 
 
+def _lineage_child_claims(request: ProjectionRequest, lineage: Optional[dict[str, Any]]) -> list[ClaimEnvelope]:
+    """One observed claim per lineage child, routed to ``spawned_agents`` with its evidence."""
+    if not lineage or not lineage.get("node"):
+        return []
+    claims: list[ClaimEnvelope] = []
+    for index, child in enumerate(list(lineage.get("children") or [])[:_LINEAGE_CHILD_PAGE]):
+        child_ref = str(child.get("agent_entity_id") or "")
+        if not child_ref:
+            continue
+        claims.append(ClaimEnvelope(
+            id=f"relationship.lineage_child.{index}",
+            kind="agent_lineage_child",
+            subject=request.subject,
+            evidenceRefs=[EvidenceRef(
+                id=f"agent_lineage:{request.tenantId}:{child_ref}",
+                type="relationship",
+                source="agent_lineage_fold",
+                observedAt=child.get("first_seen") or None,
+            )],
+            claims=[f"agent lineage fold records {child_ref} as a direct child of {request.subject.id} "
+                    "(a task delegated inside its deployment)"],
+            claimState=EpistemicStatus.OBSERVED,
+            domainSlotIds=["spawned_agents"],
+        ))
+    return claims
+
+
 def _domain_slot_ids(subject_kind: str) -> list[str]:
     slot_ids: set[str] = set()
     for surface in PRODUCT_360_SURFACE_DEFINITIONS.values():
@@ -1164,16 +1234,74 @@ def _domain_slot_ids(subject_kind: str) -> list[str]:
     return sorted(slot_ids)
 
 
+_LINEAGE_CHILD_PAGE = 50
+
+
+async def _lineage_children(tenant_id: str, agent: str) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
+    """The agent's lineage node and its direct children from the persisted lineage fold."""
+    from actions.agent_lineage.service import get_service
+
+    service = await get_service()
+    node = await service.repo.node(tenant_id, agent)
+    if node is None:
+        return None, []
+    return node, await service.repo.children(tenant_id, agent, None, _LINEAGE_CHILD_PAGE + 1)
+
+
+async def _read_lineage_children(reader: Any, tenant_id: str, agent: str) -> dict[str, Any]:
+    try:
+        node, children = await reader(tenant_id, agent)
+    except Exception as exc:  # noqa: BLE001 - a lineage read gap is reported, never hidden
+        return {"error": f"lineage_unavailable:{type(exc).__name__}"}
+    return {"node": node, "children": children}
+
+
+def _anchor_lineage(lineage: dict[str, Any], anchor: str) -> dict[str, Any]:
+    """Bound a current-state lineage read to a historical frame's anchor.
+
+    The persisted fold holds the lineage as it is now, not as it was at
+    ``anchor``. Children first seen after the anchor are dropped (and a child
+    with no first-seen time cannot be placed, so it is dropped too). What was
+    revoked or re-parented since the anchor cannot be reversed from the fold, so
+    an anchored read is never reported as complete (``as_of_anchor``).
+    """
+    if lineage.get("error"):
+        return lineage
+    cutoff = _parse_instant(anchor)
+    kept = [c for c in lineage.get("children") or []
+            if cutoff is not None and (seen := _parse_instant(c.get("first_seen"))) is not None
+            and seen <= cutoff]
+    return {**lineage, "children": kept, "as_of_anchor": anchor}
+
+
+def _parse_instant(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    return coerce_utc_lenient(value)
+
+
 def _agent_spawned_agents_section(
     events: list[SubjectEvent],
     history: Optional[SubjectHistory],
     read_error: Optional[str],
+    *,
+    lineage: Optional[dict[str, Any]] = None,
 ) -> ProjectionSection:
-    """Expose only outgoing SPAWNED_SUBAGENT edges with ledger evidence.
+    """Sub-agents of an agent, each with the basis it was observed on (WO-08).
 
-    The history reader is a bounded ledger-prefix replay without a completeness
-    watermark. A recorded edge can be shown as present in that replay, but an
-    empty result cannot prove that no child agents exist.
+    Decision (2026-11-24): tenant intake never reports a spawn as such
+    (``agent_subagent_spawned`` is not SDK-emittable). A sub-agent is an agent
+    the orchestrator delegated work to inside its own deployment scope; the
+    lineage engine links them from ``agent_delegated_task`` and persists the
+    fold. So two bases are shown, never merged into one claim:
+
+    * ``lineage_delegation``: a direct child in the persisted lineage fold. When
+      the agent's lineage node is ``complete`` and the page is not cut, the list
+      is the whole observed set as of the fold (``available``, or ``empty``
+      when there are none).
+    * ``graph_spawn_edge``: an outgoing ``SPAWNED_SUBAGENT`` edge in the graph
+      mutation ledger (server-observed). The ledger replay has no completeness
+      watermark, so these alone never prove there are no others.
     """
     refs_by_id = {ref.id: ref for ref in _evidence_refs(events)}
     live_edges = set(history.live_edges) if history is not None else set()
@@ -1209,23 +1337,68 @@ def _agent_spawned_agents_section(
             }
         )
 
-    if read_error:
+    for entry in spawned_agents:
+        entry["basis"] = "graph_spawn_edge"
+
+    lineage = lineage or {}
+    node = lineage.get("node")
+    children = list(lineage.get("children") or [])
+    cut = len(children) > _LINEAGE_CHILD_PAGE
+    lineage_children = [
+        {
+            "basis": "lineage_delegation",
+            "parentAgentReference": child.get("parent_agent_id"),
+            "childAgentReference": child.get("agent_entity_id"),
+            "firstSeen": child.get("first_seen"),
+            "lastSeen": child.get("last_seen"),
+            "lineageStatus": child.get("lineage_status"),
+        }
+        for child in children[:_LINEAGE_CHILD_PAGE]
+    ]
+    anchored = lineage.get("as_of_anchor")
+    lineage_complete = (bool(node) and node.get("lineage_status") == "complete" and not cut
+                        and not anchored)
+
+    if lineage_complete and not read_error:
+        state = "available" if (lineage_children or spawned_agents) else "empty"
+        content = {
+            "spawnedAgents": [*lineage_children, *spawned_agents],
+            "stateBasis": "agent_lineage_fold",
+            "coverage": "complete_as_of_lineage_fold",
+            "lineageAsOf": node.get("last_seen"),
+            "directChildCount": node.get("direct_child_count"),
+        }
+        warnings = [] if not spawned_agents else ["graph_spawn_edges_from_incomplete_ledger_prefix"]
+    elif lineage_children or spawned_agents:
+        state = "degraded"
+        content = {
+            "spawnedAgents": [*lineage_children, *spawned_agents],
+            "stateBasis": "agent_lineage_fold" if lineage_children else "tenant_graph_mutation_ledger_replay",
+            "coverage": "partial" if lineage_children else "unknown",
+            "coverageReason": (
+                "the lineage fold is current state: children first seen after the anchor are "
+                "excluded and later revocations are not reversed" if anchored and lineage_children else
+                "the lineage page was cut" if cut else
+                f"lineage status is {node.get('lineage_status')}" if node and lineage_children else
+                "the replayed ledger prefix has no completeness watermark"
+            ),
+            **({"directChildCount": node.get("direct_child_count")} if node else {}),
+        }
+        warnings = ["spawned_agent_ledger_prefix_incomplete"] if spawned_agents else ["spawned_agent_lineage_partial"]
+        if read_error:
+            warnings.append("spawned_agent_graph_read_unavailable")
+    elif read_error:
         state = "degraded"
         content = None
         warnings = ["spawned_agent_graph_read_unavailable"]
-    elif spawned_agents:
-        state = "degraded"
-        content = {
-            "spawnedAgents": spawned_agents,
-            "stateBasis": "tenant_graph_mutation_ledger_replay",
-            "coverage": "unknown",
-            "coverageReason": "the replayed ledger prefix has no completeness watermark",
-        }
-        warnings = ["spawned_agent_ledger_prefix_incomplete"]
     else:
         state = "unknown"
         content = None
         warnings = ["no_spawned_agent_edge_observed_in_incomplete_ledger_prefix"]
+    if lineage.get("error"):
+        warnings.append(str(lineage["error"]))
+    if anchored:
+        warnings.append("lineage_fold_not_as_of_anchor")
 
     return ProjectionSection(
         id="agent_spawned_agents",

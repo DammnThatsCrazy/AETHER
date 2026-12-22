@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from decimal import Decimal
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, has_configured_currency, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.reddit_ads")
@@ -91,11 +91,33 @@ class RedditAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(start, end)
 
     async def backfill(self, start: date, end: date) -> SyncResult:
         return await self._live_backfill(start, end)
+
+    async def _account_currency_once(
+        self, memo: dict[str, Any], client: Any, headers: dict[str, str], account_id: str
+    ) -> Optional[str]:
+        """The ad account's billing currency, fetched at most once per sync.
+
+        Report rows omit a currency code, so without configured account settings
+        the code comes from ``GET /api/v3/accounts/{id}`` (``data.currency``).
+        """
+        if "value" not in memo:
+            memo["value"] = None
+            if not has_configured_currency(self._config):
+                try:
+                    resp = await client.get(f"{_BASE_URL}/accounts/{account_id}", headers=headers)
+                    resp.raise_for_status()
+                    body = resp.json() or {}
+                    account = body.get("data", body) if isinstance(body, dict) else {}
+                    if isinstance(account, dict):
+                        memo["value"] = account.get("currency") or None
+                except Exception as exc:  # noqa: BLE001 - lookup is best effort
+                    logger.warning("Reddit Ads account currency lookup failed: %s", exc)
+        return memo["value"]
 
     async def _live_backfill(self, start: date, end: date) -> SyncResult:
         try:
@@ -125,6 +147,7 @@ class RedditAdsConnector(BaseConnector):
                 )
                 camps_resp.raise_for_status()
                 campaigns = camps_resp.json().get("data", {}).get("campaigns", [])
+                account_currency: dict[str, Any] = {}
 
                 for campaign in campaigns:
                     ext_campaign_id = campaign.get("id", "")
@@ -150,8 +173,17 @@ class RedditAdsConnector(BaseConnector):
                         for row in rows:
                             spend = Decimal(str(float(row.get("spend", 0)) / 100))  # cents to dollars
                             currency, currency_is_default = _resolve_billing_currency(
-                                self._config, row_currency=row.get("currency")
+                                self._config,
+                                row_currency=row.get("currency")
+                                or await self._account_currency_once(
+                                    account_currency, client, headers, account_id
+                                ),
                             )
+                            if currency_is_default:
+                                # Never assume a billing currency: a row the provider and the
+                                # account settings leave unpriced is rejected, not written as USD.
+                                note_unpriced_row(errors, "reddit_ads")
+                                continue
                             source_tz = _resolve_source_timezone(
                                 self._config, row_timezone=row.get("timezone")
                             )
@@ -189,7 +221,7 @@ class RedditAdsConnector(BaseConnector):
         return self._sync_result(
             spend_records_written=write_result.spend_records_written,
             errors=errors,
-            cursor_state={"last_sync_date": str(end)},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": str(end)}),
         )
 
     async def health_check(self) -> ConnectorHealth:

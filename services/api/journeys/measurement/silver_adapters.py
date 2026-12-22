@@ -37,6 +37,7 @@ def adapt_from_silver(
         "silver_revenue_facts": adapt_revenue,
         "silver_exposure_facts": adapt_exposure,
         "silver_account_activity_facts": adapt_account_activity,
+        "silver_journey_step_facts": adapt_journey_step,
         "silver_comms_facts": adapt_comms,
         "canonical_conversions": adapt_canonical_conversion,
     }
@@ -57,7 +58,7 @@ def adapt_campaign_touchpoint(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_campaign_touchpoint_facts") | {
         "activity_family": family,
         "activity_type": tp_type,
-        "actor_type": row.get("actor_type") or "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "channel": row.get("channel"),
         "source": row.get("source"),
         "medium": row.get("medium"),
@@ -112,7 +113,7 @@ def adapt_web3_transaction(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_web3_transaction_facts") | {
         "activity_family": "web3",
         "activity_type": event_type,
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
         "wallet_address": row.get("from_address"),
@@ -182,7 +183,7 @@ def adapt_identity_evidence(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_identity_evidence_facts") | {
         "activity_family": "web2",
         "activity_type": activity_type,
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
         "device_id": row.get("device_id"),
@@ -204,7 +205,7 @@ def adapt_outcome(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_outcome_facts") | {
         "activity_family": "outcome",
         "activity_type": outcome_type,
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
         "activity_status": status,
@@ -224,15 +225,21 @@ def adapt_revenue(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_revenue_facts") | {
         "activity_family": "commerce",
         "activity_type": revenue_type,
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
+        # The SDK session the order was placed in, so the buyer's session
+        # episode records the order event (exact; absent for provider rows).
+        "session_id": row.get("session_id"),
         "activity_status": "confirmed",
         "gross_amount": row.get("gross_amount") or row.get("amount"),
         "currency": row.get("currency", "USD"),
         # Preserve only an explicit provider shared reference. This is a
         # navigation key for evidence links, not an identity or value join.
         "commerce_order_ref": row.get("commerce_order_ref"),
+        # Validated canonical campaign scope of the order (dispatcher-checked),
+        # which Commerce 360 campaign links join on with the order reference.
+        "campaign_id": row.get("campaign_id"),
         "privacy_class": row.get("privacy_class", "financial"),
         "silver_fact_id": _uuid(row.get("fact_id")),
         "silver_table": "silver_revenue_facts",
@@ -245,7 +252,7 @@ def adapt_exposure(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_exposure_facts") | {
         "activity_family": "campaign",
         "activity_type": "recommendation_exposure",
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
         "campaign_id": row.get("campaign_id"),
@@ -263,7 +270,7 @@ def adapt_account_activity(row: dict[str, Any]) -> dict[str, Any]:
     return _base(row, silver_table="silver_account_activity_facts") | {
         "activity_family": "web2",
         "activity_type": activity_type,
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
         "account_id": row.get("workspace_id"),
@@ -271,6 +278,26 @@ def adapt_account_activity(row: dict[str, Any]) -> dict[str, Any]:
         "silver_fact_id": _uuid(row.get("fact_id")),
         "silver_table": "silver_account_activity_facts",
         "idempotency_key": f"acct:{row.get('fact_id') or row.get('idempotency_key')}:{row.get('tenant_id')}",
+    }
+
+
+def adapt_journey_step(row: dict[str, Any]) -> dict[str, Any]:
+    """silver_journey_step_facts → canonical_activity (family=web2).
+
+    The activity type is the client's own lifecycle event, so a
+    ``journey_abandoned`` step stays exactly that; no cause is inferred.
+    """
+    return _base(row, silver_table="silver_journey_step_facts") | {
+        "activity_family": "web2",
+        "activity_type": row.get("activity_type"),
+        "actor_type": row.get("actor_type") or "unknown",
+        "profile_id": row.get("user_id") or row.get("actor_id"),
+        "anonymous_id": row.get("anonymous_id"),
+        "session_id": row.get("session_id"),
+        "privacy_class": row.get("privacy_class", "behavioral"),
+        "silver_fact_id": _uuid(row.get("fact_id")),
+        "silver_table": "silver_journey_step_facts",
+        "idempotency_key": f"jstep:{row.get('fact_id') or row.get('idempotency_key')}:{row.get('tenant_id')}",
     }
 
 
@@ -339,7 +366,7 @@ def adapt_canonical_conversion(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "activity_family": "commerce",
         "activity_type": f"conversion_{row.get('conversion_type', 'custom')}",
-        "actor_type": "human",
+        "actor_type": row.get("actor_type") or "unknown",
         "tenant_id": row.get("tenant_id"),
         "profile_id": row.get("profile_id"),
         "cluster_id": row.get("cluster_id"),

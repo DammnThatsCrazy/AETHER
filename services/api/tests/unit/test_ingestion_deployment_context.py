@@ -240,7 +240,10 @@ def test_server_validated_agent_deployment_survives_bus_to_silver_envelope(
     projected = AgentExecutionProjector().project(envelope)
     assert projected is not None
     assert projected.rows[0]["deployment_id"] == "deployment-7"
-    assert projected.rows[0]["agent_id"] == "canonical-agent-7"
+    # A claimed id can only name a sub-agent inside the validated deployment's
+    # namespace; it never becomes the bare claimed (spoofable) agent id.
+    assert projected.rows[0]["agent_id"] == "canonical-agent-7/sdk-agent-spoofed"
+    assert projected.rows[0]["agent_id"] != "sdk-agent-spoofed"
 
 
 def test_malformed_server_agent_deployment_marker_is_not_promoted_to_silver():

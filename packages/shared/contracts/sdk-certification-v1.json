@@ -1,0 +1,41 @@
+{
+  "contract": "aether.sdk.certification",
+  "version": "1.0.0",
+  "description": "One shared certification script for the mobile SDKs (U5: React Native, iOS, Android). Each SDK drives its public API with these calls; its emitted events must match `expected` (type, user, and the listed properties), the server must accept them through POST /v1/batch, and each must interpret to the listed semantic fact (packages/shared/contracts/semantic-core-registry.json). Platform-specific context (library, device, surface) may differ; meaning may not.",
+  "userId": "cert-user-1",
+  "steps": [
+    {
+      "call": "identify",
+      "args": {"userId": "cert-user-1", "traits": {"email": "cert-user-1@example.com"}},
+      "expected": {"type": "identify", "userId": "cert-user-1", "properties": {}},
+      "fact": {"action": "identified", "objectKind": "person", "objectId": "cert-user-1"}
+    },
+    {
+      "call": "screen",
+      "args": {"name": "Certification Screen"},
+      "expected": {"type": "screen", "userId": "cert-user-1", "properties": {"screen": "Certification Screen"}},
+      "fact": {"action": "viewed", "objectKind": "screen", "objectId": "Certification Screen"}
+    },
+    {
+      "call": "productView",
+      "args": {"product": {"productId": "cert-product-1", "name": "Cert Mug", "price": 12, "currency": "USD"}},
+      "expected": {"type": "product_viewed", "userId": "cert-user-1",
+                   "properties": {"productId": "cert-product-1", "name": "Cert Mug", "price": 12, "currency": "USD"}},
+      "fact": {"action": "viewed", "objectKind": "product", "objectId": "cert-product-1", "value": {"amount": "12", "currency": "USD"}}
+    },
+    {
+      "call": "addToCart",
+      "args": {"item": {"productId": "cert-product-1", "quantity": 1, "price": 12, "currency": "USD"}},
+      "expected": {"type": "cart_item_added", "userId": "cert-user-1",
+                   "properties": {"productId": "cert-product-1", "quantity": 1, "price": 12, "currency": "USD"}},
+      "fact": {"action": "added", "objectKind": "product", "objectId": "cert-product-1", "value": {"amount": "12", "currency": "USD"}}
+    },
+    {
+      "call": "purchase",
+      "args": {"orderId": "cert-order-1", "total": 12, "currency": "USD"},
+      "expected": {"type": "order_completed", "userId": "cert-user-1",
+                   "properties": {"orderId": "cert-order-1", "total": 12, "currency": "USD"}},
+      "fact": {"action": "purchased", "objectKind": "order", "objectId": "cert-order-1", "value": {"amount": "12", "currency": "USD"}}
+    }
+  ]
+}

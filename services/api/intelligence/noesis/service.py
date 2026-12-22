@@ -19,11 +19,12 @@ from repositories.repos import (
     AgentExecutionRepository,
     AlertRepository,
     AnalyticsRepository,
-    CampaignRepository,
     EntityRepository,
     ProvidersRepository,
     WalletRepository,
 )
+
+from journeys.campaign.registry_reader import CampaignRegistryReader
 
 from .circuit_breaker import NoesisCircuitBreaker
 from .conversation import ConversationStoreUnavailable, NoesisConversationStore
@@ -95,7 +96,7 @@ class NoesisService:
         self.entities = EntityRepository()
         self.alerts = AlertRepository()
         self.tenants = AdminRepository()
-        self.campaigns = CampaignRepository()
+        self.campaigns = CampaignRegistryReader()
         self.rewards = BaseRepository("rewards")
         self.agents = AgentConfigRepository()
         self.agent_executions = AgentExecutionRepository()

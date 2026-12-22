@@ -271,11 +271,22 @@ async function pollForAccessToken({
   throw new Error('The Auth0 device authorization expired. Start `aether auth login` again.');
 }
 
-async function exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl) {
+// A code entry that the API refused (wrong, expired or spent) may be retried a
+// few times; the API's own throttles still bound guessing.
+const CODE_ATTEMPTS = 3;
+const CODE_PATTERN = /^[A-Za-z0-9-]{6,16}$/;
+
+function authInteraction(response, requestId, apiRequestId, extra = {}) {
+  return normalizeInteractionOutcome({
+    operation: 'auth', httpStatus: response.status, requestId, apiRequestId, ...extra,
+  });
+}
+
+async function postAuthStep(apiOrigin, path, body, fetchImpl, failure) {
   const correlationId = randomUUID();
   let response;
   try {
-    response = await fetchImpl(new URL('/v1/auth/sso/callback', `${apiOrigin}/`), {
+    response = await fetchImpl(new URL(path, `${apiOrigin}/`), {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -283,11 +294,11 @@ async function exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl) {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
       },
-      body: JSON.stringify({ token: auth0AccessToken, session_required: true }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
-    throw new AccessAuthError('Could not exchange the Auth0 identity for an Aether session.', {
+    throw new AccessAuthError(failure, {
       requestId: correlationId,
       interaction: normalizeInteractionOutcome({ operation: 'auth', requestId: correlationId }),
     });
@@ -297,51 +308,42 @@ async function exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl) {
   const apiRequestId = typeof payload?.meta?.request_id === 'string'
     ? payload.meta.request_id
     : undefined;
-  if (!response.ok) {
-    const code = safeErrorCode(payload?.error?.code ?? payload?.code);
-    throw new AccessAuthError(
-      `Aether session exchange failed (HTTP ${response.status}${code ? `, ${code}` : ''}).`,
-      {
-        status: response.status, code, requestId, apiRequestId,
-        interaction: normalizeInteractionOutcome({
-          operation: 'auth', httpStatus: response.status, requestId, apiRequestId,
-          responseOk: false, code,
-        }),
-      },
-    );
-  }
-  if (!isObject(payload) || !isObject(payload.data)) {
-    throw new AccessAuthError('Aether API returned an unexpected session response.', {
-      status: response.status, requestId, apiRequestId,
-      interaction: normalizeInteractionOutcome({
-        operation: 'auth', httpStatus: response.status, requestId, apiRequestId,
-        responseOk: true, contractError: true,
-      }),
-    });
-  }
+  return { response, payload, requestId, apiRequestId };
+}
+
+function stepError(step, message) {
+  const { response, payload, requestId, apiRequestId } = step;
+  const code = safeErrorCode(payload?.error?.code ?? payload?.code);
+  return new AccessAuthError(
+    `${message} (HTTP ${response.status}${code ? `, ${code}` : ''}).`,
+    {
+      status: response.status, code, requestId, apiRequestId,
+      interaction: authInteraction(response, requestId, apiRequestId, { responseOk: false, code }),
+    },
+  );
+}
+
+function contractError(step, message) {
+  const { response, requestId, apiRequestId } = step;
+  return new AccessAuthError(message, {
+    status: response.status, requestId, apiRequestId,
+    interaction: authInteraction(response, requestId, apiRequestId, { responseOk: true, contractError: true }),
+  });
+}
+
+function sessionFrom(step) {
+  const { response, payload, requestId, apiRequestId } = step;
   if (typeof payload.data.api_key === 'string') {
-    throw new AccessAuthError(
+    throw contractError(
+      step,
       'Aether returned a legacy reusable API key; the CLI refused to store or display it. Update the backend session-required SSO contract.',
-      {
-        status: response.status, requestId, apiRequestId,
-        interaction: normalizeInteractionOutcome({
-          operation: 'auth', httpStatus: response.status, requestId, apiRequestId,
-          responseOk: true, contractError: true,
-        }),
-      },
     );
   }
   const session = payload.data.session;
   if (!isObject(session) || typeof session.token !== 'string' || !session.token.trim()
       || typeof session.session_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(session.session_id)
       || session.credential_class !== 'human_session') {
-    throw new AccessAuthError('Aether did not return a revocable human session; the CLI refused to store it.', {
-      status: response.status, requestId, apiRequestId,
-      interaction: normalizeInteractionOutcome({
-        operation: 'auth', httpStatus: response.status, requestId, apiRequestId,
-        responseOk: true, contractError: true,
-      }),
-    });
+    throw contractError(step, 'Aether did not return a revocable human session; the CLI refused to store it.');
   }
   return {
     session: {
@@ -353,11 +355,96 @@ async function exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl) {
     },
     requestId,
     apiRequestId,
-    interaction: normalizeInteractionOutcome({
-      operation: 'auth', httpStatus: response.status, requestId, apiRequestId,
+    interaction: authInteraction(response, requestId, apiRequestId, {
       responseOk: true, data: { session_id: session.session_id },
     }),
   };
+}
+
+async function askForCode(promptCode, request) {
+  const raw = await promptCode(request);
+  const code = typeof raw === 'string' ? raw.trim() : '';
+  // Never echo what was typed: it may be a recovery code.
+  if (!CODE_PATTERN.test(code)) throw new Error('No usable code was entered; no session was created.');
+  return code;
+}
+
+/**
+ * Repeat one code-gated step until the API accepts a code.
+ *
+ * A 400 means the API refused that code; the user may try again a few times.
+ * Anything else, or running out of attempts, ends the sign-in.
+ */
+async function withCodeAttempts(promptCode, request, submit, refusedMessage) {
+  let last;
+  for (let attempt = 1; attempt <= CODE_ATTEMPTS; attempt += 1) {
+    const code = await askForCode(promptCode, { ...request, attempt, attemptsLeft: CODE_ATTEMPTS - attempt + 1 });
+    const step = await submit(code);
+    if (step.response.ok) return step;
+    if (step.response.status !== 400) throw stepError(step, refusedMessage);
+    last = step;
+  }
+  throw stepError(last, `${refusedMessage}: the code was not accepted after ${CODE_ATTEMPTS} attempts`);
+}
+
+async function exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl, promptCode) {
+  const callback = (extra = {}) => postAuthStep(
+    apiOrigin,
+    '/v1/auth/sso/callback',
+    { token: auth0AccessToken, session_required: true, ...extra },
+    fetchImpl,
+    'Could not exchange the Auth0 identity for an Aether session.',
+  );
+  let step = await callback();
+  if (!step.response.ok) throw stepError(step, 'Aether session exchange failed');
+  if (!isObject(step.payload) || !isObject(step.payload.data)) {
+    throw contractError(step, 'Aether API returned an unexpected session response.');
+  }
+
+  // A first-time sign-up proves it receives mail at its address: the API
+  // emails a code and waits for the same Auth0 token with that code.
+  if (step.payload.data.signup_verification_required === true) {
+    const email = typeof step.payload.data.email === 'string' ? step.payload.data.email : undefined;
+    step = await withCodeAttempts(
+      promptCode,
+      { kind: 'signup_email_code', email },
+      code => callback({ signup_code: code }),
+      'Aether sign-up verification failed',
+    );
+    if (!isObject(step.payload) || !isObject(step.payload.data)) {
+      throw contractError(step, 'Aether API returned an unexpected session response.');
+    }
+  }
+
+  // A user with two-step verification on gets a challenge instead of a session.
+  if (step.payload.data.mfa_required === true) {
+    const challenge = step.payload.data.mfa_challenge;
+    if (typeof challenge !== 'string' || !/^[A-Za-z0-9_-]{20,128}$/.test(challenge)) {
+      throw contractError(step, 'Aether asked for two-step verification without a usable challenge.');
+    }
+    step = await withCodeAttempts(
+      promptCode,
+      { kind: 'two_step_code' },
+      code => postAuthStep(
+        apiOrigin,
+        '/v1/auth/mfa/verify',
+        { challenge, code },
+        fetchImpl,
+        'Could not complete two-step verification.',
+      ),
+      'Aether two-step verification failed',
+    );
+    if (!isObject(step.payload) || !isObject(step.payload.data)) {
+      throw contractError(step, 'Aether API returned an unexpected session response.');
+    }
+  }
+  return sessionFrom(step);
+}
+
+async function noInteractivePrompt() {
+  throw new Error(
+    'This sign-in needs a code (an emailed sign-up code or a two-step verification code). Run `aether auth login` in an interactive terminal.',
+  );
 }
 
 async function revokeUnstoredSession(apiOrigin, session, fetchImpl) {
@@ -382,6 +469,7 @@ export async function loginWithAuth0Device({
   now = Date.now,
   openBrowser = openSystemBrowser,
   onInstructions = () => {},
+  promptCode = noInteractivePrompt,
   store = credentialStore,
 }) {
   const { auth0Origin, clientId, audience } = readAuth0Config(env);
@@ -409,7 +497,7 @@ export async function loginWithAuth0Device({
     auth0Origin, clientId, deviceCode: device.deviceCode, interval: device.interval,
     expiresIn: device.expiresIn, fetchImpl, waitImpl, now,
   });
-  const issued = await exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl);
+  const issued = await exchangeAetherSession(apiOrigin, auth0AccessToken, fetchImpl, promptCode);
   try {
     await store.write(apiOrigin, issued.session);
   } catch (error) {

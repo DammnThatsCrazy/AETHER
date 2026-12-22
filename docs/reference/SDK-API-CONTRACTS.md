@@ -13,7 +13,7 @@ estimated_read_minutes: 3
 # SDK API Contracts
 
 The SDKs and backend share a single source of truth: `packages/shared`
-(`@aether/shared`). All SDKs (Web/RN/iOS/Android) and the backend use the same
+(`@olympuslabs/aether-shared`). All SDKs (Web/RN/iOS/Android) and the backend use the same
 event, consent, identity, wallet, and commerce contracts so payloads round-trip.
 
 ## Ingestion contract
@@ -133,7 +133,7 @@ purposes are registry-derived from `packages/shared/contracts/event-registry.jso
 `GET /v1/config/sdk/manifest`. The retired `/v1/sdk/health` route and any
 `?apiKey=` query-string form must not be used.
 
-**Server SDK.** `@aether/server` is release-supported and version-aligned with
+**Server SDK.** `@olympuslabs/aether-server` is release-supported and version-aligned with
 the monorepo. It sends the same canonical `{ batch, sentAt, consents }` envelope
 with the write key in the `Authorization` header, with retry/backoff and safe
 shutdown flush.
@@ -146,6 +146,13 @@ deterministic `CanonicalConsentReceipt` accepted by
 `consent.recordReceipt(input)`; the native SDKs expose
 `buildCanonicalConsentReceipt` for local construction and
 `recordConsentReceipt` for authenticated persistence.
+
+With a site-bound publishable (install) key, record the receipt for the device:
+pass the `anonymous_id` and no other subject. A receipt naming a person
+(`subject_id` / user id other than the anonymous id) is refused with 403
+`publishable_key_consent_device_scope_only`; record identified consent with a
+secret key from your server. The device receipt covers the device's events after
+`identify` as well, unless the person has a receipt of their own.
 
 Receipt inputs include the authenticated `tenant_id`/`tenantId`, at least one
 subject or anonymous identifier, one or more canonical purposes, state, source,
@@ -181,7 +188,7 @@ validating unchanged.
 | `dataQuality` | `DataQualityRecord` | Client-declared completeness/freshness/sourceTrust signals. |
 | `sequence` | `SequenceContext` | Monotonic per-session event and per-install session counters for gap/reorder detection. |
 
-The envelope types are exported from the `@aether/shared` barrel. Because every
+The envelope types are exported from the `@olympuslabs/aether-shared` barrel. Because every
 field is optional, the backend treats them as hints layered on top of its own
 server-authoritative enrichment, consent, and classification.
 
@@ -219,7 +226,9 @@ redeemJourneyHandoff(token)      // client SDKs: continue a journey from a token
 `createJourneyHandoff` / `redeemJourneyHandoff` call `POST /sdk/journey-handoff` and
 `POST /sdk/journey-handoff/redeem` (backend flag `JOURNEY_HANDOFF_ENABLED`, default off). The
 backend owns the token: it is single use, expires in at most 15 minutes, and is bound to the
-tenant and app. Both return `null` on every failure, without saying why. A redemption is an
+tenant and app. The app is the site's `app_group` when the tenant grouped its sites (for example
+its iOS app and its website), so a journey started on mobile continues on the web; an
+ungrouped site is its own app. Both return `null` on every failure, without saying why. A redemption is an
 `explicit_handoff` link; it never merges identities. The web SDK also offers
 `redeemJourneyHandoffFromUrl()` (reads and removes `aether_handoff` from the address bar).
 The server SDK has no sessions and does not expose these.

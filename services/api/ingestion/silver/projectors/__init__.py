@@ -6,10 +6,12 @@ from .outcome_projector import OutcomeProjector
 from .revenue_projector import RevenueProjector
 from .friction_projector import FrictionProjector
 from .account_activity_projector import AccountActivityProjector
+from .journey_lifecycle_projector import JourneyLifecycleProjector
 from .server_operation_projector import ServerOperationProjector
 from .identity_evidence_projector import IdentityEvidenceProjector
 from .agent_execution_projector import AgentExecutionProjector
 from .ai_invocation_projector import AIInvocationProjector
+from .ai_client_observation_projector import AIClientObservationProjector
 from .web3_transaction_projector import Web3TransactionProjector
 from .x402_flow_projector import X402FlowProjector
 from .stablecoin_projector import StablecoinProjector
@@ -33,10 +35,12 @@ __all__ = [
     "RevenueProjector",
     "FrictionProjector",
     "AccountActivityProjector",
+    "JourneyLifecycleProjector",
     "ServerOperationProjector",
     "IdentityEvidenceProjector",
     "AgentExecutionProjector",
     "AIInvocationProjector",
+    "AIClientObservationProjector",
     "Web3TransactionProjector",
     "X402FlowProjector",
     "StablecoinProjector",

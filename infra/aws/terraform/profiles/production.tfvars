@@ -33,6 +33,14 @@ aurora_max_acu = 4
 log_retention_days = 3
 
 
+# Hosted Access Kit MCP (decision 2026-11-24: enable). Order: repository ->
+# publish an image -> pin its digest -> enable the service -> OAuth. The
+# repository is provisioned now; the digest and the service/OAuth switches are
+# set in the credential step, once an immutable image exists in it.
+enable_access_mcp_repository = true
+enable_access_mcp            = false
+access_mcp_image_digest      = "" # set after publish: "sha256:..."
+
 # ==============================================================================
 # tfmcp — Terraform MCP Server (opt-in)
 # ============================================================================

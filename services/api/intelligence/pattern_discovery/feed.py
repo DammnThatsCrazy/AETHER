@@ -126,7 +126,17 @@ async def notify_new_patterns(tenant_id: str, surfaced: list[dict[str, Any]], *,
     if not notable:
         return None
     critical = any(p.get("severity") == "critical" for p in notable)
-    titles = "; ".join((p.get("display_title") or p.get("title") or "")[:80] for p in notable[:3])
+    # The inbox is readable with ``read`` alone, so communication-derived
+    # patterns are counted, never named: their titles carry agent identifiers.
+    from .contracts import is_communication_derived
+
+    open_ = [p for p in notable if not is_communication_derived(p)]
+    protected = len(notable) - len(open_)
+    parts = [(p.get("display_title") or p.get("title") or "")[:80] for p in open_[:3]]
+    if protected:
+        parts.append(f"{protected} agent communication pattern{'s' if protected != 1 else ''} "
+                     "(details need agent behavior access)")
+    titles = "; ".join(parts)
     try:
         from journeys.notification_intelligence.inbox import create_inbox_notification
 
@@ -135,7 +145,7 @@ async def notify_new_patterns(tenant_id: str, surfaced: list[dict[str, Any]], *,
             category="pattern_discovery",
             severity="P1" if critical else "P2",
             title=f"{len(notable)} new pattern{'s' if len(notable) != 1 else ''} surfaced",
-            body=f"Discovered automatically: {titles}{'…' if len(notable) > 3 else ''}",
+            body=f"Discovered automatically: {titles}{'…' if len(open_) > 3 else ''}",
             link="/patterns?view=new",
             correlation_id=run_id,
             dedupe_key=f"pattern_discovery:{tenant_id}:{datetime.now(timezone.utc).date().isoformat()}",

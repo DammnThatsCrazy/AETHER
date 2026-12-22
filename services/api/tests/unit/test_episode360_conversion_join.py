@@ -139,7 +139,7 @@ async def test_episode_conversion_slot_joins_only_explicit_tenant_outcomes(monke
     ]
     outcomes = _section(result, "outcomes").content
     conversions = outcomes["conversionEvents"]
-    assert conversions["state"] == "degraded"
+    assert conversions["state"] == "available"
     assert conversions["coverage"] == "exact_episode_outcome_ids_only"
     assert conversions["requestedOutcomeIds"] == [
         "outcome-conversion",
@@ -178,7 +178,7 @@ async def test_episode_conversion_slot_joins_only_explicit_tenant_outcomes(monke
     required = _section(result, "summary").content["requiredSlotCoverage"][
         "conversion_events"
     ]
-    assert required["state"] == "degraded"
+    assert required["state"] == "available"
     assert required["coverage"] == "exact_episode_outcome_ids_only"
     assert required["evidenceRefs"] == conversions["evidenceRefs"]
     conversion_claims = [

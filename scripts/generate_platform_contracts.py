@@ -24,6 +24,7 @@ Sources (read-only — canonical source of truth):
   packages/shared/contracts/relationship-motif-registry.json
   packages/shared/contracts/social-provider-capability-vocabulary.json
   packages/shared/contracts/spine-registry.json
+  packages/shared/contracts/semantic-core-registry.json
 
 Generated outputs:
   packages/shared/temporal-policy.ts
@@ -76,6 +77,9 @@ Generated outputs:
   packages/shared/spine-registry.ts
   services/api/shared/spine/generated_spine_registry.py
   docs/_generated/spine-registry-table.md
+  packages/shared/semantic-core.ts
+  services/api/shared/semantic/generated_registry.py
+  docs/_generated/semantic-core-table.md
 
 Usage:
   python scripts/generate_platform_contracts.py           # write outputs in-place
@@ -2541,6 +2545,8 @@ _PRODUCT_FRESHNESS_FIELD_ORDER = (
     "required", "maxAgeSeconds", "sourceTimestamps", "missingTimestamp", "onStale",
     "requirementStatus",
 )
+# A surface may add per-slot freshness thresholds bound to source watermarks.
+_PRODUCT_FRESHNESS_WITH_SLOTS_FIELD_ORDER = (*_PRODUCT_FRESHNESS_FIELD_ORDER, "slots")
 _PRODUCT_POLICY_FIELD_ORDER = (
     "tenantScopeRequired", "authorizationBeforeRead", "policyEvaluation",
     "historicalConsentEvaluation", "redactionBehavior", "requirementStatus",
@@ -2570,6 +2576,7 @@ _OBJECT_FIELD_ORDERS = {
     frozenset(_PRODUCT_DIRECT_PROVIDER_BINDING_FIELD_ORDER): _PRODUCT_DIRECT_PROVIDER_BINDING_FIELD_ORDER,
     frozenset(_PRODUCT_SOURCE_OF_TRUTH_FIELD_ORDER): _PRODUCT_SOURCE_OF_TRUTH_FIELD_ORDER,
     frozenset(_PRODUCT_FRESHNESS_FIELD_ORDER): _PRODUCT_FRESHNESS_FIELD_ORDER,
+    frozenset(_PRODUCT_FRESHNESS_WITH_SLOTS_FIELD_ORDER): _PRODUCT_FRESHNESS_WITH_SLOTS_FIELD_ORDER,
     frozenset(_PRODUCT_POLICY_FIELD_ORDER): _PRODUCT_POLICY_FIELD_ORDER,
     frozenset(_PRODUCT_BACKEND_CAPABILITIES_FIELD_ORDER): _PRODUCT_BACKEND_CAPABILITIES_FIELD_ORDER,
     frozenset(_PRODUCT_LENS_CONTRACT_FIELD_ORDER): _PRODUCT_LENS_CONTRACT_FIELD_ORDER,
@@ -2909,6 +2916,7 @@ def gen_intelligence_projection_ts(reg: dict) -> str:
     lines.append("  implementationCrosswalk?: readonly string[];")
     lines.append("  authorityGapReason?: string;")
     lines.append("  partialImplementationReason?: string;")
+    lines.append("  disclosedLimitations?: readonly string[];")
     lines.append("}")
     lines.append("export interface Product360ProviderBinding {")
     lines.append("  projectionId: IntelligenceProjectionId;")
@@ -2937,7 +2945,7 @@ def gen_intelligence_projection_ts(reg: dict) -> str:
     lines.append("  directProviderBindings?: readonly Product360DirectProviderBinding[];")
     lines.append("  blueprintContract?: { sourceSection: string; priority: 'P0' | 'P1' | 'P2'; canonicalOwner: string; subjectIdentifiers: readonly string[]; requiredLensIds: readonly string[]; purpose: string; requiredSlotIds: readonly string[] };")
     lines.append("  sourceOfTruth: { canonicalAuthorities: readonly string[]; ownsCanonicalTruth: false; prohibitedOwnership: readonly string[] };")
-    lines.append("  freshnessPolicy: { required: true; maxAgeSeconds: number | null; sourceTimestamps: string; missingTimestamp: string; onStale: string; requirementStatus: string };")
+    lines.append("  freshnessPolicy: { required: true; maxAgeSeconds: number | null; sourceTimestamps: string; missingTimestamp: string; onStale: string; requirementStatus: string; slots?: Readonly<Record<string, { maxAgeSeconds: number; watermarkAuthorities: readonly string[] }>> };")
     lines.append("  policyBehavior: { tenantScopeRequired: true; authorizationBeforeRead: true; policyEvaluation: string; historicalConsentEvaluation: string; redactionBehavior: string; requirementStatus: string };")
     lines.append("  backendCapabilities: { required: readonly string[]; projectionCapabilityKeys: readonly string[]; providerCapabilityStatus: string };")
     lines.append("  lensContract: { expectedCount: number | null; lensIds: readonly string[]; sourceAlignmentStatus: string };")
@@ -3141,7 +3149,7 @@ def gen_product_360_surface_catalog_md(reg: dict) -> str:
             "",
             f"This product catalog has {len(surfaces)} surface contracts and is separate from the {len(projections)}-row technical projection provider registry. Projection mappings are `catalog_only` candidate section bindings. Direct surface-provider mappings use a separate namespace; `runtime_wired` confirms a frame-runtime call path for the declared subjects and slots, not full surface completion.",
             "",
-            "The 18 product contracts and their lens lists are aligned to the recovered primary backend 360 source of truth. `source_aligned` describes blueprint alignment only. A slot needs a canonical provider read and governed frame evidence before it can be considered implemented; the binding and gap columns below show the current limits.",
+            "The 19 product contracts and their lens lists are aligned to the recovered primary backend 360 source of truth. `source_aligned` describes blueprint alignment only. A slot needs a canonical provider read and governed frame evidence before it can be considered implemented; the binding and gap columns below show the current limits.",
             "Declared binding counts are registry coverage, not proof that a slot or surface is complete. A bound slot can still return unknown, degraded, stale, or suppressed for a request.",
             "",
             "## Frame lifecycle states",
@@ -3244,6 +3252,9 @@ def gen_product_360_surface_catalog_md(reg: dict) -> str:
                 f"Partial: `{slot['partialImplementationReason']}`"
                 if slot.get("partialImplementationReason")
                 else "",
+                f"Disclosed: {len(slot['disclosedLimitations'])} limitation(s)"
+                if slot.get("disclosedLimitations")
+                else "",
             ]
             implementation_gap = "; ".join(part for part in gap_parts if part) or "—"
             lines.append(
@@ -3299,7 +3310,7 @@ def gen_product_360_surface_catalog_md(reg: dict) -> str:
                 "",
                 "The frame owns no canonical truth. It composes governed reads, preserves provider provenance, and cannot mutate the authorities listed above.",
                 "",
-                f"Freshness requirement: source timestamps `{surface['freshnessPolicy']['sourceTimestamps']}`; missing timestamps become `{surface['freshnessPolicy']['missingTimestamp']}`; stale slots become `{surface['freshnessPolicy']['onStale']}`. Maximum age is unset pending authority-specific configuration.",
+                f"Freshness requirement: source timestamps `{surface['freshnessPolicy']['sourceTimestamps']}`; missing timestamps become `{surface['freshnessPolicy']['missingTimestamp']}`; stale slots become `{surface['freshnessPolicy']['onStale']}`. " + ("Per-slot maximum ages are evaluated against tenant source watermarks: " + ", ".join(f"`{slot_id}` {cfg['maxAgeSeconds']}s ({', '.join(cfg['watermarkAuthorities'])})" for slot_id, cfg in sorted(surface['freshnessPolicy']['slots'].items())) + "." if surface['freshnessPolicy'].get('slots') else "Maximum age is unset pending authority-specific configuration."),
                 "",
                 f"Policy requirement: tenant scope `{str(surface['policyBehavior']['tenantScopeRequired']).lower()}`, authorization before read `{str(surface['policyBehavior']['authorizationBeforeRead']).lower()}`, policy evaluation `{surface['policyBehavior']['policyEvaluation']}`, historical consent `{surface['policyBehavior']['historicalConsentEvaluation']}`, redaction `{surface['policyBehavior']['redactionBehavior']}`.",
                 "",
@@ -4406,7 +4417,430 @@ def _summary_spine_registry(reg: dict) -> str:
 # Each entry: (registry json path, validate(reg, ctx), ((output path, gen(reg)), ...),
 # summary(reg)). Temporal policy predates the table and keeps its bespoke wiring
 # in main() because its emitters take the default-resolved family bounds.
+# ---------------------------------------------------------------------------
+# Registry: semantic-core (Semantic Spine 1 / U4)
+# ---------------------------------------------------------------------------
+
+SEMANTIC_CORE_JSON = CONTRACTS / "semantic-core-registry.json"
+SEMANTIC_CORE_TS = ROOT / "packages" / "shared" / "semantic-core.ts"
+SEMANTIC_CORE_PY = BACKEND / "shared" / "semantic" / "generated_registry.py"
+SEMANTIC_CORE_MD = ROOT / "docs" / "_generated" / "semantic-core-table.md"
+
+_SEMANTIC_DATA_TYPES = ("string", "number", "boolean", "datetime", "enum", "entity_ref")
+_SEMANTIC_SENSITIVITIES = ("public", "tenant_internal", "sensitive", "restricted", "pii")
+_SEMANTIC_FIELD_ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+_SEMANTIC_PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
+_PROVIDER_EVENT_TYPE_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+# Import primitives with a semantic interpretation (ingestion/imports/contracts.py).
+_SEMANTIC_IMPORT_PRIMITIVES = frozenset({"action", "entity", "identifier", "resource"})
+
+# TS twin of shared/semantic/fact.py::SemanticFact (camelCase wire shape).
+_SEMANTIC_FACT_FIELDS: tuple[tuple[str, str, bool], ...] = (
+    ("factId", "string", True),
+    ("tenantId", "string", True),
+    ("action", "SemanticAction", True),
+    ("binding", "'registry' | 'derived' | 'fallback'", True),
+    ("actor", "SemanticActor", True),
+    ("object", "SemanticEntityRef", True),
+    ("value", "SemanticValue", False),
+    ("time", "SemanticTime", True),
+    ("context", "Record<string, string>", True),
+    ("provenance", "SemanticProvenance", True),
+    ("registryVersion", "string", True),
+)
+
+
+def _semantic_ids(reg: dict, key: str) -> list[str]:
+    items = reg.get(key)
+    if not isinstance(items, list) or not items:
+        _fail(f"semantic-core.{key} must be a non-empty list")
+    ids = [item.get("id") if isinstance(item, dict) else item for item in items]
+    _require_idents("semantic-core", key, ids)
+    return ids
+
+
+def validate_semantic_core(reg: dict, ctx: dict) -> None:
+    kinds = set(_semantic_ids(reg, "entityKinds"))
+    _require_idents("semantic-core", "actorKinds", reg.get("actorKinds"))
+    actions = set(_semantic_ids(reg, "actions"))
+    _require_idents("semantic-core", "sourceTypes", reg.get("sourceTypes"))
+    sources = set(reg["sourceTypes"])
+    if reg.get("fallbackAction") not in actions:
+        _fail("semantic-core.fallbackAction must be a declared action")
+    if "event" not in kinds:
+        _fail("semantic-core.entityKinds must declare the fallback kind `event`")
+    for item in reg["entityKinds"] + reg["actions"]:
+        if not isinstance(item.get("description"), str) or not item["description"].strip():
+            _fail(f"semantic-core entry {item.get('id')!r} needs a description")
+    seen_fields: set[str] = set()
+    for field in reg.get("fields") or []:
+        fid = field.get("id")
+        if not isinstance(fid, str) or not _SEMANTIC_FIELD_ID_RE.match(fid) or fid in seen_fields:
+            _fail(f"semantic-core.fields id {fid!r} must be a unique `block.name` identifier")
+        seen_fields.add(fid)
+        if field.get("dataType") not in _SEMANTIC_DATA_TYPES:
+            _fail(f"semantic-core field {fid}: unknown dataType {field.get('dataType')!r}")
+        if field.get("sensitivity") not in _SEMANTIC_SENSITIVITIES:
+            _fail(f"semantic-core field {fid}: unknown sensitivity {field.get('sensitivity')!r}")
+        if not isinstance(field.get("description"), str) or not field["description"].strip():
+            _fail(f"semantic-core field {fid} needs a description")
+    if not seen_fields:
+        _fail("semantic-core.fields must be a non-empty list")
+    sdk_types = ctx["semantic_sdk_event_types"]
+    seen_bindings: set[str] = set()
+    seen_events: set[tuple[str, str]] = set()
+    for binding in reg.get("bindings") or []:
+        bid = binding.get("id")
+        source = binding.get("source")
+        event_type = binding.get("eventType")
+        if not isinstance(bid, str) or bid in seen_bindings or bid != f"{source}:{event_type}":
+            _fail(f"semantic-core binding id {bid!r} must be unique and equal `source:eventType`")
+        seen_bindings.add(bid)
+        if source not in sources:
+            _fail(f"semantic-core binding {bid}: unknown source {source!r}")
+        if (source, event_type) in seen_events:
+            _fail(f"semantic-core binding {bid}: duplicate event type")
+        seen_events.add((source, event_type))
+        if source == "sdk" and event_type not in sdk_types:
+            _fail(f"semantic-core binding {bid}: {event_type!r} is not in event-registry.json")
+        if source == "provider" and not _PROVIDER_EVENT_TYPE_RE.match(str(event_type)):
+            _fail(f"semantic-core binding {bid}: provider event type must be domain.resource.action")
+        if source == "import" and event_type not in _SEMANTIC_IMPORT_PRIMITIVES:
+            _fail(f"semantic-core binding {bid}: import event type must be an interpreted import "
+                  f"primitive {sorted(_SEMANTIC_IMPORT_PRIMITIVES)}")
+        if source in ("mcp", "cli") and event_type != "access.interaction":
+            _fail(f"semantic-core binding {bid}: {source} bindings interpret `access.interaction`")
+        if source == "webhook":
+            _fail(f"semantic-core binding {bid}: webhook deliveries use the provider bindings")
+        if binding.get("action") not in actions:
+            _fail(f"semantic-core binding {bid}: unknown action {binding.get('action')!r}")
+        if binding.get("objectKind") not in kinds:
+            _fail(f"semantic-core binding {bid}: unknown objectKind {binding.get('objectKind')!r}")
+        for key in ("objectId", "valueAmount", "valueCurrency"):
+            paths = binding.get(key)
+            if key == "objectId" and not paths:
+                _fail(f"semantic-core binding {bid}: objectId paths are required")
+            for path in paths or []:
+                if not isinstance(path, str) or not _SEMANTIC_PATH_RE.match(path):
+                    _fail(f"semantic-core binding {bid}: bad {key} path {path!r}")
+        if bool(binding.get("valueAmount")) != bool(binding.get("valueCurrency")):
+            _fail(f"semantic-core binding {bid}: valueAmount and valueCurrency go together")
+        if "qualifyObjectId" in binding and not isinstance(binding["qualifyObjectId"], bool):
+            _fail(f"semantic-core binding {bid}: qualifyObjectId must be a boolean")
+    rules = reg.get("derivation") or {}
+    for verb, action in (rules.get("verbActions") or {}).items():
+        if action not in actions:
+            _fail(f"semantic-core derivation: verb {verb!r} maps to unknown action {action!r}")
+    for table in ("nounKinds", "secondaryNounKinds", "familyKinds"):
+        for token, kind in (rules.get(table) or {}).items():
+            if kind not in kinds:
+                _fail(f"semantic-core derivation.{table}: {token!r} maps to unknown kind {kind!r}")
+    reg["_derivedBindings"] = _derive_semantic_bindings(reg, ctx["semantic_sdk_events"])
+
+
+def _derive_semantic_bindings(reg: dict, events: list[dict]) -> list[dict]:
+    """Expand ``derivation`` for SDK event types with no explicit binding (WO-03)."""
+    rules = reg.get("derivation") or {}
+    verbs, nouns, families = (rules.get("verbActions") or {}, rules.get("nounKinds") or {},
+                              rules.get("familyKinds") or {})
+    secondary = rules.get("secondaryNounKinds") or {}
+    explicit = {b["eventType"] for b in reg.get("bindings") or [] if b.get("source") == "sdk"}
+    derived = []
+    for event in sorted(events, key=lambda e: e["type"]):
+        name = event["type"]
+        if name in explicit or event.get("status") == "deprecated":
+            continue
+        tokens = name.split("_")
+        action = next((verbs[t] for t in reversed(tokens) if t in verbs), reg["fallbackAction"])
+        noun = next((t for t in tokens if t in nouns), None)
+        if noun is None:
+            noun = next((t for t in tokens if t in secondary), None)
+            kind = secondary[noun] if noun else families.get(event.get("family"), "event")
+        else:
+            kind = nouns[noun]
+        stem = noun or kind
+        camel = stem.split("_")[0] + "".join(part.title() for part in stem.split("_")[1:])
+        paths = list(dict.fromkeys([f"properties.{stem}_id", f"properties.{camel}Id",
+                                    f"properties.{kind}_id", "properties.id"]))
+        derived.append({"id": f"sdk:{name}", "source": "sdk", "eventType": name, "action": action,
+                        "objectKind": kind, "objectId": paths, "derived": True})
+    return derived
+
+
+def _semantic_binding_rows(reg: dict) -> list[dict]:
+    rows = []
+    for binding in sorted(list(reg["bindings"]) + list(reg.get("_derivedBindings") or []),
+                          key=lambda b: b["id"]):
+        rows.append({
+            "id": binding["id"],
+            "source": binding["source"],
+            "eventType": binding["eventType"],
+            "action": binding["action"],
+            "objectKind": binding["objectKind"],
+            "objectId": list(binding["objectId"]),
+            "valueAmount": list(binding.get("valueAmount") or []),
+            "valueCurrency": list(binding.get("valueCurrency") or []),
+            "qualifyObjectId": bool(binding.get("qualifyObjectId", False)),
+            "derived": bool(binding.get("derived", False)),
+        })
+    return rows
+
+
+def gen_semantic_core_ts(reg: dict) -> str:
+    lines = _ts_header(SEMANTIC_CORE_JSON)
+    lines.append(f"export const semanticCoreContractVersion = '{reg['contractVersion']}' as const;")
+    lines.append(f"export const semanticFallbackAction = '{reg['fallbackAction']}' as const;")
+    lines.append("")
+    lines += _ts_const_array("semanticEntityKinds", "SemanticEntityKind",
+                             [k["id"] for k in reg["entityKinds"]], "Closed entity-kind vocabulary.")
+    lines += _ts_const_array("semanticActorKinds", "SemanticActorKind", reg["actorKinds"],
+                             "Who (or what) performed the action.")
+    lines += _ts_const_array("semanticActions", "SemanticAction",
+                             [a["id"] for a in reg["actions"]], "Closed action vocabulary.")
+    lines += _ts_const_array("semanticSourceTypes", "SemanticSourceType", reg["sourceTypes"],
+                             "Where a fact came from.")
+    lines += _ts_const_array("semanticFieldIds", "SemanticFieldId",
+                             sorted(f["id"] for f in reg["fields"]), "Canonical semantic field ids.")
+    lines += [
+        "/** Canonical entity reference (Python twin: shared/semantic/fact.py). */",
+        "export interface SemanticEntityRef {",
+        "  kind: SemanticEntityKind;",
+        "  id: string;",
+        "  label?: string | null;",
+        "}",
+        "",
+        "export interface SemanticActor {",
+        "  kind: SemanticActorKind;",
+        "  ref?: SemanticEntityRef | null;",
+        "  onBehalfOf?: SemanticEntityRef | null;",
+        "}",
+        "",
+        "export interface SemanticValue {",
+        "  amount: string;",
+        "  currency: string;",
+        "}",
+        "",
+        "export interface SemanticTime {",
+        "  occurredAt: string;",
+        "  observedAt: string;",
+        "}",
+        "",
+        "export interface SemanticProvenance {",
+        "  sourceType: SemanticSourceType;",
+        "  sourceRecordId: string;",
+        "  sourceEventType: string;",
+        "  provider?: string | null;",
+        "  accountId?: string | null;",
+        "}",
+        "",
+    ]
+    lines.append("/** One canonical fact (Python twin: shared/semantic/fact.py::SemanticFact). */")
+    lines.append("export interface SemanticFact {")
+    for name, ts_type, required in _SEMANTIC_FACT_FIELDS:
+        lines.append(f"  {name}{'' if required else '?'}: {ts_type}{'' if required else ' | null'};")
+    lines.append("}")
+    lines.append("")
+    lines.append("/** Source event type → action/object binding. */")
+    lines.append("export const semanticBindings = " + _ts_literal(_semantic_binding_rows(reg)) + " as const;")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_semantic_core_py(reg: dict) -> str:
+    lines = _py_header(SEMANTIC_CORE_JSON, "Generated semantic core vocabulary and source bindings.")
+    lines.append(f'SEMANTIC_CORE_CONTRACT_VERSION = "{reg["contractVersion"]}"')
+    lines.append(f'SEMANTIC_FALLBACK_ACTION = "{reg["fallbackAction"]}"')
+    lines.append("")
+    lines += _py_tuple("SEMANTIC_ENTITY_KINDS", [k["id"] for k in reg["entityKinds"]],
+                       "Closed entity-kind vocabulary.")
+    lines += _py_tuple("SEMANTIC_ACTOR_KINDS", reg["actorKinds"], "Who (or what) performed the action.")
+    lines += _py_tuple("SEMANTIC_ACTIONS", [a["id"] for a in reg["actions"]], "Closed action vocabulary.")
+    lines += _py_tuple("SEMANTIC_SOURCE_TYPES", reg["sourceTypes"], "Where a fact came from.")
+    fields = {f["id"]: {"dataType": f["dataType"], "sensitivity": f["sensitivity"]}
+              for f in sorted(reg["fields"], key=lambda f: f["id"])}
+    lines.append("# Canonical semantic fields: id -> data type and sensitivity.")
+    lines.append("SEMANTIC_FIELDS: dict[str, dict[str, str]] = " + _py_literal(fields))
+    lines.append("")
+    lines.append("# Source event type -> action/object binding, keyed by `source:eventType`.")
+    bindings = {row["id"]: {k: v for k, v in row.items() if k != "id"} for row in _semantic_binding_rows(reg)}
+    lines.append("SEMANTIC_BINDINGS: dict[str, dict] = " + _py_literal(bindings))
+    lines.append("")
+    rules = reg.get("derivation") or {}
+    derivation = {table: dict(sorted((rules.get(table) or {}).items()))
+                  for table in ("verbActions", "nounKinds", "secondaryNounKinds", "familyKinds")}
+    lines.append("# Derivation rules for event names with no explicit binding; import action")
+    lines.append("# types are derived at runtime with the same rules as SDK event types.")
+    lines.append("SEMANTIC_DERIVATION: dict[str, dict[str, str]] = " + _py_literal(derivation))
+    lines.append("")
+    lines.append("__all__ = [")
+    for name in ("SEMANTIC_ACTIONS", "SEMANTIC_ACTOR_KINDS", "SEMANTIC_BINDINGS",
+                 "SEMANTIC_CORE_CONTRACT_VERSION", "SEMANTIC_DERIVATION", "SEMANTIC_ENTITY_KINDS",
+                 "SEMANTIC_FALLBACK_ACTION", "SEMANTIC_FIELDS", "SEMANTIC_SOURCE_TYPES"):
+        lines.append(f'    "{name}",')
+    lines.append("]")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_semantic_core_md(reg: dict) -> str:
+    lines = _md_header(SEMANTIC_CORE_JSON)
+    lines += ["# Semantic Core", "", f"Contract version: `{reg['contractVersion']}`", "",
+              reg["description"], ""]
+    lines += ["## Entity kinds", "", "| Kind | Meaning |", "|---|---|"]
+    lines += [f"| `{k['id']}` | {k['description']} |" for k in reg["entityKinds"]]
+    lines += ["", "## Actions", "", "| Action | Meaning |", "|---|---|"]
+    lines += [f"| `{a['id']}` | {a['description']} |" for a in reg["actions"]]
+    lines += [""]
+    lines += _md_vocab_section("Actor kinds", reg["actorKinds"])
+    lines += _md_vocab_section("Source types", reg["sourceTypes"])
+    lines += ["## Fields", "", "| Field | Type | Sensitivity | Meaning |", "|---|---|---|---|"]
+    lines += [f"| `{f['id']}` | {f['dataType']} | {f['sensitivity']} | {f['description']} |"
+              for f in sorted(reg["fields"], key=lambda f: f["id"])]
+    lines += ["", "## Bindings", "", f"Unbound event types become `{reg['fallbackAction']}` facts on an `event` object.", "",
+              "| Source | Event type | Action | Object kind | Object id from |", "|---|---|---|---|---|"]
+    lines += [f"| {r['source']} | `{r['eventType']}` | `{r['action']}` | `{r['objectKind']}` | "
+              + ", ".join(f"`{p}`" for p in r["objectId"]) + " |"
+              for r in _semantic_binding_rows(reg)]
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _summary_semantic_core(reg: dict) -> str:
+    return (
+        f"semantic-core v{reg['contractVersion']} — {len(reg['actions'])} actions, "
+        f"{len(reg['entityKinds'])} entity kinds, {len(reg['bindings'])} bindings + {len(reg.get('_derivedBindings') or [])} derived"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Registry: agent-name-registry
+# ---------------------------------------------------------------------------
+
+AGENT_NAME_REGISTRY_JSON = CONTRACTS / "agent-name-registry.json"
+AGENT_NAME_REGISTRY_TS = ROOT / "packages" / "shared" / "agent-name-registry.ts"
+AGENT_NAME_REGISTRY_PY = BACKEND / "shared" / "agents" / "generated_name_registry.py"
+AGENT_NAME_REGISTRY_MD = ROOT / "docs" / "_generated" / "agent-name-registry-table.md"
+
+_AGENT_NAME_FIELDS = ("client_name", "user_agent", "oauth_client_id")
+_AGENT_NAME_KINDS = ("exact", "token")
+_AGENT_NAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def validate_agent_name_registry(reg: dict, ctx: dict) -> None:
+    version = reg.get("mappingVersion")
+    if not isinstance(version, int) or version < 1:
+        _fail("agent-name-registry.mappingVersion must be a positive integer")
+    seen: set[str] = set()
+    for entry in reg.get("entries") or []:
+        entry_id = entry.get("id")
+        if not isinstance(entry_id, str) or not _AGENT_NAME_ID_RE.match(entry_id):
+            _fail(f"agent-name-registry: bad entry id {entry_id!r}")
+        if entry_id in seen:
+            _fail(f"agent-name-registry: duplicate entry id {entry_id!r}")
+        seen.add(entry_id)
+        match = entry.get("match") or {}
+        if match.get("field") not in _AGENT_NAME_FIELDS:
+            _fail(f"agent-name-registry.{entry_id}: match.field must be one of {_AGENT_NAME_FIELDS}")
+        if match.get("kind") not in _AGENT_NAME_KINDS:
+            _fail(f"agent-name-registry.{entry_id}: match.kind must be one of {_AGENT_NAME_KINDS}")
+        if not isinstance(match.get("value"), str) or not match["value"].strip():
+            _fail(f"agent-name-registry.{entry_id}: match.value must be a non-empty string")
+        since, retired = entry.get("since"), entry.get("retired")
+        if not isinstance(since, int) or since < 1 or since > version:
+            _fail(f"agent-name-registry.{entry_id}: since must be 1..mappingVersion")
+        if retired is not None and (not isinstance(retired, int) or retired <= since):
+            _fail(f"agent-name-registry.{entry_id}: retired must be null or greater than since")
+        if not isinstance(entry.get("relay"), bool):
+            _fail(f"agent-name-registry.{entry_id}: relay must be a boolean")
+        if entry["relay"] and (entry.get("product") or entry.get("surface") or entry.get("provider")):
+            _fail(f"agent-name-registry.{entry_id}: a relay names no provider, product or surface")
+        for key in ("provider", "product", "surface"):
+            value = entry.get(key)
+            if value is not None and (not isinstance(value, str) or not _IDENT_RE.match(value)):
+                _fail(f"agent-name-registry.{entry_id}: {key} must be null or a lowercase identifier")
+
+
+def _agent_name_entries(reg: dict) -> list[dict]:
+    return [
+        {
+            "id": e["id"], "field": e["match"]["field"], "kind": e["match"]["kind"],
+            "value": e["match"]["value"], "provider": e.get("provider"), "product": e.get("product"),
+            "surface": e.get("surface"), "relay": e["relay"], "since": e["since"], "retired": e.get("retired"),
+        }
+        for e in reg["entries"]
+    ]
+
+
+def gen_agent_name_registry_py(reg: dict) -> str:
+    lines = _py_header(AGENT_NAME_REGISTRY_JSON, "Generated agent name registry (provider, product, surface).")
+    lines.append(f"AGENT_NAME_MAPPING_VERSION = {reg['mappingVersion']}")
+    lines.append("")
+    lines.append("AGENT_NAME_ENTRIES: tuple[dict, ...] = (")
+    for entry in _agent_name_entries(reg):
+        lines.append(f"    {entry!r},")
+    lines.append(")")
+    lines.append("")
+    lines.append('__all__ = ["AGENT_NAME_MAPPING_VERSION", "AGENT_NAME_ENTRIES"]')
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_agent_name_registry_ts(reg: dict) -> str:
+    lines = _ts_header(AGENT_NAME_REGISTRY_JSON)
+    lines.append(f"export const agentNameMappingVersion = {reg['mappingVersion']} as const;")
+    lines.append("")
+    lines += _ts_interface(
+        "AgentNameEntry",
+        (
+            ("id", "string", True), ("field", "'client_name' | 'user_agent' | 'oauth_client_id'", True),
+            ("kind", "'exact' | 'token'", True), ("value", "string", True),
+            ("provider", "string", False), ("product", "string", False), ("surface", "string", False),
+            ("relay", "boolean", True), ("since", "number", True), ("retired", "number", False),
+        ),
+        "One agent name registry entry (Python twin: shared/agents/generated_name_registry.py).",
+    )
+    lines.append("export const agentNameEntries: readonly AgentNameEntry[] = [")
+    for entry in _agent_name_entries(reg):
+        lines.append(f"  {json.dumps(entry)},")
+    lines.append("] as const;")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def gen_agent_name_registry_md(reg: dict) -> str:
+    lines = _md_header(AGENT_NAME_REGISTRY_JSON)
+    lines.append("# Agent Name Registry")
+    lines.append("")
+    lines.append(f"Mapping version: `{reg['mappingVersion']}`")
+    lines.append("")
+    lines.append("| Entry | Match | Provider | Product | Surface | Relay | Since | Retired |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for e in _agent_name_entries(reg):
+        cells = [
+            f"`{e['id']}`", f"{e['field']} {e['kind']} `{e['value']}`",
+            e["provider"] or "—", e["product"] or "—", e["surface"] or "—",
+            "yes" if e["relay"] else "no", str(e["since"]), str(e["retired"] or "—"),
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _summary_agent_name_registry(reg: dict) -> str:
+    return f"agent-name-registry mapping v{reg['mappingVersion']} — {len(reg['entries'])} entries"
+
+
 REGISTRIES: tuple = (
+    (
+        AGENT_NAME_REGISTRY_JSON,
+        validate_agent_name_registry,
+        (
+            (AGENT_NAME_REGISTRY_TS, gen_agent_name_registry_ts),
+            (AGENT_NAME_REGISTRY_PY, gen_agent_name_registry_py),
+            (AGENT_NAME_REGISTRY_MD, gen_agent_name_registry_md),
+        ),
+        _summary_agent_name_registry,
+    ),
     (
         INTERACTION_VOCAB_JSON,
         validate_interaction_vocabulary,
@@ -4577,6 +5011,16 @@ REGISTRIES: tuple = (
         ),
         _summary_spine_registry,
     ),
+    (
+        SEMANTIC_CORE_JSON,
+        validate_semantic_core,
+        (
+            (SEMANTIC_CORE_TS, gen_semantic_core_ts),
+            (SEMANTIC_CORE_PY, gen_semantic_core_py),
+            (SEMANTIC_CORE_MD, gen_semantic_core_md),
+        ),
+        _summary_semantic_core,
+    ),
 )
 
 
@@ -4604,6 +5048,8 @@ def _load_context() -> dict:
         "consent_purposes": {p["key"] for p in consent_reg["purposes"]},
         "filter_operators": _ts_filter_operators(),
         "filter_field_categories": set(filter_reg["categories"]),
+        "semantic_sdk_event_types": {e["type"] for e in event_reg["events"]},
+        "semantic_sdk_events": list(event_reg["events"]),
     }
     # The intelligence-projection validator receives the SAME cross-registry
     # context the standalone lib computes. Delegating (and caching) means the

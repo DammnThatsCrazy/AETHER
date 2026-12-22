@@ -291,9 +291,11 @@ async def test_semantic_entity_slots_have_tenant_bound_evidence_and_exact_claim_
     assert sections["source_links"].state == "degraded"
     assert sections["source_links"].content["sourceRecordJoinState"] == "unknown"
     assert sections["source_links"].content["links"][0]["sourceEventId"] == "source-event-1"
+    # The fixture's Gold row names a reducer version this process does not run,
+    # so per-observation decay and conflict objects cannot be reproduced.
     assert sections["decay"].state == "degraded"
     assert sections["decay"].content["reducerHalfLifeDays"] == 30
-    assert sections["decay"].content["decayScore"] is None
+    assert sections["decay"].content["items"] == []
     assert sections["conflicts"].state == "degraded"
     assert sections["conflicts"].content["contradictionSignal"] is True
     assert sections["conflicts"].content["conflicts"] == []
@@ -319,6 +321,152 @@ async def test_semantic_entity_slots_have_tenant_bound_evidence_and_exact_claim_
     serialized = json.dumps(result.model_dump(mode="json"))
     for private_value in ("must-not-leak", "private-actor-ref", "private source text"):
         assert private_value not in serialized
+
+
+def _reproducible_gold() -> dict[str, Any]:
+    from intelligence.semantic_intelligence.reducers import (
+        REDUCER_HALF_LIFE_DAYS,
+        REDUCER_VERSION,
+    )
+
+    return _gold(
+        stance_distribution={"supportive": 0.5, "opposed": 0.5},
+        semantic_delta={
+            "reducer_version": REDUCER_VERSION,
+            "half_life_days": REDUCER_HALF_LIFE_DAYS,
+            "contradiction": True,
+        },
+    )
+
+
+def _bronze_record(
+    event_id: str, event_type: str = "conversation", *, tenant_id: str = TENANT, at: str = OBSERVED_AT
+):
+    return {
+        "tenantId": tenant_id,
+        "sourceEventId": event_id,
+        "eventName": event_type,
+        "bronzeSchemaVersion": "1.0.0",
+        "observedAt": at,
+        "evidenceRef": {
+            "id": event_id,
+            "type": "event",
+            "source": "bronze_sdk_events",
+            "observedAt": at,
+            "uri": f"store://bronze_sdk_events/bronze-{event_id}",
+        },
+    }
+
+
+async def test_reproducible_reducer_state_yields_decay_conflicts_and_joined_source_links() -> None:
+    read = SemanticMemoryRead(
+        gold_state=_reproducible_gold(),
+        gold_state_state="available",
+        observations=(
+            _observation(
+                "semantic-observation-1",
+                "source-event-1",
+                stance="supportive",
+                occurred_at="2026-10-18T10:00:00+00:00",
+            ),
+            _observation("semantic-observation-2", "source-event-2", stance="opposed"),
+        ),
+        observations_state="available",
+        observations_complete=True,
+        source_records=(
+            _bronze_record("source-event-1", at="2026-10-18T10:00:00+00:00"),
+            _bronze_record("source-event-2"),
+        ),
+        source_records_state="available",
+    )
+
+    result = await Memory360Provider(reader=FakeReader(read)).project(_request(), _context())
+    sections = _sections(result)
+
+    decay = sections["decay"]
+    assert decay.state == "available"
+    weights = {item["observationId"]: item["decayWeight"] for item in decay.content["items"]}
+    # One day older than the newest observation under a 30-day half-life.
+    assert weights == {
+        "semantic-observation-1": round(0.5 ** (1 / 30), 6),
+        "semantic-observation-2": 1.0,
+    }
+    assert decay.content["decayAnchor"]["kind"] == "newest_active_source_observation"
+
+    conflicts = sections["conflicts"]
+    assert conflicts.state == "available"
+    [conflict] = conflicts.content["conflicts"]
+    assert {side["stance"]: side["observationIds"] for side in conflict["sides"]} == {
+        "opposed": ["semantic-observation-2"],
+        "supportive": ["semantic-observation-1"],
+    }
+
+    links = sections["source_links"]
+    assert links.state == "available"
+    assert links.content["sourceRecordJoinState"] == "complete"
+    assert all(link["sourceRecordJoined"] for link in links.content["links"])
+    claim_slots = {slot for claim in result.claims for slot in claim.domainSlotIds or []}
+    assert {"decay", "conflicts", "source_links"} <= claim_slots
+    source_claim = next(
+        claim for claim in result.claims
+        if claim.id == f"memory360:{ENTITY}:source-link:semantic-observation-1"
+    )
+    assert {ref.source for ref in source_claim.evidenceRefs} == {
+        "semantic_intelligence.silver_semantic_observations",
+        "bronze_sdk_events",
+    }
+
+
+async def test_unjoined_or_foreign_bronze_record_keeps_source_links_degraded() -> None:
+    read = SemanticMemoryRead(
+        gold_state=_reproducible_gold(),
+        gold_state_state="available",
+        observations=(
+            _observation("semantic-observation-1", "source-event-1", stance="supportive"),
+            _observation("semantic-observation-2", "source-event-2", stance="opposed"),
+        ),
+        observations_state="available",
+        observations_complete=True,
+        source_records=(
+            _bronze_record("source-event-1"),
+            _bronze_record("source-event-2", tenant_id="tenant-other"),
+        ),
+        source_records_state="degraded",
+    )
+
+    sections = _sections(
+        await Memory360Provider(reader=FakeReader(read)).project(_request(), _context())
+    )
+
+    assert sections["source_links"].state == "degraded"
+    assert sections["source_links"].content["sourceRecordJoinState"] == "partial"
+    joined = {
+        link["observationId"]: link["sourceRecordJoined"]
+        for link in sections["source_links"].content["links"]
+    }
+    assert joined == {"semantic-observation-1": True, "semantic-observation-2": False}
+
+
+async def test_no_material_stance_split_reads_conflicts_empty() -> None:
+    gold = _reproducible_gold()
+    gold["semantic_delta"] = {**gold["semantic_delta"], "contradiction": False}
+    read = SemanticMemoryRead(
+        gold_state=gold,
+        gold_state_state="available",
+        observations=(
+            _observation("semantic-observation-1", "source-event-1", stance="supportive"),
+            _observation("semantic-observation-2", "source-event-2", stance="supportive"),
+        ),
+        observations_state="available",
+        observations_complete=True,
+    )
+
+    sections = _sections(
+        await Memory360Provider(reader=FakeReader(read)).project(_request(), _context())
+    )
+
+    assert sections["conflicts"].state == "empty"
+    assert sections["conflicts"].content["conflicts"] == []
 
 
 async def test_exact_reader_tenant_filters_rows_and_uses_exact_subject_queries() -> None:
@@ -808,7 +956,8 @@ async def test_context_card_and_embedding_metadata_have_exact_writer_reader_and_
     )
     assert await embeddings.create(metadata) == metadata
     embedding_page = await embeddings.read_for_subject(TENANT, ENTITY, offset=0, limit=20)
-    assert embedding_page.embeddings_state == "degraded"
+    assert embedding_page.embeddings_state == "available"
+    assert embedding_page.embeddings_complete is True
     assert len(embedding_page.embeddings) == 1
     assert embedding_page.embeddings[0].artifact_verification_state == "unknown"
     assert {ref.id for ref in embedding_page.embeddings[0].evidence_refs} == {
@@ -835,11 +984,29 @@ async def test_context_card_and_embedding_metadata_have_exact_writer_reader_and_
     sections = _sections(projected)
     assert sections["cards"].state == "available"
     assert sections["cards"].content["items"][0]["sourceMemoryIds"] == [memory_id]
-    assert sections["embeddings_meta"].state == "degraded"
+    assert sections["embeddings_meta"].state == "available"
+    assert sections["embeddings_meta"].content["reason"] == (
+        "explicit_embedding_metadata_reports_joined_to_cards_and_write_time_policy"
+    )
+    assert sections["embeddings_meta"].content["vectorArtifactExistence"] == "not_independently_verified"
     item = sections["embeddings_meta"].content["items"][0]
     assert item["artifactVerificationState"] == "unknown"
     assert item["dimensions"] == 384
     assert sections["evidence_trace"].content["evidenceRefs"]
+
+    # A reported row whose write-time policy no longer joins makes the read
+    # incomplete: the joined row is still shown, but the slot stays degraded.
+    import copy
+
+    stored_rows = embeddings._records.rows
+    orphan = copy.deepcopy(stored_rows[0])
+    payload = orphan.get("payload") if isinstance(orphan.get("payload"), dict) else orphan
+    payload["embedding_id"] = "embedding-meta-orphan-0001"
+    stored_rows.append(orphan)
+    incomplete = await embeddings.read_for_subject(TENANT, ENTITY, offset=0, limit=20)
+    assert incomplete.embeddings_state == "degraded"
+    assert incomplete.embeddings_complete is False
+    assert len(incomplete.embeddings) == 1
 
 
 async def test_context_card_and_embedding_writers_fail_closed_on_wrong_tenant_source() -> None:
@@ -1081,3 +1248,70 @@ async def test_semantic_entity_historical_request_stays_unknown() -> None:
     assert sections["topics"].state == "unknown"
     assert result.claims == []
     assert "semantic_gold_historical_or_window_read_not_supported" in result.degradedReasons
+
+
+def _complete_memory_reader(**memory_overrides: Any) -> RepositorySemanticMemoryReader:
+    source = _observation("semantic-observation-memory-1", "source-event-memory-1")
+    observations = FakeFactRepository([source])
+    memory_repository = SemanticMemoryRecordRepository(
+        record_repository=FakeFactRepository([
+            _memory_record(
+                required_consent_purposes_at_write=["analytics", "personalization"],
+                **memory_overrides,
+            )
+        ]),
+        observation_repository=observations,
+        policy_repository=FakePolicyRepository(
+            [_policy_decision(required_purposes=["personalization", "analytics"])]
+        ),
+    )
+    return RepositorySemanticMemoryReader(
+        gold_repository=FakeFactRepository([]),
+        observation_repository=observations,
+        memory_repository=memory_repository,
+    )
+
+
+async def test_policy_state_evaluates_current_consent_for_each_written_purpose() -> None:
+    calls: list[tuple[str, str, str]] = []
+
+    async def evaluator(tenant_id, subject_id, anonymous_id, purpose):
+        calls.append((tenant_id, subject_id, purpose))
+        return (purpose == "analytics", None if purpose == "analytics" else "consent_withdrawn")
+
+    result = await Memory360Provider(
+        reader=_complete_memory_reader(), consent_evaluator=evaluator
+    ).project(_request(), _context())
+
+    policy_state = _sections(result)["policy_state"]
+    assert calls == [(TENANT, ENTITY, "analytics"), (TENANT, ENTITY, "personalization")]
+    assert policy_state.state == "available"
+    assert policy_state.content["reason"] == (
+        "complete_historical_write_decisions_and_current_consent_evaluated"
+    )
+    assert policy_state.content["currentConsentState"] == "evaluated"
+    assert policy_state.content["currentPolicyState"] == "consent_evaluated_other_policy_not_evaluated"
+    assert policy_state.content["currentConsent"] == [
+        {"purpose": "analytics", "allowed": True, "reasonCode": None},
+        {"purpose": "personalization", "allowed": False, "reasonCode": "consent_withdrawn"},
+    ]
+    # A withdrawn purpose is reported, not hidden.
+    assert policy_state.content["memoriesWithoutCurrentConsent"] == ["mem-record-0001"]
+    claim = next(c for c in result.claims if c.kind == "memory_write_policy_and_current_consent")
+    assert claim.domainSlotIds == ["policy_state"]
+    assert [ref.id for ref in claim.evidenceRefs] == ["cpd-memory-0001"]
+
+
+async def test_policy_state_stays_degraded_when_the_consent_authority_fails() -> None:
+    async def evaluator(tenant_id, subject_id, anonymous_id, purpose):
+        raise RuntimeError("authority down")
+
+    result = await Memory360Provider(
+        reader=_complete_memory_reader(), consent_evaluator=evaluator
+    ).project(_request(), _context())
+
+    policy_state = _sections(result)["policy_state"]
+    assert policy_state.state == "degraded"
+    assert policy_state.content["currentConsentState"] == "unknown"
+    assert policy_state.content["currentConsent"] == []
+    assert not [c for c in result.claims if "policy_state" in (c.domainSlotIds or [])]

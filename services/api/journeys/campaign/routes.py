@@ -7,23 +7,26 @@ and touchpoint recording only.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from decimal import Decimal
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from governance.security.request_context import tenant_actor
 
 from shared.common.common import (
-    APIResponse, BadRequestError, ConflictError, NotFoundError,
+    APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError,
     ServiceUnavailableError, PaginatedResponse, PaginationMeta,
 )
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 from shared.observability import trace_request, emit_latency
 from dependencies.providers import get_producer
-from repositories.repos import CampaignRepository
+from journeys.campaign.registry_reader import registry_campaign_view
+from journeys.campaign.repository import CampaignRegistryRepository
 from journeys.campaign.ad_source_links import (
     ad_connect_options,
     connect_ad_source,
@@ -33,6 +36,8 @@ from journeys.campaign.ad_source_links import (
     set_source_enabled,
 )
 from journeys.campaign.exploration import CampaignPopulationExplorer
+from journeys.campaign.attribution_cursor import AttributionCursorError, AttributionCursorStale
+from journeys.campaign.attribution_reader import AttributionNotFound, AttributionReader
 from journeys.campaign.campaign_population_links import (
     CampaignPopulationLinkAuthority,
     CampaignPopulationLinkAuthorityError,
@@ -55,7 +60,48 @@ from journeys.measurement.repositories.touchpoint_repo import TouchpointReposito
 logger = get_logger("aether.service.campaign")
 router = APIRouter(prefix="/v1/campaigns", tags=["Campaigns"])
 
-_repo = CampaignRepository()
+_registry_repo = CampaignRegistryRepository()
+
+
+def _iso(value: Any) -> Any:
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def _date_text(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if hasattr(value, "date"):
+        return value.date().isoformat()
+    return str(value)[:10]
+
+
+def _parse_day(value: Optional[str]) -> Optional[datetime]:
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+_registry_view = registry_campaign_view
+
+
+async def _registry_campaign(campaign_id: str, tenant_id: str) -> Optional[dict[str, Any]]:
+    """The tenant's live canonical registry campaign, or ``None``."""
+    try:
+        canonical_id = uuid.UUID(str(campaign_id))
+    except (ValueError, TypeError):
+        return None
+    row = await _registry_repo.get_by_id(tenant_id, canonical_id)
+    if not row or row.get("tenant_id") != tenant_id or row.get("archived_at") is not None:
+        return None
+    return row
+
+
+async def _find_campaign(campaign_id: str, tenant) -> Optional[dict[str, Any]]:
+    """The tenant's canonical registry campaign. Legacy JSONB rows are no longer
+    read; ``journeys.campaign.legacy_migration`` moves them into the registry."""
+    row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    return _registry_view(row) if row is not None else None
 _connector_repo = MeasurementConnectorRepository()
 _explorer = CampaignPopulationExplorer(
     touchpoint_repo=TouchpointRepository(),
@@ -129,6 +175,12 @@ class CampaignGraphRequest(BaseModel):
     filters: Optional[dict[str, Any]] = None
     continuation_token: Optional[str] = None
     properties: dict[str, Any] = Field(default_factory=dict)
+    # Opt-in: "attribution_v1" returns the four-layer attribution view for one
+    # conversion (or the campaign's credited touchpoints). Omitted, the
+    # response is the legacy campaign graph, unchanged.
+    view: Optional[Literal["attribution_v1"]] = None
+    conversion_id: Optional[str] = Field(default=None, max_length=128)
+    model: Optional[str] = Field(default=None, max_length=64)
 
 
 # ── CRUD Routes ──────────────────────────────────────────────────────
@@ -147,33 +199,18 @@ async def list_campaigns(
     Offset-based pagination is no longer supported to avoid deep-scan performance issues.
     """
     tenant = request.state.tenant
-    filters: dict[str, Any] = {"tenant_id": tenant.tenant_id}
-    if status:
-        filters["status"] = status
-    if channel:
-        filters["channel"] = channel
-
-    # Keyset: if cursor provided, fetch only campaigns created after cursor timestamp
-    # cursor is an ISO datetime string (created_at of last item on previous page)
-    offset = 0  # always 0 — cursor replaces offset
-    if cursor:
-        try:
-            from datetime import datetime
-            cursor_dt = datetime.fromisoformat(cursor.replace("Z", "+00:00"))
-            # We can't pass created_at > cursor through find_many's equality filter API,
-            # so we over-fetch and filter in Python for local mode.
-            # In production the repository layer applies the keyset filter via SQL.
-            all_rows = await _repo.find_many(filters=filters, limit=limit + 500, offset=0)
-            campaigns = [
-                r for r in all_rows
-                if (r.get("created_at") or "") > cursor
-            ][:limit]
-        except (ValueError, TypeError):
-            campaigns = await _repo.find_many(filters=filters, limit=limit, offset=0)
-    else:
-        campaigns = await _repo.find_many(filters=filters, limit=limit, offset=0)
-
-    next_cursor = campaigns[-1].get("created_at") if len(campaigns) == limit else None
+    scope = _campaign_cursor_scope(tenant.tenant_id, status, channel)
+    after = _decode_campaign_cursor(cursor, scope) if cursor else None
+    # Keyset on (created_at, campaign_id) in the query itself: the page is
+    # exact at any depth and equal timestamps never skip or repeat a row.
+    rows = await _registry_repo.list_campaigns(
+        tenant.tenant_id, status=status, channel=channel or None,
+        limit=limit + 1, after=after, ascending=True,
+    )
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    campaigns = [_registry_view(row) for row in page]
+    next_cursor = _encode_campaign_cursor(page[-1], scope) if has_more and page else None
     return {
         "data": campaigns,
         "pagination": {
@@ -184,6 +221,48 @@ async def list_campaigns(
     }
 
 
+def _campaign_cursor_scope(tenant_id: str, status: Optional[str], channel: Optional[str]) -> str:
+    import hashlib
+
+    return hashlib.sha256(f"{tenant_id}|{status or ''}|{channel or ''}".encode()).hexdigest()[:16]
+
+
+def _encode_campaign_cursor(row: dict[str, Any], scope: str) -> str:
+    import base64
+
+    created = row.get("created_at")
+    created_iso = created.isoformat() if isinstance(created, datetime) else str(created or "")
+    payload = json.dumps({"c": created_iso, "i": str(row.get("campaign_id")), "f": scope}, separators=(",", ":"))
+    return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
+
+
+def _decode_campaign_cursor(cursor: str, scope: str) -> tuple[datetime, str]:
+    """Return the keyset position, or refuse a cursor from another scope.
+
+    A bare ISO timestamp (the previous cursor format) is still accepted as a
+    position before every campaign created at that instant.
+    """
+    import base64
+
+    try:
+        legacy = datetime.fromisoformat(cursor.replace("Z", "+00:00"))
+    except ValueError:
+        legacy = None
+    if legacy is not None:
+        return (legacy if legacy.tzinfo else legacy.replace(tzinfo=timezone.utc), "")
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
+        created = datetime.fromisoformat(str(payload["c"]).replace("Z", "+00:00"))
+        position = (created if created.tzinfo else created.replace(tzinfo=timezone.utc), str(payload["i"]))
+        matches = payload.get("f") == scope
+    except (ValueError, KeyError, TypeError):
+        raise BadRequestError("invalid_cursor: the cursor is malformed")
+    if not matches:
+        raise BadRequestError("invalid_cursor: the cursor belongs to a different tenant or filter set")
+    return position
+
+
 @router.post("")
 async def create_campaign(
     body: CampaignCreate,
@@ -192,17 +271,26 @@ async def create_campaign(
 ):
     tenant = request.state.tenant
     tenant.require_permission("campaign:manage")
-    campaign_id = str(uuid.uuid4())
-    campaign = await _repo.insert(campaign_id, {
-        "campaign_id": campaign_id,
-        "tenant_id": tenant.tenant_id,
-        **body.model_dump(),
-        # Operator-created campaigns are always custom-origin: the registry
-        # contract distinguishes them from provider-synced (external) campaigns,
-        # and a record without the label breaks that distinction downstream.
-        "origin": "custom",
-        "status": "active",
-    })
+    # Tenant-created campaigns are canonical Custom Campaigns in the registry
+    # (origin "custom"): the same record Campaign 360, Value 360, attribution
+    # and alias resolution read. UTM parameters travel in ``properties``.
+    try:
+        start_at = _parse_day(body.start_date)
+        end_at = _parse_day(body.end_date)
+    except ValueError as exc:
+        raise BadRequestError(f"Invalid campaign date: {exc}") from exc
+    row = await _registry_repo.create(
+        tenant.tenant_id,
+        body.name,
+        channel=body.channel,
+        origin="custom",
+        start_at=start_at,
+        end_at=end_at,
+        budget_usd=Decimal(str(body.budget_usd)) if body.budget_usd is not None else None,
+        properties={**body.properties, "utm_params": body.utm_params},
+    )
+    campaign = _registry_view(row)
+    campaign_id = campaign["campaign_id"]
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_CREATED,
         tenant_id=tenant.tenant_id,
@@ -216,8 +304,8 @@ async def create_campaign(
 @router.get("/{campaign_id}")
 async def get_campaign(campaign_id: str, request: Request):
     tenant = request.state.tenant
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
     metrics.increment("campaigns_read")
     return APIResponse(data=campaign).to_dict()
@@ -273,11 +361,22 @@ async def update_campaign(
     tenant.require_permission("campaign:manage")
 
     # Verify ownership before mutation
-    existing = await _repo.find_by_id(campaign_id)
-    if existing is None or existing.get("tenant_id") != tenant.tenant_id:
+    registry_row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    if registry_row is not None:
+        try:
+            end_at = _parse_day(body.end_date)
+        except ValueError as exc:
+            raise BadRequestError(f"Invalid campaign date: {exc}") from exc
+        updated = await _registry_repo.update_metadata(
+            tenant.tenant_id, registry_row["campaign_id"],
+            name=body.name, status=body.status, end_at=end_at,
+            budget_usd=Decimal(str(body.budget_usd)) if body.budget_usd is not None else None,
+        )
+        if updated is None:
+            raise NotFoundError("Campaign")
+        campaign = _registry_view(updated)
+    else:
         raise NotFoundError("Campaign")
-
-    campaign = await _repo.update(campaign_id, body.model_dump(exclude_none=True))
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_UPDATED,
         tenant_id=tenant.tenant_id,
@@ -298,11 +397,16 @@ async def delete_campaign(
     tenant.require_permission("campaign:manage")
 
     # Verify ownership before mutation
-    existing = await _repo.find_by_id(campaign_id)
-    if existing is None or existing.get("tenant_id") != tenant.tenant_id:
+    registry_row = await _registry_campaign(campaign_id, tenant.tenant_id)
+    if registry_row is not None:
+        # Canonical campaigns are archived, not hard-deleted: touchpoints,
+        # conversions and attribution credits keep referencing the record.
+        await _registry_repo.update_metadata(
+            tenant.tenant_id, registry_row["campaign_id"],
+            archived_at=datetime.now(timezone.utc),
+        )
+    else:
         raise NotFoundError("Campaign")
-
-    await _repo.delete(campaign_id)
     await producer.publish(Event(
         topic=Topic.CAMPAIGN_DELETED,
         tenant_id=tenant.tenant_id,
@@ -330,8 +434,8 @@ async def get_attribution(
     The measurement engine owns all attribution calculation — this route is read-only.
     """
     tenant = request.state.tenant
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
 
     ctx = trace_request(request, service="campaign")
@@ -379,17 +483,11 @@ async def get_attribution(
 
 
 def _attribution_boundary(value: Optional[str], *, exclusive_end: bool) -> Optional[datetime]:
-    if not value:
-        return None
-    date_only = len(value) == 10
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    else:
-        parsed = parsed.astimezone(timezone.utc)
-    if exclusive_end and date_only:
-        parsed += timedelta(days=1)
-    return parsed
+    # One window rule for the legacy attribution route, the reader routes and
+    # the attribution graph view.
+    from journeys.campaign.attribution_reader import attribution_boundary
+
+    return attribution_boundary(value, exclusive_end=exclusive_end)
 
 
 @router.post("/{campaign_id}/touchpoints")
@@ -407,8 +505,8 @@ async def record_touchpoint(
     """
     tenant = request.state.tenant
 
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
 
     touchpoint_id = str(uuid.uuid4())
@@ -461,8 +559,8 @@ async def record_touchpoint(
 
 async def _require_campaign(campaign_id: str, tenant) -> dict[str, Any]:
     """Fetch campaign and verify tenant ownership. Raises NotFoundError on mismatch."""
-    campaign = await _repo.find_by_id(campaign_id)
-    if campaign is None or campaign.get("tenant_id") != tenant.tenant_id:
+    campaign = await _find_campaign(campaign_id, tenant)
+    if campaign is None:
         raise NotFoundError("Campaign")
     return campaign
 
@@ -993,12 +1091,122 @@ async def get_campaign_graph(
         tenant.tenant_id, campaign_id, body.depth,
     )
 
+    if body.view == "attribution_v1":
+        try:
+            result = await _attribution_reader().campaign_graph(
+                tenant.tenant_id, campaign_id, body.model_dump(), rights=_caller_rights(tenant),
+            )
+        except AttributionNotFound:
+            raise NotFoundError("Attributed conversion", details={"reason": "not_attributed_to_campaign"})
+        except AttributionCursorError as exc:
+            raise _cursor_error(exc)
+        except ValueError as exc:
+            raise BadRequestError(str(exc))
+        emit_latency("campaign_graph", ctx.elapsed_ms(), labels={"depth": str(body.depth), "view": "attribution_v1"})
+        metrics.increment("campaign_graph_queries")
+        return APIResponse(data=result).to_dict()
+
+    legacy = body.model_dump(exclude={"view", "conversion_id", "model"})
     result = await _explorer.get_graph_anchor(
         tenant.tenant_id, campaign_id,
-        request=body.model_dump(),
+        request=legacy,
     )
     emit_latency("campaign_graph", ctx.elapsed_ms(), labels={"depth": str(body.depth)})
     metrics.increment("campaign_graph_queries")
+    return APIResponse(data=result).to_dict()
+
+
+# =============================================================================
+# Attribution reads: one reader for Campaign 360, the graph, MCP and the CLI
+# =============================================================================
+
+def _attribution_reader() -> AttributionReader:
+    from actions.agent_correlation.routes import get_service
+    from journeys.campaign.attribution_proof import AttributionProof
+    from shared.graph.graph import get_graph_client
+
+    return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client(),
+                             touchpoint_repo=TouchpointRepository())
+
+
+def _caller_rights(tenant: Any) -> tuple[str, ...]:
+    return tuple(sorted({str(p) for p in (getattr(tenant, "permissions", None) or [])}))
+
+
+def _cursor_error(exc: AttributionCursorError):
+    details = {"code": exc.code}
+    if isinstance(exc, AttributionCursorStale):
+        return ConflictError(str(exc), details=details)
+    return ForbiddenError(str(exc), details=details)
+
+
+def _attribution_window(start_date: Optional[str], end_date: Optional[str]):
+    try:
+        start = _attribution_boundary(start_date, exclusive_end=False)
+        end = _attribution_boundary(end_date, exclusive_end=True)
+    except ValueError as exc:
+        raise BadRequestError(f"Invalid attribution date: {exc}")
+    return (start, end) if start or end else None
+
+
+@router.get("/{campaign_id}/attribution/conversions")
+async def list_attributed_conversions(
+    campaign_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    cursor: Optional[str] = Query(default=None, max_length=2048),
+):
+    """Conversions with an active credit for this campaign, oldest first."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    window = _attribution_window(start_date, end_date)
+    try:
+        result = await _attribution_reader().list_conversions(
+            tenant.tenant_id, campaign_id, model=model, window=window, limit=limit, cursor=cursor,
+        )
+    except AttributionCursorError as exc:
+        raise _cursor_error(exc)
+    return APIResponse(data=result).to_dict()
+
+
+@router.get("/{campaign_id}/attribution/conversions/{conversion_id}")
+async def explain_attributed_conversion(
+    campaign_id: str,
+    conversion_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+):
+    """Every credit on the conversion's active run, its money, and the agent proof."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    try:
+        result = await _attribution_reader().explain_conversion(
+            tenant.tenant_id, campaign_id, conversion_id, model=model,
+        )
+    except AttributionNotFound:
+        raise NotFoundError("Attributed conversion", details={"reason": "not_attributed_to_campaign"})
+    return APIResponse(data=result).to_dict()
+
+
+@router.get("/{campaign_id}/attribution/coverage")
+async def attribution_coverage(
+    campaign_id: str,
+    request: Request,
+    model: Optional[str] = Query(default=None, max_length=64),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+):
+    """Spend coverage and ROAS by Campaign 360's rules, with conversion and proof counts."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    window = _attribution_window(start_date, end_date)
+    result = await _attribution_reader().coverage(tenant.tenant_id, campaign_id, model=model, window=window)
     return APIResponse(data=result).to_dict()
 
 

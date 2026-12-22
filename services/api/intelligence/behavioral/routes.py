@@ -86,6 +86,13 @@ async def trigger_scan(
     analytics = AnalyticsRepository(cache)
     result = await run_full_behavioral_scan(entity_id, analytics, graph, tenant.tenant_id)
     metrics.increment("behavioral_scan_triggered")
+    # The scan's computed families feed the entity's Risk360 assessment as
+    # derived, uncalibrated signals (never fails the scan).
+    from intelligence.risk360.assessment_producer import assess_behavioral_scan
+
+    result["risk_assessment"] = await assess_behavioral_scan(
+        tenant_id=tenant.tenant_id, entity_id=entity_id, scan=result,
+    )
     return APIResponse(data=result).to_dict()
 
 

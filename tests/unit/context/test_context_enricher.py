@@ -154,6 +154,41 @@ class TestEnrichRequestContext:
         assert not _IPV4.search(str(payload))  # raw IP structurally absent
         assert payload["ip_token"].startswith("iph1:")
 
+    def test_the_providers_place_zone_is_carried_and_absent_when_unknown(self, monkeypatch):
+        _config(monkeypatch, cidrs=())
+        from ingestion.ingestion.context_enricher import enrich_request_context
+        from ingestion.ingestion.geo_provider import DeterministicTestGeoProvider, GeoLookup
+
+        provider = DeterministicTestGeoProvider({
+            "198.51.100.9": GeoLookup(state="ready", country_code="GB", city="London",
+                                      time_zone="Europe/London"),
+            "198.51.100.10": GeoLookup(state="ready", country_code="US"),
+        })
+        zoned = enrich_request_context(tenant_id="t", at=AT, peer_ip="198.51.100.9", provider=provider)
+        assert zoned.as_payload()["time_zone"] == "Europe/London"
+        bare = enrich_request_context(tenant_id="t", at=AT, peer_ip="198.51.100.10", provider=provider)
+        assert "time_zone" not in bare.as_payload()
+
+    def test_maxmind_reads_the_city_records_place_zone(self, monkeypatch):
+        from ingestion.ingestion.geo_provider import MaxMindGeoProvider
+
+        class _Reader:
+            def __init__(self, record):
+                self._record = record
+
+            def get(self, _ip):
+                return self._record
+
+        provider = MaxMindGeoProvider(city_db_path="GeoLite2-City.mmdb", asn_db_path="asn.mmdb")
+        provider._available = True
+        provider._city_reader = _Reader({"country": {"iso_code": "GB"},
+                                         "location": {"time_zone": "Europe/London"}})
+        provider._asn_reader = None
+        monkeypatch.setattr(provider, "_ensure", lambda: True)
+        assert provider.lookup("198.51.100.9").time_zone == "Europe/London"
+        provider._city_reader = _Reader({"country": {"iso_code": "GB"}})
+        assert provider.lookup("198.51.100.9").time_zone is None
+
     def test_missing_peer_yields_explicit_state(self, monkeypatch):
         _config(monkeypatch, cidrs=())
         from ingestion.ingestion.context_enricher import enrich_request_context

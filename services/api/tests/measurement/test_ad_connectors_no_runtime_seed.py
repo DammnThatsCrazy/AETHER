@@ -69,3 +69,116 @@ def test_connector_source_has_no_runtime_seed_factory(module_source):
     assert "_mock_backfill" not in source
     assert "mock mode" not in source
     assert "Mock Campaign" not in source
+
+
+_ALL_AD_CONNECTORS = [
+    (GoogleAdsConnector, True),
+    (MetaAdsConnector, True),
+    (TikTokAdsConnector, True),
+    (XAdsConnector, False),
+    (RedditAdsConnector, False),
+    (LinkedInAdsConnector, False),
+    (MicrosoftAdsConnector, False),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("connector_type", "uses_datetime"), _ALL_AD_CONNECTORS)
+async def test_failed_sync_keeps_cursor(connector_type, uses_datetime, monkeypatch):
+    # A sync that errored must hand back the cursor it started from, so the
+    # next run retries the same window instead of skipping it.
+    monkeypatch.setenv("AETHER_ENV", "local")
+    prior = {"last_sync_date": "2026-01-01"}
+    connector = connector_type("connector-1", "tenant-1", {}, dict(prior))
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc) if uses_datetime else date(2026, 1, 1)
+    end = datetime(2026, 1, 2, tzinfo=timezone.utc) if uses_datetime else date(2026, 1, 2)
+
+    result = await connector.backfill(start, end)
+
+    assert result.errors
+    assert result.cursor_state == prior
+
+
+@pytest.mark.asyncio
+async def test_partial_failure_keeps_cursor():
+    # Rows were written but one failed: the window is not complete.
+    from types import SimpleNamespace
+
+    from journeys.measurement.connectors.writer import WriteResult
+
+    prior = {"last_sync_date": "2026-01-01"}
+    connector = GoogleAdsConnector("connector-1", "tenant-1", {"customer_id": "1"}, dict(prior))
+
+    async def _client():
+        return object()
+
+    async def _rows(client, start, end):
+        return [{"campaign_id": 1, "campaign_name": "a", "date": "2026-01-01", "impressions": 1,
+                 "clicks": 0, "cost_micros": 1, "currency": "USD", "time_zone": "UTC"}]
+
+    class _Writer:
+        async def write_metrics(self, *args, **kwargs):
+            return WriteResult(spend_records_written=1, errors=["page 3 failed"])
+
+    connector._get_client = _client
+    connector._fetch_campaign_spend = _rows
+    connector._writer = _Writer()
+    result = await connector.backfill(
+        datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc)
+    )
+    assert result.errors == ["page 3 failed"]
+    assert result.cursor_state == prior
+
+
+@pytest.mark.asyncio
+async def test_successful_sync_advances_cursor():
+    from journeys.measurement.connectors.writer import WriteResult
+
+    connector = GoogleAdsConnector("connector-1", "tenant-1", {"customer_id": "1"},
+                                   {"last_sync_date": "2026-01-01"})
+
+    async def _client():
+        return object()
+
+    async def _rows(client, start, end):
+        return []
+
+    class _Writer:
+        async def write_metrics(self, *args, **kwargs):
+            return WriteResult()
+
+    connector._get_client = _client
+    connector._fetch_campaign_spend = _rows
+    connector._writer = _Writer()
+    result = await connector.backfill(
+        datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc)
+    )
+    assert result.errors == []
+    assert result.cursor_state == {"last_sync_date": "2026-01-02"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("connector_type", "uses_datetime"), _ALL_AD_CONNECTORS)
+async def test_incremental_window_is_bounded(connector_type, uses_datetime, monkeypatch):
+    # A cursor held by repeated failures must not make each run fetch a larger
+    # range: the window is capped and advances in chunks once syncs succeed.
+    from datetime import timedelta
+
+    from journeys.measurement.connectors.base import MAX_INCREMENTAL_WINDOW_DAYS
+
+    seen: list[tuple] = []
+
+    async def _capture(start, end):
+        seen.append((start, end))
+        return connector._sync_result()
+
+    old = (date.today() - timedelta(days=200)).isoformat()
+    connector = connector_type("connector-1", "tenant-1", {}, {"last_sync_date": old})
+    monkeypatch.setattr(connector, "backfill", _capture)
+    await connector.sync_incremental({"last_sync_date": old})
+
+    start, end = seen[0]
+    if uses_datetime:
+        start, end = start.date(), end.date()
+    assert (end - start).days + 1 <= MAX_INCREMENTAL_WINDOW_DAYS
+    assert start < date.today() - timedelta(days=150)

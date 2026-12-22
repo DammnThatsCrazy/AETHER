@@ -55,6 +55,10 @@ from shared.integration_contracts.normalization import EventNormalizer
 from connectors.providers.woocommerce.account import WooCommerceAccountAdapter
 from connectors.providers.woocommerce.auth import WooCommerceAuthAdapter
 from connectors.providers.woocommerce.normalizer import WooCommerceOrderNormalizer
+from connectors.providers.woocommerce.products import (
+    WooCommerceProductNormalizer,
+    WooCommerceProductsPullAdapter,
+)
 from connectors.providers.woocommerce.pull import WooCommercePullAdapter
 from connectors.providers.woocommerce.webhook import WooCommerceWebhookAdapter
 
@@ -162,4 +166,51 @@ class WooCommerceOrdersPlugin(_PluginBase):
     # report() / stream() / reconciliation() -> None (inherited from the base).
 
 
-__all__ = ["WooCommerceOrdersPlugin"]
+class WooCommerceProductsPlugin(WooCommerceOrdersPlugin):
+    """WooCommerce products (admin, products_read) for the Commerce 360 catalog.
+
+    Pull only (no webhook secret). Same consumer key/secret and SSRF-gated
+    ``site_url`` as orders. Replay-validated (level 3) from the fixture replay
+    in ``tests/providers/test_woocommerce_products_plugin.py``; no live store
+    has been recorded, so it is not available in staging.
+    """
+
+    version = "1.0.0"
+
+    def identity(self) -> ProviderIdentity:
+        return ProviderIdentity(family="woocommerce", product="admin", capability="products_read")
+
+    def manifest(self) -> ProviderManifest:
+        base = super().manifest()
+        return base.model_copy(
+            update={
+                "capability_id": "products_read",
+                "display_name": "WooCommerce Products",
+                "authentication": Authentication(
+                    type="api_key",
+                    credential_schema=[
+                        CredentialFieldSpec(name="consumer_key", type="secret", required=True, secret=True),
+                        CredentialFieldSpec(name="consumer_secret", type="secret", required=True, secret=True),
+                    ],
+                ),
+                "webhooks": Webhooks(supported=False, registration_supported=False),
+                "sync": Sync(
+                    initial_backfill=True,
+                    incremental=True,
+                    reconciliation=False,
+                    cursor="date_modified_gmt",
+                ),
+            }
+        )
+
+    def normalizer(self) -> EventNormalizer:
+        return WooCommerceProductNormalizer()
+
+    def pull(self) -> Optional[PullAdapter]:
+        return WooCommerceProductsPullAdapter(provider_identity=self.identity().key)
+
+    def webhook(self) -> Optional[WebhookAdapter]:
+        return None
+
+
+__all__ = ["WooCommerceOrdersPlugin", "WooCommerceProductsPlugin"]

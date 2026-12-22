@@ -99,6 +99,9 @@ class CanonicalResult(BaseModel):
     value_type: MathType
     unit: str = "count"
     currency: Optional[str] = None
+    #: Exact decimal string for money values: the authoritative amount. ``value``
+    #: is a float approximation kept for existing readers and display only.
+    amount: Optional[str] = None
     status: ResultStatus
 
     # Rate/estimate detail

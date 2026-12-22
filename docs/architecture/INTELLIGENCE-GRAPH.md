@@ -39,11 +39,14 @@ reviewed_source_commits:
   - {'commit': 'af851e21c', 'reason': 'Reviewed the CSV import shadow-ledger recovery contract: import success requires durable Rights ancestry, and retry repairs a verified same-commit projection without duplicating the edge.'}
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "docs/reference/source-of-truth/GRAPH_ALIGNMENT.md": "sha256:77e53b782c1633240ba44d8151a7b0f3712f44a497cf9691b7c0421a466c56f8"
+  "docs/reference/source-of-truth/GRAPH_ALIGNMENT.md": "sha256:7947b82f30ce6c73dec05e1aa9413c0a3cd0fffbc4b85f517a75c43ab2b4a559"
   "scripts/allowlists/graph_write_paths.json": "sha256:37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
-  "scripts/validate_graph_write_paths.py": "sha256:b8e155e472289a5a0024e91e1af025f0c300b927f91cb9b6f3d34e02dfaf00c6"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
+  "scripts/validate_graph_write_paths.py": "sha256:8aa1712fcde56cb9ac6919841976e1b80a832a1ede79345af5b0edfbf8cbe07e"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -54,13 +57,13 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/graph/web3/classifier.py": "sha256:4ced74981c964a8e2442071071289d7d28dbd6bf4042200ce05934cdbd781a0e"
   "services/api/graph/web3/routes.py": "sha256:6d3077772a8453f0000b066927ef3bed015bf65b165cf2eacd3f31b512efdb01"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/shared/graph/": "sha256:7530a6520aae3941822c805a8edbf1fdecbd3f28f3873c8a1018c3cc43cd4b17"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/shared/graph/": "sha256:c12f570d35cb0620a867c34d2b40565bb5b0ed29d1805a2d24d78f0d9688004f"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
-  "services/api/value/x402/provenance.py": "sha256:235c29fc3b743ea75c15902f8e9a2cb635c95d2b04b7aa82c28c96ae65769b18"
+  "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
 ---
 # Unified On-Chain Intelligence Graph v0.1.0-alpha.0
@@ -83,6 +86,10 @@ Tenant-scoped erasure is a first-class graph operation. The cleanup path uses
 tenant-tagged edges (including edges touching a shared endpoint) and fails
 closed when the configured graph backend cannot complete the operation; system
 vertices and unscoped edges are never selected.
+
+While the global gateway mode is `shadow`, a tenant whose `graph.history_parity`
+run passed is written through `enforce` automatically (see
+[GRAPH-HISTORY.md](GRAPH-HISTORY.md#parity-and-readiness)).
 
 Vertex writes keep their owner. Every backend (in-memory, Postgres
 `ON CONFLICT ... WHERE`, Neptune owner-filtered `upsert_vertex`) and
@@ -187,7 +194,9 @@ distinct log within that transaction.
 Gateway use does not mean all graph writes are currently enforced or ledgered.
 In `off` mode the gateway delegates directly to `GraphClient`; `shadow` applies
 the projection and attempts a ledger append; `enforce` runs gateway validation
-and the ledger-backed write path. The graph write-path validator now reports
+and the ledger-backed write path. Staging runs `shadow` and production `off`.
+History semantics, structure-only erasure and parity are described in
+[GRAPH-HISTORY.md](GRAPH-HISTORY.md). The graph write-path validator now reports
 zero direct writers outside its sanctioned gateway internals. The on-chain
 action recorder uses the gateway, and the legacy resolution repository and
 engine, with their tenantless mutation methods, have been deleted, and so have
@@ -286,7 +295,7 @@ the geographic360 projection read land with the ingestion/DSR plane (G4.5).
 | **L2** | Agent Behavioral | Autonomous agent lifecycle tracking | `registerAgent()`, task states, decision logs, ground truth |
 | **L3a** | Commerce | Payment tracking, agent hiring, fee analysis | Payment records, hire events, fee elimination reports |
 | **L3b** | x402 Interceptor | HTTP 402-based micropayment capture | Payment headers, economic graph edges, per-call cost tracking |
-| **L3b+** | x402 Control Plane | Full commerce lifecycle — challenge → approval → settlement → entitlement | `ProtectedResourceRegistry`, `ApprovalService`, `SettlementTracker`, `EntitlementService` |
+| **L3b+** | x402 Settlement Observation | On-chain verification of reported x402 payments (the former challenge → approval → settlement → entitlement control plane was retired by ADR-012) | `settlement_observer.py`, `VerificationEngine`; historical records in `CommerceStore` |
 | **L4** | ML Intelligence | Scoring and anomaly detection | 9 existing models + Trust Score composite + Bytecode Risk scorer |
 | **L5** | Unified Graph | Cross-layer relationship store | 18+ vertex types, 48+ edge types, Neptune (gremlinpython), Postgres (`graph_vertices`/`graph_edges`), or in-memory for local dev |
 
@@ -862,8 +871,9 @@ Full Cluster360 surface available at `/clusters/:clusterId` in Aether. API route
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `GET` | `/v1/clusters` | The tenant's clusters; `meta.partial` is true when one cluster type has more than the 5,000 read at once |
 | `GET` | `/v1/clusters/{cluster_id}` | Full cluster record with all 25 standard fields |
-| `GET` | `/v1/clusters/{cluster_id}/members` | Paginated member list |
+| `GET` | `/v1/clusters/{cluster_id}/members` | Paginated member list, read from the cluster's own edges |
 | `GET` | `/v1/clusters/{cluster_id}/timeline` | Merge/split/growth events |
 | `GET` | `/v1/clusters/{cluster_id}/graph` | Cluster subgraph |
 | `GET` | `/v1/clusters/{cluster_id}/economic` | Economic summary |
@@ -966,6 +976,66 @@ Candidates (timing, provider-reported actor, or infrastructure matches) and
 conflicting tokens stay in the verdict store and the chain view; they never
 become graph edges. See the
 [agent source roles blueprint](blueprints/universal-connector-runtime/agent-source-roles.md).
+
+### Agent communication edges (WO-15)
+
+Agent communication (`services/api/actions/agent_communication/`, behind
+`FEATURE_AGENT_COMMUNICATIONS`) never graphs messages one by one. They stay in
+`agent_communication_observations`. Each relationship gets one durable `A2A`
+edge per (sender, target, edge type). The edge is keyed by an idempotency key
+over that triple. Its `source_event_id` is the first observation that
+supported it, and its `resolution_method` is `source_reported`. The edges are:
+
+* `MESSAGED` (Agent → Agent) for direct and group messages;
+* `DELEGATED_TO` (Agent → Agent) when the message carries a delegation id;
+* `AGENT_USED_TOOL_OBS` for tool calls, to the same per-tenant tool vertex the
+  Silver projector writes;
+* `WROTE_RESOURCE` / `READ_RESOURCE` (Agent → `SharedResource`) for observed
+  shared-resource writes and reads.
+
+Both ends must be canonical Agents resolved through an exact two-way
+deployment binding. An unresolved sender or recipient gets no vertex and no
+edge. Writes go through the mutation gateway. No backend upserts edges by
+key, and the gateway's `off` mode projects every edge. So the projector first
+claims each edge's idempotency key in `agent_communication_graph_edges` with
+an atomic insert-if-absent, and only the winning claim writes the edge. A
+failed write releases its claims. A claim still pending after five minutes is
+treated as abandoned and taken over. Claim rows hold the tenant, the hashed
+key and the claim state, never an agent id.
+
+Each of these edge types is a registered relationship predicate in
+`relationship-predicate-registry.json` (family `AGENTIC`, source kind
+`AGENT`, `EVENT_INSTANT`, existence only): `AGENT_MESSAGED`,
+`AGENT_DELEGATED_TO` (non-reciprocal), `AGENT_WROTE_RESOURCE`,
+`AGENT_READ_RESOURCE` and `AGENT_CALLED_TOOL`. Relationship 360 therefore
+labels them as registered, not as `unmapped_graph_edge_type`. An edge records
+that contact happened. It never asserts authority; that is the contact
+assessment's job.
+
+Communication edges are communication metadata, so graph reads gate them on
+the same `agent_behavior` permission as the communication routes. The auth
+middleware sets a per-request flag (`set_communication_graph_access` in
+`shared/graph/graph.py`) from the caller's permissions; it starts denied before
+authentication. When denied, `GraphClient` vertex, edge, neighbor and k-hop
+reads drop edges whose `provenance` is `agent_communication` and hide
+`SharedResource` vertices, and the k-hop path skips the backend traversal so
+it cannot route around the filter. Governed graph change reads withhold the
+same rows. Background jobs outside a request keep full access.
+
+### Trading observability edges (WO-18)
+
+Trading observations (`connectors/external_account_observability/`, behind
+`FEATURE_TRADING_OBSERVABILITY`, ADR-015) stay in the observation store; orders,
+fills and positions are never vertices. `trading_graph.py` projects one durable
+edge per relationship (`source_event_id` is `rel:<type>:<from>:<to>`), so an
+edge shows that a role existed, not how many trades it covered. Five new edges
+are `EXCLUDED`-layer topology: `ACTED_ON_PORTFOLIO` and
+`OWNS_REPORTED_PORTFOLIO` (Human/Agent → `TradingAccount`),
+`PORTFOLIO_ROUTED_VIA` (to the App, Protocol or venue of each `known` route
+step), `PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`. A
+reported principal adds the existing `DELEGATES_TRADING_TO` (H2A) for a human
+principal or `DELEGATED_TO` (A2A) for an agent one. All carry
+`consent_purpose=financial_activity` and the observation's `mode`.
 
 Spawn and delegation facts from agents without a validated deployment also
 project bounded `SPAWNED_SUBAGENT` / `DELEGATED_TO` edges per (parent, child)

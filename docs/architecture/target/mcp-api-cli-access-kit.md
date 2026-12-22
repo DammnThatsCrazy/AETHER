@@ -50,7 +50,7 @@ They have distinct owners and meanings:
 | `POST /v1/auth/login` | `services/api/tenancy/auth/routes.py:login` | Existing email/password authentication. When human sessions are enabled it creates a durable session; otherwise it follows the legacy reusable API-key response. It is not a delegated CLI grant. |
 | `POST /v1/auth/sso/callback` | `services/api/tenancy/auth/routes.py:sso_callback` | Exchanges an already-issued Auth0 access token for a server session or legacy key. `session_required: true` refuses before token validation or membership effects unless human sessions are enabled, so the CLI cannot receive a reusable API key. The CLI obtains the Auth0 token using Device Authorization. Membership resolution selects one existing tenant association/invitation and exposes no chooser. |
 | `GET /v1/auth/sso/providers` | `services/api/tenancy/auth/routes.py` | Lists configured SSO providers (no auth), including `session_auth_enabled` for client preflight. |
-| `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{session_id}` | `services/api/tenancy/me/routes.py`, `SessionService` | Existing authenticated tenant session inventory and tenant-scoped revocation; the client projects safe session metadata and leaves the decision to the route. |
+| `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{session_id}` | `services/api/tenancy/me/routes.py`, `SessionService` | The signed-in person's own session inventory and revocation (a credential with no user sees the tenant's); the client projects safe session metadata and leaves the decision to the route. |
 
 Every listed customer route reads `request.state.tenant`, which middleware
 resolves from an API key, the existing `X-Session-Token`/session-cookie
@@ -83,13 +83,30 @@ not a new service route or data authority.
 | CLI | `aether agents decisions show AGENT_REF DECISION_ID [--json]` | One reconstructed decision (`agents.decision`) | Query, `agent:manage` |
 | CLI | `aether experience360 frame get --surface S --subject-kind K --subject-id ID [--slots a,b] [--as-of T] [--no-evidence] [--json]` | `POST /v1/experience360/frames` (`experience360.frame.get`) | Query, `read`; one governed 360 frame |
 | MCP / Node | `access_invoke_read` with `experience360.frame.get`; `createAccessClient().experience360.frame(input)` | Same route | Query, `read`; no dedicated MCP tool |
+| CLI | `aether profile360 search --email V` (or `--wallet`, `--device`, `--session`, `--social`, `--customer`) | `POST /v1/profile/resolve` (`profile360.search`) | Query, `read`; identifier in the body |
+| CLI | `aether profile360 get ENTITY_ID`, `aether profile360 slots ENTITY_ID --slots a,b`, `aether profile360 evidence ENTITY_ID [--slots a,b]` | `POST /v1/experience360/frames` (`profile360.get`, `profile360.slot.get`, `profile360.evidence.get`) | Query, `read` |
+| MCP / Node | `profile360_search`, `profile360_get`, `profile360_slot_get`, `profile360_evidence_get`; `createAccessClient().profile360.{search,get,slots,evidence}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
+| CLI | `aether records entity ENTITY_ID [--subject-kind entity\|agent]`, `aether records relationship SOURCE TARGET` | `GET /v1/profile/{entity_id}/record`, `GET /v1/relationships/{source_entity_id}/{target_entity_id}/record` (`records.entity.get`, `records.relationship.get`) | Query, `read` |
+| MCP / Node | `record_entity_get`, `record_relationship_get`; `createAccessClient().records.{entity,relationship}` | Same routes | Query, `read`; advertised to delegated OAuth sessions |
+| CLI / MCP / Node | `aether governed sources\|coverage\|connection ID\|lineage AGENT_ID\|graph-changes SUBJECT_ID`; `governed_sources`, `governed_connection`, `governed_coverage`, `governed_lineage`, `governed_graph_changes`; `createAccessClient().governed.*` | `GET /v1/governed-reads/*` (`governed.*`) | Query, `read`; rights gate per read; advertised to delegated OAuth sessions |
+| CLI / MCP / Node | `aether attribution timeline --person ID\|--agent ID\|chain TASK_REF\|findings [--person ID]\|finding FINDING_ID`; `attribution_timeline`, `attribution_task_chain`, `attribution_findings_list`, `attribution_finding_get`; `createAccessClient().attribution.*` | `GET /v1/observability/agent/correlation/{timeline,tasks/{task_ref}/chain,findings,findings/{finding_id}}` (`attribution.*`) | Query, `read`; WO-13 graph investigation only; advertised to delegated OAuth sessions; finding open/review, task registration, observation reports and the correlation MCP endpoint are refused for CLI/MCP-marked calls |
+| CLI / MCP / Node | `aether attribution conversions CAMPAIGN_ID\|explain CAMPAIGN_ID CONVERSION_ID\|graph CAMPAIGN_ID [--conversion ID]\|coverage CAMPAIGN_ID`; `attribution_conversions`, `attribution_explain_conversion`, `attribution_campaign_graph`, `attribution_coverage`; `invokeAccessOperation` | `GET /v1/campaigns/{id}/attribution/{conversions[/{conversion_id}],coverage}`, `POST /v1/campaigns/{id}/graph` with `view: attribution_v1` (`attribution.conversions.list`, `attribution.explain.read`, `attribution.coverage.read`, `attribution.graph.read`) | Query, `campaign:read`; the shared Campaign 360 reader; tenant IDs dropped, deep link added; cursors bound to filters and snapshot (403/409); not offered to delegated OAuth |
+| CLI / MCP / Node | `aether trading activity ENTITY_ID\|agent AGENT_ID\|reconciliation ENTITY_ID [--portfolio ID] [--from T] [--to T]\|coverage [--days N]\|platforms [--q TEXT]\|classify (--platform-id ID\|--hostname HOST\|--chain-id C --contract A\|--route-json JSON)`; `trading_activity`, `trading_agent`, `trading_reconciliation`, `trading_coverage`, `trading_platforms`, `trading_classify`; `invokeAccessOperation` | `GET /v1/profile/{entity_id}/trading-activity`, `GET /v1/profile/{entity_id}/agent/trading`, `GET /v1/profile/{entity_id}/trading-reconciliation`, `GET /v1/observability/external-accounts/trading-observations/coverage`, `GET /v1/web3/trading-platforms`, `POST /v1/web3/classify/trading-platform` (`trading.*.read`) | Query, `read`; WO-18 observation only (Aether never trades, signs or moves funds); classify is a read-semantic POST; tenant IDs dropped, deep link added; not offered to delegated OAuth; observation intake, the tenant registry and the Dune label feed are refused for CLI/MCP-marked calls |
+| CLI / MCP / Node | `aether origins explain REQUEST_REF\|coverage [--from ISO] [--to ISO]`; `origin_explain`, `origin_coverage`; `createAccessClient().origins.{explain,coverage}` | `GET /v1/observability/agent/origins/{requests/{request_ref}/explain,coverage}` (`origins.*`) | Query, `read`; graded origin chains and coverage, each field with its own evidence state; advertised to delegated OAuth sessions; recording origins and account mappings are refused for CLI/MCP-marked calls |
+| CLI / MCP / Node | `aether communications list [--run ID] [--sender REF] [--channel C] [--transport T]\|get ID\|message ID\|contacts AGENT_ID\|run RUN_ID\|analysis\|interpretations [--method M] [--review-state S]`; `agent_communications_list`, `agent_communication_get`, `agent_communication_message`, `agent_communication_contacts`, `agent_communication_run`, `agent_communication_analysis`, `agent_communication_interpretations`; `createAccessClient().communications.*` | `GET /v1/agent-communications/{observations,observations/{observation_id},observations/{observation_id}/detail,agents/{agent_entity_id}/contacts,runs/{run_id},analysis,interpretations}` (`communications.*`) | Query, `read` (server checks `agent_behavior`); WO-15 metadata only; advertised to delegated OAuth sessions; body routes (payload, render, translate), ingest, analysis runs, interpretation review and retention are refused for CLI/MCP-marked calls |
 | CLI | `aether access operations list/show` and `aether access invoke` | Closed adapter read declaration and delegated API call | Discovery is local; invoke is query with the operation's declared `required_server_permission` (`read` unless stated) |
+| CLI / MCP | `aether access find QUERY...`; `access_find`; `access_operations_list` with `limit`/`cursor` | Local ranked search and paging over the operations offered to the caller | No API call; at most 5 results and 50 operations per page; the list cursor is bound to the caller's offered list |
+| CLI / MCP | `aether doctor [--strict]`; `access_diagnose` | `governed.sources` and `governed.coverage`, reduced to `clean`/`attention`/`error` | Query, `read`; strict exits 0/2/1; a failed read or a tenant mismatch is `error`; no source or tenant IDs in the report |
+| CLI / MCP | `aether ads sources`; `ads_sources` | `GET /v1/campaign-sources/overview` (`ads.sources.read`) | Query, `campaign:read`; ad rows only, account masked to the last four characters; names, connector IDs, config and secret state dropped; not offered to delegated OAuth |
+| CLI / MCP | `aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C]`; `campaigns_list` | `GET /v1/campaigns` (`campaigns.list`) | Query, `read`; fixed field projection; not offered to delegated OAuth |
+| CLI / MCP | `aether campaigns show CAMPAIGN_ID [--slots ...] [--as-of T]`; `campaigns_show` | `POST /v1/experience360/frames`, surface `campaign360`, slots `campaign_identity`, `source_classification`, `signal_sources` | Query, `read` but marked not delegated; each slot carries only its own section content (`ProjectionSection.slotContents`), and the kit also trims tenant scope and other slots |
+| CLI / MCP | `aether visibility overview [--set-id ID] [--days N]\|gaps --set-id ID`; `visibility_overview`, `visibility_gaps` | `GET /v1/ai-visibility/{overview,gaps}` (`visibility.*.read`) | Query, `analytics`; stored results only, never a probe run; synthetic probe sections labelled apart from first-party referrals; routes exist only with AI visibility enabled (404 otherwise); not offered to delegated OAuth |
 | CLI | `aether account context [--json]` | `/v1/me` safe projection | Query, `read` |
 | CLI | `aether auth context [--json]` | `/v1/me` safe projection | Query, `read` |
 | CLI | `aether auth login [--no-browser] [--json]` | Auth0 Device Authorization then `POST /v1/auth/sso/callback` with `session_required: true` | Human-session login; native OS credential store |
-| CLI | `aether auth logout [--json]` | `DELETE /v1/me/sessions/{session_id}` for stored session | Tenant-scoped revocation, then credential-store removal |
-| CLI | `aether auth sessions list [--limit N] [--offset N] [--json]` | `GET /v1/me/sessions`, max 100 | Auth session inventory, tenant-scoped |
-| CLI | `aether auth sessions revoke SESSION_ID [--json]` | `DELETE /v1/me/sessions/{session_id}` | Auth session revocation, tenant-scoped |
+| CLI | `aether auth logout [--json]` | `DELETE /v1/me/sessions/{session_id}` for stored session | Revocation of the caller's own session, then credential-store removal |
+| CLI | `aether auth sessions list [--limit N] [--offset N] [--json]` | `GET /v1/me/sessions`, max 100 | Auth session inventory, the caller's own |
+| CLI | `aether auth sessions revoke SESSION_ID [--json]` | `DELETE /v1/me/sessions/{session_id}` | Auth session revocation, the caller's own |
 | CLI | `aether ...` with `AETHER_API_KEY` or `AETHER_SESSION_TOKEN` in a CloudShell/CI/ECS environment | Existing named Aether API routes | Headless cloud use; no OS keyring login required for explicit credentials |
 | MCP | `agent_access_capabilities_overview` | Catalog overview | Read-only tool, `read` |
 | MCP | `agent_access_capabilities_list` | Catalog list | Read-only tool, `read` |
@@ -214,6 +231,9 @@ Access Kit returns the frame unmodified and never promotes a slot state.
   tenant, actor, policy, or graph-query field, and the client rejects them before
   any request. `read` suffices: the route is a read-semantic POST, so route
   policy checks `read` instead of `write`.
+- **Surface.** The adapter accepts only `profile360`, the one surface audited
+  slot by slot for design-partner use. Other catalogued surfaces stay readable in
+  the product but are rejected by the adapter before any request.
 - **Bounds.** The client bounds the subject ID (1 to 256 characters), the slot
   list (at most 32 from the chosen surface), and `as_of`, and never sends lens
   IDs, `purpose`, paging, or `authorizationContextRef`. The server bounds those
@@ -233,6 +253,37 @@ Access Kit returns the frame unmodified and never promotes a slot state.
   created beyond those the API returns.
 - **Hosted MCP.** The route is on the delegated-token read allowlist. A live
   hosted-MCP login has not been run.
+
+## Named Profile360 reads
+
+Four named reads give agents and operators a direct path to Profile360 without
+building frame requests by hand. All four are `read` operations in the closed
+table, so `access_invoke_read`, the named MCP tool, the CLI command and the Node
+method behave identically.
+
+| Operation | Route | Use |
+|---|---|---|
+| `profile360.search` | `POST /v1/profile/resolve` | Resolve exactly one identifier (email, wallet, device, session, social or customer) to the canonical entity ID. The identifier travels in the request body, never the URL, so it stays out of access logs. 404 when nothing resolves. |
+| `profile360.get` | `POST /v1/experience360/frames` | Full frame for one entity (subject kind defaults to `entity`), evidence on by default. |
+| `profile360.slot.get` | same | Up to 8 named slots with evidence, e.g. `risk_summary,value_summary`. |
+| `profile360.evidence.get` | same | Per slot: state, freshness, evidence references, provenance, claim evidence, reason codes and policy disposition, copied from the server frame. Slot content is omitted. |
+
+Each slot carries a freshness verdict evaluated by the server against the
+tenant's source watermarks (`fresh`, `stale` or `unknown`; see the 360 system
+blueprint). The adapter never rewrites a slot state, a freshness verdict or an
+evidence reference. `POST /v1/profile/resolve` is a read-semantic POST: route
+policy checks `read`, it is attributed as `profile360.identifier.resolve`, and it
+is on the delegated-MCP read allowlist.
+
+## Named Record reads
+
+`records.entity.get` and `records.relationship.get` (WO-06) read the Entity /
+Agent Record and the Relationship Record: one governed read each, composed by
+the server from 360 frames, attributed as `records.entity.read` and
+`records.relationship.read`, and on the delegated-MCP read allowlist (they are
+GET routes in the Access Kit capability map). `GET /v1/experience360/catalog`
+lists both under `records`, with the surfaces and slots each composes per
+subject kind.
 
 ### Operator runbook
 
@@ -266,7 +317,7 @@ Access Kit returns the frame unmodified and never promotes a slot state.
   whichever credential the selected command needs through the host's environment
   or secret injection mechanism. The bridge does not save either credential.
 - `AETHER_API_URL` selects the API origin and defaults to
-  `https://api.aether.io`. The client requires HTTPS, allowing HTTP only for
+  `https://api.olympuslabsml.com`. The client requires HTTPS, allowing HTTP only for
   `localhost`, `127.0.0.1`, or `::1`. The value cannot include credentials,
   paths, query strings, or fragments.
 - Key issuance, tenant membership, role/scopes, revocation, request correlation,
@@ -315,6 +366,11 @@ same pinned SDK and tool registrations. The container listens on port `8080`
 by default and serves `POST /v1/access/mcp`; `AETHER_MCP_PATH` can set another
 exact path. It accepts modern protocol revision `2026-07-28` and the SDK's
 required `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` routing headers.
+It also serves 2025-era clients (`2025-03-26`, `2025-06-18`, `2025-11-25`)
+statelessly from the same tool registrations, so harnesses that have not yet
+moved to the 2026 revision (ChatGPT connectors, Copilot, Gemini CLI, Grok's
+remote MCP tool) can connect. Legacy GET and DELETE session operations return
+`405`. The bearer check runs before either path.
 It supports one-request/one-response tool calls, without protocol session
 state or long-lived SSE streams. Every protocol request, including initialize
 and tools/list, requires a caller Aether API key, revocable human-session
@@ -416,9 +472,12 @@ tokens are read-only. The server-side REST permission check remains authoritativ
   per-endpoint capability classification, scopes, pagination, output limits,
   and owner review before exposure.
 - Auth0 remains the OAuth authorization server. The opt-in MCP resource server
-  and protected-resource metadata are implemented; public DCR, client
-  onboarding, MCP Apps, external capability execution, and graph-write/action
-  tools are not. The continuation create/get pair is a resource write, not an
+  and protected-resource metadata are implemented. Host self-registration
+  (Auth0 DCR and Client ID Metadata Documents) is a separate opt-in,
+  `enable_access_mcp_dcr`, that gives registered hosts only a read-only
+  third-party default grant on the MCP audience (see the Access Kit MCP AWS
+  runbook). MCP Apps, external capability execution, and graph-write/action
+  tools are not implemented. The continuation create/get pair is a resource write, not an
   external action dispatcher. CLI/MCP intake remains limited to generic site-bound `track`
   path described above; batch collections, identity writes, and arbitrary
   direct route payloads are not exposed.
@@ -431,7 +490,7 @@ tokens are read-only. The server-side REST permission check remains authoritativ
   reviewer, but no package version is published yet. That environment is not
   currently configured. Customer
   CloudShell/ECS/other-cloud installation by `npm install --global
-  @aether/access-kit` becomes available after that release. The ECR image
+  @olympuslabs/aether-access-kit` becomes available after that release. The ECR image
   remains private to Aether AWS principals and is intended for the hosted MCP
   service and authorized Aether runners.
 - This package has no usage-consumption or pricing interpretation, combined

@@ -50,7 +50,7 @@ decides how long anything lasts.
 
 | Role template | Absolute | Idle | Step-up | Presence | Device reg. | Max disclosure | Max action class |
 |---|---|---|---|---|---|---|---|
-| `founder_operator` | 24 h | 4 h | 15 min | 7 d | 90 d | D5 | 5 |
+| `founder_operator` | 30 d | 7 d | 15 min | 7 d | 90 d | D5 | 5 |
 | `emergency_root` | 15 min | 15 min | 15 min | **0** | 30 d | D5 | 5 |
 | `cto_engineering_command` | 16 h | 2 h | 10 min | 7 d | 60 d | D4 | 4 |
 | `operations_command` | 16 h | 2 h | 10 min | 7 d | 60 d | D4 | 3 |
@@ -60,6 +60,13 @@ decides how long anything lasts.
 | `designer` | 12 h | 1 h | 10 min | 7 d | 30 d | D1 | 0 |
 | `security_auditor` | 8 h | 1 h | 10 min | 7 d | 30 d | D4 | 1 |
 | `observer` | 8 h | 1 h | 10 min | 7 d | 30 d | D1 | 0 |
+
+`platform_agent` is not listed: it has a key, never a session (see
+`KYBER_ACCESS_CONTROL.md` §9).
+
+The founder's month-long session is a convenience with a limit: high-impact
+changes, raw evidence and everything on `/v1/admin/**` that changes something
+still need a fresh step-up.
 
 `emergency_root` has a presence window of zero on purpose: break-glass is never
 a working session, cannot be left logged in, and expires automatically.
@@ -104,13 +111,22 @@ re-authenticates.
 
 | Factors actually verified | Strength | Status |
 |---|---|---|
-| `google_oidc` alone | `identity_only` | `restricted` |
+| `google_oidc` alone, `KYBER_DEVICE_TRUST_REQUIRED=false` (the default) | `identity_only` | `active` |
+| `google_oidc` alone, `KYBER_DEVICE_TRUST_REQUIRED=true` | `identity_only` | `restricted` |
 | `google_oidc` + `webauthn` + `device_proof` on a usable approved device | `device_bound` | `active` |
 | the above plus a live step-up grant | `stepped_up` | `active` |
 
 A caller cannot assert its own strength: the value is computed from the factor
 list plus a live device-usability check, so claiming `device_bound` without a
 device proof yields `identity_only`.
+
+Identity-approved sign-in is the current policy: an invited Google Workspace
+identity, with Workspace 2-Step Verification enforced in the Google admin
+console, gets an active session from any device. Devices are still recorded
+when presented and stay visible at `/security/devices`, and a presented device
+that has been revoked still denies. Requiring an approved device again is a
+single flag (`KYBER_DEVICE_TRUST_REQUIRED=true`); the read is fail-closed, so a
+missing settings object counts as required.
 
 ### 1.5 Rotation
 
@@ -143,6 +159,20 @@ would lock the operator out of their own session.
 
 A step-up grant proves the human at the keyboard re-asserted possession of the
 registered authenticator *now*.
+
+Two verifications mint a grant:
+
+* **Google re-authentication** (the default for identity-approved sessions).
+  `GET /v1/kyber/auth/step-up` sends the operator back to Google with
+  `max_age=0` and a `claims` parameter that requests `auth_time` as essential
+  (Google returns `auth_time` only when asked, and documents no
+  `prompt=login`). The callback requires an `auth_time` no older than
+  the transaction (120 s skew) and the same Google subject as the session, then
+  `StepUpService.grant_reauthenticated` mints the grant and rotates the handle.
+  Anything else is refused and recorded as `step_up_not_fresh` or a failed
+  step-up.
+* **WebAuthn assertion** (`/step-up/options` + `/step-up/verify`) on a
+  device-bound session.
 
 * **Bound to the session and the device.** Lifting a grant out of a captured
   session and replaying it elsewhere fails on the binding.
@@ -187,8 +217,10 @@ a property the dictionary lacked:
    `AccessScopePurpose` set: `incident_response`, `customer_support`,
    `compliance_audit`, `security_investigation`, `data_request`, `diagnostics`,
    `break_glass`, `product_validation`. TTL is clamped to 1–480 minutes. The
-   requested disclosure level is clamped to what the caller's role and
-   capability already allow — a scope can lower what is visible, never raise it.
+   requested disclosure level is clamped to what the caller's role allows — a
+   scope can lower what is visible, never raise it. It is not clamped to the
+   capability that opens scopes, which reads masked summaries: tenant commands
+   need D4, and each route still applies its own capability and level.
 2. **Supersede** — a session holds at most one active scope. Opening another
    closes the previous one with status `exited`, and the transition is audited.
 3. **Resolve** — `resolve_for_tenant(session_id, tenant_id)` returns
@@ -227,7 +259,7 @@ Every step fails closed, in this order:
 | — | Request shape for mutating methods: origin allow-list, `Sec-Fetch-Site: same-origin`, CSRF header vs. cookie | *(no `DenialReason` — a forged request is malformed, not an authorization outcome)* |
 | 2 | Principal resolves and is `active` + `kyber_enabled` | `principal_unknown`, `principal_inactive` |
 | 3 | Directory record is fresh (privileged roles lose authority while stale) | `directory_stale` |
-| 4 | Device resolves, is usable, and matches the session binding | `device_unapproved`, `device_revoked`, `device_mismatch` |
+| 4 | With `KYBER_DEVICE_TRUST_REQUIRED=true`: device resolves, is usable, and matches the session binding. Otherwise a presented device is observed and only a revoked one denies | `device_unapproved`, `device_revoked`, `device_mismatch` |
 | 5 | Route classification — an injected `RoutePolicy` may tighten the declared requirements, never loosen them | — |
 | 6 | Capability held; a live `deny` grant always wins over an allowing template | `capability_missing` |
 | 7 | Environment permitted by **every** bound role template and by the principal | `environment_not_allowed` |
@@ -311,6 +343,7 @@ assembly.
 | Method | Path | Capability |
 |---|---|---|
 | GET | `/session` | presence (`kyber.workforce.self.read`) |
+| GET | `/step-up` | `kyber.workforce.self.read` (Google re-authentication; served by the identity router) |
 | POST | `/step-up/options` | `kyber.workforce.self.read` |
 | POST | `/step-up/verify` | `kyber.workforce.self.read` |
 | GET | `/sessions` | `kyber.workforce.self.read` (self only) |

@@ -122,6 +122,56 @@ async def _project_graph_position(position: dict) -> None:
         position.get("idempotency_key") or position["position_id"],
     )
 
+# Fill context that has no column of its own: event-contract identity and the
+# venue-reported position transition. Kept as ``key=value`` source refs so the
+# stored fill still says which condition/outcome it traded and whether it acted
+# on a position opened before the observed history.
+FILL_CONTEXT_REF_KEYS = ("instrument_type", "event_contract_ref", "outcome", "direction")
+
+
+def _fill_source_refs(fill: dict[str, Any]) -> list[str]:
+    refs = [str(r) for r in (fill.get("source_refs") or []) if r]
+    existing = {r.split("=", 1)[0] for r in refs if "=" in r}
+    for key in FILL_CONTEXT_REF_KEYS:
+        value = fill.get(key)
+        if value and key not in existing:
+            refs.append(f"{key}={value}")
+    return refs
+
+
+async def _require_market_reference(fact: dict[str, Any]) -> None:
+    """Orders, fills and positions reference the global market registry; a
+    market without its Olympus reference row is refused with a clear code
+    instead of a foreign-key failure."""
+    market = str(fact.get("canonical_market_id") or "")
+    if not market:
+        return
+    from value.derivatives.market_reference import MarketReferenceService
+
+    result = await MarketReferenceService().ensure({market})
+    if market in result.missing:
+        raise HTTPException(status_code=409, detail={
+            "code": "market_reference_missing", "reasons": sorted(result.reasons),
+        })
+
+
+async def _governed_fill_refs(tenant_id: str, fill: dict[str, Any]) -> list[str]:
+    """Fill refs with client-supplied governance stripped; when a governing
+    venue link names the fill's account, the fill is admitted under its grant."""
+    from value.derivatives.account_sync import admit_pushed_fill, strip_governance_refs
+
+    refs = strip_governance_refs(_fill_source_refs(fill))
+    if not getattr(settings.derivatives, "venue_account_links_enabled", False):
+        return refs
+    from connectors.provider_runtime.rights_admission import ProviderRawRightsDenied
+
+    try:
+        governance = await admit_pushed_fill(tenant_id, fill)
+    except ProviderRawRightsDenied:
+        raise HTTPException(status_code=403, detail={"code": "rights_denied"}) from None
+    return refs + (governance or [])
+
+
 router = APIRouter(prefix="/v1/derivatives/runtime", tags=["derivatives"])
 
 # Event intake routing: canonical event name -> (repo factory, id field)
@@ -379,6 +429,10 @@ async def ingest_observation(payload: DerivativesObservationIn, request: Request
         **{k: v for k, v in payload.payload.items() if k != "execution_by_aether"},
     }
     repo = repo_cls()
+    if id_field in ("fill_id", "position_id", "order_id"):
+        await _require_market_reference(payload.payload)
+    if id_field == "fill_id":
+        record["source_refs"] = await _governed_fill_refs(tenant_id, payload.payload)
     record = {k: v for k, v in record.items() if k in repo.columns}
     record.setdefault(id_field, entity_id)
     transition = await _classify_transition(repo, tenant_id, id_field, entity_id, record)

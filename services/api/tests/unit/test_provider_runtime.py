@@ -141,7 +141,7 @@ def test_certify_provider_returns_report(monkeypatch: pytest.MonkeyPatch):
     assert isinstance(report, CertificationReport)
     assert report.identity == "shopify.products.read"
     assert report.passed is True
-    assert len(report.checks) == 10
+    assert len(report.checks) == 11
 
 
 # ── Provider registry (skipped until Team C lands) ─────────────────────────

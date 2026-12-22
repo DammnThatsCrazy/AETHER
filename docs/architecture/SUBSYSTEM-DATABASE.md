@@ -26,7 +26,19 @@ source_files:
   - services/api/alembic/versions/20261030_model_governance_evaluations_approvals.py
   - services/api/alembic/versions/20261030_merge_authority_heads.py
   - services/api/alembic/versions/20261104_merge_value_behavior_heads.py
-  - services/api/actions/agent/invocation_runtime.py
+  - services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py
+  - services/api/alembic/versions/20261125_agent_lineage_runs.py
+  - services/api/alembic/versions/20261126_delegations_jsonb_table.py
+  - services/api/alembic/versions/20261127_agent_exec_dropped_columns.py
+  - services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py
+  - services/api/alembic/versions/20261129_semantic_facts.py
+  - services/api/alembic/versions/20261130_agent_lineage_corrections.py
+  - services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py
+  - services/api/alembic/versions/20261202_runtime_history_lineage_tables.py
+  - services/api/alembic/versions/20261203_rights_projection_read_shadow.py
+  - services/api/alembic/versions/20261204_graph_history_parity_status.py
+  - services/api/alembic/versions/20261205_agent_lineage_fleet_investigations.py
+  - services/api/actions/agent/invocation_receipts.py
   - services/api/intelligence/model_governance/evaluations.py
   - services/api/value/economic/attribution_model_validation.py
   - config/storage_policies.yaml
@@ -38,10 +50,12 @@ reviewed_source_commits:
   - {'commit': '30d10ccb6', 'reason': 'Reviewed CSV import rights-lineage persistence. The body now documents the additive Bronze metadata and silver_import_facts JSONB refs/record IDs; other repository and database dispatch behavior is unchanged.'}
   - {'commit': 'fa28339e9', 'reason': 'Reviewed fa28339e9 and 9b7d55daa: Workflow360 rejects padded action-edge join identifiers and requires exact persisted Tool identity evidence; the database persistence model is unchanged. Added read and coverage behavior below.'}
   - {'commit': '9b7d55daa', 'reason': 'Reviewed exact Tool identity validation and incomplete Workflow360 action-read handling; no schema or repository persistence change.'}
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:0d039cd6c9a8b9a9acdbdf4f39f935fa22b6126929f3e0f6661891982d5dd022"
-  "services/api/actions/agent/invocation_runtime.py": "sha256:140fdda726aab2d9a6d25afeb688409594f31d0fb2bde61d4be996e9d52ba96d"
-  "services/api/actions/agent/user_agents.py": "sha256:eaceae5394305883231eba2d664c49141d078d15b730eb82f7b8d8f0f603fe7a"
+  "config/storage_policies.yaml": "sha256:1dba5ef5798ce4aaf2e050e3ca44d2251225431d7aaf3a1830774d9d30e8593a"
+  "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
+  "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -52,16 +66,28 @@ source_hashes:
   "services/api/alembic/versions/20261030_merge_authority_heads.py": "sha256:62aa6a6049c5f58b668cb788c36529902541581944d4dc5593f15105a4e539f2"
   "services/api/alembic/versions/20261030_model_governance_evaluations_approvals.py": "sha256:bb313b4f28028cca340689dbd67154cd9c02810ba08d31c3a0b8a48a98a3e842"
   "services/api/alembic/versions/20261104_merge_value_behavior_heads.py": "sha256:1a84e8f75dfc529b50d8d82f4dc83de87fe5499c4370b2d2580b4f315e39d52c"
+  "services/api/alembic/versions/20261124_agent_lineage_fold_checkpoints.py": "sha256:5d5b9ca33c9b3a6d3fc5446d22ad436de145d1cb5f5e5cc7208061955922d9fe"
+  "services/api/alembic/versions/20261125_agent_lineage_runs.py": "sha256:afde1fd5a14463ec039862d13f4a88b714ef376d11c1fad26980bf7219ff0b38"
+  "services/api/alembic/versions/20261126_delegations_jsonb_table.py": "sha256:a9b7d2e645a399af514532ed32de553afc52b1a327b820331b94818c2f564476"
+  "services/api/alembic/versions/20261127_agent_exec_dropped_columns.py": "sha256:a81bfd342d090bd27244a4b182d3bdaed8d870be0c7cd5378ec9f7f5d980cff4"
+  "services/api/alembic/versions/20261128_ingestion_chain_tail_indexes.py": "sha256:fa1e63ee1d0bdcc5491ab5951f2aeae31a60b31f714d9d0215de3e9f920d0a8c"
+  "services/api/alembic/versions/20261129_semantic_facts.py": "sha256:60e4d50d41a05179bcc851d667eeb914a590855da2ad72487eb518ae91788150"
+  "services/api/alembic/versions/20261130_agent_lineage_corrections.py": "sha256:0c3f713249ef6fabc9bae52ff2a0048a60b631919f9f0ece7793a9c9370781f5"
+  "services/api/alembic/versions/20261201_spend_exchange_rate_nullable.py": "sha256:4701aa8d562f5cc8db50ed4a3fad9a66a55dec83a3df99f7318fb058ca1ec802"
+  "services/api/alembic/versions/20261202_runtime_history_lineage_tables.py": "sha256:70eb8e44866029ead6f3fdd9bd8f2b0cb2f262d7276a0893d2bce13071aa4f21"
+  "services/api/alembic/versions/20261203_rights_projection_read_shadow.py": "sha256:c8fdd5f92334b367ef8e77bd607c1d14d7d4c91d6376ed6ca87e8253727e3142"
+  "services/api/alembic/versions/20261204_graph_history_parity_status.py": "sha256:bd7db75e0acb7b07a8e5fa8c9e7520501873e5bf7aea31826dfbe7afc76c7a40"
+  "services/api/alembic/versions/20261205_agent_lineage_fleet_investigations.py": "sha256:48bac5ae22ee78641c75e12020add6784fa60b11658b35b4f3b6f73989597d73"
   "services/api/intelligence/model_governance/evaluations.py": "sha256:687b5fb2d1e263a4ed921a1e76a5e74c1462ff3f1905b7ca9e9cedc2b10d07e3"
-  "services/api/intelligence/risk360/store.py": "sha256:19bcff42d26da16df4c860e60cdb6908015c0e0b4cbebccc139f87a199d39dc4"
-  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:3d8bf744af89fc6d06816848c5ab3d43d5bdd6b469b3b8fd3fc505bb5c5e6848"
+  "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
+  "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/lake.py": "sha256:ba4cb42e94ad7934f9063111efbe670be93c48181deaed45f058fc3343fe0109"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
+  "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
-  "services/api/value/x402/commerce_store.py": "sha256:4edc09e2cd51b0a7eefbf0c12cb4894f389b4f01f4e66a1ffacf10d9c7bd46e9"
+  "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
 ---
 
 # PostgreSQL / Repository Subsystem
@@ -173,18 +199,26 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `operator_actions` | `OperatorActionRepository` | Operator approve/suppress/escalate/annotate audit |
 | `user_notification_channels` | `UserNotificationChannelRepository` | End-user Slack/Discord/Telegram/Webhook registrations |
 | `slack_oauth_states` | `SlackOAuthStateRepository` | Slack OAuth 2.0 CSRF state nonces (10-min TTL) |
+| `silver_journey_step_facts` | Silver writer (`JourneyLifecycleProjector`) | Journey lifecycle steps (started/paused/resumed/continued/completed/abandoned/checkpoint); `journey_abandoned` steps become Journey360 dropoffs. Storage policy: Postgres row, standard retention, hard delete, consent invalidation |
 | `agent_executions` | `AgentExecutionRepository` | Per-execution reasoning, policy and workflow references; optional validated caller associations to journey intents or risk decisions record a request without proving dispatch |
-| `commerce_approval_decisions` | `ApprovalDecisionsRepository` | Insert-once tenant-scoped x402 decision history with exact execution references and optional recorded human permission checks |
+| `commerce_approval_decisions` | `ApprovalDecisionsRepository` | Historical (pre-ADR-012) insert-once tenant-scoped x402 decision history with exact execution references and optional recorded human permission checks |
+| `observed_approval_decisions` | shared key-value store (`actions.agent.observed_approvals`) | Tenant-reported approval decisions (`approval_resolved`), keyed `tenant:decision_id`, each naming its exact execution and source event; observation only, never an Aether approval |
 | `risk_poisoning_evidence` | `RiskPoisoningEvidenceRepository` | Typed tenant-scoped risk evidence and append-only lifecycle/restatement history |
 | `risk_intervention_records` | `RiskInterventionRepository` | Exact tenant/subject intervention decision and reported outcome records; the row alone does not prove action execution |
 | `workflow_definition_revisions` | workflow definition authority | Immutable tenant-scoped revisions and idempotent content replay; persisted creation time is returned on replay. A bounded exact-tenant history read selects the highest revision created and effective by an `asOf` instant, with malformed or truncated history unknown. |
-| `delegations` | `DelegationRepository` | Scoped, time-bound, revocable entity-to-entity delegations (hot-path Redis-cached) |
+| `delegations` | `DelegationRepository` | Scoped, time-bound, revocable entity-to-entity delegations (hot-path Redis-cached). JSONB table owned by `20261126_delegations_jsonb_table`, with expression indexes on `(tenant_id, grantee_entity_id)` and `(tenant_id, grantor_entity_id)` |
+| `actor_delegations` | none (unused) | The initial schema's actor-trust delegation table (uuid actors, `text[]` scope, signature), renamed from `delegations` by `20261126_delegations_jsonb_table` because it collided with `DelegationRepository`; rows, indexes and constraints are kept under `actor_` names |
 | `payment_intents` | `PaymentIntentRepository` | Pre-execution economic decisions: quotes, retries, budget eval, authorizations, settlements — full intent-to-outcome chain, tenant-scoped; authorization and execution references are retained on the source row when explicitly supplied |
 | `settlement_events` | `SettlementEventRepository` | Settlement attempts and terminal outcomes for PaymentIntent records, tenant-scoped |
 | `economic_resources` | `EconomicResourceRepository` | Purchasable capabilities: inference, GPU compute, APIs, data, memory |
 | `facilitators` | `FacilitatorRepository` | x402 facilitators, trust brokers, and authorization rails |
 | `agent_economic_identities` | `AgentEconomicIdentityRepository` | Derived long-running economic identity per agent, keyed as `{tenant_id}:{agent_id}:economic_identity` |
 | `agent_deployment_identity_bindings` | `AgentDeploymentIdentityBindingRepository` | Explicit tenant-admin binding from source namespace/reference to a same-tenant canonical Agent; uniquely scoped by tenant + namespace + source reference |
+| `venue_account_links` | `VenueAccountLinkRepository` | Tenant subject to read-only venue account links (wallet proof, read-only key reference, OAuth reference, tenant push) with consent receipt and revocation state; no secret is stored; each link also carries its provider connection, source id, grant id and sync checkpoint; erased by the `venue_account_links` DSR plane |
+| `propagation_runs` | `PropagationRunRepository` | Saved propagation runs: query, computed run, the grants of the fills used and a digest of the linked population (for staleness), and the subjects the run names; erased whole by the `propagation_runs` DSR plane when it names the subject |
+| `ai_visibility_question_sets`, `ai_visibility_brand_facts`, `ai_visibility_probe_runs`, `ai_visibility_answers`, `ai_visibility_site_checks`, `ai_visibility_source_snapshots`, `ai_visibility_fixes`, `ai_visibility_harness_runs`, `ai_visibility_budget_ledger` | `intelligence/ai_visibility/store.py` repositories | AI visibility (WO-16): question sets (consented, redacted mined questions), the tenant's facts, probe runs (scheduled runs admitted once per cadence period by an atomic insert), engine answers with their analysis, site checks, read-only source snapshots (no secrets; credentials live in the broker), drafted fixes, harness runs and the per-tenant monthly budget ledger (answers and spend reserved at run admission by compare-and-set, released when the run finishes). All erased by the `ai_visibility_records` DSR component; a mined question is removed from its set by a revision-checked write, re-read and retried if the set changed meanwhile, and the component fails (so the job retries) rather than report success if it keeps changing |
+| `work_evidence_cases`, `work_evidence_grants`, `work_evidence_attempts`, `work_evidence_verdicts`, `work_evidence_case_events`, `work_evidence_costs`, `work_evidence_disclosures`, `work_evidence_marketplace_tasks`, `work_evidence_case_meter` | `intelligence/work_evidence/store.py` repositories | Work evidence (WO-17, ADR-014): payment-exception cases and their revisions, grants observed in the tenant's identity system, agent attempts with their actions, verdicts from the case tool or Aether annotations, case-tool timestamps, reported costs, authorized disclosures, read-only marketplace task snapshots, and the once-per-revision case meter. Row ids are scoped to the tenant; person references are scrubbed by the `work_evidence_records` DSR component |
+| `trading_observations`, `trading_intake_stats`, `trading_platform_label_snapshots`, `trading_platform_label_grants`, `trading_platform_label_feeds`, `trading_platform_tenant_registry` | `connectors/external_account_observability/trading_service.py`, `connectors/dune_feeder/platform_labels.py` repositories | Trading observability (WO-18, ADR-015): reported trading observations keyed by a digest (duplicate or conflict on replay), per-source daily intake counters, and the tenant's Dune and Olympus label snapshots, grants, feed schedules and tenant registry rows. Observations naming a subject as actor, principal or owner are erased by the `agentic_observability_records` DSR component; the other tables hold no personal data |
 
 The risk evidence and intervention migrations index immutable tenant and subject
 expressions. Chronological repository reads cast the recorded JSON timestamp at
@@ -216,11 +250,17 @@ does not claim that either has been applied.
 bounded exact lookup used to resolve Agent360 delegation parties. It filters
 by the requested tenant and exact canonical entity IDs; duplicate or
 truncated results are not selected as canonical. `AgentExecutionRepository`
-also retains the initiating principal ID supplied by the authenticated
-server-side execution path so it remains distinct from the agent and source
+holds execution rows written before ADR-012 retired Aether-side admission; no
+route writes new rows. Those rows retain the initiating principal ID supplied by
+the authenticated server-side execution path so it remains distinct from the agent and source
 actor claims. It persists `workflow_run_id` and `workflow_run_invocation_ids`
 when canonical tenant-scoped invocation facts with the same agent and an exact
 `action_id` equal to the stable execution ID resolve to one unambiguous run.
+The run-linked lifecycle and invocation-link writers update a row only through
+`AgentExecutionRepository.record_if_unchanged`, a conditional replace on the
+row's `revision` (or `updated_at` for a row written before revisions); a writer
+that loses re-reads and recomputes, so a stale write cannot overwrite a newer
+status, end time or failure evidence.
 Workflow360 revalidates the tenant, run, agent, action, and invocation IDs
 before exposing an execution as a workflow step; absent or ambiguous links stay
 unknown. An optional `workflow_definition_link` records a caller-reported
@@ -241,7 +281,9 @@ references on the exact tenant/run invocation facts to
 `OutcomeTruthStore.get(tenant_id, outcome_id)`. It validates the canonical
 outcome scope and evidence, carries the invocation IDs as association lineage,
 and does not infer run causality; the outcome store's feature flag gates the
-read. Policy and freshness remain unknown.
+read. The section cites that store as the registered `outcome_facts`
+authority and is available only when every referenced outcome resolves.
+Policy and freshness remain unknown.
 
 Workflow360's observed-actions projection reads bounded tenant graph edges
 joined to the admitted execution IDs. Tenant, execution, source-event, and
@@ -326,8 +368,13 @@ at the actual tool or resource invocation boundary.
   match `data->>'field'`; explicit-column tables use the column, including
   `_column_renames`, or the `_payload_column` key. A retry deletes nothing. The
   `consent.erasure` completeness planes use it for the identity, Profile 360,
-  Gold feature, connector and replay stores
-  (`docs/reference/privacy/dsr-erasure-coverage.md`). `DeletionPlan.execute`
+  Gold feature, connector, replay and per-subject app-state stores
+  (`noesis_conversations`, `rewards`, `viewer_temporal_preferences`;
+  `docs/reference/privacy/dsr-erasure-coverage.md`). Two legal-retention audit
+  stores are never deleted by an erasure: `consent_audit_log` and
+  `identity_decision_evidence` keep their rows, and the subject's references
+  in their person fields are replaced in place (`BaseRepository.update`) with a
+  keyed, tenant-scoped pseudonym (`audit_subject_pseudonyms`). `DeletionPlan.execute`
   (`shared/privacy/retention.py`) uses it for `HARD_DELETE` and `EDGE_SEVER`
   steps whenever the store adapter provides it, so a plan only deletes its own
   tenant's rows; a plan with no tenant fails those steps instead of deleting
@@ -342,6 +389,13 @@ at the actual tool or resource invocation boundary.
   instead of writing when they lose, so a caller re-reads rather than
   overwriting a concurrent writer. `replace_if_matches` never rewrites the
   stored `created_at`. Explicit-column tables raise `NotImplementedError`.
+
+- **Newest-first keyset pages (JSONB-mode tables):**
+  `BaseRepository.find_page_desc(filters, *, before, limit)` returns rows
+  ordered by `(data->>'created_at', id)` descending, strictly after the
+  `before` key, so a caller pages without offsets and never repeats a row.
+  The in-memory store applies the same order. Explicit-column tables raise
+  `NotImplementedError`.
 
 - **Row ownership on write:** `BaseRepository.insert` and `update` read the
   record's tenant from `tenant_id` or `tenantId` and only replace a row whose
@@ -455,7 +509,7 @@ tenant. Bronze and Silver rollback refuse more than 10,000 matching rows before
 deletion instead of silently truncating the selection. Rollback remains a hard
 delete; it does not create a durable correction or erasure receipt.
 
-Gold records use `GoldRepository.materialize(metric_name, entity_id, value, dimensions)` with optional `lineage_id`, `source_manifest_ids`, and `model_training_eligible` parameters that attach enrichment lineage to Gold artifacts.
+Gold records use `GoldRepository.materialize(metric_name, entity_id, value, dimensions)` with optional `lineage_id`, `source_manifest_ids`, and `model_training_eligible` parameters that attach enrichment lineage to Gold artifacts. Counter rows that many writers update at once (Location360 activity bins) use `GoldRepository.increment_counted_event()` instead: one Postgres upsert adds 1 to the counter and appends the event id to `dimensions.source_event_ids` unless that event is already remembered, so concurrent writers never overwrite each other and a redelivered event is not counted twice. It keys the row with the same `compute_record_id()` formula and never writes into another tenant's row.
 The `IntelligenceAggregator` queries via `get_metrics(entity_id)` and applies
 `?window=30d|60d|90d|lifetime` filtering on the `materialized_at` timestamp.
 
@@ -499,6 +553,127 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261105_principal_agent_lineage` creates the derived, rebuildable lineage read model:
   `principal_agent_lineage`, its summary and cluster tables, `agent_lineage_nodes`,
   `agent_lineage_restatements`, plus tenant-declared `agent_lineage_principal_bindings`.
+- `20261124_agent_lineage_fold_checkpoints` indexes the latest persisted lineage fold per
+  tenant (`agent_lineage_fold_checkpoints`); the fold itself is a zstd object written
+  through the storage manager. `20261125_agent_lineage_runs` adds the action-trail run
+  read model `agent_lineage_runs` (one row per observed run, keyed `(tenant_id, run_id)`,
+  indexed by agent and by parent run). Both are derived, rebuildable and erased by the
+  `agent_lineage_projection` DSR component.
+- `20261126_delegations_jsonb_table` resolves a table-name collision: the initial schema
+  created an actor-trust `delegations` table, so on any database built by
+  `alembic upgrade head` every `DelegationRepository` call failed (`column "data" does not
+  exist`). The upgrade inspects the existing columns: an actor-trust table is renamed to
+  `actor_delegations` with its rows, indexes and constraints; a JSONB table that the
+  repository created first is kept with its grants and only gains the lookup indexes.
+  Downgrade reverses the rename only while `delegations` holds no grants.
+- `20261127_agent_exec_dropped_columns` adds the agent execution fields the projector
+  emitted but `silver_agent_execution_facts` had no column for, so the generic Silver
+  writer dropped them: `risk_level` and `provider` (read by the lineage engine for
+  high-risk action and provider counts), `reason_codes` (JSONB), `resource_uri`,
+  `surface` and `sequence_key`. A guard test runs the table's migrations and fails when
+  the projector emits a key with no column.
+- `20261128_ingestion_chain_tail_indexes` adds partial indexes
+  `ix_bronze_sdk_events_chain_tail` and `ix_event_outbox_chain_tail` (tenant, then the
+  chain append order, where `integrity_hash` is set), built `CONCURRENTLY`. Each ingest
+  batch reads every tenant's last chained hash; the old `DISTINCT ON` read the tenant's
+  whole history, so batches slowed as Bronze grew. The lookup is now a `LIMIT 1` probe per
+  tenant on these indexes.
+- `20261129_semantic_facts` creates `semantic_facts`, the persisted canonical semantic
+  facts (`(tenant_id, fact_id)` primary key, so a replay keeps one copy). It is indexed
+  by actor + action + time, by on-behalf-of principal, and by object. The stream projector
+  writes the event's fact on a best-effort basis (`ingestion_semantic_fact_write_failed_total` on
+  failure; projection never fails for it). `scripts/backfill_semantic_facts.py` replays
+  Bronze and counts externalized rows it cannot read. Population qualification counts
+  facts from this table. It is erased by the `semantic_facts` DSR component (actor,
+  principal or object ref), and its storage policy lives in `config/storage_policies.yaml`
+  (`semantic_facts`, as does the action-trail `agent_lineage_runs`).
+- `20261130_agent_lineage_corrections` adds progress columns to
+  `agent_lineage_tenant_state` (`correction_id`, `correction_applied`,
+  `correction_total`, `correction_started_at`, `correction_finished_at`). A
+  lineage result with more than 20,000 row changes is applied as a resumable
+  correction in chunks, each in its own transaction that records progress. The
+  `agent_lineage_calibration_labels` table holds seeded and
+  automated calibration labels (never human verdicts).
+- `20261201_spend_exchange_rate_nullable` drops the `1.0` default and the NOT NULL
+  constraint on `spend_records.exchange_rate`, so a foreign-currency spend row
+  without a known rate stores NULL (unconverted) instead of a fabricated parity,
+  matching `canonical_conversions`.
+- `20261210_spend_coverage_attestations` adds the `BaseRepository` table
+  `spend_coverage_attestations`: campaign-wide windows an importer attests
+  through `POST /v1/spend/imports` (`coverage`), the spend ledger's coverage
+  watermark. Campaign360 treats spend as complete only inside them.
+- `20261210_source_reliability` adds two `BaseRepository` tables:
+  `source_ingestion_outcomes` (one row per tenant, source, event and outcome
+  the provider-runtime bridge observed) and `source_reliability_evaluations`
+  (the latest evaluation per tenant and source, read by Risk360
+  `source_trust`). Both are standard-tier, hard-delete.
+- `20261211_journey_stage_definitions` adds the `BaseRepository` table
+  `journey_stage_definitions`: immutable versions of a tenant's declared
+  journey stage taxonomy plus one current pointer per tenant, read by
+  Journey360 `stages`. Standard-tier, hard-delete.
+- `20261212_silver_identity_evidence_surface` adds the nullable `surface`
+  column to `silver_identity_evidence_facts`, so the envelope surface the
+  projector stamps is persisted. Shared-device inference needs two distinct
+  surfaces; rows written before it carry no surface and are not evidence.
+- `20261213_journey_conversion_channel_sequence` adds the nullable JSONB
+  `conversion_channel_sequence` column to `journey_versions`: the channel
+  sequence up to the first conversion, which Markov training uses for
+  converting paths. Versions compiled before it carry none and are left out of
+  converting training paths.
+- Graph history (C2) adds two `BaseRepository` tables:
+  `graph_gateway_promotions` (one row per tenant auto-promoted to gateway
+  `enforce` by a passing parity run, with `last_parity_failed`) and
+  `graph_history_checkpoints` (up to eight checkpoints per tenant: ledger
+  offset, `recorded_through`, row count, digest and the storage descriptor).
+  The checkpoint states themselves are externalized through the storage
+  manager under the `graph_history_checkpoints` policy (zstd) and are deleted
+  by every tenant erasure.
+- `20261202_runtime_history_lineage_tables` declares the runtime-created
+  `graph_history_checkpoints`, `graph_gateway_promotions` and
+  `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
+  shape, so the storage-policy inventory sees them and runtime bootstrap
+  changes nothing.
+- The storage-policy inventory (`scripts/release/check_storage_policies.py`)
+  finds runtime-created stores three ways: `super().__init__("<table>")`,
+  `BaseRepository(<table>)` constructed directly (positional or `table=` /
+  `table_name=`, on one line or several), and `super().__init__(<CONSTANT>)` in a
+  repository class, where `<table>` is a literal or a module-level string
+  constant. A table name computed at run time is not seen and must be declared
+  by its store or a migration.
+- `20261203_rights_projection_read_shadow` creates `rights_projection_read_shadow`
+  (WO-01): one row per tenant, surface and source counting the resolver's shadow
+  evaluations of governed 360 reads (evaluations, would-restrict count, last
+  decision ref, reason codes). It holds no subject references.
+- `20261204_graph_history_parity_status` creates `graph_history_parity_status`
+  in the `BaseRepository` shape: the latest `graph.history_parity` result per
+  tenant (digests, counts, pass / fail, run and failure counts) for the Kyber
+  Graph History page. It holds no subject references or graph payloads
+  (`standard`, hard delete).
+- `20261205_agent_lineage_fleet_investigations` creates
+  `agent_lineage_fleet_status` (latest lineage reconcile per tenant, counts and
+  errors only) and `agent_lineage_investigations` (Kyber cases on a tenant
+  principal with reviewer conclusions; names a principal and sample agent ids,
+  so it is erased with them by the `agent_lineage_projection` plane), both in
+  the `BaseRepository` shape (`standard`, hard delete).
+- `20261214_agent_suspicious_activity_findings` creates
+  `agent_suspicious_activity_findings` (WO-13 findings on a tenant principal:
+  observations labelled unusual or unexplained with their evidence, open
+  competing hypotheses and reviewer conclusions; names a principal and agent
+  ids, so the `agent_lineage_projection` plane erases it with them), in the
+  `BaseRepository` shape (`standard`, hard delete).
+- `20261222_agent_session_records` creates `agent_session_records` (one row per
+  imported agent session: its content-free record, a summary and when each part
+  arrived). Rows belong to the person who imported them, are erased with that
+  person by the `agent_session_records` plane, and are deleted by the daily
+  retention worker 90 days after the session's last event. `BaseRepository`
+  shape (`short_lived`, hard delete).
+- `20261224_agent_session_erasures` creates `agent_session_erasures` (one hashed
+  ID per agent session erased on request, and no other detail). It only stops the
+  same file from being imported again.
+- `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
+  never the key) and `kyber_agent_actions` (each change the platform agent asked
+  for, who decided it and what came of it). Platform records, not tenant rows;
+  `BaseRepository` shape (`legal`, preserve).
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.
@@ -507,7 +682,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   after the first is a compare-and-set on it (the first is insert-if-absent), so
   concurrent reviews and rebuilds cannot overwrite one another.
 
-The invocation claim and completion-receipt tables use PostgreSQL as their
+The invocation claim and completion-receipt tables are historical: nothing has
+written them since ADR-012 retired Aether-side tool invocation, and
+`invocation_receipts.py` only reads them. They use PostgreSQL as their
 authoritative and metadata store, with legal retention and `preserve` deletion
 behavior; adaptive materialization and object externalization are disabled.
 Model-governance evaluation reads decode both JSONB `metrics` and `sample_refs`

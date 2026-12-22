@@ -5,6 +5,22 @@ import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import path from 'path';
+import { readFileSync } from 'fs';
+
+// Agent discovery files are generated from the live MCP server factory by
+// packages/access-kit/scripts/generate-agent-catalog.mjs; they are copied, never edited.
+const contractsDir = path.resolve(__dirname, '../../packages/shared/contracts');
+function agentDiscovery() {
+  return {
+    name: 'aether-agent-discovery',
+    generateBundle(this: { emitFile: (file: { type: 'asset'; fileName: string; source: string }) => void }) {
+      const catalog = readFileSync(path.join(contractsDir, 'agent-operation-catalog.json'), 'utf8');
+      JSON.parse(catalog);
+      this.emitFile({ type: 'asset', fileName: 'llms.txt', source: readFileSync(path.join(contractsDir, 'agent-llms.txt'), 'utf8') });
+      this.emitFile({ type: 'asset', fileName: '.well-known/aether-agents.json', source: catalog });
+    },
+  };
+}
 
 // Tier-to-output-dir mapping.
 // VITE_TIER is set by the build:public/portal/internal npm scripts.
@@ -32,6 +48,7 @@ export default defineConfig({
       }),
     },
     react(),
+    agentDiscovery(),
   ],
   define: {
     // Expose tier to the client bundle so App.tsx can filter by visibility.

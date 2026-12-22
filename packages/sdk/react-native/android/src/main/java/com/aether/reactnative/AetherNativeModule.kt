@@ -32,7 +32,7 @@ class AetherNativeModule(private val reactContext: ReactApplicationContext) :
                 else -> AetherConfig.Environment.PRODUCTION
             },
             debug = if (config.hasKey("debug")) config.getBoolean("debug") else false,
-            endpoint = (config.getString("endpoint") ?: "https://api.aether.network").also { resolveEndpoint = it },
+            endpoint = (config.getString("endpoint") ?: "https://api.olympuslabsml.com").also { resolveEndpoint = it },
             modules = ModuleConfig(
                 activityTracking = modules?.getBoolean("screenTracking") ?: true,
                 deepLinkAttribution = modules?.getBoolean("deepLinkAttribution") ?: true,
@@ -47,6 +47,14 @@ class AetherNativeModule(private val reactContext: ReactApplicationContext) :
             // Base64url P-256 public key; the native health agent then verifies the
             // manifests it fetches (fail-closed). Absent => applied unverified.
             manifestPublicKey = if (config.hasKey("manifestPublicKey")) config.getString("manifestPublicKey") else null,
+            // Google Play Integrity device-integrity evidence (opt-in).
+            deviceIntegrity = config.hasKey("deviceIntegrity") && config.getBoolean("deviceIntegrity"),
+            playIntegrityCloudProjectNumber = if (config.hasKey("playIntegrityCloudProjectNumber")) {
+                config.getDouble("playIntegrityCloudProjectNumber").toLong()
+            } else null,
+            // Site a publishable key is bound to; the native SDK sends it as
+            // X-Aether-Site on every request.
+            siteId = if (config.hasKey("siteId")) config.getString("siteId") else null,
             onJourneyResumed = { anonymousId, userId ->
                 reactContext.runOnUiQueueThread {
                     sendEvent("AetherJourneyResumed", Arguments.createMap().apply {
@@ -63,6 +71,12 @@ class AetherNativeModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun track(event: String, properties: ReadableMap) {
         Aether.track(event, properties.toHashMap().mapValues { it.value })
+    }
+
+    /** Canonical registry event (product_viewed, order_completed, ...) via the SDK's observe(). */
+    @ReactMethod
+    fun observe(type: String, properties: ReadableMap) {
+        Aether.observe(type, properties.toHashMap().mapValues { it.value })
     }
 
     @ReactMethod

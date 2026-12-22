@@ -173,22 +173,55 @@ async def build_experience360_frame(
     else:
         readable_slot_ids = set()
 
+    if freshness_by_slot is None and request.asOf is None:
+        # Current reads only: a point-in-time read cannot be judged against now.
+        freshness_by_slot = await _watermark_freshness(
+            surface, [slot_id for slot_id in requested_slot_ids if slot_id in readable_slot_ids],
+            request.tenantId,
+        )
+
     journey_dispatch_policy = None
     risk_dispatch_policy = None
     agent_behavior_policy = None
     agent_behavior_evaluator = getattr(evaluator, "evaluate_agent_behavior_read", None)
-    agent_behavior_slot = {
-        ("agent360", "agent"): "agent_behavior",
-        ("profile360", "entity"): "agent_delegations",
-    }.get((request.surfaceId, request.subject.kind))
-    if (agent_behavior_slot is not None and agent_behavior_slot in readable_slot_ids
-            and callable(agent_behavior_evaluator)):
+    # Agent 360's timeline slot (actor_attribution) needs the same decision as its
+    # behavior slot, so a frame that asks for the timeline alone still gets it.
+    agent_behavior_slots = [slot for slot in {
+        ("agent360", "agent"): ("agent_behavior", "actor_attribution"),
+        ("profile360", "entity"): ("agent_delegations",),
+        ("choice360", "decision"): (
+            "request", "available", "permitted", "recommended", "selected", "attempted", "replaced", "fulfilled",
+            "evidence_trace"),
+    }.get((request.surfaceId, request.subject.kind), ()) if slot in readable_slot_ids]
+    if agent_behavior_slots and callable(agent_behavior_evaluator):
         try:
             agent_behavior_policy = Experience360PolicyDisposition.model_validate(
                 await agent_behavior_evaluator(request)
             )
         except Exception:  # noqa: BLE001 - missing authority fails closed
             agent_behavior_policy = None
+    agent_communication_policy = None
+    communication_evaluator = getattr(evaluator, "evaluate_agent_communication_read", None)
+    from shared.intelligence_projections.policy import AGENT_COMMUNICATION_READ_SCOPES
+
+    if (request.surfaceId, request.subject.kind) in AGENT_COMMUNICATION_READ_SCOPES and callable(
+            communication_evaluator):
+        try:
+            agent_communication_policy = Experience360PolicyDisposition.model_validate(
+                await communication_evaluator(request))
+        except Exception:  # noqa: BLE001 - missing authority fails closed
+            agent_communication_policy = None
+    work_evidence_policy = None
+    work_evidence_evaluator = getattr(evaluator, "evaluate_work_evidence_read", None)
+    from shared.intelligence_projections.policy import WORK_EVIDENCE_READ_SCOPES
+
+    if (request.surfaceId, request.subject.kind) in WORK_EVIDENCE_READ_SCOPES and callable(
+            work_evidence_evaluator):
+        try:
+            work_evidence_policy = Experience360PolicyDisposition.model_validate(
+                await work_evidence_evaluator(request))
+        except Exception:  # noqa: BLE001 - missing authority fails closed
+            work_evidence_policy = None
     profile_outcome_policy = None
     risk_dispatch_evaluator = getattr(evaluator, "evaluate_risk_dispatch_read", None)
     if (request.surfaceId == "risk360" and "interventions" in readable_slot_ids
@@ -274,11 +307,22 @@ async def build_experience360_frame(
 
         identity_provider = identity360_provider or Identity360Provider()
         try:
+            # The frame's own evaluated policy disposition per readable slot
+            # (slot-level when present, else the frame gate), timestamped.
             identity_result = await identity_provider.read(
                 request.tenantId,
                 request.subject.kind,
                 request.subject.id,
                 requested_slot_ids=identity_readable_slot_ids,
+                policy_decisions={
+                    slot_id: (
+                        disposition
+                        if disposition.evaluatedAt
+                        else disposition.model_copy(update={"evaluatedAt": evaluation.evaluatedAt})
+                    )
+                    for slot_id in identity_readable_slot_ids
+                    for disposition in (selected_policy.get(slot_id, frame_gate),)
+                },
             )
         except Exception:  # noqa: BLE001 - direct identity reads fail closed
             identity_result = None
@@ -343,6 +387,7 @@ async def build_experience360_frame(
             page=request.page,
             timeRange=request.timeRange,
             asOf=request.asOf,
+            validAt=request.validAt,
             includeSections=sorted(section_ids) or None,
             includeClaims=True,
             lensIds=request.lensIds,
@@ -460,9 +505,7 @@ async def build_experience360_frame(
                         policyIds=list(disposition.policyIds), policyEvaluatedAt=disposition.evaluatedAt,
                     ))
         if (
-            agent_behavior_slot is not None
-            and projection_id == request.surfaceId
-            and agent_behavior_slot in readable_slot_ids
+            projection_id == request.surfaceId
             and agent_behavior_policy is not None
             and agent_behavior_policy.state == "allowed"
             and agent_behavior_policy.policyIds and agent_behavior_policy.evaluatedAt
@@ -470,14 +513,44 @@ async def build_experience360_frame(
             # Behavior reads need an explicit agent_behavior decision
             # (agent:manage) on top of the slot's own authority-domain check:
             # Agent 360's behavior sections, and Profile 360's agents acting
-            # for a person.
-            read_authorizations.append(ProjectionReadAuthorization(
+            # for a person. Each slot gets its own, so the timeline slot never
+            # opens the behavior sections.
+            read_authorizations.extend(ProjectionReadAuthorization(
                 tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
-                sourceSubject=request.subject, sourceSlotId=agent_behavior_slot,
+                sourceSubject=request.subject, sourceSlotId=slot,
                 consumerProjectionId=projection_id, targetProjectionId=projection_id,
                 capabilityKey="agent_behavior", policyState="allowed",
                 policyIds=list(agent_behavior_policy.policyIds),
                 policyEvaluatedAt=agent_behavior_policy.evaluatedAt,
+            ) for slot in agent_behavior_slots)
+        if (
+            agent_communication_policy is not None
+            and agent_communication_policy.state == "allowed"
+            and agent_communication_policy.policyIds and agent_communication_policy.evaluatedAt
+        ):
+            # Agent-to-agent communication (WO-15) attaches only under an
+            # explicit server-derived decision with REST read parity.
+            read_authorizations.append(ProjectionReadAuthorization(
+                tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
+                sourceSubject=request.subject, sourceSlotId="agent_communication",
+                consumerProjectionId=projection_id, targetProjectionId=projection_id,
+                capabilityKey="agent_communication", policyState="allowed",
+                policyIds=list(agent_communication_policy.policyIds),
+                policyEvaluatedAt=agent_communication_policy.evaluatedAt,
+            ))
+        if (
+            work_evidence_policy is not None
+            and work_evidence_policy.state == "allowed"
+            and work_evidence_policy.policyIds and work_evidence_policy.evaluatedAt
+        ):
+            # Work evidence (WO-17) attaches only with REST read parity.
+            read_authorizations.append(ProjectionReadAuthorization(
+                tenantId=request.tenantId, sourceSurfaceId=request.surfaceId,
+                sourceSubject=request.subject, sourceSlotId="work_evidence",
+                consumerProjectionId=projection_id, targetProjectionId=projection_id,
+                capabilityKey="work_evidence", policyState="allowed",
+                policyIds=list(work_evidence_policy.policyIds),
+                policyEvaluatedAt=work_evidence_policy.evaluatedAt,
             ))
         if request.surfaceId == "agent360" and projection_id == "agent360":
             # Agent360 can make a nested current Risk360 read while assembling
@@ -764,6 +837,78 @@ async def build_experience360_frame(
                 max_concurrency=1,
             )
 
+        async def read_account_member_communications(
+            member: Any, account_request: Experience360FrameRequest
+        ) -> Experience360Frame:
+            """Read one member's communications slot under Profile360 policy."""
+
+            profile_lens_ids = (
+                PRODUCT_360_SURFACE_DEFINITIONS.get("profile360", {})
+                .get("lensContract", {})
+                .get("lensIds", [])
+            )
+            lens_ids = None
+            if account_request.lensIds is not None:
+                allowed = {lens for lens in profile_lens_ids if isinstance(lens, str)}
+                lens_ids = [lens for lens in account_request.lensIds if lens in allowed] or None
+            profile_request = Experience360FrameRequest(
+                surfaceId="profile360",
+                tenantId=account_request.tenantId,
+                subject=ProjectionSubject(kind="entity", id=member.entity_id),
+                requestedSlotIds=["communications"],
+                asOf=account_request.asOf,
+                timeRange=account_request.timeRange,
+                includeEvidence=account_request.includeEvidence,
+                lensIds=lens_ids,
+                requestedBy=account_request.requestedBy,
+                purpose=account_request.purpose,
+                authorizationContextRef=account_request.authorizationContextRef,
+            )
+            return await build_experience360_frame(
+                profile_request,
+                policy_evaluator=evaluator,
+                projection_runtime=runner,
+                actor_attribution=actor_attribution,
+                generated_at=generated_timestamp,
+                max_concurrency=1,
+            )
+
+        async def read_account_member_value(
+            member: Any, account_request: Experience360FrameRequest
+        ) -> Experience360Frame:
+            """Read one member's own Value360 value summary under its policy."""
+
+            value_lens_ids = (
+                PRODUCT_360_SURFACE_DEFINITIONS.get("value360", {})
+                .get("lensContract", {})
+                .get("lensIds", [])
+            )
+            lens_ids = None
+            if account_request.lensIds is not None:
+                allowed = {lens for lens in value_lens_ids if isinstance(lens, str)}
+                lens_ids = [lens for lens in account_request.lensIds if lens in allowed] or None
+            value_request = Experience360FrameRequest(
+                surfaceId="value360",
+                tenantId=account_request.tenantId,
+                subject=ProjectionSubject(kind="entity", id=member.entity_id),
+                requestedSlotIds=["value_summary"],
+                asOf=account_request.asOf,
+                timeRange=account_request.timeRange,
+                includeEvidence=account_request.includeEvidence,
+                lensIds=lens_ids,
+                requestedBy=account_request.requestedBy,
+                purpose=account_request.purpose,
+                authorizationContextRef=account_request.authorizationContextRef,
+            )
+            return await build_experience360_frame(
+                value_request,
+                policy_evaluator=evaluator,
+                projection_runtime=runner,
+                actor_attribution=actor_attribution,
+                generated_at=generated_timestamp,
+                max_concurrency=1,
+            )
+
         async def read_account_member_risk(
             member: Any, account_request: Experience360FrameRequest
         ) -> Experience360Frame:
@@ -822,6 +967,8 @@ async def build_experience360_frame(
             member_profile_reader=read_account_member_profile,
             member_journey_reader=read_account_member_journey,
             member_risk_reader=read_account_member_risk,
+            member_communications_reader=read_account_member_communications,
+            member_value_reader=read_account_member_value,
             generated_at=generated_timestamp,
         )
     frame = compose_experience360_frame(
@@ -2094,6 +2241,26 @@ def _merge_identity360_authority_result(
             "warnings": warnings,
             "degradation": degradation,
         }
+    )
+
+
+async def _watermark_freshness(
+    surface: Mapping[str, Any], slot_ids: list[str], tenant_id: str,
+) -> Optional[dict[str, Experience360Freshness]]:
+    """Slot freshness from per-tenant source watermarks, or ``None`` if unused."""
+    from shared.freshness.slot_freshness import evaluate_slot_freshness, slot_freshness_policies
+    from shared.freshness.source_watermarks import read_source_watermarks
+
+    policies = slot_freshness_policies(surface)
+    targeted = [slot_id for slot_id in slot_ids if slot_id in policies]
+    if not targeted:
+        return None
+    authorities = {
+        authority for slot_id in targeted for authority in policies[slot_id]["watermarkAuthorities"]
+    }
+    watermarks = await read_source_watermarks(tenant_id, authorities)
+    return evaluate_slot_freshness(
+        policies, targeted, watermarks, datetime.now(timezone.utc).isoformat(),
     )
 
 

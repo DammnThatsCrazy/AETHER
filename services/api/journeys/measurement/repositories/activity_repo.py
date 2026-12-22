@@ -688,6 +688,34 @@ class ActivityRepository:
             as_of=as_of,
         )
 
+    async def list_commerce_by_order_ref(
+        self, tenant_id: str, commerce_order_ref: str, *, limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """Current commerce activities carrying this exact commerce order reference."""
+        if not tenant_id or not commerce_order_ref:
+            return []
+        limit = min(max(int(limit), 1), 1_000)
+        excluded = {"tombstoned", "deleted", "consent_restricted"}
+        pool = await self._pool()
+        if pool is None:
+            return [
+                row for row in _local_store.values()
+                if row.get("tenant_id") == tenant_id
+                and row.get("commerce_order_ref") == commerce_order_ref
+                and row.get("activity_family") == "commerce"
+                and row.get("activity_status") not in excluded
+            ][:limit]
+        rows = await pool.fetch(
+            """
+            SELECT * FROM canonical_activity
+            WHERE tenant_id = $1 AND commerce_order_ref = $2 AND activity_family = 'commerce'
+              AND activity_status NOT IN ('tombstoned', 'deleted', 'consent_restricted')
+            LIMIT $3
+            """,
+            tenant_id, commerce_order_ref, limit,
+        )
+        return [dict(row) for row in rows]
+
     async def _list_commerce_by_dimension(
         self,
         tenant_id: str,

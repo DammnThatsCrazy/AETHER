@@ -14,6 +14,7 @@ Backward compatibility:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -26,6 +27,8 @@ from journeys.measurement.repositories.conversion_repo import ConversionReposito
 from journeys.measurement.repositories.journey_repo import JourneyRepository
 from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+from shared.logger.logger import metrics
 
 logger = logging.getLogger("aether.measurement.journey_compiler")
 
@@ -116,6 +119,10 @@ class JourneyCompiler:
         activities, conversions = await self._with_handoff_continuation(
             tenant_id, profile_id, identity_type, activities, conversions,
         )
+        if identity_type == "profile":
+            conversions = await _with_canonical_person_conversions(
+                tenant_id, profile_id, activities, conversions, self._conversion_repo,
+            )
 
         return await self._build_and_persist(
             tenant_id=tenant_id,
@@ -363,6 +370,7 @@ class JourneyCompiler:
         wallet_ids = list({a.get("wallet_id") for a in activities if a.get("wallet_id")})
         conv_ids = [str(c["conversion_id"]) for c in conversions if c.get("conversion_id")]
         touchpoint_ids = _touchpoint_ids(activities)
+        event_ids = _event_ids(activities)
 
         web3_ids = [str(a.get("activity_id")) for a in activities
                     if a.get("activity_family") == ActivityFamily.web3.value]
@@ -372,6 +380,7 @@ class JourneyCompiler:
                     if a.get("activity_family") == ActivityFamily.x402.value]
 
         channel_sequence = _build_channel_sequence(activities)
+        conversion_channel_sequence = _conversion_channel_sequence(activities, conversions)
         journey_state = _derive_journey_state(activities, conversions)
 
         # ── 3. Confidence scoring ────────────────────────────────────────────
@@ -425,12 +434,14 @@ class JourneyCompiler:
             "converted_at": converted_at,
             "conversion_ids": conv_ids,
             "touchpoint_ids": touchpoint_ids,
+            "event_ids": event_ids,
             "entry_touchpoint_id": touchpoint_ids[0] if touchpoint_ids else None,
             "exit_touchpoint_id": touchpoint_ids[-1] if touchpoint_ids else None,
             "session_ids": session_ids,
             "device_ids": device_ids,
             "campaign_ids": campaign_ids,
             "channel_sequence": channel_sequence,
+            "conversion_channel_sequence": conversion_channel_sequence,
             "step_count": len(activities),
             "web3_activity_ids": web3_ids,
             "agent_activity_ids": agent_ids,
@@ -468,6 +479,27 @@ class JourneyCompiler:
         persisted = await self._journey_repo.create_version(
             new_version, steps=steps
         )
+        # Episodes built from this version's touchpoint events gain their exact
+        # touchpoint and journey links (best-effort; never fails compilation).
+        from journeys.measurement.episodes.reference_linker import link_journey_version_episodes
+
+        await link_journey_version_episodes(
+            tenant_id, persisted if isinstance(persisted, dict) else new_version
+        )
+        # Each explicit journey_abandoned step on this version becomes a
+        # canonical dropoff fact (best-effort; never fails compilation).
+        await _record_version_dropoffs(
+            tenant_id, persisted if isinstance(persisted, dict) else new_version, steps
+        )
+        # Attribution credits join only the exact current version, so the
+        # conversions this version records are re-attributed against it
+        # (queued once per version; never fails compilation).
+        if conv_ids:
+            from journeys.measurement.attribution_jobs import queue_journey_reattribution
+
+            await queue_journey_reattribution(
+                persisted if isinstance(persisted, dict) else new_version
+            )
 
         logger.info(
             "Journey compiled v2: tenant=%s profile=%s activities=%d web3=%d agent=%d "
@@ -481,6 +513,113 @@ class JourneyCompiler:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+#: Dropoff facts recorded per compiled version.
+_MAX_VERSION_DROPOFFS = 100
+
+
+async def _record_version_dropoffs(
+    tenant_id: str, version: dict[str, Any], steps: list[dict[str, Any]]
+) -> int:
+    """Record a dropoff fact for each explicit ``journey_abandoned`` step.
+
+    The writer re-reads the current version and the exact step from their
+    canonical stores, so only a step that still belongs to the current version
+    is recorded. The step names an explicit abandonment; the cause and its
+    permanence are not inferred.
+    """
+    journey_id = str(version.get("journey_id") or "")
+    version_id = str(version.get("journey_version_id") or "")
+    abandoned = [
+        str(step["step_id"])
+        for step in steps
+        if step.get("activity_type") == "journey_abandoned" and step.get("step_id")
+    ][:_MAX_VERSION_DROPOFFS]
+    if not (journey_id and version_id and abandoned):
+        return 0
+    recorded = 0
+    try:
+        from journeys.measurement.episodes.related_authorities import (
+            EpisodeJourneyAuthorityWriter,
+        )
+
+        writer = EpisodeJourneyAuthorityWriter()
+        for step_id in abandoned:
+            try:
+                await writer.record_journey_dropoff(
+                    tenant_id=tenant_id,
+                    journey_id=journey_id,
+                    journey_version_id=version_id,
+                    step_id=step_id,
+                )
+                recorded += 1
+            except ValueError:
+                logger.info(
+                    "journey dropoff not recorded: tenant=%s journey=%s step=%s",
+                    tenant_id, journey_id, step_id,
+                )
+    except Exception:  # noqa: BLE001 - dropoff facts never fail compilation
+        logger.warning("journey dropoff recording failed: tenant=%s journey=%s", tenant_id, journey_id)
+    return recorded
+
+
+#: Canonical-person conversions read per SDK-user journey compile.
+_MAX_CANONICAL_PERSON_CONVERSIONS = 500
+
+
+async def _with_canonical_person_conversions(
+    tenant_id: str,
+    profile_id: str,
+    activities: list[dict[str, Any]],
+    conversions: list[dict[str, Any]],
+    conversion_repo: Any,
+) -> list[dict[str, Any]]:
+    """Add conversions recorded on the canonical person that this SDK user is.
+
+    A paid commerce order becomes a conversion of the canonical person (the
+    entity the SDK user resolves to), while this journey is compiled under the
+    SDK user id itself. The join is exact on both sides: the SDK user must
+    resolve to exactly one canonical entity, and the conversion's evidence must
+    name one of this journey's own canonical activity rows. A person's other
+    conversions (other devices, other SDK users) are never pulled in.
+    """
+    activity_ids = {str(a["activity_id"]) for a in activities if a.get("activity_id")}
+    if not activity_ids:
+        return conversions
+    try:
+        from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+        entity_id = await canonical_entity_for_sdk_user(tenant_id, profile_id)
+        if not entity_id or entity_id == profile_id:
+            return conversions
+        rows = await conversion_repo.list_by_profile(
+            tenant_id,
+            entity_id,
+            identity_type="profile",
+            attribution_eligible_only=False,
+            limit=_MAX_CANONICAL_PERSON_CONVERSIONS,
+        )
+    except Exception as exc:  # noqa: BLE001 - the SDK-user journey still compiles
+        metrics.increment("journey_canonical_person_conversions_failed_total")
+        logger.warning("canonical person conversion read failed: %s", type(exc).__name__)
+        return conversions
+    seen = {str(c.get("conversion_id")) for c in conversions}
+    merged = list(conversions)
+    for row in rows:
+        conversion_id = str(row.get("conversion_id") or "")
+        evidence = row.get("evidence_ids") or []
+        if isinstance(evidence, str):
+            try:
+                evidence = json.loads(evidence)
+            except ValueError:
+                evidence = []
+        if not conversion_id or conversion_id in seen or not isinstance(evidence, list):
+            continue
+        if activity_ids.intersection(str(item) for item in evidence):
+            merged.append(row)
+            seen.add(conversion_id)
+    return merged
+
 
 def _partition_comm_lifecycle(
     activities: list[dict[str, Any]],
@@ -530,6 +669,24 @@ def _partition_source_noise(
             continue
         eligible.append(activity)
     return eligible, excluded
+
+
+def _event_ids(activities: list[dict[str, Any]]) -> list[str]:
+    """Return ordered, unique source event ids of the activities in this version.
+
+    The journey contract records them so readers can join a journey version to
+    the exact event that produced a step (Location360, episodes).
+    """
+    result: list[str] = []
+    seen: set[str] = set()
+    for activity in activities:
+        event_id = activity.get("source_event_id")
+        if not isinstance(event_id, str) or not event_id.strip():
+            continue
+        if event_id not in seen:
+            seen.add(event_id)
+            result.append(event_id)
+    return result
 
 
 def _touchpoint_ids(activities: list[dict[str, Any]]) -> list[str]:
@@ -593,8 +750,8 @@ def _classify_pair(
     curr_family = curr.get("activity_family", "")
 
     # Actor transitions
-    prev_actor = prev.get("actor_type", "human")
-    curr_actor = curr.get("actor_type", "human")
+    prev_actor = prev.get("actor_type") or "unknown"
+    curr_actor = curr.get("actor_type") or "unknown"
     if prev_actor == "human" and curr_actor == "agent":
         return TransitionType.human_to_agent.value
     if prev_actor == "agent" and curr_actor == "human":
@@ -867,6 +1024,33 @@ def _build_channel_sequence(activities: list[dict[str, Any]]) -> list[str]:
             sequence.append(label)
             prev = label
     return sequence
+
+
+def _conversion_channel_sequence(
+    activities: list[dict[str, Any]],
+    conversions: list[dict[str, Any]],
+) -> Optional[list[str]]:
+    """The channel sequence up to and including the first conversion.
+
+    ``channel_sequence`` spans the whole journey, so activity after a purchase
+    would read as part of the path that led to it. ``None`` when nothing
+    converted, or when any activity or conversion time cannot be ordered: an
+    unbounded path is never passed off as a converting one.
+    """
+    if not conversions:
+        return None
+    times = [_parse_ts(c.get("occurred_at")) for c in conversions]
+    if any(t is None for t in times):
+        return None
+    first = min(t for t in times if t is not None)
+    before: list[dict[str, Any]] = []
+    for act in activities:
+        at = _parse_ts(act.get("occurred_at"))
+        if at is None:
+            return None
+        if at <= first:
+            before.append(act)
+    return _build_channel_sequence(before)
 
 
 def _derive_journey_state(

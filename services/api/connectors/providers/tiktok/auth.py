@@ -53,10 +53,32 @@ def _credential_dict(context: AcquisitionContext) -> dict[str, Any]:
     except Exception:  # pragma: no cover - defensive: unknown credential object
         plain = getattr(cred, "model_dump", lambda: {})()
     out: dict[str, Any] = {}
-    for key in ("app_key", "app_secret", "shop_id", "shop_cipher"):
-        value = plain.get(key)
-        if value is not None:
-            out[key] = value
+    if plain.get("type") == "multi":
+        # The credential platform has no provider-specific secret bag: a
+        # MultiCredential stores each TikTok field as a named ApiKeyCredential.
+        # Unwrap only the exact components this adapter understands.
+        components = plain.get("credentials")
+        if isinstance(components, dict):
+            for key in ("app_key", "app_secret", "shop_id", "shop_cipher"):
+                component = components.get(key)
+                if (
+                    isinstance(component, dict)
+                    and component.get("type") == "api_key"
+                    and isinstance(component.get("api_key"), str)
+                    and component["api_key"]
+                ):
+                    out[key] = component["api_key"]
+    else:
+        for key in ("app_key", "app_secret", "shop_id", "shop_cipher"):
+            value = plain.get(key)
+            if value is not None:
+                out[key] = value
+    # ``shop_id``/``shop_cipher`` are non-secret (manifest ``secret=False`` /
+    # config field), so the runtime may store them in ``connection.config``.
+    config = getattr(context, "config", None) or {}
+    for key in ("shop_id", "shop_cipher"):
+        if key not in out and config.get(key) not in (None, ""):
+            out[key] = config[key]
     return out
 
 

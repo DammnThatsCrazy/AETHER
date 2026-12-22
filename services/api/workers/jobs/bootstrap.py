@@ -36,6 +36,7 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
     )
     from intelligence.semantic_intelligence.jobs import register_semantic_replay_handler
     from journeys.handoff.continuation_jobs import register_handoff_continuation_handler
+    from journeys.measurement.attribution_jobs import register_conversion_attribution_handler
     from journeys.traffic.repair import register_source_classification_repair_handler
 
     register_export_handlers()  # export.generate / export.expire_sweep
@@ -47,6 +48,22 @@ def register_durable_job_handlers(settings: Optional[Any] = None) -> None:
     register_agent_lineage_handlers()  # agent_lineage.reconcile (rebuildable read model)
     register_pattern_discovery_handlers()  # pattern_discovery.run (flag-gated sweep enqueues it)
     register_handoff_continuation_handler()  # journey.handoff_continuation (internal only)
+    register_conversion_attribution_handler()  # attribution.conversion_run (internal only)
+
+    from value.commerce.catalog_backfill import register_catalog_backfill_handler
+
+    register_catalog_backfill_handler()  # commerce.catalog_backfill (tenant's own catalog)
+
+    from tenancy.surfaces.backfill import register_tenant_surface_backfill_handler
+
+    register_tenant_surface_backfill_handler()  # tenant_surfaces.backfill (internal only)
+
+    from graph.temporal360.parity import register_history_parity_handler
+
+    register_history_parity_handler()  # graph.history_parity (internal only)
+    from graph.temporal360.history_checkpoints import register_history_checkpoint_handler
+
+    register_history_checkpoint_handler()  # graph.history_checkpoint (internal only)
 
     if settings.provider_runtime.enabled:
         from connectors.provider_runtime.replay import register_provider_raw_replay_handler

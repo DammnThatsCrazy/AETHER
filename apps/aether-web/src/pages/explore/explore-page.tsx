@@ -1,23 +1,26 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { GraphObjectRef } from '@aether/shared/graph-context-contract';
+import type { GraphObjectRef } from '@olympuslabs/aether-shared/graph-context-contract';
 import { useGraphActions, useGraphContext } from '@aether/ui/exploration';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { ExploreAdvancedView } from './explore-advanced-view';
 import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
+import { FlightRecorder } from '@aether-app/features/flight-recorder';
 import { useExploreGraphRead } from './explore-read';
 import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
 /**
  * Graph (`/explore`; Claude Design handoff: Aether Explore → Graph, Aether
- * Graph Trace). One route, three views chosen by `?view=`:
+ * Graph Trace). One route, four views chosen by `?view=`:
  *
  * - default: the network view — toolbar, principal cards, inspector, path strip;
  * - `view=trace`: the flow, globe, lenses and replay, scoped to `entity` when
  *   present (`tv=globe|flow|both` picks the visual);
  * - `view=advanced`: the Entity Graph explorer, registered lenses, query
- *   builder and snapshots (GraphPage composed as before).
+ *   builder and snapshots (GraphPage composed as before);
+ * - `view=flight`: the Flight Recorder for the imported agent session named by
+ *   `session`. It reads that session only, never the graph.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -63,6 +66,9 @@ export function ExplorePage() {
 
   if (view === 'advanced') {
     return <ExploreAdvancedView onBack={() => setView(null)} />;
+  }
+  if (view === 'flight') {
+    return <FlightRecorder sessionRef={params.get('session')} />;
   }
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }

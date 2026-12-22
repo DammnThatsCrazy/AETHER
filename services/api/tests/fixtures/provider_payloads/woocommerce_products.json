@@ -1,0 +1,23 @@
+{
+  "_note": "Hand-built in the WooCommerce REST API v3 product and variation shapes (no live capture).",
+  "products": [
+    {"id": 794, "name": "Synthetic Hoodie", "slug": "synthetic-hoodie", "permalink": "https://synth-store.example.com/product/synthetic-hoodie/",
+     "date_modified": "2026-11-20T10:00:00", "date_modified_gmt": "2026-11-20T15:00:00", "type": "simple", "status": "publish",
+     "description": "<p>Warm.</p>", "short_description": "<p>A warm hoodie.</p>", "sku": "HOOD-1", "price": "45.00",
+     "regular_price": "45.00", "purchasable": true, "stock_status": "instock", "attributes": []},
+    {"id": 799, "name": "Synthetic Tee", "slug": "synthetic-tee", "permalink": "https://synth-store.example.com/product/synthetic-tee/",
+     "date_modified": "2026-11-21T09:00:00", "date_modified_gmt": "2026-11-21T14:00:00", "type": "variable", "status": "publish",
+     "description": "", "short_description": "<p>Soft tee.</p>", "sku": "TEE", "price": "18.00", "purchasable": true,
+     "stock_status": "instock", "attributes": [{"id": 1, "name": "Size", "options": ["S", "M"]}]},
+    {"id": 805, "name": "Synthetic Draft", "date_modified_gmt": "2026-11-21T16:00:00", "type": "simple", "status": "draft",
+     "sku": "", "price": "", "stock_status": "outofstock", "attributes": []}
+  ],
+  "variations": {
+    "799": [
+      {"id": 800, "sku": "TEE-S", "price": "18.00", "stock_status": "instock", "purchasable": true,
+       "attributes": [{"id": 1, "name": "Size", "option": "S"}]},
+      {"id": 801, "sku": "TEE-M", "price": "18.00", "stock_status": "outofstock", "purchasable": true,
+       "attributes": [{"id": 1, "name": "Size", "option": "M"}]}
+    ]
+  }
+}

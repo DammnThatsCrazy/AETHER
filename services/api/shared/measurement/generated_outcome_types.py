@@ -32,6 +32,7 @@ OUTCOME_TYPE_IDS: tuple[str, ...] = (
     "governance_proposal_passed",
     "journey_completion",
     "onchain_settlement_completed",
+    "purchase_conversion",
     "reconciliation_completed",
     "retention_window_achieved",
     "revenue_attainment",
@@ -106,6 +107,12 @@ OUTCOME_TYPE_DEFINITIONS: dict[str, dict] = {
         "domain": "onchain",
         "id": "onchain_settlement_completed",
         "name": "On-Chain Settlement Completed"
+    },
+    "purchase_conversion": {
+        "description": "A paid, reconciled order for one buyer, observed from its payment ledger; reversible while it can still be refunded.",
+        "domain": "commercial",
+        "id": "purchase_conversion",
+        "name": "Purchase Conversion"
     },
     "reconciliation_completed": {
         "description": "A ledger or system reconciliation reached zero outstanding variance within the window.",

@@ -11,8 +11,8 @@ source_files:
   - services/api/actions/agent/mutation_commit.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/actions/agent/mutation_commit.py": "sha256:738e936f630f69091a278cece603ae64e35be3c074d3b740f0e84f582bff5cfc"
-  "services/api/actions/agent/runtime_repository.py": "sha256:0a51a3e4d3b004770b094fcf60f21a7f661d52ba56a69afe9a40315490a268a8"
+  "services/api/actions/agent/mutation_commit.py": "sha256:1d758678a93a767a64a1ec26b6998dc345fc9f9fe13e28387f726ad198fca9f8"
+  "services/api/actions/agent/runtime_repository.py": "sha256:0daa28cacb6431dde1bd8e2bc8f70cc11cffa237fc229169641528e879a496a1"
 ---
 
 # Agent Runtime & Mutation Review Runbook
@@ -47,6 +47,9 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
 2. **Partial failure**: a bad mutation (e.g. unsupported target) fails while the
    good ones commit; the batch is `quarantined` — the failure is loud, per
    mutation, never silent.
+   A stop engaged part-way through a batch halts the remaining writes
+   (`kill_switch_engaged`). They stay approved: release the stop, then
+   re-approve the batch, which commits what is left.
 3. **Graph write failure**: a graph error marks the mutation `failed_commit` and
    preserves the error string; nothing is half-applied.
 4. **Validator/CIS block**: a `GraphWriteValidator` rejection or a CIS
@@ -61,7 +64,13 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
    approved changes to the same edge tuple do not collide in the mutation
    ledger. Re-submitting an objective with the same idempotency key and the
    same content returns the existing objective; reusing the key for changed
-   content is a conflict.
+   content is a conflict. The key is claimed with a conditional write, so
+   simultaneous first submissions from different API instances also produce
+   one objective. If a claim's owner stops before writing, a later request
+   finishes the write under an expiring, releasable lease. Overlapping
+   identical submissions also stage one review batch. If the first is still
+   writing after two seconds, the second gets a conflict
+   (`objective_in_progress`) and can simply be sent again.
 
 ## Rollback
 

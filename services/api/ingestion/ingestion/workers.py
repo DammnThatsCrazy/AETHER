@@ -25,6 +25,7 @@ import ipaddress
 import math
 import os
 import re
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from shared.backend_interpretation.flags import (
@@ -354,6 +355,10 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     ):
         if value:
             record[key] = str(value)
+    # WO-15: keep the ingestion surface stamp so projections need no Bronze read.
+    from tenancy.surfaces.projection import analytics_surface_fields
+
+    record.update(analytics_surface_fields(payload))
     return record
 
 
@@ -415,6 +420,15 @@ async def analytics_event_recorder(event: Event) -> None:
             "analytics_event_recorder failed for event %s: %s", event_id, exc, exc_info=True
         )
         raise  # triggers retry / DLQ in EventConsumer
+    # WO-15: a surface backfill may have corrected this event before its row
+    # existed; apply that correction now (a failure retries the message, and
+    # the row write above is idempotent).
+    from tenancy.surfaces.assignment import surfaces_enabled
+
+    if surfaces_enabled():
+        from tenancy.surfaces.backfill import apply_existing_correction
+
+        await apply_existing_correction(tenant_id, str(event_id))
     metrics.increment(
         "analytics_events_recorded_total" if inserted else "analytics_events_duplicate_total",
         labels={"tenant_id": tenant_id},
@@ -444,7 +458,47 @@ def _bus_payload_to_sdk_envelope(payload: dict) -> dict:
     validated_deployment = _validated_agent_deployment_marker(payload)
     if validated_deployment is not None:
         envelope["validated_agent_deployment"] = validated_deployment
+    # Event-bound click seal attached at the ingestion boundary. It is only
+    # trusted after the dispatcher re-checks its MAC against tenant + event id.
+    if isinstance(payload.get("verified_click"), dict):
+        envelope["verified_click"] = dict(payload["verified_click"])
+    # Ingestion-produced verdicts (forwarded-request evidence, Web Bot Auth,
+    # agent-protocol identity, device integrity) live only in server_context;
+    # the raw evidence is removed at ingestion, so TouchpointProjector and
+    # AgentExecutionProjector can read them nowhere else. Both envelope
+    # builders drop it, so carry it across here (either spine setting).
+    if isinstance(payload.get("server_context"), dict):
+        envelope["server_context"] = dict(payload["server_context"])
+    # Connector ingress (comms webhook, social records) resolves the recipient
+    # binding and consent lineage server side and stamps them in the context.
+    # Both envelope builders drop the payload's top-level marker, so without
+    # this the comms projector could not tell those server-resolved fields from
+    # an SDK client's own context and discarded them. Only the server-set
+    # ``connector_ingress`` flag is honoured, never a client-supplied field.
+    if payload.get("connector_ingress") is True:
+        envelope["source"] = "connector"
     return envelope
+
+
+async def _record_semantic_fact(envelope: dict, tenant_id: str) -> None:
+    """Store the event's canonical semantic fact (C6). Never fails projection:
+    the fact store is derived and rebuildable from Bronze."""
+    try:
+        from shared.semantic.store import record_sdk_envelope
+
+        await record_sdk_envelope(envelope, tenant_id)
+    except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
+        metrics.increment("ingestion_semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
+
+
+async def _record_provider_semantic_fact(payload: dict) -> None:
+    """Store a provider delivery's canonical semantic fact; never fails projection."""
+    try:
+        from shared.semantic.store import record_provider_event
+
+        await record_provider_event(payload)
+    except Exception as exc:  # noqa: BLE001 - derived store; Bronze replay recovers it
+        metrics.increment("ingestion_semantic_fact_write_failed_total", labels={"error": type(exc).__name__})
 
 
 def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
@@ -580,7 +634,59 @@ async def _record_outcome_truth(
         logger.warning("outcome-truth record skipped: %s", exc)
 
 
+async def _project_provider_commerce_order(event: Event) -> bool:
+    """Governed Silver path for provider ``commerce.order.*`` deliveries.
+
+    Writes the authoritative order row to ``silver_revenue_facts`` with the
+    provider's ``commerce_order_ref``; no canonical activity is emitted (the
+    SDK order event owns it, ADR-C4). Returns False when the write raised so
+    the outbox ledger keeps the delivery in flight.
+    """
+    from ingestion.silver.projectors.provider_commerce_order_projector import (
+        ProviderCommerceOrderProjector,
+    )
+    from ingestion.silver.writer import SilverFactWriter
+
+    try:
+        result = ProviderCommerceOrderProjector().project(event.payload)
+        if result is not None and result.rows:
+            written = await SilverFactWriter().persist([result])
+            metrics.increment(
+                "silver_facts_written_total", written,
+                labels={"tenant_id": event.tenant_id or "", "event_type": event.payload.get("event_type", "")},
+            )
+    except Exception as exc:
+        logger.error(
+            "provider commerce order projection failed for event %s: %s",
+            event.payload.get("event_id"), exc, exc_info=True,
+        )
+        return False
+    # Billing / shipping place of the order's resolved customer (C3; coarse only,
+    # tenant policy + consent gated). Best-effort: never fails the projection.
+    try:
+        from graph.geo.location_producers import record_commerce_order_addresses
+
+        await record_commerce_order_addresses(event.payload, event.tenant_id or "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("commerce order location failed: %s", type(exc).__name__)
+    return True
+
+
 async def silver_fact_projector(event: Event) -> None:
+    """Run the Silver fact projection, then stamp the outbox ledger.
+
+    The outbox row is stamped whenever Silver has handled the event (projected
+    it, or found nothing to project). A projection that raised, or any single
+    projector that failed, leaves the row in flight so the tenant's Silver
+    freshness is held back until a replay.
+    """
+    if await _silver_fact_projector(event) and event.outbox_id:
+        from shared.freshness.pipeline_ledger import mark_silver_projected
+
+        await mark_silver_projected(event.outbox_id)
+
+
+async def _silver_fact_projector(event: Event) -> bool:
     """Fan the validated event out to Silver fact projectors and persist rows.
 
     This is the durable Bronze → Silver fact path: the SilverDispatcher runs
@@ -591,8 +697,34 @@ async def silver_fact_projector(event: Event) -> None:
     Projection failures never raise: Bronze is already durable, and replaying
     the Bronze range recovers any missed facts.
     """
+    if is_provider_delivery(event.payload, event.source_service):
+        # The canonical semantic fact is derived and rebuildable, so it is
+        # recorded for every provider delivery even where Silver projections
+        # stay deferred (WO-03). It never fails projection.
+        await _record_provider_semantic_fact(event.payload)
+        from ingestion.silver.projectors.provider_commerce_order_projector import (
+            is_provider_commerce_order,
+        )
+
+        if is_provider_commerce_order(event.payload):
+            return await _project_provider_commerce_order(event)
+        from value.commerce.catalog_sources import (
+            is_provider_product_event,
+            record_provider_product_event,
+        )
+
+        if is_provider_product_event(event.payload):
+            try:
+                await record_provider_product_event(event.payload)
+            except Exception as exc:
+                logger.error(
+                    "provider catalog product write failed for event %s: %s",
+                    event.payload.get("event_id"), exc, exc_info=True,
+                )
+                return False
+            return True
     if _defer_provider_canonical(event, "silver_fact_projector"):
-        return
+        return True
     payload = event.payload
     tenant_id = event.tenant_id or payload.get("tenant_id", "")
     event_type = payload.get("event_type", "")
@@ -601,31 +733,79 @@ async def silver_fact_projector(event: Event) -> None:
     from journeys.comms.contracts import COMMUNICATION_EVENT_TYPES
 
     if event_type in COMMUNICATION_EVENT_TYPES and not _comms_ingestion_enabled():
-        return
-
-    dispatcher = SilverDispatcher()
-    if not dispatcher.handles(event_type):
-        return
+        return True
 
     envelope = _bus_payload_to_sdk_envelope(payload)
     # WS-D item 5: when enabled, the server-built temporal envelope (if the
     # Bronze payload carries one) overrides the raw client timestamp so Silver
     # facts are stamped with server-authoritative time.
     envelope = _apply_silver_temporal(payload, envelope)
+    # Every SDK event type has a curated or derived semantic binding (WO-03),
+    # so the canonical fact is recorded even when no Silver projector handles
+    # the event.
+    await _record_semantic_fact(envelope, tenant_id)
+
+    if event_type == "approval_resolved":
+        # A source-reported approval decision for one exact execution
+        # (observation only; Aether never approves). Never fails Silver.
+        try:
+            from actions.agent.observed_approvals import record_observed_approval
+
+            await record_observed_approval(envelope, tenant_id=tenant_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("observed approval write failed: %s", type(exc).__name__)
+
+    dispatcher = SilverDispatcher()
+    if not dispatcher.handles(event_type):
+        return True
     try:
         outcome = await dispatcher.project_with_outcome(envelope)
+        if event_type == "product_viewed":
+            # SDK product views fill catalog gaps only; providers stay
+            # authoritative (value/commerce/catalog_sources.py).
+            from value.commerce.catalog_sources import fill_catalog_gap_from_sdk
+
+            try:
+                await fill_catalog_gap_from_sdk(envelope)
+            except Exception as exc:  # noqa: BLE001 - catalog gap fill never fails projection
+                logger.warning("sdk catalog gap fill failed: %s", type(exc).__name__)
         if outcome.results:
             from ingestion.silver.writer import SilverFactWriter
-            written = await SilverFactWriter().persist(outcome.results)
+            silver_writer = SilverFactWriter()
+            written = await silver_writer.persist(outcome.results)
             metrics.increment(
                 "silver_facts_written_total", written,
                 labels={"tenant_id": tenant_id, "event_type": event_type},
             )
+            # An agent's own execution facts refresh its Risk360 assessment
+            # (gated by the behavior-jobs flag; never fails projection).
+            try:
+                from intelligence.risk360.assessment_producer import assess_agents_for_silver_results
+
+                await assess_agents_for_silver_results(outcome.results)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("agent risk assessment hook failed: %s", type(exc).__name__)
+            # A provider-reported hard bounce on a verified recipient binding
+            # is observed communication risk on that person (never fails).
+            try:
+                from intelligence.risk360.assessment_producer import (
+                    assess_recipients_for_persisted_comms_facts,
+                )
+
+                await assess_recipients_for_persisted_comms_facts(
+                    silver_writer.persisted_comms_facts,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("recipient risk assessment hook failed: %s", type(exc).__name__)
         for failed in outcome.failed_projectors:
             metrics.increment(
                 "silver_projection_dead_letters_total",
                 labels={"tenant_id": tenant_id, "projector": failed},
             )
+        # Sibling projectors' rows are kept, but a failed projector leaves the
+        # outbox row in flight so the completeness ledger (and the freshness
+        # it backs) stays held back until a replay projects it.
+        projection_complete = not outcome.failed_projectors
         # WS-D item 3: when the durable outcome-truth store is enabled, mirror
         # every projected outcome Silver row into the lineaged outcome-truth
         # store (best-effort — Bronze is durable and replay recovers missed
@@ -649,7 +829,7 @@ async def silver_fact_projector(event: Event) -> None:
             "silver_fact_projector failed for event %s: %s",
             payload.get("event_id"), exc, exc_info=True,
         )
-        return
+        return False
 
     # Card-linked context on payment/commerce SDK events also lands in the
     # durable card_linked_flows store — the source of truth every card-linked
@@ -676,6 +856,7 @@ async def silver_fact_projector(event: Event) -> None:
                 )
             except Exception as exc:
                 logger.warning("comms_rebuild_request_failed entity=%s: %s", entity_id, exc)
+    return projection_complete
 
 
 async def _ingest_card_linked_context(tenant_id: str, payload: dict) -> None:
@@ -770,6 +951,12 @@ def attach_ingestion_workers(consumer: EventConsumer, producer: EventProducer) -
     # Analytics event store — events + sessions rows the analytics API reads
     consumer.subscribe(Topic.SDK_EVENTS_VALIDATED, analytics_event_recorder)
     logger.info("Ingestion worker attached: analytics_event_recorder → SDK_EVENTS_VALIDATED")
+
+    # Network-egress location facts (tenant policy + subject consent gated, C3)
+    from graph.geo.location_producers import location_fact_recorder
+
+    consumer.subscribe(Topic.SDK_EVENTS_VALIDATED, location_fact_recorder)
+    logger.info("Ingestion worker attached: location_fact_recorder → SDK_EVENTS_VALIDATED")
 
     # Legacy local wiring follows the same durable handler as the production
     # role registry. The old signal-only helper remains unregistered.

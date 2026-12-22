@@ -39,10 +39,12 @@ from .projectors import (
     RevenueProjector,
     FrictionProjector,
     AccountActivityProjector,
+    JourneyLifecycleProjector,
     ServerOperationProjector,
     IdentityEvidenceProjector,
     AgentExecutionProjector,
     AIInvocationProjector,
+    AIClientObservationProjector,
     Web3TransactionProjector,
     X402FlowProjector,
     TouchpointProjector,
@@ -61,6 +63,11 @@ from .projectors import (
 from .projectors.silver_graph_projector import SilverGraphProjector
 from journeys.comms.projector import CommsProjector, COMMS_TABLE
 from journeys.comms.contracts import COMMUNICATION_EVENT_TYPES
+from journeys.comms.click_token import (
+    apply_click_correlation_to_rows,
+    resolve_click_correlation,
+    strip_click_correlation,
+)
 from journeys.traffic.referral_links import VerifiedReferralLinkRepository
 from journeys.traffic import metrics as traffic_metrics
 from journeys.traffic.shadow import shadow_compare_rows, is_shadow_enabled_for
@@ -82,9 +89,11 @@ _ALL_PROJECTORS: list[BaseProjector] = [
     RevenueProjector(),
     FrictionProjector(),
     AccountActivityProjector(),
+    JourneyLifecycleProjector(),  # source-asserted journey lifecycle steps
     ServerOperationProjector(),
     AgentExecutionProjector(),
     AIInvocationProjector(),
+    AIClientObservationProjector(),  # client model-call reports (declared grade)
     Web3TransactionProjector(),
     X402FlowProjector(),
     StablecoinProjector(),      # stablecoin economic observation facts
@@ -444,6 +453,14 @@ async def _resolve_campaign_rows(rows: list[dict[str, Any]], *, table: str) -> N
                 float(result.confidence) if result.confidence is not None else None
             )
             row["campaign_resolution_version"] = result.resolution_version
+            if canonical_hint and result.status == "invalid" and table == _TOUCHPOINT_TABLE:
+                # The event claimed a campaign identity this tenant does not
+                # own: campaign-spoofing poisoning evidence on the person.
+                from intelligence.risk360.poisoning_producer import record_unowned_campaign_claim
+
+                await record_unowned_campaign_claim(
+                    row, canonical_campaign_id=canonical_hint, resolution_status=result.status
+                )
         except Exception as exc:
             logger.warning(
                 "campaign_resolution_error table=%s row=%s: %s",
@@ -451,6 +468,56 @@ async def _resolve_campaign_rows(rows: list[dict[str, Any]], *, table: str) -> N
             )
             row["campaign_resolution_status"] = "unresolved"
             row["campaign_resolution_version"] = "1.0"
+
+
+VALIDATED_REVENUE_CAMPAIGN_KEY = "_validated_canonical_campaign_id"
+
+
+async def _validate_revenue_campaign(
+    event: dict[str, Any], projectors: list[BaseProjector]
+) -> None:
+    """Validate an explicit canonical campaign UUID on a revenue event.
+
+    A revenue event (``order_completed`` and friends) that names its canonical
+    Aether campaign (``context.campaign.canonicalCampaignId`` or
+    ``context.acquisitionEvidence.canonicalCampaignId``) is campaign-scoped
+    only after the CampaignResolver confirms the UUID belongs to this tenant
+    (``canonical_uuid`` method). The validated id is then carried to the
+    revenue row and its canonical commerce activity, which is what Commerce 360
+    campaign links read. UTM-only evidence is not campaign scope for an order:
+    nothing is inferred, and no Mapping Review item is created for revenue.
+    The key is server-owned; a client-supplied value is always discarded.
+    """
+    event.pop(VALIDATED_REVENUE_CAMPAIGN_KEY, None)
+    if not any(isinstance(projector, RevenueProjector) for projector in projectors):
+        return
+    ctx = event.get("context") or {}
+    campaign_ctx = ctx.get("campaign") if isinstance(ctx.get("campaign"), dict) else {}
+    acquisition = (
+        ctx.get("acquisitionEvidence") if isinstance(ctx.get("acquisitionEvidence"), dict) else {}
+    )
+    hints = {
+        str(value).strip()
+        for value in (campaign_ctx.get("canonicalCampaignId"), acquisition.get("canonicalCampaignId"))
+        if isinstance(value, str) and value.strip()
+    }
+    if len(hints) != 1:
+        # Absent, or two conflicting explicit claims: no campaign scope.
+        return
+    tenant_id = str(ctx.get("tenantId") or event.get("tenantId") or "").strip()
+    if not tenant_id:
+        return
+    try:
+        from journeys.campaign.resolver import CampaignResolver
+
+        result = await CampaignResolver().resolve_one(
+            tenant_id, canonical_campaign_id=next(iter(hints)), create_review_on_failure=False
+        )
+    except Exception as exc:  # never block Silver on campaign validation
+        logger.warning("revenue_campaign_validation_error: %s", exc)
+        return
+    if result.status == "resolved" and result.method == "canonical_uuid" and result.campaign_id:
+        event[VALIDATED_REVENUE_CAMPAIGN_KEY] = str(result.campaign_id)
 
 
 def _strip_hints(rows: list[dict[str, Any]]) -> None:
@@ -471,6 +538,11 @@ def _emit_classification_metrics(rows: list[dict[str, Any]]) -> None:
             continue
         traffic_metrics.record_classification(
             str(source_class), str(row.get("proof_level") or "none")
+        )
+        traffic_metrics.record_actor_detection(
+            str(row.get("actor_type") or "unknown"),
+            str(row.get("proof_level") or "none"),
+            str(row.get("verification_level") or "none"),
         )
         if source_class == "direct_unknown":
             traffic_metrics.record_direct_unknown()
@@ -540,6 +612,14 @@ class SilverDispatcher:
         # step also strips plaintext tokens and untrusted verified claims from
         # the event even when lookup fails.
         await _resolve_verified_referral(event)
+        # Signed per-recipient email click token (``ae``): verified for this
+        # tenant, stripped from every URL, never trusted from the client.
+        try:
+            await resolve_click_correlation(event)
+        except Exception as exc:  # never block Silver on correlation
+            logger.warning("click_correlation_error: %s", exc)
+            event.pop("_verified_click", None)
+        await _validate_revenue_campaign(event, projectors)
 
         is_comm_event = event_type in COMMUNICATION_EVENT_TYPES
         has_touchpoint_projector = any(
@@ -569,6 +649,7 @@ class SilverDispatcher:
                     if result.rows and result.table in (_TOUCHPOINT_TABLE, COMMS_TABLE):
                         if result.table == _TOUCHPOINT_TABLE:
                             _apply_verified_referral_to_rows(result.rows, event)
+                            apply_click_correlation_to_rows(result.rows, event)
                         await _resolve_campaign_rows(result.rows, table=result.table)
                     if result.rows and result.table == _TOUCHPOINT_TABLE:
                         _emit_classification_metrics(result.rows)
@@ -589,6 +670,36 @@ class SilverDispatcher:
                         # after verified referral + campaign resolution.
                         await projector._emit_to_canonical_activity(result.table, result.rows)
                     outcome.results.append(result)
+                    if isinstance(projector, AgentExecutionProjector) and result.rows:
+                        # Canonical run-linked AgentExecution from a validated
+                        # deployment's lifecycle event (exact refs only).
+                        try:
+                            from actions.agent.run_linked_execution_writer import (
+                                LIFECYCLE_STATUS,
+                                TOOL_CALL_EVENTS,
+                                record_lifecycle_execution,
+                                record_tool_call_edge,
+                            )
+
+                            if event_type in LIFECYCLE_STATUS:
+                                await record_lifecycle_execution(event, result.rows[0])
+                            elif event_type in TOOL_CALL_EVENTS:
+                                await record_tool_call_edge(event, result.rows[0])
+                        except Exception as exc:  # noqa: BLE001 - never fails Silver
+                            logger.warning("run-linked execution write failed: %s", type(exc).__name__)
+                    if isinstance(projector, RevenueProjector) and result.rows:
+                        # A reported refund or chargeback adjusts the exact
+                        # canonical purchase of the order it names.
+                        try:
+                            from value.economic.refund_adjustments import (
+                                ADJUSTMENT_EVENTS,
+                                record_reported_adjustment,
+                            )
+
+                            if event_type in ADJUSTMENT_EVENTS:
+                                await record_reported_adjustment(event)
+                        except Exception as exc:  # noqa: BLE001 - never fails Silver
+                            logger.warning("revenue adjustment write failed: %s", type(exc).__name__)
                     # Fire-and-forget graph mutations; never block or fail Silver writes
                     asyncio.create_task(_graph_projector.maybe_emit(result, event))
                     # Fire-and-forget capability-catalog maintenance; mirrors the graph
@@ -631,6 +742,7 @@ class SilverDispatcher:
         # must still prevent plaintext tokens or client-asserted verification
         # metadata from reaching Silver.
         _extract_and_sanitize_referral_token(event)
+        strip_click_correlation(event)
         is_comm_event = event_type in COMMUNICATION_EVENT_TYPES
         has_touchpoint_projector = any(
             isinstance(candidate, TouchpointProjector) for candidate in projectors

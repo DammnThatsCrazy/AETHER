@@ -84,7 +84,7 @@ def _shopify_webhook_mode_denial(identity_key: str, connection: Any) -> str | No
     )
     if mode == "rest_webhook":
         return None
-    if mode == "graphql":
+    if mode in ("graphql", "graphql_app"):
         return "graphql_webhook_requires_hydration"
     return "webhook_mode_disabled"
 
@@ -594,7 +594,9 @@ class WebhookGateway:
         accepted_count = 0
         if events:
             try:
-                accepted_count = await self._bridge().ingest_events(tenant_id, events)
+                accepted_count = await self._bridge().ingest_events(
+                    tenant_id, events, raw_records=persisted_records
+                )
             except Exception as exc:
                 logger.warning(
                     "provider webhook event persistence failed tenant=%s provider=%s error=%s",

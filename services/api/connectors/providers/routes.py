@@ -42,8 +42,23 @@ router = APIRouter(prefix="/v1/providers", tags=["providers"])
 # ── Helpers ────────────────────────────────────────────────────────────
 
 def _get_gateway(request: Request):
-    """Retrieve the ProviderGateway from app state."""
-    return request.app.state.provider_gateway
+    """Retrieve the ProviderGateway from app state.
+
+    The routes stay mounted when the gateway is off or failed to start
+    (``PROVIDER_GATEWAY_ENABLED`` unset, no provider configured); answer that
+    as an honest 503 instead of an AttributeError 500.
+    """
+    gateway = getattr(request.app.state, "provider_gateway", None)
+    if gateway is None:
+        from shared.common.common import AetherError, ErrorCode
+
+        raise AetherError(
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "The provider gateway is not running in this deployment",
+            details={"reason": "provider_gateway_not_initialised"},
+            retryable=False,
+        )
+    return gateway
 
 
 # ══════════════════════════════════════════════════════════════════════

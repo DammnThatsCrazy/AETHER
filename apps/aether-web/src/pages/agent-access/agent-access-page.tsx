@@ -24,6 +24,8 @@ import {
 import { BrandMark } from '@aether-app/components/brand-mark';
 import { ChoiceChip, Eyebrow, LinkButton, PrimaryButton, TonePill, type Tone } from '@aether-app/components/ae-ui';
 import { NotEnabledOrError } from '@aether-app/components/domain-intelligence';
+import { VisitingAgentsSection } from './visiting-agents-section';
+import { AgentToolsSection } from './agent-tools-section';
 import {
   useAccessInventory,
   useAgentBlastRadius,
@@ -1174,6 +1176,11 @@ export function AgentAccessPage() {
         </div>
       </header>
 
+      <VisitingAgentsSection />
+
+      <AgentToolsSection />
+
+      <Eyebrow className="pt-2">Your agents and their access</Eyebrow>
       {nothingObserved ? (
         <EmptyState
           title="No capability access observed yet"

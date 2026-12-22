@@ -13,6 +13,7 @@ source_files:
   - services/api/tenancy/activation/routes.py
   - services/api/tenancy/activation/intents.py
   - services/api/tenancy/activation/planner.py
+  - services/api/tenancy/activation/readiness.py
 canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 3
@@ -26,6 +27,9 @@ creation to first proven value, without operator hand-holding. It is additive
 to — and does **not** replace — the CS-driven onboarding/implementation-plan
 subsystem (`services/api/tenancy/onboarding`). It is mounted at `/v1/activation` **only when
 `AETHER_ACTIVATION_ENABLED=true`** (default OFF; zero runtime change when off).
+The staging release flags turn it on (production off until the staging proof
+passes); `tests/unit/experience360/test_seeded_onboarding_journey.py` walks the
+whole flow on the staging flags.
 
 ## State machine
 
@@ -66,6 +70,7 @@ restamps `updated_at` but records no new history entry.
 | `POST` | `/v1/activation/test-event` | Sends a canonical event through `/v1/batch` in-process. |
 | `GET`  | `/v1/activation/first-value` | Honest first-value proof from the Bronze ledger. |
 | `POST` | `/v1/activation/complete` | Allowed only when state is `first_value_ready`. |
+| `GET`  | `/v1/activation/readiness` | One readiness chain (`tenancy/activation/readiness.py`): ordered stages, per-app SDK entries and one state per product 360 surface, with blocking reasons. Composed from this record, the SDK fleet, the outbox backlog, canonical-store presence and the recorded launch snapshot; it adds no new source of truth. Always mounted, even with activation disabled, because Home, Explore and onboarding read it. |
 | `GET`  | `/v1/activation/intents` | WS-3 intent picker: every `ActivationIntent` goal + its recommended experience categories, plus the canonical category order/labels. |
 | `POST` | `/v1/activation/intents` | Saves the tenant's chosen intent tokens (validated, canonical order, replace-on-reselect). |
 | `GET`  | `/v1/activation/plan` | Recommended connect plan per experience, derived from REAL tenant connector rows (never fabricated). |
@@ -99,16 +104,28 @@ with no fabricated forward step. Integration connect steps reuse
 service and enablement through the consent policy, with no second
 implementation. Only self-service `ingestion`-product manifests offer an
 activation connect action; advertising/payment-rail entries with their own
-connect flows are surfaced honestly as non-actionable (`connectable: false`).
+connect flows are surfaced honestly as non-actionable (`connectable: false`). Those managed by another flow (`connect_unavailable_reason:
+managed_by_other_flow`) carry `connect_path`, the web route that connects them
+(`/campaign-intelligence/sources` for ad platforms, `/payment-rails` for payment
+rails); onboarding and the Activate page link there instead of dead-ending.
 
 ## Reuse seams (no reimplementation)
 
 - **Keys** — reuses the registration key-mint primitives (`APIKeyRepository` +
-  `api_key_validator.register_api_key`), persisting only hashed key ids.
+  `api_key_validator.register_api_key`), persisting only hashed key ids. A key
+  carries the plan billing applied to the tenant (`plan_tier`, from the tenant
+  record) and the legacy tier it falls under (`tier`), never the plan selected in
+  activation: selecting a plan is not a paid upgrade, and entitlements read the
+  key's plan.
 - **Test event** — calls `ingest_batch(...)` in-process, reusing the durable
   Bronze write, idempotency (`sha256(tenant_id:event_id:schema_version)`), and
   per-event `accepted|duplicate|rejected` semantics. A re-fired event is
-  `duplicate` and does not double-count.
+  `duplicate` and does not double-count. The event carries the canonical SDK
+  envelope (sequence, schema version, surface) so envelope enforcement accepts
+  it. When the caller names no visitor, the dashboard's synthetic visitor gets a
+  consent receipt marked `source: activation_test_event`; a caller-supplied
+  visitor must already have one. The onboarding page sends a registered `track`
+  event (`properties.event = "onboarding_test_event"`).
 - **Billing state** — derived read-only from `stripe_repository.get_billing_account`;
   activation never writes billing.
 - **First value** — read from the tenant's own durable Bronze stores, in order:

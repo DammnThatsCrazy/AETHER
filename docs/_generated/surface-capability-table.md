@@ -28,7 +28,7 @@ Contract version: `1.0.0`
 | `economic360` | `entity`, `time`, `device`, `campaign`, `economic`, `truth` | `window`, `compare`, `relative` | `table`, `graph` | yes | yes | yes | yes | yes |
 | `fraud360` | `entity`, `time`, `graph`, `risk`, `truth` | `window`, `as_of`, `relative` | `table`, `graph` | yes | yes | yes | yes | yes |
 | `geo` | `entity`, `time`, `geography`, `campaign`, `risk` | `window`, `compare`, `relative` | `map`, `table` | yes | yes | yes | yes | yes |
-| `geographic360` | `entity`, `time`, `geography`, `truth` | `window`, `compare`, `relative` | `map`, `table` | yes | yes | yes | yes | yes |
+| `geographic360` | `entity`, `time`, `geography`, `truth` | `window`, `as_of`, `compare`, `relative` | `map`, `table` | yes | yes | yes | yes | yes |
 | `graph` | `entity`, `time`, `geography`, `device`, `graph`, `risk`, `campaign`, `economic`, `truth` | `window`, `as_of`, `relative` | `graph`, `table` | yes | no | yes | yes | yes |
 | `infrastructure360` | `entity`, `time`, `graph`, `risk`, `truth` | `window`, `as_of`, `compare`, `relative` | `table`, `graph`, `map` | yes | yes | yes | yes | yes |
 | `journeys` | `entity`, `time`, `device`, `campaign`, `truth` | `window`, `relative` | `flow`, `table`, `timeline` | yes | yes | yes | yes | yes |

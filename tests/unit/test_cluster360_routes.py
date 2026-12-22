@@ -347,11 +347,33 @@ def test_get_cluster_risk_high_risk_cluster(test_app):
 # ── Geography ────────────────────────────────────────────────────────────────
 
 def test_get_cluster_geography(test_app):
+    """C3: geography comes from members' governed location facts, never raw
+    vertex properties, and buckets below the minimum group size are hidden."""
+    import asyncio
+
+    from graph.geo.location_authority import country_region
+    from graph.geo.location_facts import location_fact_repo
+    from shared.geo.models import LocationFact
+
     resp = test_app.get(f"/v1/clusters/{CLUSTER_ID}/geography", params={"tenant_id": TENANT})
     assert resp.status_code == 200
     data = resp.json()["data"]
     assert data["cluster_id"] == CLUSTER_ID
-    assert "country_distribution" in data
-    assert "US" in data["country_distribution"]
-    assert "GB" in data["country_distribution"]
-    assert data["primary_country"] == "US"
+    # The seeded members carry raw ``country`` properties; those are not evidence.
+    assert data["country_distribution"] == {} and data["located_members"] == 0
+    assert data["source"] == "location_facts"
+
+    member_ids = [ENTITY_ID_1, ENTITY_ID_2]
+    for i, member in enumerate(member_ids):
+        region = country_region("US" if i == 0 else "GB")
+        asyncio.run(location_fact_repo.record(LocationFact(
+            location_id=f"loc-{member}", tenant_id=TENANT, subject_type="entity",
+            subject_id=member, role="network_egress", precision_class="country",
+            region_type="country", region=region)))
+    data = test_app.get(f"/v1/clusters/{CLUSTER_ID}/geography",
+                        params={"tenant_id": TENANT}).json()["data"]
+    assert data["located_members"] == len(member_ids)
+    assert data["k"] == 5  # network egress floor
+    # One member per country is below k: hidden, counted, never shown as zero.
+    assert data["country_distribution"] == {} and data["suppressed_buckets"] == 2
+    assert data["primary_country"] is None

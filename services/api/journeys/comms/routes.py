@@ -5,6 +5,8 @@ Tenant surface:
     POST /v1/comms/replies              Inbound reply ingestion
     POST /v1/comms/click-tokens         Issue signed post-click tokens
     POST /v1/comms/click-tokens/verify  Verify token → correlation evidence
+    POST /v1/comms/click-tokens/tag-links  Per-recipient copies of a message
+                                        body with every link tagged
     GET  /v1/comms/health               Tenant comms pipeline health
 
 Operator surface (Kyber):
@@ -23,7 +25,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from shared.auth.auth import Permissions
-from shared.common.common import APIResponse, BadRequestError
+from shared.common.common import APIResponse, BadRequestError, ServiceUnavailableError
 from shared.logger.logger import get_logger, metrics
 from journeys.comms.contracts import COMMUNICATION_EVENT_TYPES
 from journeys.communication360.contracts import ParticipantRosterAssertion
@@ -68,12 +70,21 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
 
     signature = request.headers.get("X-Aether-Signature")
     timestamp = request.headers.get("X-Aether-Timestamp")
-    secret = getattr(tenant, "webhook_secret", None)
+    # The tenant's signing secret lives in the credential authority (active
+    # plus in-overlap previous). An unreadable authority fails closed: the
+    # delivery is never accepted unsigned because the secret could not be read.
+    from journeys.comms.webhook_secret import WebhookSecretUnavailable, verification_secrets
+    try:
+        secrets = await verification_secrets(tenant.tenant_id)
+    except WebhookSecretUnavailable as exc:
+        raise ServiceUnavailableError("communications webhook secret is unavailable") from exc
     signature_verified = False
-    if secret:
+    if secrets:
         from governance.security.integration_security import verify_signature
         raw = await request.body()
-        if not (signature and timestamp and verify_signature(secret, raw, timestamp, signature)):
+        if not (signature and timestamp and any(
+            verify_signature(secret, raw, timestamp, signature) for secret in secrets
+        )):
             metrics.increment(
                 "comms_webhook_signature_failures_total",
                 labels={"tenant_id": tenant.tenant_id},
@@ -87,8 +98,16 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
             "participant roster assertions require a configured valid tenant webhook signature"
         )
 
+    # Besides communication lifecycle events, the webhook accepts the same
+    # provider-namespaced profile and catalog records connectors ingest
+    # (``<provider>.profile`` is identity evidence only, ``<provider>.campaign``
+    # / ``.flow`` catalog records). Without profile records a recipient could
+    # never gain the verified provider identity binding that the consent gate
+    # needs to admit their first communication.
+    provider_records = {f"{body.provider}{suffix}" for suffix in (".profile", ".campaign", ".flow")}
     unknown = [e.event_type for e in body.events
-               if e.event_type not in COMMUNICATION_EVENT_TYPES]
+               if e.event_type not in COMMUNICATION_EVENT_TYPES
+               and e.event_type not in provider_records]
     if unknown:
         raise BadRequestError(
             f"unknown communication event type(s): {sorted(set(unknown))[:5]}"
@@ -141,6 +160,30 @@ async def generic_comms_webhook(request: Request, body: CommsWebhookBody) -> dic
     from journeys.comms.ingest import ingest_normalized_events
     counts = await ingest_normalized_events(tenant.tenant_id, normalized)
     return APIResponse(data={"accepted": True, **counts}).to_dict()
+
+
+@router.post("/webhook-secret")
+async def rotate_comms_webhook_secret(request: Request) -> dict:
+    """Mint (or rotate) the tenant's communications webhook signing secret.
+
+    Admin only. The secret is returned in this response once and never again;
+    the previous secret keeps verifying for the credential authority's overlap
+    window. Once a secret exists every ``POST /v1/comms/webhook`` delivery must
+    be signed, and only signed deliveries may carry a participant roster.
+    """
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.ADMIN)
+    from journeys.comms.webhook_secret import rotate_secret
+
+    actor = getattr(tenant, "user_id", None) or f"service:comms-webhook:{tenant.tenant_id}"
+    secret = await rotate_secret(tenant.tenant_id, actor=str(actor))
+    return APIResponse(data={
+        "webhook_secret": secret,
+        "signature_header": "X-Aether-Signature",
+        "timestamp_header": "X-Aether-Timestamp",
+        "scheme": "HMAC_SHA256(secret, '<timestamp>.' + raw_body), hex, ±300s",
+        "shown_once": True,
+    }).to_dict()
 
 
 class InboundReplyBody(BaseModel):
@@ -223,6 +266,104 @@ async def issue_click_tokens(request: Request, body: ClickTokenBatchBody) -> dic
         labels={"tenant_id": tenant.tenant_id},
     )
     return APIResponse(data={"tokens": issued}).to_dict()
+
+
+_MAX_TAG_BODY_CHARS = 512 * 1024
+
+
+class TagLinksRecipient(BaseModel):
+    recipient_email: Optional[str] = None  # hashed immediately, never stored or echoed
+    recipient_alias_id: Optional[str] = None
+    external_message_id: Optional[str] = None
+
+
+class TagLinksBody(BaseModel):
+    campaign_id: Optional[str] = None
+    external_message_id: Optional[str] = None
+    sequence_step: Optional[int] = None
+    ttl_seconds: int = Field(default=30 * 24 * 3600, ge=60, le=90 * 24 * 3600)
+    allowed_hosts: list[str] = Field(..., min_length=1, max_length=50)
+    html: Optional[str] = Field(default=None, max_length=_MAX_TAG_BODY_CHARS)
+    text: Optional[str] = Field(default=None, max_length=_MAX_TAG_BODY_CHARS)
+    recipients: list[TagLinksRecipient] = Field(..., min_length=1, max_length=500)
+    # Suppressed recipients (unsubscribe, complaint, provider suppression) get
+    # no copy. The ledger check fails closed.
+    skip_suppressed: bool = True
+
+
+@router.post("/click-tokens/tag-links")
+async def tag_links_route(request: Request, body: TagLinksBody) -> dict:
+    """Return one copy of the message body per recipient, every link tagged.
+
+    This is the whole integration for a sending system: render the message
+    once, call this endpoint with the recipient list, send each returned copy
+    to its recipient. Only links to ``allowed_hosts`` (the tenant's own sites,
+    where the SDK runs) are tagged. Suppressed recipients come back with
+    ``status: "suppressed"`` and no copy, so the sender must skip them; the
+    ledger check fails closed. Recipients come back in request order and carry
+    no email address. Aether never sends the message itself (ADR-C1).
+    """
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.WRITE)
+    if body.html is None and body.text is None:
+        raise BadRequestError("Provide html and/or text")
+
+    from journeys.comms.link_tagging import normalize_hosts, tag_message_for_recipients
+
+    allowed = normalize_hosts(body.allowed_hosts)
+    if not allowed:
+        raise BadRequestError("allowed_hosts must list the tenant's own domains")
+
+    recipients = [r.model_dump() for r in body.recipients]
+    suppressed: set[int] = set()
+    if body.skip_suppressed:
+        from journeys.comms.mailbox import build_email_alias
+        from journeys.comms.suppression_authority import SuppressionAuthorityService
+
+        ledger = SuppressionAuthorityService()
+        for index, recipient in enumerate(recipients):
+            alias_id = recipient.get("recipient_alias_id")
+            if not alias_id and recipient.get("recipient_email"):
+                alias = build_email_alias(recipient["recipient_email"], tenant.tenant_id)
+                alias_id = alias.alias_hash if alias else None
+            if alias_id and await ledger.is_suppressed(tenant.tenant_id, recipient_alias_id=alias_id):
+                suppressed.add(index)
+                # Never mint tokens for a recipient who must not be contacted.
+                recipients[index] = {"external_message_id": recipient.get("external_message_id")}
+
+    result = tag_message_for_recipients(
+        tenant.tenant_id,
+        html=body.html,
+        text=body.text,
+        allowed_hosts=allowed,
+        recipients=recipients,
+        campaign_id=body.campaign_id,
+        external_message_id=body.external_message_id,
+        sequence_step=body.sequence_step,
+        ttl_seconds=body.ttl_seconds,
+    )
+    metrics.increment(
+        "comms_click_links_tagged_total", len(result.copies) - result.untagged,
+        labels={"tenant_id": tenant.tenant_id},
+    )
+    def _copy(c) -> dict:
+        if c.index in suppressed:
+            return {"index": c.index, "status": "suppressed", "tagged": False, "html": None, "text": None}
+        return {
+            "index": c.index, "status": "tagged" if c.tagged else "untagged",
+            "tagged": c.tagged, "html": c.html, "text": c.text,
+            # Tenant-scoped hash (never the address): lets the sender report
+            # delivery back through the comms webhook without the raw email.
+            "recipient_alias_id": c.recipient_alias_id,
+            "external_message_id": c.external_message_id,
+        }
+
+    return APIResponse(data={
+        "recipients": [_copy(c) for c in result.copies],
+        "links": [{"link_id": k, "url": v} for k, v in sorted(result.links.items())],
+        "untagged_recipients": result.untagged - len(suppressed),
+        "suppressed_recipients": len(suppressed),
+    }).to_dict()
 
 
 class ClickTokenVerifyBody(BaseModel):

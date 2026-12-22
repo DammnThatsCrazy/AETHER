@@ -40,6 +40,9 @@ from ingestion.ingestion.batch import BaseEvent, BatchRequest, ingest_batch
 from .models import ActivationRecord, ActivationState, TestEventRequest
 from .repository import ActivationRepository
 
+# Purposes the dashboard test visitor's receipt covers (core web events).
+_TEST_CONSENT_PURPOSES = ("analytics",)
+
 logger = get_logger("aether.service.activation")
 
 S = ActivationState
@@ -84,6 +87,19 @@ _FIRST_VALUE_STORES: tuple[tuple[str, dict[str, Any]], ...] = (
     ("connector_events", {}),
     ("tenant_import", {}),
 )
+
+
+# Test events sent from the dashboard (POST /v1/activation/test-event) prove the
+# ingestion path but not an install: they are authorized by the operator's own
+# session, not by a key an SDK was configured with. Their ids are remembered so
+# the first event an installed SDK actually sends can be told apart from them.
+_TEST_EVENT_IDS_KEPT = 20
+# Stamped by the server on every dashboard test event, so a test row is told
+# apart by its own payload. The id list above covers rows written before the
+# marker existed; the marker keeps a test row from ever counting once its id
+# has aged out of that list.
+ACTIVATION_TEST_MARKER = "aether_activation_test"
+_FIRST_SDK_EVENT_SCAN = 50
 
 
 class ActivationService:
@@ -183,6 +199,9 @@ class ActivationService:
             "created_key_ids": record.get("created_key_ids", []),
             "billing_state": billing.value,
             "first_value_evidence": record.get("first_value_evidence", {}),
+            # The first event an installed SDK sent, as opposed to a dashboard
+            # test event. None until one arrives. Additive.
+            "first_sdk_event": record.get("first_sdk_event"),
             "waiting_reason": record.get("waiting_reason"),
             # WS-3 (intent-driven activation): the tenant's selected ActivationIntent
             # tokens (durable; drives the recommended connect plan). Additive.
@@ -210,6 +229,20 @@ class ActivationService:
 
     async def get_status(self, tenant_id: str) -> dict[str, Any]:
         record = await self._load_or_create(tenant_id)
+        # Status is what onboarding polls while it waits for an install, so it
+        # looks for the first SDK event until one is recorded (then never again).
+        if not record.get("first_sdk_event"):
+            await self._reconcile_first_sdk_event(record)
+            evidence = record.get("first_sdk_event")
+            if evidence:
+                # Persist only the evidence: the snapshot above predates the
+                # awaited Bronze read, and writing it back whole could undo a
+                # transition another request made in the meantime.
+                stored = await self.repo.record_first_sdk_event(
+                    record["activation_id"], tenant_id, evidence
+                )
+                if stored is not None:
+                    record = stored
         return await self._status_view(record)
 
     async def select_plan(self, tenant_id: str, plan_tier: str) -> dict[str, Any]:
@@ -233,7 +266,10 @@ class ActivationService:
     ) -> dict[str, Any]:
         record = await self._load_or_create(tenant_id)
         self.advance(record, S.keys_created, reason=f"count={count}")
-        tier = record.get("selected_plan_tier") or "alpha"
+        # Keys carry the plan billing has applied to the tenant, never the
+        # plan the tenant selected here: entitlements read the key's plan, and
+        # a selection is not a paid upgrade.
+        tier = await self._billed_plan_tier(tenant_id)
         keys = await self.provision_sdk_keys(tenant_id, count, label, tier=tier)
         record["created_key_ids"] = list(record.get("created_key_ids", [])) + [
             k["id"] for k in keys
@@ -243,6 +279,17 @@ class ActivationService:
         record["waiting_reason"] = "no_events_received_yet"
         record = await self.repo.save_or_update(record)
         return {"keys": keys, "state": record["state"]}
+
+    async def _billed_plan_tier(self, tenant_id: str) -> str:
+        """The tenant's applied plan (set by billing or an operator); ``alpha`` if none."""
+        from repositories.repos import AdminRepository
+        from shared.auth.auth import PlanTier
+
+        record = await AdminRepository().find_by_id(tenant_id) or {}
+        try:
+            return PlanTier(str(record.get("plan_tier") or "alpha")).value
+        except ValueError:
+            return PlanTier.ALPHA.value
 
     async def provision_sdk_keys(
         self, tenant_id: str, count: int, label: str, tier: str = "alpha"
@@ -258,6 +305,12 @@ class ActivationService:
         key_repo = APIKeyRepository()
         minted: list[dict[str, str]] = []
         key_label = label or "onboarding key"
+        # ``tier`` holds the selected plan (alpha..omega). Key records carry the
+        # plan in ``plan_tier`` and the legacy tier it falls under in ``tier``.
+        from shared.auth.auth import PlanTier, plan_to_legacy_tier
+
+        plan = PlanTier(tier)
+        legacy_tier = plan_to_legacy_tier(plan).value
         for _ in range(count):
             raw_key = f"ak_{uuid.uuid4().hex[:24]}"
             hashed = hashlib.sha256(raw_key.encode()).hexdigest()
@@ -265,7 +318,8 @@ class ActivationService:
             await key_repo.insert(key_id, {
                 "tenant_id": tenant_id,
                 "name": key_label,
-                "tier": tier,
+                "tier": legacy_tier,
+                "plan_tier": plan.value,
                 "permissions": list(_KEY_PERMISSIONS),
                 "key_hash": hashed,
                 "last_used_at": None,
@@ -275,7 +329,8 @@ class ActivationService:
                     api_key=raw_key,
                     tenant_id=tenant_id,
                     role="editor",
-                    tier=tier,
+                    tier=legacy_tier,
+                    plan_tier=plan.value,
                     permissions=list(_KEY_PERMISSIONS),
                 )
             except Exception as exc:
@@ -302,13 +357,29 @@ class ActivationService:
         ingestion behavior.
         """
         now = utc_now().isoformat()
+        anonymous_id = body.anonymous_id
+        if not anonymous_id:
+            # The dashboard's own synthetic visitor: no person stands behind
+            # it, so the tenant's test records its consent receipt, marked as
+            # an activation test. A caller-supplied visitor must already have a
+            # receipt; none is ever fabricated for it.
+            anonymous_id = f"activation-test-{uuid.uuid4().hex[:16]}"
+            await self._record_test_consent(tenant_id, anonymous_id)
         event = BaseEvent(
             id=str(uuid.uuid4()),
             type=body.event_type,
             timestamp=now,
             sessionId=body.session_id or str(uuid.uuid4()),
-            anonymousId=body.anonymous_id or str(uuid.uuid4()),
-            properties=body.properties or {},
+            anonymousId=anonymous_id,
+            properties={**(body.properties or {}), ACTIVATION_TEST_MARKER: True},
+            # The canonical envelope an SDK stamps; with envelope enforcement on
+            # (staging) an event without it is rejected (envelope_missing).
+            context={
+                "schemaVersion": "1.0.0",
+                "surface": "web",
+                "sequence": {"event": 0},
+                "library": {"name": "aether-activation-test", "version": "1"},
+            },
         )
         batch_request = BatchRequest(batch=[event], sentAt=now)
         response = await ingest_batch(request, batch_request, get_producer())
@@ -321,9 +392,32 @@ class ActivationService:
             results.append(result)
 
         record = await self._load_or_create(tenant_id)
+        # Remember the id before reconciling, so this event is never reported
+        # as the installed SDK's first event.
+        record["activation_test_event_ids"] = (
+            list(record.get("activation_test_event_ids") or []) + [event.id]
+        )[-_TEST_EVENT_IDS_KEPT:]
         record = await self._reconcile_first_value(record)
         record = await self.repo.save_or_update(record)
         return {"results": results, "state": record["state"]}
+
+    async def _record_test_consent(self, tenant_id: str, anonymous_id: str) -> None:
+        from governance.consent.authority import record_consent_receipt_envelope
+        from governance.consent.routes import ConsentRecord, _normalize_receipt
+
+        receipt = _normalize_receipt(
+            ConsentRecord(
+                anonymous_id=anonymous_id,
+                purposes=list(_TEST_CONSENT_PURPOSES),
+                granted=True,
+                source="activation_test_event",
+                mode="opt_in",
+                idempotency_key=f"activation-test:{anonymous_id}",
+            ),
+            tenant_id=tenant_id,
+            effective_mode="opt_in",
+        )
+        await record_consent_receipt_envelope(receipt)
 
     async def evaluate_first_value(self, tenant_id: str) -> dict[str, Any]:
         record = await self._load_or_create(tenant_id)
@@ -353,6 +447,42 @@ class ActivationService:
 
     # ── First-value evidence (durable Bronze read) ───────────────────────────
 
+    async def _reconcile_first_sdk_event(self, record: dict[str, Any]) -> None:
+        """Record the first event an installed SDK sent, once.
+
+        First value (below) accepts any durable row, including a dashboard test
+        event, because that proves the pipeline. It does not prove an install:
+        the test event is authorized by the operator's session, not by a key an
+        SDK was configured with. This scans recent Bronze ``sdk_events`` rows
+        and skips the remembered test-event ids, so "an SDK is sending" is only
+        reported once something other than the dashboard sent an event.
+        """
+        if record.get("first_sdk_event"):
+            return
+        excluded = set(record.get("activation_test_event_ids") or [])
+        rows = await BronzeRepository("sdk_events").find_many(
+            filters={"tenant_id": record["tenant_id"], "source": "sdk"},
+            limit=_FIRST_SDK_EVENT_SCAN,
+            sort_by="created_at",
+            sort_order="desc",
+        )
+        for row in rows:
+            payload = row.get("payload") or {}
+            event_id = row.get("provider_record_id") or payload.get("event_id")
+            if not event_id or event_id in excluded:
+                continue
+            if (payload.get("properties") or {}).get(ACTIVATION_TEST_MARKER) is True:
+                continue
+            source_tag = row.get("source_tag") or ""
+            record["first_sdk_event"] = {
+                "event_id": event_id,
+                "event_type": payload.get("event_type") or payload.get("type"),
+                "batch_id": source_tag.split("batch:")[-1] if "batch:" in source_tag else payload.get("batch_id"),
+                "received_at": row.get("ingested_at") or payload.get("received_at"),
+                "bronze_id": row.get("id"),
+            }
+            return
+
     async def _reconcile_first_value(self, record: dict[str, Any]) -> dict[str, Any]:
         """Derive first-value state from durable Bronze rows.
 
@@ -373,6 +503,7 @@ class ActivationService:
         force-transitioned.
         """
         tenant_id = record["tenant_id"]
+        await self._reconcile_first_sdk_event(record)
         current = ActivationState(record["state"])
         reachable = _FIRST_EVIDENCE_FROM | {S.event_received, S.first_value_ready}
         if current not in reachable:

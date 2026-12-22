@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:9fa1800205281b39f8b44e619cd99480befcb8bf9e5ef160ae61124e370e2d40"
+  "services/api/intelligence/pattern_discovery/": "sha256:76653cb347d21039594b8eac73f64dfa3cb37f5b831807dd32f5ba2090c425df"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -132,6 +132,10 @@ normal flow.
 | `agent_spawn_anomaly` | Sub-agent fan-out extreme against the agent population, or spawn bursts | Robust z on child counts; children per 2-minute window |
 | `agent_tool_signature` | One tool-call sequence run by agents of different principals | Identical per-session tool sets across ≥2 principals |
 | `agent_interaction_cluster` | Agents transacting with, targeting or messaging each other across principals | Connected components of agent-to-agent links |
+| `agent_opaque_exchange` | Undecodable messages to an agent followed by that agent calling the same tool, across several sender → recipient pairs (WO-15) | Same fingerprint shape → same tool within 5 minutes, at least 3 times over at least 2 pairs; cap 0.6 |
+| `agent_new_peer_contact` | A sender messaging agents it was never seen messaging (WO-15) | Sender → recipient pairs against the learned `agent_peer_pairs` baseline; silent until a baseline exists and for senders new as a whole; cap 0.55 |
+| `agent_message_fanout` | One sender reaching many distinct agents at once (WO-15) | At least 8 distinct recipients inside 60 seconds; cap 0.6 |
+| `agent_shared_resource_chain` | One agent writes a shared resource and another reads it soon after, repeatedly (WO-15) | Write → read by a different agent within 30 minutes, at least 3 hand-offs; cap 0.65 |
 | `novel_motif` | Typed triangles and directed 3–4 cycles not in `relationship-motif-registry.json`, over extraction edges **and the tenant's canonical graph** | Closure rate relative to the graph average |
 | `schema_drift` | New event groups, new, dropped or retyped fields, new identifier fields | Field presence against the baseline profile |
 | `traffic_anomaly` | Hourly windows the ML `anomaly_detection` model flags | Model score > 0.5 on contract-shaped window features; requests carry `X-Service-Token` from `ML_SERVICE_TOKEN` for standalone serving |
@@ -148,6 +152,53 @@ unique visitors and revenue. Inputs the evidence cannot supply are sent as zero
 and listed in `unobserved_features` on the pattern. Scoring goes through the
 existing ML serving client (`/v1/predict/batch`) with a 10-second timeout and
 never fails a run. Flag: `PATTERN_DISCOVERY_ML_ENABLED`.
+
+**Agent communication.** The four `agent_*` communication kinds read stored
+agent communication observations (`detectors/communications.py`; metadata
+only, never a body), not the event store. The service reads the newest
+`max_events` rows by event time (`occurred_at`, not insertion time) inside the
+run's `window_hours`. The window is applied inside that bounded read, so
+recently imported history cannot crowd out current messages. It does this
+when `FEATURE_AGENT_COMMUNICATIONS` is on, or takes the rows inline as
+`communications`. Fan-out uses a sliding 60-second window with rolling
+recipient counts, linear in each sender's messages. New-peer detection indexes
+the learned baseline once per run (known peers per sender), so many senders
+never rescan it. An opaque message finds the
+recipient's first tool call at or after it by binary search over that
+recipient's sorted calls, so a long call history is never rescanned. A shared-resource hand-off pairs a read
+with the latest write of the same `resource_revision`; a read without a
+revision pairs with the latest write of any revision. Agents are `agent:<canonical id>` when the
+crosswalk resolved them, else `agent_ref:<runtime ref>`. When the read is
+disabled or fails, these kinds are unmeasured: their patterns are not aged on
+that run's absence, and the learned `agent_peer_pairs` baseline is kept as is.
+When the read succeeds, newly learned peer pairs are saved even on a run that
+did not otherwise update the baseline (coverage reports
+`baseline_peer_pairs`). Only the pairs a run learned are folded into the pairs
+stored at write time, so a pair removed while the run was going (subject
+erasure) is never written back.
+Agent 360 lists them under `communication_patterns`.
+
+Communication patterns carry agent identities and contact details, so they
+follow the agent communication routes' permission. A tenant caller without
+`agent_behavior` gets no communication pattern from any pattern read: list,
+detail, graph, entity context, lenses, overlay, stats, "what's new" and the
+three 360 sections. The same holds for `cross_domain` composites with a
+communication member, whether from this run or an earlier one: the composite
+repeats its members' titles, entities and references, so it is stored with
+`communication_derived` and hidden the same way. A pattern that a
+communication-derived duplicate was merged into inherits the flag while that
+duplicate's members show through it, across re-detection, and drops it again
+when the duplicate is withdrawn. Graph motifs never read agent communication
+edges (provenance `agent_communication`) or edges touching a `SharedResource`
+vertex, whoever runs discovery, because a motif stores its participants as an
+ordinary pattern; coverage reports how many were skipped as
+`graph.communication_edges_excluded`. Its review, curate, promote
+and deprecate calls on one answer `404`. The daily pattern notification goes
+to the ordinary inbox, which needs only `read`, so it counts
+communication-derived patterns without naming them. A run it starts neither reads communication observations nor
+creates these patterns. Coverage reports `communications.store` as
+`not_authorized`, and the kinds are left unmeasured. Workers and Kyber
+operators keep full visibility.
 
 ## Scoring and analyst feedback
 
@@ -236,6 +287,11 @@ any open or reviewed state --> deprecated --(re-detected)--> funnel
   The same holds per detector: `traffic_anomaly` patterns are not aged unless
   ML scoring ran (`scored` or `no_windows`), and `novel_motif` patterns are
   not aged when the graph read was unavailable (`coverage.aging.skipped_kinds`).
+  A selected `cross_domain` pass with too few input patterns counts as run
+  with no match (`skipped: insufficient_inputs`), so composites age once their
+  constituent patterns disappear. A pass where no constituent detector ran
+  (`kinds=["cross_domain"]` alone, or every constituent failed) stays
+  unmeasured (`skipped: no_constituent_detectors`) and ages nothing.
   The scheduled job reports such a run as failed so the jobs worker retries it.
 - Every write after the first is a compare-and-set on `revision`.
 
@@ -276,8 +332,10 @@ PostgreSQL when `PATTERN_DISCOVERY_TEST_DSN` is set. Storage policies are in
   are deleted, because one remaining entity would re-identify the erased one
   by difference. Run records listing a redacted pattern are deleted too, as
   are the subject's own `pattern_viewer_state` rows. A legal hold on
-  `discovered_patterns` skips the plane. Baselines and feedback carry no
-  subject keys.
+  `discovered_patterns` skips the plane. The baseline's learned agent contact
+  pairs (`agent_peer_pairs`) name agents, so every pair with the subject at
+  either end (`agent:` or `agent_ref:` form) is removed. The rest of the
+  baseline and the feedback rows carry no subject keys.
 - **Consent.** Per-entity reads (entity context, the three 360 sections, the
   Journey 360 lens and "what's new" for an entity scope) and promotion require an affirmative `analytics` consent receipt from the
   authoritative server store, the same rule Agent 360 applies before reading
@@ -311,7 +369,11 @@ projection) and counts the retry in `promotion.projection_retries`; with
 nothing incomplete it returns the pattern unchanged. Both projections are
 idempotent.
 
-Deprecating a promoted pattern soft-revokes its membership edges. Its Risk360
+Deprecating a promoted pattern soft-revokes its membership edges, including
+after a `failed` graph projection that may have written some memberships
+before stopping: every subject that received a signal is revoked, one failure
+does not stop the rest, and the report says `revoked`, `partial` or `failed`
+with counts. Its Risk360
 signals remain as attributed history owned by the risk plane. The conversion
 is also registered as the `pattern_discovery` producer in
 `intelligence.risk360.signals`. Risk360 and the Agent 360 canonical risk read
@@ -350,7 +412,13 @@ ids in a graph view (bare ids or `kind:id` keys, at most 500) and returns, per
 node, the visible patterns it belongs to. A member is linked to a shared
 attribute value only when the detector observed it with that value
 (`owners` in the shared-attribute evidence, at most 50 per value); records
-without owner sets draw no member-to-attribute edges.
+without owner sets draw no member-to-attribute edges. Likewise, `ACTS_FOR`
+edges are drawn only for the agent/principal pairs the agent detectors
+observed (`agent_principals`), and agent-to-agent edges only for observed
+`(source, relation, target)` links (`links`), labelled with the relation.
+Records without those draw principals attached to the pattern node
+(`INVOLVES_PRINCIPAL`) and no agent-to-agent edges, rather than inventing
+relationships.
 
 **Segment lenses** (`lenses.py`). The engine stores a `segment_profile` on
 each pattern: the share of its entities' events in each campaign, channel,
@@ -422,4 +490,10 @@ with discovery enabled gets patterns surfaced with no manual run. On-demand runs
   pattern lists them.
 - **Bounded reads.** A run reads at most `PATTERN_DISCOVERY_MAX_EVENTS` events
   and 20,000 graph edges. The stats listing and the cross-run context scan up
-  to 5,000 and 2,000 patterns per tenant respectively.
+  to 5,000 and 2,000 patterns per tenant respectively. The motif detector's
+  cycle search stops after 500,000 path expansions or 100,000 distinct cycles
+  and reports `cycles_truncated` in its stats; cycle counts are then lower
+  bounds. A truncated search marks `novel_motif` unmeasured for aging (it
+  appears in `coverage.aging.skipped_kinds`), and known cycle signatures keep
+  at least their learned baseline rate, because an unsearched cycle is not an
+  observed absence.

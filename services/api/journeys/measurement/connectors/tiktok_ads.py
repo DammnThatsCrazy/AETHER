@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from decimal import Decimal
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, has_configured_currency, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.tiktok_ads")
@@ -87,7 +87,7 @@ class TikTokAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(
             datetime(start.year, start.month, start.day, tzinfo=timezone.utc),
             datetime(end.year, end.month, end.day, 23, 59, 59, tzinfo=timezone.utc),
@@ -103,13 +103,20 @@ class TikTokAdsConnector(BaseConnector):
                 raise RuntimeError("TikTok Ads credentials unavailable")
             rows = await self._fetch_spend(start.date(), end.date())
             metrics_list: list[ExternalCampaignMetric] = []
+            account_currency: dict[str, Any] = {}
             for row in rows:
                 stat_date_str = str(row.get("stat_time_day", row.get("date", start.date().isoformat())))[:10]
                 period_start = datetime.combine(date.fromisoformat(stat_date_str), datetime.min.time()).replace(tzinfo=timezone.utc)
                 period_end = period_start + timedelta(days=1)
                 currency, currency_is_default = _resolve_billing_currency(
-                    self._config, row_currency=row.get("currency")
+                    self._config,
+                    row_currency=row.get("currency") or await self._account_currency_once(account_currency),
                 )
+                if currency_is_default:
+                    # Never assume a billing currency: a row the provider and the
+                    # account settings leave unpriced is rejected, not written as USD.
+                    note_unpriced_row(errors, "tiktok_ads")
+                    continue
                 source_tz = _resolve_source_timezone(self._config, row_timezone=row.get("timezone"))
                 raw_dimensions: dict[str, Any] = {
                     "stat_time_day": stat_date_str,
@@ -148,7 +155,7 @@ class TikTokAdsConnector(BaseConnector):
             conversion_records_written=0,
             touchpoint_records_written=0,
             errors=errors,
-            cursor_state={"last_sync_date": end.date().isoformat()},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": end.date().isoformat()}),
             started_at=started_at,
             completed_at=datetime.now(timezone.utc),
         )
@@ -161,6 +168,44 @@ class TikTokAdsConnector(BaseConnector):
             healthy=valid,
             status_message="Connected" if valid else "Invalid access token",
         )
+
+    async def _account_currency_once(self, memo: dict[str, Any]) -> Optional[str]:
+        """The advertiser's billing currency, fetched at most once per sync."""
+        if "value" not in memo:
+            memo["value"] = None
+            if not has_configured_currency(self._config):
+                try:
+                    memo["value"] = await self._fetch_account_currency()
+                except Exception as exc:  # noqa: BLE001 - lookup is best effort
+                    logger.warning("TikTok advertiser currency lookup failed: %s", exc)
+        return memo["value"]
+
+    async def _fetch_account_currency(self) -> Optional[str]:
+        """``GET advertiser/info`` returns the advertiser's ``currency``; the
+        integrated report does not echo it."""
+        import json
+
+        import aiohttp  # type: ignore[import]
+
+        advertiser_id = str(self._config.get("advertiser_id", ""))
+        url = f"https://business-api.tiktok.com/open_api/{_API_VERSION}/advertiser/info/"
+        params = {"advertiser_ids": json.dumps([advertiser_id]), "fields": json.dumps(["currency"])}
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                url,
+                params=params,
+                headers={"Access-Token": self._config.get("access_token")},
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                result = await resp.json()
+        if result.get("code") != 0:
+            return None
+        for advertiser in result.get("data", {}).get("list", []) or []:
+            if isinstance(advertiser, dict) and advertiser.get("currency"):
+                return str(advertiser["currency"])
+        return None
 
     async def validate_credentials(self) -> bool:
         return bool(self._config.get("access_token") and self._config.get("advertiser_id"))

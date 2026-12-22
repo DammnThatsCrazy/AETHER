@@ -8,10 +8,10 @@ status: experimental
 since_version: 0.1.0
 source_files: [packages/shared/acquisition-evidence.ts, packages/sdk/web/src/types.ts, packages/sdk/web/src/index.ts, packages/sdk/web/src/tracking/traffic-source-tracker.ts]
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:40b7cd21b1d10ed068e057f249964ceb67fd8f0be088df67205eea50ae96e8d7"
-  "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:392b73c57579e4b890252cd4cb79b804108467e69e720f5906723d4a3f2cd2c9"
-  "packages/sdk/web/src/types.ts": "sha256:ff3735a8abe9e88a71285646732366c2a071912089608ec84c87ed35aa7ab5cb"
-  "packages/shared/acquisition-evidence.ts": "sha256:deb3c17644361b9efae9580a03b6e77e7f153d6b5b59430a3495fa0064f77b7d"
+  "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"
+  "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
+  "packages/sdk/web/src/types.ts": "sha256:0b12cb075729098df014e453361ce3d42c47b016db643350bc8a44dfd03344a9"
+  "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
 ---
 
 # Campaign SDK Acquisition Evidence
@@ -39,6 +39,8 @@ interface AcquisitionEvidence {
   // Click IDs (preserved as evidence; not used for auto-resolution)
   clickIds?: {
     gclid?: string;
+    gbraid?: string;            // Google iOS app-campaign click (no gclid)
+    wbraid?: string;            // Google iOS web-to-app click (no gclid)
     fbclid?: string;
     msclkid?: string;
     ttclid?: string;
@@ -52,6 +54,7 @@ interface AcquisitionEvidence {
   referrerDomain?: string;
   landingPage?: string;
   referralToken?: string;     // opaque aether_ref value; verified server-side
+  clickToken?: string;        // opaque signed `ae` email click token; verified server-side
   entryMethod?: string;       // how the entry evidence was physically observed (web_referrer, android_install_referrer, ios_universal_link, ...)
   destinationDomain?: string; // host of the destination the user LANDED on (deep/universal link host); never the referrer
   destinationPathHash?: string; // one-way hash of the destination path when path privacy is configured
@@ -87,17 +90,18 @@ interface TrafficSourceData {
   utmTerm?: string | null;
   utmContent?: string | null;
   referralToken?: string | null;
+  clickToken?: string | null;
   clickIds: Record<string, string>;
   landingPage: string;
 }
 ```
 
-The tracker reads `referralToken` directly from the `aether_ref` query parameter and forwards it unchanged. `TrafficSourceData` intentionally has no classified channel, provider, product, or actor fields.
+The tracker reads `referralToken` directly from the `aether_ref` query parameter and forwards it unchanged. It reads `clickToken` from the `ae` query parameter only when the value has the signed `v<ver>.<payload>.<sig>` shape, so a tenant's own unrelated `ae` parameter is ignored. Both typed fields are the only carriers: the token is stripped from the transmitted landing page and page URLs. `TrafficSourceData` intentionally has no classified channel, provider, product, or actor fields.
 
 ## Shared helper
 
 ```typescript
-import { evidenceFromSearchParams, ACQUISITION_EVIDENCE_SCHEMA_VERSION } from '@aether/shared';
+import { evidenceFromSearchParams, ACQUISITION_EVIDENCE_SCHEMA_VERSION } from '@olympuslabs/aether-shared';
 
 // For integrations that need the shared schema-versioned representation:
 const evidence = evidenceFromSearchParams(new URLSearchParams(window.location.search));
@@ -123,4 +127,5 @@ The web SDK applies the same rule to `context.trafficSource`: it captures `aethe
 - `canonicalCampaignId` is validated server-side against tenant ownership; a forged UUID is rejected.
 - Click IDs are stored as evidence but do not trigger auto-resolution without a registered alias.
 - `referralToken` is opaque to the SDK. Its presence does not assert a campaign, AI provider, product, referring actor, or verification level. The server must verify the token before deriving any of those dimensions.
-- Never log `referralToken`, `externalCampaignId`, or `canonicalCampaignId` values in client-side error reporters.
+- `clickToken` is opaque to the SDK. The iOS and Android SDKs (and React Native, which delegates to them) capture it from deep and universal links the same way. The server verifies tenant, signature and expiry at ingestion, persists only a seal bound to that event, and attributes the visit to the email recipient only with identity-stitching consent, on the first device that opens the link, and never when the visitor and the recipient are both known and are different people (forwarded link).
+- Never log `referralToken`, `clickToken`, `externalCampaignId`, or `canonicalCampaignId` values in client-side error reporters.

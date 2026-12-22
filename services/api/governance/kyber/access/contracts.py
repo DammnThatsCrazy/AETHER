@@ -42,7 +42,7 @@ SessionStatus = Literal[
 #: Which authentication factors a session actually presented. Authority
 #: sessions require at minimum google_oidc + webauthn + device_proof.
 AuthenticationMethod = Literal[
-    "google_oidc", "webauthn", "device_proof", "device_grant", "bootstrap"
+    "google_oidc", "webauthn", "device_proof", "device_grant", "bootstrap", "agent_key"
 ]
 
 #: Coarse strength band derived from the presented methods.
@@ -145,6 +145,11 @@ class WorkforcePrincipal(BaseModel):
     @property
     def is_active(self) -> bool:
         return self.employment_status == "active" and self.kyber_enabled
+
+    @property
+    def is_agent(self) -> bool:
+        """True for the platform agent, which is not a person."""
+        return self.metadata.get("kind") == "agent"
 
 
 class WorkforceInvitation(BaseModel):

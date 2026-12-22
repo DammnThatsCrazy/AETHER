@@ -17,6 +17,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from contextvars import ContextVar
 from typing import Any, Optional
 
 from shared.common.common import ConflictError
@@ -289,6 +290,7 @@ class VertexType:
     # ── Agent Lifecycle — Task / Tool / Outcome vertices (additive) ──────
     TASK = "Task"                            # A unit of work assigned to an agent
     TOOL = "Tool"                            # An external tool or capability called by an agent
+    SHARED_RESOURCE = "SharedResource"       # WO-15: a document, board or store agents write and read
     OUTCOME = "Outcome"                      # Terminal result of a task/execution
     POLICY = "Policy"                        # A governance or budget policy evaluated
     CAPABILITY = "Capability"                # A granted capability scoped to an agent
@@ -474,6 +476,11 @@ class EdgeType:
     REFERENCES_DELEGATION_RECORD = "REFERENCES_DELEGATION_RECORD"  # ActionRecord → canonical Delegation, correlation only
     CORRELATED_WITH_ECONOMIC_RECORD = "CORRELATED_WITH_ECONOMIC_RECORD"  # ActionRecord → PaymentIntent|SettlementEvent
     CORRELATED_ACROSS_SOURCES = "CORRELATED_ACROSS_SOURCES"  # ActionRecord → ActionRecord, proven cross-role join (evidence-classed)
+    # WO-15 agent communication (durable, one edge per pair; messages stay in
+    # agent_communication_observations, never one edge per message).
+    MESSAGED = "MESSAGED"                  # Agent → Agent (observed direct or group message)
+    WROTE_RESOURCE = "WROTE_RESOURCE"      # Agent → SharedResource (observed write, with revision)
+    READ_RESOURCE = "READ_RESOURCE"        # Agent → SharedResource (observed read, with revision)
 
     # Decision & Outcome Intelligence OODA loop
     HAS_RECOMMENDATION = "HAS_RECOMMENDATION"
@@ -836,6 +843,14 @@ class EdgeType:
     FUNDS_AGENT                 = "FUNDS_AGENT"                  # Human → Agent (H2A)
     OVERRIDES_AGENT             = "OVERRIDES_AGENT"              # Human → Agent (H2A)
     REVOKES_TRADING_AUTHORITY   = "REVOKES_TRADING_AUTHORITY"    # Human → Agent (H2A)
+    # ── Trading observability (WO-18) — reported relationships, outside actor
+    # layers. Keyed per relationship, never per order: they show that a role
+    # existed, not how many trades it covered.
+    ACTED_ON_PORTFOLIO          = "ACTED_ON_PORTFOLIO"           # Human/Agent → TradingAccount (reported actor)
+    OWNS_REPORTED_PORTFOLIO     = "OWNS_REPORTED_PORTFOLIO"      # Human/Agent → TradingAccount (reported owner)
+    PORTFOLIO_ROUTED_VIA        = "PORTFOLIO_ROUTED_VIA"         # TradingAccount → App/Protocol/MarketVenue/Venue
+    PORTFOLIO_REFERENCES_INSTRUMENT = "PORTFOLIO_REFERENCES_INSTRUMENT"  # TradingAccount → Instrument
+    PORTFOLIO_USES_WALLET       = "PORTFOLIO_USES_WALLET"        # TradingAccount → Wallet
     RECOMMENDS_TRADE_TO         = "RECOMMENDS_TRADE_TO"          # Agent → Human (A2H)
     WARNS                       = "WARNS"                        # Agent → Human (A2H)
     REQUESTS_MARGIN_FROM        = "REQUESTS_MARGIN_FROM"         # Agent → Human (A2H)
@@ -2415,6 +2430,55 @@ class _NeptuneGraphBackend:
 # GRAPH CLIENT (public API — auto-selects backend)
 # ═══════════════════════════════════════════════════════════════════════════
 
+# ── Communication metadata on graph reads (WO-15) ───────────────────────────
+#
+# Edges projected from agent communication carry ``provenance:
+# agent_communication`` and name who messaged whom, which tool or shared
+# resource an agent used, and the observation behind it. That metadata needs
+# the ``agent_behavior`` permission, the same as the communication routes, on
+# every graph read, not only on those routes. The auth middleware sets this
+# per request: denied for every HTTP request until the caller is
+# authenticated, then the caller's permission. Work with no request (workers,
+# projectors, analysis jobs) is unaffected.
+COMMUNICATION_PROVENANCE = "agent_communication"
+_COMMUNICATION_GRAPH_ACCESS: ContextVar[Optional[bool]] = ContextVar(
+    "graph_communication_access", default=None)
+
+
+def set_communication_graph_access(allowed: bool) -> None:
+    """Set whether graph reads in this request may return communication metadata."""
+    _COMMUNICATION_GRAPH_ACCESS.set(bool(allowed))
+
+
+def communication_graph_access() -> bool:
+    allowed = _COMMUNICATION_GRAPH_ACCESS.get()
+    return True if allowed is None else allowed
+
+
+def is_communication_edge(edge: "Edge") -> bool:
+    props = getattr(edge, "properties", None) or {}
+    return props.get("provenance") == COMMUNICATION_PROVENANCE
+
+
+def _visible_edges(edges: list["Edge"]) -> list["Edge"]:
+    if communication_graph_access():
+        return edges
+    return [e for e in edges if not is_communication_edge(e)]
+
+
+def _visible_vertex(vertex: Optional["Vertex"]) -> Optional["Vertex"]:
+    # A shared-resource vertex exists only because agents communicated through it.
+    if vertex is None or communication_graph_access():
+        return vertex
+    return None if vertex.vertex_type == VertexType.SHARED_RESOURCE else vertex
+
+
+def _visible_vertices(vertices: list["Vertex"]) -> list["Vertex"]:
+    if communication_graph_access():
+        return vertices
+    return [v for v in vertices if v.vertex_type != VertexType.SHARED_RESOURCE]
+
+
 class GraphClient:
     """
     Async graph client with automatic backend selection.
@@ -2530,7 +2594,7 @@ class GraphClient:
     async def get_vertex(self, vertex_id: str) -> Optional[Vertex]:
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_vertex(vertex_id)  # type: ignore[union-attr]
+        return _visible_vertex(await self._backend.get_vertex(vertex_id))  # type: ignore[union-attr]
 
     async def get_vertex_for_tenant(
         self, tenant_id: str, vertex_id: str,
@@ -2540,9 +2604,9 @@ class GraphClient:
             return None
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_vertex_for_tenant(  # type: ignore[union-attr]
+        return _visible_vertex(await self._backend.get_vertex_for_tenant(  # type: ignore[union-attr]
             tenant_id, vertex_id
-        )
+        ))
 
     async def delete_vertex_if_orphaned(
         self,
@@ -2566,9 +2630,23 @@ class GraphClient:
     ) -> list[Vertex]:
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_neighbors(  # type: ignore[union-attr]
-            vertex_id, edge_type, direction, include_revoked
-        )
+        if communication_graph_access():
+            return await self._backend.get_neighbors(  # type: ignore[union-attr]
+                vertex_id, edge_type, direction, include_revoked
+            )
+        # Without communication access a neighbour reached only through a
+        # communication edge is not a neighbour: walk the visible edges.
+        seen: set[str] = set()
+        out: list[Vertex] = []
+        for edge in await self.get_edges(vertex_id, edge_type, direction, include_revoked):
+            other = edge.to_vertex_id if edge.from_vertex_id == vertex_id else edge.from_vertex_id
+            if other in seen:
+                continue
+            seen.add(other)
+            vertex = await self.get_vertex(other)
+            if vertex is not None:
+                out.append(vertex)
+        return out
 
     async def k_hop_neighbors(
         self,
@@ -2590,8 +2668,9 @@ class GraphClient:
             await self.connect()
         backend = self._backend  # type: ignore[union-attr]
 
-        # Neptune path: single Gremlin traversal avoids N+1 round-trips
-        if isinstance(backend, _NeptuneGraphBackend):
+        # Neptune path: single Gremlin traversal avoids N+1 round-trips. Without
+        # communication access, walk the visible edges instead (below).
+        if isinstance(backend, _NeptuneGraphBackend) and communication_graph_access():
             return await backend.k_hop_neighbors(vertex_id, max_depth, direction, max_results)
 
         # In-memory path: iterative BFS
@@ -2603,7 +2682,7 @@ class GraphClient:
                 break
             next_frontier: list[str] = []
             for vid in frontier:
-                neighbours = await backend.get_neighbors(vid, direction=direction)
+                neighbours = await self.get_neighbors(vid, direction=direction)
                 for v in neighbours:
                     if v.vertex_id not in visited:
                         visited.add(v.vertex_id)
@@ -2625,9 +2704,9 @@ class GraphClient:
     ) -> list[Edge]:
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_edges(  # type: ignore[union-attr]
+        return _visible_edges(await self._backend.get_edges(  # type: ignore[union-attr]
             vertex_id, edge_type, direction, include_revoked
-        )
+        ))
 
     async def get_edges_for_tenant(
         self,
@@ -2649,12 +2728,13 @@ class GraphClient:
             return [], False
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_edges_for_tenant(  # type: ignore[union-attr]
+        edges, truncated = await self._backend.get_edges_for_tenant(  # type: ignore[union-attr]
             tenant_id,
             limit,
             edge_types=edge_types,
             include_revoked=include_revoked,
         )
+        return _visible_edges(edges), truncated
 
     async def get_all_vertices(self, limit: int = 1000) -> list[Vertex]:
         """Unscoped read across every tenant. Prefer ``get_vertices_for_tenant``.
@@ -2667,7 +2747,7 @@ class GraphClient:
         """
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_all_vertices(limit)  # type: ignore[union-attr]
+        return _visible_vertices(await self._backend.get_all_vertices(limit))  # type: ignore[union-attr]
 
     async def get_vertices_for_tenant(
         self, tenant_id: str, limit: int = 1000, *, vertex_type: Optional[str] = None
@@ -2686,9 +2766,9 @@ class GraphClient:
             return []
         if self._backend is None:
             await self.connect()
-        return await self._backend.get_vertices_for_tenant(  # type: ignore[union-attr]
+        return _visible_vertices(await self._backend.get_vertices_for_tenant(  # type: ignore[union-attr]
             tenant_id, limit, vertex_type=vertex_type
-        )
+        ))
 
     async def delete_tenant_data(self, tenant_id: str) -> int:
         """Erase only graph projection data owned by one tenant.

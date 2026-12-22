@@ -47,6 +47,7 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from shared.common.common import utc_now
@@ -87,6 +88,22 @@ _REVOKE_OPERATIONS = frozenset({"edge_expired", "edge_tombstoned", "identity_spl
 _NODE_OPERATIONS = frozenset(
     {"node_created", "node_versioned", "node_tombstoned", "node_restored"}
 )
+
+
+async def _tenant_mode(tenant_id: Optional[str]) -> str:
+    """The global mode, raised to ``enforce`` for a parity-verified tenant
+    while the global mode is ``shadow`` (C2 auto-enforcement)."""
+    mode = _gateway_mode()
+    if mode != "shadow":
+        return mode
+    try:
+        from config.settings import settings
+        from graph.temporal360.enforcement import effective_mode
+
+        return await effective_mode(
+            mode, tenant_id, auto_enforce=settings.temporal_observatory.auto_enforce_on_parity)
+    except Exception:  # promotion lookup failure keeps shadow behaviour
+        return mode
 
 
 def _gateway_mode() -> str:
@@ -237,7 +254,7 @@ class GraphMutationGateway:
         off-mode byte-identical / digest-parity invariant is preserved unchanged
         for every caller that does not opt in.
         """
-        mode = mode_override if mode_override in _MODES else _gateway_mode()
+        mode = mode_override if mode_override in _MODES else await _tenant_mode(intent.tenant_id)
         if intent.vertex is not None:
             await self._check_vertex_owner(intent)
         if mode == "off":
@@ -892,7 +909,49 @@ class GraphReplayState:
     digest: str
 
 
-def replay_state(records: Iterable[dict]) -> GraphReplayState:
+class _ReplayBackend(_InMemoryGraphBackend):
+    """In-memory backend for ledger replay, with an edge-key index.
+
+    The base backend scans every stored edge on each revocation, which made
+    replay O(n²) in the ledger length (C2 benchmark: 100k mutations took ~40x
+    the 10k time). Replay only appends and revokes, so an index keyed by
+    ``(from, to, edge_type)`` gives the identical result in O(1) per row.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(enforce_ownership=False)
+        self._edge_index: dict[tuple[str, str, str], list[Edge]] = {}
+
+    async def add_edge(self, edge: Edge) -> None:
+        self._edges.append(edge)
+        self._edge_index.setdefault(
+            (edge.from_vertex_id, edge.to_vertex_id, edge.edge_type), []
+        ).append(edge)
+
+    async def revoke_edge(
+        self,
+        from_vertex_id: str,
+        to_vertex_id: str,
+        edge_type: str,
+        reason: str,
+        tenant_id: Optional[str] = None,
+    ) -> int:
+        from shared.graph.graph import _is_revoked_marker
+
+        revoked_at = datetime.now(timezone.utc).isoformat()
+        count = 0
+        for edge in self._edge_index.get((from_vertex_id, to_vertex_id, edge_type), ()):
+            if tenant_id is not None and str(edge.properties.get("tenant_id")) != str(tenant_id):
+                continue
+            if not _is_revoked_marker(edge.properties.get("revoked")):
+                edge.properties["revoked"] = True
+                edge.properties["revoked_at"] = revoked_at
+                edge.properties["revoke_reason"] = reason
+            count += 1
+        return count
+
+
+def replay_state(records: Iterable[dict], initial: Optional[GraphReplayState] = None) -> GraphReplayState:
     """Replay ledger rows into a fresh in-memory graph and RETURN THE STATE.
 
     The knowledge-time substrate behind the ``graph_history_replay`` authority
@@ -902,7 +961,17 @@ def replay_state(records: Iterable[dict]) -> GraphReplayState:
     Pure read: never mutates canonical state; the same records always produce
     the same state and digest.
     """
-    backend = _InMemoryGraphBackend(enforce_ownership=False)
+    backend = _ReplayBackend()
+    if initial is not None:
+        # Resume from a checkpoint: copies, so the checkpoint is never mutated.
+        for vertex_id, vertex in initial.vertices.items():
+            backend._vertices[vertex_id] = Vertex(
+                vertex_type=vertex.vertex_type, vertex_id=vertex.vertex_id,
+                properties=dict(vertex.properties))
+        for edge in initial.edges:
+            _drive(backend.add_edge(Edge(
+                edge_type=edge.edge_type, from_vertex_id=edge.from_vertex_id,
+                to_vertex_id=edge.to_vertex_id, properties=dict(edge.properties))))
     _apply_records(backend, records)
     return GraphReplayState(
         vertices=dict(backend._vertices),

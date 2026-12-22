@@ -100,7 +100,7 @@ These are measurements, each tied to a ledger row.
   config that includes 93 TypeScript files under `tests/`, and no workflow,
   Makefile target, package script or suite registers it. Run by hand on
   2026-10-09 it executed 74 files (580 tests) green, 10 files failed to resolve
-  `@aether/web`, and 9 were skipped. This is a verification gap before it is
+  `@olympuslabs/aether-web`, and 9 were skipped. This is a verification gap before it is
   dead weight. Status: #741 registered them as the PR-lane suite
   `functionality-proof-ts` (84 files / 666 tests green, 9 skipped by
   `describe.skip`); the next step is to map each file's invariant to a proof
@@ -157,6 +157,8 @@ These are measurements, each tied to a ledger row.
   `delivery-unread-settings-flags-pending`. `DELIVERY_WEBHOOK_SIGNING_SECRET`
   followed later: callbacks now verify only with the delivering channel's own
   secret, so the platform-wide fallback had no reader and was deleted.
+  New blocks follow the same rule: every field of `AIVisibilityConfig` (WO-16)
+  is read by the AI visibility mount, probes, scheduler or harness.
 - **Backend code nothing mounts.** Import-graph reachability from `main.py`, the
   packages loaded by name and every script, workflow or Dockerfile that names a
   module (descriptive registries, docs, tests and a script's path or checklist
@@ -273,6 +275,10 @@ New capability flags are added default-off and must be read by code
 None is a profile. Staging turns them on through the release manifest's
 `task_environment`, not a new deployment posture.
 
+`AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30, `0` disables) is a
+retention setting, not a flag. It only takes effect where the existing
+`AETHER_AGENT_BEHAVIOR_JOBS_ENABLED` worker runs, and that stays off by default.
+
 **Staging holds.** A push to `main` builds an immutable release and, through
 `deploy.yml`, rolls it out to staging only when the repository variable
 `STAGING_RUNTIME_ENABLED` is `true`. The weekday timer deploys the newest release
@@ -295,7 +301,7 @@ explanation, action, outcome.
 | Archive or remove | dead routes, duplicate pages, old terminology, unused feature flags and deployment profiles, old docs manifests, stale fixtures, duplicate graph mocks, duplicate 360 components, obsolete naming layers, legacy Audience and Campaign terminology, abandoned proofs of concept, implementation-detail tests, docs checks unrelated to changed code |
 
 [`config/service_classification.yaml`](../../../../config/service_classification.yaml)
-binds one class and one runtime-spine stage to each of the 147 backend service
+binds one class and one runtime-spine stage to each of the 158 backend service
 directories, and `scripts/validate_service_classification.py` (run by
 `make repo-doctor` and as the `service_classification` router check in every
 PR-lane plan) fails when a directory that holds Python source has no entry, an
@@ -305,10 +311,10 @@ only `__pycache__` is not a service. `--report` prints counts per class.
 
 The first pass is **proposed**, derived from each package's own docstring and the
 lists above, and is not a readiness claim. It was 51 core, 47 beta, 33
-experimental, 9 internal and 2 deprecated (`resolution`, `social`). It is now 51
-core, 49 beta, 37 experimental, 10 internal and 0 deprecated
+experimental, 9 internal and 2 deprecated (`resolution`, `social`). It is now 52
+core, 52 beta, 44 experimental, 10 internal and 0 deprecated
 (`validate_service_classification.py --report`). The latest addition is
-`pattern_discovery` (experimental, intelligence). The maintainer reviews and edits
+`ai_visibility` (experimental, intelligence; WO-16). The maintainer reviews and edits
 it like any other change; a reclassification is a one-line diff. The same binding
 for frontend apps and shared packages is the next registry step.
 

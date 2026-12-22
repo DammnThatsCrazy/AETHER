@@ -553,6 +553,7 @@ class PaymentRailsService:
                         tenant_id, adapter, event, prior_session
                     )
             await self._record_commerce_adjustment_evidence(tenant_id, adapter, event)
+            await self._record_subscription_contract(tenant_id, adapter, event)
             # A legitimate duplicate retry is a completed delivery — never rebilled.
             await self._receipt_advance(tenant_id, rid, ReceiptStage.COMPLETED,
                                         verification_state="duplicate")
@@ -570,6 +571,7 @@ class PaymentRailsService:
                     "disposition": "rejected", "receipt_id": rid}
 
         await self._record_commerce_adjustment_evidence(tenant_id, adapter, event)
+        await self._record_subscription_contract(tenant_id, adapter, event)
 
         # Side records (never funding sessions themselves).
         deposit_address = adapter.extract_deposit_address(tenant_id, event)
@@ -732,6 +734,29 @@ class PaymentRailsService:
                 currency=str(adjustment["currency"]),
                 occurred_at=str(adjustment["occurred_at"]),
             )
+
+    async def _record_subscription_contract(
+        self,
+        tenant_id: str,
+        adapter: PaymentRailAdapter,
+        event: ParsedProviderEvent,
+    ) -> None:
+        """Account subscription contract from a signature-verified Stripe event."""
+        if event.source != "webhook" or adapter.provider_name != "stripe":
+            return
+        from value.commerce.subscription_contracts import (
+            SUBSCRIPTION_EVENT_TYPES,
+            record_stripe_subscription_event,
+        )
+
+        if str(event.event_type or "") not in SUBSCRIPTION_EVENT_TYPES:
+            return
+        await record_stripe_subscription_event(
+            tenant_id,
+            event_type=str(event.event_type),
+            provider_event_id=str(event.provider_event_id),
+            payload=event.payload,
+        )
 
     # ── Receipt lifecycle helpers (best-effort; never break the flow) ─────────
 

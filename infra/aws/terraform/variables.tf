@@ -63,10 +63,10 @@ variable "enable_access_mcp_repository" {
   default     = false
   validation {
     condition = !var.enable_access_mcp_repository || (
-      var.deployment_profile == "production" &&
-      var.environment == "production"
+      (var.deployment_profile == "production" && var.environment == "production") ||
+      (var.deployment_profile == "staging" && var.environment == "staging")
     )
-    error_message = "The globally named aether-access-mcp ECR repository has one persistent owner: deployment_profile=production and environment=production."
+    error_message = "The aether-access-mcp ECR repository has one persistent owner per account: deployment_profile=production with environment=production, or deployment_profile=staging with environment=staging."
   }
 }
 
@@ -77,11 +77,13 @@ variable "enable_access_mcp" {
   validation {
     condition = !var.enable_access_mcp || (
       var.enable_access_mcp_repository &&
-      var.deployment_profile == "production" &&
-      var.environment == "production" &&
+      (
+        (var.deployment_profile == "production" && var.environment == "production") ||
+        (var.deployment_profile == "staging" && var.environment == "staging")
+      ) &&
       can(regex("^sha256:[0-9a-f]{64}$", var.access_mcp_image_digest))
     )
-    error_message = "enable_access_mcp requires enable_access_mcp_repository=true, deployment_profile=production, environment=production, and an immutable access_mcp_image_digest."
+    error_message = "enable_access_mcp requires enable_access_mcp_repository=true, the production or staging state owner, and an immutable access_mcp_image_digest."
   }
 }
 
@@ -95,10 +97,26 @@ variable "enable_access_mcp_oauth" {
   }
 }
 
+variable "enable_access_mcp_dcr" {
+  type        = bool
+  description = "Opt in to MCP client self-registration (Auth0 Dynamic Client Registration and Client ID Metadata Documents). Registered hosts are third-party clients whose only access is a read-only default grant on the MCP audience. Requires enable_access_mcp_oauth."
+  default     = false
+  validation {
+    condition     = !var.enable_access_mcp_dcr || var.enable_access_mcp_oauth
+    error_message = "enable_access_mcp_dcr requires enable_access_mcp_oauth."
+  }
+}
+
 variable "enable_access_continuations" {
   type        = bool
   description = "Opt in to the existing tenant continuation authority on the API task for bounded Access Kit create/get calls. Defaults off."
   default     = false
+}
+
+variable "enable_agent_deployment_registry" {
+  type        = bool
+  description = "Run the agent deployment registry (signed agent events and attestation-key registration) on production-profile tasks. On by default, matching config/release/feature_flags/production.yaml; staging is driven by the release manifest."
+  default     = true
 }
 
 variable "access_mcp_image_digest" {
@@ -617,12 +635,56 @@ variable "platform_operator_tenant_ids" {
 variable "kyber_google_hosted_domain" {
   type        = string
   description = "Google Workspace domain accepted by the Kyber workforce OIDC flow"
-  default     = "olympuslabs.ai"
+  default     = "olympuslabsml.com"
 
   validation {
     condition     = can(regex("^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,}$", lower(trimspace(var.kyber_google_hosted_domain))))
-    error_message = "kyber_google_hosted_domain must be a concrete DNS domain such as olympuslabs.ai."
+    error_message = "kyber_google_hosted_domain must be a concrete DNS domain such as olympuslabsml.com."
   }
+}
+
+variable "kyber_bootstrap_founder_email" {
+  type        = string
+  description = "Google Workspace email of the Kyber founder. Its first Google sign-in into an empty workforce creates the founder principal (once; a durable marker closes the path). Empty disables founder-on-first-sign-in."
+  default     = ""
+}
+
+# Auth0 social sign-in credentials for tenants and end users (Google, Apple).
+# Supplied from CI secrets; a provider is enabled only when its credentials
+# are present, in every lane.
+variable "auth0_google_client_id" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "auth0_google_client_secret" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "auth0_apple_client_id" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "auth0_apple_client_secret" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "Sign in with Apple private key (.p8 content)"
+}
+
+variable "auth0_apple_team_id" {
+  type    = string
+  default = ""
+}
+
+variable "auth0_apple_key_id" {
+  type    = string
+  default = ""
 }
 
 variable "api_cors_origins" {
@@ -761,6 +823,25 @@ variable "lead_notification_email" {
   validation {
     condition     = can(regex("^[^@\\s,]+@[a-z0-9.-]+\\.[a-z]{2,}$", lower(var.lead_notification_email)))
     error_message = "lead_notification_email must be a plain email address."
+  }
+}
+
+variable "feature_secrets_enabled" {
+  type        = list(string)
+  description = "Optional feature key secrets the backend tasks mount: work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password, dune-api-key. List one only after aether/<name> holds a value and is imported into state."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for name in var.feature_secrets_enabled : contains([
+        "work-evidence-signing-key",
+        "serpapi-api-key",
+        "dataforseo-login",
+        "dataforseo-password",
+        "dune-api-key",
+      ], name)
+    ]) && length(distinct(var.feature_secrets_enabled)) == length(var.feature_secrets_enabled)
+    error_message = "feature_secrets_enabled may list each of work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password and dune-api-key at most once."
   }
 }
 

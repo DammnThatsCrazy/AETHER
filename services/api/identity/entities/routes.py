@@ -109,6 +109,10 @@ async def create_entity(
                 "tenant_id": tenant.tenant_id,
                 "entity_type": body.entity_type,
                 "display_name": body.display_name,
+                # Distinguishes an explicit tenant registration from a
+                # person identity resolution projected on its own.
+                "tenant_registered": True,
+                "registration_source": "tenant_api",
             },
         ),
         operation="node_versioned",

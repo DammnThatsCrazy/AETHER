@@ -496,6 +496,41 @@ def _apply_evidence(
     return result
 
 
+_SUMMARY_TAIL_LINES = 15
+
+
+def render_summary(result: dict[str, Any], *, output_path: Path | None = None) -> str:
+    """A short, human verdict naming every check that did not pass.
+
+    The JSON document can run to thousands of lines of per-check output, so a
+    reader who only sees its end (``| tail``, a truncated CI log) used to lose
+    which check failed. This summary is written after the JSON, on stderr, so
+    it is always the last thing shown while stdout stays parseable JSON.
+    """
+    status = str(result.get("status") or "UNKNOWN")
+    lines = [f"verification disposition: {status}"]
+    if result.get("reason"):
+        lines.append(f"  reason: {result['reason']}")
+    checks = [c for c in result.get("checks") or [] if isinstance(c, dict)]
+    advisory = [c for c in result.get("advisory_failures") or [] if isinstance(c, dict)]
+    not_passed = [c for c in checks if c.get("status") not in {"PASS", "PLANNED"}]
+    if checks:
+        passed = sum(1 for c in checks if c.get("status") == "PASS")
+        lines.append(f"  checks: {passed}/{len(checks)} passed")
+    for label, group in (("blocking failure", not_passed), ("advisory failure", advisory)):
+        for check in group:
+            command = " ".join(str(part) for part in check.get("command") or [])
+            lines.append(
+                f"  {label}: {check.get('check_id')} [{check.get('status')}"
+                f", exit {check.get('returncode')}] {command}".rstrip()
+            )
+            tail = str(check.get("output_tail") or "").rstrip().splitlines()[-_SUMMARY_TAIL_LINES:]
+            lines.extend(f"    | {line}" for line in tail)
+    if output_path is not None:
+        lines.append(f"  full evidence: {output_path}")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="git revision used for changed-path discovery")
@@ -554,6 +589,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             json.dumps(_hosted_runtime_evidence(result, elapsed_seconds), indent=2) + "\n",
             encoding="utf-8",
         )
+    sys.stdout.flush()
+    sys.stderr.write(render_summary(result, output_path=args.output))
+    sys.stderr.flush()
     return 0 if result["status"] in {"PASS", "PASS_WITH_DEGRADATION", "PLANNED"} else 1
 
 

@@ -93,6 +93,12 @@ def _recency_decay(occurred_at, newest_at) -> float:
     return 0.5 ** (age_days / _HALF_LIFE_DAYS)
 
 
+#: Public reducer weighting terms, so read models reproduce the exact decay
+#: the Gold entity reducer applied instead of re-deriving their own.
+REDUCER_HALF_LIFE_DAYS = _HALF_LIFE_DAYS
+recency_decay = _recency_decay
+
+
 def _eligibility_weight(status: ObservationStatus) -> float:
     return {ObservationStatus.CLASSIFIED: 1.0, ObservationStatus.PARTIAL: 0.5}.get(status, 0.0)
 

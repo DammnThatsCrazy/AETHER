@@ -11,13 +11,21 @@ canonical_owner: commerce@aether
 estimated_read_minutes: 45
 toc_depth: 3
 reviewed_source_commits:
+  - commit: "d1173be9"
+    reason: "Reviewed the slot cap lift: exact, complete Location360 related joins, Support360 participants and conversation history, Commerce360 product risk and directly evidenced Account360 risk now read available with their limit kept as a disclosed limitation; truncated, incomplete or invalid reads stay degraded. Build spec statements are unchanged."
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - {'commit': '01beec62', 'reason': 'Reviewed 01beec62: Outcome360 accepts entity subjects matching only same-id human (user) outcome rows, and Profile360 value_summary / economic_value_context bind it for entity subjects; this document needs no other change.'}
+  - {'commit': '547276e8', 'reason': 'Reviewed f28b09f3..547276e8 (Codex review follow-ups on #882): expiring, releasable objective-repair lease; Profile360 value freshness bound to computed economic results and AI execution facts (conversions no longer advance it); full staging Access Kit MCP state carried through lifecycle wake/sleep plans with a stricter Terraform agreement guard; W3 leak check across slot states and admin key for reconciliation. Docs describing these behaviors are updated; the rest need no change.'}
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the Experience 360 commerce paragraph for campaign scope validation and profile alias reads.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "packages/sdk/server/src/agent-telemetry.ts": "sha256:6f93c34a5fce45f690b7daa8bf2b8771f7331af6fc1fc15c6f7ff649c3b11903"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:1dcf0c126f477760a98c6877653edd4a9a19bb4d1ba78f5b94a77ef15bf51d1b"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/economic.py": "sha256:97ae74cc0595758a6bfc23ff9be140a442dd445ca193ea84b5df63327c3de976"
+  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:174eacf761d8001ead402048f51bc82981fa91aa14dd035de0fbec66d6856999"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
+  "services/api/actions/agent/economic.py": "sha256:57db261d861b4a7cef64b7092b78cdff7d274ce0040400e30f1de4fd75f2da73"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -25,22 +33,34 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/connectors/integrations/providers/payment_rails/models.py": "sha256:f2d1ff390c71a12585f368c9c8f4790086c299743bf17c2394960a1636e3898a"
-  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:aa4aa6ff322f85cf36c933079f20dd62820fca4e4a4ce7ff9bacdfd8419bf1db"
-  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:740b01479ca0ea5104850140eb269cfef35b9c60b4b848d0b0bd0ad7eecb3905"
-  "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
-  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:7b6d7d2323a5646c0f7a7093e7ae256f943c70af07557080ef5949d09d07e5d8"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
+  "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
+  "services/api/identity/profile/agent.py": "sha256:2b61b764301b8767ea6ee7cd8ee99b3abaa53b336f644d0597401d32f5504982"
+  "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/value/commerce/": "sha256:a23de7b3fd18ecf25fa78e7da791916c4b881c009cc03047b7a545d554c80cd7"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:4779d93a36e749fd3320c2c0039228f73e6e909be63ef4518bbb0455c117c1af"
-  "services/api/value/economic/journey_operation_evidence.py": "sha256:075dd15490f0ead55d8eaaae0c88580d7ea496b1173da190e28c3459ff74cb29"
+  "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
+  "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
-  "services/api/value/x402/": "sha256:61d9f14062b059ef88a54e8ebd88b6ff4811fb76c5403bbc0bac1840de5d09fc"
+  "services/api/value/x402/": "sha256:4cd3b8c9b93865ae75dec21d750a8516b0a9e39b8908eb5bdd05ee82d6f7dcbc"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
 ---
 # Aether Agentic Commerce — Day-1 Build Specification
+
+> **Superseded in part by [ADR-012](decisions/ADR-012-observation-only-everywhere.md).**
+> Aether is observation-only. The control-plane parts of this spec — 402
+> challenge middleware, protected resources, pricing, budget policies, the
+> mandatory approval workflow, entitlements and access grants, the signer
+> authority, the settlement tracker and reconciliation worker, commerce
+> metering, the Kyber approval queue, server-side MCP tool invocation and the
+> agent execute route — were removed. What remains: x402 capture,
+> on-chain settlement observation (`value/x402/settlement_observer.py`), the
+> lifecycle mapper and the historical commerce store. Read the rest of this
+> document as design history, not current behaviour.
+
 
 **Document:** Production build spec for extending Aether's x402/commerce/graph foundation into a fully productized Aether-native Agentic Commerce control plane.
 **Scope:** Extension of existing monorepo. Not a rewrite. Not a refactor.
@@ -64,20 +84,36 @@ other provider correction feeds and live provider certification remain open.
 The 360 build adds a separate, read-only Commerce360 product/offer path over
 immutable tenant-scoped catalog revisions. Exact product and offer references
 carry source evidence; conversion line items do not create or infer catalog
-records. This projection does not add checkout, payment, price/availability,
+records. Catalog revisions come from provider `commerce.product.updated`
+deliveries (authoritative) and from SDK `product_viewed` events, which write a
+`source_provider=sdk` revision only when the product is not yet catalogued
+(by its ID or, for a provider product, its native ID); readers rank any
+provider revision above SDK revisions. Provider products and offers are keyed
+`{provider}:{account}:{native_id}`, so equal native IDs from different
+providers or accounts never collide, and offers a later product snapshot no
+longer lists are retired as of that snapshot, even when it arrives after a newer
+one (as-of reads show the gap; the newer revision decides the current state).
+SDK observations keyed by a bare native ID reach a provider product or offer
+only when that native ID names exactly one of them for the tenant. The
+`commerce.catalog_backfill` job rebuilds qualified rows from stored product
+events, hydrating payloads that Bronze compaction moved to object storage. A
+tenant with any unrecoverable event keeps its legacy rows, and cleanup only
+removes a legacy row whose qualified replacement exists, so a product whose
+events expired under Bronze retention is kept. This projection does not add checkout, payment, price/availability,
 or execution authority to the agentic commerce control plane. The
-`availability_price` slot now exposes exact catalog lifecycle revisions and
-provenance as partial context; inventory availability, current offer price,
-and freshness remain unknown until their canonical authorities and joins exist.
+`availability_price` slot exposes exact catalog lifecycle revisions and
+provenance. Provider product syncs (Shopify, Stripe, WooCommerce, TikTok Shop) now carry each variant's price, currency, `available` flag and stock onto its offer revision, so `availability_price` is available when every live offer reports its terms: a provider snapshot at the revision's `observedAt`, not a live inventory or pricing feed. A partial set stays degraded with price and availability unknown.
 
-Commerce360 also has a partial `intent` path for explicit declarations against
+Commerce360 also has an `intent` path for explicit declarations against
 an exact tenant-owned product or offer. `POST /v1/commerce/intents` requires
 `commerce:write` and an authenticated human principal; it stores immutable,
 idempotent revisions with actor, effective and observed times, and evidence.
 Views, cart changes, checkout starts, and payment attempts do not create an
-intent. Agent-authored declarations, commerce/SKU/checkout subjects, and a
-freshness threshold remain unsupported, so the projection does not grant
-purchase or execution authority and the slot remains partial.
+intent. The routes mount behind `IG_COMMERCE_LAYER` (on in staging, off in
+production). The slot reads available when a declaration exists for the exact
+product or offer; it discloses, rather than gates on, the limits: agent-authored
+declarations, SKU/checkout subjects and a freshness threshold are not read, and
+the projection never grants purchase or execution authority.
 
 Agent360's capabilities slot exposes bounded persisted `capability.invoke`
 policy evaluations with exact Agent, capability, grant reference, outcome, and
@@ -254,6 +290,11 @@ PaymentIntents map to a specific Web2 rail only when one explicit payment
 method is present; unknown or ambiguous method types remain unclassified.
 Stripe crypto-onramp evidence joins only when metadata supplies an exact
 commerce order reference and the source supplies a valid fiat amount/currency.
+Signed Stripe subscription events are account contract records
+(`value/commerce/subscription_contracts.py`), never funding sessions; they carry
+no amounts and bind to an account only through the tenant's exact
+`metadata.aether_account_id` tag. Event ordering and the write are one
+compare-and-set, so overlapping deliveries cannot let an older event land last.
 Value360 labels Web2 only for explicit supported card, ACH, wire, SEPA, or
 bank-transfer rails. It labels Web3 only when an exact linked payment has an
 explicit crypto flow or on-chain rail, a complete native amount/asset/chain
@@ -264,7 +305,17 @@ coverage, policy, and freshness remain unknown.
 The shared Experience 360 frame route is a read-only consumer of these
 authorities. Campaign and Journey commerce links require exact same-tenant
 `commerce_order_ref` evidence; episode-linked payment evidence remains unknown
-until a canonical episode-to-order reference is available. Operating cost,
+until a canonical episode-to-order reference is available. A revenue event is
+campaign-scoped only when it names its canonical campaign
+(`context.campaign.canonicalCampaignId` or
+`context.acquisitionEvidence.canonicalCampaignId`) and the Silver dispatcher's
+CampaignResolver confirms that UUID for the tenant; the revenue row and its
+canonical commerce activity then carry the campaign beside the order
+reference. UTM-only, conflicting, unknown or client-supplied claims never scope
+an order. Canonical activity keys a profile's commerce by the SDK user id it was
+observed under, so a canonical profile's Commerce 360 and Economic360 commerce
+evidence also reads the SDK user ids identity resolution currently resolves to
+that exact entity; an unavailable or truncated alias read stays partial. Operating cost,
 gross value, measured outcomes, payment, and settlement remain separate facts.
 
 External-agent run evidence accepts optional caller-reported payment-intent

@@ -23,6 +23,7 @@ export const lensIds = [
   'episode',
   'evidence',
   'execution',
+  'flight_recorder',
   'fraud',
   'geographic',
   'infrastructure',
@@ -33,6 +34,7 @@ export const lensIds = [
   'payment',
   'policy',
   'population',
+  'propagation',
   'relationship',
   'risk',
   'security',
@@ -191,6 +193,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     temporalModes: ['as_of', 'relative', 'window'],
     default: false
   },
+  flight_recorder: {
+    id: 'flight_recorder',
+    displayName: 'Flight Recorder',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views an agent run as an ordered record: each step at its time in its own agent\'s lane, how each call ended, each point where the agent failed, was refused, switched or gave up, and every part that was not recorded as a named gap. Reads the caller\'s own imported agent sessions through /v1/agent-sessions; writes nothing, is reported and not verified, and marks what only the agent said as claimed.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent', 'episode'],
+    temporalModes: ['as_of', 'window'],
+    default: false
+  },
   fraud: {
     id: 'fraud',
     displayName: 'Fraud',
@@ -298,6 +311,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     description: 'Views a subject as a member of a population or cohort — definitions, membership, clustering, comparison baselines.',
     domain: 'population',
     applicableSubjectKinds: ['cluster', 'entity', 'population'],
+    temporalModes: ['relative', 'window'],
+    default: false
+  },
+  propagation: {
+    id: 'propagation',
+    displayName: 'Propagation & Diffusion',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views a subject through how a behavior moved through one tenant\'s own linked subjects: first-entry adoptions grouped by instrument and side, evidence-backed exposure paths over registered relationship predicates and in-app exposure events, separate reach, radius, breadth, velocity and lag metrics, an exposed-vs-unexposed baseline, and coordination signals. Computed server-side over the relationship360 and social360 projections; classifications are inferred claims, never causal, and unknown metrics stay unknown.',
+    domain: 'propagation',
+    applicableSubjectKinds: ['entity', 'episode', 'population', 'relationship'],
     temporalModes: ['relative', 'window'],
     default: false
   },

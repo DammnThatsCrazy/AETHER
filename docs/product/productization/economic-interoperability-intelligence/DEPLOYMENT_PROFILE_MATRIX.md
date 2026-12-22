@@ -17,16 +17,18 @@ source_files:
   - scripts/lib/preflight_env.py
   - scripts/release/check_staging_task_definition_contract.py
 canonical_owner: platform@aether
+reviewed_source_commits:
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "config/environments/.env.example": "sha256:fb02faf9749c9c83c3a37798072de91709dadf3805f8f1a7a8570db2d83d2977"
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:f0500e7d769c491ae522cd617b42c960ceaca0ea2cf4e7e2bee06a153bcafed4"
-  "infra/aws/terraform/modules/secrets/main.tf": "sha256:29607ea44951c132385a375626cb9dafd213a9f26fb87ce8d1694b6fd74524da"
+  "config/environments/.env.example": "sha256:81a4c92e3443f484cc2935504957a138cd407263b6d9db384beb9dd37ed429a6"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:4fe45766d02b96e3ea2b5887f35f1d1d790265f33b0647b38e6904e435cbd4e4"
+  "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
   "infra/aws/terraform/modules/secrets/outputs.tf": "sha256:5c5a051e56e3e00f811c86663f6a2e8a9f8fd34df133723fef76e7ea1338f816"
   "infra/aws/terraform/modules/secrets/rotation.tf": "sha256:c6c06da21c6ccd01468741102529c59a17ffc0e0b9c230df08d49869a3858589"
-  "scripts/bootstrap_aws_secrets.py": "sha256:ae5e53eee269aad3fa855ad2b2494d99738b32532fe6101cf9d2f86134f81d9c"
+  "scripts/bootstrap_aws_secrets.py": "sha256:5b2de4996ccda59fbc90921033829d4432ae37dc59f08d61215be75621e074ee"
   "scripts/lib/preflight_env.py": "sha256:e465c85941e68d7e0375827096a51a2783a03e99606d137090a4bec9582fbc94"
-  "scripts/release/check_staging_task_definition_contract.py": "sha256:3b38ca65a936f122927c214b814d9742913e6b65f7b7b9295f040fdac5e61fa3"
-  "services/api/config/settings.py": "sha256:2536c1ddf856b7674a693bfc142c2dafec74499bd5430dda22d564365d7a0cf0"
+  "scripts/release/check_staging_task_definition_contract.py": "sha256:bacb7137644328be95c7ddc027d197449413e9beb7bd7ff4451761a9f61985c6"
+  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
 ---
 
 # Deployment Profile Matrix
@@ -62,3 +64,11 @@ create a fresh reviewed plan with it true; the promotion workflow verifies
 both `AWSCURRENT` versions using metadata only. Keep both key materials
 available until stored wallet replay subjects have been re-encrypted or
 expired; see the [secret rotation runbook](../../../operations/SECRET-ROTATION.md).
+
+Optional feature keys follow a list rather than a flag: the
+`feature_secrets_enabled` Terraform input names which of
+`aether/work-evidence-signing-key`, `aether/serpapi-api-key`,
+`aether/dataforseo-login`, `aether/dataforseo-password` and
+`aether/dune-api-key` the tasks mount (as `WORK_EVIDENCE_SIGNING_KEY`,
+`SERPAPI_API_KEY`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` and
+`DUNE_API_KEY`). Staging lists all five; production lists none.

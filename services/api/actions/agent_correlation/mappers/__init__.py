@@ -12,7 +12,16 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Callable, Mapping
 
-from actions.agent_correlation.mappers import aether_mcp, cloudflare, openai_agents, ramp, shopify, stripe
+from actions.agent_correlation.mappers import (
+    aether_mcp,
+    cloudflare,
+    hyperliquid,
+    openai_agents,
+    polymarket,
+    ramp,
+    shopify,
+    stripe,
+)
 from actions.agent_correlation.mappers._common import (
     AccountBinding,
     MapperContext,
@@ -49,6 +58,8 @@ PROVIDERS: Mapping[str, Mapping[str, RegisteredKind]] = {
     "cloudflare": _register("cloudflare", cloudflare),
     "openai": _register("openai", openai_agents),
     "aether_mcp": _register("aether_mcp", aether_mcp),
+    "hyperliquid": _register("hyperliquid", hyperliquid),
+    "polymarket": _register("polymarket", polymarket),
 }
 
 

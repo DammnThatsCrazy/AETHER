@@ -110,7 +110,7 @@ class _Quota:
         )
 
 
-def _client(monkeypatch, tenant_id: str):
+def _client(monkeypatch, tenant_id: str, **context):
     limiter, quota = _Limiter(), _Quota()
     registry = SimpleNamespace(
         jwt_handler=None, api_key_validator=None,
@@ -119,7 +119,7 @@ def _client(monkeypatch, tenant_id: str):
     seen: dict = {}
 
     async def _auth(request, jwt_handler, api_key_validator):
-        return TenantContext(tenant_id=tenant_id, plan_tier=PlanTier.ALPHA)
+        return TenantContext(tenant_id=tenant_id, plan_tier=PlanTier.ALPHA, **context)
 
     monkeypatch.setattr(mw, "get_registry", lambda: registry)
     monkeypatch.setattr(mw, "_authenticate_async", _auth)
@@ -156,6 +156,16 @@ def test_customer_keeps_the_burst_limit(monkeypatch):
 
     assert response.status_code == 429
     assert limiter.calls == [(CUSTOMER, PlanTier.ALPHA)]
+
+
+def test_a_workers_stop_checks_are_neither_limited_nor_billed(monkeypatch):
+    client, limiter, quota, seen = _client(monkeypatch, CUSTOMER, credential_class="agent_run_pass")
+    with client:
+        response = client.get("/v1/probe", headers={"Authorization": "Bearer arp_x"})
+
+    assert response.status_code == 200
+    assert limiter.calls == [] and quota.calls == []
+    assert seen["operator"] is False
 
 
 # ── staging sign-in ──────────────────────────────────────────────────────────

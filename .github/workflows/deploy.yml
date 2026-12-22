@@ -430,7 +430,7 @@ jobs:
           AETHER_API_BASE_URL: ${{ vars.AETHER_API_BASE_URL || format('https://{0}', secrets.TF_DOMAIN_NAME) }}
           TF_DOMAIN_NAME: ${{ secrets.TF_DOMAIN_NAME }}
           TF_KYBER_APP_URL: ${{ secrets.TF_KYBER_APP_URL }}
-          TF_KYBER_GOOGLE_HOSTED_DOMAIN: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabs.ai' }}
+          TF_KYBER_GOOGLE_HOSTED_DOMAIN: ${{ vars.KYBER_GOOGLE_HOSTED_DOMAIN || 'olympuslabsml.com' }}
           KYBER_AUTH0_CLIENT_ID: ${{ secrets.KYBER_AUTH0_CLIENT_ID }}
           KYBER_API_BASE_URL: ${{ vars.KYBER_API_BASE_URL || format('https://{0}', secrets.TF_DOMAIN_NAME) }}
           KYBER_WS_BASE_URL: ${{ vars.KYBER_WS_BASE_URL || format('wss://{0}', secrets.TF_DOMAIN_NAME) }}
@@ -458,16 +458,16 @@ jobs:
             *) echo "::error::unsupported deployment_lane ${DEPLOYMENT_LANE}"; exit 1 ;;
           esac
           npm ci
-          # The frontends import @aether/shared from the local workspace.
+          # The frontends import @olympuslabs/aether-shared from the local workspace.
           # npm ci installs dependencies but does not build that workspace,
           # so compile it before the per-app TypeScript/Vite builds.
-          npm run build --workspace @aether/shared
-          # The frontends also import @aether/web, whose package exports point
+          npm run build --workspace @olympuslabs/aether-shared
+          # The frontends also import @olympuslabs/aether-web, whose package exports point
           # at its Rollup output under packages/sdk/web/dist. Build it after the
           # shared contracts and fail early if the published entrypoints are
           # missing instead of letting Vite report a misleading package-entry
           # resolution error.
-          npm run build --workspace @aether/web
+          npm run build --workspace @olympuslabs/aether-web
           test -f packages/sdk/web/dist/aether.esm.js
           test -f packages/sdk/web/dist/aether.cjs.js
           test -f packages/sdk/web/dist/health/index.js

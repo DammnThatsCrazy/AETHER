@@ -33,6 +33,7 @@ from .capabilities import (
 from .dependencies import KyberAccessContext, require_kyber_access
 from .disclosure import DisclosureLevel
 from .emergency import emergency_access_service
+from .roles import max_disclosure_for
 from .scopes import (
     DEFAULT_SCOPE_MINUTES,
     MAX_SCOPE_MINUTES,
@@ -91,11 +92,14 @@ async def open_scope(
 ) -> dict:
     """Open a purpose-bound scope on exactly one tenant.
 
-    The scope's disclosure ceiling is clamped to what the caller's role and the
-    capability already allow, so a request cannot use the scope body to reach a
-    level the role never granted.
+    The scope's disclosure ceiling is clamped to what the caller's role allows,
+    so a request cannot use the scope body to reach a level the role never
+    granted. It is not clamped to the capability that opens scopes: that one
+    reads masked summaries (D2), while every tenant command needs D4, so no
+    scope could ever carry a command. Opening a scope reveals nothing by itself;
+    each route still applies its own capability, its own level and step-up.
     """
-    ceiling = context.granted_disclosure
+    ceiling = max_disclosure_for(context.role_template_ids)
     requested = DisclosureLevel.parse(body.disclosure_level)
     level = min(ceiling, requested)
 

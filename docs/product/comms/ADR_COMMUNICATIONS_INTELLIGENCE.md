@@ -10,10 +10,14 @@ source_files: [services/api/journeys/comms/contracts.py, services/api/journeys/c
 reviewed_source_commits:
   - commit: "3906b500a"
     reason: "Reviewed the 360 PR dispatcher diff: CommerceFlowProjector handles cart and checkout events only. Communication projector fan-out and canonical activity ownership described by these ADRs are unchanged."
+  - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Comms projection and campaign resolution for communication rows are unchanged; this document needs no other change.'}
+  - {'commit': '40402de1', 'reason': 'Reviewed 40402de1..journey lifecycle projector (WO-08 dropoffs): the dispatcher gains JourneyLifecycleProjector for journey lifecycle events only. Communication fan-out and activity ownership in these ADRs are unchanged.'}
+  - {'commit': 'ec845504', 'reason': 'Reviewed ec845504..refund adjustments (WO-08 revenue_events): the dispatcher now calls the reported refund/chargeback revenue-adjustment writer after a RevenueProjector result for order_refunded and chargeback_observed; communication fan-out and activity ownership are unchanged.'}
+  - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector after AIInvocationProjector for client model-call reports only. Communication fan-out and activity ownership are unchanged.'}
 source_hashes:
-  "services/api/ingestion/silver/dispatcher.py": "sha256:2d6b6441ecd52e2313d377bfed557ea955be035d1e4cede37e80200a80e1939c"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
-  "services/api/journeys/comms/projector.py": "sha256:e6ebefb5b7e4926236a9b24bf032ae28a4144a895b319e527683757b45b2aef5"
+  "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
 ---
 
 # Architecture Decision Records — Communications Intelligence
@@ -166,6 +170,11 @@ server-owned bridge logic. Provider payload fields that resemble canonical
 recipient IDs or consent fields are stripped from persisted payloads. A receipt
 is retained only when its tenant, subject, and identity-binding reference
 match the resolved recipient; otherwise the stored consent state is `unknown`.
+Only server-built connector ingress (the comms webhook and connector paths,
+which set a server-only `connector_ingress` marker the Silver envelope
+carries as `source: connector`) may supply those bindings and receipts; an
+event's own context, including a `sourceConnectorId`, never can, because an
+SDK client controls its context.
 
 **Enforcement.** `tests/unit/comms/test_comms_state.py::TestSuppressionScopes`.
 
@@ -181,6 +190,11 @@ post-click session = strong evidence; transactional email = excluded from
 acquisition attribution; unsubscribe/complaint = negative outcomes, never
 positive credit. Implemented as `CommsAttributionPolicy` consumed by the
 existing attribution engine — no second engine.
+A signed per-recipient click token (`ae`) attributes the landing touchpoint to
+the recipient as `signed_click` (0.9) only with identity-stitching consent and
+on the first device that opens the link. A second device, or a visitor already
+bound to an entity different from the known recipient, is recorded as
+`forwarded_link` (0.4) and never reassigns identity. A link without a token carries no recipient.
 
 **Enforcement.** `tests/unit/comms/test_comms_attribution_policy.py`.
 
@@ -209,7 +223,8 @@ redacted display forms (`j***@e***.com`) are stored for UI. Full message
 bodies and attachments are never stored by default — only structural metadata
 and evidence references (`raw_evidence_ref`). DSR deletion tombstones comms
 facts by profile and removes derived classifications; aggregates survive only
-where legally permitted. Click tokens carry no raw PII.
+where legally permitted. Click tokens carry no raw PII and are never persisted:
+ingestion verifies them and stores only a seal bound to the one event.
 
 **Enforcement.** `tests/unit/comms/test_comms_mailbox.py::TestPrivacy` +
 `tests/unit/comms/test_comms_projector.py::TestNoRawPII`.

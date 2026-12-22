@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 
@@ -28,6 +29,7 @@ class JourneyRepository:
     async def _pool(self):
         return await get_pool()
 
+    @advances_watermark("journeys")
     async def create_version(
         self,
         journey: dict[str, Any],
@@ -142,12 +144,12 @@ class JourneyRepository:
                         identity_version, data_watermark,
                         compiler_version, computed_at, is_current,
                         step_count, web3_activity_ids, agent_activity_ids, x402_activity_ids,
-                        excluded_source_noise_count
+                        excluded_source_noise_count, conversion_channel_sequence
                     ) VALUES (
                         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
                         $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                         $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
-                        $31,$32,$33,$34,$35
+                        $31,$32,$33,$34,$35,$36
                     )
                     """,
                     _uuid_or_none(version_id), _uuid_or_none(journey_id), journey.get("tenant_id"),
@@ -180,6 +182,11 @@ class JourneyRepository:
                     list(journey.get("agent_activity_ids") or []),
                     list(journey.get("x402_activity_ids") or []),
                     journey.get("excluded_source_noise_count", 0),
+                    (
+                        json.dumps(journey["conversion_channel_sequence"], default=str)
+                        if isinstance(journey.get("conversion_channel_sequence"), list)
+                        else None
+                    ),
                 )
                 if steps:
                     from journeys.measurement.repositories.journey_step_repo import (
@@ -349,6 +356,67 @@ class JourneyRepository:
                 {"LIMIT $3" if limit is not None else ""}
                 """,
                 *([tenant_id, profile_id, limit] if limit is not None else [tenant_id, profile_id]),
+            )
+            return [dict(r) for r in rows]
+
+    async def find_current_by_touchpoint_id(
+        self, tenant_id: str, touchpoint_id: str, *, limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Current journey versions whose recorded ``touchpoint_ids`` hold this id.
+
+        An exact containment read: callers needing one canonical journey pass a
+        small ``limit`` and treat more than one match as ambiguous.
+        """
+        if not tenant_id or not touchpoint_id or limit <= 0:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [
+                v for v in _local_store.values()
+                if v.get("tenant_id") == tenant_id
+                and v.get("is_current")
+                and touchpoint_id in [str(t) for t in (v.get("touchpoint_ids") or [])]
+            ]
+            return rows[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM journey_versions
+                WHERE tenant_id=$1 AND is_current=TRUE AND touchpoint_ids @> $2::jsonb
+                LIMIT $3
+                """,
+                tenant_id, json.dumps([touchpoint_id]), limit,
+            )
+            return [dict(r) for r in rows]
+
+    async def find_current_by_conversion_id(
+        self, tenant_id: str, conversion_id: str, *, limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Current journey versions whose recorded ``conversion_ids`` hold this id.
+
+        Exact containment, like :meth:`find_current_by_touchpoint_id`: callers
+        needing one journey pass a small ``limit`` and treat more than one match
+        as ambiguous.
+        """
+        if not tenant_id or not conversion_id or limit <= 0:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [
+                v for v in _local_store.values()
+                if v.get("tenant_id") == tenant_id
+                and v.get("is_current")
+                and conversion_id in [str(c) for c in (v.get("conversion_ids") or [])]
+            ]
+            return rows[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM journey_versions
+                WHERE tenant_id=$1 AND is_current=TRUE AND conversion_ids @> $2::jsonb
+                LIMIT $3
+                """,
+                tenant_id, json.dumps([conversion_id]), limit,
             )
             return [dict(r) for r in rows]
 

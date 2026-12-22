@@ -16,6 +16,7 @@ from repositories.repos import (
     DelegationRepository,
     PaymentIntentRepository,
     SettlementEventRepository,
+    delegation_in_force,
 )
 from value.economic.operation_linkage import agent_intent_operation_link
 from value.value.models import to_decimal
@@ -348,12 +349,8 @@ class AgentEconomicViews:
             filters={"grantor_entity_id": agent_id, "tenant_id": tenant_id},
             limit=200,
         )
-        now_iso = utc_now().isoformat()
-        active_granted = [
-            d for d in granted
-            if not d.get("revoked_at")
-            and (not d.get("ends_at") or d["ends_at"] > now_iso)
-        ]
+        now = utc_now()
+        active_granted = [d for d in granted if delegation_in_force(d, now)]
 
         # Subagents: delegations granted to others with source=agent_subagent_spawned
         subagents = [

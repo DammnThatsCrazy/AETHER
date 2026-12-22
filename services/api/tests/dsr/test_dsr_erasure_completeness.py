@@ -987,6 +987,40 @@ async def test_anonymous_alias_of_another_identified_person_is_not_the_subject()
     assert subject.refs == frozenset({world.entity, USER, ANON})
 
 
+async def test_aliases_stored_the_way_the_resolver_keys_them_are_erased():
+    """The resolver stores a ``user_id`` alias as a tenant-scoped hash of
+    ``<namespace>:<user_id>`` and an ``anonymous_id`` alias as the namespaced
+    raw value. Erasure found neither when it matched only the raw ids (the
+    seeded release scenario caught a "completed" identity step that left the
+    person resolvable). A shared device's alias owned by another person stays."""
+    from identity.identity import profile_identity as P
+    from identity.identity.repository import IdentityResolutionRepository
+
+    world = World()
+    t = world.tenant
+    repo = IdentityResolutionRepository()
+    scoped_user = P._user_id_hash(t, P._scoped_user_id(f"tenant:{t}", USER))
+    bare_user = P._user_id_hash(t, USER)
+    await repo.upsert_alias(t, world.entity, "user_id", alias_value_hash=scoped_user)
+    await repo.upsert_alias(t, world.entity, "user_id", alias_value_hash=bare_user)
+    await repo.upsert_alias(t, world.entity, "anonymous_id", alias_value_hash=f"tenant:{t}:{ANON}")
+    # Another identified person on a shared device.
+    await repo.upsert_alias(t, world.other_entity, "user_id",
+                            alias_value_hash=P._user_id_hash(t, P._scoped_user_id(f"tenant:{t}", OTHER_USER)))
+    await repo.upsert_alias(t, world.other_entity, "anonymous_id", alias_value_hash=f"tenant:{t}:{ANON}")
+    assert await P.canonical_entity_for_sdk_user(t, USER) == world.entity
+
+    subject = await erasure_planes.resolve_subject(t, USER, ANON)
+    assert subject.entity_ids == frozenset({world.entity})
+    receipts = await erasure_planes.erase_identity_plane(subject)
+    assert receipts[erasure_planes.IDENTITY_ALIASES_COMPONENT].records_impacted >= 3
+    assert await P.canonical_entity_for_sdk_user(t, USER) is None
+    assert await P.canonical_entity_for_sdk_user(t, OTHER_USER) == world.other_entity
+    remaining = await repo._aliases.find_many(filters={"tenant_id": t}, limit=100)  # noqa: SLF001
+    assert {(r["canonical_entity_id"], r["alias_type"]) for r in remaining} == {
+        (world.other_entity, "user_id"), (world.other_entity, "anonymous_id")}
+
+
 # ── 6: no-store proof ─────────────────────────────────────────────────────────
 
 

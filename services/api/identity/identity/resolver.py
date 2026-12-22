@@ -24,6 +24,7 @@ graph edges, or merge records. The repository layer enforces this.
 from __future__ import annotations
 
 import os
+import re
 import asyncio
 import uuid
 from dataclasses import dataclass, field
@@ -94,6 +95,12 @@ def _event_entity_ids(
     )
 
 logger = get_logger("aether.identity.resolver")
+
+# Signals that make a resolved subject an agent or organization, not a person.
+_NON_HUMAN_SUBJECT_SIGNALS = frozenset({
+    IdentitySignalType.AGENT_ID,
+    IdentitySignalType.ORG_ID,
+})
 
 _VERIFIED_OBSERVED_ALIAS_TYPES = {
     IdentitySignalType.EMAIL_OWNERSHIP_VERIFIED: IdentitySignalType.EMAIL_HASH,
@@ -388,8 +395,12 @@ class IdentityResolutionService:
                 blocked_reason="identity_resolution_disabled",
                 policy_version=policy_version,
             )
+        from tenancy.surfaces.identity_gate import join_lease_scope
+
         try:
-            return await self._resolve_event_inner(event, tenant_id, policy_version)
+            # The surface gate's join leases are held until the merge commits.
+            async with join_lease_scope():
+                return await self._resolve_event_inner(event, tenant_id, policy_version)
         except CrossTenantError:
             self._metrics.record_blocked("cross_tenant")
             raise
@@ -425,6 +436,7 @@ class IdentityResolutionService:
     ) -> IdentityResolutionDecision:
         event_id = event.get("event_id", "")
         consent_snapshot = _extract_consent(event)
+        server_alias_sources: dict[tuple[IdentitySignalType, str], str] = {}
 
         # Recompute path: caller provides pre-hashed signals to bypass
         # extract/normalize/hash/persist steps (observations already in DB).
@@ -468,6 +480,28 @@ class IdentityResolutionService:
                 if h:
                     hashed_signals.append((sig.type, h, display))
                     self._metrics.record_signal_observation(sig.type.value)
+
+            # ── 4a. Server-derived alias signals (identity worker only) ──────
+            # A verified, consented, first-device email click carries the
+            # recipient's tenant-scoped email hash. It joins the same
+            # suppression, consent and merge-policy path as an observed email.
+            for item in _server_alias_signals(event):
+                hashed_signals.append(
+                    (IdentitySignalType.EMAIL_HASH, item["hash"], item["display"])
+                )
+                server_alias_sources[(IdentitySignalType.EMAIL_HASH, item["hash"])] = item["source"]
+                await self._repo.create_signal_observation(
+                    tenant_id=tenant_id,
+                    source_event_id=event_id,
+                    source_platform=None,
+                    source_sdk=None,
+                    signal_type=IdentitySignalType.EMAIL_HASH,
+                    signal_value_hash=item["hash"],
+                    raw_value_redacted=item["display"],
+                    observed_at=event.get("timestamp") or utc_now().isoformat(),
+                    consent_snapshot=consent_snapshot,
+                    context={"source": item["source"]},
+                )
 
             # ── 4. Persist signal observations ────────────────────────────────
             for sig in raw_signals:
@@ -664,6 +698,32 @@ class IdentityResolutionService:
                     IdentitySignalType.WALLET_SIGNATURE_VERIFIED
                 )
 
+        # ── 5b. Tenant surface gate (WO-15) ──────────────────────────────
+        # Identities on surfaces the tenant has not allowed to link stay apart:
+        # a dropped candidate is neither merged nor given this event's aliases.
+        # Inactive (no change) when the feature is off, the event has no
+        # assigned surface, or a candidate has no recorded surface yet.
+        from tenancy.surfaces.identity_gate import RESTRICTED_REASON_CODE, gate_candidates
+
+        surface_gate = await gate_candidates(tenant_id, event, existing_entity_ids)
+        if surface_gate.restricted:
+            existing_entity_ids = list(surface_gate.kept)
+            survivors = {
+                eid: await self._repo.resolve_surviving_canonical_entity_id(tenant_id, eid)
+                for eid in list(found_via)
+            }
+            kept_types: set[IdentitySignalType] = set()
+            for eid, types in found_via.items():
+                if survivors.get(eid, eid) in existing_entity_ids:
+                    kept_types.update(types)
+            matching_types = [t for t in matching_types if t in kept_types]
+            found_via = {
+                eid: types for eid, types in found_via.items()
+                if survivors.get(eid, eid) in existing_entity_ids
+            }
+            if source_entity_id and source_entity_id not in existing_entity_ids:
+                source_entity_id = None
+
         # ── 6. Check for conflicting strong aliases ───────────────────────
         has_conflict = len(existing_entity_ids) > 1 and _has_strong_signal(matching_types)
         verified_present = any(
@@ -764,6 +824,8 @@ class IdentityResolutionService:
             authenticated_binding=authenticated_binding,
         )
         policy_result = self._policy_evaluators[policy_version](policy_ctx)
+        if surface_gate.restricted:
+            policy_result.reason_codes = list(policy_result.reason_codes) + [RESTRICTED_REASON_CODE]
 
         # A consented deterministic app user ID on a first-seen profile is an
         # anchor, not a match. Materialize that profile as CREATE and retain
@@ -1069,6 +1131,23 @@ class IdentityResolutionService:
             await self._repo.set_observations_canonical_entity(
                 tenant_id, event_id, canonical_entity_id
             )
+        if canonical_entity_id and surface_gate.active:
+            from tenancy.surfaces.identity_gate import record_entity_surface
+
+            await record_entity_surface(tenant_id, canonical_entity_id, event)
+
+        # ── 8c. Register identified canonical entities ────────────────────
+        # Identity360 joins an identity only when the entity registry and the
+        # identity subject both hold the canonical entity, and Profile360 reads
+        # the registry by that id. Identified people, agents and organizations
+        # are registered (also when an anonymous entity becomes identified);
+        # anonymous visitors, devices and wallets are not registry entities.
+        if canonical_entity_id:
+            await _ensure_registered_entity(
+                tenant_id,
+                canonical_entity_id,
+                _infer_entity_type_from_types(_signal_types_for_type_infer),
+            )
 
         # ── 9. Link aliases ───────────────────────────────────────────────
         linked_aliases: list[str] = []
@@ -1114,7 +1193,10 @@ class IdentityResolutionService:
                     alias_type=sig_type,
                     alias_value_hash=sig_hash,
                     alias_display_value_redacted=display,
-                    source=signal.source if signal else "recompute",
+                    source=(
+                        signal.source if signal
+                        else server_alias_sources.get((sig_type, sig_hash), "recompute")
+                    ),
                     source_event_id=event_id,
                     source_platform=signal.source_platform if signal else None,
                     confidence=policy_result.confidence,
@@ -1147,6 +1229,11 @@ class IdentityResolutionService:
                 )
                 self._metrics.record_merge(tenant_id=tenant_id)
                 auto_merged_from_ids.append(from_id)
+
+            if auto_merged_from_ids and surface_gate.active:
+                from tenancy.surfaces.identity_gate import merge_entity_surfaces
+
+                await merge_entity_surfaces(tenant_id, canonical_entity_id, auto_merged_from_ids)
 
             # Bump the survivor's resolution revision once per auto-merge. The
             # event is emitted only after the audit decision and durable job
@@ -1205,6 +1292,10 @@ class IdentityResolutionService:
             ),
             is_new_entity=is_new,
             policy_version=policy_version,
+            subject_is_human=not any(
+                getattr(sig, "type", None) in _NON_HUMAN_SUBJECT_SIGNALS
+                for sig in raw_signals
+            ),
         )
 
         graph_edges = await self._graph.write_decision(
@@ -1268,6 +1359,7 @@ class IdentityResolutionService:
                 consent_snapshot=consent_snapshot,
                 policy_decision_id=audit_id,
                 policy_version=policy_version,
+                tenant_surface=surface_gate.ledger(),
             )
         except Exception as exc:  # noqa: BLE001 - evidence must never break resolution
             logger.warning("decision evidence recording failed: %s", exc)
@@ -1420,6 +1512,7 @@ class IdentityResolutionService:
         consent_snapshot: Optional[dict],
         policy_decision_id: Optional[str],
         policy_version: str,
+        tenant_surface: Optional[dict] = None,
     ) -> None:
         """Record an IdentityDecisionEvidence row for this resolution (§3.3).
 
@@ -1451,6 +1544,7 @@ class IdentityResolutionService:
             confidence_score=policy_result.confidence,
             confidence_tier=policy_result.confidence_tier,
             merge_policy_version=policy_version,
+            tenant_surface=tenant_surface,
         )
 
     # ── Verified-ownership merge helpers ──────────────────────────────────
@@ -1888,6 +1982,11 @@ class IdentityResolutionService:
         await self._repo.mark_subject_merged_by_canonical_id(
             tenant_id, secondary_entity_id, primary_entity_id
         )
+        # WO-15: the survivor carries the merged entity's tenant surfaces, so the
+        # identity gate keeps seeing every surface the joined identity spans.
+        from tenancy.surfaces.identity_gate import merge_entity_surfaces
+
+        await merge_entity_surfaces(tenant_id, primary_entity_id, [secondary_entity_id])
         self._metrics.record_merge(tenant_id=tenant_id)
         if deterministic_merge_id:
             revision_before, revision_after = await self._repo.advance_resolution_revision_for_merge_once(
@@ -2444,6 +2543,11 @@ class IdentityResolutionService:
             resulting_entity_id = plan.target_entity_id or str(uuid.uuid4())
             # Reactivate (or recreate) the pre-merge subject as a live identity.
             await self._repo.restore_subject(tenant_id, resulting_entity_id, entity_type)
+            # WO-15: drop the surface index's merge tombstone with the subject's,
+            # or the identity gate keeps rejecting the restored id as merged.
+            from tenancy.surfaces.identity_gate import restore_entity_surfaces
+
+            await restore_entity_surfaces(tenant_id, resulting_entity_id)
         else:  # move_to_existing_entity — target already validated active
             resulting_entity_id = plan.target_entity_id  # type: ignore[assignment]
 
@@ -2828,6 +2932,72 @@ def _infer_entity_type(signals: list) -> EntityType:
     return _infer_entity_type_from_types([sig.type for sig in signals])
 
 
+_REGISTRY_ENTITY_TYPES = {
+    EntityType.HUMAN: "human",
+    EntityType.AGENT: "agent",
+    EntityType.ORGANIZATION: "organization",
+}
+
+
+async def _ensure_registered_entity(
+    tenant_id: str, canonical_entity_id: str, entity_type: EntityType
+) -> None:
+    """Register an identified canonical entity once; never overwrite or fail.
+
+    An existing row is left as is (its type and display data belong to the
+    registry). A row held by another tenant is never touched. Failures are
+    logged and never fail resolution.
+    """
+    registry_type = _REGISTRY_ENTITY_TYPES.get(entity_type)
+    if registry_type is None:
+        return
+    try:
+        from repositories.repos import EntityRepository
+
+        registry = EntityRepository()
+        existing = await registry.find_by_id(canonical_entity_id)
+        if existing is not None and existing.get("tenant_id") != tenant_id:
+            logger.warning(
+                "canonical entity id already registered for another tenant",
+                extra={"tenant_id": tenant_id},
+            )
+            return
+        if existing is None:
+            await registry.create_entity(
+                entity_id=canonical_entity_id,
+                tenant_id=tenant_id,
+                entity_type=registry_type,
+                metadata={"registered_by": "identity_resolution"},
+            )
+        if registry_type == "human":
+            await _ensure_canonical_profile(tenant_id, canonical_entity_id)
+    except Exception:  # noqa: BLE001 - registration never fails resolution
+        logger.warning(
+            "canonical entity registration failed", extra={"tenant_id": tenant_id}
+        )
+
+
+async def _ensure_canonical_profile(tenant_id: str, canonical_entity_id: str) -> None:
+    """Create the profile record Profile360 joins on, keyed by the canonical id.
+
+    Profile360 requires a profile whose ``user_id`` is the canonical entity id
+    (an SDK user id is only an alias). Insert-only: an existing profile, such
+    as one written through the profile route, is never changed.
+    """
+    from repositories.repos import _ProfileStore, tenant_record_id
+
+    store = _ProfileStore()
+    record_id = tenant_record_id(tenant_id, canonical_entity_id)
+    if await store.find_by_id(record_id) is not None:
+        return
+    await store.insert(record_id, {
+        "tenant_id": tenant_id,
+        "user_id": canonical_entity_id,
+        "entity_type": "human",
+        "created_by": "identity_resolution",
+    })
+
+
 def _infer_entity_type_from_types(signal_types: list[IdentitySignalType]) -> EntityType:
     for st in signal_types:
         if st == IdentitySignalType.USER_ID:
@@ -2854,6 +3024,31 @@ def _blocked_reason_category(reason_codes: list[str]) -> str:
     if REASON_CONSENT_BLOCKS_LINK in reason_codes:
         return "consent"
     return "other"
+
+
+_SERVER_ALIAS_HASH = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _server_alias_signals(event: dict) -> list[dict[str, str]]:
+    """Validated ``_server_alias_signals`` (private, worker-supplied only).
+
+    Public resolve routes build their event dicts field by field, so this key
+    can only arrive from the identity ingestion worker. Only tenant-scoped
+    email hashes are accepted.
+    """
+    items = event.get("_server_alias_signals")
+    if not isinstance(items, list):
+        return []
+    accepted: list[dict[str, str]] = []
+    for item in items[:4]:
+        if not isinstance(item, dict) or item.get("type") != IdentitySignalType.EMAIL_HASH.value:
+            continue
+        value = str(item.get("hash") or "")
+        if not _SERVER_ALIAS_HASH.match(value):
+            continue
+        source = str(item.get("source") or "server")[:64]
+        accepted.append({"hash": value, "display": f"email:{source}", "source": source})
+    return accepted
 
 
 def _extract_consent(event: dict) -> Optional[dict]:

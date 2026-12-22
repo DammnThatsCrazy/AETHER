@@ -205,14 +205,20 @@ variable "api_base_url" {
   }
 }
 
+variable "kyber_bootstrap_founder_email" {
+  type        = string
+  description = "Kyber founder email for founder-on-first-sign-in (empty disables it)."
+  default     = ""
+}
+
 variable "kyber_google_hosted_domain" {
   type        = string
   description = "Google Workspace hosted domain enforced by the backend-owned Kyber OIDC flow"
-  default     = "olympuslabs.ai"
+  default     = "olympuslabsml.com"
 
   validation {
     condition     = can(regex("^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\\.[a-z]{2,}$", lower(trimspace(var.kyber_google_hosted_domain))))
-    error_message = "kyber_google_hosted_domain must be a concrete DNS domain such as olympuslabs.ai."
+    error_message = "kyber_google_hosted_domain must be a concrete DNS domain such as olympuslabsml.com."
   }
 }
 
@@ -240,6 +246,12 @@ variable "auth0_mcp_audience" {
 variable "enable_access_continuations" {
   type        = bool
   description = "Enable the existing continuation routes on the public API task; default off."
+  default     = false
+}
+
+variable "enable_agent_deployment_registry" {
+  type        = bool
+  description = "Set AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED=true on API and worker tasks for non-staging profiles (staging gets it from the release manifest's task_environment)."
   default     = false
 }
 
@@ -287,6 +299,25 @@ variable "identity_verification_secrets_enabled" {
   type        = bool
   description = "Mount identity verification key secrets into ECS tasks after their current versions have been populated."
   default     = false
+}
+
+variable "feature_secrets_enabled" {
+  type        = list(string)
+  description = "Optional feature key secrets (aether/<name>) to mount into every backend task. List one only after its secret holds a current value."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for name in var.feature_secrets_enabled : contains([
+        "work-evidence-signing-key",
+        "serpapi-api-key",
+        "dataforseo-login",
+        "dataforseo-password",
+        "dune-api-key",
+      ], name)
+    ]) && length(distinct(var.feature_secrets_enabled)) == length(var.feature_secrets_enabled)
+    error_message = "feature_secrets_enabled may list each of work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password and dune-api-key at most once."
+  }
 }
 
 variable "stripe_billing_enabled" {

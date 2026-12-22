@@ -487,6 +487,9 @@ async def test_support_case_and_callback_subjects_project_exact_schedule_executi
     assert any(
         claim.domainSlotIds == ["callbacks", "evidence_trace"] for claim in case_result.claims
     )
+    # Every claim names the subject being read: a callback-kind subject on a
+    # case frame failed the whole Support360 frame.
+    assert all(claim.subject == case_request.subject for claim in case_result.claims)
 
     callback_request = _request("callback", callback["callback_id"])
     callback_result = await provider.project(callback_request, _context(callback_request))

@@ -13,11 +13,14 @@ reviewed_source_commits:
     reason: "Reviewed the 360 PR repository diff: AgentExecution now stores workflow and approval references and supports create-only inserts. The external agent graph projection and authority boundaries documented here are unchanged."
   - commit: "482948261"
     reason: "Reviewed 482948261 (Codex findings on fleet hypotheses, bounded lineage reads and journey handoff): repositories/repos.py only gains the additive BaseRepository.insert_if_absent and replace_if_matches conditional-write primitives, deployment_routes.py reads lineage through a shared bounded reader that reports truncation, middleware.py lets site-bound publishable keys reach the two journey-handoff POSTs, and route_registry.yaml classifies the /sdk/journey-handoff prefix; nothing this doc describes changed behavior, so no body change was required."
+  - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
+  - commit: "2db88c7cc"
+    reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "packages/sdk/server/src/agent-telemetry.ts": "sha256:6f93c34a5fce45f690b7daa8bf2b8771f7331af6fc1fc15c6f7ff649c3b11903"
-  "packages/shared/graph-contract.ts": "sha256:a5ba6a664fe7425a7217b23b47c642c340647bc25479a2654468bd1ccc6ec809"
-  "services/api/actions/agent/deployment_routes.py": "sha256:1ad26d4901bbb8ccb6827cb60703052876c13f06014907e90f9d53c3a9bf7090"
-  "services/api/actions/agent/user_agents.py": "sha256:eaceae5394305883231eba2d664c49141d078d15b730eb82f7b8d8f0f603fe7a"
+  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
+  "packages/shared/graph-contract.ts": "sha256:dd7dccadacc923dfcfebdcc6474c71cb4f7c9cb05aa2355b5b2fb6e2a8035bba"
+  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
+  "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -27,17 +30,17 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
-  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:c28174b77ad8d85507bc88aa05af038e059939035411cbaa77c336757ef59757"
+  "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/repos.py": "sha256:d509d7fe259f7f34670131c369aa262749a0e5cef6aadd267a70f2b849099bbc"
-  "services/api/shared/graph/graph.py": "sha256:455fee6db2e5a19392a8fd86e9084b41a5fe26291f139952a70a54ed1bce089d"
-  "services/api/shared/graph/relationship_layers.py": "sha256:23fc1906ddda008e3a668b6e86f349f0f06ef58db45958e2971bd7e2cedcdd15"
+  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
+  "services/api/shared/graph/relationship_layers.py": "sha256:3db9ed899d7ab3fd8f315d86a614ddcc4ad117179fae2ffdcd1961630a5cf32a"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
-  "services/api/value/x402/commerce_store.py": "sha256:4edc09e2cd51b0a7eefbf0c12cb4894f389b4f01f4e66a1ffacf10d9c7bd46e9"
+  "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/lifecycle_mapper.py": "sha256:77066a174bdf8e3feed32e1a7b81feb321983975b5cd9e6116a4fa5a588c473e"
-  "services/api/value/x402/provenance.py": "sha256:235c29fc3b743ea75c15902f8e9a2cb635c95d2b04b7aa82c28c96ae65769b18"
+  "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
 ---
 
@@ -118,7 +121,7 @@ Per-tenant reads use `GraphClient.get_vertices_for_tenant(tenant_id, limit)`,
 which puts the predicate **inside** the query — Neptune
 `.has(TENANT_PROPERTY, t).limit(n)`, Postgres `WHERE tenant_id = $1 ... LIMIT`
 (the tenant is denormalised to an indexed column via `tenant_of`), in-memory
-filter-then-slice — so the cap bounds that tenant's rows. `get_all_vertices(limit)` remains for genuinely
+filter-then-slice — so the cap bounds that tenant's rows. Inside a request whose caller lacks `agent_behavior`, these reads also drop `SharedResource` vertices and agent communication edges after the query, so such a page can hold fewer than `limit` rows (see [INTELLIGENCE-GRAPH](../../../architecture/INTELLIGENCE-GRAPH.md#agent-communication-edges-wo-15)). `get_all_vertices(limit)` remains for genuinely
 global reads and applies its cap to the whole graph; using it to answer a
 per-tenant question truncates silently, because the tenant's rows may sort past
 the cap and never reach the filter. `scripts/validate_graph_scoped_reads.py` is
@@ -140,6 +143,13 @@ never usable as deterministic identity-merge evidence. PaymentScan
 benchmark rows are never projected to the graph at all
 (`services/api/value/card_linked_payments/graph_projector.py`).
 
+Trading observability (WO-18, ADR-015) adds five `EXCLUDED` topology edges,
+keyed once per relationship, never per order: `ACTED_ON_PORTFOLIO`,
+`OWNS_REPORTED_PORTFOLIO`, `PORTFOLIO_ROUTED_VIA`,
+`PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`
+(`services/api/connectors/external_account_observability/trading_graph.py`).
+Orders, fills and positions stay observations.
+
 The semantic-intelligence relationship Gold follows the same projection
 rules: `SEMANTIC_RELATES_TO` (directed entity → entity, a derived analytics
 overlay) is mapped to `RelationshipLayer.EXCLUDED` in `_EDGE_LAYER_MAP` and is
@@ -158,7 +168,10 @@ deployment's `(tenant_id, source_namespace, source_agent_ref)` to an existing
 canonical Agent in that tenant. This durable binding is audited and separate
 from automatic identity resolution; absent, ambiguous, stale, or cross-tenant
 bindings fail closed. Runs are grouped using the validated deployment plus
-source run ID, or trace ID when no run ID is supplied.
+source run ID, or trace ID when no run ID is supplied. A sub-agent running inside the
+deployment keeps its claimed id scoped under the registered agent
+(`<registry agent>/<claimed id>`), so its runs stay its own and it can never be taken
+for an agent outside the deployment.
 
 The graph links each run to the deployment and source-scoped task/outcome
 records. Source-reported actions, tool calls, triggers, policy decisions, and
@@ -191,8 +204,10 @@ source event. The edge source is always the reporting agent; a payload that
 names a different parent emits no edge. These are source-reported lineage
 edges, not control or identity claims.
 
-For an AETHER-owned run that supplies an execution-bound x402 approval, the
-server execution record carries the exact approval and latest decision IDs.
+For a historical AETHER-owned run (written before ADR-012 retired Aether-side
+admission and the x402 approval workflow) that supplied an execution-bound x402
+approval, the server execution record carries the exact approval and latest
+decision IDs.
 Execution360 joins those IDs to tenant-scoped commerce decision history using
 the exact run ID. The joined decision is evidence of recorded commerce
 authorization only; it is not a universal agent-action grant or proof that the

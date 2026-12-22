@@ -32,6 +32,12 @@ _MEASURE = "measurement-integrity"
 _CAMPAIGN_TESTS = ["tests/computation/test_campaign_definitions.py"]
 
 
+# One name, one population: the journey conversion rate is not the click one.
+_MEASUREMENT_DISPLAY_NAMES = {"conversion_rate": "Journey Conversion Rate"}
+_MEASUREMENT_POPULATIONS = {"conversion_rate": "journeys"}
+_FRACTIONAL_MEASUREMENT_COUNTS = frozenset({"attributed_conversions"})
+
+
 def _measurement_bridge() -> tuple[ComputationDefinition, ...]:
     """Bridge the 9 existing measurement definitions into canonical definitions."""
     from shared.measurement.registry import METRIC_REGISTRY
@@ -46,6 +52,11 @@ def _measurement_bridge() -> tuple[ComputationDefinition, ...]:
             output_type = MathType.MONEY
             kind = ComputationKind.OBSERVED_FACT
             agg = AggregationType.SUM
+        elif name in _FRACTIONAL_MEASUREMENT_COUNTS:
+            # Multi-touch credit is fractional; an integer type would truncate it.
+            output_type = MathType.FRACTIONAL_COUNT
+            kind = ComputationKind.OBSERVED_FACT
+            agg = AggregationType.SUM
         else:
             output_type = MathType.INTEGER_COUNT
             kind = ComputationKind.OBSERVED_FACT
@@ -54,7 +65,8 @@ def _measurement_bridge() -> tuple[ComputationDefinition, ...]:
             ComputationDefinition(
                 definition_id=f"measurement.{name}",
                 definition_version=md.version,
-                display_name=name.replace("_", " ").title(),
+                display_name=_MEASUREMENT_DISPLAY_NAMES.get(name, name.replace("_", " ").title()),
+                population=_MEASUREMENT_POPULATIONS.get(name),
                 description=md.description,
                 owner=_MEASURE,
                 domain="measurement",
@@ -122,11 +134,13 @@ def _campaign_definitions() -> tuple[ComputationDefinition, ...]:
         min_sample: int = 1,
         bounded_proportion: bool = False,
         impact: DecisionImpactClass = DecisionImpactClass.CUSTOMER_FACING,
+        population: Optional[str] = None,
     ):
         return ComputationDefinition(
             definition_id=did,
             definition_version="1",
             display_name=name,
+            population=population,
             description=desc,
             owner=_GROWTH,
             domain="campaign",
@@ -177,10 +191,10 @@ def _campaign_definitions() -> tuple[ComputationDefinition, ...]:
         rate("campaign.ctr", "CTR", "clicks / impressions",
              ["campaign.clicks", "campaign.impressions"], min_sample=30,
              bounded_proportion=True),
-        rate("campaign.conversion_rate", "Conversion Rate",
+        rate("campaign.conversion_rate", "Click Conversion Rate",
              "attributed_conversions / eligible_clicks",
              ["campaign.attributed_conversions", "campaign.clicks"], min_sample=30,
-             bounded_proportion=True),
+             bounded_proportion=True, population="eligible_clicks"),
         rate("campaign.cpa", "CPA", "eligible_total_cost / attributed_conversions",
              ["campaign.total_cost", "campaign.attributed_conversions"], unit="currency",
              impact=DecisionImpactClass.FINANCIAL),

@@ -20,6 +20,7 @@ retry.  The Bronze record is idempotent, so a retry is safe.
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from datetime import datetime
 from typing import Any, Literal, Optional, Sequence
@@ -39,6 +40,11 @@ from shared.common.common import (
 )
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
+from tenancy.surfaces.assignment import (
+    propose_from_ingestion,
+    registry_for_ingestion,
+    stamp_tenant_surface,
+)
 from dependencies.providers import get_producer, get_registry
 
 from ingestion.ingestion.generated_registry import (
@@ -68,6 +74,7 @@ from ingestion.ingestion.validation import (
     build_normalized_payload as _validated_normalized_payload,
     format_rejection,
     get_event_family as _validated_event_family,
+    is_server_credential,
     validate_event,
 )
 # Capability-family metering seam (§7): durable evidence + meter for
@@ -237,6 +244,15 @@ class EventContext(BaseModel):
     delegationId: Optional[str] = None
     delegationScope: Optional[list[str]] = None
 
+    # Request evidence forwarded by a server SDK (captureRequestEvidence):
+    # verified at ingestion, then removed before storage (raw IP / headers are
+    # never persisted). See journeys/traffic/forwarded_evidence.py.
+    requestEvidence: Optional[dict[str, Any]] = None
+    # Agent protocol identity forwarded by a server SDK (MCP client / A2A
+    # caller): graded at ingestion, replaced by the verdict before storage.
+    # See journeys/traffic/protocol_identity.py.
+    agentProtocol: Optional[dict[str, Any]] = None
+
     # Identity-stitching signals
     identityConfidence: Optional[float] = None
     identitySignals: Optional[list[str]] = None
@@ -294,6 +310,15 @@ class EventContext(BaseModel):
     # _process_single_event; both key styles accepted from SDKs.
     agentDeployment: Optional[dict[str, Any]] = None
     agent_deployment: Optional[dict[str, Any]] = None
+
+    # Agent lineage context blocks (packages/shared/observation-envelope.ts),
+    # declared on agent events by the event registry and read by the agent
+    # execution projector. They are source claims and references, never trusted
+    # identity: verification comes only from the deployment registry.
+    actor_context: Optional[dict[str, Any]] = None
+    authority_context: Optional[dict[str, Any]] = None
+    execution_context: Optional[dict[str, Any]] = None
+    protocol_context: Optional[dict[str, Any]] = None
 
 
 class BaseEvent(BaseModel):
@@ -399,35 +424,63 @@ async def ingest_batch(
     # credential's binding by the route policy; carried through so the install
     # projection can refuse a signal whose body names a different site.
     declared_site = getattr(request, "headers", {}).get("X-Aether-Site")
+    response = await ingest_sdk_batch(
+        body,
+        tenant=tenant,
+        request_privacy=request_privacy,
+        server_context=server_context,
+        producer=producer,
+        declared_site=declared_site,
+        request_id=getattr(request.state, "request_id", None),
+    )
+    return await _record_batch_audit(tenant, response)
+
+
+def sdk_v2_selected(tenant_id: str) -> bool:
+    """Whether this tenant's SDK intake uses the transactional typed-Bronze + outbox path."""
     iv2 = settings.ingestion_v2
-    if iv2.enabled or tenant.tenant_id in iv2.canary_tenants:
-        response = await _ingest_batch_v2(
+    return bool(iv2.enabled or tenant_id in iv2.canary_tenants)
+
+
+async def ingest_sdk_batch(
+    body: "BatchRequest",
+    *,
+    tenant,
+    request_privacy: RequestPrivacySignals,
+    server_context: Optional[dict],
+    producer: EventProducer,
+    declared_site: Optional[str],
+    request_id: Optional[str] = None,
+) -> dict:
+    """The one SDK intake dispatch, shared by /v1/batch and the deprecated aliases.
+
+    Every caller reaches the same durable authority for its tenant: the
+    transactional typed Bronze + outbox path when V2 is selected (the deploy
+    default), else the legacy V1 spine. Returns the BatchResponse dict.
+    """
+    if sdk_v2_selected(tenant.tenant_id):
+        return await _ingest_batch_v2(
             body=body,
             tenant=tenant,
             request_privacy=request_privacy,
             server_context=server_context,
             declared_site=declared_site,
-            request_id=getattr(request.state, "request_id", None),
+            request_id=request_id,
         )
-    else:
-        response_model = await ingest_events(
-            events=body.batch,
-            tenant_id=tenant.tenant_id,
-            request_privacy=request_privacy,
-            server_context=server_context,
-            granted_consents=frozenset(body.consents or []),
-            sent_at=body.sentAt,
-            producer=producer,
-            declared_site=declared_site,
-            request_id=getattr(request.state, "request_id", None),
-            credential_platform=getattr(tenant, "credential_platform", None),
-        )
-        # The /v1/batch handler keeps returning the plain BatchResponse dict
-        # (ingest_events returns the model); ingest_events is the shared spine the
-        # deprecated aliases also converge onto.
-        response = response_model.model_dump()
-
-    return await _record_batch_audit(tenant, response)
+    response_model = await ingest_events(
+        events=body.batch,
+        tenant_id=tenant.tenant_id,
+        request_privacy=request_privacy,
+        server_context=server_context,
+        granted_consents=frozenset(body.consents or []),
+        sent_at=body.sentAt,
+        producer=producer,
+        declared_site=declared_site,
+        request_id=request_id,
+        credential_platform=getattr(tenant, "credential_platform", None),
+        server_credential=is_server_credential(tenant),
+    )
+    return response_model.model_dump()
 
 
 async def _record_batch_audit(tenant: Any, response: dict) -> dict:
@@ -501,6 +554,7 @@ async def ingest_events(
     declared_site: str | None = None,
     request_id: str | None = None,
     credential_platform: Optional[str] = None,
+    server_credential: bool = False,
 ) -> BatchResponse:
     """Canonical V1 ingestion spine over a sequence of SDK events.
 
@@ -517,6 +571,8 @@ async def ingest_events(
     sent_at_effective = sent_at if sent_at is not None else received_at
     batch_id = str(uuid.uuid4())
     registry = get_registry()
+    # WO-15: one tenant surface registry read per batch (None when the flag is off).
+    surface_registry = await registry_for_ingestion(tenant_id)
 
     results: list[EventResult] = []
     accepted_events: list[Event] = []
@@ -549,6 +605,7 @@ async def ingest_events(
             received_at=received_at,
             granted_consents=granted_consents,
             request_privacy=request_privacy,
+            server_credential=server_credential,
         )
         result = await _process_single_event(
             sdk_event=sdk_event,
@@ -580,7 +637,11 @@ async def ingest_events(
                 normalized["sdk_tier"] = _advisory
             if server_context is not None:
                 normalized["server_context"] = server_context
+            _apply_forwarded_request_evidence(normalized)
+            _apply_agent_protocol_identity(normalized)
+            _apply_device_integrity(normalized, tenant_id)
             namespace = _stamp_identity_namespace(normalized, tenant_id, declared_site)
+            stamp_tenant_surface(normalized, surface_registry, at=received_dt, declared_site=declared_site)
             _attach_observation_envelope(
                 normalized, batch_id=batch_id, tenant_id=tenant_id,
                 source_provider=sdk_source_provider(credential_platform),
@@ -630,6 +691,9 @@ async def ingest_events(
         from ingestion.sdk_distribution.install_verifier import schedule_install_projection
 
         schedule_install_projection(tenant_id, accepted_raw, declared_site)
+        # WO-15: a bound site key no surface has held becomes a proposal.
+        await propose_from_ingestion(tenant_id, surface_registry, declared_site=declared_site,
+                                     credential_platform=credential_platform, at=received_dt)
 
     # ── Atomic idempotency claim AFTER Bronze write, BEFORE bus publish ───
     # Build a lookup from event_id → index in results so we can update in-place.
@@ -811,6 +875,7 @@ async def _ingest_batch_v2(
 
     metrics.increment("ingestion_batch_received_total", labels={"tenant_id": tenant.tenant_id})
     metrics.increment("ingestion_v2_batch_received_total", labels={"tenant_id": tenant.tenant_id})
+    surface_registry = await registry_for_ingestion(str(tenant.tenant_id))
 
     granted_consents: frozenset[str] = frozenset(body.consents or [])
 
@@ -847,6 +912,7 @@ async def _ingest_batch_v2(
             received_at=received_at,
             granted_consents=granted_consents,
             request_privacy=request_privacy,
+            server_credential=is_server_credential(tenant),
         )
         if not validation.allowed:
             results.append(EventResult(
@@ -881,7 +947,11 @@ async def _ingest_batch_v2(
             normalized["sdk_tier"] = _advisory
         if server_context is not None:
             normalized["server_context"] = server_context
+        _apply_forwarded_request_evidence(normalized)
+        _apply_agent_protocol_identity(normalized)
+        _apply_device_integrity(normalized, str(tenant.tenant_id))
         namespace = _stamp_identity_namespace(normalized, tenant.tenant_id, declared_site)
+        stamp_tenant_surface(normalized, surface_registry, at=received_dt, declared_site=declared_site)
         # Keep the transactional path on the same additive Envelope-B adoption
         # contract as V1; the default-off flag preserves existing payloads.
         _attach_observation_envelope(
@@ -952,12 +1022,27 @@ async def _ingest_batch_v2(
             if status == "accepted"
         ]
         if accepted_payloads:
+            # A failed, emulated or forged device attestation is risk evidence
+            # on that exact event (never fails ingestion).
+            try:
+                from intelligence.risk360.assessment_producer import assess_event_device_integrity
+
+                await assess_event_device_integrity(
+                    tenant_id=str(tenant.tenant_id), payloads=accepted_payloads
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("event device integrity assessment failed: %s", type(exc).__name__)
+        if accepted_payloads:
             from ingestion.sdk_distribution.install_verifier import (
                 schedule_install_projection,
             )
 
             schedule_install_projection(
                 tenant.tenant_id, accepted_payloads, declared_site
+            )
+            await propose_from_ingestion(
+                str(tenant.tenant_id), surface_registry, declared_site=declared_site,
+                credential_platform=getattr(tenant, "credential_platform", None), at=received_dt,
             )
 
     n_accepted = sum(1 for r in results if r.status == "accepted")
@@ -1062,6 +1147,161 @@ async def _process_single_event(
 
 
 def _build_server_context(request: Request, tenant_id: str) -> Optional[dict]:
+    """Server-observed request context: network enrichment + agent verification
+    (declared user-agent vs. published IP ranges, and Web Bot Auth signatures).
+
+    Agent verification runs whether or not network enrichment is enabled: it is a
+    cheap header check, and only does an IP range lookup when the request's own
+    ``User-Agent`` header declares a known AI agent or crawler.
+    """
+    context = _build_network_context(request, tenant_id)
+    agent = _build_agent_verification(request)
+    if agent is not None:
+        context = dict(context or {})
+        context["agent_verification"] = agent
+    signed = _build_web_bot_auth(request)
+    if signed is not None:
+        context = dict(context or {})
+        context["web_bot_auth"] = signed
+    return context
+
+
+def _apply_forwarded_request_evidence(normalized: dict) -> None:
+    """Verify ``context.requestEvidence`` and replace it with verdicts only.
+
+    Always removes the raw evidence (client IP, user-agent, signature headers)
+    from the stored event, whether or not verification succeeds.
+    """
+    context = normalized.get("context")
+    if not isinstance(context, dict) or "requestEvidence" not in context:
+        return
+    raw = context.pop("requestEvidence", None)
+    try:
+        from journeys.traffic.forwarded_evidence import verify_forwarded_request_evidence
+
+        verdict = verify_forwarded_request_evidence(raw, time.time())
+    except Exception as exc:  # verification must never break ingestion
+        logger.warning("Forwarded request evidence failed (event continues): %s", exc)
+        return
+    if verdict is None:
+        return
+    server_ctx = dict(normalized.get("server_context") or {})
+    server_ctx["forwarded_request"] = verdict
+    normalized["server_context"] = server_ctx
+    for kind in ("agent_verification", "web_bot_auth"):
+        if kind in verdict:
+            metrics.increment(
+                "ingestion_forwarded_evidence_total",
+                labels={"kind": kind, "verification": str(verdict[kind].get("verification"))},
+            )
+
+
+def _apply_agent_protocol_identity(normalized: dict) -> None:
+    """Grade ``context.agentProtocol`` (MCP / A2A) and keep only the verdict."""
+    context = normalized.get("context")
+    if not isinstance(context, dict) or "agentProtocol" not in context:
+        return
+    raw = context.pop("agentProtocol", None)
+    try:
+        from journeys.traffic.protocol_identity import evaluate_agent_protocol
+
+        verdict = evaluate_agent_protocol(raw)
+    except Exception as exc:  # grading must never break ingestion
+        logger.warning("Agent protocol identity failed (event continues): %s", exc)
+        return
+    if verdict is None:
+        return
+    server_ctx = dict(normalized.get("server_context") or {})
+    server_ctx["agent_protocol"] = verdict
+    normalized["server_context"] = server_ctx
+    metrics.increment(
+        "ingestion_agent_protocol_total",
+        labels={"protocol": verdict["protocol"], "verification": verdict["verification"]},
+    )
+
+
+def _apply_device_integrity(normalized: dict, tenant_id: str) -> None:
+    """Verify ``context.device.integrity.token`` and keep only the verdict.
+
+    The token is issued by /sdk/device-integrity/verify after App Attest or Play
+    Integrity, bound to the tenant and the install's anonymous id. It is always
+    removed from the stored event, valid or not.
+    """
+    context = normalized.get("context")
+    device = context.get("device") if isinstance(context, dict) else None
+    if not isinstance(device, dict) or not isinstance(device.get("integrity"), dict):
+        return
+    integrity = device.pop("integrity")
+    try:
+        from config.settings import Environment
+        from ingestion.device_integrity.tokens import token_key, verify_token
+
+        key = token_key(
+            settings.device_integrity.token_secret,
+            allow_ephemeral=settings.env == Environment.LOCAL,
+        )
+        anonymous_id = normalized.get("anonymous_id") or normalized.get("anonymousId")
+        verdict = (
+            verify_token(key, integrity.get("token"), tenant_id=tenant_id, anonymous_id=anonymous_id)
+            if key is not None else None
+        )
+    except Exception as exc:  # verification must never break ingestion
+        logger.warning("Device integrity check failed (event continues): %s", exc)
+        return
+    server_ctx = dict(normalized.get("server_context") or {})
+    server_ctx["device_integrity"] = verdict or {"verdict": "invalid_token"}
+    normalized["server_context"] = server_ctx
+    metrics.increment(
+        "ingestion_device_integrity_total",
+        labels={"verdict": (verdict or {}).get("verdict", "invalid_token")},
+    )
+
+
+def _build_web_bot_auth(request: Request) -> Optional[dict]:
+    """Verify a Web Bot Auth (RFC 9421) signature on the request, if present."""
+    try:
+        from journeys.traffic.web_bot_auth import verify_starlette_request
+
+        evidence = verify_starlette_request(request)
+        if evidence is not None:
+            metrics.increment(
+                "ingestion_web_bot_auth_total",
+                labels={"verification": evidence["verification"]},
+            )
+        return evidence
+    except Exception as exc:  # verification must never break ingestion
+        logger.warning("Web Bot Auth verification failed (event continues): %s", exc)
+        return None
+
+
+def _build_agent_verification(request: Request) -> Optional[dict]:
+    try:
+        from ingestion.ingestion.context_enricher import resolve_client_ip
+        from journeys.traffic.agent_verification import server_agent_evidence
+
+        headers = getattr(request, "headers", {}) or {}
+        user_agent = headers.get("User-Agent") or headers.get("user-agent")
+        if not user_agent:
+            return None
+        client = getattr(request, "client", None)
+        client_ip, _source = resolve_client_ip(
+            getattr(client, "host", None) if client else None,
+            headers.get("X-Forwarded-For"),
+            headers.get("CF-Connecting-IP"),
+        )
+        evidence = server_agent_evidence(user_agent, client_ip)
+        if evidence is not None:
+            metrics.increment(
+                "ingestion_agent_verification_total",
+                labels={"verification": evidence["verification"]},
+            )
+        return evidence
+    except Exception as exc:  # verification must never break ingestion
+        logger.warning("Agent verification failed (event continues): %s", exc)
+        return None
+
+
+def _build_network_context(request: Request, tenant_id: str) -> Optional[dict]:
     """Server-derived network context (flag-gated, default off — zero cost).
 
     Computed once per batch; the raw IP never leaves the enricher. Enrichment

@@ -57,7 +57,7 @@ from ..access.capabilities import (
 )
 from ..access.disclosure import DisclosureLevel
 from .commands import command_service
-from .containment import containment_service
+from .containment import AGENT_CONTROL, containment_service
 from .contracts import now_iso
 from .correlation import incident_correlator
 from .exceptions import exception_service
@@ -770,6 +770,7 @@ async def request_command(
             getattr(authorized, "decision", None), "policy_decision_id", None
         ),
         metadata=body.metadata,
+        owner_approval_pending=getattr(request.state, "kyber_agent", None) is not None,
     )
     return APIResponse(
         data={
@@ -878,9 +879,21 @@ async def execute_command(
     authorized, _spec = await _authorize_command(
         request, command.command_type, command.tenant_ids
     )
+    approval = getattr(getattr(request.state, "kyber_agent", None), "approval", None)
+    if approval is not None:
+        from ..agent.gate import require_same_command
+
+        require_same_command(approval, command)
+        await command_service.apply_owner_approval(
+            command_id, owner_id=approval.decided_by, action_id=approval.action_id
+        )
     result = await command_service.execute(
         command_id, actor_id=getattr(authorized, "operator_id", "unknown")
     )
+    if approval is not None:
+        from ..agent.gate import note_command
+
+        note_command(request, result["command"]["status"])
     _operator_id = getattr(authorized, "operator_id", "unknown")
     await enqueue_sync_change(
         scope_key=operator_scope(_operator_id),
@@ -926,6 +939,11 @@ async def verify_command(
     result = await command_service.verify(
         command_id, actor_id=getattr(authorized, "operator_id", "unknown")
     )
+    action_id = result["command"]["metadata"].get("owner_approval")
+    if action_id and result["command"]["status"] == "verified":
+        from ..agent.service import agent_service
+
+        await agent_service.confirm(action_id)
     _operator_id = getattr(authorized, "operator_id", "unknown")
     await enqueue_sync_change(
         scope_key=operator_scope(_operator_id),
@@ -971,7 +989,7 @@ _FLEET_CONTAINMENT_SCOPES: frozenset[str] = frozenset(
 
 
 def _assert_containment_scope(
-    context: Any, scope: str, target: Optional[str]
+    context: Any, scope: str, target: Optional[str], control: str
 ) -> None:
     """Refuse a containment switch whose reach the caller's scope does not cover.
 
@@ -989,7 +1007,8 @@ def _assert_containment_scope(
     ``worker`` / ``feature``) has no tenant target, so no tenant access scope can
     contain it. It is refused unless the caller also holds the class-5
     ``kyber.command.kill_switch`` capability, keeping the fleet-wide switch
-    behind the same gate the safe-mode routes use.
+    behind the same gate the safe-mode routes use. So is the agent stop at any
+    reach: a pause holder must not release what class 5 engaged.
 
     Raises:
         shared.common.common.ForbiddenError: With ``denial_reason``
@@ -1011,6 +1030,13 @@ def _assert_containment_scope(
                 "a tenant containment switch was requested for a tenant the "
                 "active access scope was not granted for",
                 extra={"scope_tenant": scope_tenant, "requested_target": target},
+            )
+        if control.strip() == AGENT_CONTROL and not context.has_capability(KILL_SWITCH_CAPABILITY):
+            raise _refuse_command(
+                "scope_missing",
+                "containment",
+                f"stopping or releasing the agent requires the "
+                f"{KILL_SWITCH_CAPABILITY!r} capability",
             )
         return
     if scope in _FLEET_CONTAINMENT_SCOPES:
@@ -1041,7 +1067,7 @@ async def activate_containment(
     Idempotent: an already-active switch for the same ``(scope, target,
     control)`` comes back unchanged rather than duplicated.
     """
-    _assert_containment_scope(context, body.scope, body.target)
+    _assert_containment_scope(context, body.scope, body.target, body.control)
     switch = await containment_service.activate(
         scope=body.scope,  # type: ignore[arg-type]
         target=body.target,
@@ -1066,7 +1092,7 @@ async def deactivate_containment(
     ),
 ) -> dict[str, Any]:
     """Release a scoped pause. ``released: false`` means none was active."""
-    _assert_containment_scope(context, body.scope, body.target)
+    _assert_containment_scope(context, body.scope, body.target, body.control)
     switch = await containment_service.deactivate(
         scope=body.scope,  # type: ignore[arg-type]
         target=body.target,

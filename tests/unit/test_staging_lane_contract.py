@@ -62,9 +62,17 @@ def _complete_ecs_wiring() -> str:
             "stripe-price-omega",
         )
     )
-    return f"{env}\n{mounts}\n"
+    features = "\n".join(f'"{secret}" = "{env}"' for secret, env in _FEATURE_SECRETS.items())
+    return f"{env}\n{mounts}\n{features}\n"
 
 
+_FEATURE_SECRETS = {
+    "work-evidence-signing-key": "WORK_EVIDENCE_SIGNING_KEY",
+    "serpapi-api-key": "SERPAPI_API_KEY",
+    "dataforseo-login": "DATAFORSEO_LOGIN",
+    "dataforseo-password": "DATAFORSEO_PASSWORD",
+    "dune-api-key": "DUNE_API_KEY",
+}
 _ANNUAL_ON = "stripe_annual_prices_enabled = true\n"
 _ANNUAL_OFF = "stripe_annual_prices_enabled = false\n"
 _ANNUAL_SECRETS = (
@@ -90,6 +98,7 @@ def _complete_bootstrap() -> str:
             ("STRIPE_PRICE_BETA_ANNUAL", "stripe-price-beta-annual"),
             ("STRIPE_PRICE_GAMMA_ANNUAL", "stripe-price-gamma-annual"),
             ("STRIPE_PRICE_DELTA_ANNUAL", "stripe-price-delta-annual"),
+            *((env, secret) for secret, env in _FEATURE_SECRETS.items()),
         )
     )
 
@@ -353,3 +362,129 @@ def test_pilot_plan_requires_annual_state_owners_when_the_profile_enables_them()
         assert name in owners
     assert 'required_staging_secret_names+=("${required_pilot_secret_names[@]}")' in block
     assert "run staging-state-reconcile" in block
+
+
+def test_staging_profile_lists_every_feature_secret_and_production_lists_none():
+    contract = _load()
+    assert contract.FEATURE_SECRET_ENV == _FEATURE_SECRETS
+    assert contract.staging_feature_secrets() == tuple(_FEATURE_SECRETS)
+    assert contract.staging_feature_secrets("") == ()
+    assert contract.staging_feature_secrets(
+        'feature_secrets_enabled = [\n  "dune-api-key", # Dune feeds\n  "serpapi-api-key",\n]\n'
+    ) == ("dune-api-key", "serpapi-api-key")
+    assert contract.staging_feature_secrets("feature_secrets_enabled = []\n") == ()
+    # Production keeps every optional feature key unmounted.
+    for profile in (ROOT / "infra/aws/terraform/profiles").glob("*.tfvars"):
+        if profile.name != "staging.tfvars":
+            assert "feature_secrets_enabled" not in profile.read_text(encoding="utf-8"), profile.name
+
+
+def test_feature_secret_list_rejects_what_it_cannot_read():
+    contract = _load()
+    for text in (
+        'feature_secrets_enabled = ["openai-api-key"]\n',
+        'feature_secrets_enabled = ["dune-api-key", "dune-api-key"]\n',
+        'feature_secrets_enabled = [var.keys]\n',
+        'feature_secrets_enabled = local.keys\n',
+        'feature_secrets_enabled = ["dune-api-key"]\nfeature_secrets_enabled = []\n',
+    ):
+        try:
+            contract.staging_feature_secrets(text)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted an unreadable feature list: {text!r}")
+
+
+def _stub_feature_runner(checked: list[str]):
+    """Every reviewed secret holds a value except the feature keys."""
+
+    def run(args, **kwargs):
+        assert "describe-secret" in args, f"secret value read is forbidden: {args}"
+        secret_id = args[args.index("--secret-id") + 1]
+        checked.append(secret_id)
+        empty = secret_id.removeprefix("aether/") in _FEATURE_SECRETS
+        versions = {} if empty else {"version": ["AWSCURRENT"]}
+        return subprocess.CompletedProcess(args, 0, json.dumps({"VersionIdsToStages": versions}), "")
+
+    return run
+
+
+def test_aws_staging_preflight_requires_listed_feature_secrets_in_both_lanes():
+    contract = _load()
+    listed = 'feature_secrets_enabled = ["work-evidence-signing-key", "dune-api-key"]\n'
+    for lane in ("full", "pilot"):
+        checked: list[str] = []
+        errors = contract.validate(
+            profile="staging",
+            deployment_lane=lane,
+            require_aws_staging_secrets=True,
+            tfvars_text=listed,
+            runner=_stub_feature_runner(checked),
+        )
+        assert errors == sorted(
+            f"required staging secret aether/{name} has no AWSCURRENT version"
+            for name in ("work-evidence-signing-key", "dune-api-key")
+        ), lane
+        assert "aether/serpapi-api-key" not in checked
+        # An unlisted key is never a task dependency.
+        assert contract.validate(
+            profile="staging",
+            deployment_lane=lane,
+            require_aws_staging_secrets=True,
+            tfvars_text="",
+            runner=_stub_feature_runner([]),
+        ) == []
+
+
+def test_pilot_runtime_wiring_requires_the_feature_secret_mapping():
+    contract = _load()
+    errors = contract.runtime_wiring_errors(
+        bootstrap_text=_complete_bootstrap().replace('"DUNE_API_KEY": "dune-api-key"', ""),
+        ecs_text=_complete_ecs_wiring().replace('"serpapi-api-key" = "SERPAPI_API_KEY"', ""),
+    )
+    assert sorted(errors) == [
+        "ECS feature secret mapping missing aether/serpapi-api-key -> SERPAPI_API_KEY",
+        "bootstrap registry missing DUNE_API_KEY -> dune-api-key",
+    ]
+    real = contract.runtime_wiring_errors(
+        bootstrap_text=(ROOT / "scripts/bootstrap_aws_secrets.py").read_text(encoding="utf-8"),
+        ecs_text=(ROOT / "infra/aws/terraform/modules/ecs/main.tf").read_text(encoding="utf-8"),
+    )
+    assert not [error for error in real if "feature" in error or any(n in error for n in _FEATURE_SECRETS)]
+
+
+def test_feature_secrets_are_stubbed_gated_and_never_carry_values_in_terraform():
+    tf = ROOT / "infra/aws/terraform"
+    secrets = (tf / "modules/secrets/main.tf").read_text(encoding="utf-8")
+    ecs = (tf / "modules/ecs/main.tf").read_text(encoding="utf-8")
+    outputs = (tf / "modules/ecs/outputs.tf").read_text(encoding="utf-8")
+    root = (tf / "main.tf").read_text(encoding="utf-8")
+    for name in _FEATURE_SECRETS:
+        assert f'"{name}" = {{' in secrets
+    assert "aws_secretsmanager_secret_version" not in secrets
+    assert "for name in var.feature_secrets_enabled :" in ecs
+    assert "local.feature_secret_env_names[name] => lookup(var.secret_arns, name, \"\")" in ecs
+    assert "local.feature_secret_env_names[name]" in outputs
+    assert "feature_secrets_enabled               = var.feature_secrets_enabled" in root
+    for variables in (tf / "variables.tf", tf / "modules/ecs/variables.tf"):
+        text = variables.read_text(encoding="utf-8")
+        block = text[text.index('variable "feature_secrets_enabled"'):]
+        block = block[: block.index("\n}\n")]
+        assert "default     = []" in block
+        for name in _FEATURE_SECRETS:
+            assert f'"{name}"' in block
+
+
+def test_plan_and_apply_require_listed_feature_secrets_before_mounting_them():
+    promote = (ROOT / ".github/workflows/terraform-promote.yml").read_text(encoding="utf-8")
+    assert promote.count("check_staging_lane_contract.py\" --print-feature-secrets") == 2
+    plan = promote[promote.index("      - name: Create immutable reviewed plan"):]
+    plan = plan[: plan.index("      - name:", 1)]
+    assert 'required_staging_secret_names+=("$name")' in plan
+    apply = promote[promote.index("      - name: Verify required staging secrets have current versions"):]
+    apply = apply[: apply.index("      - name:", 1)]
+    assert 'required_secrets+=("$name")' in apply
+    reconcile = (ROOT / ".github/workflows/staging-state-reconcile.yml").read_text(encoding="utf-8")
+    for name in _FEATURE_SECRETS:
+        # Discovered for import, and allowed by every reviewed-name case.
+        assert reconcile.count(name) >= 4, name

@@ -18,11 +18,13 @@ from actions.agent_correlation.repository import (
     CorrelationVerdictRepository,
 )
 from repositories.repos import BaseRepository
+from shared.integration_contracts.correlation import CorrelationObservation
 from shared.integration_contracts.correlation_token import issue_correlation_token
 from shared.integration_contracts.source_roles import SOURCE_ROLES
 
 MAX_CHAIN_NODES = 100
 MAX_CHAIN_DEPTH = 6
+MAX_DELEGATION_ID_LENGTH = 256
 _REALMS = ("live", "test")
 
 # Where an agent can carry its token so the downstream record joins exactly.
@@ -107,12 +109,16 @@ class CorrelationService:
         agent_platform: str,
         agent_ref: Optional[str] = None,
         principal_ref: Optional[str] = None,
+        delegation_id: Optional[str] = None,
         description: Optional[str] = None,
         ttl: timedelta = timedelta(days=7),
         now: Optional[datetime] = None,
     ) -> dict[str, Any]:
         if self.keyring is None:
             raise CorrelationUnavailable("correlation token keys are not configured (AGENT_CORRELATION_TOKEN_KEYS)")
+        if delegation_id is not None and not (
+                isinstance(delegation_id, str) and len(delegation_id) <= MAX_DELEGATION_ID_LENGTH):
+            raise ValueError(f"delegation_id must be text of at most {MAX_DELEGATION_ID_LENGTH} characters")
         issued = issue_correlation_token(
             tenant_id=tenant_id,
             key_id=self.keyring.signing_key_id,
@@ -126,6 +132,9 @@ class CorrelationService:
             "agent_ref": agent_ref,
             # A principal named by the agent is a declaration, never proof.
             "declared_principal_ref": principal_ref,
+            # The grant the agent says it runs under. Stored as cited; readers
+            # check it against the recorded grant, so a revocation still applies.
+            "delegation_id": delegation_id,
             "description": (description or "")[:2000],
             "key_id": issued.key_id,
             "issued_at": issued.issued_at.isoformat(),
@@ -164,9 +173,14 @@ class CorrelationService:
             tenant_id=tenant_id, account_bindings=resolved.defaults, verified_accounts=resolved.verified
         )
         observations = map_record(provider, kind, ctx, record)
+        # WO-15 step 2g: one registry read per record (None when the flag is off).
+        from tenancy.surfaces.assignment import registry_for_ingestion
+
+        surface_registry = await registry_for_ingestion(tenant_id)
         results = []
         for obs in observations:
-            result = await self.engine.ingest(obs, provider=provider, kind=kind)
+            stamp = observation_tenant_surface(obs, resolved.defaults, surface_registry)
+            result = await self.engine.ingest(obs, provider=provider, kind=kind, tenant_surface=stamp)
             results.append(result.summary())
         return results
 
@@ -201,7 +215,7 @@ class CorrelationService:
             return None
         chain["task"] = (
             {k: task.get(k) for k in (
-                "task_ref", "agent_platform", "agent_ref", "declared_principal_ref",
+                "task_ref", "agent_platform", "agent_ref", "declared_principal_ref", "delegation_id",
                 "description", "issued_at", "expires_at",
             )}
             if task else None
@@ -232,7 +246,15 @@ class CorrelationService:
                 "kind": row["kind"],
                 "provider_family": row["observation"]["provider_family"],
                 "occurred_at": row["occurred_at"],
+                # Provider-reported actors (e.g. ``wallet:<address>``): who the
+                # provider says acted, never proof of who controls the account.
+                "actor_refs": list(row["observation"].get("actor_refs") or []),
             }
+            surface = row.get("tenant_surface")
+            if isinstance(surface, dict):
+                # WO-15: the surface assigned when the observation was stored.
+                nodes[obs_id]["tenant_surface_id"] = surface.get("id")
+                nodes[obs_id]["tenant_surface_status"] = surface.get("status")
             for v in await self.verdicts.for_observation(tenant_id, obs_id):
                 link = {
                     "verdict_id": v["verdict_id"],
@@ -267,3 +289,32 @@ class CorrelationService:
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def observation_tenant_surface(
+    obs: CorrelationObservation, defaults: Mapping[str, Any], registry: Any
+) -> Optional[dict[str, Any]]:
+    """The tenant surface for a correlation observation's source account (WO-15 step 2g).
+
+    The account is the one the mapper scoped the observation to: its first
+    object ref of the observation's own provider family (a Stripe Connect event
+    naming account B is B's, whatever the family default). An observation that
+    names no account of its own falls back to the account bound for its family
+    (a verified connection or a tenant declaration). The account's realm is the
+    surface environment. A family with no account at all (Aether MCP tasks, for
+    example) observes no identifier and is ``unknown``. None when not stamped.
+    """
+    if registry is None:
+        return None
+    from tenancy.surfaces.assignment import assign_observed
+
+    scope: Any = next((ref for ref in obs.object_refs
+                       if ref.provider_family == obs.provider_family and ref.source_account_key), None)
+    if scope is None:
+        scope = defaults.get(obs.provider_family)
+    account = str(getattr(scope, "source_account_key", "") or "").strip() if scope is not None else ""
+    realm = getattr(scope, "source_account_realm", None) if scope is not None else None
+    return assign_observed(
+        registry, {"provider_source_account": account} if account else {},
+        at=obs.occurred_at, environment=realm, path="correlation",
+    )

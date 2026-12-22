@@ -16,10 +16,21 @@ runtime:
   flags:
     unlisted_default: 'off'
     "on":
+      # Per-tenant gateway enforce once recorded parity and digest checks pass
+      # (C2 decision 4). Acts only while AETHER_MUTATION_GATEWAY_MODE is shadow.
+      - AETHER_MUTATION_GATEWAY_AUTO_ENFORCE
+      # Identity from server-derived subject hints only: client-sent identityConfidence
+      # is neutralized and never feeds attribution (fidelity audit). Production after
+      # the staging identity + attribution check.
+      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - BRONZE_OBJECT_COMPACTION_ENABLED
+      - DUNE_SOURCE_GRANT_REQUIRED
+      - FEED_SOURCE_GRANT_REQUIRED
+      - ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED
       - INGESTION_V2_ENABLED
       - OUTBOX_RELAY_ENABLED
       - ROUTE_REGISTRY_ENFORCED
+      - SSO_SIGNUP_EMAIL_CODE_REQUIRED
       - SSO_SELF_SIGNUP_ENABLED
       - STORAGE_EXTERNALIZATION_ENABLED
       - STORAGE_LIFECYCLE_RETENTION_ENABLED
@@ -29,6 +40,9 @@ runtime:
       - AETHER_CARD_LINKED_PROVIDER_PII_BLOCK
       - AETHER_COMMS_INGESTION_ENABLED
       - AETHER_DELIVERY_WORKER_ENABLED
+      # Durable outcome truth (WS-D item 3), read per subject through the
+      # bounded subject index. Enables Outcome360 for exact subjects.
+      - AETHER_OUTCOME_TRUTH_STORE_ENABLED
       - AETHER_PATTERN_GRAPH_PROMOTION_ENABLED
       - AETHER_PATTERN_NOTIFICATIONS_ENABLED
       - AETHER_PATTERN_RISK_PROMOTION_ENABLED
@@ -45,7 +59,6 @@ runtime:
       - AGENTIC_PROTOCOL_OBSERVABILITY_ENABLED
       - AUTHORITATIVE_CONSENT_ENFORCEMENT_ENABLED
       - CIS_QUARANTINE_HIGH_RISK
-      - COMMERCE_CONTROL_PLANE_ENABLED
       - CONNECTOR_COMMS_CONSENT_ENFORCEMENT_ENABLED
       - EMAIL_ENABLED
       - ENABLE_OUTPUT_NOISE
@@ -57,7 +70,6 @@ runtime:
       - IMPORTS_CONSENT_POLICY_ENABLED
       - INGESTION_ENVELOPE_REQUIRED_FIELDS_ENFORCED
       - KYBER_BACKEND_AUTHZ_ENFORCED
-      - KYBER_DEVICE_TRUST_REQUIRED
       - KYBER_OPERATOR_GATE_ENFORCED
       - KYBER_SCOPE_V2_ENABLED
       - KYBER_SESSION_COOKIE_SECURE
@@ -75,6 +87,13 @@ runtime:
       - WORKER_ROLES_ENABLED
       - PATTERN_DISCOVERY_GRAPH_MOTIFS_ENABLED
       - PATTERN_DISCOVERY_SCHEDULER_ENABLED
+      # The block below also carries AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED: signed
+      # agent events need the registry for attestation-key registration
+      # (docs/architecture/AGENT-DETECTION-RELIABILITY.md).
+      # It also carries AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED and
+      # AGENTIC_OBS_CANONICAL_SPINE_ENABLED so agent telemetry reaches
+      # Bronze -> Silver -> Agent360/Execution360 for the staging proof run
+      # (production keeps both off until staging passes).
       # ── Identity Continuity runtime (blueprint §15) — staging ON for proof ──
       - IDENTITY_RESOLUTION_ENABLED
       - IDENTITY_AUTO_MERGE_ENABLED
@@ -95,6 +114,99 @@ runtime:
       - AGENT_IDENTITY_RESOLUTION_ENABLED
       - JOURNEY_HANDOFF_ENABLED
       - JOURNEY_ACTIVITY_REBUILD_ENABLED
+      - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
+      - AETHER_VENUE_ACCOUNT_LINKS_ENABLED
+      - AETHER_PROPAGATION_LENS_ENABLED
+      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
+      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
+      - AETHER_ACTIVATION_ENABLED
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
+      - AETHER_OBSERVATION_ENVELOPE_ENABLED
+      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
+      - AETHER_SOCIAL360_ENABLED
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
+      - FEATURE_FLOW_TRACE
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      - IG_COMMERCE_LAYER
+      # Lens work landed (Experience360 projections, Risk/Fraud fan-out, Agent
+      # 360, temporal wiring, the derivatives Profile section): the read-only
+      # lens planes and the fact producers they read. Staging only; production
+      # stays off until the staging proof run passes.
+      - AETHER_RISK360_ENABLED
+      - AETHER_FRAUD360_ENABLED
+      - FEATURE_RISK_OVERLAYS
+      - FEATURE_FRAUD_NETWORKS
+      - AETHER_EXPLORATION_ENABLED
+      - AETHER_VIEWER_TIMEZONE_ENABLED
+      - AETHER_SOCIAL_LENSES_ENABLED
+      - AETHER_PATH_FIDELITY_ENABLED
+      - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
+      # WO-15 tenant surfaces and agent communication. Staging only;
+      # production stays off until the staging proof run passes.
+      - FEATURE_TENANT_SURFACES
+      - FEATURE_AGENT_COMMUNICATIONS
+      # WO-16 AI visibility (Visibility 360). Staging only; production stays
+      # off. Probe runs still need the tenant entitlement and operator engine
+      # keys, and stay inside the monthly answer and spend caps.
+      - FEATURE_AI_VISIBILITY
+      - FEATURE_AI_VISIBILITY_PROBES
+      - FEATURE_AI_VISIBILITY_SCHEDULER
+      - FEATURE_AI_VISIBILITY_HARNESS
+      # WO-17 work evidence for AI-agent work. Staging only; production stays
+      # off. Observes and assesses against recorded grants; never executes,
+      # approves or pays (ADR-012, ADR-014). Case evaluations are metered.
+      - FEATURE_WORK_EVIDENCE
+      - FEATURE_WORK_EVIDENCE_MARKETPLACE
+      - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # WO-18 trading observability. Staging only; production stays off.
+      # Accepts reported trading observations and private platform labels;
+      # Aether never trades, signs, protects orders or moves funds (ADR-012,
+      # ADR-015). Live provider captures need approval at staging.
+      - FEATURE_TRADING_OBSERVABILITY
+      - FEATURE_TRADING_PLATFORM_LABELS
+      - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
+      - AETHER_DERIVATIVES_API_ENABLED
+      - AETHER_DERIVATIVES_PROFILE360_ENABLED
+      - AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED
+      - AETHER_CORRELATION_FIRST_CLASS_ENABLED
+      - AETHER_DECISION_RECORDS_ENABLED
+    # Named string settings the staging task definitions carry (the ECS
+    # module reads this mapping, staging only). The graph mutation gateway
+    # runs in shadow on staging: writes are ledgered beside the projection and
+    # ledger/projection parity is measured before enforce (production stays
+    # off). docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md C2.
+    # Flags that work only once credentials exist. The runtime fails closed
+    # without them: a webhook with no active signing secret is rejected (4xx),
+    # nothing is ingested, and no payment fact is written. Provision through
+    # the credential API (test, then activate each version) and register the
+    # durable webhook endpoint with the provider; docs/operations/PAYMENT-RAILS-ACTIVATION.md.
+    credential_gated:
+      AETHER_PAYMENT_RAILS_ENABLED: per-provider credentials below; KMS cipher (CREDENTIAL_KMS_KEY_ID)
+      AETHER_PROVIDER_STRIPE_ENABLED: stripe webhook_signing_secret
+      AETHER_PROVIDER_COINBASE_ENABLED: coinbase webhook_signing_secret and onramp_api_key
+      AETHER_PROVIDER_MOONPAY_ENABLED: moonpay webhook_signing_secret and server_api_key
+      AETHER_PROVIDER_BRIDGE_ENABLED: bridge webhook_signing_secret and api_key
+      AETHER_PROVIDER_PRIVY_ENABLED: privy webhook_signing_secret
+    task_settings:
+      AETHER_MUTATION_GATEWAY_MODE: shadow
+      # WO-01 decision: rights decisions beside governed projection reads, in
+      # shadow (recorded, change nothing). Production stays off until reviewed.
+      RIGHTS_PROJECTION_READ_ROLLOUT: shadow
+      RIGHTS_EXPORT_ROLLOUT: shadow
+      # WO-01 retention: the retention authority's decision beside the storage
+      # retention sweep, recorded only (the sweep runs on staging).
+      RIGHTS_RETENTION_ROLLOUT: shadow
+      # WO-08 decision: relationship-fidelity vectors measured on promoted
+      # FOLLOWS edges are persisted (observe/compare only, never enforced), so
+      # Social360 influence paths carry per-hop measurements. Production stays off.
+      AETHER_RELATIONSHIP_FIDELITY_MODE: shadow
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -118,15 +230,102 @@ runtime:
       - AGENT_IDENTITY_RESOLUTION_ENABLED
       - JOURNEY_HANDOFF_ENABLED
       - JOURNEY_ACTIVITY_REBUILD_ENABLED
-    "off":
-      - AETHER_ACTIVATION_ENABLED
-      - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
-      - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
       - AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
+      - AETHER_VENUE_ACCOUNT_LINKS_ENABLED
+      - AETHER_PROPAGATION_LENS_ENABLED
+      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
+      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
+      # Self-serve onboarding (/v1/activation, the web onboarding page);
+      # production stays off until the staging proof passes.
+      - AETHER_ACTIVATION_ENABLED
+      # AI invocation telemetry from tenant server credentials becomes
+      # ai_execution_facts (Workflow360, Execution360 cost, Value360 AI cost).
+      - AETHER_AI_EXECUTION_FACTS_ENABLED
+      # Classified semantic observations open episodes (Episode360).
+      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
+      # Envelope-B on every accepted SDK event, validated and stamped by the
+      # universal ingress gateway (additive; a rejection only skips the
+      # envelope). Signals360 describes one exact event from these stamps.
+      - AETHER_OBSERVATION_ENVELOPE_ENABLED
+      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
+      # Payment-rail observability (Web2 card and Web3 onramp payments into the
+      # commerce payment ledger). Inert until each provider's credentials are
+      # provisioned and activated: see credential_gated below.
+      - AETHER_PAYMENT_RAILS_ENABLED
+      - AETHER_PROVIDER_STRIPE_ENABLED
+      - AETHER_PROVIDER_COINBASE_ENABLED
+      - AETHER_PROVIDER_MOONPAY_ENABLED
+      - AETHER_PROVIDER_BRIDGE_ENABLED
+      - AETHER_PROVIDER_PRIVY_ENABLED
+      # Social360 master switch: relationship routes, relationship consent
+      # evaluation and follows promotion to governed FOLLOWS edges.
+      - AETHER_SOCIAL360_ENABLED
+      # Agent behavior snapshots, drift and Risk360 assessments: the supervised
+      # job plus a per-agent pass when that agent's own execution facts land.
+      - AETHER_AGENT_BEHAVIOR_JOBS_ENABLED
+      # Flow-of-funds trace routes (/v1/flow-trace). A traced closed transfer
+      # cycle becomes transaction risk on each entity and the cycle path
+      # (Risk360 financial_contagion). Production stays off until reviewed.
+      - FEATURE_FLOW_TRACE
+      # Cluster Targeting Intelligence tenant routes (/v1/targeting-intelligence):
+      # targeting intents, eligibility snapshots and provider observations,
+      # with exclusion-leakage findings derived from them (Campaign360
+      # anomalies). Observation only: Aether never executes targeting. Exports,
+      # OODA suggestions and the Kyber page stay off. This flag also mounts the
+      # operator-only Kyber health route (/v1/admin/kyber/targeting/health).
+      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
+      # Commerce service routes (/v1/commerce): declared product/offer intents
+      # (Commerce360 intent), recorded payments and hires, and commerce
+      # analytics. Each route checks commerce:read or commerce:write; x402
+      # stays observation-only and its own flag stays off. Production stays off.
+      - IG_COMMERCE_LAYER
+      # Lens planes switched on above (default-off in settings).
+      - AETHER_RISK360_ENABLED
+      - AETHER_FRAUD360_ENABLED
+      - FEATURE_RISK_OVERLAYS
+      - FEATURE_FRAUD_NETWORKS
+      - AETHER_EXPLORATION_ENABLED
+      - AETHER_VIEWER_TIMEZONE_ENABLED
+      - AETHER_SOCIAL_LENSES_ENABLED
+      - AETHER_PATH_FIDELITY_ENABLED
+      - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
+      # WO-15 (PR 918): tenant surfaces (registry, proposals, pair policy,
+      # SDK assignment, the identity gate) and agent communication capture,
+      # resolution and governed bodies. Translation stays off (no model set).
+      - FEATURE_TENANT_SURFACES
+      - FEATURE_AGENT_COMMUNICATIONS
+      # WO-16 AI visibility (Visibility 360). Staging only; production stays
+      # off. Probe runs still need the tenant entitlement and operator engine
+      # keys, and stay inside the monthly answer and spend caps.
+      - FEATURE_AI_VISIBILITY
+      - FEATURE_AI_VISIBILITY_PROBES
+      - FEATURE_AI_VISIBILITY_SCHEDULER
+      - FEATURE_AI_VISIBILITY_HARNESS
+      # WO-17 work evidence for AI-agent work. Staging only; production stays
+      # off. Observes and assesses against recorded grants; never executes,
+      # approves or pays (ADR-012, ADR-014). Case evaluations are metered.
+      - FEATURE_WORK_EVIDENCE
+      - FEATURE_WORK_EVIDENCE_MARKETPLACE
+      - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # WO-18 trading observability. Staging only; production stays off.
+      # Accepts reported trading observations and private platform labels;
+      # Aether never trades, signs, protects orders or moves funds (ADR-012,
+      # ADR-015). Live provider captures need approval at staging.
+      - FEATURE_TRADING_OBSERVABILITY
+      - FEATURE_TRADING_PLATFORM_LABELS
+      - AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED
+      - AETHER_DERIVATIVES_API_ENABLED
+      - AETHER_DERIVATIVES_PROFILE360_ENABLED
+      - AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED
+      - AETHER_CORRELATION_FIRST_CLASS_ENABLED
+      - AETHER_DECISION_RECORDS_ENABLED
+    "off":
+      # Agent session import is development only.
+      - AGENT_SESSION_IMPORT_ENABLED
+      - CHOICE360_ENABLED
       - AETHER_AGENT_RUNTIME_DURABLE_ENABLED
       - AETHER_AGENT_WORKER_BRIDGE_ENABLED
       - AETHER_AI_EFFICIENCY_RECOMMENDATIONS_ENABLED
-      - AETHER_AI_EXECUTION_FACTS_ENABLED
       - AETHER_AI_OUTCOME_EFFICIENCY_ENABLED
       - AETHER_ANTI_DISTILLATION_ENABLED
       - AETHER_ASSETS_ADMIN_ENABLED
@@ -134,7 +333,6 @@ runtime:
       - AETHER_ASSETS_API_ENABLED
       - AETHER_ASSETS_GRAPH_ENABLED
       - AETHER_ASSETS_INGESTION_ENABLED
-      - AETHER_BACKEND_EPISODE_ENGINE_ENABLED
       - AETHER_BACKEND_RELATIONSHIP_FACT_ENABLED
       - AETHER_CARD_LINKED_CAMPAIGN_ATTRIBUTION_ENABLED
       - AETHER_CARD_LINKED_CLUSTERING_ENABLED
@@ -143,9 +341,7 @@ runtime:
       - AETHER_CATALYST_CYCLE_AUTOMATION_ENABLED
       - AETHER_CLIENT_SYNC_ENABLED
       - AETHER_CLOUDFLARE_PROXY_ENABLED
-      - AETHER_CLUSTER_TARGETING_INTELLIGENCE_ENABLED
       - AETHER_COMMAND_CENTER_ENABLED
-      - AETHER_COMMS_SUPPRESSION_WRITE_BACK
       - AETHER_COMPARISON_INTELLIGENCE_ENABLED
       - AETHER_CONNECTORS_ENABLED
       - AETHER_CONNECTOR_DATA_RIGHTS_ENABLED
@@ -154,20 +350,13 @@ runtime:
       - AETHER_CONTEXT_ENRICHMENT_ENABLED
       - AETHER_CONTINUATION_ENABLED
       - AETHER_APPLE_ADS_ATTRIBUTION_ENABLED
-      - AETHER_CORRELATION_FIRST_CLASS_ENABLED
       - AETHER_DATA_QUALITY_ENABLED
-      - AETHER_DECISION_RECORDS_ENABLED
-      - AETHER_DERIVATIVES_API_ENABLED
       - AETHER_DERIVATIVES_NOESIS_ENABLED
       - AETHER_DERIVATIVES_PNL_ENABLED
-      - AETHER_DERIVATIVES_PROFILE360_ENABLED
       - AETHER_DERIVATIVES_RECONCILIATION_ENABLED
       - AETHER_DERIVATIVES_RUNTIME_ENABLED
       - AETHER_EVIDENCE_DEDUPE_ENABLED
-      - AETHER_EXPLORATION_ENABLED
-      - AETHER_EXTERNAL_AGENT_TELEMETRY_ENABLED
       - AETHER_EXTERNAL_BILLING_ENABLED
-      - AETHER_FRAUD360_ENABLED
       - AETHER_INGESTION_OBSERVABILITY_ENABLED
       - AETHER_INGESTION_REPLAY_ENABLED
       - AETHER_INTEGRATION_DISCOVERY
@@ -181,30 +370,21 @@ runtime:
       - AETHER_KILL_DEPRECATED_INGEST_ALIASES
       - AETHER_MOBILE_ENABLED
       - AETHER_NORMALIZATION_SPINE_ENABLED
-      - AETHER_OBSERVATION_ENVELOPE_ENABLED
       - AETHER_ONCHAIN_TENANT_BYOK_RPC_ENABLED
       - AETHER_OUTCOME_FEEDBACK_ENABLED
-      - AETHER_OUTCOME_TRUTH_STORE_ENABLED
-      - AETHER_PATH_FIDELITY_ENABLED
       - AETHER_PATTERN_DISCOVERY_ENABLED
       - AETHER_PAYMENTSCAN_BENCHMARKS_ENABLED
       - AETHER_PAYMENTSCAN_CATALOG_ENABLED
       - AETHER_PAYMENT_ALERT_EVAL_ENABLED
       - AETHER_PAYMENT_CANONICAL_OUTBOX_ENABLED
       - AETHER_PAYMENT_LEGACY_WEBHOOK_ROUTE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
       - AETHER_PAYMENT_USAGE_METERING_ENABLED
       - AETHER_PAYMENT_WEBHOOK_CONSENT_GATE_ENABLED
       - AETHER_PLAYBOOKS_ENABLED
       - AETHER_PRODUCT_CATALOG_ENABLED
-      - AETHER_PROVIDER_BRIDGE_ENABLED
-      - AETHER_PROVIDER_COINBASE_ENABLED
       - AETHER_PROVIDER_LEGACY_DECOMMISSION
       - AETHER_PROVIDER_MIGRATIONS_ENABLED
-      - AETHER_PROVIDER_MOONPAY_ENABLED
-      - AETHER_PROVIDER_PRIVY_ENABLED
       - AETHER_PROVIDER_RUNTIME_ENABLED
-      - AETHER_PROVIDER_STRIPE_ENABLED
       - AETHER_PROVIDER_SYNC_SCHEDULER_ENABLED
       - AETHER_RECOMMENDATIONS_ENABLED
       - AETHER_RECONCILED_CONTROL_KYBER_ROUTE_ENABLED
@@ -213,12 +393,8 @@ runtime:
       - AETHER_RECONCILED_CONTROL_SCHEDULER_ENABLED
       - AETHER_RELATIONSHIP_MOTIFS_ENABLED
       - AETHER_RELATIONSHIP_SPINE_NOESIS_ENABLED
-      - AETHER_RISK360_ENABLED
       - AETHER_SDK_VERSION_COMPAT_ENABLED
       - AETHER_SILVER_EXACT_MONEY_ENABLED
-      - AETHER_SILVER_TEMPORAL_ENVELOPE_ENABLED
-      - AETHER_SOCIAL360_ENABLED
-      - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_STABLECOIN_API_ENABLED
       - AETHER_STABLECOIN_FLOWS_ENABLED
       - AETHER_STABLECOIN_INGESTION_ENABLED
@@ -230,16 +406,12 @@ runtime:
       - AETHER_STABLECOIN_VALUATION_ENABLED
       - AETHER_STAGED_GRAPH_MUTATION_REVIEW_ENABLED
       - AETHER_STRIPE_BILLING_ENABLED
-      - AETHER_SUBJECT_HINTS_ONLY_ENABLED
       - AETHER_SUGGESTIONS_ENABLED
       - AETHER_SUGGESTIONS_EXECUTION_ENABLED
       - AETHER_TARGETING_EXPORTS_ENABLED
       - AETHER_TARGETING_OODA_SUGGESTIONS_ENABLED
-      - AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED
       - AETHER_VALUATION_API_ENABLED
       - AETHER_VALUATION_INGESTION_ENABLED
-      - AETHER_VIEWER_TIMEZONE_ENABLED
-      - AGENTIC_OBS_CANONICAL_SPINE_ENABLED
       - CIS_ENABLED
       - DATA_EXCHANGE_ENABLED
       - DATA_EXCHANGE_OBJECT_STORE_ENABLED
@@ -249,12 +421,8 @@ runtime:
       - DEBUG
       - ENABLE_EXTRACTION_DEFENSE
       - ENABLE_EXTRACTION_MESH
-      - FEATURE_FLOW_TRACE
-      - FEATURE_FRAUD_NETWORKS
-      - FEATURE_RISK_OVERLAYS
       - FIRST_ADMIN_BOOTSTRAP_ENABLED
       - IG_AGENT_LAYER
-      - IG_COMMERCE_LAYER
       - IG_ONCHAIN_LAYER
       - IG_TRUST_SCORING
       - IG_X402_LAYER
@@ -299,7 +467,6 @@ runtime:
       - ROUTE_REGISTRY_ENFORCED
       - KYBER_OPERATOR_GATE_ENFORCED
       - KYBER_WORKFORCE_IDENTITY_ENABLED
-      - KYBER_DEVICE_TRUST_REQUIRED
       - KYBER_BACKEND_AUTHZ_ENFORCED
       - KYBER_SCOPE_V2_ENABLED
       - KYBER_STEP_UP_REQUIRED
@@ -319,7 +486,6 @@ runtime:
       - KYBER_LEGACY_OPERATOR_IDENTITY_ALLOWED
       - KYBER_BOOTSTRAP_ENABLED
       - AETHER_MOBILE_ENABLED
-      - AETHER_PAYMENT_RAILS_ENABLED
 mobile:
   apps_enabled: false
   distribution_posture: design_partner_dev_only
@@ -383,11 +549,13 @@ cost_guardrails:
   status_api_url: "https://api.staging.olympuslabsml.com/health"
 sdk_release:
   package_families:
-    - "@aether/shared"
-    - "@aether/web"
-    - "@aether/react-native"
+    - "@olympuslabs/aether-shared"
+    - "@olympuslabs/aether-web"
+    - "@olympuslabs/aether-server"
+    - "@olympuslabs/aether-react-native"
     - AetherSDK (CocoaPods)
-    - com.aether:sdk-android
+    - AetherSDK (Swift Package Manager, DammnThatsCrazy/aether-ios mirror)
+    - com.olympuslabsml:aether-android (Maven Central)
   publish_workflow: .github/workflows/publish-sdk.yml
   publish_mode: manual_workflow_dispatch_with_dry_run
   mobile_apps_included: false

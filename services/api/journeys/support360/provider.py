@@ -2018,12 +2018,18 @@ class Support360Provider(IntelligenceProjectionProvider):
                 "freshness": communication_freshness,
             }
         else:
+            # An exact, complete case conversation read is available; the
+            # unverified source history stays disclosed on its reason codes.
             communication_state = (
                 "degraded"
                 if communication_read.truncated
                 or not communication_read.complete
-                or communication_reasons
-                or conversation_entries
+                or any(
+                    reason != _REASON_CASE_COMMUNICATION_HISTORY_UNVERIFIED
+                    for reason in communication_reasons
+                )
+                else "available"
+                if conversation_entries
                 else "empty"
             )
             slots["conversation_history"] = {
@@ -2269,7 +2275,11 @@ class Support360Provider(IntelligenceProjectionProvider):
                         ClaimEnvelope(
                             id=f"support360.callback.{callback['callbackId']}.{callback['lastSourceEventId']}",
                             kind="support_callback_schedule_execution_observation",
-                            subject=ProjectionSubject(kind="callback", id=callback["callbackId"]),
+                            # A claim is about the subject being read (the
+                            # case); the callback stays identified by the claim
+                            # id and its evidence. A callback-kind subject here
+                            # failed every case frame that had a callback.
+                            subject=request.subject,
                             evidenceRefs=callback_refs,
                             claims=[
                                 "The tenant-authorized ingress accepted this source-asserted callback schedule or execution event for the exact canonical support case under the verified provider connection."
@@ -3592,7 +3602,14 @@ async def _validated_canonical_support_participant_slot(
         reasons.append("support_case_participant_conversation_join_incomplete")
     if not validated:
         reasons.append("communication360_participant_roster_not_observed_for_case_conversations")
-    state = "empty" if not validated and read.complete else "degraded"
+    # An exact, complete roster read is available; unverified source history
+    # and freshness stay disclosed. A partial read or join stays degraded.
+    partial = not read.complete or read.truncated or bool(read.reason)
+    state = (
+        "degraded" if partial
+        else "available" if validated
+        else "empty"
+    )
     refs = _dedupe_evidence_refs(evidence_refs)
     return (
         {

@@ -10,7 +10,7 @@ envelope, this executes ONE objective step end to end, on the worker side:
      payload, objective_id, plan_id and step_id in the envelope).
   2. Resolve the specialist worker assigned to the step from the real worker
      registry (workers/registry.discover_workers, or the controller-populated
-     registry in queue.tasks).
+     registry in task_queue.tasks).
   3. Execute ONLY approved, READ-ONLY specialist tools (discovery/enrichment
      workers). Commit-class work is refused here — this seam never writes the
      canonical graph.
@@ -207,10 +207,10 @@ def _resolve_registry(provided: Optional[dict[WorkerType, Any]]) -> dict[WorkerT
     # Prefer the controller-populated registry (register_worker_for_tasks) when a
     # controller is running in-process; fall back to auto-discovery.
     try:
-        from queue.tasks import _worker_registry as controller_registry
+        from task_queue.tasks import _worker_registry as controller_registry
         if controller_registry:
             return controller_registry
-    except Exception:  # pragma: no cover - queue.tasks always importable here
+    except Exception:  # pragma: no cover - task_queue.tasks always importable here
         pass
     return _discovered_registry()
 

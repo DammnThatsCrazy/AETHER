@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from ..contracts import KIND_CROSS_DOMAIN, KIND_SCHEMA_DRIFT, EvidenceItem, RawPattern
+from ..contracts import COMMUNICATION_KINDS, KIND_CROSS_DOMAIN, KIND_SCHEMA_DRIFT, EvidenceItem, RawPattern
 from .attributes import _UnionFind
 from .base import DetectorOutput
 from .frame import DetectorConfig, plural
@@ -112,6 +112,10 @@ def correlate(patterns: list[RawPattern], ids: list[str], config: DetectorConfig
             episode_count=sum(p.episode_count for p in member_ps),
             detector=NAME,
             member_pattern_ids=[ids[i] for i in members],
+            # A composite repeats its members' titles, entities and refs, so it
+            # inherits their communication protection, earlier-run members included.
+            communication_derived=any(p.kind in COMMUNICATION_KINDS or p.communication_derived
+                                      for p in member_ps),
         ))
     return DetectorOutput(NAME, out[: config.max_patterns_per_detector], {}, {
         "links": len(links), "composites": len(out),

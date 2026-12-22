@@ -53,6 +53,12 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     # Server-derived context enrichment (context_enricher.py hook in batch.py)
     "ingestion_context_enrichment_total",
     # Ingestion V2 — typed Bronze + transactional outbox (PR 5, bronze_bulk.py)
+    # Agent-detection evidence recorded on SDK intake (labelled by verdict).
+    "ingestion_forwarded_evidence_total",
+    "ingestion_agent_protocol_total",
+    "ingestion_device_integrity_total",
+    "ingestion_web_bot_auth_total",
+    "ingestion_agent_verification_total",
     "ingestion_v2_batch_received_total",
     "ingestion_v2_bronze_accepted_total",
     "ingestion_v2_bronze_duplicate_total",
@@ -79,6 +85,10 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_bronze_replay_skip_total",
     # Consent-on-every-path (WS-B3): feed ingress seam consent/data-policy deny
     "ingestion_feed_consent_blocked_total",
+    # Canonical semantic fact store (C6): best-effort derived write from the
+    # SDK projector, provider deliveries and import commits; Bronze replay
+    # rebuilds it, so a failure is counted, never raised.
+    "ingestion_semantic_fact_write_failed_total",
     # Analytics event store projector (services/api/ingestion/ingestion/workers.py)
     "analytics_events_recorded_total",
     "analytics_events_duplicate_total",

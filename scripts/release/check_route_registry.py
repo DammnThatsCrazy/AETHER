@@ -121,6 +121,17 @@ def check() -> int:
                   "all known_prefixes are absolute paths",
                   "every known_prefix must be a string starting with '/'")
 
+    known_sub = data.get("known_sub_prefixes") or []
+    gated_sub = data.get("gated_sub_prefixes") or []
+    if known_sub or gated_sub:
+        _backend_on_path()
+        from governance.security.route_registry import validate_sub_prefixes
+
+        sub_errors = validate_sub_prefixes(list(known_sub), list(gated_sub))
+        r.require(not sub_errors,
+                  f"sub-prefixes keep gated paths unclassified ({len(known_sub)} classified, {len(gated_sub)} gated)",
+                  "; ".join(sub_errors))
+
     for name in _DOMAIN_SETS:
         val = data.get(name)
         r.require(isinstance(val, list) and bool(val),

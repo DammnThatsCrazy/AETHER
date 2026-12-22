@@ -31,6 +31,7 @@ from shared.graph.graph import (
 )
 from shared.logger.logger import get_logger
 from shared.temporal.instant import coerce_utc_lenient
+from shared.freshness.source_watermarks import advances_watermark
 
 logger = get_logger("aether.repository")
 
@@ -591,10 +592,13 @@ class BaseRepository(ABC):
             # (e.g. ``created_at`` on notification_intelligence_events).
             safe_sort = self._default_sort
         select_expr = "data" if self._jsonb_mode else "*"
+        # Rows written in the same instant need a fixed order, or a row can be
+        # missed between two pages.
+        tie_break = f", id {direction}" if self._jsonb_mode else ""
         query = f"""
             SELECT {select_expr} FROM {self.table_name}
             WHERE {' AND '.join(conditions)}
-            ORDER BY {safe_sort} {direction}
+            ORDER BY {safe_sort} {direction}{tie_break}
             LIMIT ${idx} OFFSET ${idx + 1}
         """
         params.extend([limit, offset])
@@ -602,6 +606,66 @@ class BaseRepository(ABC):
         if self._jsonb_mode:
             return [json.loads(row["data"]) for row in rows]
         return [self._explicit_record(row, column_types) for row in rows]
+
+    async def find_page_desc(
+        self,
+        filters: Optional[dict[str, Any]] = None,
+        *,
+        before: Optional[tuple[str, str]] = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Keyset page, newest first by ``(created_at, id)``, strictly below ``before``.
+
+        ``before`` is the ``(created_at, id)`` of the last row of the previous
+        page, so equal timestamps never skip or repeat a row. JSONB tables
+        only: ``insert`` always writes ``created_at`` as ISO-8601 UTC, so its
+        text order is its time order. Filters are equality filters, as in
+        ``find_many``.
+        """
+        if not self._jsonb_mode:
+            raise NotImplementedError("find_page_desc supports JSONB repositories only")
+        limit = max(1, min(int(limit), 1000))
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [r for r in self._store.values() if not filters or _matches_filters(r, filters)]
+
+            def position(row: dict) -> tuple[str, str]:
+                return (str(row.get("created_at") or ""), str(row.get("id") or ""))
+
+            rows.sort(key=position, reverse=True)
+            if before is not None:
+                rows = [r for r in rows if position(r) < (str(before[0]), str(before[1]))]
+            return rows[:limit]
+
+        await self._ensure_table()
+        conditions = ["1=1"]
+        params: list[Any] = []
+        idx = 1
+        for key, value in (filters or {}).items():
+            if key == "tenant_id":
+                conditions.append(f"tenant_id = ${idx}")
+            else:
+                if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
+                    raise ValueError(f"Invalid filter key: {key!r}")
+                if value is None:
+                    conditions.append(f"data->>'{key}' IS NULL")
+                    continue
+                conditions.append(f"data->>'{key}' = ${idx}")
+            params.append(_jsonb_text(value) if key != "tenant_id" else value)
+            idx += 1
+        if before is not None:
+            conditions.append(f"(COALESCE(data->>'created_at', ''), id) < (${idx}, ${idx + 1})")
+            params.extend([str(before[0]), str(before[1])])
+            idx += 2
+        query = f"""
+            SELECT data FROM {self.table_name}
+            WHERE {' AND '.join(conditions)}
+            ORDER BY COALESCE(data->>'created_at', '') DESC, id DESC
+            LIMIT ${idx}
+        """
+        params.append(limit)
+        rows = await pool.fetch(query, *params)
+        return [json.loads(row["data"]) for row in rows]
 
     async def count(self, filters: Optional[dict[str, Any]] = None) -> int:
         pool = await self._ensure_pool()
@@ -1547,6 +1611,7 @@ class AnalyticsRepository:
             self._inflight_queries.pop(cache_key, None)
         return copy.deepcopy(results) if flight.waiters else results
 
+    @advances_watermark("analytics_events")
     async def record_event(self, event_id: str, data: dict) -> dict:
         """Raw upsert under a caller-chosen id (fixtures and legacy callers).
 
@@ -1558,6 +1623,7 @@ class AnalyticsRepository:
         await self._invalidate_after_write((data or {}).get("tenant_id"))
         return row
 
+    @advances_watermark("analytics_events")
     async def record_processed_event(self, record: dict) -> bool:
         """Insert a processed SDK event once and advance its session rollup.
 
@@ -2797,8 +2863,8 @@ class AgentExecutionRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("agent_executions")
 
-    async def record(
-        self,
+    @staticmethod
+    def _document(
         execution_id: str,
         agent_id: str,
         tenant_id: str,
@@ -2820,7 +2886,6 @@ class AgentExecutionRepository(BaseRepository):
         approval_id: Optional[str] = None,
         approval_decision_id: Optional[str] = None,
         action_association: Optional[dict] = None,
-        create_only: bool = False,
     ) -> dict:
         now = utc_now().isoformat()
         record = {
@@ -2848,9 +2913,78 @@ class AgentExecutionRepository(BaseRepository):
             "started_at": started_at or now,
             "ended_at": ended_at,
         }
+        return record
+
+    async def record(
+        self,
+        execution_id: str,
+        agent_id: str,
+        tenant_id: str,
+        delegation_id: Optional[str],
+        triggered_by_event_id: Optional[str],
+        status: str,
+        reasoning: str = "",
+        confidence: float = 0.0,
+        policy_log: Optional[dict] = None,
+        input_snapshot: Optional[dict] = None,
+        output: Optional[dict] = None,
+        error: Optional[dict] = None,
+        started_at: Optional[str] = None,
+        ended_at: Optional[str] = None,
+        initiating_principal_user_id: Optional[str] = None,
+        workflow_run_id: Optional[str] = None,
+        workflow_run_invocation_ids: Optional[list[str]] = None,
+        workflow_definition_link: Optional[dict] = None,
+        approval_id: Optional[str] = None,
+        approval_decision_id: Optional[str] = None,
+        action_association: Optional[dict] = None,
+        create_only: bool = False,
+    ) -> dict:
+        record = self._document(
+            execution_id=execution_id, agent_id=agent_id, tenant_id=tenant_id,
+            delegation_id=delegation_id, triggered_by_event_id=triggered_by_event_id,
+            status=status, reasoning=reasoning, confidence=confidence,
+            policy_log=policy_log, input_snapshot=input_snapshot, output=output,
+            error=error, started_at=started_at, ended_at=ended_at,
+            initiating_principal_user_id=initiating_principal_user_id,
+            workflow_run_id=workflow_run_id,
+            workflow_run_invocation_ids=workflow_run_invocation_ids,
+            workflow_definition_link=workflow_definition_link,
+            approval_id=approval_id, approval_decision_id=approval_decision_id,
+            action_association=action_association,
+        )
         if create_only:
             return await self._insert_once(execution_id, record)
         return await self.insert(execution_id, record)
+
+    async def record_if_unchanged(self, existing: Optional[dict], **fields: Any) -> Optional[dict]:
+        """Write the execution only if it is still the row ``existing`` was read as.
+
+        ``existing`` is the row the caller read (``None`` when there was none).
+        Returns the stored record, or ``None`` when another writer created or
+        changed the row since that read; the caller then re-reads and
+        recomputes. Each write bumps ``revision``; a row written before
+        revisions existed is matched on its ``updated_at``. Lifecycle and
+        invocation-link writers use this so a stale snapshot can never
+        overwrite a newer status, end time or failure evidence.
+        """
+        record = self._document(**fields)
+        execution_id = fields["execution_id"]
+        revision = existing.get("revision") if isinstance(existing, dict) else None
+        has_revision = isinstance(revision, int) and not isinstance(revision, bool)
+        record["revision"] = (revision if has_revision else 0) + 1
+        if not isinstance(existing, dict):
+            try:
+                return await self._insert_once(execution_id, record)
+            except ConflictError:
+                return None
+        expected = {"revision": revision} if has_revision else {"updated_at": existing.get("updated_at")}
+        if None in expected.values():
+            return None
+        record["created_at"] = existing.get("created_at") or record.get("created_at")
+        if not await self.replace_if_matches(execution_id, record, fields["tenant_id"], expected):
+            return None
+        return record
 
     async def _insert_once(self, record_id: str, data: dict) -> dict:
         """Atomically claim an approved execution ID without overwriting it."""
@@ -2928,6 +3062,15 @@ class AgentExecutionRepository(BaseRepository):
         return results
 
 
+def delegation_in_force(grant: dict, now: datetime) -> bool:
+    """Whether a grant is active at ``now``. Times are compared as moments, and a
+    time that cannot be read never makes a grant active."""
+    starts, ends = (coerce_utc_lenient(grant.get(k)) for k in ("starts_at", "ends_at"))
+    started = not grant.get("starts_at") or (starts is not None and starts <= now)
+    open_ended = not grant.get("ends_at") or (ends is not None and ends > now)
+    return not grant.get("revoked_at") and started and open_ended
+
+
 class DelegationRepository(BaseRepository):
     """Scoped, time-bound, revocable entity-to-entity delegations.
 
@@ -2940,6 +3083,7 @@ class DelegationRepository(BaseRepository):
         super().__init__("delegations")
         self._cache = cache
 
+    @advances_watermark("agent_access")
     async def grant(
         self,
         delegation_id: str,
@@ -2968,6 +3112,7 @@ class DelegationRepository(BaseRepository):
         await self._invalidate_cache(grantee_entity_id, tenant_id)
         return record
 
+    @advances_watermark("agent_access")
     async def revoke(
         self, delegation_id: str, revoked_by_entity_id: str,
     ) -> Optional[dict]:
@@ -2984,10 +3129,17 @@ class DelegationRepository(BaseRepository):
         """Every delegation recorded for an entity in a tenant, including expired
         and revoked ones, for judging historical actions against the grant that
         applied at the time. Uncached; the caller evaluates each grant's window."""
-        return await self.find_many(
-            filters={"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id},
-            limit=200,
-        )
+        filters = {"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id}
+        grants: dict[str, dict] = {}
+        offset, page = 0, 200
+        while True:
+            batch = await self.find_many(filters=filters, limit=page, offset=offset)
+            # Newest first: a grant recorded meanwhile repeats a row, and never hides one.
+            for grant in batch:
+                grants.setdefault(grant["delegation_id"], grant)
+            if len(batch) < page:
+                return list(grants.values())
+            offset += page
 
     async def active_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Return every currently-active delegation for an entity scoped to tenant.
@@ -3001,17 +3153,8 @@ class DelegationRepository(BaseRepository):
             if cached is not None:
                 return cached
 
-        all_for_grantee = await self.find_many(
-            filters={"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id},
-            limit=200,
-        )
-        now_iso = utc_now().isoformat()
-        active = [
-            d for d in all_for_grantee
-            if not d.get("revoked_at")
-            and (d.get("starts_at") or "") <= now_iso
-            and (not d.get("ends_at") or d["ends_at"] > now_iso)
-        ]
+        now = utc_now()
+        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
 
         if self._cache is not None:
             await self._cache.set_json(cache_key, active, TTL.SHORT)
@@ -4577,3 +4720,86 @@ class StorageLegalHoldRepository(BaseRepository):
         return await self.find_many(
             filters={"tenant_id": tenant_id, "status": "active"}, limit=limit
         )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# VENUE ACCOUNT LINKS — tenant subject ↔ read-only venue account
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class PropagationRunRepository(BaseRepository):
+    """Saved propagation runs of one tenant (derived intelligence).
+
+    A row keeps the query, the computed run, the grants of the fills it used
+    and the linked population it was computed over, so a later read can say
+    whether the run is stale. ``subject_refs`` lists every subject the run
+    names; DSR erasure hard-deletes the runs that name the subject.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("propagation_runs")
+
+    async def list_for_tenant(self, tenant_id: str, *, limit: int = 100) -> list[dict]:
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
+        return [r for r in rows if r.get("tenant_id") == tenant_id]
+
+    async def get_for_tenant(self, tenant_id: str, run_id: str) -> Optional[dict]:
+        record = await self.find_by_id(run_id)
+        if record is None or record.get("tenant_id") != tenant_id:
+            return None
+        return record
+
+    async def delete_naming_subject(self, tenant_id: str, subject_id: str, *, limit: int = 10000) -> int:
+        """DSR erasure: hard-delete every saved run that names the subject."""
+        rows = await self.list_for_tenant(tenant_id, limit=limit)
+        doomed = [r["id"] for r in rows if subject_id in (r.get("subject_refs") or []) and r.get("id")]
+        if not doomed:
+            return 0
+        return await self.delete_for_tenant_where(tenant_id, "id", doomed)
+
+
+class VenueAccountLinkRepository(BaseRepository):
+    """Tenant-held links between a subject and a read-only venue account.
+
+    One row per ``(tenant_id, subject_id, venue, account_ref)``. Rows hold no
+    secret: wallet links reference server-verified ownership evidence, key and
+    OAuth links reference a credential by id only. Revocation is a state
+    change (``status=revoked``) so later runs exclude the account; DSR erasure
+    hard-deletes the subject's rows through ``delete_by_principal``.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("venue_account_links")
+
+    async def list_for_tenant(
+        self,
+        tenant_id: str,
+        *,
+        venue: Optional[str] = None,
+        subject_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 1000,
+    ) -> list[dict]:
+        if not tenant_id:
+            raise ValueError("tenant_id is required")
+        filters: dict[str, Any] = {"tenant_id": tenant_id}
+        if venue:
+            filters["venue"] = venue
+        if subject_id:
+            filters["subject_id"] = subject_id
+        if status:
+            filters["status"] = status
+        rows = await self.find_many(filters=filters, limit=limit)
+        return [r for r in rows if r.get("tenant_id") == tenant_id]
+
+    async def get_for_tenant(self, tenant_id: str, link_id: str) -> Optional[dict]:
+        record = await self.find_by_id(link_id)
+        if record is None or record.get("tenant_id") != tenant_id:
+            return None
+        return record
+
+    async def delete_by_principal(self, tenant_id: str, subject_id: str) -> int:
+        """DSR erasure: hard-delete every link of one tenant subject."""
+        return await self.delete_for_tenant_where(tenant_id, "subject_id", [subject_id])

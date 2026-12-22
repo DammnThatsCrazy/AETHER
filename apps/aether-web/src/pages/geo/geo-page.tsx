@@ -402,7 +402,7 @@ export function GeoPage() {
               ) : summary ? (
                 <>
                   {([
-                    ['Entities', summary.entity_count == null ? '—' : formatCount(summary.entity_count, timeCtx)],
+                    ['Entities', summary.entity_count == null ? '—' : summary.entity_count === 'suppressed' ? 'Suppressed (small group)' : formatCount(summary.entity_count, timeCtx)],
                     ['Avg edges / entity', summary.avg_edges_per_entity?.toFixed(1) ?? '—'],
                     ['Conversion rate', fmtPct(summary.conversion_rate)],
                     ['Anomaly flags', summary.anomaly_flags == null ? '—' : String(summary.anomaly_flags)],
@@ -437,7 +437,7 @@ export function GeoPage() {
         <GlassSection testId="geo-entities">
           <span className="flex flex-wrap items-baseline justify-between gap-2">
             <Eyebrow>People and entities here</Eyebrow>
-            {entitiesData && entitiesData.total > 0 && (
+            {entitiesData && typeof entitiesData.total === 'number' && entitiesData.total > 0 && (
               <span className="ae-mono text-[12px]" style={{ color: 'var(--ae-mute)' }}>{formatCount(entitiesData.total, timeCtx)} total</span>
             )}
           </span>
@@ -451,7 +451,11 @@ export function GeoPage() {
             </InlineNotice>
           )}
           {!entitiesError && entitiesData && entities.length === 0 && (
-            <span className="text-[13px]" style={{ color: 'var(--ae-mute)' }}>No entities found at this location</span>
+            <span className="text-[13px]" style={{ color: 'var(--ae-mute)' }}>
+              {entitiesData.total === 'suppressed'
+                ? `Too few people here to show (fewer than ${entitiesData.suppression?.k ?? 'the minimum'}), to protect their privacy`
+                : 'No entities found at this location'}
+            </span>
           )}
           {!entitiesError && entities.length > 0 && (
             <div className="flex flex-col">
@@ -479,12 +483,12 @@ export function GeoPage() {
               })}
             </div>
           )}
-          {entitiesData && entitiesData.total > 20 && (
+          {entitiesData && typeof entitiesData.total === 'number' && entitiesData.total > 20 && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px]" style={{ color: 'var(--ae-mute)' }}>
-              <span className="ae-mono">{entityOffset + 1}–{Math.min(entityOffset + 20, entitiesData.total)} of {entitiesData.total}</span>
+              <span className="ae-mono">{entityOffset + 1}–{Math.min(entityOffset + 20, Number(entitiesData.total))} of {entitiesData.total}</span>
               <span className="flex gap-2">
                 <SecondaryButton onClick={() => setEntityOffset(Math.max(0, entityOffset - 20))} disabled={entityOffset === 0}>Previous</SecondaryButton>
-                <SecondaryButton onClick={() => setEntityOffset(entityOffset + 20)} disabled={entityOffset + 20 >= entitiesData.total}>Next</SecondaryButton>
+                <SecondaryButton onClick={() => setEntityOffset(entityOffset + 20)} disabled={entityOffset + 20 >= Number(entitiesData.total)}>Next</SecondaryButton>
               </span>
             </div>
           )}

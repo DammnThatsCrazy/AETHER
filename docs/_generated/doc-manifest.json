@@ -126,6 +126,23 @@
       "canonical_owner": "agent@aether"
     },
     {
+      "path": "docs/architecture/AGENT-DETECTION-RELIABILITY.md",
+      "title": "Agent Detection Reliability — Assessment and Remediation",
+      "slug": "architecture/agent-detection-reliability",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "exec"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 10,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/AGENT-LAYER-PRODUCTION.md",
       "title": "Agent Layer Production Readiness",
       "slug": "operations/agent-layer-production",
@@ -156,7 +173,7 @@
     },
     {
       "path": "docs/architecture/APPROVAL-MODEL.md",
-      "title": "Agentic Commerce — Approval Model",
+      "title": "Agentic Commerce — Approval Model (Retired)",
       "slug": "ai/approval-model",
       "section": "architecture",
       "visibility": "I",
@@ -164,9 +181,9 @@
         "architect",
         "dev-senior"
       ],
-      "status": "stable",
+      "status": "deprecated",
       "since_version": "0.1.0",
-      "estimated_read_minutes": 4,
+      "estimated_read_minutes": 2,
       "toc_depth": 3,
       "canonical_owner": "commerce@aether"
     },
@@ -289,7 +306,7 @@
     },
     {
       "path": "docs/architecture/COMMERCE-CONTROL-PLANE.md",
-      "title": "Agentic Commerce — Control Plane",
+      "title": "Agentic Commerce — Control Plane (Retired)",
       "slug": "api/commerce-control-plane",
       "section": "reference",
       "visibility": "I",
@@ -297,9 +314,9 @@
         "architect",
         "dev-senior"
       ],
-      "status": "stable",
+      "status": "deprecated",
       "since_version": "0.1.0",
-      "estimated_read_minutes": 8,
+      "estimated_read_minutes": 2,
       "toc_depth": 3,
       "canonical_owner": "commerce@aether"
     },
@@ -508,6 +525,22 @@
       "canonical_owner": "frontend@aether"
     },
     {
+      "path": "docs/architecture/GRAPH-HISTORY.md",
+      "title": "Graph History (L3)",
+      "slug": "architecture/graph-history",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 7,
+      "toc_depth": 2,
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/GRAPH-INTELLIGENCE-RELIABILITY.md",
       "title": "Graph Intelligence Reliability",
       "slug": "data/graph-intelligence-reliability",
@@ -633,6 +666,22 @@
       ]
     },
     {
+      "path": "docs/architecture/LOCATION-FACTS.md",
+      "title": "Location Facts (C3)",
+      "slug": "architecture/location-facts",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 6,
+      "toc_depth": 2,
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/MODEL-EXTRACTION-DEFENSE.md",
       "title": "Model Extraction Defense",
       "slug": "ai/extraction-defense",
@@ -675,6 +724,22 @@
       "status": "beta",
       "since_version": "0.1.0",
       "estimated_read_minutes": 5,
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/architecture/ORIGIN-ATTRIBUTION.md",
+      "title": "Origin Attribution — Who Started a Request, and How Sure We Are",
+      "slug": "architecture/origin-attribution",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
+      "toc_depth": 3,
       "canonical_owner": "platform@aether"
     },
     {
@@ -801,9 +866,9 @@
         "architect",
         "ops"
       ],
-      "status": "stable",
+      "status": "deprecated",
       "since_version": "0.1.0",
-      "estimated_read_minutes": 8,
+      "estimated_read_minutes": 1,
       "canonical_owner": "backend@aether"
     },
     {
@@ -902,6 +967,22 @@
       "estimated_read_minutes": 15,
       "toc_depth": 3,
       "canonical_owner": "ai@aether"
+    },
+    {
+      "path": "docs/architecture/SEMANTIC-CORE.md",
+      "title": "Semantic Core",
+      "slug": "architecture/semantic-core",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 6,
+      "toc_depth": 2,
+      "canonical_owner": "platform@aether"
     },
     {
       "path": "docs/architecture/STABLECOIN-RAILS.md",
@@ -1608,6 +1689,53 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/README.md",
+      "title": "Aether Universal Governance, Trust & Continuous Assurance Blueprint",
+      "slug": "blueprints/universal-governance-assurance",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/current-state-reconciliation.md",
+      "title": "Universal Governance & Assurance — Current-State Reconciliation (PC-01, first pass)",
+      "slug": "blueprints/universal-governance-assurance/current-state-reconciliation",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/architecture/blueprints/universal-governance-assurance/data-boundaries.md",
+      "title": "Data Boundaries — Fences Around Observed Data",
+      "slug": "blueprints/universal-governance-assurance/data-boundaries",
+      "section": "blueprints",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0"
+    },
+    {
       "path": "docs/architecture/concepts/journeys.md",
       "title": "Journeys",
       "slug": "concepts/journeys",
@@ -2172,6 +2300,62 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/decisions/ADR-012-observation-only-everywhere.md",
+      "title": "ADR-012: Observation-Only Everywhere",
+      "slug": "decisions/adr-012-observation-only-everywhere",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "stable",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/architecture/decisions/ADR-013-measurement-probes.md",
+      "title": "ADR-013: Measurement Probes",
+      "slug": "decisions/adr-013-measurement-probes",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/architecture/decisions/ADR-014-work-evidence.md",
+      "title": "ADR-014: Work Evidence for AI-Agent Work",
+      "slug": "decisions/adr-014-work-evidence",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/architecture/decisions/ADR-015-trading-observability.md",
+      "title": "ADR-015: Trading Observability",
+      "slug": "decisions/adr-015-trading-observability",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/decisions/agent-behavior/ADR-AB-001-bounded-intelligence-domain.md",
       "title": "ADR-AB-001: Agent behavior is a bounded intelligence domain, not a platform",
       "slug": "decisions/agent-behavior/adr-ab-001-bounded-intelligence-domain",
@@ -2345,6 +2529,126 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_AND_CHOICE_PROGRAM.md",
+      "title": "Agent Attribution and Agent Choice — Delivery Program",
+      "slug": "plans/agent-attribution-and-choice-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md",
+      "title": "Whose Work Is It — Milestone 1 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-1-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md",
+      "title": "Session Import — Milestone 2 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-2-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md",
+      "title": "Flight Recorder — Milestone 3 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-3-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md",
+      "title": "Choice 360 — Milestone 4 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-4-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md",
+      "title": "Repair 1b — Deletion and Silent Caps",
+      "slug": "plans/agent-attribution-repair-1b-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md",
+      "title": "Repair 1c — Money and Counts",
+      "slug": "plans/agent-attribution-repair-1c-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md",
+      "title": "Repair 1d — Measurement",
+      "slug": "plans/agent-attribution-repair-1d-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
+      "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
+      "slug": "plans/ai-visibility-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/COMMUNICATION_360_PHASES.md",
       "title": "Communication360 — Day-1 Convergence Program",
       "slug": "plans/communication-360-phases",
@@ -2363,6 +2667,20 @@
       "path": "docs/architecture/plans/CONTEXTUAL_360_PHASES.md",
       "title": "Contextual 360 — Phased Implementation Program",
       "slug": "plans/contextual-360-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/CONTEXTUAL_TRUTH_CONVERGENCE.md",
+      "title": "Contextual Truth Convergence — Post-#734 Program",
+      "slug": "plans/contextual-truth-convergence",
       "section": "architecture",
       "visibility": "I",
       "audience": [
@@ -2448,6 +2766,154 @@
       "canonical_owner": "architecture@aether"
     },
     {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_PROGRAM.md",
+      "title": "Production Specification v1.1 — Delivery Program",
+      "slug": "plans/production-spec-v1-1-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_A_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream A Implementation Plan",
+      "slug": "plans/production-spec-v1-1-workstream-a-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_B_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream B Design (Origin Attribution)",
+      "slug": "plans/production-spec-v1-1-workstream-b-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_B_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream B Implementation Plan",
+      "slug": "plans/production-spec-v1-1-workstream-b-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_C_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream C Design (Access Kit discovery, diagnostics and domain reads)",
+      "slug": "plans/production-spec-v1-1-workstream-c-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_C_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream C Plan",
+      "slug": "plans/production-spec-v1-1-workstream-c-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_D_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream D Design (attribution graph and one shared conversion reader)",
+      "slug": "plans/production-spec-v1-1-workstream-d-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_D_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream D Plan (attribution graph and one shared conversion reader)",
+      "slug": "plans/production-spec-v1-1-workstream-d-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_DESIGN.md",
+      "title": "Production Specification v1.1 — Workstream E Design",
+      "slug": "plans/production-spec-v1-1-workstream-e-design",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PRODUCTION_SPEC_V1_1_WORKSTREAM_E_PLAN.md",
+      "title": "Production Specification v1.1 — Workstream E Plan",
+      "slug": "plans/production-spec-v1-1-workstream-e-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/PUBLIC-AGENT-REGISTRY.md",
+      "title": "Public Agent Registry — Zero-Install Agent, Principal and Relationship Resolution",
+      "slug": "plans/public-agent-registry",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer",
+        "exec"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/architecture/plans/RECONCILED_CONTROL_PHASES.md",
       "title": "Reconciled Control Plane — Phases",
       "slug": "plans/reconciled-control-phases",
@@ -2493,6 +2959,49 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/architecture/plans/TENANT_PROPAGATION_DERIVATIVES_SLICE.md",
+      "title": "Tenant Propagation Lens — Derivatives and Event-Contract Slice",
+      "slug": "plans/tenant-propagation-derivatives-slice",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/TRADING_OBSERVABILITY_PHASES.md",
+      "title": "WO-18 — Trading Observability",
+      "slug": "plans/trading-observability-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/UNIFIED_INTELLIGENCE_CONVERGENCE_V4.md",
+      "title": "Unified Intelligence Convergence & 360 Completion — Work Order v4",
+      "slug": "plans/unified-intelligence-convergence-v4",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/UNIVERSAL_INTELLIGENCE_GRAPH_IMPLEMENTATION.md",
       "title": "Universal Intelligence Graph — Implementation Ledger",
       "slug": "plans/universal-intelligence-graph-implementation",
@@ -2520,6 +3029,21 @@
       "status": "experimental",
       "since_version": "0.1.0",
       "canonical_owner": "frontend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/WORK_EVIDENCE_PHASES.md",
+      "title": "WO-17 — Work Evidence (the agent labor market)",
+      "slug": "plans/work-evidence-phases",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
     },
     {
       "path": "docs/architecture/plans/data-exchange-api.md",
@@ -4754,6 +5278,21 @@
       ],
       "status": "experimental",
       "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/operations/runbooks/ACCESS_KIT_W3_CERTIFICATION.md",
+      "title": "Access Kit W3 Certification Runbook",
+      "slug": "runbooks/access-kit-w3-certification",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "ops",
+        "dev-senior",
+        "architect"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "platform@aether"
     },
     {
       "path": "docs/operations/runbooks/AGENT_RUNTIME_MUTATION_REVIEW_RUNBOOK.md",
@@ -7236,6 +7775,19 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/product/productization/agent-lineage-e2e-proof.md",
+      "title": "Agent Lineage End-to-End Proof Ledger",
+      "slug": "operations/agent-lineage-e2e-proof-ledger",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0-alpha.0"
+    },
+    {
       "path": "docs/product/productization/agent-lineage-scale-proof-ledger.md",
       "title": "Agent Lineage Scale Proof Ledger",
       "slug": "operations/agent-lineage-scale-proof-ledger",
@@ -9698,6 +10250,22 @@
       "status": "stable",
       "since_version": "0.1.0",
       "estimated_read_minutes": 15,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/reference/api/EXECUTION_EXPLAIN_API.md",
+      "title": "Execution Explain and Devices API Reference",
+      "slug": "api/execution-explain",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "dev-senior",
+        "dev-junior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
       "toc_depth": 3,
       "canonical_owner": "platform@aether"
     },
@@ -12538,6 +13106,22 @@
       ],
       "status": "stable",
       "since_version": "0.1.0"
+    },
+    {
+      "path": "docs/reference/source-of-truth/TRADING_OBSERVABILITY.md",
+      "title": "Trading Observability (WO-18)",
+      "slug": "source-of-truth/trading-observability",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 8,
+      "canonical_owner": "backend@aether"
     },
     {
       "path": "docs/reference/source-of-truth/UNIFIED_PLATFORM_BASELINE_AUDIT.md",

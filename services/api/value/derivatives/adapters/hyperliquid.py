@@ -43,6 +43,9 @@ class HyperliquidAdapter(VenueDerivativesAdapter):
         "Live provider validation pending — CREDENTIAL_WAITING."
     )
 
+    # Account activity is public data keyed by address; a linked account is
+    # proved by wallet signature, not a venue credential.
+    authentication_model = "public_wallet_address"
     venue_id = "hyperliquid"
     default_deployment = "mainnet"
     rest_base_url = "https://api.hyperliquid.xyz"
@@ -130,6 +133,10 @@ class HyperliquidAdapter(VenueDerivativesAdapter):
             fee_amount=self.amount(r.get("fee", "0"), "fee"),
             fee_asset_id=str(r.get("feeToken", "USDC")),
             executed_at=_ms_to_iso(r.get("time")),
+            # Venue-reported position transition ("Open Long", "Close Short",
+            # "Long > Short", ...): lets consumers detect fills that act on a
+            # position opened before the observed history.
+            direction=str(r["dir"]) if r.get("dir") else None,
         )]
 
     def _project_funding(self, r: dict[str, Any]) -> list[dict[str, Any]]:

@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 from shared.common.common import utc_now
 from shared.graph.edge_properties import build_edge_properties
-from shared.graph.graph import Edge
+from shared.graph.graph import Edge, Vertex, VertexType
 from shared.graph.mutation_gateway import (
     EdgeRevocation,
     GraphMutationGateway,
@@ -87,6 +87,8 @@ class IdentityGraphWriter:
 
         tenant_id = decision.tenant_id
         entity_id = decision.canonical_entity_id
+        if decision.subject_is_human:
+            await self.ensure_person_vertex(tenant_id, entity_id)
 
         # ── same_as: deterministic / strong merge ─────────────────────────
         if decision.decision == MergeDecision.MERGE and decision.candidate_entity_ids:
@@ -119,6 +121,37 @@ class IdentityGraphWriter:
 
         self._metrics.record_graph_edge_writes(len(written))
         return written
+
+    async def ensure_person_vertex(self, tenant_id: str, entity_id: str) -> bool:
+        """Make the resolved canonical person a graph vertex (governed write).
+
+        A tenant never has to register a person identity resolution found.
+        Callers project only human subjects (``subject_is_human``); agents and
+        organizations keep the type their own registration gives them.
+        The write merges only ``tenant_id`` and the ``identity_resolved``
+        marker, so it never overwrites a tenant registration's
+        ``tenant_registered`` marker, display name or type. Never raises.
+        """
+        if not tenant_id or not entity_id:
+            return False
+        try:
+            from shared.graph.mutation_intents import vertex_intent
+
+            await self._gateway().apply(vertex_intent(
+                Vertex(
+                    vertex_type=VertexType.ENTITY,
+                    vertex_id=entity_id,
+                    properties={"tenant_id": tenant_id, "identity_resolved": True},
+                ),
+                operation="node_versioned",
+                tenant_id=tenant_id,
+                actor_id="identity_resolution",
+                idempotency_key=f"identity-resolved-vertex:{tenant_id}:{entity_id}",
+            ))
+            return True
+        except Exception as exc:  # noqa: BLE001 - graph projection never fails resolution
+            logger.warning("identity person vertex write failed: %s", type(exc).__name__)
+            return False
 
     async def write_wallet_edge(
         self,

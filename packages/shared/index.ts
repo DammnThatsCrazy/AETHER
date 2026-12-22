@@ -39,7 +39,7 @@ export * from './economic';
 // aggregation; canonical home is the backend
 // (services/api/value/economic/economic360_contracts.py).
 // Consumers that still need the passive UnifiedEconomicBreakdown contract type
-// import it via the explicit subpath '@aether/shared/economic-metrics'
+// import it via the explicit subpath '@olympuslabs/aether-shared/economic-metrics'
 // (packages/shared/profile360-contract.ts), NOT from this public barrel. Do NOT
 // re-add it to the SDK public surface.
 export * from './contextual';
@@ -183,7 +183,7 @@ export * from './social-provider-capability-vocabulary';
 // canonical event mapping) whose canonical home is the backend
 // (services/api/shared/integration_contracts/commerce_bridge.py).
 // The web SDK imports only the source-observable signal types + schema version it
-// needs via the explicit subpath '@aether/shared/commerce-bridge'
+// needs via the explicit subpath '@olympuslabs/aether-shared/commerce-bridge'
 // (packages/sdk/web/src/modules/commerce-detection.ts), NOT from this public barrel.
 // Do NOT re-add it to the SDK public surface.
 
@@ -199,6 +199,11 @@ export * from './data-rights';
 // ADR-011 Spine Composition Kernel — generated registry twin
 // (packages/shared/contracts/spine-registry.json → scripts/generate_platform_contracts.py).
 export * from './spine-registry';
+
+// Semantic core (U4 / Semantic Spine 1) — generated twin of
+// packages/shared/contracts/semantic-core-registry.json; SemanticFact mirrors
+// services/api/shared/semantic/fact.py (parity: tests/unit/test_semantic_core.py).
+export * from './semantic-core';
 
 // Pattern Discovery & Unstructured Evidence Intelligence — frontend-safe twin of
 // services/api/intelligence/pattern_discovery/contracts.py (vocabulary parity

@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, security, ops]
 status: beta
 since_version: 0.1.0
-source_files: [services/api/governance/security/request_context.py, services/api/governance/security/route_registry.py, services/api/governance/security/policy_engine.py, services/api/governance/kyber/access/capabilities.py, services/api/governance/kyber/access/roles.py, config/route_registry.yaml]
+source_files: [services/api/governance/security/request_context.py, services/api/governance/security/route_registry.py, services/api/governance/security/policy_engine.py, services/api/governance/kyber/access/capabilities.py, services/api/governance/kyber/access/roles.py, services/api/governance/kyber/agent/gate.py, services/api/governance/kyber/agent/service.py, config/route_registry.yaml]
 ---
 
 # Kyber Access Control
@@ -15,7 +15,8 @@ Kyber is the internal Olympus operator console. Its callers are **workforce
 principals** — Google Workspace identities bound to a trusted device, carrying
 role templates, capability grants and purpose-bound tenant access scopes. They
 are not Aether tenants, and no Aether tenant may reach Kyber, including one
-holding `Role.ADMIN`.
+holding `Role.ADMIN`. The one caller that is not a person is the owner's
+**platform agent** (§9).
 
 This document is the authority for four things: the capability vocabulary, the
 role-template → `AccessRole` mapping, disclosure levels, and how a route
@@ -55,15 +56,27 @@ an unknown id fails at load (see §5).
 | Group | Capability ids |
 |---|---|
 | Platform / fleet | `kyber.platform.health.read`, `kyber.platform.cost.read`, `kyber.platform.release.read` |
-| Graph | `kyber.graph.platform.read`, `kyber.graph.fleet.read`, `kyber.graph.cohort.read`, `kyber.graph.tenant.read`, `kyber.graph.evidence.read` |
+| Graph | `kyber.graph.platform.read`, `kyber.graph.fleet.read`, `kyber.graph.cohort.read`, `kyber.graph.tenant.read`, `kyber.graph.entities.cross_tenant.read`, `kyber.graph.evidence.read` |
 | Tenant inspection | `kyber.tenant.mirror.read_masked`, `kyber.tenant.mirror.read`, `kyber.tenant.raw.read` |
 | Incidents | `kyber.incident.read`, `kyber.incident.manage`, `kyber.incident.close` |
 | Command plane | `kyber.command.retry`, `kyber.command.requeue`, `kyber.command.replay`, `kyber.command.recompute`, `kyber.command.rebuild`, `kyber.command.pause`, `kyber.command.rollback`, `kyber.command.kill_switch` |
 | Exports & governance | `kyber.export.create`, `kyber.audit.read`, `kyber.policy.read` |
+| Platform agent | `kyber.agent.approve`, `kyber.agent.manage` (owner only; the agent can hold neither) |
 | Workforce administration | `kyber.device.approve`, `kyber.workforce.manage`, `kyber.role.manage`, `kyber.workforce.self.read` |
 
 Workforce administration is separated from every read capability on purpose: an
 operator who can see everything still cannot grant themselves more.
+
+`kyber.graph.entities.cross_tenant.read` (scope `all_tenants_admin`, D3, not
+tenant-scoped) lets an operator search and open any tenant's entities without
+a purpose-bound scope or a stated reason, as decided for the Kyber console. It
+rides with the tenant read set (every role that holds `kyber.graph.tenant.read`
+holds it, subject to the role's disclosure ceiling). The access decision is
+recorded like every Kyber route, and each search (`kyber.cross_tenant_entity.search`,
+with the query) and each entity opened (`kyber.cross_tenant_entity.view`, with
+tenant and entity) is also written to the governance audit ledger — History.
+Results are served only under `/v1/kyber/graph/entities/*`: never on a tenant
+surface, never exported, never written into tenant data.
 
 ### Action classes
 
@@ -170,6 +183,21 @@ Validated by `scripts/release/check_route_registry.py` and
 
 ## 6. Enforcement points
 
+### Admission
+
+An Aether route is opened by an API key. Kyber callers have none, so
+`governance/kyber/agent/gate.py::admit` runs first and admits:
+
+* a signed-in person on Kyber routes. Their session must hold the route's
+  declared capability; a changing route nobody has declared needs a role that
+  may make high-impact changes;
+* `founder_operator` on `/v1/admin/**`, where any change also needs a fresh
+  step-up. A Kyber session never opens a tenant route;
+* the platform agent (§9).
+
+Four routes create an identity and so run before one exists (`PREAUTH_ROUTES`):
+login, its callback, accepting an invitation, and the bootstrap.
+
 ### Middleware (the leverage point)
 
 `middleware/middleware.py::_evaluate_route_policy` classifies every request
@@ -179,7 +207,8 @@ check it enforces the declared capability:
 * no resolvable workforce context → deny;
 * capability not held → deny;
 * declared `action_class` above the principal's ceiling → deny;
-* tenant-scoped capability with no matching active scope → deny.
+* tenant-scoped capability with no matching active scope → deny. Opening a scope
+  (`POST /v1/kyber/scopes`) is the exception: it cannot require one.
 
 Denials use the distinct code `ROUTE_POLICY_KYBER_CAPABILITY_REQUIRED`
 (separate from `ROUTE_POLICY_KYBER_OPERATOR_REQUIRED`, so the two failure modes
@@ -246,7 +275,7 @@ session", which callers treat as **deny**.
 | Attribute | Env var | Default |
 |---|---|---|
 | `workforce_identity_enabled` | `KYBER_WORKFORCE_IDENTITY_ENABLED` | true (non-local) |
-| `device_trust_required` | `KYBER_DEVICE_TRUST_REQUIRED` | true (non-local) |
+| `device_trust_required` | `KYBER_DEVICE_TRUST_REQUIRED` | false (identity-approved sign-in; see `KYBER_SESSIONS_AND_SCOPES.md` §1.4) |
 | `backend_authz_enforced` | `KYBER_BACKEND_AUTHZ_ENFORCED` | true (non-local) |
 | `scope_v2_enabled` | `KYBER_SCOPE_V2_ENABLED` | true |
 | `step_up_required` | `KYBER_STEP_UP_REQUIRED` | true (non-local) |
@@ -280,14 +309,69 @@ session", which callers treat as **deny**.
 
 Mirroring the `ROUTE_POLICY_ENFORCEMENT_REQUIRED` precedent, `Settings()` raises
 `KYBER_WORKFORCE_ENFORCEMENT_REQUIRED:` on a deploy target when workforce
-identity is disabled, backend authz is in observe mode, device trust is off,
+identity is disabled, backend authz is in observe mode, step-up is off,
 legacy operator identity is still accepted alongside workforce identity, the
 founder bootstrap path is open, or the Google client id / redirect URI /
-WebAuthn RP id / origin are unset while workforce identity is on.
+WebAuthn RP id / origin are unset while workforce identity is on. Device trust
+is not a deploy-target requirement: an invited Google Workspace identity with
+Workspace 2-Step Verification is the sign-in bar, and fresh step-up (Google
+re-authentication) guards the high-impact action classes.
 
 ---
 
-## 9. Related fixes
+## 9. The platform agent
+
+Olympus runs one agent for the owner. It can see the whole system and change
+nothing on its own. It has no Google account, session, passkey or step-up.
+
+**One key.** A founder with a fresh step-up connects it at `/platform-agent`
+(`POST /v1/kyber/agent/keys`). The key is shown once, stored as a hash and sent
+as `X-Kyber-Agent-Key`. It does not expire. It stops on the next request after
+it is revoked, or once the founder who created it is no longer an active
+founder.
+
+**Reading** needs nothing more, within the `platform_agent` template. A tenant
+still needs an open scope with a purpose and reason, and a route declared as raw
+evidence (D5) needs an approval, checked at admission whatever its handler asks. `PREPARING_ROUTES` lists the few POSTs it may send unapproved:
+opening a scope, drafting, dry-running and verifying a command, and filing its
+own requests.
+
+**Changing** anything takes three steps:
+
+1. The agent files the exact change (`POST /v1/kyber/agent/actions`): a method,
+   path, tenant and body, or an operation outside Aether such as a merge or a
+   deployment.
+2. The owner approves it at `/platform-agent`. The page shows what Aether
+   recorded, apart from the agent's own words, and the decision names its
+   digest. Class 4 and above, any undeclared changing route, raw evidence and
+   every outside operation except a merge need a fresh step-up.
+   Waiting requests are listed oldest first and apart from the history, so newer
+   ones cannot push one out of the owner's reach.
+3. The agent sends that request with `X-Kyber-Approval`. Any difference is
+   refused. An approval works once and lasts 24 hours; a request waits 7 days. A
+   command that changed after approval is refused. An answer of 500 or above, or
+   none, is recorded as `unknown` and is never retried on the same approval. A
+   command's record follows the command: `failed` if it failed, `unverified` until
+   its own checks pass, and `succeeded` once they do.
+
+Aether cannot carry out an outside operation. The agent's host claims the
+approval, does the work with its own credentials and reports the result, so
+those records are the host's word.
+
+**Never, even with an approval** (`never_allowed`): sign-in, workforce, devices,
+emergency access, the agent's own keys and approvals, API and proof keys, break-glass,
+credentials, webhooks, roles and members. Changes outside `/v1/kyber/**` and
+`/v1/admin/**` are refused too. An agent that could reach these could stop
+needing the owner.
+
+Keys and actions are kept in `kyber_agent_keys` and `kyber_agent_actions`
+(`retention_class: legal`), and every transition is written to the audit ledger.
+`KYBER_WORKFORCE_IDENTITY_ENABLED=false` turns the agent off with the rest of
+Kyber sign-in; the pilot lane deploys that way.
+
+---
+
+## 10. Related fixes
 
 Two authorization branches that predated this plane were corrected alongside it:
 

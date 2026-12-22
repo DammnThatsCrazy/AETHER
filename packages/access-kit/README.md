@@ -12,6 +12,16 @@ stateless MCP HTTP service for bounded customer operations:
 - Read the evidence-qualified Agent360 behavior read model for one agent, or
   one reconstructed agent decision, through the agent behavior routes. These
   two operations declare `required_server_permission: agent:manage`.
+- Investigate the human → delegation → agent → action graph read-only: a
+  person's (or one agent's) attribution timeline, one task's correlation chain,
+  and suspicious-activity findings, through the agent correlation routes.
+- Read agent ↔ agent communication metadata (WO-15): observed messages, one
+  message's detail, an agent's contacts, a run's sequence, the latest structural
+  analysis and its interpretations. Never a message body.
+- Explain why a campaign got credit for a conversion: the credited
+  conversions, one conversion's credits, money, agent proof and gaps, the
+  layered attribution graph, and spend/ROAS coverage, through the same reader
+  the Campaign 360 page uses.
 - Read a minimal tenant account context through the existing `/v1/me` route.
 - Read the non-billable Access Kit interaction count through the existing
   billing usage authority.
@@ -33,14 +43,21 @@ action execution.
 Node.js 20 or later is required. In a workspace checkout, install the
 repository dependencies and invoke the package scripts or workspace binaries.
 After an approved npm release, install the customer CLI with
-`npm install --global @aether/access-kit`; `aether` is the installed command.
+`npm install --global @olympuslabs/aether-access-kit`; `aether` is the installed command.
 Before that release, use the workspace checkout or the reviewed Aether AWS
 container image described below. Release validation is available through the
 manual `Publish Access Kit CLI and MCP` workflow; it defaults to a pack
 dry-run. Before enabling a public release, configure the npm-production
 environment with at least one required reviewer and an NPM_TOKEN. The
-workflow fails closed if that reviewer rule is absent. The package is not yet
-published.
+workflow fails closed if that reviewer rule is absent. The package stays
+internal until the staging proof passes: a real publish also requires the
+`ACCESS_KIT_PUBLIC_RELEASE_APPROVED` repository variable to be `true`. The
+package is not yet published.
+
+The CLI and MCP offer reads and observation submission only; they offer no
+operation that acts on the world (sending messages, pausing campaigns). The
+API refuses any call they label as theirs that is not one of their named
+capabilities.
 CLI login requires a persistent native credential store: macOS Keychain,
 Windows Credential Manager, or Linux Secret Service. Linux kernel keyutils is
 not used as a fallback because it does not persist across restarts.
@@ -50,7 +67,7 @@ depends on the host OS credential service; unit tests inject a fake store and
 do not prove native Keychain, Credential Manager, or Secret Service access.
 
 Set `AETHER_API_URL` to an API origin if using a non-default environment. It
-defaults to `https://api.aether.io`; the client requires HTTPS except for
+defaults to `https://api.olympuslabsml.com`; the client requires HTTPS except for
 loopback development origins.
 
 Supply only the credential required by the command being used:
@@ -62,7 +79,12 @@ Supply only the credential required by the command being used:
 | `aether agents behavior show`, `aether agents decisions show` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `agent:manage` permission |
 | `aether continuations create` | A tenant API key or saved/revocable session with `write` permission and an enabled continuation API |
 | `aether continuations show` | The same credential class with `read` permission and an enabled continuation API |
-| `aether access operations list/show` | No credential; these describe adapter support only |
+| `aether access operations list/show`, `aether access find` | No credential; these describe adapter support only |
+| `aether doctor` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
+| `aether ads sources` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `campaign:read` permission |
+| `aether campaigns list` | The same credential class with `read` permission; not offered to delegated MCP OAuth |
+| `aether campaigns show` | The same credential class with `read` permission; not offered to delegated MCP OAuth |
+| `aether visibility overview/gaps` | The same credential class with `analytics` permission and AI visibility enabled for the workspace |
 | `aether account context`, `aether auth context` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, with `read` permission |
 | `aether usage summary` | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN`, or a saved OS credential-store session, through `/v1/billing/usage/summary` |
 | `aether auth login` | `AETHER_AUTH0_DOMAIN`, `AETHER_AUTH0_CLIENT_ID`, `AETHER_AUTH0_AUDIENCE` |
@@ -73,7 +95,7 @@ Supply only the credential required by the command being used:
 | MCP inventory, entity, account, and continuation read tools | `AETHER_API_KEY` or `AETHER_SESSION_TOKEN` with `read` permission; otherwise a saved session from the OS credential store |
 | MCP `continuations_create` | API key or revocable session with `write` permission; the continuation API feature must be enabled |
 | MCP `observe` tool | `AETHER_PUBLISHABLE_KEY` and its bound `AETHER_SITE_ID` |
-| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied |
+| Hosted MCP tenant read tools | Per-request `Authorization: Bearer ak_...` or `Bearer sess_...`; a delegated Auth0 MCP OAuth token is accepted only after the opt-in identity and host configuration is applied. A host that cannot set `Authorization` (Copilot Studio's API-key-in-a-header option) may send the raw key as `X-API-Key: ak_...`; only an API key is read there, and an `Authorization` header always takes precedence |
 | Hosted MCP `observe` tool | Per-request `X-Aether-Observe-Key: pk_...` plus `X-Aether-Site-ID`, alongside the read bearer |
 
 Set at most one explicit tenant read credential: `AETHER_API_KEY` or
@@ -104,7 +126,7 @@ The caller supplies one tenant credential from its secret manager; the client
 does not accept tenant IDs or make graph/provider writes.
 
 ```js
-import { createAccessClient } from '@aether/access-kit';
+import { createAccessClient } from '@olympuslabs/aether-access-kit';
 
 const access = createAccessClient({
   apiUrl: process.env.AETHER_API_URL,
@@ -156,7 +178,11 @@ aether continuations show cont_0123456789abcdef0123456789abcdef --json
 aether access operations list --json
 aether access operations show entities.neighborhood --json
 aether access invoke entities.neighborhood --input-json '{"entity_id":"entity_123","limit":25}' --json
-aether experience360 frame get --surface agent360 --subject-kind agent --subject-id agent_123 --slots identity,tool_usage --json
+aether profile360 search --email person@example.com --json
+aether profile360 get entity_123 --json
+aether profile360 slots entity_123 --slots risk_summary,value_summary --json
+aether profile360 evidence entity_123 --json
+aether experience360 frame get --surface profile360 --subject-kind entity --subject-id entity_123 --slots identity_spine,risk_summary --json
 aether account context --json
 aether usage summary --json
 aether auth context --json
@@ -171,7 +197,8 @@ aether auth sessions revoke SESSION_ID --json
 One bounded read maps to the existing authenticated `POST /v1/experience360/frames`
 route (a read; POST carries the structured body). Input is `surface`, `subject`
 (`kind`, `id`), optional `requested_slots` (1-32 unique slot IDs of that surface),
-optional RFC 3339 `as_of`, and optional `include_evidence`. The surface, its
+optional RFC 3339 `as_of`, and optional `include_evidence`. The adapter accepts
+only `profile360`, the one surface audited for design-partner use. The surface, its
 subject kinds, and its slot IDs are checked against a pinned snapshot of the 360
 catalog (`src/experience360-catalog.mjs`, guarded by a drift test) before any
 request; unknown fields, tenant/actor/policy/lens/paging/query fields, and
@@ -179,15 +206,15 @@ oversized values are rejected locally. Tenant and actor come only from the
 credential, and the server authorizes every call.
 
 ```sh
-aether experience360 frame get --surface agent360 --subject-kind agent --subject-id agent_123 --json
-aether access invoke experience360.frame.get --input-json '{"surface":"agent360","subject":{"kind":"agent","id":"agent_123"}}' --json
+aether experience360 frame get --surface profile360 --subject-kind entity --subject-id entity_123 --json
+aether access invoke experience360.frame.get --input-json '{"surface":"profile360","subject":{"kind":"entity","id":"entity_123"}}' --json
 ```
 
 ```js
 const frame = await access.experience360.frame({
-  surface: 'agent360',
-  subject: { kind: 'agent', id: 'agent_123' },
-  requested_slots: ['identity', 'tool_usage'],
+  surface: 'profile360',
+  subject: { kind: 'entity', id: 'entity_123' },
+  requested_slots: ['identity_spine', 'risk_summary'],
 });
 ```
 
@@ -213,6 +240,281 @@ string, and accepts only safe non-negative observation counts. Overview counts
 and grouping maps are validated; maps expose at most 50 bounded keys with
 non-negative integer values, and the `sampled` flag is set when local
 projection truncates a map.
+
+## Profile360 reads
+
+Four named reads cover the usual path: find an entity, open its profile, drill
+into a few slots, and cite the evidence.
+
+```sh
+aether profile360 search --email person@example.com --json     # -> entity_id
+aether profile360 get entity_123 --json                         # full frame
+aether profile360 slots entity_123 --slots risk_summary,value_summary --json
+aether profile360 evidence entity_123 --json                    # evidence only
+```
+
+```js
+const { data: found } = await access.profile360.search({ email: 'person@example.com' });
+const profile = await access.profile360.get(found.entity_id);
+const risk = await access.profile360.slots(found.entity_id, ['risk_summary']);
+const trace = await access.profile360.evidence(found.entity_id);
+```
+
+MCP hosts get `profile360_search`, `profile360_get`, `profile360_slot_get` and
+`profile360_evidence_get`, including over the hosted server with delegated OAuth
+(they need only `read`). Search sends the identifier in the request body
+(`POST /v1/profile/resolve`), never in the URL. Every slot carries a server
+freshness verdict (`fresh`, `stale` or `unknown`) next to its state; a `stale`
+or `unknown` slot is still returned and must not be treated as current. The
+evidence view copies each slot's evidence, provenance, freshness and reason
+codes from the server and leaves out slot content.
+
+## Records
+
+Two named reads return a whole Record in one governed call: everything known
+about one entity (or agent), or what connects two entities. The server composes
+them from existing 360 frames; each slot keeps the state and evidence it
+reported, and entity activity is split direct / delegated / downstream.
+
+```sh
+aether records entity entity_123 --json                     # Entity Record
+aether records entity agent_7 --subject-kind agent --json    # Agent Record
+aether records relationship entity_123 entity_456 --json     # directed pair
+```
+
+```js
+const record = await access.records.entity('entity_123');
+const pair = await access.records.relationship('entity_123', 'entity_456');
+```
+
+MCP hosts get `record_entity_get` and `record_relationship_get`, including over
+the hosted server with delegated OAuth (they need only `read`). The routes are
+`GET /v1/profile/{entity_id}/record` and
+`GET /v1/relationships/{source}/{target}/record`; both are listed in
+`GET /v1/experience360/catalog` under `records`.
+
+## Governed reads
+
+Five named reads answer operational questions about the tenant's own data, each
+with its own state and limitations:
+
+```sh
+aether governed sources --json                    # SDK apps and provider connections
+aether governed connection conn_123 --json        # one connection + health, no secrets
+aether governed coverage --json                   # missing slots per 360 surface
+aether governed lineage orchestrator/child --json # ancestors and sub-agents
+aether governed graph-changes user:t:1 --limit 50 --json
+```
+
+MCP hosts get `governed_sources`, `governed_connection`, `governed_coverage`,
+`governed_lineage` and `governed_graph_changes` (delegated OAuth included); the
+Node client has `access.governed.{sources,connection,coverage,lineage,graphChanges}`.
+
+## Finding a read and checking readiness
+
+```sh
+aether access find task chain --json   # up to 5 ranked reads, with CLI, MCP tool and input schema
+aether doctor --strict --json          # exit 0 clean, 2 attention, 1 error
+```
+
+`access find` (MCP `access_find`) ranks only the reads this caller is offered,
+locally, without calling the API; a 2–200 character query is required.
+`access_operations_list` pages at most 50 operations per call: pass its
+`next_cursor` back as `cursor`. The cursor is bound to the caller's offered
+list, so it fails if the catalog or caller class changed.
+
+`doctor` (MCP `access_diagnose`) runs `governed.sources` and
+`governed.coverage` once and reduces them to `clean`, `attention` or `error`,
+with counts, findings (`sources_not_healthy:N`, `coverage_surfaces:N`,
+`readiness_blocked:N`, `limitations:N`, `tenant_mismatch`,
+`read_failed:<operation>`) and the read to call next. A failed read or two
+reads reporting different tenants is `error`. The report carries no source IDs
+or tenant ID. Without `--strict` it exits 0 unless the outcome is `error`.
+
+## Ad source, campaign and AI visibility reads
+
+```sh
+aether ads sources --json                                      # campaign:read
+aether campaigns list --status active --limit 50 --json        # read
+aether campaigns show cmp_123 --slots campaign_identity --json # read
+aether visibility overview --set-id qs_123 --days 28 --json    # analytics
+aether visibility gaps --set-id qs_123 --json                  # analytics
+```
+
+- `ads sources` returns ad sources only, with the account masked to its last
+  four characters (`••••1234`; four or fewer characters are fully masked).
+  Source names, connector IDs, configuration and secret state are never
+  returned; `degraded: true` means the overview could not be read.
+- `campaigns list` pages with `next_cursor`/`has_more` and returns a fixed set
+  of campaign fields (never the tenant or free-form properties).
+- `campaigns show` reads the Campaign 360 frame for `campaign_identity`,
+  `source_classification` and `signal_sources` only. Each slot carries only its
+  own context; conversions, journeys and attribution are not offered.
+- `visibility overview` groups synthetic probe results (`question_sets`,
+  `claims`, `sources_cited`, `agents`: AI engine answers, not real users) apart
+  from `first_party_referrals` and `site_checks`, and labels each in `basis`.
+  Both visibility reads use stored results and never start a probe run; a 404
+  means AI visibility is not enabled for the workspace (or, for `gaps`, the
+  question set does not exist).
+
+MCP hosts get `ads_sources`, `campaigns_list`, `campaigns_show`,
+`visibility_overview` and `visibility_gaps` with an API key or session. A
+delegated MCP OAuth session carries only `read` and is offered none of them:
+they are absent from `access_operations_list`, `access_find` and the tool list,
+and `access_invoke_read` refuses them by name.
+
+## Agent attribution reads
+
+A model you bring (any MCP host or the CLI) can investigate what a person's
+agents did, read-only, through four named reads over the existing agent
+correlation routes. Each needs only `read`, and the server authorizes every call:
+
+```sh
+aether attribution timeline --person cc-person-1 --json  # every agent of the person
+aether attribution timeline --agent cc-claude-trader --json
+aether attribution chain task_123 --json                 # one task's evidence-graded chain
+aether attribution findings --person cc-person-1 --json  # suspicious-activity findings
+aether attribution finding asaf_0123456789abcdef --json
+```
+
+MCP hosts get `attribution_timeline`, `attribution_task_chain`,
+`attribution_findings_list` and `attribution_finding_get` (delegated OAuth
+included); the Node client has `access.attribution.{timeline,taskChain,findings,finding}`.
+A finding shows evidence and open competing hypotheses labelled `unusual` or
+`unexplained`, never a verdict. Nothing here writes: opening or reviewing a
+finding, registering a task, reporting an observation and the agents' own
+correlation MCP endpoint are not offered, and the API refuses a CLI- or
+MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
+
+## Origin attribution reads
+
+Explain where one request came from, or how well origins are covered:
+
+```sh
+aether origins explain req_0123456789 --json   # request ID, entry record ID or receipt ID
+aether origins coverage --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --json
+```
+
+MCP hosts get `origin_explain` and `origin_coverage` (delegated OAuth included);
+the Node client has `access.origins.{explain,coverage}`. Every field in a chain
+carries its own state (`confirmed`, `reported`, `candidate`, `conflicting`,
+`unknown`, `withheld`); report it as such, and never present a reported or
+candidate field as confirmed. Every allowed call returns an
+`X-Aether-Origin-Receipt` header, passed on as `interaction.origin_receipt` in
+CLI JSON, MCP and Node results, that your application can attach to the origin
+record it posts. Recording origins is not offered through the kit.
+
+## Trading observability reads
+
+Read what people and agents reported about trading they did elsewhere. Aether
+observes; it never trades, signs or moves funds:
+
+```sh
+aether trading activity ENTITY_ID --json
+aether trading agent AGENT_ID --json
+aether trading reconciliation ENTITY_ID --portfolio pf-main --from 2026-12-01T00:00:00Z --json
+aether trading coverage --days 30 --json
+aether trading platforms --q jupiter --json
+aether trading classify --route-json '[{"role":"wallet_app","hostname":"phantom.app"},{"role":"aggregator","platform_id":"jupiter"}]' --json
+```
+
+MCP hosts get `trading_activity`, `trading_agent`, `trading_reconciliation`,
+`trading_coverage`, `trading_platforms` and `trading_classify`; Node callers
+reach the same operations through `invokeAccessOperation`. All six need `read`
+and are not
+offered to delegated OAuth sessions, because reported trading is
+consent-gated financial activity. `activity` returns `suppressed` when consent
+no longer holds and `unavailable` when the read failed; neither means no
+trading. `reconciliation` matches each reported order to the fills naming it
+over an optional window (`--from`, `--to`: instants with a timezone, both
+exclusive) and portfolio, with fees by asset, the protective stop and named
+issues; modes are never summed and amounts are as reported. `coverage` gives
+every rate with its numerator and denominator.
+`classify` names each step by exactly one of `platform_id`, `hostname`, or
+`chain_id` with `contract_address`, and returns `known`, `unknown` or
+`ambiguous`; a label identifies a platform and is never a trade or ownership
+claim. Submitting observations, the tenant registry and the Dune label feed
+are not offered through the kit; send observations to the REST intake with a
+write key.
+
+## Runtime reads
+
+Explain one action in one run, or list your own devices:
+
+```sh
+aether executions explain exec_0123 --run run_0456 --json
+aether devices list --start 2026-12-01T00:00:00Z --end 2026-12-08T00:00:00Z --json   # default: last seven days
+```
+
+MCP hosts get `execution_explain` and `devices_list` (delegated OAuth included);
+the Node client has `access.executions.explain(id, { run })` and
+`access.devices.list(input)`. Every explain field is graded `observed` (server
+fact), `declared` (a client report or configuration) or `unavailable`; report it
+as such. `cost_total` is `null` unless every attempt has an observed cost in one
+currency: read `total_state` and `known_cost_by_currency` instead of adding up
+attempts yourself. Devices never include device names or push tokens. Both
+results drop tenant identifiers, and an explanation adds a `deep_link` to its page
+in the web app. When a client report disagrees with the server's record of the
+same call, the attempt keeps the server's values and lists the client's own under
+`client_reported`. See
+[EXECUTION_EXPLAIN_API](../../docs/reference/api/EXECUTION_EXPLAIN_API.md).
+
+## Campaign attribution reads
+
+Ask why a campaign was credited, with the same numbers the Campaign 360 page
+shows:
+
+```sh
+aether attribution conversions CAMPAIGN_ID --start 2026-10-01 --end 2026-10-31 --json
+aether attribution explain CAMPAIGN_ID CONVERSION_ID --json
+aether attribution graph CAMPAIGN_ID --conversion CONVERSION_ID --layers H2A,A2A --json
+aether attribution coverage CAMPAIGN_ID --model linear --json
+```
+
+MCP hosts get `attribution_conversions`, `attribution_explain_conversion`,
+`attribution_campaign_graph` and `attribution_coverage`; Node callers reach the
+same operations through `invokeAccessOperation`. All four need
+`campaign:read` and are not offered to delegated OAuth sessions. `explain`
+lists every credit on the conversion's active run, marks this campaign's
+rows, and reports agent proof as `proven`, `not_proven` or `unavailable`; a
+task principal is `declared`, never proof. `coverage` withholds ROAS (`null`
+with a reason) when spend coverage is incomplete or models disagree, never
+zero. Responses drop tenant IDs and add a `deep_link` into the Campaign 360
+drill-down (carrying the requested `attribution_model`, `start` and `end`, so
+the page opens on the same read) or the graph overlay. List and graph cursors are bound to the
+filters they were minted with: reuse one with other filters and it is refused
+(`ATTRIBUTION_CURSOR_DENIED`); if the data changed, start again
+(`ATTRIBUTION_CURSOR_STALE`). Nothing here starts an attribution run.
+
+## Agent communication reads
+
+A model you bring can read what your agents said to each other as metadata:
+who talked to whom, over which channel and transport, how each payload decoded,
+the language, a run's message order and the structural analysis. Each read is an
+existing `GET` under `/v1/agent-communications`, and the server checks
+`agent_behavior` on every call:
+
+```sh
+aether communications list --run run-123 --channel tool_call --json
+aether communications get obs-1 --json        # one stored metadata record
+aether communications message obs-1 --json    # the Communication 360 detail
+aether communications contacts agent-root --json
+aether communications run run-123 --json      # messages and tool calls in order
+aether communications analysis --json         # trees, swarms, clusters, dark channels
+aether communications interpretations --review-state unreviewed --json
+```
+
+MCP hosts get `agent_communications_list`, `agent_communication_get`,
+`agent_communication_message`, `agent_communication_contacts`,
+`agent_communication_run`, `agent_communication_analysis` and
+`agent_communication_interpretations` (delegated OAuth included). The Node
+client has `access.communications.{list,get,message,contacts,run,analysis,interpretations}`.
+Everything is observed metadata: it never says what a message meant, who
+authorized it or who wrote it, and an inferred swarm or cluster is a labelled
+interpretation with a confidence. No body is returned. The payload, render and
+translate routes are not offered, and neither are ingest, running an analysis,
+reviewing an interpretation or applying retention. The API refuses a CLI- or
+MCP-marked call to them (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 
 ## Agent behavior reads
 
@@ -315,7 +617,7 @@ Native application provisioned by the existing Terraform Auth0 module:
 ```sh
 export AETHER_AUTH0_DOMAIN=your-tenant.us.auth0.com
 export AETHER_AUTH0_CLIENT_ID="$(terraform -chdir=infra/aws/terraform output -raw aether_cli_auth0_client_id)"
-export AETHER_AUTH0_AUDIENCE=https://api.aether.io
+export AETHER_AUTH0_AUDIENCE=https://api.olympuslabsml.com
 ```
 
 The CLI opens Auth0's verification URL and prints the short user code. It does
@@ -327,6 +629,22 @@ server-authorized tenant membership. If the API does not advertise human-session
 support or returns a legacy `api_key`, the CLI stops without saving or
 displaying that key. The API guard refuses session-required exchanges before
 identity or tenant provisioning when human sessions are disabled.
+
+Some sign-ins need one more code, which the CLI asks for on the terminal
+(prompts go to stderr, so `--json` output stays clean):
+
+- **First-time sign-up.** When the API answers `signup_verification_required`,
+  it has emailed a 6-digit code. The CLI asks for it and repeats the same
+  exchange with `signup_code`.
+- **Two-step verification.** When the API answers `mfa_required`, the CLI asks
+  for an authenticator code or one unused recovery code and sends it with the
+  `mfa_challenge` to `POST /v1/auth/mfa/verify`, which returns the session.
+
+A refused code (HTTP 400) can be retried up to three times; any other error, or
+a third refusal, ends the sign-in. The API's own throttles still apply. Codes
+are never printed or stored, and nothing is saved until a session is issued.
+Without an interactive terminal, a sign-in that needs a code stops with an
+explanation instead of a session.
 
 Only the Aether session token and session ID are stored by the native OS
 credential store. On Linux the CLI explicitly requires Secret Service. If the
@@ -431,7 +749,7 @@ Build the standalone Access Kit image from the repository root:
 ```sh
 docker build -f packages/access-kit/Dockerfile -t aether-access-kit .
 docker run --rm -p 8080:8080 \
-  -e AETHER_API_URL=https://api.aether.io \
+  -e AETHER_API_URL=https://api.olympuslabsml.com \
   -e AETHER_MCP_ALLOWED_HOSTS=mcp.example.com \
   -e AETHER_MCP_ALLOWED_ORIGINS=https://console.example.com \
   aether-access-kit
@@ -452,7 +770,10 @@ Every POST to the MCP path, including protocol discovery and `tools/list`,
 requires an `Authorization: Bearer` containing an existing Aether secret API
 key (`ak_` plus 24 alphanumeric characters), revocable human session
 (`sess_` plus 48 lowercase hexadecimal characters), or an opt-in Auth0 token
-issued for the exact hosted MCP resource with `access_kit:read`. The handler validates the
+issued for the exact hosted MCP resource with `access_kit:read`. When no
+`Authorization` header is present, the raw secret API key alone may be sent as
+`X-API-Key` (for hosts such as Copilot Studio that set an API key by header
+name); session and OAuth tokens are never read from it. The handler validates the
 credential against the existing tenant-scoped `GET /v1/me` API for each HTTP
 request, then passes the same request-scoped credential to each tool's existing
 API route. Aether revalidates authorization and tenant scope on every API call.
@@ -513,7 +834,7 @@ service is required for explicit environment credentials:
 
 ```sh
 docker run --rm \
-  -e AETHER_API_URL=https://api.aether.io \
+  -e AETHER_API_URL=https://api.olympuslabsml.com \
   -e AETHER_API_KEY \
   aether-access-kit node ./bin/aether.js entities list --json
 ```
@@ -528,7 +849,7 @@ CloudShell, ECS task, Lambda container, CI job, or other Node 20+ cloud runner
 can install the CLI without ECR access:
 
 ```sh
-npm install --global @aether/access-kit
+npm install --global @olympuslabs/aether-access-kit
 aether entities list --json
 ```
 
@@ -550,7 +871,7 @@ aws ecr get-login-password --region "$AWS_REGION" \
   | docker login --username AWS --password-stdin "$ECR_REGISTRY"
 ACCESS_KIT_IMAGE="${ECR_REGISTRY}/aether-access-mcp@${ACCESS_MCP_IMAGE_DIGEST}"
 docker run --rm \
-  -e AETHER_API_URL=https://api.aether.io \
+  -e AETHER_API_URL=https://api.olympuslabsml.com \
   -e AETHER_API_KEY \
   "$ACCESS_KIT_IMAGE" node ./bin/aether.js entities list --json
 ```
@@ -572,7 +893,7 @@ runs `entities_list` and `usage_summary`:
 export AETHER_API_URL=https://api.example.com
 export AETHER_API_KEY # inject through the host's secret manager
 export AETHER_MCP_URL=https://mcp.example.com/v1/access/mcp # optional
-npm run acceptance:v1 --workspace @aether/access-kit
+npm run acceptance:v1 --workspace @olympuslabs/aether-access-kit
 ```
 
 The runner requires `AETHER_API_URL` explicitly and performs no deployment,

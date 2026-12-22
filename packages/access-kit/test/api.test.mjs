@@ -14,6 +14,7 @@ import {
   revokeSession,
 } from '../src/api.mjs';
 import { normalizeInteractionOutcome } from '../src/interaction.mjs';
+import { interactionSchema } from '../src/interaction-schema.mjs';
 
 const readEnv = {
   AETHER_API_KEY: 'read-key-for-tests',
@@ -100,6 +101,22 @@ test('Access Kit surfaces carry an analytics-only label and response ledger IDs 
     usage_event_id: 'meter_1',
     audit_event_id: 'audit_1',
   });
+});
+
+test('the per-call origin receipt reaches the caller through the interaction envelope', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const receipt = `aor1.${'p'.repeat(480)}.${'s'.repeat(43)}`;
+  globalThis.fetch = async () => jsonResponse({ data: { entities: [], count: 0 } }, {
+    headers: { 'x-correlation-id': 'request-from-api', 'x-aether-origin-receipt': receipt },
+  });
+  const result = await listEntities({}, readEnv);
+  assert.equal(result.interaction.origin_receipt, receipt);
+  assert.equal(interactionSchema.safeParse(result.interaction).success, true);
+  globalThis.fetch = async () => jsonResponse({ data: { entities: [], count: 0 } }, {
+    headers: { 'x-correlation-id': 'request-from-api', 'x-aether-origin-receipt': 'x'.repeat(5000) },
+  });
+  assert.equal(Object.hasOwn((await listEntities({}, readEnv)).interaction, 'origin_receipt'), false);
 });
 
 test('usage summary exposes only Access Kit usage and bounded period metadata', async (t) => {

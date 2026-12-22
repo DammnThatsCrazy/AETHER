@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior]
 status: stable
 since_version: 0.1.0
-source_files: [services/api/shared/computation/__init__.py, services/api/shared/computation/types.py, services/api/shared/computation/result.py, services/api/shared/computation/context.py, services/api/shared/computation/definition.py, services/api/shared/computation/registry.py, services/api/shared/computation/allocation.py, services/api/shared/computation/aggregation.py, config/computation_inventory.yaml, scripts/validate_computation_substrate.py]
+source_files: [services/api/shared/computation/__init__.py, services/api/shared/computation/types.py, services/api/shared/computation/result.py, services/api/shared/computation/context.py, services/api/shared/computation/definition.py, services/api/shared/computation/registry.py, services/api/shared/computation/allocation.py, services/api/shared/computation/aggregation.py, services/api/shared/computation/runtime.py, services/api/shared/computation/serialization.py, config/computation_inventory.yaml, scripts/validate_computation_substrate.py]
 canonical_owner: platform@aether
 ---
 
@@ -59,6 +59,13 @@ and requires a currency; probability is bounded `[0,1]` and declares whether it
 is calibrated; a rate exposes its numerator and denominator; a graph metric
 identifies its snapshot and normalization population.
 
+A rate whose inputs give a value outside `[0, 1]` is `conflicted` with no value
+and a VALIDITY quality reason (state `error`). It is never clamped. A Wilson
+interval is attached only when both counts are integral. Fractional counts
+(for example `attributed_conversions`) carry an ALLOCATION_CONFIDENCE note
+saying why there is none. Money results carry an exact decimal `amount` string
+beside the value, and presentation shows `display_amount`.
+
 ## Result states (`result.py`)
 
 `CanonicalResult.status` is one of: `available`, `partial`, `estimated`,
@@ -72,7 +79,11 @@ construction, so "unknown" can never be serialized as `0`.
 
 A `ComputationDefinition` is immutable once `active`: any change to formula,
 denominator, scope, allocation, source, precision, threshold interpretation, or
-window semantics requires a **new version**. The hand-authored registry is
+window semantics requires a **new version**. Each definition names its
+`population` (for example `eligible_clicks`). One display name maps to one
+population, and a guard test fails when two measures share a name but differ in
+population or count type (so "Click Conversion Rate" and "Journey Conversion
+Rate" stay distinct). The hand-authored registry is
 mirrored by a generated twin (`generated_registry.py`, produced by
 `scripts/generate_computation_registry.py`) kept in parity by
 `tests/computation/test_registry_parity.py` and the CI gate.
@@ -90,6 +101,12 @@ computation reads scope implicitly from process globals or the wall clock.
 Legal aggregations are named (`AggregationType`). Rates aggregate as
 **ratio-of-sums**, never average-of-averages; mixed-currency raw sums and
 balance/TVL snapshot sums are refused.
+
+Partial inputs are never silently dropped. `ratio_of_sums` returns `None` when
+any numerator or denominator component is missing, and `ratio_of_sums_detailed`
+returns a `RatioAggregate` over aligned pairs that says how many were used and
+how many were missing. `weighted_average` returns `None` on a missing component,
+and `sum_money` raises on a missing amount instead of summing what is there.
 
 ## Allocation (`allocation.py`)
 

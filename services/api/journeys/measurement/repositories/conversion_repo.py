@@ -38,6 +38,10 @@ _SQL_EXCLUDED_WINS = (
     "COALESCE(canonical_conversions.source_event_id, '')))"
 )
 
+_SQL_NOT_TOMBSTONED = "canonical_conversions.conversion_status <> 'privacy_tombstoned'"
+# Identity fields privacy erasure clears; a tombstoned row keeps them cleared.
+_ERASED_IDENTITY_FIELDS = ("profile_id", "cluster_id", "account_id", "wallet_id", "agent_id")
+
 # Columns owned by the winning source record (moved together, so the monetary
 # values never drift apart from their currency/rate/provenance).
 _WINNER_OWNED_COLUMNS = (
@@ -81,8 +85,27 @@ _UPSERT_SQL = (
     + "".join(
         f"        {col} = CASE WHEN {_SQL_EXCLUDED_WINS}\n"
         f"            THEN EXCLUDED.{col} ELSE canonical_conversions.{col} END,\n"
-        for col in _WINNER_OWNED_COLUMNS
+        for col in _WINNER_OWNED_COLUMNS if col != "conversion_status"
     )
+    # A privacy tombstone is terminal: no later delivery, however often it is
+    # replayed, can restore the status (and with it eligibility or identity).
+    + f"""        conversion_status = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND {_SQL_NOT_TOMBSTONED}
+            THEN EXCLUDED.conversion_status ELSE canonical_conversions.conversion_status END,
+"""
+    # Ownership follows the winning source when it names a profile: a
+    # provider-confirmed order resolves the canonical buyer, replacing the
+    # SDK user an earlier client report carried.
+    + f"""        profile_id = CASE WHEN ({_SQL_EXCLUDED_WINS}) AND EXCLUDED.profile_id IS NOT NULL
+            AND {_SQL_NOT_TOMBSTONED}
+            THEN EXCLUDED.profile_id ELSE canonical_conversions.profile_id END,
+"""
+    # Attribution eligibility follows the winning source too, so a purchase
+    # withdrawn and later reconfirmed by its ledger is attributable again; a
+    # privacy-tombstoned row never regains it.
+    + f"""        attribution_eligible = CASE WHEN ({_SQL_EXCLUDED_WINS})
+            AND {_SQL_NOT_TOMBSTONED}
+            THEN EXCLUDED.attribution_eligible ELSE canonical_conversions.attribution_eligible END,
+"""
     + f"""        adjusted_at = CASE WHEN {_SQL_EXCLUDED_WINS}
             THEN now() ELSE canonical_conversions.adjusted_at END,
         -- Evidence from every source record is kept, winner or not.
@@ -251,6 +274,15 @@ class ConversionRepository:
                 # survives and the evidence of both records is kept.
                 row["conversion_id"] = existing.get("conversion_id") or row["conversion_id"]
                 row["evidence_ids"] = _merge_evidence(existing, row)
+                if row.get("profile_id") is None:
+                    row["profile_id"] = existing.get("profile_id")
+                if existing.get("conversion_status") == "privacy_tombstoned":
+                    # Terminal, as in the Postgres merge: status, eligibility
+                    # and the erased identity fields stay as erasure left them.
+                    row["conversion_status"] = "privacy_tombstoned"
+                    row["attribution_eligible"] = existing.get("attribution_eligible", False)
+                    for field in _ERASED_IDENTITY_FIELDS:
+                        row[field] = existing.get(field)
                 _local_store[key] = row
             else:
                 existing["evidence_ids"] = _merge_evidence(existing, row)
@@ -301,6 +333,27 @@ class ConversionRepository:
                 row.get("schema_version", 1),
             )
         return row
+
+    async def get_by_dedup_key(
+        self, tenant_id: str, deduplication_key: str
+    ) -> Optional[dict[str, Any]]:
+        """The canonical conversion for one tenant's deduplication key."""
+        if not tenant_id or not deduplication_key:
+            return None
+        pool = await self._pool()
+        if pool is None:
+            return next(
+                (r for r in _local_store.values()
+                 if r.get("tenant_id") == tenant_id
+                 and r.get("deduplication_key") == deduplication_key),
+                None,
+            )
+        async with pool.acquire() as conn:
+            record = await conn.fetchrow(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND deduplication_key = $2",
+                tenant_id, deduplication_key,
+            )
+        return dict(record) if record else None
 
     async def get(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
         pool = await self._pool()
@@ -568,15 +621,64 @@ class ConversionRepository:
         """Return conversions linked to a campaign.
 
         By default returns only attributed conversions (via attribution_credits join).
-        Set include_unattributed=True to include all conversions that touched this campaign
-        via touchpoint facts (profile_id match), though local mode returns empty for this path.
+        ``include_unattributed=True`` widens to every conversion linked to the
+        campaign: actively credited ones, plus conversions whose profile or
+        cluster touched it. Touchpoints carry the SDK user id while canonical
+        conversions carry the canonical entity id, so touched SDK user ids are
+        also mapped to their canonical entity (``canonical_profiles_for_campaign``);
+        a crosswalk over its bound is not applied.
         """
+        crosswalked: set[str] = set()
+        if include_unattributed:
+            from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+            crosswalked = (
+                await TouchpointRepository().canonical_profiles_for_campaign(tenant_id, campaign_id)
+                or set()
+            )
         pool = await self._pool()
         if pool is None:
+            # Local mode mirrors the SQL joins below over the local stores:
+            # attributed conversions join active attribution credits for the
+            # campaign; include_unattributed widens to conversions whose
+            # profile or cluster touched the campaign (touchpoint facts).
+            from journeys.measurement.repositories import attribution_run_repo, touchpoint_repo
+
+            active_runs = {
+                run_id for run_id, run in attribution_run_repo._local_runs.items()
+                if run.get("tenant_id") == tenant_id and run.get("is_active") is True
+            }
+            credited = {
+                str(c.get("conversion_id")) for c in attribution_run_repo._local_credits
+                if c.get("campaign_id") == campaign_id
+                and str(c.get("attribution_run_id")) in {str(r) for r in active_runs}
+                and (attribution_run_id is None or str(c.get("attribution_run_id")) == str(attribution_run_id))
+                and (channel is None or c.get("channel") == channel)
+                and (creative_id is None or c.get("creative_id") == creative_id)
+            }
+            touched_profiles: set[str] = set()
+            touched_clusters: set[str] = set()
+            if include_unattributed:
+                for tp in touchpoint_repo._local_store.values():
+                    if tp.get("tenant_id") == tenant_id and tp.get("campaign_id") == campaign_id:
+                        if tp.get("profile_id"):
+                            touched_profiles.add(str(tp["profile_id"]))
+                        if tp.get("cluster_id"):
+                            touched_clusters.add(str(tp["cluster_id"]))
+                touched_profiles |= crosswalked
+
+            def _linked(r: dict[str, Any]) -> bool:
+                if r.get("campaign_id") == campaign_id or str(r.get("conversion_id")) in credited:
+                    return True
+                return include_unattributed and (
+                    (r.get("profile_id") and str(r["profile_id"]) in touched_profiles)
+                    or (r.get("cluster_id") and str(r["cluster_id"]) in touched_clusters)
+                )
+
             rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id
-                and r.get("campaign_id") == campaign_id
+                and _linked(r)
                 and (cluster_id is None or r.get("cluster_id") == cluster_id)
                 and (conversion_type is None or r.get("conversion_type") == conversion_type)
                 and (status is None or r.get("conversion_status") == status)
@@ -587,19 +689,25 @@ class ConversionRepository:
             return rows[:limit]
 
         if include_unattributed:
-            # Join through touchpoint facts — wider net than attribution credits
+            # Every linked conversion, mirroring local mode: actively credited
+            # to the campaign, touched by its profile or cluster (raw touchpoint
+            # identity), or owned by a canonical entity whose SDK user touched it.
             conditions = [
                 "cc.tenant_id = $1",
-                "tp.campaign_id = $2",
-                "tp.tenant_id = $1",
+                "("
+                " EXISTS (SELECT 1 FROM attribution_credits ac"
+                "  JOIN attribution_runs ar ON ar.attribution_run_id = ac.attribution_run_id"
+                "  WHERE ac.conversion_id = cc.conversion_id AND ac.campaign_id = $2"
+                "  AND ar.is_active = TRUE)"
+                " OR EXISTS (SELECT 1 FROM silver_campaign_touchpoint_facts tp"
+                "  WHERE tp.tenant_id = cc.tenant_id AND tp.campaign_id = $2"
+                "  AND (tp.profile_id = cc.profile_id OR tp.cluster_id = cc.cluster_id))"
+                " OR cc.profile_id = ANY($3::text[])"
+                ")",
             ]
-            params: list[Any] = [tenant_id, campaign_id]
-            p = 3
-            join_clause = (
-                "JOIN silver_campaign_touchpoint_facts tp "
-                "ON (tp.profile_id = cc.profile_id OR tp.cluster_id = cc.cluster_id) "
-                "AND tp.tenant_id = cc.tenant_id"
-            )
+            params: list[Any] = [tenant_id, campaign_id, sorted(crosswalked)]
+            p = 4
+            join_clause = ""
         else:
             conditions = ["cc.tenant_id = $1", "ac.campaign_id = $2", "ar.is_active = TRUE"]
             params = [tenant_id, campaign_id]
@@ -809,6 +917,38 @@ class ConversionRepository:
             return int(result.split()[-1])
         except Exception:
             return 0
+
+    async def mark_unconfirmed(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
+        """Withdraw a conversion its authoritative evidence no longer confirms.
+
+        Readers count only ``confirmed``/``adjusted`` rows, so ``unconfirmed``
+        removes the purchase from value and conversion reads while keeping the
+        row (and its evidence) for audit; a later confirming write restores it.
+        """
+        pool = await self._pool()
+        if pool is None:
+            row = next(
+                (r for r in _local_store.values()
+                 if r.get("tenant_id") == tenant_id and r.get("conversion_id") == conversion_id),
+                None,
+            )
+            if row:
+                row["conversion_status"] = "unconfirmed"
+                row["attribution_eligible"] = False
+            return row
+
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE canonical_conversions
+                SET conversion_status = 'unconfirmed',
+                    attribution_eligible = FALSE
+                WHERE tenant_id = $1 AND conversion_id = $2
+                RETURNING *
+                """,
+                tenant_id, conversion_id,
+            )
+            return dict(row) if row else None
 
     async def mark_reversed(self, tenant_id: str, conversion_id: str) -> Optional[dict[str, Any]]:
         """Mark a conversion as reversed (e.g., full refund/chargeback)."""

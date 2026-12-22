@@ -6,7 +6,7 @@ export type { Store } from './state/index';
 
 // The exploration fabric is exposed via the '@aether/ui/exploration' subpath
 // (like '@aether/ui/query'), NOT this barrel: it value-imports the CJS-only
-// '@aether/shared' registries, and keeping it off the main entry means apps
+// '@olympuslabs/aether-shared' registries, and keeping it off the main entry means apps
 // pulling '@aether/ui' for components don't drag that chain into their bundle.
 
 // Shared time system — the ONLY sanctioned home for Intl date/time formatting.
@@ -116,11 +116,18 @@ export { EnvironmentBadge } from './components/environment-badge';
 export { ErrorState } from './components/error-state';
 export { GlyphIcon } from './components/glyph-icon';
 export { Input } from './components/input';
+export {
+  AuthPortalShell, AuthPortalHeaderLink, AuthPortalProviderButton, AuthPortalCompactButton,
+  AuthPortalCompactRow, AuthPortalDivider, AuthPortalInput, AuthPortalPrimaryButton,
+  AuthPortalTextButton, AuthPortalError, AuthPortalNote, AUTH_PORTAL_LINK_COLOR,
+} from './components/auth-portal';
 export { LoadingState } from './components/loading-state';
 export { Modal, ModalHeader, ModalBody, ModalFooter } from './components/modal';
 export { ScrollArea } from './components/scroll-area';
 export { Select } from './components/select';
 export { SeverityBadge } from './components/severity-badge';
+export { TradingActivity, TradingRoute, humanizeTradingKind } from './components/trading-activity';
+export type { TradingActivityProps, TradingActivityItem, TradingActivityRouteStep, TradingActivityState } from './components/trading-activity';
 export { Skeleton } from './components/skeleton';
 export { StatusIndicator } from './components/status-indicator';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
@@ -213,7 +220,7 @@ export type {
 export { NoesisWorkspace } from './components/noesis-workspace';
 export type { NoesisAction, NoesisGraphPayload, NoesisMessageItem, NoesisResponsePayload } from './components/noesis-workspace';
 
-// Relationship-layer vocabulary is canonical in @aether/shared (graph-contract).
+// Relationship-layer vocabulary is canonical in @olympuslabs/aether-shared (graph-contract).
 // Import it from there directly — this UI package no longer ships a divergent copy.
 
 export { parseProblemDetails, isProblemDetails } from './problem-details';

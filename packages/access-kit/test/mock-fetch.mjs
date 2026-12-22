@@ -7,6 +7,38 @@ globalThis.fetch = async (url, init = {}) => {
   if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
     process.stderr.write(`MOCK_FETCH ${init.method ?? 'GET'} ${parsedUrl.pathname}${parsedUrl.search} redirect=${init.redirect} surface=${init.headers?.['x-aether-access-surface'] ?? ''}\n`);
   }
+  if (process.env.ACCESS_KIT_MOCK_GOVERNED
+      && ['/v1/governed-reads/sources', '/v1/governed-reads/coverage'].includes(parsedUrl.pathname)) {
+    const governed = JSON.parse(process.env.ACCESS_KIT_MOCK_GOVERNED);
+    const key = parsedUrl.pathname.endsWith('/sources') ? 'sources' : 'coverage';
+    const status = Number(governed[`${key}_status`] || 200);
+    return new Response(JSON.stringify(status === 200 ? { data: governed[key] } : { detail: 'SECRET-DETAIL tenant-private' }), {
+      status,
+      headers: { 'content-type': 'application/json', 'x-request-id': `cli-${key}-id` },
+    });
+  }
+
+  if (parsedUrl.pathname === '/v1/campaign-sources/overview' && mode === 'ads-sources') {
+    return new Response(JSON.stringify({ data: {
+      items: [{ connector_id: 'conn-cli-secret', platform: 'meta_ads', is_ad_platform: true, account_id: '987654321',
+        status: 'active', enabled: true, health_status: 'healthy', error_count: 0 }],
+      counts: { total: 1 }, ad_families: ['meta_ads'], source_status: 'available',
+    } }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-ads-id' } });
+  }
+
+  if (parsedUrl.pathname === '/v1/campaigns' && mode === 'campaigns-list') {
+    return new Response(JSON.stringify({
+      data: [{ campaign_id: 'cmp-cli', tenant_id: 'tenant-private', name: 'CLI', status: 'active' }],
+      pagination: { limit: 10, next_cursor: null, has_more: false },
+    }), { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-campaigns-id' } });
+  }
+
+  if (parsedUrl.pathname.startsWith('/v1/ai-visibility/') && mode === 'visibility-off') {
+    return new Response(JSON.stringify({ detail: 'Not Found' }), {
+      status: 404, headers: { 'content-type': 'application/json', 'x-request-id': 'cli-visibility-id' },
+    });
+  }
+
   if (parsedUrl.pathname === '/v1/experience360/frames') {
     if (process.env.ACCESS_KIT_MOCK_TRACE === '1') {
       process.stderr.write(`MOCK_BODY ${init.body}\n`);
@@ -25,6 +57,21 @@ globalThis.fetch = async (url, init = {}) => {
     return new Response(JSON.stringify(frameFor(JSON.parse(init.body))), {
       status: 200,
       headers: { 'content-type': 'application/json', 'x-request-id': 'cli-request-id' },
+    });
+  }
+
+  if (parsedUrl.pathname.endsWith('/record')) {
+    return new Response(JSON.stringify({ data: { record_kind: 'mock', path: parsedUrl.pathname } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json', 'x-request-id': 'cli-record-id' },
+    });
+  }
+
+  if (parsedUrl.pathname === '/v1/profile/resolve') {
+    if (process.env.ACCESS_KIT_MOCK_TRACE === '1') process.stderr.write(`MOCK_BODY ${init.body}\n`);
+    return new Response(JSON.stringify({ data: { resolved_user_id: 'ent-resolved' } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json', 'x-request-id': 'cli-resolve-id' },
     });
   }
 

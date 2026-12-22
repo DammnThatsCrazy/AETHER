@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BrandMark } from '@aether-app/components/brand-mark';
 import { InlineNotice, LinkButton, Panel } from '@aether-app/components/ae-ui';
 import type { ActivationPlan, ActivationPlanIntegration } from '@aether-app/features/activation/use-activation-intents';
@@ -179,7 +180,7 @@ export function SourcesStep({ plan, loading, error, onRetry, onBackToGoals }: So
                   <span className="truncate text-[12px]" style={{ color: 'var(--ae-mute)' }}>
                     {!integration.connectable
                       ? integration.connect_unavailable_reason === 'managed_by_other_flow'
-                        ? 'Connects through its own flow in Settings'
+                        ? 'Connects through its own page'
                         : 'Not available to connect yet'
                       : integration.product.replace(/_/g, ' ')}
                   </span>
@@ -187,6 +188,16 @@ export function SourcesStep({ plan, loading, error, onRetry, onBackToGoals }: So
                 <span className="ae-mono hidden whitespace-nowrap text-[11px] sm:inline" style={{ color: 'var(--ae-mute)' }}>
                   {authenticationLabel(integration.authentication)}
                 </span>
+                {!integration.connectable && integration.connect_path ? (
+                  <Link
+                    to={integration.connect_path}
+                    data-testid={`source-connect-elsewhere-${integration.family}`}
+                    className="ae-focus min-w-[84px] whitespace-nowrap rounded border px-3.5 py-1.5 text-center text-[12px] font-medium"
+                    style={{ color: 'var(--ae-blue-ink)', borderColor: 'var(--ae-blue)' }}
+                  >
+                    Open
+                  </Link>
+                ) : (
                 <button
                   type="button"
                   disabled={!actionable}
@@ -196,6 +207,7 @@ export function SourcesStep({ plan, loading, error, onRetry, onBackToGoals }: So
                 >
                   {button.label}
                 </button>
+                )}
               </div>
             );
           })}

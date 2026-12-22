@@ -154,6 +154,7 @@ _EXPERIENCE_LABELS: dict[ExperienceCategory, str] = {
     ExperienceCategory.SOCIAL_COMMUNITY: "Social & Community",
     ExperienceCategory.CUSTOMER_SUPPORT: "Customer Support",
     ExperienceCategory.WORK_OPERATIONS: "Work & Operations",
+    ExperienceCategory.MARKETS_TRADING: "Markets & Trading",
 }
 
 
@@ -220,6 +221,14 @@ def _manifest_connectable(m: ProviderManifest) -> bool:
     return m.product_id == "ingestion"
 
 
+#: Aether web routes that own the connect flow for integrations activation
+#: does not connect itself (apps/aether-web/src/app/router.tsx).
+_OTHER_FLOW_PATHS: dict[str, str] = {
+    "ads": "/campaign-intelligence/sources",
+    "payment_rails": "/payment-rails",
+}
+
+
 def manifest_to_activation_entry(m: ProviderManifest) -> dict[str, Any]:
     """Project one manifest onto the activation plan-entry wire shape.
 
@@ -245,6 +254,9 @@ def manifest_to_activation_entry(m: ProviderManifest) -> dict[str, Any]:
                 else "catalog_baseline"
             )
         ),
+        # Where a "managed_by_other_flow" integration is connected instead,
+        # so onboarding links to it rather than dead-ending.
+        "connect_path": None if connectable else _OTHER_FLOW_PATHS.get(m.product_id),
         "credential_required": bool(m.authentication.credential_schema),
         "authentication": m.authentication.type,
         "accounts_discovery": m.accounts.discovery_supported,

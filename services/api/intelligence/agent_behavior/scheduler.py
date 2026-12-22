@@ -32,8 +32,10 @@ class PassReport:
     snapshots_recorded: int = 0
     drift_detected: int = 0
     assessments_persisted: int = 0
+    canonical_assessments_persisted: int = 0
     skipped_no_facts: int = 0
     skipped_truncated_snapshots: int = 0
+    continuity_reviews_expired: int = 0
     errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -107,7 +109,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     from intelligence.risk360.pipeline import compute_assessment, persist_assessment
     from intelligence.risk360.signals import RiskEvidenceBundle, signals_from_evidence_bundle
 
-    inputs = await load_behavior_inputs(tenant_id, agent_ref)
+    inputs = await load_behavior_inputs(tenant_id, agent_ref, include_handoffs=False)
     if not inputs.facts or not any(f.agent_ref == agent_ref for f in inputs.facts):
         report.skipped_no_facts += 1
         return
@@ -126,7 +128,8 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         report.drift_detected += 1
 
     sections = compose_behavior_read_model(inputs, agent_ref)["sections"]
-    authority = sections["authority"]["data"] if sections["authority"]["state"] == "available" else []
+    # Checks from a cut-short read are still real checks; only absence is unproven.
+    authority = sections["authority"]["data"] if sections["authority"]["state"] != "unavailable" else []
     adversarial = (sections["risk"]["data"] or {}).get("adversarial", [])
     bundle = RiskEvidenceBundle(agent_behavior={
         "model": build_behavior_model(inputs.facts, agent_ref),
@@ -140,9 +143,43 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         tenant_id=tenant_id, subject_kind="agent", subject_id=agent_ref, evidence_bundle=bundle)
     await persist_assessment(result, tenant_id=tenant_id, signals=signals)
     report.assessments_persisted += 1
+    await _assess_canonical_agent(tenant_id, agent_ref, signals, report)
 
 
-async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[str, str]]] = None) -> PassReport:
+async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[Any],
+                                  report: PassReport) -> None:
+    """Assess the canonical Agent this runtime reference is exactly bound to (WO-13).
+
+    The same signals, under the canonical subject with the binding cited, so
+    Agent 360 ``risk_summary`` and the agent-scoped Risk 360 slots read them.
+    No exact binding: nothing is written. A failure here never undoes the
+    runtime assessment already persisted.
+    """
+    from intelligence.risk360.agent_crosswalk import (
+        canonical_agent_for_runtime_ref, crosswalk_signals,
+    )
+    from intelligence.risk360.assessment_producer import assess_subject_signals
+
+    try:
+        binding = await canonical_agent_for_runtime_ref(tenant_id, agent_ref)
+        if binding is None:
+            return
+        summary = await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent",
+            subject_id=binding.canonical_agent_entity_id,
+            new_signals=crosswalk_signals(signals, binding),
+        )
+        if summary is not None:
+            report.canonical_assessments_persisted += 1
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the canonical copy never fails the pass
+        report.errors.append(f"{tenant_id}:{agent_ref}:canonical:{type(exc).__name__}")
+        metrics.increment("agent_behavior_canonical_assessment_errors_total")
+
+
+async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[str, str]]] = None,
+                   tenants: Optional[list[str]] = None) -> PassReport:
     window = last_complete_day(now)
     report = PassReport(window=window)
     for tenant_id, agent_ref in (agents if agents is not None else await active_agents()):
@@ -155,7 +192,42 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
             report.errors.append(f"{tenant_id}:{agent_ref}:{type(exc).__name__}")
             metrics.increment("agent_behavior_job_errors_total")
     metrics.increment("agent_behavior_job_snapshots_total", value=report.snapshots_recorded)
+    await expire_continuity_reviews(report, tenants=tenants)
     return report
+
+
+async def _deployment_tenants() -> list[str]:
+    from actions.agent.deployments import get_deployment_repository
+
+    return sorted({r["tenant_id"] for r in await get_deployment_repository().list_all()
+                   if r.get("tenant_id")})
+
+
+async def expire_continuity_reviews(report: PassReport, *, tenants: Optional[list[str]] = None,
+                                    expiry_days: Optional[int] = None) -> None:
+    """Expire stale agent continuity review items for every deployment tenant.
+
+    Runs once per pass. Every tenant with a registered deployment is visited,
+    not only the agents in this pass's batch, and one tenant failing does not
+    stop the rest."""
+    from config.settings import settings
+    from identity.identity.pending_review import PendingIdentityReviewRepository
+
+    days = settings.external_agent_telemetry.continuity_review_expiry_days if expiry_days is None else expiry_days
+    if days <= 0:
+        return
+    repo = PendingIdentityReviewRepository()
+    for tenant_id in (tenants if tenants is not None else await _deployment_tenants()):
+        try:
+            report.continuity_reviews_expired += await repo.expire_stale_agent_continuity(
+                tenant_id, older_than_days=days)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one tenant must not stop the pass
+            report.errors.append(f"{tenant_id}:continuity_expiry:{type(exc).__name__}")
+            metrics.increment("agent_behavior_job_errors_total")
+    if report.continuity_reviews_expired:
+        metrics.increment("agent_continuity_reviews_expired_total", value=report.continuity_reviews_expired)
 
 
 async def run_agent_behavior_loop(interval_seconds: Optional[float] = None) -> None:

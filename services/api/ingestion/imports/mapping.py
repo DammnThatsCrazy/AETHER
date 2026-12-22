@@ -52,7 +52,7 @@ def validate_mapping_fields(fields: list[FieldMapping]) -> list[str]:
         if field_error is not None:
             errors.append(field_error)
 
-        if not fm.source_column.strip():
+        if not fm.is_constant and not fm.source_column.strip():
             errors.append(
                 f"field mapping to {fm.primitive}.{fm.target_field} "
                 "has an empty source_column"
@@ -76,7 +76,7 @@ def unmapped_columns(fields: list[FieldMapping], column_names: list[str]) -> lis
     These are the columns that would flow to the ``unmapped_record`` primitive.
     The result is de-duplicated and sorted.
     """
-    referenced = {fm.source_column for fm in fields}
+    referenced = {fm.source_column for fm in fields if not fm.is_constant}
     return sorted({name for name in column_names if name not in referenced})
 
 

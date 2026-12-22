@@ -172,6 +172,7 @@ async def create_trace(
     await _traces.create(trace_row)
 
     # Persist paths
+    persisted_paths: list[dict] = []
     for p in paths:
         path_row = {
             "id": p.id,
@@ -190,6 +191,13 @@ async def create_trace(
             "metadata": p.metadata,
         }
         await _paths_repo.create(path_row)
+        persisted_paths.append(path_row)
+
+    # Closed transfer cycles become transaction risk on each entity they pass
+    # through, citing the cycle's exact transfers (Risk360 financial contagion).
+    from intelligence.risk360.assessment_producer import assess_round_trip_flow_paths
+
+    await assess_round_trip_flow_paths(tenant_id=body.tenant_id, paths=persisted_paths)
 
     # Project to graph (best-effort)
     try:

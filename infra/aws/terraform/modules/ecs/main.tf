@@ -338,7 +338,11 @@ locals {
     { name = "KYBER_OPERATOR_GATE_ENFORCED", value = "true" },
     ] : [
     { name = "KYBER_WORKFORCE_IDENTITY_ENABLED", value = "true" },
-    { name = "KYBER_DEVICE_TRUST_REQUIRED", value = "true" },
+    # Identity-approved Kyber: an invited Google Workspace identity (with
+    # Workspace-enforced 2-Step Verification) signs in from any device.
+    # Devices that present themselves are still recorded and revocable; step-up
+    # re-authenticates with Google (prompt=login, max_age=0).
+    { name = "KYBER_DEVICE_TRUST_REQUIRED", value = "false" },
     { name = "KYBER_BACKEND_AUTHZ_ENFORCED", value = "true" },
     { name = "KYBER_SCOPE_V2_ENABLED", value = "true" },
     { name = "KYBER_STEP_UP_REQUIRED", value = "true" },
@@ -353,6 +357,7 @@ locals {
     { name = "ROUTE_REGISTRY_ENFORCED", value = "true" },
     { name = "KYBER_OPERATOR_GATE_ENFORCED", value = "true" },
     { name = "KYBER_GOOGLE_HOSTED_DOMAIN", value = trimspace(var.kyber_google_hosted_domain) },
+    { name = "KYBER_BOOTSTRAP_FOUNDER_EMAIL", value = lower(trimspace(var.kyber_bootstrap_founder_email)) },
     # The callback is a backend route, so it must use the API origin rather
     # than the browser origin. WebAuthn remains bound to the Kyber SPA origin.
     { name = "KYBER_GOOGLE_REDIRECT_URI", value = "${local.api_base_origin}/v1/kyber/auth/callback" },
@@ -375,6 +380,23 @@ locals {
   identity_runtime_environment = var.deployment_profile == "staging" ? [
     for flag in local.staging_identity_runtime_flags : { name = flag, value = "true" }
   ] : []
+
+  # Named string settings for staging tasks (runtime.flags.task_settings in the
+  # same manifest), e.g. AETHER_MUTATION_GATEWAY_MODE = shadow. Staging only.
+  staging_task_settings = try(yamldecode(
+    file("${path.module}/../../../../../config/release/feature_flags/staging.yaml")
+  ).runtime.flags.task_settings, {})
+  staging_task_settings_environment = var.deployment_profile == "staging" ? [
+    for name, value in local.staging_task_settings : { name = name, value = tostring(value) }
+  ] : []
+
+  # The agent deployment registry (signed agent events, attestation-key
+  # registration; docs/architecture/AGENT-DETECTION-RELIABILITY.md). Staging
+  # already receives it through the manifest's task_environment above, so it is
+  # added here for every other profile only, never twice.
+  agent_registry_runtime_environment = (
+    var.deployment_profile != "staging" && var.enable_agent_deployment_registry
+  ) ? [{ name = "AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED", value = "true" }] : []
 
   # Binds runtime evidence (the staging identity proof capture answers 503
   # without it) to the image this revision runs. Delivery's cloned revisions
@@ -457,6 +479,15 @@ locals {
     [for arn in values(var.companion_secret_arns) : arn],
   )
 
+  # Optional feature key secret → the environment variable the backend reads.
+  feature_secret_env_names = {
+    "work-evidence-signing-key" = "WORK_EVIDENCE_SIGNING_KEY"
+    "serpapi-api-key"           = "SERPAPI_API_KEY"
+    "dataforseo-login"          = "DATAFORSEO_LOGIN"
+    "dataforseo-password"       = "DATAFORSEO_PASSWORD"
+    "dune-api-key"              = "DUNE_API_KEY"
+  }
+
   # Secret name → container env var name mapping for backend.
   # lookup() tolerates missing keys so terraform import can evaluate the
   # graph before every secret is in state. Identity verification keys are
@@ -503,6 +534,12 @@ locals {
       STRIPE_PRICE_GAMMA_ANNUAL = lookup(var.secret_arns, "stripe-price-gamma-annual", "")
       STRIPE_PRICE_DELTA_ANNUAL = lookup(var.secret_arns, "stripe-price-delta-annual", "")
     } : {},
+    # Optional feature keys: mounted only when the profile lists them, so an
+    # unpopulated stub never blocks a task start.
+    {
+      for name in var.feature_secrets_enabled :
+      local.feature_secret_env_names[name] => lookup(var.secret_arns, name, "")
+    },
     # Redis AUTH token — read by shared/cache/cache.py as REDIS_PASSWORD.
     # Only mounted when ElastiCache exists; every task (API and workers)
     # shares this block, so an unconditional mapping would pin the
@@ -631,6 +668,8 @@ resource "aws_ecs_task_definition" "backend" {
         concat(
           local.kyber_runtime_environment,
           local.identity_runtime_environment,
+          local.staging_task_settings_environment,
+          local.agent_registry_runtime_environment,
           local.deployment_identity_environment,
           local.stripe_runtime_environment_with_urls,
           local.email_runtime_environment,
@@ -859,6 +898,8 @@ resource "aws_ecs_task_definition" "runtime_service" {
       concat(
         local.kyber_runtime_environment,
         local.identity_runtime_environment,
+        local.staging_task_settings_environment,
+        local.agent_registry_runtime_environment,
         local.deployment_identity_environment,
         local.stripe_runtime_environment_with_urls,
         local.email_runtime_environment,

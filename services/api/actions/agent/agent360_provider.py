@@ -91,15 +91,51 @@ _BEHAVIOR_AUTHORITIES: dict[str, list[str]] = {
     "behavior_authority": ["observations", "delegations"],
 }
 
+
+
+def _behavior_evidence_refs(data: Any) -> list[dict[str, Any]]:
+    """Evidence references for one behavior section: the Silver agent fact IDs
+    its read-model data already cites (``evidence`` lists and ``event_id``
+    values), so an Experience360 frame can show the section. Capped and
+    deduplicated in first-seen order."""
+    seen: dict[str, None] = {}
+
+    def visit(node: Any, depth: int) -> None:
+        if depth > 8 or len(seen) >= MAX_READ_LIMIT:
+            return
+        if isinstance(node, dict):
+            event_id = node.get("event_id")
+            if isinstance(event_id, str) and event_id:
+                seen.setdefault(event_id, None)
+            evidence = node.get("evidence")
+            if isinstance(evidence, list):
+                for item in evidence:
+                    if isinstance(item, str) and item:
+                        seen.setdefault(item, None)
+            for value in node.values():
+                visit(value, depth + 1)
+        elif isinstance(node, list):
+            for value in node:
+                visit(value, depth + 1)
+
+    visit(data, 0)
+    return [
+        {"id": event_id, "type": "event", "source": "silver_agent_execution_facts"}
+        for event_id in list(seen)[:MAX_READ_LIMIT]
+    ]
+
+
 # Delegation lineage from the derived principal <-> agent read model.
 LINEAGE_SECTION = "lineage"
-OUTPUT_SECTIONS: tuple[str, ...] = CORE_SECTIONS + tuple(BEHAVIOR_SECTIONS) + (LINEAGE_SECTION,)
+# WO-13: the shared agent timeline, filtered to this canonical agent.
+AGENT_TIMELINE_SECTION = "agent_timeline"
+AGENT_TIMELINE_SLOT = "actor_attribution"
+OUTPUT_SECTIONS: tuple[str, ...] = (
+    CORE_SECTIONS + tuple(BEHAVIOR_SECTIONS) + (LINEAGE_SECTION, AGENT_TIMELINE_SECTION)
+)
 
 MAX_READ_LIMIT = 200
 DEFAULT_READ_LIMIT = 100
-# DelegationRepository.active_for() currently applies this fixed source cap and
-# does not return its own truncation metadata.
-ACTIVE_DELEGATION_REPOSITORY_LIMIT = 200
 CAPABILITY_AUTHORIZATION_SCAN_LIMIT = 2000
 CAPABILITY_AUTHORIZATION_READ_LIMIT = CAPABILITY_AUTHORIZATION_SCAN_LIMIT + 1
 MAX_AGENT_OWNER_EDGE_SCAN = 2000
@@ -117,8 +153,11 @@ REASON_BEHAVIOR_DISABLED = "agent_behavior_disabled"
 REASON_BEHAVIOR_NOT_AUTHORIZED = "agent_behavior_not_authorized"
 #: Capability key a caller's server-derived read authorization must carry.
 BEHAVIOR_CAPABILITY = "agent_behavior"
+BEHAVIOR_SLOT = "agent_behavior"
 REASON_BEHAVIOR_UNAVAILABLE = "agent_behavior_source_unavailable"
 REASON_BEHAVIOR_TRUNCATED = "agent_behavior_source_truncated"
+REASON_BEHAVIOR_BINDING_UNREADABLE = "agent_behavior_runtime_binding_unreadable"
+REASON_BEHAVIOR_BINDING_AMBIGUOUS = "agent_behavior_runtime_binding_ambiguous"
 
 
 @dataclass(frozen=True)
@@ -205,9 +244,26 @@ class Agent360Source(Protocol):
         self, tenant_id: str, agent_id: str, limit: int
     ) -> Agent360ReadBatch: ...
 
-    async def behavior_read_model(self, tenant_id: str, agent_id: str) -> Agent360ReadBatch:
-        """One-row batch holding the shared behavior read model (optional seam)."""
+    async def behavior_read_model(
+        self, tenant_id: str, agent_id: str, *, canonical_agent_id: Optional[str] = None
+    ) -> Agent360ReadBatch:
+        """One-row batch holding the shared behavior read model (optional seam).
+
+        With ``canonical_agent_id``, only facts from the deployments its bindings name."""
         ...
+
+    async def bound_runtime_refs(
+        self, tenant_id: str, canonical_agent_entity_id: str
+    ) -> Optional[set[str]]:
+        """Runtime refs actively bound to a canonical Agent by a tenant admin;
+        ``None`` when the binding store is unreadable (optional seam)."""
+        ...
+
+
+# Binding scans (reverse: a canonical Agent's runtime refs; forward: its one
+# ref's canonical Agents). A scan past the cap reads as ambiguous.
+_BINDING_SCAN = 5
+_BINDING_SCAN_CAPPED = "binding_scan_capped"
 
 
 class RepositoryAgent360Source:
@@ -545,13 +601,10 @@ class RepositoryAgent360Source:
     ) -> Agent360ReadBatch:
         # This is the repository's own time/revocation-filtered active set. The
         # provider describes it as repository state, never as a policy verdict.
-        # active_for() caps its backing query at 200 without exposing whether
-        # that cap omitted additional grants, so a full result must be treated
-        # as potentially incomplete.
-        rows = await self._delegations.active_for(canonical_agent_entity_id, tenant_id)
+        # active_for() reads every recorded grant, so the set is complete.
         return Agent360ReadBatch(
-            rows=rows,
-            truncated=len(rows) >= ACTIVE_DELEGATION_REPOSITORY_LIMIT,
+            rows=await self._delegations.active_for(canonical_agent_entity_id, tenant_id),
+            truncated=False,
         )
 
     async def activities(self, tenant_id: str, agent_id: str, limit: int) -> list[dict[str, Any]]:
@@ -577,7 +630,21 @@ class RepositoryAgent360Source:
         from actions.agent_access_intelligence.profiles import capability_profile_service
         from governance.security.repositories import PolicyDecisionRepository
 
-        profile = await capability_profile_service.profile(tenant_id, agent_id)
+        # Installations are observed under the runtime agent reference a deployment
+        # reports. A canonical Agent subject reads the profile of the one runtime
+        # ref its tenant-admin binding maps to it; several bindings are ambiguous
+        # (unknown), never a pick.
+        runtime_ref = agent_id
+        if canonical_agent_entity_id and agent_id == canonical_agent_entity_id:
+            bound = await self._bound_runtime_refs(tenant_id, canonical_agent_entity_id)
+            if bound is None or len(bound) > 1:
+                return Agent360ReadBatch(rows=[], scope_known=False)
+            if bound:
+                runtime_ref = next(iter(bound))
+        profile = await capability_profile_service.profile(tenant_id, runtime_ref)
+        if runtime_ref != agent_id and isinstance(profile, dict):
+            profile = {**profile, "subject": {"kind": "agent", "id": agent_id},
+                       "runtime_agent_ref": runtime_ref}
         grants = await capability_authority_service.list(
             tenant_id=tenant_id,
             agent_id=canonical_agent_entity_id,
@@ -608,6 +675,78 @@ class RepositoryAgent360Source:
             ],
             truncated=truncated,
         )
+
+    async def bound_runtime_refs(self, tenant_id: str, canonical_agent_entity_id: str) -> Optional[set[str]]:
+        """Public seam over :meth:`_bound_runtime_refs` for the behavior crosswalk."""
+        return await self._bound_runtime_refs(tenant_id, canonical_agent_entity_id)
+
+    async def bound_deployments(
+        self, tenant_id: str, canonical_agent_entity_id: str, runtime_ref: str
+    ) -> Optional[set[str]]:
+        """Deployments whose active binding ties ``runtime_ref`` to a canonical Agent; None when unreadable."""
+        try:
+            rows = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical_agent_entity_id,
+                         "status": "active"},
+                limit=_BINDING_SCAN + 1,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not unbound
+            return None
+        return {
+            str(row["source_deployment_id"]) for row in rows or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("canonical_agent_entity_id") == canonical_agent_entity_id
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and row.get("source_agent_ref") == runtime_ref and row.get("source_deployment_id")
+        }
+
+    async def _bound_runtime_refs(self, tenant_id: str, canonical_agent_entity_id: str) -> Optional[set[str]]:
+        """Runtime source refs actively bound to a canonical Agent; None when unreadable."""
+        try:
+            rows = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "canonical_agent_entity_id": canonical_agent_entity_id,
+                         "status": "active"},
+                limit=_BINDING_SCAN + 1,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable binding store is unknown, not empty
+            return None
+        if len(rows or []) > _BINDING_SCAN:
+            # A capped reverse scan could hide a second runtime ref behind
+            # duplicate namespaced bindings to the first: ambiguous, never a pick.
+            return {_BINDING_SCAN_CAPPED, "reverse"}
+        refs = {
+            str(row["source_agent_ref"]) for row in rows or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("canonical_agent_entity_id") == canonical_agent_entity_id
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and isinstance(row.get("source_agent_ref"), str) and row["source_agent_ref"].strip()
+        }
+        if len(refs) != 1:
+            return refs
+        # Forward ownership: the one runtime ref must not also be bound to another
+        # canonical Agent (for example through a different namespace binding). A
+        # conflict, or a forward scan that reached its cap, reads as ambiguous to
+        # every caller: the conflicting canonical ids (or a cap marker) join the set.
+        ref = next(iter(refs))
+        try:
+            forward = await self._identity_bindings.find_many(
+                filters={"tenant_id": tenant_id, "source_agent_ref": ref, "status": "active"},
+                limit=_BINDING_SCAN + 1,
+            )
+        except Exception:  # noqa: BLE001 - an unreadable forward check is unknown, not owned
+            return None
+        if len(forward or []) > _BINDING_SCAN:
+            return {ref, _BINDING_SCAN_CAPPED}
+        others = {
+            str(row["canonical_agent_entity_id"]) for row in forward or []
+            if isinstance(row, dict) and row.get("tenant_id") == tenant_id
+            and row.get("source_agent_ref") == ref
+            and row.get("binding_authority") == "tenant_admin_explicit"
+            and isinstance(row.get("canonical_agent_entity_id"), str)
+            and row["canonical_agent_entity_id"].strip()
+            and row["canonical_agent_entity_id"] != canonical_agent_entity_id
+        }
+        return refs | others
 
     async def risk_signals(self, tenant_id: str, agent_id: str, limit: int) -> list[dict[str, Any]]:
         return await self._risks.find_many(
@@ -819,14 +958,23 @@ class RepositoryAgent360Source:
             scope_known=batch.scope_known,
         )
 
-    async def behavior_read_model(self, tenant_id: str, agent_id: str) -> Agent360ReadBatch:
+    async def behavior_read_model(
+        self, tenant_id: str, agent_id: str, *, canonical_agent_id: Optional[str] = None
+    ) -> Agent360ReadBatch:
         """Rebuild the behavior read model with the route's shared builder.
 
         Identity is already composed by Agent360 itself, so continuity review
         items are not re-read here."""
         from actions.agent.behavior_read_model import build_agent_behavior_read_model
 
-        model = await build_agent_behavior_read_model(tenant_id, agent_id, include_reviews=False)
+        deployments = None
+        if canonical_agent_id is not None:
+            deployments = await self.bound_deployments(tenant_id, canonical_agent_id, agent_id)
+            if not deployments:
+                raise RuntimeError("the bound deployments for this canonical agent could not be read")
+        model = await build_agent_behavior_read_model(
+            tenant_id, agent_id, include_reviews=False, deployments=deployments,
+            canonical_agent_id=canonical_agent_id)
         return Agent360ReadBatch(rows=[model], truncated=bool(model.get("source_truncated")))
 
     async def communications(self, tenant_id: str, agent_id: str, limit: int) -> Agent360ReadBatch:
@@ -1226,8 +1374,11 @@ class Agent360Provider:
         source: Optional[Agent360Source] = None,
         *,
         risk_slot_authorizer: Optional[Any] = None,
+        attribution_timeline_reads: Optional[Any] = None,
     ) -> None:
         self._source = source if source is not None else RepositoryAgent360Source()
+        # WO-13 timeline reads (TimelineReads); None uses the governed reads.
+        self._attribution_timeline_reads = attribution_timeline_reads
         # ProjectionContext contains no outer slot-policy or capability
         # decision. A nested Risk360 read therefore requires an explicit
         # caller-supplied authorization seam and fails closed by default.
@@ -2580,7 +2731,7 @@ class Agent360Provider:
             self._communication_view(row) for row in timeline_communications.rows[:limit]
         ]
 
-        from actions.agent.invocation_runtime import validated_agent_receipt
+        from actions.agent.invocation_receipts import validated_agent_receipt
         invocation_receipts: dict[str, dict[str, Any]] = {}
         receipt_execution_rows = (
             timeline_exec.rows[:limit]
@@ -2775,6 +2926,12 @@ class Agent360Provider:
                 "unsupportedSlots": self._unsupported_slots(),
             },
             warnings=self._warnings(data, scope_mismatch, evidence_rows_missing),
+            # risk_summary follows its own inputs, not the section aggregate:
+            # an incomplete sibling read (for example an agent with no observed
+            # capability installations) says nothing about its risk.
+            slotStates=self._risk_summary_slot_states(
+                data, risk_summary_state, scope_mismatch=scope_mismatch
+            ),
         )
 
         timeline_reads = [data[name] for name in ("executions", "activities", "tools")]
@@ -3184,13 +3341,26 @@ class Agent360Provider:
             policy_boundary_warnings.append("action_scoped_policy_decision_read_scope_incomplete")
         if invalid_window:
             policy_boundary_warnings.append("action_scoped_policy_decision_window_invalid")
+        # A complete exact read of the stored scopes and recorded decisions, with
+        # every decision's delegation reference resolved, is the slot's whole
+        # declared scope; standing policy beyond it stays disclosed as unknown.
+        policy_boundary_complete = bool(
+            standing_scope_read_complete
+            and execution_read.available
+            and not execution_read.truncated
+            and not execution_read.scope_mismatch
+            and execution_read.scope_known
+            and not invalid_window
+            and not unresolved_delegation_reference
+            and not conflicted_delegation_reference
+        )
         if policy_boundary_claims or standing_scope_records:
             policy_boundary_section = ProjectionSection(
                 id="policy_boundary",
-                state="degraded",
+                state="available" if policy_boundary_complete else "degraded",
                 title="Observed delegation scopes and action-scoped decisions",
                 content={
-                    "state": "partial",
+                    "state": "complete_exact_read" if policy_boundary_complete else "partial",
                     "effectivePolicyState": "unknown",
                     "decisionScope": (
                         "historical_action_scoped_only"
@@ -3248,11 +3418,18 @@ class Agent360Provider:
                 canonicalAuthorityRefs=["agent_executions"],
             )
         behavior_sections, behavior_claims, behavior_reasons = await self._behavior_sections(
-            request, context, tenant_id, agent_id
+            request, context, tenant_id, agent_id, canonical_agent_id=delegation_agent_id
         )
         claims = [*claims, *behavior_claims]
         degraded_reasons.extend(behavior_reasons)
         lineage_section = await self._lineage_section(request, context, tenant_id, agent_id)
+        from actions.agent_attribution.section import agent_timeline_section
+
+        agent_timeline, agent_timeline_claims = agent_timeline_section(
+            await self._attribution_timeline(request, context, tenant_id, delegation_agent_id),
+            request.subject, AGENT_TIMELINE_SLOT,
+        )
+        claims = [*claims, *agent_timeline_claims]
         sections = [
             summary_section,
             state_section,
@@ -3263,7 +3440,30 @@ class Agent360Provider:
             policy_boundary_section,
             *behavior_sections,
             lineage_section,
+            agent_timeline,
         ]
+        # WO-15: agent ↔ agent communication joined through the canonical Agent
+        # (additive under interactions.agentToAgent; current bounded read only).
+        from actions.agent_communication.projection import (
+            agent_view, attach, communication_authorized, not_authorized,
+        )
+
+        if communication_authorized(context, tenant_id, self.projection_id, request.subject):
+            attach(sections, await agent_view(
+                tenant_id, delegation_agent_id, historical=request.timeRange is not None))
+        else:
+            attach(sections, not_authorized())
+        # WO-17: the agent's recorded attempts and review verdicts. Attempts carry the
+        # executor's source agent ref, so the join is exact on the frame's source agent
+        # id (as given and as ``agent:<id>``) and on the canonical id identity bound.
+        from intelligence.work_evidence import projection as work_evidence
+
+        if work_evidence.work_evidence_authorized(context, tenant_id, self.projection_id, request.subject):
+            work_evidence.attach(sections, await work_evidence.agent_view(
+                tenant_id, work_evidence.agent_refs(agent_id, delegation_agent_id),
+                historical=request.timeRange is not None))
+        else:
+            work_evidence.attach(sections, work_evidence.not_authorized())
         return ProjectionResult(
             projectionId=self.projection_id,
             tenantId=tenant_id,
@@ -3276,6 +3476,53 @@ class Agent360Provider:
             degradedReasons=sorted(set(degraded_reasons)),
             temporalMode=request.temporalMode or "window",
             lensIds=request.lensIds,
+        )
+
+    def _behavior_authorized(
+        self, request: ProjectionRequest, context: ProjectionContext, tenant_id: str, slots: tuple[str, ...],
+    ) -> bool:
+        """An ``agent:manage`` read decision issued for this agent and one of ``slots``."""
+        return any(
+            auth.capabilityKey == BEHAVIOR_CAPABILITY
+            and auth.policyState == "allowed"
+            and auth.tenantId == tenant_id
+            and auth.targetProjectionId == self.projection_id
+            and auth.sourceSlotId in slots
+            and auth.sourceSubject.kind == request.subject.kind
+            and auth.sourceSubject.id == request.subject.id
+            for auth in context.experience360ReadAuthorizations
+        )
+
+    async def _attribution_timeline(
+        self,
+        request: ProjectionRequest,
+        context: ProjectionContext,
+        tenant_id: str,
+        canonical_agent_id: Optional[str],
+    ) -> dict[str, Any]:
+        """The shared WO-13 timeline for this one canonical agent.
+
+        Same gates as the lineage section (telemetry on, ``agent:manage`` read
+        authorization, current state only). It needs the exact canonical agent:
+        a runtime reference that does not resolve to one is ``unknown``.
+        """
+        from config.settings import settings
+
+        telemetry = settings.external_agent_telemetry
+        if not (telemetry.enabled or telemetry.registry_enabled):
+            return {"state": "not_applicable", "reason": "external agent telemetry is not enabled"}
+        # Either agent slot may ask for the timeline; the permission is the same.
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT, AGENT_TIMELINE_SLOT)):
+            return {"state": "suppressed", "reason": "the agent timeline requires an agent:manage read authorization"}
+        if request.timeRange is not None or request.asOf is not None or context.asOf is not None:
+            return {"state": "unknown", "reason": "the agent timeline holds current state; time anchors are not applied"}
+        if not canonical_agent_id:
+            return {"state": "unknown", "reason": "this agent does not resolve to exactly one canonical agent"}
+        from actions.agent_attribution.reads import read_attribution_timeline
+
+        return await read_attribution_timeline(
+            tenant_id, agent_entity_id=canonical_agent_id,
+            reads=self._attribution_timeline_reads,
         )
 
     async def _lineage_section(
@@ -3291,12 +3538,15 @@ class Agent360Provider:
         agent missing from the projection is ``unknown``: not projected yet says
         nothing about whether it has a parent or descendants."""
 
-        def section(state: str, reason: Optional[str], **extra: Any) -> ProjectionSection:
+        def section(
+            state: str, reason: Optional[str], *, warnings: Optional[list[str]] = None, **extra: Any,
+        ) -> ProjectionSection:
             return ProjectionSection(
                 id=LINEAGE_SECTION,
                 state=state,  # type: ignore[arg-type]
                 title="Delegation lineage",
                 content={"state": state, "reason": reason, **extra},
+                warnings=warnings,
                 canonicalAuthorityRefs=["observations", "delegations"],
             )
 
@@ -3305,16 +3555,7 @@ class Agent360Provider:
         telemetry = settings.external_agent_telemetry
         if not (telemetry.enabled or telemetry.registry_enabled):
             return section("not_applicable", "external agent telemetry is not enabled")
-        authorized = any(
-            auth.capabilityKey == BEHAVIOR_CAPABILITY
-            and auth.policyState == "allowed"
-            and auth.tenantId == tenant_id
-            and auth.targetProjectionId == self.projection_id
-            and auth.sourceSubject.kind == request.subject.kind
-            and auth.sourceSubject.id == request.subject.id
-            for auth in context.experience360ReadAuthorizations
-        )
-        if not authorized:
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT,)):
             return section("suppressed", "agent lineage requires an agent:manage read authorization")
         if request.timeRange is not None or request.asOf is not None or context.asOf is not None:
             return section("unknown", "the lineage read model holds current state; time anchors are not applied")
@@ -3328,7 +3569,31 @@ class Agent360Provider:
         if detail["node"] is None:
             return section("unknown", "this agent is not in the lineage projection yet", disclosure=disclosure)
         state = "available" if disclosure["completeness"] == "complete" else "degraded"
-        return section(state, None, data=detail, disclosure=disclosure)
+        node = detail["node"]
+        strongest = node.get("strongest_execution_verification")
+        # Signed (attested) facts are high reliability; registry-validated
+        # deployments medium-high; unsigned producer reports are shown as
+        # source_reported so they are never read as verified.
+        execution_verification = {
+            "states": node.get("execution_verification_states") or [],
+            "strongest": strongest,
+            "hasSourceReported": bool(node.get("has_source_reported_facts")),
+            "label": (
+                "signed" if strongest in ("attested", "reconciled")
+                else "registry_validated" if strongest == "deployment_verified"
+                else "source_reported" if strongest == "source_reported"
+                else "unknown"
+            ),
+        }
+        warnings = (
+            ["Some of this agent's events are unsigned (source_reported); sign them with an "
+             "attestation key registered on the deployment to make them verifiable."]
+            if execution_verification["hasSourceReported"] else None
+        )
+        return section(
+            state, None, warnings=warnings, data=detail, disclosure=disclosure,
+            executionVerification=execution_verification,
+        )
 
     async def _behavior_sections(
         self,
@@ -3336,13 +3601,22 @@ class Agent360Provider:
         context: ProjectionContext,
         tenant_id: str,
         agent_id: str,
+        *,
+        canonical_agent_id: Optional[str] = None,
     ) -> tuple[list[ProjectionSection], list[ClaimEnvelope], list[str]]:
         """Behavior sections from the shared behavior read model (WO-110).
 
         The model is a derived, rebuildable projection over source-reported
         Silver agent facts (ADR-AB-002); it is not an identity resolution and
         never writes facts (ADR-AB-008). A missing or failing source degrades
-        every behavior section instead of inventing absence."""
+        every behavior section instead of inventing absence.
+
+        Behavior facts are keyed by the runtime agent reference a deployment
+        reports. When the subject is itself the canonical Agent, the facts are
+        read under the one runtime reference a tenant admin explicitly bound to
+        it (WO-13 decision 1, the same crosswalk the capability profile uses).
+        An unreadable binding store degrades the sections, and several bound
+        references are ``unknown``: one is never picked."""
 
         def uniform(
             state: str, reason: str, warning: Optional[str] = None
@@ -3377,16 +3651,7 @@ class Agent360Provider:
                 "not_applicable", "external agent telemetry is not enabled",
                 REASON_BEHAVIOR_DISABLED,
             ), [], [REASON_BEHAVIOR_DISABLED]
-        authorized = any(
-            auth.capabilityKey == BEHAVIOR_CAPABILITY
-            and auth.policyState == "allowed"
-            and auth.tenantId == tenant_id
-            and auth.targetProjectionId == self.projection_id
-            and auth.sourceSubject.kind == request.subject.kind
-            and auth.sourceSubject.id == request.subject.id
-            for auth in context.experience360ReadAuthorizations
-        )
-        if not authorized:
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT,)):
             return uniform(
                 "suppressed", "agent behavior requires an agent:manage read authorization",
                 REASON_BEHAVIOR_NOT_AUTHORIZED,
@@ -3398,19 +3663,47 @@ class Agent360Provider:
                 "as-of anchors are not applied to it",
                 "agent_behavior_window_not_applied",
             ), [], []
+        runtime_ref = agent_id
+        binding_basis = "source_reported"
+        bound: Optional[set[str]] = set()
+        if canonical_agent_id and agent_id == canonical_agent_id:
+            refs_reader = getattr(self._source, "bound_runtime_refs", None)
+            if callable(refs_reader):
+                try:
+                    bound = await refs_reader(tenant_id, canonical_agent_id)
+                except Exception:  # noqa: BLE001 - an unreadable binding is unknown, not empty
+                    bound = None
+            if bound is None:
+                return uniform(
+                    "degraded",
+                    "the runtime binding for this canonical agent could not be read",
+                    REASON_BEHAVIOR_BINDING_UNREADABLE,
+                ), [], [REASON_BEHAVIOR_BINDING_UNREADABLE]
+            if len(bound) > 1:
+                return uniform(
+                    "unknown",
+                    "several runtime references are bound to this canonical agent; "
+                    "behavior is not merged across them and none is picked",
+                    REASON_BEHAVIOR_BINDING_AMBIGUOUS,
+                ), [], []
+            if bound:
+                runtime_ref = next(iter(bound))
+                binding_basis = "tenant_admin_explicit_binding"
         loader = getattr(self._source, "behavior_read_model", None)
         model: Optional[dict[str, Any]] = None
         truncated = False
         if callable(loader):
             try:
-                batch = await loader(tenant_id, agent_id)
+                # A bound canonical Agent reads only the deployments its bindings name.
+                scope = {"canonical_agent_id": canonical_agent_id} if bound else {}
+                batch = await loader(tenant_id, runtime_ref, **scope)
                 rows = batch.rows if isinstance(batch, Agent360ReadBatch) else batch
                 truncated = bool(getattr(batch, "truncated", False))
                 if (
                     isinstance(rows, list)
                     and len(rows) == 1
                     and isinstance(rows[0], dict)
-                    and rows[0].get("agent_ref") == agent_id
+                    and rows[0].get("agent_ref") == runtime_ref
                     and isinstance(rows[0].get("sections"), dict)
                 ):
                     model = rows[0]
@@ -3424,9 +3717,12 @@ class Agent360Provider:
             ), [], [REASON_BEHAVIOR_UNAVAILABLE]
         truncated = truncated or bool(model.get("source_truncated"))
         binding = {
-            "agentRef": agent_id,
-            "agentRefBasis": "source_reported",
-            "identityResolution": "not_performed",
+            "agentRef": runtime_ref,
+            "agentRefBasis": binding_basis,
+            "identityResolution": (
+                "not_performed" if runtime_ref == agent_id else "exact_runtime_binding"
+            ),
+            "canonicalAgentEntityId": canonical_agent_id if runtime_ref != agent_id else None,
             "model": model.get("model"),
             "readModelVersion": model.get("read_model_version"),
             "sourceTruncated": truncated,
@@ -3459,6 +3755,10 @@ class Agent360Provider:
                         "reason": part.get("reason"),
                         "data": part.get("data"),
                         "binding": binding,
+                        "evidence": (
+                            _behavior_evidence_refs(part.get("data"))
+                            if state in {"available", "degraded"} else []
+                        ),
                     },
                     warnings=warnings or None,
                     canonicalAuthorityRefs=_BEHAVIOR_AUTHORITIES.get(section_id, ["observations"]),
@@ -3474,9 +3774,11 @@ class Agent360Provider:
             ]
             if not refs or not decision.get("decision_id"):
                 continue
+            # Two runs can reuse one local decision id; each keeps its own claim.
+            run_id = (decision.get("scope") or {}).get("run_id")
             claims.append(
                 ClaimEnvelope(
-                    id=f"agent360:behavior-decision:{decision['decision_id']}",
+                    id=f"agent360:behavior-decision:{decision['decision_id']}" + (f":{run_id}" if run_id else ""),
                     kind="agent_behavior_decision",
                     subject=request.subject,
                     evidenceRefs=refs,
@@ -4992,6 +5294,35 @@ class Agent360Provider:
         return "available"
 
     @staticmethod
+    def _risk_summary_slot_states(
+        data: dict[str, "_Read"], risk_summary_state: str, *, scope_mismatch: bool
+    ) -> Optional[dict[str, str]]:
+        """``risk_summary``'s own state where its inputs are complete, else None.
+
+        The shared ``state`` section degrades when any of its reads is
+        incomplete, including reads that say nothing about risk (an agent with
+        no observed capability installations has an unknown capability profile).
+        ``risk_summary`` depends only on the exact identity join and its own
+        canonical Risk360 read. When both are complete and that read returned
+        exact Risk360 evidence (``partial``: agent freshness unassessed, a
+        disclosed limitation), the slot is stated ``available`` so an unrelated
+        read does not cap it. Otherwise nothing is overridden and the slot
+        follows the section aggregate as before: an unresolved, historical,
+        suppressed (no policy decision or no analytics consent), degraded or
+        unknown risk read is never promoted.
+        """
+        if scope_mismatch or risk_summary_state != "partial":
+            return None
+        inputs = [data.get("actor_identity"), data.get("risk_summary")]
+        if any(
+            read is None or not read.available or read.truncated
+            or read.scope_mismatch or not read.scope_known
+            for read in inputs
+        ):
+            return None
+        return {"risk_summary": "available"}
+
+    @staticmethod
     def _aggregate_read_state(reads: list[_Read], *, has_rows: bool) -> str:
         if any(not read.available for read in reads):
             return "degraded" if any(read.available for read in reads) else "unknown"
@@ -5201,10 +5532,17 @@ class Agent360Provider:
         snapshot = snapshot if isinstance(snapshot, dict) else {}
         asserted_delegation_id = _first(row, "delegation_id")
         decision_delegation_id = _first(decision, "delegation_id")
+        # A deny names no grant; the run's reported delegation is then the
+        # stored grant the engine found not to cover this request.
+        denied_against_asserted = (
+            decision["allowed"] is False
+            and decision_delegation_id is None
+            and asserted_delegation_id is not None
+        )
         delegation_record = (
             canonical_delegations.get(asserted_delegation_id)
             if asserted_delegation_id is not None
-            and asserted_delegation_id == decision_delegation_id
+            and (asserted_delegation_id == decision_delegation_id or denied_against_asserted)
             else None
         )
         delegation_evidence = self._ref_one(
@@ -5222,7 +5560,11 @@ class Agent360Provider:
         ):
             delegation_reference_state = "conflicted"
         elif delegation_record is not None and delegation_evidence is not None:
-            delegation_reference_state = "matched_canonical_record"
+            delegation_reference_state = (
+                "asserted_record_does_not_cover_request"
+                if denied_against_asserted
+                else "matched_canonical_record"
+            )
         else:
             delegation_reference_state = "unresolved"
         return {
@@ -5909,7 +6251,7 @@ class Agent360Provider:
             {
                 "slot": "spawned_agents",
                 "state": "unknown",
-                "reason": "spawned-agent graph relationships are delegated to Relationship360 and may remain incomplete without a ledger coverage watermark",
+                "reason": "sub-agents are read by Relationship360 from the agent lineage fold (tasks delegated inside the deployment) and from graph spawn edges; a partial fold or a ledger-only answer stays degraded",
             },
         ]
 
@@ -6016,3 +6358,4 @@ __all__ = [
     "RepositoryAgent360Source",
     "register_provider",
 ]
+

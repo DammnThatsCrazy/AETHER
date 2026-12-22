@@ -160,10 +160,14 @@ class IdentityDecisionEvidence:
     operator_id: str = ""
     review_status: str = "pending"
     created_at: str = ""
+    # WO-15 decision-ledger fields (tenant_surface_ids, policy_result,
+    # policy_version, supersedes_decision_id, restricted_reason); None when
+    # the tenant surface gate did not apply.
+    tenant_surface: Optional[dict[str, Any]] = None
 
     def to_record(self) -> dict[str, Any]:
         """Serialize to a JSONB-friendly persistence record."""
-        return {
+        record = {
             "decision_id": self.decision_id,
             "id": self.decision_id,
             "tenant_id": self.tenant_id,
@@ -183,6 +187,9 @@ class IdentityDecisionEvidence:
             "review_status": self.review_status,
             "created_at": self.created_at,
         }
+        if self.tenant_surface is not None:
+            record["tenant_surface"] = dict(self.tenant_surface)
+        return record
 
 
 class IdentityDecisionEvidenceRepository(_ScopedRepo):
@@ -238,6 +245,7 @@ class IdentityDecisionEvidenceService:
         operator_id: str = "",
         review_status: Optional[str] = None,
         decision_id: Optional[str] = None,
+        tenant_surface: Optional[dict[str, Any]] = None,
     ) -> IdentityDecisionEvidence:
         """Build an evidence record, persist it, and return it.
 
@@ -273,6 +281,7 @@ class IdentityDecisionEvidenceService:
                 else _default_review_status(dtype, operator_id)
             ),
             created_at=utc_now().isoformat(),
+            tenant_surface=tenant_surface,
         )
         await self._repo.record(evidence)
         return evidence

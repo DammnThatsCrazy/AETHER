@@ -8,13 +8,13 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/journeys/measurement/connectors/google_ads.py, services/api/journeys/measurement/connectors/meta_ads.py, services/api/journeys/measurement/connectors/tiktok_ads.py, services/api/journeys/measurement/connectors/linkedin_ads.py, services/api/journeys/measurement/connectors/x_ads.py, services/api/journeys/measurement/connectors/reddit_ads.py, services/api/journeys/measurement/connectors/microsoft_ads.py]
 source_hashes:
-  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:d8f63eff297fe16ac18433f7d6e13c3ae3b1a01ff00b32602181fe01cf413b2d"
-  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:c13c468a6f29d450314a70dea3ffabdad47638a149742dde846c7c6f7d867706"
-  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:470b73fbeea77c0e8471e7ca3919b530b5cb0c7e50d070af84b7a7f0a850e431"
-  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:d86ce469708e5297db0cdc04272589ff234943c5795155fc89c5a1c6d8290cfc"
-  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:93e4f76b421a4041f9f4edc85e23c29990c534e2438ad6196b9c4ba38be3833b"
-  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:4fc09c94676cf884d8414d1ab6d813fae6ebb648dc62f3828317288330489d87"
-  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:2838c6ca8665f97e9e0619478850bb59e3cec762d1f06f3d53ca2e98d1d01f97"
+  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:85a0b7247221b2797025e34ebad66a93ac872392d9e72dd70082f4c1c8460f35"
+  "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:7f7944e5eba8286cbbf0b02ff2a36fcab168c5db598d11f27cde63d8ac673086"
+  "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:a0d1a668ae6460edae12323e4895d0fd2a1997a566caedcb259dfe9acfb5c949"
+  "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:523810792edba79d02e096421ba9135e706a48eca01cbfd275902a53a8b23b34"
+  "services/api/journeys/measurement/connectors/reddit_ads.py": "sha256:165b8c28b6d69b56496c1fef36663d64d05eef7ac22f9b1283d1ee0230e5c052"
+  "services/api/journeys/measurement/connectors/tiktok_ads.py": "sha256:2d8617466f163b2b09d3ed1f7ceba9c4c6ee067558651591f37b334547d7bb04"
+  "services/api/journeys/measurement/connectors/x_ads.py": "sha256:bdf0ab3450fc7e69765121a4afe639b087b43b93dd11b26f74cb3021ea348091"
 ---
 
 # Campaign Source Connectors
@@ -55,12 +55,44 @@ class ExternalCampaignMetric:
     external_campaign_name: str
     period_start: datetime
     period_end: datetime
+    source_timezone: str            # Account/report timezone (default "UTC")
     impressions: int
     clicks: int
     spend: Decimal
-    currency: str
+    currency: str                   # Provider/account billing currency
+    ad_group_id: str | None         # Optional finer grain
+    ad_set_id: str | None
+    ad_id: str | None
+    placement: str | None
+    keyword: str | None
     raw_dimensions: dict
 ```
+
+## Sync behavior
+
+- **Billing currency is never assumed.** Each row takes the currency the
+  provider reports (Google `customer.currency_code`, Meta `account_currency`,
+  report columns elsewhere), then the account currency in connector config,
+  then the account's own billing currency fetched once per sync (LinkedIn
+  `adAccounts`, X funding instruments, Reddit account, TikTok
+  `advertiser/info`). A row with none of these is skipped rather than written
+  as USD, and the sync reports one error for all such rows.
+  `SpendRepository` converts billing currency to the USD reporting currency
+  with recorded FX provenance.
+- **Exact money.** Google `cost_micros` converts with `Decimal`, not `float`.
+- **History is kept.** Google reads every campaign status, so paused and removed
+  campaigns keep their historical spend.
+- **Meta Graph API version** defaults to `v26.0` and can be set per connector
+  with config `api_version`.
+- **Cursors commit only on success.** A sync that records any error returns its
+  incoming cursor unchanged, so the next run retries the same window.
+- **Bounded windows.** An incremental sync spans at most 31 days. A held cursor
+  therefore costs the same each run, and a backlog drains in 31-day chunks
+  once syncs succeed.
+- **Idempotency grain.** A campaign-day row keeps its existing key. Rows that
+  carry ad group, ad set, ad, placement or keyword extend the key with those
+  dimensions so finer rows do not overwrite each other. The source timezone is
+  stored on the row but never keyed, so existing rows are not re-keyed.
 
 ## Tracking templates
 

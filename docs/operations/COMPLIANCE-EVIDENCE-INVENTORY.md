@@ -29,6 +29,17 @@ evidence path exists in the repo, and emits a readiness summary. Every report
 carries the disclaimer: *readiness only; not certified; not legal advice;
 requires external audit / authorized assessment*.
 
+The summary also reports `implemented_without_evidence`. That is the number of
+controls marked `implemented` whose evidence path is missing. It must be zero:
+`scripts/validate_governance_domains.py` fails in the `fast` and `pr` lanes
+whenever a legacy evidence path is missing.
+
+This script is a **legacy inventory**. The canonical control registry is
+`config/control_catalog.yaml`. Every control in both inventories maps to a
+governance domain (`GOV-01` to `GOV-20`) in `config/governance_domains.yaml`.
+Work package PC-02 folds these controls into the catalog. See the
+[Universal Governance & Assurance Blueprint](../architecture/blueprints/universal-governance-assurance/README.md).
+
 ## Use
 
 - Attach the JSON output to an assessment data room.

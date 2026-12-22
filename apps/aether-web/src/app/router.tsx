@@ -32,6 +32,8 @@ const GeoPage = lazy(() => import('@aether-app/pages/geo').then(m => ({ default:
 const SignalsPage = lazy(() => import('@aether-app/pages/signals').then(m => ({ default: m.SignalsPage })));
 const RiskPage = lazy(() => import('@aether-app/pages/risk').then(m => ({ default: m.RiskPage })));
 const PatternsPage = lazy(() => import('@aether-app/pages/patterns').then(m => ({ default: m.PatternsPage })));
+const AiVisibilityPage = lazy(() => import('@aether-app/pages/ai-visibility').then(m => ({ default: m.AiVisibilityPage })));
+const WorkEvidencePage = lazy(() => import('@aether-app/pages/work-evidence').then(m => ({ default: m.WorkEvidencePage })));
 const SyndicatesPage = lazy(() => import('@aether-app/pages/syndicates').then(m => ({ default: m.SyndicatesPage })));
 const RelationshipsPage = lazy(() => import('@aether-app/pages/relationships').then(m => ({ default: m.RelationshipsPage })));
 const CommunicationsPage = lazy(() => import('@aether-app/pages/communications').then(m => ({ default: m.CommunicationsPage })));
@@ -60,10 +62,12 @@ const RewardRailSetupPage = lazy(() => import('@aether-app/pages/rewards').then(
 const CampaignBuilderPage = lazy(() => import('@aether-app/pages/rewards').then(m => ({ default: m.CampaignBuilderPage })));
 const SuggestionsPage = lazy(() => import('@aether-app/pages/suggestions').then(m => ({ default: m.SuggestionsPage })));
 const Cluster360Page = lazy(() => import('@aether-app/pages/cluster360').then(m => ({ default: m.Cluster360Page })));
+const TradingPlatformsPage = lazy(() => import('@aether-app/pages/settings/integrations/trading-platforms').then(m => ({ default: m.TradingPlatformsPage })));
 const DeliveryHistoryPage = lazy(() => import('@aether-app/pages/settings/integrations/delivery-history').then(m => ({ default: m.DeliveryHistoryPage })));
 const DeploymentsPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentsPage })));
 const DeploymentDetailPage = lazy(() => import('@aether-app/pages/deployments').then(m => ({ default: m.DeploymentDetailPage })));
 const ImportsPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.ImportsPage })));
+const AgentSessionsPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.AgentSessionsPage })));
 const ImportDetailPage = lazy(() => import('@aether-app/pages/imports').then(m => ({ default: m.ImportDetailPage })));
 const PaymentRailsPage = lazy(() => import('@aether-app/pages/payment-rails').then(m => ({ default: m.PaymentRailsPage })));
 const AIEfficiencyPage = lazy(() => import('@aether-app/pages/ai-efficiency').then(m => ({ default: m.AIEfficiencyPage })));
@@ -71,8 +75,11 @@ const StablecoinsPage = lazy(() => import('@aether-app/pages/stablecoins').then(
 const StablecoinAssetPage = lazy(() => import('@aether-app/pages/stablecoins').then(m => ({ default: m.StablecoinAssetPage })));
 const DerivativesPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.DerivativesPage })));
 const DerivativesAccountPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.DerivativesAccountPage })));
+const PropagationPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.PropagationPage })));
+const VenueOAuthReturnPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.VenueOAuthReturnPage })));
 const AgentAccessPage = lazy(() => import('@aether-app/pages/agent-access').then(m => ({ default: m.AgentAccessPage })));
 const Agent360Page = lazy(() => import('@aether-app/pages/agent360').then(m => ({ default: m.Agent360Page })));
+const ExecutionExplainPage = lazy(() => import('@aether-app/pages/executions').then(m => ({ default: m.ExecutionExplainPage })));
 const InteropPage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropPage })));
 const InteropMessagePage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropMessagePage })));
 const TenantActivationDashboard = lazy(() => import('@aether-app/features/identity/TenantActivationDashboard').then(m => ({ default: m.TenantActivationDashboard })));
@@ -113,10 +120,12 @@ export function AppRouter() {
 
       {/* Public auth routes */}
       <Route path="/login" element={<LoginPage />} />
+      {/* The public website's "Sign in" links to /app/signin. */}
+      <Route path="/signin" element={<RedirectPreservingQuery to="/login" />} />
       <Route
         path="/signup"
         element={
-          <PageSuspense>
+          <PageSuspense frameless>
             <SignupPage />
           </PageSuspense>
         }
@@ -180,7 +189,9 @@ export function AppRouter() {
                 <Route path="/settings/data-exchange" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/notification-preferences" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/webhooks" element={<PageSuspense><SettingsPage /></PageSuspense>} />
+                <Route path="/settings/agents" element={<PageSuspense><SettingsPage /></PageSuspense>} />
                 <Route path="/settings/integrations/connectors" element={<PageSuspense><ConnectorsPage /></PageSuspense>} />
+                <Route path="/settings/integrations/trading-platforms" element={<PageSuspense><TradingPlatformsPage /></PageSuspense>} />
                 <Route path="/notifications" element={<PageSuspense><NotificationCenterPage /></PageSuspense>} />
                 <Route path="/onboarding/implementation" element={<PageSuspense><OnboardingPage /></PageSuspense>} />
                 <Route path="/billing" element={<PageSuspense><BillingPage /></PageSuspense>} />
@@ -190,6 +201,8 @@ export function AppRouter() {
                 <Route path="/signals" element={<PageSuspense frameless><SignalsPage /></PageSuspense>} />
                 <Route path="/risk" element={<PageSuspense frameless><RiskPage /></PageSuspense>} />
                 <Route path="/patterns" element={<PageSuspense><PatternsPage /></PageSuspense>} />
+                <Route path="/ai-visibility" element={<PageSuspense><AiVisibilityPage /></PageSuspense>} />
+                <Route path="/work-evidence" element={<PageSuspense><WorkEvidencePage /></PageSuspense>} />
                 <Route path="/syndicates" element={<PageSuspense frameless><SyndicatesPage /></PageSuspense>} />
                 <Route path="/syndicates/:syndicateId" element={<PageSuspense frameless><SyndicatesPage /></PageSuspense>} />
                 <Route path="/relationships" element={<PageSuspense frameless><RelationshipsPage /></PageSuspense>} />
@@ -219,6 +232,7 @@ export function AppRouter() {
                 <Route path="/deployments" element={<PageSuspense><DeploymentsPage /></PageSuspense>} />
                 <Route path="/deployments/:id" element={<PageSuspense><DeploymentDetailPage /></PageSuspense>} />
                 <Route path="/imports" element={<PageSuspense><ImportsPage /></PageSuspense>} />
+                <Route path="/imports/agent-sessions" element={<PageSuspense><AgentSessionsPage /></PageSuspense>} />
                 <Route path="/imports/:id" element={<PageSuspense><ImportDetailPage /></PageSuspense>} />
                 <Route path="/payment-rails" element={<PageSuspense><PaymentRailsPage /></PageSuspense>} />
                 <Route path="/ai-efficiency" element={<PageSuspense><AIEfficiencyPage /></PageSuspense>} />
@@ -226,8 +240,11 @@ export function AppRouter() {
                 <Route path="/stablecoins/:assetId" element={<PageSuspense><StablecoinAssetPage /></PageSuspense>} />
                 <Route path="/derivatives" element={<PageSuspense><DerivativesPage /></PageSuspense>} />
                 <Route path="/derivatives/accounts/:accountId" element={<PageSuspense><DerivativesAccountPage /></PageSuspense>} />
+                <Route path="/derivatives/propagation" element={<PageSuspense><PropagationPage /></PageSuspense>} />
+                <Route path="/derivatives/oauth/return" element={<PageSuspense><VenueOAuthReturnPage /></PageSuspense>} />
                 <Route path="/agent-access" element={<PageSuspense><AgentAccessPage /></PageSuspense>} />
                 <Route path="/agents/:agentId" element={<PageSuspense><Agent360Page /></PageSuspense>} />
+                <Route path="/executions/:actionId" element={<PageSuspense><ExecutionExplainPage /></PageSuspense>} />
                 <Route path="/interoperability" element={<PageSuspense><InteropPage /></PageSuspense>} />
                 <Route path="/interoperability/messages/:messageId" element={<PageSuspense><InteropMessagePage /></PageSuspense>} />
                 <Route path="*" element={<TenantNotFound />} />

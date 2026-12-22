@@ -61,7 +61,7 @@ ProjectionRegistryState = Literal[tuple(PROJECTION_IMPLEMENTATION_STATES)]
 # populations, sources, connections, clusters and relationships too.
 ProjectionSubjectKind = Literal[tuple(PROJECTION_SUBJECT_KINDS)]
 
-# The 18-product-surface catalog is generated from the same canonical
+# The 19-product-surface catalog is generated from the same canonical
 # projection-registry JSON, but is being introduced alongside these contracts.
 # Keep imports usable while that generated artifact is refreshed. Once present,
 # the runtime values below become the exact static Literal vocabularies used by
@@ -111,6 +111,19 @@ class ProjectionSubject(ProjectionContract):
     id: str
 
 
+def _require_zoned_instant(value: Optional[str], name: str) -> None:
+    if value is None:
+        return
+    from datetime import datetime
+
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{name} must include a timezone")
+
+
 class ProjectionRequest(ProjectionContract):
     """Request to run an intelligence projection over canonical Aether truth.
 
@@ -131,6 +144,10 @@ class ProjectionRequest(ProjectionContract):
     # result.asOf absent or report their effective anchor; frame composition
     # will suppress content whose result does not match this request.
     asOf: Optional[str] = None
+    # World-time (valid-time) instant. ``asOf`` / ``timeRange`` select what
+    # Aether knew; ``validAt`` selects what held in the world at that instant.
+    # Providers without valid-time support ignore it and report nothing new.
+    validAt: Optional[str] = None
     includeSections: Optional[list[str]] = None
     includeClaims: Optional[bool] = None
     lensIds: Optional[list[str]] = None
@@ -138,6 +155,7 @@ class ProjectionRequest(ProjectionContract):
 
     @model_validator(mode="after")
     def validate_as_of_anchor(self) -> "ProjectionRequest":
+        _require_zoned_instant(self.validAt, "validAt")
         if self.asOf is not None:
             from datetime import datetime
 
@@ -202,6 +220,16 @@ class ProjectionSection(ProjectionContract):
     content: Optional[Any] = None
     warnings: Optional[list[str]] = None
     canonicalAuthorityRefs: Optional[list[str]] = None
+    #: Per-slot states for a section several domain slots bind to. A slot
+    #: listed here is composed from its own state rather than the section's
+    #: aggregate, so one incomplete sub-read does not cap a sibling slot whose
+    #: own read is complete. Evidence and exact-claim rules still apply.
+    slotStates: Optional[dict[str, SectionState]] = None
+    #: Per-slot content for a section several domain slots bind to. A slot
+    #: listed here is composed from its own content instead of the shared
+    #: ``content``, so binding a slot to a shared section never hands it the
+    #: sibling slots' data. Unlisted slots read ``content``.
+    slotContents: Optional[dict[str, Any]] = None
 
 
 class ClaimEnvelope(ProjectionContract):
@@ -625,6 +653,7 @@ class Experience360FrameRequest(ProjectionContract):
     subject: ProjectionSubject
     requestedSlotIds: Optional[list[str]] = None
     asOf: Optional[str] = None
+    validAt: Optional[str] = None
     timeRange: Optional[TimeRangeFilter] = None
     includeEvidence: bool = True
     lensIds: Optional[list[str]] = None
@@ -635,6 +664,7 @@ class Experience360FrameRequest(ProjectionContract):
 
     @model_validator(mode="after")
     def validate_frame_request(self) -> "Experience360FrameRequest":
+        _require_zoned_instant(self.validAt, "validAt")
         if not self.tenantId.strip():
             raise ValueError("tenantId must not be empty")
         if not self.subject.id.strip():
@@ -720,7 +750,7 @@ class Experience360FrameSlot(ProjectionContract):
 
 
 class Experience360Frame(ProjectionContract):
-    """Unified backend response for all 18 product 360 surfaces.
+    """Unified backend response for all 19 product 360 surfaces.
 
     This is a governed read/projection envelope. It does not claim ownership of
     canonical truth; each slot keeps its provider lineage and epistemic state.

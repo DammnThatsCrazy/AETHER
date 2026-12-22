@@ -630,6 +630,9 @@ async def test_signed_webhook_carries_explicit_membership_to_durable_writer(monk
         return {"communications": 1}
 
     monkeypatch.setattr("journeys.comms.ingest.ingest_normalized_events", ingest)
+    monkeypatch.setattr(
+        "journeys.comms.webhook_secret.verification_secrets", AsyncMock(return_value=["whsec-test"]),
+    )
     await generic_comms_webhook(request, body)
     rows, complete = await repository.Communication360FactsRepository().conversation_context(
         TENANT, [("provider-a", "account-a", "thread-a")],

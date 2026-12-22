@@ -477,10 +477,18 @@ async def redirect_verified_source_link(token: str, request: Request) -> Redirec
     user_agent = request.headers.get("user-agent", "")
     _redirect_started = time.monotonic()
     try:
+        from journeys.traffic.web_bot_auth import verify_starlette_request
+
+        signed_agent = verify_starlette_request(request)
+    except Exception as exc:  # verification never blocks a redirect
+        logger.warning("web_bot_auth_redirect_verification_error: %s", exc)
+        signed_agent = None
+    try:
         result = await _verified_referral_links.resolve_redirect(
             token,
             environment=_deployment_environment(),
             user_agent=user_agent,
+            web_bot_auth=signed_agent,
         )
     except Exception as exc:
         logger.warning("verified_source_link_redirect_error: %s", exc)
@@ -650,6 +658,28 @@ async def get_traffic_sources(
             for s in sorted(sources, key=lambda x: x["total_sessions"], reverse=True)
         ],
     }
+
+
+@router.get("/analytics/visiting-agents")
+async def get_visiting_agents(
+    request: Request,
+    days: int = Query(default=30, ge=1, le=365),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Agents and automated clients that reached this tenant's surfaces.
+
+    Grouped by provider and product with the strongest proof observed (a Web
+    Bot Auth signature or protocol identity outranks a user-agent claim).
+    Non-agent traffic is reported as ``other``, never as verified humans.
+    """
+    from datetime import timedelta
+
+    from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    return await TouchpointRepository().visiting_agents(tenant.tenant_id, since=since, limit=limit)
 
 
 @router.get("/analytics/sources/{source_id}")

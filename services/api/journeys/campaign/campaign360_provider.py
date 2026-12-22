@@ -17,7 +17,8 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from shared.temporal.instant import assume_utc
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Optional, Protocol
@@ -37,6 +38,7 @@ from shared.intelligence_projections.contracts import (
 )
 from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
+    PRODUCT_360_SURFACE_DEFINITIONS,
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
@@ -69,9 +71,23 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
     "findings",
     "anomalies",
     "outcomes",
+    "performance",
     "state",
     "summary",
 )
+
+def _slots_bound_to(section_id: str) -> tuple[str, ...]:
+    """Campaign 360 slots whose frame binding reads this campaign360 section."""
+    surface = PRODUCT_360_SURFACE_DEFINITIONS.get("campaign360") or {}
+    return tuple(
+        slot["id"]
+        for slot in surface.get("domainSlots") or []
+        if any(
+            binding.get("projectionId") == PROJECTION_ID and section_id in (binding.get("sectionIds") or [])
+            for binding in slot.get("projectionBindings") or []
+        )
+    )
+
 
 SLOT_CAMPAIGN_IDENTITY = "campaign_identity"
 SLOT_SOURCE_CLASSIFICATION = "source_classification"
@@ -236,6 +252,15 @@ class CampaignSpendRead:
     reason: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class CampaignSpendCoverageRead:
+    """Campaign-wide spend coverage windows the tenant's importer attested."""
+
+    attestations: list[dict[str, Any]]
+    available: bool
+    reason: Optional[str] = None
+
+
 class Campaign360Source(Protocol):
     """Injected tenant-scoped read seam for Campaign360 canonical sources."""
 
@@ -312,6 +337,10 @@ class Campaign360Source(Protocol):
         end: Optional[datetime],
         limit: int,
     ) -> CampaignSpendRead: ...
+
+    async def campaign_spend_coverage(
+        self, tenant_id: str, campaign_id: str
+    ) -> CampaignSpendCoverageRead: ...
 
 
 class RepositoryCampaign360Source:
@@ -692,8 +721,8 @@ class RepositoryCampaign360Source:
     ) -> CampaignSpendRead:
         """Read bounded spend facts by their canonical tenant/campaign keys.
 
-        The spend ledger has no coverage watermark, so its rows are observed
-        facts and cannot attest that a period's campaign spend is complete.
+        Rows are observed facts: they never attest that a period's campaign
+        spend is complete. Completeness comes from ``campaign_spend_coverage``.
         """
         try:
             from journeys.measurement.repositories.spend_repo import SpendRepository
@@ -716,8 +745,31 @@ class RepositoryCampaign360Source:
             rows=list(rows),
             available=True,
             complete=False,
-            reason="campaign_spend_coverage_watermark_unavailable",
+            reason="campaign_spend_coverage_not_attested",
         )
+
+    async def campaign_spend_coverage(
+        self, tenant_id: str, campaign_id: str
+    ) -> CampaignSpendCoverageRead:
+        """Read the importer's campaign-wide spend coverage attestations."""
+        try:
+            from journeys.measurement.repositories.spend_coverage_repo import (
+                MAX_CAMPAIGN_SPEND_COVERAGE_ATTESTATIONS,
+                SpendCoverageRepository,
+            )
+
+            rows = await SpendCoverageRepository().list_for_campaign(
+                tenant_id,
+                campaign_id,
+                limit=MAX_CAMPAIGN_SPEND_COVERAGE_ATTESTATIONS,
+            )
+        except Exception:  # noqa: BLE001 - coverage source failure is slot-local
+            return CampaignSpendCoverageRead(
+                attestations=[],
+                available=False,
+                reason="campaign_spend_coverage_repository_unavailable",
+            )
+        return CampaignSpendCoverageRead(attestations=list(rows), available=True)
 
 
 @dataclass(frozen=True)
@@ -852,6 +904,145 @@ def _parse_temporal_value(value: Any) -> Optional[datetime]:
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
     return parsed.astimezone(timezone.utc)
+
+
+def _campaign_calendar_bound(value: Any, *, end: bool) -> Optional[datetime]:
+    """A campaign start/end date as a UTC instant (end dates are inclusive days)."""
+    if isinstance(value, datetime):
+        return _parse_temporal_value(value)
+    if not isinstance(value, str) or not value:
+        return None
+    parsed = _parse_temporal_value(value)
+    if parsed is not None:
+        return parsed
+    try:
+        day = assume_utc(datetime.strptime(value[:10], "%Y-%m-%d"))
+    except ValueError:
+        return None
+    return day + timedelta(days=1) if end else day
+
+
+def _campaign_calendar_day(record: dict[str, Any], date_key: str, instant_key: str) -> Any:
+    """A campaign's calendar date, from the API shape or the registry row.
+
+    The campaign API presents ``start_date``/``end_date``; the canonical
+    registry row stores ``start_at``/``end_at`` instants. The registry instant
+    is read as its UTC calendar day, as ``registry_campaign_view`` presents it,
+    so both shapes give the same inclusive-day window.
+    """
+    value = record.get(date_key)
+    if value not in (None, ""):
+        return value
+    instant = record.get(instant_key)
+    if isinstance(instant, datetime):
+        aware = _parse_temporal_value(instant)
+        return aware.date().isoformat() if aware is not None else None
+    return instant
+
+
+def _required_spend_window(
+    temporal: "_TemporalScope", campaign_record: Optional[dict[str, Any]], now: datetime
+) -> tuple[Optional[datetime], Optional[datetime], Optional[str]]:
+    """The window campaign spend must be attested over to be complete.
+
+    A bounded request needs its own window. An open side falls back to the
+    campaign's lifetime: its start date, and its end date or now.
+    """
+    record = campaign_record if isinstance(campaign_record, dict) else {}
+    start = temporal.start or _campaign_calendar_bound(
+        _campaign_calendar_day(record, "start_date", "start_at"), end=False
+    )
+    if start is None:
+        return None, None, "campaign_start_unknown_for_open_spend_window"
+    end = temporal.end
+    if end is None:
+        campaign_end = _campaign_calendar_bound(
+            _campaign_calendar_day(record, "end_date", "end_at"), end=True
+        )
+        end = campaign_end if campaign_end is not None and campaign_end < now else now
+    if end <= start:
+        return None, None, "campaign_spend_window_empty"
+    return start, end, None
+
+
+def _merged_spend_coverage(
+    attestations: list[Any], tenant_id: str, campaign_id: str
+) -> tuple[list[tuple[datetime, datetime]], list[dict[str, Any]], int]:
+    """Merge exact attested windows; touching or overlapping windows join.
+
+    Each window ends no later than its own ``attested_at``.
+    """
+    windows: list[tuple[datetime, datetime, dict[str, Any]]] = []
+    invalid = 0
+    for row in attestations:
+        if (
+            not isinstance(row, dict)
+            or str(row.get("tenant_id") or "") != tenant_id
+            or str(row.get("campaign_id") or "") != campaign_id
+            or row.get("scope") != "campaign_all_platforms"
+            or not _safe_campaign_source_id(str(row.get("id") or ""))
+        ):
+            invalid += 1
+            continue
+        covered_from = _parse_temporal_value(row.get("covered_from"))
+        covered_through = _parse_temporal_value(row.get("covered_through"))
+        attested_at = _parse_temporal_value(row.get("attested_at"))
+        if covered_from is None or covered_through is None or attested_at is None:
+            invalid += 1
+            continue
+        # An attestation cannot vouch for spend after it was made.
+        covered_through = min(covered_through, attested_at)
+        if covered_through <= covered_from:
+            invalid += 1
+            continue
+        windows.append((covered_from, covered_through, row))
+    windows.sort(key=lambda item: item[0])
+    merged: list[tuple[datetime, datetime]] = []
+    for covered_from, covered_through, _row in windows:
+        if merged and covered_from <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], covered_through))
+        else:
+            merged.append((covered_from, covered_through))
+    return merged, [row for _f, _t, row in windows], invalid
+
+
+def _spend_totals(records: list[dict[str, Any]]) -> dict[str, str]:
+    totals: dict[str, Decimal] = {}
+    for record in records:
+        amount = _finite_decimal(record.get("normalizedAmount"))
+        currency = record.get("normalizedCurrency")
+        if amount is None or not isinstance(currency, str):
+            continue
+        totals[currency] = totals.get(currency, Decimal("0")) + amount
+    return {currency: format(amount, "f") for currency, amount in sorted(totals.items())}
+
+
+def _campaign_roas(outcome: dict[str, Any], spend_context: dict[str, Any]) -> dict[str, Any]:
+    """Attributed gross revenue over complete spend, in one shared currency only."""
+    unknown = {
+        "state": "unknown",
+        "reason": "complete_campaign_spend_and_attributed_revenue_are_not_both_attested",
+    }
+    gross = outcome.get("grossRevenue", {}) if isinstance(outcome, dict) else {}
+    if gross.get("state") != "available" or spend_context.get("complete") is not True:
+        return unknown
+    revenue = gross.get("byCurrency") or {}
+    spend = spend_context.get("totalsByCurrency") or {}
+    if len(revenue) != 1 or len(spend) != 1 or set(revenue) != set(spend):
+        return {"state": "unknown", "reason": "campaign_revenue_and_spend_currencies_differ"}
+    (currency,) = tuple(revenue)
+    revenue_amount = _finite_decimal(revenue[currency])
+    spend_amount = _finite_decimal(spend[currency])
+    if revenue_amount is None or spend_amount is None or spend_amount <= 0:
+        return {"state": "unknown", "reason": "campaign_spend_total_not_positive"}
+    return {
+        "state": "available",
+        "value": format((revenue_amount / spend_amount).quantize(Decimal("0.0001")), "f"),
+        "currency": currency,
+        "attributedGrossRevenue": format(revenue_amount, "f"),
+        "spend": format(spend_amount, "f"),
+        "reason": None,
+    }
 
 
 def _finite_decimal(value: Any) -> Optional[Decimal]:
@@ -1321,6 +1512,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         }
         touchpoint_page: Optional[PageInfo] = None
         campaign_found = False
+        campaign_record: Optional[dict[str, Any]] = None
         campaign_id: Optional[str] = None
         journey_context: dict[str, Any] = {
             "state": "unknown",
@@ -1580,6 +1772,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                         campaign_performance_context = await self._read_campaign_performance(
                             request=request,
                             campaign_id=campaign_id,
+                            campaign_record=campaign_record,
                             temporal=temporal,
                             credit_items=credit_items,
                             conversion_items=conversion_items,
@@ -1913,7 +2106,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                         "communication content remains governed by communication360",
                         "conversion records are joined only through exact active campaign attribution credits; unattributed conversions remain outside this view",
                         "explicit campaign-population links are operator asserted; broader cohort and syndicate membership remains unknown",
-                        "campaign spend coverage is not attested, so full-period totals and ROAS remain unknown",
+                        "campaign spend is complete only inside the importer's campaign-wide coverage attestations; outside them full-period totals and ROAS remain unknown",
                         "exact campaign Risk360 assessments and targeting leakage findings have separate partial coverage; source anomalies and campaign risk producer completeness remain unresolved",
                         "actor attribution, delegation, and authority are not resolved by this provider",
                         "current campaign state is not a historical snapshot",
@@ -1923,12 +2116,31 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             _section(
                 "anomalies",
                 (
-                    "degraded"
+                    "available"
+                    if campaign_anomaly_context.get("state") == "available"
+                    else "degraded"
                     if campaign_anomaly_context.get("state")
                     in {"partial", "truncated", "degraded"}
                     else "unknown"
                 ),
                 campaign_anomaly_context,
+            ),
+            # performance: the campaign's own attributed outcome, attested
+            # spend and ROAS, in a section whose state is only that join's,
+            # so the slot is not held by unrelated economic aggregates.
+            _section(
+                "performance",
+                (
+                    "available"
+                    if campaign_performance_context.get("state") == "available"
+                    else "degraded"
+                    if campaign_performance_context.get("state") == "partial"
+                    else "unknown"
+                ),
+                {
+                    **campaign_performance_context,
+                    "domainSlotIds": [SLOT_PERFORMANCE],
+                },
             ),
             _section(
                 "outcomes",
@@ -1974,6 +2186,39 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             ),
         ]
         section_by_id = {item.id: item for item in sections}
+        # `state` and `evidence` are shared by several slots. Give each bound
+        # slot only its own share, so a frame that requests one slot never
+        # carries its siblings' contexts (conversions, journeys, attribution)
+        # or touchpoints. The shared content stays for projection readers.
+        section_by_id["state"] = section_by_id["state"].model_copy(update={"slotContents": {
+            slot_id: {
+                **{key: value for key, value in state_content.items() if key not in {"slots", "domainContexts"}},
+                "slots": [item for item in state_content["slots"] if item.get("id") == slot_id],
+                "domainContexts": {
+                    key: value for key, value in state_content["domainContexts"].items() if key == slot_id
+                },
+            }
+            for slot_id in _slots_bound_to("state")
+        }})
+        evidence_content = section_by_id["evidence"].content
+        section_by_id["evidence"] = section_by_id["evidence"].model_copy(update={"slotContents": {
+            slot_id: {
+                **{
+                    key: value for key, value in evidence_content.items()
+                    if key not in {"items", "touchpoints"}
+                },
+                # Each evidence item names the slots it backs.
+                "items": [
+                    item for item in evidence_content["items"]
+                    if slot_id in (item.get("domainSlotIds") or [])
+                ],
+                **(
+                    {"touchpoints": evidence_content["touchpoints"]}
+                    if slot_id == SLOT_TOUCHPOINTS else {}
+                ),
+            }
+            for slot_id in _slots_bound_to("evidence")
+        }})
         sections = [section_by_id[section_id] for section_id in OUTPUT_SECTIONS]
 
         degradation_level = "none"
@@ -2398,10 +2643,26 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             _add_evidence(evidence_by_key, ref)
         claims.extend(pending_claims)
         missing_timestamps = missing_timestamps or missing_window_timestamps
+        # Both exact-subject reads finished: the targeting store returned every
+        # finding for this tenant/campaign inside the period, and the Risk360
+        # read was neither capped nor missing time or evidence. With at least
+        # one recorded output the slot is available; source anomalies, risk
+        # producer coverage and freshness stay disclosed limitations. An empty
+        # pair of reads cannot establish an all-clear, so it stays partial.
+        exact_reads_complete = (
+            not truncated
+            and not missing_window_timestamps
+            and risk_output.get("readCompleteForExactSubject") is True
+            and risk_output["state"] in {"available", "empty"}
+        )
         if truncated:
             state = "truncated"
             reason = "campaign_targeting_leakage_findings_truncated"
             targeting_state = "truncated"
+        elif exact_reads_complete and (anomaly_items or risk_output["items"]):
+            state = "available"
+            reason = "exact_campaign_anomaly_reads_complete"
+            targeting_state = "available" if anomaly_items else "empty"
         else:
             state = "partial"
             reason = (
@@ -2459,11 +2720,22 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             },
             "reason": reason,
             "coverage": (
-                "exact_targeting_findings_and_campaign_risk_assessments_partial"
+                "exact_targeting_findings_and_campaign_risk_assessments_complete_for_subject"
+                if state == "available"
+                else "exact_targeting_findings_and_campaign_risk_assessments_partial"
                 if risk_output["items"]
                 else "targeting_leakage_findings_only"
             ),
             "findingsTruncated": truncated,
+            "limitations": (
+                [
+                    "campaign_source_anomaly_authority_unbound",
+                    "campaign_risk_producer_coverage_unknown",
+                    "campaign_anomalies_freshness_sla_unconfigured",
+                ]
+                if state == "available"
+                else []
+            ),
         }
 
     async def _read_campaign_source_facts(
@@ -3922,11 +4194,118 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         if reason:
             degraded_reasons.append(reason)
 
+    async def _read_spend_coverage(
+        self,
+        *,
+        request: ProjectionRequest,
+        campaign_id: str,
+        campaign_record: Optional[dict[str, Any]],
+        temporal: _TemporalScope,
+        evidence_by_key: dict[tuple[str, str], EvidenceRef],
+        spend_refs: list[EvidenceRef],
+        spend_records: Optional[list[dict[str, Any]]] = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Decide whether attested coverage spans the required spend window.
+
+        Coverage only vouches for the window it checked, so every spend row
+        being totaled must also lie inside that same effective window (an
+        open request window is the campaign lifetime); a row reaching past it
+        is spend the attestation does not cover.
+        """
+        start, end, window_reason = _required_spend_window(
+            temporal, campaign_record, datetime.now(timezone.utc)
+        )
+        context: dict[str, Any] = {
+            "state": "unknown",
+            "scope": "campaign_all_platforms",
+            "requiredWindow": {
+                "start": _scalar(start),
+                "end": _scalar(end),
+                "source": "request" if temporal.start or temporal.end else "campaign_lifetime",
+            },
+            "attestations": [],
+            "invalidAttestationCount": 0,
+            "reason": window_reason,
+        }
+        if window_reason is not None:
+            return context, False
+        coverage_reader = getattr(self._source, "campaign_spend_coverage", None)
+        if not callable(coverage_reader):
+            context["reason"] = "campaign_spend_coverage_not_connected"
+            return context, False
+        try:
+            coverage = await coverage_reader(request.tenantId, campaign_id)
+        except Exception:  # noqa: BLE001 - coverage source is slot-local
+            coverage = None
+        if not isinstance(coverage, CampaignSpendCoverageRead) or not coverage.available:
+            context["reason"] = (
+                coverage.reason
+                if isinstance(coverage, CampaignSpendCoverageRead) and coverage.reason
+                else "campaign_spend_coverage_repository_unavailable"
+            )
+            return context, False
+        merged, rows, invalid = _merged_spend_coverage(
+            coverage.attestations, request.tenantId, campaign_id
+        )
+        for row in rows:
+            ref = EvidenceRef(
+                id=str(row["id"]),
+                type="event",
+                source="services/api/journeys/measurement/repositories/spend_coverage_repo.py:spend_coverage_attestations",
+                observedAt=_scalar(_parse_temporal_value(row.get("attested_at"))),
+                uri=f"store://spend_coverage_attestations/{quote(str(row['id']), safe='')}",
+            )
+            _add_evidence(evidence_by_key, ref)
+            spend_refs.append(ref)
+            context["attestations"].append(
+                {
+                    "attestationId": str(row["id"]),
+                    "coveredFrom": _scalar(_parse_temporal_value(row.get("covered_from"))),
+                    "coveredThrough": _scalar(_parse_temporal_value(row.get("covered_through"))),
+                    "attestedAt": _scalar(_parse_temporal_value(row.get("attested_at"))),
+                    "source": row.get("source"),
+                    "evidenceRefs": [ref.model_dump(by_alias=True, exclude_none=True)],
+                }
+            )
+        context["invalidAttestationCount"] = invalid
+        covered = any(lo <= start and hi >= end for lo, hi in merged)
+        if covered:
+            outside = 0
+            for record in spend_records or []:
+                period_start = _parse_temporal_value(record.get("periodStart"))
+                period_end = _parse_temporal_value(record.get("periodEnd"))
+                if (
+                    period_start is None
+                    or period_end is None
+                    or period_start < start
+                    or period_end > end
+                ):
+                    outside += 1
+            if outside:
+                context.update(
+                    state="partial",
+                    reason="campaign_spend_rows_extend_beyond_attested_window",
+                    rowsOutsideWindow=outside,
+                )
+                return context, False
+            context.update(state="attested", reason=None)
+            return context, True
+        context.update(
+            state="partial" if merged else "unknown",
+            reason=(
+                "campaign_spend_coverage_does_not_span_window"
+                if merged
+                else "campaign_spend_coverage_not_attested"
+            ),
+        )
+        return context, False
+
     async def _read_campaign_performance(
         self,
         *,
         request: ProjectionRequest,
         campaign_id: str,
+        campaign_record: Optional[dict[str, Any]] = None,
         temporal: _TemporalScope,
         credit_items: list[dict[str, Any]],
         conversion_items: list[dict[str, Any]],
@@ -3937,9 +4316,11 @@ class Campaign360Provider(IntelligenceProjectionProvider):
     ) -> dict[str, Any]:
         """Join exact campaign spend observations to active attributed outcomes.
 
-        The spend ledger has no coverage watermark, so recorded spend amounts
-        remain observations and do not support a campaign-wide ROAS/ROI claim.
-        Attributed revenue is emitted only when all active credits and their
+        Spend rows are observations. Campaign spend is complete only when the
+        importer's campaign-wide coverage attestations span the required window
+        (the request's, or the campaign's lifetime) and every row inside it
+        carries an evidenced amount. ROAS needs complete spend and attributed
+        revenue in one shared currency; ROI stays unknown. Attributed revenue is emitted only when all active credits and their
         exact canonical conversions are complete and amount-bearing.
         """
         outcome = _campaign_attributed_outcome(
@@ -4131,8 +4512,17 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                         )
                     )
 
+            coverage_context, coverage_complete = await self._read_spend_coverage(
+                request=request,
+                campaign_id=campaign_id,
+                campaign_record=campaign_record,
+                temporal=temporal,
+                evidence_by_key=evidence_by_key,
+                spend_refs=spend_refs,
+                spend_records=spend_records,
+            )
             source_complete = (
-                spend_read.complete
+                (spend_read.complete or coverage_complete)
                 and not truncated
                 and invalid_spend_rows == 0
                 and spend_amounts_complete
@@ -4151,13 +4541,16 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                 "recordCount": len(spend_records),
                 "amountState": "complete" if source_complete else "observed_or_unknown",
                 "coverage": "source_attested" if source_complete else "bounded_rows_without_coverage_attestation",
+                "coverageAttestation": coverage_context,
+                "totalsByCurrency": _spend_totals(spend_records) if source_complete else {},
                 "complete": source_complete,
                 "truncated": truncated,
                 "invalidRowCount": invalid_spend_rows,
                 "reason": None
                 if source_complete
-                else spend_read.reason
-                or "campaign_spend_coverage_or_amount_incomplete",
+                else coverage_context.get("reason")
+                if not coverage_complete and not spend_read.complete
+                else "campaign_spend_coverage_or_amount_incomplete",
                 "evidenceRefs": [
                     ref.model_dump(by_alias=True, exclude_none=True)
                     for ref in _dedupe_evidence(spend_refs)
@@ -4166,6 +4559,22 @@ class Campaign360Provider(IntelligenceProjectionProvider):
 
         outcome_measured = outcome.get("state") == "available"
         spend_measured = bool(spend_records)
+        roas = _campaign_roas(outcome, spend_context)
+        if roas.get("state") == "available":
+            roas_refs = _dedupe_evidence([*outcome_refs, *spend_refs])
+            claims.append(
+                ClaimEnvelope(
+                    id=f"campaign360:{campaign_id}:performance:roas",
+                    kind="campaign_roas",
+                    subject=request.subject,
+                    evidenceRefs=roas_refs,
+                    claims=[
+                        f"Attributed gross revenue over complete attested campaign spend is {roas['value']} in {roas['currency']}."
+                    ],
+                    claimState=EpistemicStatus.DERIVED,
+                    domainSlotIds=[SLOT_PERFORMANCE],
+                )
+            )
         if outcome_measured and spend_context.get("complete") is True:
             performance_state, performance_reason = "available", None
         elif outcome_measured or spend_measured:
@@ -4191,7 +4600,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             dimensionStates={
                 "attributedOutcome": outcome.get("state", "unknown"),
                 "campaignSpend": spend_context.get("state", "unknown"),
-                "roas": "unknown",
+                "roas": roas.get("state", "unknown"),
                 "roi": "unknown",
             },
             conversionCount=outcome.get("conversionCount", 0),
@@ -4204,10 +4613,7 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             "subject": {"kind": request.subject.kind, "id": request.subject.id},
             "attributedOutcome": outcome,
             "spendObservations": spend_context,
-            "roas": {
-                "state": "unknown",
-                "reason": "complete_campaign_spend_and_attributed_revenue_are_not_both_attested",
-            },
+            "roas": roas,
             "roi": {
                 "state": "unknown",
                 "reason": "campaign_cost_and_return_definition_are_not_both_attested",
@@ -4237,9 +4643,11 @@ class Campaign360Provider(IntelligenceProjectionProvider):
             ],
             "limitations": [
                 "attributed revenue uses active attribution credits joined to exact tenant conversion records",
-                "campaign spend rows are bounded observations without a ledger coverage watermark",
+                "campaign spend is complete only inside the importer's campaign-wide coverage attestations",
+                "an open request window is read as the campaign lifetime (start date to end date or now, UTC days)",
                 "unattributed conversions are outside this campaign outcome join",
-                "ROAS and ROI remain unknown because both sides and period coverage are not jointly attested",
+                "ROAS needs complete spend and attributed gross revenue in one shared currency",
+                "ROI remains unknown because no campaign cost and return definition is attested",
             ],
         }
 
@@ -4633,12 +5041,21 @@ class Campaign360Provider(IntelligenceProjectionProvider):
                 local_reasons.add("campaign_relationship_authority_unavailable")
 
         explicit_state = "available" if associations else "empty"
-        slot_state = "degraded" if read.truncated or local_reasons else "partial"
+        # Every explicit link and its membership/relationship reads resolved
+        # without a cap or failure: the explicit audience is available, and
+        # broader cohort/syndicate authorities stay disclosed limitations.
+        slot_state = (
+            "degraded" if read.truncated or local_reasons
+            else "available" if associations
+            else "partial"
+        )
         reason = (
             "campaign_population_link_read_truncated"
             if read.truncated
             else sorted(local_reasons)[0]
             if local_reasons
+            else "explicit_campaign_population_links_resolved"
+            if associations
             else "broader_campaign_cohort_and_syndicate_dimensions_unresolved"
         )
         dimensions = {
@@ -4789,3 +5206,4 @@ __all__ = [
     "RowsRead",
     "register_provider",
 ]
+

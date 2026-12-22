@@ -17,7 +17,9 @@ ROUTERS = {
     "kyber": ROOT / "apps" / "kyber-web" / "src" / "app" / "router.tsx",
 }
 NON_DATA_ROUTES = {
-    "aether": {"/", "/callback", "/login", "/signup", "/legal/data-retention", "*"},
+    # /settings/agents renders the generated agent catalog shipped in the
+    # bundle; it makes no tenant request, so it has no data states.
+    "aether": {"/", "/callback", "/login", "/signup", "/legal/data-retention", "/settings/agents", "*"},
     "kyber": {"/", "/callback", "*"},
 }
 ROUTE_RE = re.compile(r'<Route\s+path="([^"]+)"')

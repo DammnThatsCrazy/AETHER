@@ -10,6 +10,7 @@ Public endpoints (no auth required):
   POST /v1/auth/resend-verification   Resend OTP (anti-enumeration safe)
   POST /v1/auth/login                 Email + password → new session API key
   POST /v1/auth/sso/callback          Auth0 JWT → AETHER tenant + API key
+  POST /v1/auth/mfa/verify            Two-step verification code → session
   GET  /v1/auth/sso/providers         List available SSO providers
   GET/POST /v1/auth/bootstrap/first-admin  Staging-only, bootstrap-token protected
 
@@ -42,6 +43,7 @@ from shared.common.common import (
     ForbiddenError,
     NotFoundError,
     RateLimitedError,
+    ServiceUnavailableError,
     UnauthorizedError,
     utc_now,
 )
@@ -124,13 +126,15 @@ async def first_admin_bootstrap_status(request: Request):
 # Internal helpers
 # ──────────────────────────────────────────────────────────────────────
 
-def _get_redis():
-    try:
-        from dependencies.providers import get_registry
-        registry = get_registry()
-        return getattr(getattr(registry, "cache", None), "_redis", None)
-    except Exception:
-        return None
+def _auth_cache():
+    """The platform's shared ``CacheClient`` for sign-in throttles, codes and challenges.
+
+    Every API process must see the same counters and codes, so this is the
+    registry cache (Redis or DynamoDB when deployed), never process memory.
+    None only when the platform registry is unavailable (local tooling).
+    """
+    from tenancy.auth import mfa
+    return mfa.get_cache()
 
 
 def _caller_ip(request: Optional[Request]) -> Optional[str]:
@@ -141,11 +145,11 @@ def _caller_ip(request: Optional[Request]) -> Optional[str]:
     return throttle.client_ip(request.headers, peer)
 
 
-async def _throttle_ip(request: Optional[Request], counter, limit: int, redis) -> None:
+async def _throttle_ip(request: Optional[Request], counter, limit: int, cache) -> None:
     """Per-IP request cap. A direct call without a request (tests) has no caller to count."""
     ip = _caller_ip(request)
     if ip is not None:
-        await throttle.enforce_rate(counter, ip, limit, redis)
+        await throttle.enforce_rate(counter, ip, limit, cache)
 
 
 async def _issue_api_key(tenant_id: str, plan_tier_value: str, label: str) -> str:
@@ -344,6 +348,84 @@ async def _issue_human_session(
     return APIResponse(data=data).to_dict()
 
 
+async def _finish_sign_in(
+    response: Optional[Response],
+    *,
+    tenant_id: str,
+    user_id: Optional[str],
+    plan_tier_value: str,
+    method: str,
+    message: str,
+    legacy_label: str,
+    user_record: Optional[dict] = None,
+) -> dict:
+    """Issue the session for a completed first factor, or stop for two-step verification.
+
+    Every sign-in method ends here, so a user who enrolled an authenticator is
+    always asked for it, whichever way they signed in.
+    """
+    from tenancy.auth import mfa
+
+    user = user_record
+    if user is None and user_id:
+        try:
+            from repositories.repos import UserRepository
+            user = await UserRepository().find_by_id(user_id)
+        except Exception as e:
+            # Fail closed: without the record we cannot tell whether a second
+            # factor is required, so no credential is issued.
+            logger.warning(f"MFA user lookup failed; refusing sign-in: {e}")
+            metrics.increment("auth_mfa_lookup_failures")
+            raise ServiceUnavailableError("Sign-in is temporarily unavailable. Try again shortly.") from e
+    if user_id and mfa.is_enabled(user):
+        challenge = await mfa.create_challenge(
+            mfa.get_cache(), tenant_id=tenant_id, user_id=user_id, method=method,
+            plan_tier=plan_tier_value,
+        )
+        metrics.increment("auth_mfa_challenges", labels={"method": method})
+        return APIResponse(data={
+            "mfa_required": True,
+            "mfa_challenge": challenge,
+            "mfa_methods": ["totp", "recovery_code"],
+            "message": "Enter the code from your authenticator app.",
+        }).to_dict()
+
+    if settings.trust_plane.human_sessions_enabled:
+        return await _issue_human_session(response, tenant_id, user_id, message)
+
+    # Legacy path (flag off) — reusable API key.
+    raw_key = await _issue_api_key(tenant_id, plan_tier_value, legacy_label)
+    return APIResponse(data={
+        "tenant_id": tenant_id,
+        "api_key": raw_key,
+        "message": f"{message.split('.')[0]}. Store your API key securely — it will not be shown again.",
+    }).to_dict()
+
+
+async def _send_signup_code_email(email: str, otp: str, name: str = "") -> None:
+    try:
+        from shared.email import email_service
+        from shared.email.templates import _base
+        greeting = f"Hi {name}," if name else "Hi,"
+        body_html = _base("Confirm your email", f"""
+<p>{greeting}</p>
+<p>Enter this code to finish creating your Aether workspace:</p>
+<div style="font-size:36px;font-weight:bold;letter-spacing:8px;text-align:center;
+            padding:24px;background:#f4f4f4;border-radius:8px;margin:24px 0">
+  {otp}
+</div>
+<p>This code expires in <strong>10 minutes</strong>.</p>
+<p>If you did not try to sign up for Aether, you can ignore this email.</p>
+""")
+        await email_service.send_email(
+            to=email,
+            subject="Aether — your sign-up code",
+            body_html=body_html,
+        )
+    except Exception as e:
+        logger.debug(f"Sign-up code email skipped: {e}")
+
+
 async def _send_otp_email(email: str, otp: str, name: str = "") -> None:
     try:
         from shared.email import email_service
@@ -525,6 +607,13 @@ async def _cascade_delete_tenant(tenant_id: str) -> dict:
         await public_ingest_service.revoke_all_for_tenant(tenant_id)
     )
 
+    # 1b. Close every data source the tenant owns: revoke its data-rights grants
+    # (the revocation fence denies any in-flight raw write) and delete provider
+    # credentials, closing each connection. Failures leave the tenant present.
+    from connectors.provider_runtime.tenant_offboarding import close_tenant_sources
+
+    counts["sources"] = await close_tenant_sources(tenant_id, actor="tenant_deletion")
+
     # 2. Erase every non-retained data surface written by the rehearsal before
     # removing the owning rows.  Any failure leaves the tenant present and the
     # API keys revoked, making retry safe and observable.
@@ -589,10 +678,10 @@ async def register(body: RegisterRequest, request: Request = None):
     """
     if "@" not in body.email:
         raise BadRequestError("email must be a valid email address")
-    redis = _get_redis()
-    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, redis)
+    cache = _auth_cache()
+    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, cache)
     await throttle.enforce_rate(
-        throttle.otp_sends, throttle.email_digest(body.email), throttle.OTP_SENDS_PER_EMAIL, redis,
+        throttle.otp_sends, throttle.email_digest(body.email), throttle.OTP_SENDS_PER_EMAIL, cache,
     )
     try:
         PlanTier(body.plan_tier)
@@ -630,7 +719,7 @@ async def register(body: RegisterRequest, request: Request = None):
         logger.warning(f"Pending user store failed: email={email!r} error={e}")
 
     otp = generate_otp()
-    await store_otp(email, otp, redis)
+    await store_otp(email, otp, cache)
 
     import asyncio
     asyncio.ensure_future(_send_otp_email(email, otp, body.name))
@@ -662,18 +751,18 @@ async def verify_email(body: VerifyEmailRequest, response: Response = None, requ
     verified_user_id: Optional[str] = None
 
     email = body.email.lower()
-    redis = _get_redis()
+    cache = _auth_cache()
 
     # A 6-digit code is only safe with a cap on wrong guesses: per IP, and per address.
-    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, redis)
+    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, cache)
     email_key = throttle.email_digest(email)
     # Counted before the code is checked (one atomic increment), so parallel
     # guesses cannot all pass a check-then-record gap; success clears it below.
-    await throttle.enforce_rate(throttle.verify_failures, email_key, throttle.VERIFY_FAILURES_PER_EMAIL, redis)
+    await throttle.enforce_rate(throttle.verify_failures, email_key, throttle.VERIFY_FAILURES_PER_EMAIL, cache)
 
-    if not await verify_otp(email, body.code, redis):
+    if not await verify_otp(email, body.code, cache):
         raise BadRequestError("Invalid or expired verification code.")
-    await throttle.verify_failures.clear(email_key, redis)
+    await throttle.verify_failures.clear(email_key, cache)
 
     # Retrieve pending registration (graceful if missing — re-verify after restart)
     pending: dict = {}
@@ -790,10 +879,10 @@ async def resend_verification(body: ResendRequest, request: Request = None):
     from shared.auth.verification import generate_otp, store_otp
 
     email = body.email.lower()
-    redis = _get_redis()
-    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, redis)
+    cache = _auth_cache()
+    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, cache)
     await throttle.enforce_rate(
-        throttle.otp_sends, throttle.email_digest(email), throttle.OTP_SENDS_PER_EMAIL, redis,
+        throttle.otp_sends, throttle.email_digest(email), throttle.OTP_SENDS_PER_EMAIL, cache,
     )
 
     # Peek at the pending record for the name (best-effort — not required)
@@ -806,7 +895,7 @@ async def resend_verification(body: ResendRequest, request: Request = None):
         pass
 
     otp = generate_otp()
-    await store_otp(email, otp, redis)
+    await store_otp(email, otp, cache)
 
     import asyncio
     asyncio.ensure_future(_send_otp_email(email, otp, name))
@@ -846,22 +935,22 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     from shared.auth.password import verify_password
 
     email = body.email.lower()
-    redis = _get_redis()
-    await _throttle_ip(request, throttle.login_ip, throttle.LOGIN_ATTEMPTS_PER_IP_PER_MINUTE, redis)
+    cache = _auth_cache()
+    await _throttle_ip(request, throttle.login_ip, throttle.LOGIN_ATTEMPTS_PER_IP_PER_MINUTE, cache)
     email_key = throttle.email_digest(email)
     pair_key = throttle.email_ip_digest(email, _caller_ip(request) or "direct")
     # Each attempt is counted before the password is checked, in one atomic
     # increment, so parallel guesses cannot all pass a check-then-record gap. A
     # successful login clears both counts, so only a run of failures reaches a limit.
-    await throttle.enforce_rate(
-        throttle.login_failures_by_ip, pair_key, throttle.LOGIN_FAILURES_PER_EMAIL_AND_IP, redis,
+    pair_receipt = await throttle.enforce_rate(
+        throttle.login_failures_by_ip, pair_key, throttle.LOGIN_FAILURES_PER_EMAIL_AND_IP, cache,
     )
     try:
-        await throttle.enforce_rate(throttle.login_failures, email_key, throttle.LOGIN_FAILURES_PER_EMAIL, redis)
+        await throttle.enforce_rate(throttle.login_failures, email_key, throttle.LOGIN_FAILURES_PER_EMAIL, cache)
     except RateLimitedError:
         # Refused by the address-wide ceiling: do not also spend this client's own
         # budget, or retrying during the lockout would extend it for that client.
-        await throttle.login_failures_by_ip.refund(pair_key, redis)
+        await throttle.login_failures_by_ip.refund(pair_key, pair_receipt, cache)
         raise
 
     user_rec: dict = {}
@@ -883,8 +972,8 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     tenant_id = user_rec.get("tenant_id", "")
     if not tenant_id:
         raise BadRequestError(_LOGIN_ERROR)
-    await throttle.login_failures_by_ip.clear(pair_key, redis)
-    await throttle.login_failures.clear(email_key, redis)
+    await throttle.login_failures_by_ip.clear(pair_key, cache)
+    await throttle.login_failures.clear(email_key, cache)
 
     # Confirm tenant is active
     plan_tier_value = "alpha"
@@ -901,19 +990,16 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     metrics.increment("auth_logins", labels={"method": "password"})
     logger.info(f"Login: tenant={tenant_id}")
 
-    if settings.trust_plane.human_sessions_enabled:
-        return await _issue_human_session(
-            response, tenant_id, user_rec.get("user_id"),
-            "Authenticated. A secure session has been created.",
-        )
-
-    # Legacy path (flag off) — reusable API key.
-    raw_key = await _issue_api_key(tenant_id, plan_tier_value, "Login session")
-    return APIResponse(data={
-        "tenant_id": tenant_id,
-        "api_key": raw_key,
-        "message": "Authenticated. Store your API key securely — it will not be shown again.",
-    }).to_dict()
+    return await _finish_sign_in(
+        response,
+        tenant_id=tenant_id,
+        user_id=user_rec.get("user_id") or user_rec.get("id"),
+        plan_tier_value=plan_tier_value,
+        method="password",
+        message="Authenticated. A secure session has been created.",
+        legacy_label="Login session",
+        user_record=user_rec,
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -926,6 +1012,12 @@ class SSOCallbackRequest(BaseModel):
     session_required: bool = Field(
         default=False,
         description="Refuse the exchange unless the server can issue a revocable human session.",
+    )
+    signup_code: Optional[str] = Field(
+        default=None,
+        min_length=6,
+        max_length=6,
+        description="One-time code emailed to a first-time sign-up; omit to request one.",
     )
 
 
@@ -1046,6 +1138,35 @@ async def sso_callback(body: SSOCallbackRequest, response: Response = None):
                 "Ask an Olympus administrator to invite this email address."
             )
 
+    if not tenant_id and settings.trust_plane.sso_signup_email_code_required:
+        # A first-time sign-up proves it receives mail at this address before
+        # any workspace exists. The code is bound to the Auth0 subject, so it
+        # cannot complete someone else's sign-up.
+        from shared.auth.verification import generate_otp, store_otp, verify_otp
+
+        if not email:
+            raise BadRequestError("Your sign-in provider did not share an email address.")
+        cache = _auth_cache()
+        code_key = f"sso-signup:{sub}"
+        email_key = throttle.email_digest(email)
+        if not body.signup_code:
+            await throttle.enforce_rate(throttle.otp_sends, email_key, throttle.OTP_SENDS_PER_EMAIL, cache)
+            otp = generate_otp()
+            await store_otp(code_key, otp, cache)
+            import asyncio
+            asyncio.ensure_future(_send_signup_code_email(email, otp, name if name != email else ""))
+            metrics.increment("sso_signup_codes_sent")
+            return APIResponse(data={
+                "signup_verification_required": True,
+                "email": email,
+                "message": "We emailed you a 6-digit code to finish creating your workspace.",
+            }).to_dict()
+        await throttle.enforce_rate(throttle.verify_failures, email_key, throttle.VERIFY_FAILURES_PER_EMAIL, cache)
+        if not await verify_otp(code_key, body.signup_code.strip(), cache):
+            raise BadRequestError("Invalid or expired code.")
+        await throttle.verify_failures.clear(email_key, cache)
+        claims = {**claims, "email_verified": True}
+
     if not tenant_id:
         # First SSO login — provision a new tenant
         tenant_id = str(uuid.uuid4())
@@ -1112,18 +1233,85 @@ async def sso_callback(body: SSOCallbackRequest, response: Response = None):
 
     metrics.increment("auth_logins", labels={"method": "sso"})
 
-    if settings.trust_plane.human_sessions_enabled:
-        return await _issue_human_session(
-            response, tenant_id, principal_user_id,
-            "Authenticated via SSO. A secure session has been created.",
-        )
+    return await _finish_sign_in(
+        response,
+        tenant_id=tenant_id,
+        user_id=principal_user_id,
+        plan_tier_value=plan_tier_value,
+        method="sso",
+        message="Authenticated via SSO. A secure session has been created.",
+        legacy_label="SSO session",
+    )
 
-    # Legacy path (flag off) — reusable API key.
-    raw_key = await _issue_api_key(tenant_id, plan_tier_value, "SSO session")
+
+# ──────────────────────────────────────────────────────────────────────
+# POST /v1/auth/mfa/verify  — second step for two-step verification
+# ──────────────────────────────────────────────────────────────────────
+
+class MfaVerifyRequest(BaseModel):
+    challenge: str = Field(..., min_length=20, max_length=128)
+    code: str = Field(..., min_length=6, max_length=16,
+                      description="Authenticator code, or one unused recovery code")
+
+
+@router.post("/v1/auth/mfa/verify")
+async def verify_mfa(body: MfaVerifyRequest, response: Response = None, request: Request = None):
+    """Complete a sign-in that stopped for two-step verification."""
+    from tenancy.auth import mfa
+    from repositories.repos import UserRepository
+
+    cache = _auth_cache()
+    await _throttle_ip(request, throttle.public_auth_ip, throttle.PUBLIC_AUTH_REQUESTS_PER_IP_PER_MINUTE, cache)
+    expired = "This sign-in has expired. Sign in again."
+    challenge = await mfa.load_challenge(cache, body.challenge)
+    if not challenge:
+        raise BadRequestError(expired)
+    user_id = challenge["user_id"]
+    users = UserRepository()
+    try:
+        # One two-step write per user at a time; the record is re-read inside
+        # the lock so a recovery code or time step is consumed exactly once.
+        async with mfa.user_lock(cache, user_id):
+            user = await users.find_by_id(user_id) or {}
+            if not mfa.is_enabled(user):
+                await mfa.drop_challenge(cache, body.challenge)
+                raise BadRequestError(expired)
+
+            secret = mfa.unseal_secret(user["mfa_totp_secret"])
+            counter = mfa.match_totp(secret, body.code, last_counter=user.get("mfa_last_counter"))
+            update: dict = {}
+            if counter is not None:
+                update["mfa_last_counter"] = counter
+                used = "totp"
+            else:
+                remaining = mfa.consume_recovery_code(list(user.get("mfa_recovery_hashes") or []), body.code)
+                if remaining is None:
+                    if not await mfa.record_failed_attempt(cache, body.challenge, challenge):
+                        metrics.increment("auth_mfa_failures", labels={"outcome": "exhausted"})
+                        raise BadRequestError("Too many incorrect codes. Sign in again.")
+                    metrics.increment("auth_mfa_failures", labels={"outcome": "wrong_code"})
+                    raise BadRequestError("Incorrect code.")
+                update["mfa_recovery_hashes"] = remaining
+                used = "recovery_code"
+
+            # Only the request that wins the challenge may issue a session.
+            if not await mfa.consume_challenge(cache, body.challenge):
+                metrics.increment("auth_mfa_failures", labels={"outcome": "challenge_reused"})
+                raise BadRequestError(expired)
+            await users.update(user_id, update)
+    except mfa.UserLockTimeout as exc:
+        raise ServiceUnavailableError("Another sign-in for this account is in progress. Try again.") from exc
+    metrics.increment("auth_mfa_verified", labels={"factor": used})
+    tenant_id = challenge["tenant_id"]
+    message = "Authenticated. A secure session has been created."
+    if settings.trust_plane.human_sessions_enabled:
+        extra = {"recovery_codes_remaining": len(update["mfa_recovery_hashes"])} if used == "recovery_code" else None
+        return await _issue_human_session(response, tenant_id, user_id, message, extra=extra)
+    raw_key = await _issue_api_key(tenant_id, challenge.get("plan_tier") or "alpha", "Login session")
     return APIResponse(data={
         "tenant_id": tenant_id,
         "api_key": raw_key,
-        "message": "Authenticated via SSO. Store your API key securely — it will not be shown again.",
+        "message": "Authenticated. Store your API key securely — it will not be shown again.",
     }).to_dict()
 
 

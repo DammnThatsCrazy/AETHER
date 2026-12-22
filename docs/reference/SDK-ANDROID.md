@@ -13,11 +13,12 @@ toc_depth: 3
 reviewed_source_commits:
   - commit: "181af52f4"
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
+  - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:0f65cda990c9aa4559dc08fced6a7cbeac7c1c26f411dab1439bef8accf81bfe"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:6202b3c0a82d84a872cb95e783ce2979130d54f2e47605b0d333ab0841416c0d"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
-  "packages/shared/contracts/event-registry.json": "sha256:d190c0c4fddff8e3c8f9d63328c2bc26defef0db711f4665c5242317ede2a613"
-  "packages/shared/events.ts": "sha256:0d7ed2ce418588cecb617545f6d9694ef28d7d5e37469552073a88c0275305cc"
+  "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
+  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
 ---
 
 # Aether Android SDK v0.1.0-alpha.0 — Integration Guide
@@ -29,7 +30,7 @@ source_hashes:
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.aether:sdk-android:0.1.0-alpha.0")
+    implementation("com.olympuslabsml:aether-android:0.1.0-alpha.0")
 }
 ```
 
@@ -37,7 +38,7 @@ dependencies {
 
 ```groovy
 // build.gradle
-implementation 'io.aether:sdk-android:0.1.0-alpha.0'
+implementation 'com.olympuslabsml:aether-android:0.1.0-alpha.0'
 ```
 
 ## Quick Start
@@ -50,10 +51,24 @@ import com.aether.sdk.AetherConfig
 class MyApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        Aether.initialize(this, AetherConfig(apiKey = "your-api-key"))
+        Aether.initialize(
+            this,
+            AetherConfig(
+                apiKey = "pk_live_...",   // publishable key from onboarding
+                siteId = "site_..."       // the site the key is bound to
+            )
+        )
     }
 }
 ```
+
+Onboarding issues the publishable key and site id together, binding the site to
+your application ID. The key ships inside the APK and can be read out of it, so
+the backend accepts it only on requests that declare its site (`X-Aether-Site`,
+sent on every request when `siteId` is set). A publishable key reaches
+`/v1/batch`, the SDK manifest, the health heartbeat, Play Integrity device
+integrity, and the deferred-attribution resolve. Canonical consent receipts and identity resolution
+(`autoResumeJourney`) need a secret key, so send those from your backend.
 
 ## Core API
 
@@ -135,6 +150,26 @@ The fingerprint is stamped as `context.fingerprint.id` — but stamping is
 fingerprint is omitted from event context (and from identity-resolve calls).
 Only the composite hash is sent — raw device signals are never transmitted.
 
+### Automation Evidence
+
+Every event's `device.automation` carries two booleans for agent / automation
+detection: `testHarness` (the monkey, the user test harness on API 29+, or an
+instrumentation framework such as Espresso, UiAutomator or Appium's
+UiAutomator2 server loaded in the app process) and `emulator`. Aether
+classifies `testHarness: true` as automation; `emulator` is evidence only.
+Accessibility services are never inspected. See
+[Agent Detection Reliability](../architecture/AGENT-DETECTION-RELIABILITY.md).
+
+### Device Integrity (Play Integrity)
+
+Opt in with `AetherConfig(deviceIntegrity = true)` and add
+`com.google.android.play:integrity` to the app (the SDK links it `compileOnly`;
+set `playIntegrityCloudProjectNumber` outside Play distribution). The SDK
+requests an integrity token with a single-use Aether challenge as its nonce once
+per token lifetime and attaches the server-issued token to every event as
+`device.integrity.token`. See
+[Agent Detection Reliability](../architecture/AGENT-DETECTION-RELIABILITY.md) §4.7.
+
 ## Wallet Tracking
 
 ```kotlin
@@ -173,7 +208,7 @@ payment, or finality in the graph.
 ## Consent Management
 
 The platform's canonical consent registry
-(`packages/shared/contracts/consent-registry.json`) defines **12 purposes**:
+(`packages/shared/contracts/consent-registry.json`) defines the purposes:
 base purposes `analytics`, `marketing`, `personalization`, `web3`, `agent`,
 `commerce`, plus explicit opt-in purposes `financial_activity`, `credit`,
 `location`, `economic_observability`, `cross_chain_observability`, and
@@ -181,20 +216,16 @@ base purposes `analytics`, `marketing`, `personalization`, `web3`, `agent`,
 by an accept-all path. Present each explicit opt-in purpose as a separate
 consent choice in your UI.
 
-The Android runtime exposes `canonicalConsentPurposes` (8 purposes, listed
-below) with `explicitOptInPurposes = ["credit", "location"]`; the extended
-purposes `financial_activity`, `economic_observability`, and
-`cross_chain_observability` are used by the event gating map and stamped into
-per-event `context.consent` for web ConsentState parity. The registry's
-`fraud_prevention` purpose is not yet surfaced by the Android runtime lists
-(grant it via `grantConsent` if your integration collects fraud-prevention
-signals; it is never included in `grantAll()`).
+The Android runtime exposes every registry purpose as `canonicalConsentPurposes`, each stamped
+into per-event `context.consent`, and the explicit opt-in purposes as
+`explicitOptInPurposes`. `grantAll()` grants the canonical purposes minus the explicit opt-in ones.
+`validate_sdk_parity` fails if either list drifts from `packages/shared/consent.ts`.
 
 ```kotlin
 // Grant specific purposes
 Aether.grantConsent(listOf("analytics", "marketing"))
 
-// Grant all non-explicit-opt-in purposes (excludes credit and location)
+// Grant every base purpose (never an explicit opt-in purpose)
 Aether.grantAll()
 
 // Explicitly grant credit after showing separate consent UI
@@ -208,7 +239,9 @@ val state = Aether.getConsentState() // ["analytics", ...]
 
 // Runtime canonical purposes
 val purposes = Aether.canonicalConsentPurposes
-// ["analytics", "marketing", "personalization", "web3", "agent", "commerce", "credit", "location"]
+// ["analytics", "marketing", "personalization", "web3", "agent", "commerce",
+//  "financial_activity", "credit", "location", "economic_observability",
+//  "cross_chain_observability", "fraud_prevention"]
 ```
 
 ### Consent receipts
@@ -223,6 +256,9 @@ val recorded = Aether.recordConsentReceipt(input)
 
 `tenantId` is required and must match the tenant resolved from the configured
 API key; `subjectId` or `anonymousId` and at least one purpose are required.
+The install's site-bound publishable key may record receipts: the request
+carries `X-Aether-Site` like event batches, and the backend refuses a
+site-bound key without it.
 
 ## Ecommerce
 
@@ -253,6 +289,18 @@ Aether.trackPurchase(
 )
 ```
 
+The commerce helpers emit the canonical registry types with flat properties,
+the same as the Web SDK: `trackProductView` sends `product_viewed`,
+`trackAddToCart` sends `cart_item_added`, `trackRemoveFromCart` sends
+`cart_item_removed`, `trackBeginCheckout` sends `checkout_started`,
+`trackApplyCoupon` sends `coupon_applied` and `trackPurchase` sends
+`order_completed` (`orderId`, `total`, `currency`, `items`). `id` is accepted
+and sent as `productId`. So a product view reaches the Commerce 360 catalog and
+a purchase becomes a revenue fact. Earlier versions sent `track`/`conversion`
+events with the product nested, which the server could not use. All mobile
+SDKs are certified against one shared script,
+`packages/shared/contracts/sdk-certification-v1.json`.
+
 ## Feature Flags
 
 Feature flags are fetched from the server on initialization and cached locally.
@@ -274,6 +322,13 @@ The SDK captures **12 ad platform click IDs** and all UTM parameters from deep l
 **Supported click IDs:** `gclid`, `msclkid`, `fbclid`, `ttclid`, `twclid`, `li_fat_id`, `rdt_cid`, `scid`, `dclid`, `epik`, `irclickid`, `aff_id`
 
 **Campaign context fields:** `source`, `medium`, `campaign`, `content`, `term`, `clickIds` (JSONObject), `referrerDomain`
+
+**Email click tokens:** a signed per-recipient click token in the `ae`
+parameter (`v<ver>.<payload>.<sig>`) is captured as
+`acquisitionEvidence.clickToken` and stripped from every transmitted URL. An
+`ae` value without that shape is the app's own parameter and is left alone. The
+backend verifies the token and decides whether the visit belongs to the email
+recipient (see `docs/product/comms/COMMS_GENERIC_WEBHOOK.md`).
 
 Every attribution entry point is routed through the **canonical
 acquisition-evidence parser** (shared `AcquisitionEvidence` schema v3): the URL
@@ -337,7 +392,7 @@ data class AetherConfig(
     val apiKey: String,
     val environment: Environment = Environment.PRODUCTION,
     val debug: Boolean = false,
-    val endpoint: String = "https://api.aether.io",
+    val endpoint: String = "https://api.olympuslabsml.com",
     val batchSize: Int = 10,
     val flushIntervalMs: Long = 5000L,
     val modules: ModuleConfig = ModuleConfig(),
@@ -349,7 +404,8 @@ data class AetherConfig(
     val onJourneyResumed:                    // Fires once when a prior session is matched
         ((resolvedAnonymousId: String, resolvedUserId: String?) -> Unit)? = null,
     val subjectHintsOnly: Boolean = false,   // Subject-hints identity (default OFF = legacy client-side canonical re-stamp)
-    val encryptedDurableQueue: Boolean = false // AES-GCM durable queue + server ack (default OFF = plaintext delete-before-ack)
+    val encryptedDurableQueue: Boolean = false, // AES-GCM durable queue + server ack (default OFF = plaintext delete-before-ack)
+    val siteId: String? = null               // Site a publishable key is bound to; sent as X-Aether-Site
 ) {
     enum class Environment { PRODUCTION, STAGING, DEVELOPMENT }
 }
@@ -395,7 +451,7 @@ not establish Android device or customer-tenant graph behavior.
 ### What the SDK sends (event context):
 - Event type, name, and raw properties (sensitive fields scrubbed recursively,
   including nested maps/lists)
-- `os` `{name: "Android", version, sdkInt}` and `device` `{manufacturer, model}`
+- `os` `{name: "Android", version, sdkInt}` and `device` `{manufacturer, model, automation: {testHarness, emulator}}`
 - `locale`, `timezone`, plus temporal provenance captured at the event's
   occurrence instant: `utcOffsetMinutes` (zone-at-instant, DST-correct),
   `timeZoneSource: "device"`, `clockSource: "device"`
@@ -415,10 +471,11 @@ not establish Android device or customer-tenant graph behavior.
   never overwritten during normalization, and `parentObservationId` is carried
   end-to-end into `parent_observation_id`.
 
-> Note: unlike the web/server SDKs, the Android SDK does not yet stamp the
-> canonical envelope `context.surface` / `context.schemaVersion` fields;
-> envelope population parity is limited to `sequence`, `os`, and journey
-> context.
+- The canonical envelope fields ingestion requires (`ENVELOPE_REQUIRED_FIELDS`):
+  `sequence`, `schemaVersion: "1.0.0"` and `surface: "android"`. With envelope
+  enforcement on (staging), an event missing any of them is rejected
+  (`envelope_missing:<field>`); `tests/unit/test_sdk_envelope_fields.py` fails
+  when an SDK stops stamping one.
 
 ### What the backend derives:
 - IP geolocation (MaxMind GeoLite2)
@@ -506,6 +563,8 @@ active tenant deployment validation still apply. Other wrapper/type-exposed
 events are not publicly SDK-emittable under the current registry contract.
 
 Separately, the 37 agent behavior taxonomy types added for agent behavioral intelligence (objectives, decisions, candidates, authorization, tool retry/switch, execution, quotes and transactions, information and memory references) are `sdkEmitable` for the server agent SDK. Ingestion accepts them, and `agent_subagent_spawned`, only with a validated deployment context; see the [external agent telemetry plane](source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md).
+
+One further event is `sdkEmitable` for client apps: `ai_invocation_client_observed`, a client app's report of one model call (requested and served model, where it ran, status, tokens and an estimated cost, with no prompt or completion content). It is stored apart from server model-call facts, in `ai_client_observations`, is always graded `declared`, and never becomes a server fact; a report whose server fact arrives later is linked to it, not merged. See the [execution explain API](api/EXECUTION_EXPLAIN_API.md).
 
 ## x402 Lifecycle Emitters
 

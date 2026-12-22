@@ -311,7 +311,44 @@ class DunePollingWorker:
             if self._is_due(config):
                 summary = await self._run_one(config)
                 summaries.append(summary)
+        await self._refresh_platform_labels()
         return summaries
+
+    async def _refresh_platform_labels(self) -> list[dict]:
+        """Hourly trading platform label refresh (WO-18).
+
+        Only with ``FEATURE_TRADING_OBSERVABILITY``, ``FEATURE_TRADING_PLATFORM_LABELS``
+        and a live ``DUNE_BACKEND``.
+        Each feed uses its own credential: a tenant feed the tenant's dune
+        connector key, the Olympus feed the operator ``DUNE_API_KEY``.
+        """
+        from config.settings import settings
+
+        trading = settings.trading_observability
+        if not (trading.enabled and trading.platform_labels_enabled) or not _is_live():
+            return []
+        from connectors.dune_feeder import platform_labels
+
+        runs: list[dict] = []
+        try:
+            feeds = await platform_labels.due_feeds()
+        except Exception as exc:
+            logger.warning(f"Trading label feeds: failed to load: {type(exc).__name__}")
+            return runs
+        now = datetime.now(timezone.utc)
+        for feed in feeds:
+            last = (feed.get("last_run") or {}).get("refreshed_at")
+            if last:
+                try:
+                    if (now - datetime.fromisoformat(last)).total_seconds() < 3600:
+                        continue
+                except ValueError:
+                    pass
+            try:
+                runs.append(await platform_labels.refresh(feed["source"], feed["tenant_id"]))
+            except Exception as exc:
+                logger.warning(f"Trading label refresh failed: {type(exc).__name__}")
+        return runs
 
     async def run(self) -> None:
         """Main loop — runs until cancelled."""

@@ -32,15 +32,17 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/campaign-intelligence/quality` | campaign quality | no | I | A | A | — | I | parameterized route-state family |
 | `/campaign-intelligence/campaigns/new` | campaign create and validation | no | I | n/a | — | — | I | gap |
 | `/graph` | graph summary, paths, clusters | yes | I | A | A | — | I | parameterized route-state family |
-| `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx` |
+| `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx` |
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
 | `/noesis` | Noesis conversations and answers | no | I | A | A | A | I | `noesis-page.test.tsx`, `noesis-workspace.test.tsx` |
 | `/agents/:agentId` | Agent 360 profile and evidence-linked operations | no | I | — | I | — | — | gap |
+| `/executions/:actionId` | `/v1/executions/{id}/explain` (Workstream E) | no | A | A | A | A | — | `execution-explain-page.test.tsx` |
 | `/settings` | tenant profile, notifications, keys | yes | A | A | A | A | I | route-state family and `settings-shell.test.tsx` |
 | `/settings/notifications` | notification preferences | yes | I | A | A | — | I | parameterized route-state family |
 | `/settings/data-exchange` | data-exchange settings, capabilities, artifact history | no | I | A | A | A | A | `data-exchange-section.test.tsx`, `data-exchange.spec.ts` |
 | `/settings/integrations` | tenant integration catalog and connections | yes | I | A | A | A | I | `settings-integrations-section.test.tsx` |
 | `/settings/integrations/connectors` | connector registry and connections | yes | I | A | A | A | I | `connectors-page.test.tsx` |
+| `/settings/integrations/trading-platforms` | trading coverage, platform label search, Dune label feed | no | I | A | A | A | A | `trading-platforms-page.test.tsx` |
 | `/settings/sdk-fleet` | SDK fleet health, silent SDKs, remote config | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
 | `/settings/webhooks` | webhook endpoint management | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
 | `/settings/notification-preferences` | notification preferences (quiet hours, digest) | no | I | n/a | A | A | I | `settings-sections-route-state.test.tsx` |
@@ -49,6 +51,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/activation` | workspace onboarding: goals, connect plan + connect pop-over, CSV import, per-SDK keys (publishable site keys for browsers), readiness-driven graph build | yes | A | A | A | A | I | `onboarding-flow.test.tsx` (loading, unavailable status and plan, empty plan, populated steps) |
 | `/activation/guided` | detailed guided activation: intent-driven connect plan + classic first-value finish | yes | A | A | A | A | I | `activate-page-route-state.test.tsx`, `activation-landing.test.tsx` (classic fold) |
 | `/activate` | compatibility alias → `/activation` (query-preserving redirect; served by the workspace onboarding flow) | yes | I | A | A | A | I | `onboarding-flow.test.tsx` (target page) |
+| `/signin` | compatibility alias → `/login` (query-preserving redirect; the public website's Sign in link) | no | n/a | n/a | A | n/a | n/a | `login-page.test.tsx` (target page) |
 | `/home` | workspace Home: 24h analytics summary, readiness checks, tenant integrations, campaigns, activation attention items | yes | I | A | A | A | I | `home-page.test.tsx` (new workspace, unavailable reads, populated) |
 | `/identity/activation` | tenant-scoped identity activation status, SDK heartbeat, restatement and review counts | yes | A | A | A | A | A | `identity-activation-dashboard.test.tsx` (no historical data/heartbeat, failure, loading, capability gate, populated), `identity-continuity-routes.test.tsx` (mounted route) |
 | `/identity/reviews` | tenant-scoped conflict and late-binding review queue | yes | A | A | A | A | A | `identity-review-queue.test.tsx` (successful empty, failure, loading, capability gate, populated/recovery), `identity-continuity-routes.test.tsx` (mounted route) |
@@ -60,6 +63,8 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/signals` | notification inbox, alert rules, digest preferences | no | A | A | A | A | I | `signals-page.test.tsx` |
 | `/risk` | agent capability findings, investigations, data quality | no | A | A | A | A | I | `risk-page.test.tsx` |
 | `/patterns` | `/v1/intelligence/patterns*` | no | A | A | A | A | A | `pattern-discovery-surfaces.test.tsx` |
+| `/ai-visibility` | `/v1/ai-visibility/*` | no | I | A | A | A | A | `ai-visibility-page.test.tsx` |
+| `/work-evidence` | `/v1/work-evidence/*` | no | I | A | A | A | A | `work-evidence-page.test.tsx` |
 | `/syndicates` | population groups and discovered graph clusters | no | A | A | A | A | I | `syndicates-page.test.tsx` |
 | `/syndicates/:syndicateId` | population group, rules and members | no | I | A | A | A | I | `syndicates-page.test.tsx` |
 | `/relationships` | graph traverse and path reads | no | A | A | A | A | I | `relationships-page.test.tsx` |
@@ -87,6 +92,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/deployments` | external-agent deployments | yes | I | A | A | A | I | `deployments-page.test.tsx` |
 | `/deployments/:id` | deployment health and activity | yes | I | A | A | — | I | parameterized route-state family |
 | `/imports` | import sessions | yes | I | A | A | A | I | `imports-page.test.tsx` |
+| `/imports/agent-sessions` | saved agent sessions, file check and import | no | I | A | A | A | A | `agent-sessions-page.test.tsx` |
 | `/imports/:id` | schema, mapping, validation, commit | yes | I | A | A | — | I | parameterized route-state family |
 | `/payment-rails` | providers, sessions, reconciliation | yes | I | A | A | A | A | `payment-rails-page.test.tsx`, `capability-state-surface.test.tsx` |
 | `/ai-efficiency` | invocations, cost, findings | yes | I | A | A | A | A | `ai-efficiency-page.test.tsx` |
@@ -94,6 +100,8 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/stablecoins/:assetId` | asset deployment and observations | no | I | A | A | — | I | parameterized route-state family |
 | `/derivatives` | accounts, positions, reconciliation | no | I | A | A | — | I | parameterized route-state family |
 | `/derivatives/accounts/:accountId` | account orders, fills, positions | no | I | A | A | — | I | parameterized route-state family |
+| `/derivatives/propagation` | saved propagation runs, run, recompute | no | I | A | A | — | I | parameterized route-state family |
+| `/derivatives/oauth/return` | venue OAuth completion (single-use state) | no | I | n/a | I | I | I | redirect landing; not data-listing |
 | `/agent-access` | agent access grants and audit | yes | A | A | A | A | I | `agent-access-page.test.tsx` |
 | `/interoperability` | messages, paths, providers | no | I | A | A | — | I | parameterized route-state family |
 | `/interoperability/messages/:messageId` | lifecycle and delivery attempts | no | I | A | A | — | I | parameterized route-state family |
@@ -134,12 +142,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/kyber-graph` | operator topology | yes | A | A | A | A | I | `kyber-graph-page.test.tsx` |
 | `/tenant-mirror` | tenant mirror | yes | I | A | A | A | A | `tenant-mirror-page.test.tsx` |
 | `/kyber-exceptions` | exception queue | yes | A | A | A | A | A | `kyber-exceptions-page.test.tsx` |
+| `/platform-agent` | platform agent approvals, history and key | yes | I | A | A | A | A | `platform-agent-page.test.tsx` |
 | `/kyber-commands` | governed commands | yes | A | A | A | A | A | `kyber-commands-page.test.tsx` |
 | `/reliability` | services, queues, incidents, SLOs | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/journey-health` | journey pipeline health | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
+| `/graph-history` | graph history fleet, tenant parity health | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
 | `/reliability/incidents/:incidentId` | incident detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/intelligence-quality` | drift and contamination | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/connectors` | connector fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/system-sources` | Olympus provider connections and grants, tenant sources by provider | no | I | A | A | A | I | `system-sources-page.test.tsx` |
 | `/dune-feeder` | feeder health and jobs | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` |
 | `/revops` | billing and usage fleet | no | I | A | A | — | I | `kyber-catalog-route-states.test.tsx` |
 | `/pricing-architecture` | pricing registry | no | I | A | A | — | I | `kyber-catalog-route-states.test.tsx` |
@@ -196,16 +207,16 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 167 data-bearing route patterns above: 78 Aether and
-89 Kyber routes.
+The denominator is the 178 data-bearing route patterns above: 86 Aether and
+92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 37 / 167 (22.2%) | tracked for every route |
-| Empty-state assertions | 152 / 167 (91.0%) | at least 90% overall |
-| Error/unavailable assertions | 133 / 167 (79.6%) | 100% of critical routes |
-| Populated-state assertions | 67 / 167 (40.1%) | tracked for every route |
-| Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
+| Explicit loading-state assertions | 38 / 178 (21.3%) | tracked for every route |
+| Empty-state assertions | 161 / 178 (90.4%) | at least 90% overall |
+| Error/unavailable assertions | 142 / 178 (79.8%) | 100% of critical routes |
+| Populated-state assertions | 74 / 178 (41.6%) | tracked for every route |
+| Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
 generic hook state, or a successful build does not count as coverage.

@@ -8,7 +8,8 @@ contract between the two sides is the task name and the envelope shape.
 
 Envelope contract (one-person ops mandate §7.5):
     tenant_id, objective_id, run_id, controller, queue, idempotency_key,
-    attempt, payload, created_at, request_id (+ optional plan_id / step_id)
+    attempt, payload, created_at, request_id, run_pass
+    (+ optional plan_id / step_id)
 
 Failure semantics:
   - Hosted (non-local AETHER_ENV): missing broker config, missing celery, or
@@ -23,12 +24,13 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from shared.auth import agent_run_pass
 from shared.common.common import ServiceUnavailableError
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.service.agent.worker_bridge")
 
-# Task name registered by services/agents/queue/tasks.py. Dispatch is by name so
+# Task name registered by services/agents/task_queue/tasks.py. Dispatch is by name so
 # the backend never imports Agent Layer code.
 WORKER_TASK_NAME = "aether.agent.execute_objective_step"
 
@@ -70,7 +72,7 @@ def _broker_url() -> str:
     """Broker for the Agent Layer workers.
 
     AGENT_LAYER_BROKER_URL is the explicit override; CELERY_BROKER_URL matches
-    what services/agents/queue/celery_app.py itself reads; REDIS_URL is the shared
+    what services/agents/task_queue/celery_app.py itself reads; REDIS_URL is the shared
     platform default (same Redis instance, DB 0).
     """
     return (
@@ -125,6 +127,8 @@ def build_dispatch_envelope(
         "payload": payload if payload is not None else dict(run.get("payload") or {}),
         "created_at": run.get("created_at", ""),
         "request_id": request_id,
+        # The worker's only credential for this run; never log the envelope.
+        "run_pass": agent_run_pass.issue(run.get("tenant_id", ""), run.get("run_id", "")),
     }
     if plan_id:
         envelope["plan_id"] = plan_id
@@ -174,6 +178,9 @@ def dispatch_to_worker(envelope: dict[str, Any]) -> dict[str, Any]:
             kwargs={"envelope": envelope},
             queue=envelope["queue"],
             headers={"idempotency_key": envelope["idempotency_key"]},
+            # Celery copies a printout of the arguments into the message headers,
+            # which monitoring tools show. Keep the run pass out of it.
+            kwargsrepr=f"{{'run_id': {envelope['run_id']!r}}}",
         )
     except Exception as exc:  # broker unreachable / publish failure
         return _bridge_failure(f"broker_unreachable: {type(exc).__name__}", envelope)

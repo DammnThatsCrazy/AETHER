@@ -52,6 +52,7 @@ from shared.integration_contracts.normalization import EventNormalizer
 from connectors.providers.tiktok.account import TikTokAccountAdapter
 from connectors.providers.tiktok.auth import TikTokAuthAdapter
 from connectors.providers.tiktok.normalizer import TikTokOrderNormalizer
+from connectors.providers.tiktok.products import TikTokProductNormalizer, TikTokProductsPullAdapter
 from connectors.providers.tiktok.pull import TikTokPullAdapter
 from connectors.providers.tiktok.webhook import TikTokWebhookAdapter
 
@@ -153,4 +154,37 @@ class TikTokOrdersPlugin(_PluginBase):
     # report() / stream() / reconciliation() -> None (inherited from the base).
 
 
-__all__ = ["TikTokOrdersPlugin"]
+
+class TikTokProductsPlugin(TikTokOrdersPlugin):
+    """TikTok Shop products (shop, products_read) for the Commerce 360 catalog.
+
+    Pull only, same signed app credential and shop as orders. Replay-validated
+    (level 3) from the fixture replay in
+    ``tests/providers/test_tiktok_products_plugin.py``; no live shop has been
+    recorded, so it is not available in staging.
+    """
+
+    version = "1.0.0"
+
+    def identity(self) -> ProviderIdentity:
+        return ProviderIdentity(family="tiktok", product="shop", capability="products_read")
+
+    def manifest(self) -> ProviderManifest:
+        return super().manifest().model_copy(
+            update={
+                "capability_id": "products_read",
+                "display_name": "TikTok Shop Products",
+                "webhooks": Webhooks(supported=False, registration_supported=False),
+            }
+        )
+
+    def normalizer(self) -> EventNormalizer:
+        return TikTokProductNormalizer()
+
+    def pull(self) -> Optional[PullAdapter]:
+        return TikTokProductsPullAdapter(provider_identity=self.identity().key)
+
+    def webhook(self) -> Optional[WebhookAdapter]:
+        return None
+
+__all__ = ["TikTokOrdersPlugin", "TikTokProductsPlugin"]

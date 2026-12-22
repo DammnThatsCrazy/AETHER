@@ -94,6 +94,45 @@ def legacy_tier_to_plan(tier: APIKeyTier) -> PlanTier:
     return _LEGACY_TIER_TO_PLAN.get(tier, PlanTier.ALPHA)
 
 
+_PLAN_TO_LEGACY_TIER = {
+    PlanTier.ALPHA: APIKeyTier.FREE,
+    PlanTier.BETA: APIKeyTier.PRO,
+    PlanTier.GAMMA: APIKeyTier.PRO,
+}
+
+
+def plan_to_legacy_tier(plan: PlanTier) -> APIKeyTier:
+    """The legacy APIKeyTier a PlanTier falls under (Delta and above: enterprise)."""
+    return _PLAN_TO_LEGACY_TIER.get(plan, APIKeyTier.ENTERPRISE)
+
+
+def _key_tiers(key_data: dict) -> tuple[APIKeyTier, PlanTier]:
+    """Read a key record's legacy tier and plan tier without failing auth.
+
+    Older records carry only the legacy ``tier``; newer ones also carry
+    ``plan_tier``. Some writers stored a plan name in ``tier``: that is read as
+    the plan, and the legacy tier is derived from it. An unknown value falls
+    back to the least-privileged tier rather than raising.
+    """
+    raw_tier = str(key_data.get("tier") or "free")
+    raw_plan = key_data.get("plan_tier")
+    plan: Optional[PlanTier] = None
+    if raw_plan:
+        try:
+            plan = PlanTier(raw_plan)
+        except ValueError:
+            plan = None
+    try:
+        legacy = APIKeyTier(raw_tier)
+    except ValueError:
+        try:
+            plan = plan or PlanTier(raw_tier)
+            legacy = plan_to_legacy_tier(plan)
+        except ValueError:
+            legacy = APIKeyTier.FREE
+    return legacy, plan or legacy_tier_to_plan(legacy)
+
+
 @dataclass
 class TenantContext:
     """Populated on every authenticated request — available to all handlers."""
@@ -138,6 +177,22 @@ class TenantContext:
             raise ForbiddenError(
                 f"Requires one of: {', '.join(perms)}"
             )
+
+
+#: Credential classes a person signs in with. API keys and login tokens are both
+#: "legacy", but only a login token names a user.
+PERSON_CREDENTIAL_CLASSES = frozenset({"human_session", "legacy"})
+
+
+def signed_in_person(tenant: TenantContext) -> Optional[str]:
+    """The user ID of the person making this request, or None.
+
+    None for an API key (an admin key too), a service credential, a service token
+    and a connected agent, even one acting for a person.
+    """
+    if tenant.credential_class not in PERSON_CREDENTIAL_CLASSES or tenant.role == Role.SERVICE:
+        return None
+    return tenant.user_id or None
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -382,6 +437,7 @@ class APIKeyValidator:
         key_class: str = KEY_CLASS_SECRET,
         site_ids: Optional[list[str]] = None,
         platform: Optional[str] = None,
+        plan_tier: Optional[str] = None,
     ) -> str:
         """Register a new API key. Returns the key hash for reference."""
         key_hash = self.hash_key(api_key)
@@ -389,6 +445,7 @@ class APIKeyValidator:
             "tenant_id": tenant_id,
             "role": role,
             "tier": tier,
+            "plan_tier": plan_tier,
             "permissions": permissions or ["read"],
             # Cached, not merely stored: validate_async resolves the credential
             # class and site binding from this entry on the fast path, so a
@@ -501,7 +558,7 @@ async def _update_last_used_at(key_hash: str) -> None:
 
 
 def _build_context_from_key_data(key_data: dict) -> TenantContext:
-    api_key_tier = APIKeyTier(key_data.get("tier", "free"))
+    api_key_tier, plan_tier = _key_tiers(key_data)
     # A publishable key is a distinct credential class, not just a key with
     # fewer permissions: it rides in public HTML, so the route-policy boundary
     # confines it to ingestion paths rather than trusting its permission list
@@ -510,15 +567,6 @@ def _build_context_from_key_data(key_data: dict) -> TenantContext:
     credential_class = (
         CREDENTIAL_CLASS_PUBLISHABLE if key_class == KEY_CLASS_PUBLISHABLE else "legacy"
     )
-    # plan_tier is preferred (alpha-omega). Fall back to legacy tier mapping.
-    plan_raw = key_data.get("plan_tier")
-    if plan_raw:
-        try:
-            plan_tier = PlanTier(plan_raw)
-        except ValueError:
-            plan_tier = legacy_tier_to_plan(api_key_tier)
-    else:
-        plan_tier = legacy_tier_to_plan(api_key_tier)
     site_ids = key_data.get("site_ids")
     return TenantContext(
         tenant_id=key_data["tenant_id"],

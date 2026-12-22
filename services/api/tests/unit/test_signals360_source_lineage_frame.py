@@ -131,7 +131,7 @@ async def test_signals360_composes_exact_source_inventory_with_evidence(
     assert projection_calls == [("signals360", subject_kind, ("source_inventory",))]
     assert source.calls == [(TENANT, observation_id)]
     slot = frame.slots[0]
-    assert slot.state == "degraded"
+    assert slot.state == "available"
     assert slot.content is not None
     section_content = slot.content["sections"][0]["content"]
     assert section_content["coverage"] == "one_exact_sdk_observation"

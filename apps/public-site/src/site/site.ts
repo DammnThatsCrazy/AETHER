@@ -174,3 +174,15 @@ export function retiredHostRedirect(
   }
   return null;
 }
+
+/**
+ * Whether prerendered markup can be hydrated for this query string.
+ *
+ * Pages are prerendered without a query, so a page that reads one (Contact's
+ * `type` and `plan`) would render different text in the browser and fail
+ * hydration (React error #418). Only `site`, which picks the site the markup
+ * was rendered for and is checked separately, is safe to carry.
+ */
+export function canHydrateQuery(search: string): boolean {
+  return [...new URLSearchParams(search).keys()].every(key => key === 'site');
+}

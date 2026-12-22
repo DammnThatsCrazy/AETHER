@@ -125,13 +125,20 @@ function KillSwitchControl({ engaged, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [notice, setNotice] = useState<string | null>(null);
+
   const action = engaged ? 'release' : 'engage';
 
   const run = () => {
     setBusy(true);
     setError(null);
     api.agent.killSwitch(action, 'kyber operator action')
-      .then((d) => onChanged(((d as AnyRecord).kill_switch as boolean) ?? !engaged))
+      .then((d) => {
+        const stillEngaged = ((d as AnyRecord).kill_switch as boolean) ?? !engaged;
+        const state = (d as AnyRecord).state as { reason?: string } | undefined;
+        setNotice(action === 'release' && stillEngaged ? `Still stopped: ${state?.reason ?? 'another stop is in place'}` : null);
+        onChanged(stillEngaged);
+      })
       .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => {
         setBusy(false);
@@ -155,6 +162,7 @@ function KillSwitchControl({ engaged, onChanged }: {
           </Button>
         </>
       )}
+      {notice && <span role="status" className="text-xs text-warning font-mono">{notice}</span>}
       {error && <span className="text-xs text-danger font-mono">Kill switch failed: {error}</span>}
     </div>
   );

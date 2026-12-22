@@ -9,7 +9,7 @@ from typing import Any
 
 from decimal import Decimal, InvalidOperation
 
-from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult
+from journeys.measurement.connectors.base import BaseConnector, ConnectorHealth, SyncResult, note_unpriced_row
 from journeys.measurement.connectors.writer import CampaignMeasurementWriter, ExternalCampaignMetric
 
 logger = logging.getLogger("aether.measurement.connectors.microsoft_ads")
@@ -110,7 +110,7 @@ class MicrosoftAdsConnector(BaseConnector):
         else:
             start = date.today() - timedelta(days=3)
 
-        end = date.today()
+        end = self.incremental_end(start)
         return await self.backfill(start, end)
 
     async def backfill(self, start: date, end: date) -> SyncResult:
@@ -243,6 +243,11 @@ class MicrosoftAdsConnector(BaseConnector):
                         currency, currency_is_default = _resolve_billing_currency(
                             self._config, row_currency=row.get("CurrencyCode")
                         )
+                        if currency_is_default:
+                            # Never assume a billing currency: a row the provider and the
+                            # account settings leave unpriced is rejected, not written as USD.
+                            note_unpriced_row(errors, "microsoft_ads")
+                            continue
                         source_tz = _resolve_source_timezone(self._config)
                         raw_dimensions: dict[str, Any] = {
                             "TimePeriod": period_str,
@@ -280,7 +285,7 @@ class MicrosoftAdsConnector(BaseConnector):
         return self._sync_result(
             spend_records_written=write_result.spend_records_written,
             errors=errors,
-            cursor_state={"last_sync_date": str(end)},
+            cursor_state=self.committed_cursor(errors, {"last_sync_date": str(end)}),
         )
 
     async def health_check(self) -> ConnectorHealth:

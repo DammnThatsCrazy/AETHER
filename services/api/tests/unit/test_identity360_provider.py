@@ -397,7 +397,8 @@ async def test_namespace_map_joins_only_exact_registered_source_system_identity(
     namespaces = result.slot("namespace_map")
     mapping = namespaces.content["mappings"][0]
     assert source.provider_registry_reads == ["shopify.admin.orders_read"]
-    assert namespaces.state == "partial"
+    # Fully resolved: available; registry freshness stays reported, not capping.
+    assert namespaces.state == "available"
     assert mapping["sourceNamespace"] == "crm:customers"
     assert mapping["providerIdentity"] == "shopify.admin.orders_read"
     assert mapping["provider"]["providerFamily"] == "shopify"
@@ -407,7 +408,7 @@ async def test_namespace_map_joins_only_exact_registered_source_system_identity(
     assert summary["joinState"] == "resolved"
     assert summary["resolvedEntries"] == 1
     assert summary["freshness"]["state"] == "unknown"
-    assert namespaces.reason == "provider_registry_freshness_unknown"
+    assert namespaces.reason is None
     assert "must-not-escape-provider-registry" not in json.dumps(_payload(result))
 
     # A namespace prefix that resembles a provider never substitutes for its
@@ -980,7 +981,10 @@ async def test_wallet_slot_joins_exact_tenant_inventory_without_echoing_wallet_i
     )
 
     wallets = result.slot("wallets")
-    assert wallets.state == "partial"
+    # A complete exact registry read lists every linked wallet; current
+    # control and ownership stay unknown.
+    assert wallets.state == "available"
+    assert wallets.reason == "complete_exact_wallet_inventory_current_control_unknown"
     assert wallets.content["inventoryState"] == "available"
     assert wallets.content["ownershipState"] == "unknown"
     assert wallets.content["currentControl"] == "unknown"

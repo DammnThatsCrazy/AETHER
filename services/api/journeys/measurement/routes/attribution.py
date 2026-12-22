@@ -226,6 +226,19 @@ async def schedule_backfill(request: Request, body: BackfillRequest):
     return APIResponse(data=result).to_dict()
 
 
+@router.post("/markov/train")
+async def train_markov_model(request: Request):
+    """Train the tenant's Markov removal-effect model from its current journeys."""
+    from journeys.measurement.engine.markov_training import train_tenant_markov
+
+    tenant = _require_tenant(request)
+    try:
+        record = await train_tenant_markov(tenant.tenant_id)
+    except ValueError as exc:
+        raise BadRequestError(str(exc))
+    return APIResponse(data=record, meta={"trained": record.get("state") == "trained"}).to_dict()
+
+
 @router.post("/model-comparisons")
 async def compare_models(request: Request, body: ModelComparisonRequest):
     tenant = _require_tenant(request)

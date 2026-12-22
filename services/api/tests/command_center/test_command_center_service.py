@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from repositories.repos import CampaignRepository
+from journeys.campaign.repository import CampaignRegistryRepository
 from governance.command_center.models import SectionState
 from intelligence.intelligence.repositories import (
     OutcomeRepository,
@@ -61,15 +61,8 @@ async def _seed_ledger(tenant_id: str) -> None:
 
 
 async def _seed_campaign(tenant_id: str, name: str = "Launch") -> None:
-    await CampaignRepository().insert(
-        f"{tenant_id}-camp-1",
-        {
-            "tenant_id": tenant_id,
-            "name": name,
-            "status": "active",
-            "created_at": "2026-01-01T00:00:00Z",
-        },
-    )
+    # Campaigns live in the canonical registry (the legacy store is retired).
+    await CampaignRegistryRepository().create(tenant_id, name, status="active")
 
 
 # ── Structure ────────────────────────────────────────────────────────────────

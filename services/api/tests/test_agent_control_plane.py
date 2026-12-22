@@ -7,6 +7,7 @@ import pytest
 
 os.environ.setdefault("AETHER_ENV", "local")
 
+from shared.auth.auth import Role  # noqa: E402
 from shared.common.common import BadRequestError, ConflictError  # noqa: E402
 from actions.agent.routes import (  # noqa: E402
     ControllerHeartbeat,
@@ -38,6 +39,8 @@ class FakeTenant:
     def __init__(self, tenant_id: str, permissions: set[str] | None = None):
         self.tenant_id = tenant_id
         self.user_id = f"user-{tenant_id}"
+        self.credential_class = "human_session"
+        self.role = Role.EDITOR
         self.permissions = permissions or {"agent:manage", "agent:dispatch", "agent:pause", "agent:approve", "agent:heartbeat", "admin"}
 
     def require_permission(self, permission: str) -> None:

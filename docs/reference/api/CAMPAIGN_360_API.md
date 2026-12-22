@@ -12,9 +12,9 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:e13313cc1041aa66ea25ded2d3fac22af21bb6ab7c5ce61641184ed3ac364f13"
-  "services/api/journeys/campaign/routes.py": "sha256:43cafac0205f69a989aa26ba63b89075b9d4acbacfdeb672f5768099c19a4bd9"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:98bb17dd43058e20aef6b5430e1d33f69efbd66558a7ac58afd3e460ca63f20e"
+  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
+  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
 # Campaign 360 API Reference
@@ -57,6 +57,14 @@ All list endpoints support keyset cursor pagination:
 - `cursor` — opaque string returned as `next_cursor` in the previous response
 - Response shape: `{ data: { items: [...], pagination: { limit, next_cursor, has_more } }, status, timestamp }`
 
+`GET /v1/campaigns` needs only `read` (members, viewers and standard keys use it,
+like `GET /v1/campaigns/{campaign_id}`), and pages on the stable key `(created_at, campaign_id)`, so
+campaigns created in the same instant are neither skipped nor repeated, and
+filters are applied in the query rather than after it. Its `next_cursor` is
+bound to the tenant and the `status` / `channel` filters it was issued for;
+reusing it with different filters returns `400` (`invalid_cursor`). A legacy
+timestamp-only cursor is still accepted and may repeat one row once.
+
 > **Envelope note:** All responses are wrapped in the standard API envelope. The `data` key
 > contains the payload shown in the examples below. The `status` field is `"ok"` on success
 > and `timestamp` is an ISO 8601 UTC string. For brevity, the examples below show only the
@@ -97,7 +105,9 @@ economics, and data quality indicators.
 ```json
 {
   "campaign_id": "string",
-  "spend_usd": 0.0,
+  "spend_usd": "number | null",
+  "spend_state": "available | partial | unavailable",
+  "unconverted_spend_records": "integer | null",
   "impressions": 0,
   "clicks": 0,
   "ctr": null,
@@ -115,16 +125,21 @@ economics, and data quality indicators.
   "identity_resolution_rate": null,
   "attribution_model": "last_touch",
   "attribution_run_id": null,
-  "total_credit_weight": 0.0,
+  "credit_state": "available | unavailable",
+  "total_credit_weight": "number | null",
   "data_quality": {
     "connector_freshness": "ok | warn | error | unknown",
-    "attribution_run_freshness": "fresh | stale | error",
+    "attribution_run_freshness": "fresh | missing | unavailable",
     "projection_lag_hours": "number (hours since newest touchpoint watermark) | null",
     "reconciliation_status": "unknown | inconsistent",
     "completeness_pct": "number 0–100 | null"
   }
 }
 ```
+
+> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). `spend_usd` is `null` with `spend_state: unavailable` when spend cannot be read or no row converts; `roas`, `cpm` and `cpc` are then `null`.
+
+> **Credits.** Attribution credits are read for the same `time_start`/`time_end` window as spend and touchpoints. When the credit read fails, `credit_state` is `unavailable`, `attributed_count` and `total_credit_weight` are `null` (never `0`) and `attribution_run_freshness` is `unavailable`.
 
 > **`data_quality` computed fields.** `projection_lag_hours` is `now − max(touchpoint.occurred_at)` in hours (the pipeline-freshness watermark); `completeness_pct` is `observed distinct entities ÷ connector-reported reach × 100`, capped at 100. Both are `null` — never a fabricated `0` — when their inputs are absent (no touchpoints, or no connector-reported reach), and `reconciliation_status` stays `unknown` until a reconciliation signal exists.
 
@@ -186,6 +201,15 @@ resulting campaign link is emitted only when the canonical campaign repository
 resolves that ID in the same tenant. This is a projection dependency, not a
 public Campaign 360 route, and it does not infer links from names or source
 labels.
+
+`TouchpointRepository.ai_referrals(tenant_id, since=, limit=)` is a second
+internal read, used by `GET /v1/ai-visibility/referrals`: touchpoints already
+classified `source_class='ai_referral'`, grouped by engine and landing page;
+overall visitors and converters count each person once across engines.
+`TouchpointRepository.ai_referred_visitors` lists each referred person with
+their first AI arrival, so the AI visibility read can take conversions and
+revenue from `canonical_conversions` recorded after that arrival. It adds no
+Campaign 360 route.
 
 **Query parameters:**
 
@@ -341,7 +365,11 @@ Journey versions where this campaign appears as a touchpoint source.
 ### GET `/{campaign_id}/conversions`
 
 Conversions linked to this campaign. Returns attributed conversions by default;
-pass `include_unattributed=true` to include all campaign-associated conversions.
+pass `include_unattributed=true` to include all campaign-associated conversions:
+actively credited ones, conversions whose profile or cluster touched the
+campaign, and conversions owned by a canonical entity that one of the
+campaign's SDK touchpoint users resolves to (the crosswalk is skipped, not
+partially applied, when more than 500 distinct touchpoint users touched it).
 
 **Query parameters:**
 
@@ -397,6 +425,10 @@ credit field.
 ---
 
 ### POST `/{campaign_id}/graph`
+
+Edges that only tie the campaign anchor to its population are returned with
+`layer: null`, `structural: true` and no weight, and are omitted when the
+request names `relationship_layers`.
 
 Build a bounded campaign-centered graph query. Returns nodes, edges, and
 truncation status when limits are hit.
@@ -460,6 +492,140 @@ truncation status when limits are hit.
 - `404` — campaign not found
 - `429` — rate limit exceeded (10 req/min)
 - `504` — graph query timed out (10s budget)
+
+#### Attribution view (`view: "attribution_v1"`, opt-in)
+
+Sending `"view": "attribution_v1"` returns the attribution graph instead of
+the population graph above; requests without `view` get the unchanged legacy
+response. The view walks out from one conversion (or, with no
+`conversion_id`, from the campaign's credited touchpoints) and returns edges
+in four directed layers: `H2H`, `H2A`, `A2H`, `A2A`.
+
+| Field | Type | Default | Max | Description |
+|-------|------|---------|-----|-------------|
+| `view` | `"attribution_v1"` | — | — | Opt in to the attribution view |
+| `conversion_id` | string | — | — | Explain this conversion; without it the view seeds from credited touchpoints and reports the gap `proof_chains_need_conversion` |
+| `model` | string | active run | — | Attribution model |
+| `depth` | integer | 3 | **3** | Hops from each seed |
+| `max_nodes` / `max_edges` | integer | 200 / 600 | **500 / 1500** | Page size |
+| `relationship_layers` | array | all four | — | Subset of `H2H`, `H2A`, `A2H`, `A2A` |
+| `time_range` | object | — | — | Keeps edges whose `valid_from` is inside the window; a date-only `end` includes that day, as on the list and coverage routes; an unparseable value is `400` |
+| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot |
+
+The response carries `view`, `state`, `nodes`, `edges`, `credits` (the same
+credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
+(`human`, `agent`), `as_of`, `snapshot`, `truncated`, `truncation_reason` and
+`continuation_token`. A graph store or credit read failure returns `state:
+"unavailable"` with `reason` `graph_read_failed` or `attribution_read_failed`
+(never a partial count). Each credit appears as a virtual `ATTRIBUTION_CREDIT`
+edge from `conversion:{id}` to its touchpoint with `counted: false`. A
+credited touchpoint is a ledger row, not a graph vertex: it is shown as a
+virtual `Touchpoint` node, and the person and session it was recorded against
+seed the walk, linked by uncounted `TOUCHPOINT_SUBJECT` edges; a touchpoint
+with neither a ledger row nor a vertex is reported as the gap
+`touchpoint_unresolved`. Edges
+correlated only by time window are shown with `counted: false` and never
+enter a count. Actors are counted by kind: `Entity` vertices are people when
+they carry `entity_type: human` or `identity_resolved`. A campaign-level
+graph walks at most 200 credited touchpoints; beyond that it reports the gap
+`seed_limit` and `truncation_reason: "seed_limit"` (no continuation; explain
+one conversion for its full graph). The whole neighbourhood is walked under a 5000-edge ceiling
+(beyond it the gap `walk_ceiling` is reported) and paged in `(type, id)`
+order, so a resumed page never skips or repeats an edge. The snapshot covers
+the walked edges too, so a graph that changes between pages makes the token
+stale. Every page carries at least one edge, even when that edge needs more
+nodes than `max_nodes`. A token minted for
+different filters or rights is `403 ATTRIBUTION_CURSOR_DENIED`; a token whose
+data changed underneath it is `409 ATTRIBUTION_CURSOR_STALE`.
+
+---
+
+### Attribution reader (`/{campaign_id}/attribution/...`)
+
+One reader serves Campaign 360, the graph view, MCP and the CLI, so every
+surface shows the same credit IDs, amounts, gaps, timestamps and snapshot.
+All three routes require `campaign:read`, are tenant-scoped, return `404` for
+an unknown campaign, and are not offered to delegated MCP sessions. A failed
+read is reported as `state: "unavailable"` with a `reason`, never as zero.
+Timestamps are UTC with a `Z` suffix.
+
+#### GET `/{campaign_id}/attribution/conversions`
+
+Conversions credited to the campaign, ordered by `(occurred_at,
+conversion_id)`.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `model` | string | — | Only credits from this model |
+| `start_date` / `end_date` | ISO 8601 date or datetime | — | Conversion window (`end_date` date-only is inclusive) |
+| `limit` | integer | 50 | 1–200 |
+| `cursor` | string | — | From `next_cursor`; bound to the campaign, model, window and snapshot |
+
+Each row has `conversion_id`, `occurred_at`, `attribution_run_id`,
+`model_type`, `campaign_weight`, `attributed_gross`, `attributed_net`,
+`currency` and `monetary_state`. Amounts follow the explain rule: they are
+`null` (with `currency: null`) unless the conversion has a normalized
+currency, and `monetary_state` says why (`unknown`, `unpriced`, or
+`unavailable` when the conversion could not be read). The
+body also carries `state` (`available | empty | no_run_for_model |
+unavailable`), `next_cursor` and `snapshot`. Cursor errors are `403
+ATTRIBUTION_CURSOR_DENIED` and `409 ATTRIBUTION_CURSOR_STALE`.
+
+#### GET `/{campaign_id}/attribution/conversions/{conversion_id}`
+
+Explains one conversion from its active attribution run. Optional `model`.
+
+```json
+{
+  "state": "available | unavailable",
+  "reason": "null | attribution_read_failed | no_run_for_model | run_incomplete",
+  "conversion": {"conversion_id": "conv-1", "occurred_at": "2026-10-01T00:00:00Z", "state": "confirmed",
+    "money": {"gross": "120.00", "net": "100.00", "refund": "20.00", "chargeback": "0.00",
+              "currency": "USD", "monetary_state": "normalized"}},
+  "run": {"attribution_run_id": "run-1", "model_type": "linear", "model_version": "v1",
+          "completed_at": "2026-10-06T10:05:00Z"},
+  "credits": [{"credit_id": "cr-1", "campaign_id": "camp-1", "channel": "email",
+               "touchpoint_id": "tp-1", "touchpoint_at": "2026-10-04T09:00:00Z", "weight": "0.600000",
+               "gross": "72.00", "net": "60.00", "currency": "USD", "this_campaign": true}],
+  "campaign_share": {"weight": "0.600000", "gross": "72.00", "net": "60.00", "currency": "USD"},
+  "unattributed_weight": "0.400000",
+  "proof": {"state": "proven | not_proven | unavailable", "reason": null,
+            "references": [], "chain": {}, "gaps": []},
+  "gaps": [{"code": "weights_exceed_one | run_stale_to_conversion", "detail": "string"}],
+  "snapshot": "string"
+}
+```
+
+Conversion amounts are in the labelled `currency`: a priced foreign-currency
+conversion is converted at its stored, evidenced rate (EUR 100 at 1.2 is USD
+120.00), and amounts are `null` with `currency: null` when the conversion is
+not normalized (`monetary_state` `unknown` or `unpriced`). Only a completed
+active run (`status: complete`) is explained; any other status is
+`run_incomplete`. The run and its credits are read as one pair: if a rerun
+becomes active between the two reads they are read again, so credits are
+never shown under another run's model. `touchpoint_at` is the credited
+touchpoint's `occurred_at` from the touchpoint ledger (UTC, `Z`), or `null`
+when the ledger has no row for it.
+
+`credits` lists every campaign's credit on the run (highest weight first),
+with `this_campaign` marking this campaign's rows. `proof` is `proven` only
+when a verified agent-runtime or tool-bridge link ties the payment or order to
+an agent run; time-window candidates are shown as unproven
+(`unproven_candidates_only`) and a task's principal is reported with
+`basis: "declared"`, never as proof. `404` with `details.reason:
+not_attributed_to_campaign` when the conversion has no credit for this
+campaign.
+
+#### GET `/{campaign_id}/attribution/coverage`
+
+Spend, ROAS, conversion and proof coverage for the campaign over
+`start_date`/`end_date`, with optional `model`. Spend and ROAS come from the
+Campaign 360 performance projection, so the numbers match the Campaign 360
+page. `roas` is withheld (`null` with a `reason`) when spend coverage is
+incomplete (`spend_coverage_incomplete`), when no run exists for the model
+(`no_run_for_model`) or when active credits use another model
+(`active_runs_use_other_models`). `proof` counts `proven`, `not_proven` and
+`unavailable` over at most 200 conversions, with a `complete` flag.
 
 ---
 

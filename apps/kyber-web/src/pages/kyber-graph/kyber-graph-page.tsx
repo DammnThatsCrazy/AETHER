@@ -62,6 +62,7 @@ import {
   useTimeContext,
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { CrossTenantSearchCard } from './cross-tenant-search';
 import {
   COHORT_SUPPRESSION_REASON,
   MAX_TRAVERSAL_DEPTH,
@@ -1184,7 +1185,8 @@ function TenantGraphBody({ graph }: { readonly graph: TenantGraph }) {
 
 export function KyberGraphPage() {
   return (
-    <PageWrapper title="Kyber Graph" subtitle={PAGE_SUBTITLE}>
+    <PageWrapper title="Combined graph" subtitle={PAGE_SUBTITLE}>
+      <CrossTenantSearchCard />
       <Tabs defaultValue="platform">
         <TabsList>
           <TabsTrigger value="platform">Platform</TabsTrigger>

@@ -45,6 +45,7 @@ const IntelligenceQualityPage = lazy(() => import('@kyber/pages/intelligence-qua
 const ConnectorsPage = lazy(() => import('@kyber/pages/connectors').then(m => ({ default: m.ConnectorsPage })));
 const DuneFeederPage = lazy(() => import('@kyber/pages/dune-feeder').then(m => ({ default: m.DuneFeederPage })));
 const RevenueOperationsPage = lazy(() => import('@kyber/pages/revenue-operations').then(m => ({ default: m.RevenueOperationsPage })));
+const GraphHistoryPage = lazy(() => import('@kyber/pages/graph-history').then(m => ({ default: m.GraphHistoryPage })));
 const JourneyHealthPage = lazy(() => import('@kyber/pages/journey-health').then(m => ({ default: m.JourneyHealthPage })));
 const RewardsHealthPage = lazy(() => import('@kyber/pages/rewards').then(m => ({ default: m.RewardsHealthPage })));
 const RewardsDrilldownPage = lazy(() => import('@kyber/pages/rewards').then(m => ({ default: m.RewardsDrilldownPage })));
@@ -76,6 +77,7 @@ const Campaign360Page = lazy(() => import('@kyber/pages/measurement/campaign-360
 const DeliveryOpsPage = lazy(() => import('@kyber/pages/delivery').then(m => ({ default: m.DeliveryOpsPage })));
 const AgentLineagePage = lazy(() => import('@kyber/pages/agent-lineage').then(m => ({ default: m.AgentLineagePage })));
 const AgentTelemetryPage = lazy(() => import('@kyber/pages/agent-telemetry').then(m => ({ default: m.AgentTelemetryPage })));
+const PlatformAgentPage = lazy(() => import('@kyber/pages/platform-agent').then(m => ({ default: m.PlatformAgentPage })));
 const AgentAccessPage = lazy(() => import('@kyber/pages/agent-access').then(m => ({ default: m.AgentAccessPage })));
 // Kyber's own operating plane: platform topology, the tenant's own view, the
 // prioritised exception queue, and the governed command plane.
@@ -93,6 +95,7 @@ const KyberIntelligenceOSPage = lazy(() => import('@kyber/pages/intelligence-os'
 // disabled state when enableProviderRuntime is off, so mounting the route is not
 // a grant — the backend still gates /v1/admin/kyber/provider-connections/*.
 const ProviderConnectionsPage = lazy(() => import('@kyber/pages/provider-connections').then(m => ({ default: m.ProviderConnectionsPage })));
+const SystemSourcesPage = lazy(() => import('@kyber/pages/system-sources').then(m => ({ default: m.SystemSourcesPage })));
 // Model-runtime control-plane admin surfaces (ADR-008 D8/D9). The routes below
 // mount only when the enableModelHarness frontend flag is on (default OFF,
 // matching the Aether tenant-facing harness surface); the backend
@@ -168,6 +171,7 @@ export function AppRouter() {
                 <Route path="/kyber-exceptions" element={<PageSuspense><KyberExceptionsPage /></PageSuspense>} />
                 <Route path="/kyber-commands" element={<PageSuspense><KyberCommandsPage /></PageSuspense>} />
                 <Route path="/reliability" element={<PageSuspense><ReliabilityPage /></PageSuspense>} />
+                <Route path="/graph-history" element={<PageSuspense><GraphHistoryPage /></PageSuspense>} />
                 <Route path="/journey-health" element={<PageSuspense><JourneyHealthPage /></PageSuspense>} />
                 <Route path="/reliability/incidents/:incidentId" element={<PageSuspense><ReliabilityPage /></PageSuspense>} />
                 <Route path="/intelligence-quality" element={<PageSuspense><IntelligenceQualityPage /></PageSuspense>} />
@@ -214,11 +218,13 @@ export function AppRouter() {
                 <Route path="/delivery" element={<PageSuspense><DeliveryOpsPage /></PageSuspense>} />
                 <Route path="/agent-lineage" element={<PageSuspense><AgentLineagePage /></PageSuspense>} />
                 <Route path="/agent-telemetry" element={<PageSuspense><AgentTelemetryPage /></PageSuspense>} />
+                <Route path="/platform-agent" element={<PageSuspense><PlatformAgentPage /></PageSuspense>} />
                 <Route path="/agent-access" element={<PageSuspense><AgentAccessPage /></PageSuspense>} />
                 <Route path="/payment-rails" element={<PageSuspense><PaymentRailsPage /></PageSuspense>} />
                 <Route path="/ai-efficiency" element={<PageSuspense><AiEfficiencyPage /></PageSuspense>} />
                 <Route path="/targeting" element={<PageSuspense><TargetingIntelligencePage /></PageSuspense>} />
                 <Route path="/provider-connections" element={<PageSuspense><ProviderConnectionsPage /></PageSuspense>} />
+                <Route path="/system-sources" element={<PageSuspense><SystemSourcesPage /></PageSuspense>} />
                 {/* Model-runtime control-plane admin surfaces — flag-gated (default OFF). */}
                 {isFeatureEnabled('enableModelHarness') && (
                   <>

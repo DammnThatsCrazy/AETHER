@@ -43,6 +43,7 @@ class ServerObservedContext:
     country_code: Optional[str] = None
     region_code: Optional[str] = None
     city: Optional[str] = None
+    time_zone: Optional[str] = None  # the geo provider's IANA zone for the place
     asn_class: Optional[str] = None
     datacenter_likelihood: float = 0.0
     provider: Optional[str] = None
@@ -59,6 +60,7 @@ class ServerObservedContext:
             "country_code",
             "region_code",
             "city",
+            "time_zone",
             "asn_class",
             "provider",
             "provider_database_version",
@@ -159,6 +161,7 @@ def enrich_request_context(
         country_code=geo.country_code,
         region_code=geo.region_code,
         city=geo.city,
+        time_zone=geo.time_zone,
         asn_class=geo.asn_class,
         datacenter_likelihood=geo.datacenter_likelihood,
         provider=geo.provider,
