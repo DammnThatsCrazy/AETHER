@@ -10,6 +10,7 @@ import {
 } from '@aether-app/features/agent-sessions';
 
 const EVENTS_PER_PAGE = 200;
+const WIDE = 'hidden md:table-cell'; // a column that only wide screens show
 
 /** What importing the inspected file would do, and whether it can be done. */
 const OUTCOMES: Record<Inspection['would'], { readonly text: string; readonly importable: boolean }> = {
@@ -182,13 +183,28 @@ export function AgentSessionsPage() {
   const sessions = saved.page?.sessions ?? [];
 
   const columns = [
-    { key: 'repository', header: 'Repository', render: (row: { summary: SessionSummary }) => repository(row.summary) },
-    { key: 'started', header: 'Started', render: (row: { summary: SessionSummary }) => formatInstant(row.summary.started_at, time) },
-    { key: 'events', header: 'Events', render: (row: { summary: SessionSummary }) => row.summary.event_count },
-    { key: 'expires', header: 'Deleted automatically', render: (row: { summary: SessionSummary }) => formatDate(row.summary.expires_at, time) },
+    {
+      key: 'repository',
+      header: 'Repository',
+      // A phone has no room for the columns below, so their facts move into this cell.
+      render: ({ summary }: { summary: SessionSummary }) => (
+        <>
+          <span className="[overflow-wrap:anywhere]">{repository(summary)}</span>
+          <div className="mt-1 space-y-0.5 text-text-secondary md:hidden">
+            <div>Started {formatInstant(summary.started_at, time)}</div>
+            <div>{plural(summary.event_count, 'event', 'events')}</div>
+            <div>Deleted automatically {formatDate(summary.expires_at, time)}</div>
+          </div>
+        </>
+      ),
+    },
+    { key: 'started', header: 'Started', className: WIDE, render: (row: { summary: SessionSummary }) => formatInstant(row.summary.started_at, time) },
+    { key: 'events', header: 'Events', className: WIDE, render: (row: { summary: SessionSummary }) => row.summary.event_count },
+    { key: 'expires', header: 'Deleted automatically', className: WIDE, render: (row: { summary: SessionSummary }) => formatDate(row.summary.expires_at, time) },
     {
       key: 'delete',
       header: 'Action',
+      className: 'w-px whitespace-nowrap',
       render: ({ summary }: { summary: SessionSummary }) => (
         <Button
           variant="ghost"

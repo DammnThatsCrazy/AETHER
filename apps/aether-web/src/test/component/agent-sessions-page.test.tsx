@@ -229,6 +229,21 @@ describe('Agent sessions page', () => {
     expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument();
   });
 
+  it('keeps every fact about a saved session beside its repository on a phone', async () => {
+    saved = [SAVED];
+    open();
+    const table = await screen.findByRole('table', { name: 'Imported sessions' });
+    const [repository, ...others] = within(table).getAllByRole('columnheader');
+    expect(repository).toHaveTextContent('Repository');
+    // Wide screens give these their own column; a phone shows them in the first cell instead.
+    for (const name of ['Started', 'Events', 'Deleted automatically']) {
+      expect(others.find(header => header.textContent === name)).toHaveClass('hidden', 'md:table-cell');
+    }
+    const [first] = within(table).getAllByRole('cell');
+    expect(first).toHaveTextContent(/acme\/shop.*Started Dec 22, 2026.*3 events.*Deleted automatically Mar 22, 2027/);
+    expect(within(table).getAllByRole('button')).toHaveLength(1);
+  });
+
   it('confirms before deleting a session', async () => {
     saved = [SAVED];
     const user = open();
