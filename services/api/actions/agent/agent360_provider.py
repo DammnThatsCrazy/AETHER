@@ -136,9 +136,6 @@ OUTPUT_SECTIONS: tuple[str, ...] = (
 
 MAX_READ_LIMIT = 200
 DEFAULT_READ_LIMIT = 100
-# DelegationRepository.active_for() currently applies this fixed source cap and
-# does not return its own truncation metadata.
-ACTIVE_DELEGATION_REPOSITORY_LIMIT = 200
 CAPABILITY_AUTHORIZATION_SCAN_LIMIT = 2000
 CAPABILITY_AUTHORIZATION_READ_LIMIT = CAPABILITY_AUTHORIZATION_SCAN_LIMIT + 1
 MAX_AGENT_OWNER_EDGE_SCAN = 2000
@@ -604,13 +601,10 @@ class RepositoryAgent360Source:
     ) -> Agent360ReadBatch:
         # This is the repository's own time/revocation-filtered active set. The
         # provider describes it as repository state, never as a policy verdict.
-        # active_for() caps its backing query at 200 without exposing whether
-        # that cap omitted additional grants, so a full result must be treated
-        # as potentially incomplete.
-        rows = await self._delegations.active_for(canonical_agent_entity_id, tenant_id)
+        # active_for() reads every recorded grant, so the set is complete.
         return Agent360ReadBatch(
-            rows=rows,
-            truncated=len(rows) >= ACTIVE_DELEGATION_REPOSITORY_LIMIT,
+            rows=await self._delegations.active_for(canonical_agent_entity_id, tenant_id),
+            truncated=False,
         )
 
     async def activities(self, tenant_id: str, agent_id: str, limit: int) -> list[dict[str, Any]]:
