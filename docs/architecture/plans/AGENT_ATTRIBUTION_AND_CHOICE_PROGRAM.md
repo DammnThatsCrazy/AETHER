@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 to 4 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 to 4 and repairs 1b and 1c built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -58,7 +58,7 @@ acceptance evidence.
 
 ### Open defects
 
-Rows marked "fixed" were repaired by milestone 1. "Live" means a mounted route, provider or scheduled job reaches the code in the
+Rows marked "fixed" were repaired by milestone 1 or repair 1c; repair 1b is reported under its own heading. "Live" means a mounted route, provider or scheduled job reaches the code in the
 source tree. It says nothing about a deployed environment.
 
 | Check | Order | Defect | Reach |
@@ -69,11 +69,11 @@ source tree. It says nothing about a deployed environment.
 | R10 (fixed) | WO-84 | An action that cites one grant is reported inside another person's grant | Live, reporting only |
 | R08 (fixed) | WO-84 | A missing merchant or resource still reports `inside` | Live, reporting only |
 | Narrow-slot probe (fixed) | WO-21 | Asking for `actor_attribution` alone suppresses a permitted timeline | Live: Experience 360 |
-| R06 | WO-85 | Two deployments that reuse an order ID collapse into one action | Live: Agent 360 value |
-| R05 | WO-85 | Of two settlements, the later one can lose on string time order | Live: Agent 360 value |
-| R09 | WO-85 | A JPY amount counts against a USD daily limit | Live, reporting only |
-| Flow probe | WO-45, WO-46 | Transfers of USD 10 and 20 total 10 or 20 depending on order; paths carry no edge IDs | Live: flow trace |
-| Model probe | WO-66, WO-67 | A parent summary and its children count as 60 tokens, not 30; the returned model ID is lost | Library behavior; consumers not traced |
+| R06 (fixed) | WO-85 | Two deployments that reuse an order ID collapse into one action | Live: Agent 360 value |
+| R05 (fixed) | WO-85 | Of two settlements, the later one can lose on string time order | Live: Agent 360 value |
+| R09 (fixed) | WO-85 | A JPY amount counts against a USD daily limit | Live, reporting only |
+| Flow probe (fixed) | WO-45, WO-46 | Transfers of USD 10 and 20 total 10 or 20 depending on order; paths carry no edge IDs | Live: flow trace |
+| Model probe (fixed) | WO-66, WO-67 | A parent summary and its children count as 60 tokens, not 30; the returned model ID is lost | Library behavior; consumers not traced |
 | R01, R02 | WO-83 | Deleting 250 snapshots leaves 50; the cutoff purge removes none | **No caller**; `storage_policies.yaml` names these as the operator delete |
 | R03, R04 | WO-84 | Only 200 grants are read, with no sign that more exist | Live, including the delegation engine, where it can wrongly deny |
 | R16, R17 | WO-87 | Truncated inputs still show `available`; the 26th agent is dropped silently | Live: Agent 360, Profile 360 |
@@ -136,6 +136,23 @@ snapshot delete to an operator path or correct the storage policy's claim.
 signed-in admin. The packaged cluster check needed a by-id read added to its
 graph stand-in, which the real graph client already has. One agent's risk
 assessment from complete facts is the same before and after.
+
+**1c is built.** R05, R06, R09 and the flow and model probes pass, and no check
+that passed before fails. The stored results it changes are the findings of the
+permission check: an earlier check's finding stayed in `risk_signals` and kept
+counting in the agent's risk. Those findings now carry the check's own version,
+and `python -m intelligence.agent_behavior.recompute` rechecks them. On local
+synthetic data, with findings stored by the previous code:
+
+| Agent, daily limit 100 | Stored before | After a normal pass | After the recheck |
+| --- | --- | --- | --- |
+| Spent 90 JPY, then 50 USD | Two findings, risk `derived` | The same two | None, risk `unknown` |
+| Spent 90 USD, then 50 USD | Two findings, risk `derived` | Two, new version | Two, new version |
+
+Behavior snapshots hold no permission result, so their version stays: a new one
+would store each day twice. Value 360 activity is computed on every read. The
+steps for other environments are in the operations runbook; running them there
+needs a separate go-ahead.
 
 **Exit:** each repair ships a test that fails before the fix and a positive
 control; all 23 checks pass; stored results that change are recomputed (WO-81).
@@ -392,12 +409,12 @@ At the owner's request the next plans were written together:
 | [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built and accepted 22 December 2026 |
 | [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; the owner compared 30 decisions and found no wrong claim |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
-| [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
+| [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Built 22 December 2026 |
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
 
 L2 to L6 have no plan yet. The trust check passed and changed none of them.
 
-The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
+The remaining repair (1d) runs beside L1. A lens shows a number only once the
 repair behind that number has landed.
 
 **Our own sessions.** New sessions only, and none from before collection

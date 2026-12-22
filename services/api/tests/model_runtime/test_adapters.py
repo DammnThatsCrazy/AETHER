@@ -720,3 +720,52 @@ async def test_anthropic_bind_credential_secret_backend_materializes_with_materi
     await bound.complete(_request())
     assert holder["client"].client_kwargs["api_key"] == "sk-tenant-aws"
     assert provider.api_key == ""
+
+
+# ---------------------------------------------------------------------------
+# What came back is kept beside what was asked for
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_returned_model_and_response_id_are_kept(monkeypatch):
+    body = {**_openai_body(), "id": "response-XYZ", "model": "specific-version"}
+    _install_httpx_fake(monkeypatch, response=_HttpxFakeResponse(body=body))
+    resp = await OpenAIModelProvider(api_key="sk-test").complete(_request(model="alias"))
+    assert (resp.model, resp.response_id) == ("specific-version", "response-XYZ")
+
+
+@pytest.mark.asyncio
+async def test_the_requested_model_is_kept_beside_it(monkeypatch):
+    body = {**_openai_body(), "model": "specific-version"}
+    _install_httpx_fake(monkeypatch, response=_HttpxFakeResponse(body=body))
+    resp = await OpenAIModelProvider(api_key="sk-test").complete(_request(model="alias"))
+    assert resp.requested_model == "alias"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [{}, {"model": "", "id": None}, {"model": 7, "id": ["x"]}])
+async def test_a_reply_that_names_no_model_uses_the_requested_one(monkeypatch, extra):
+    _install_httpx_fake(monkeypatch, response=_HttpxFakeResponse(body={**_openai_body(), **extra}))
+    resp = await OpenAIModelProvider(api_key="sk-test").complete(_request(model="alias"))
+    assert (resp.model, resp.requested_model, resp.response_id) == ("alias", "alias", None)
+
+
+@pytest.mark.asyncio
+async def test_the_endpoint_that_answered_is_kept_without_its_secrets(monkeypatch):
+    from intelligence.model_runtime.adapters.compatible import OpenAICompatibleModelProvider
+
+    _install_httpx_fake(monkeypatch, response=_HttpxFakeResponse(body=_openai_body()))
+    provider = OpenAICompatibleModelProvider(
+        api_key="sk-test", provider_name="qwen", base_url="https://user:secret@models.example:8443/v1?key=secret")
+    resp = await provider.complete(_request())
+    assert resp.endpoint == "https://models.example:8443/v1"
+
+
+@pytest.mark.asyncio
+async def test_anthropic_keeps_the_returned_model_and_response_id(monkeypatch):
+    reply = _anthropic_response()
+    reply.model, reply.id = "claude-specific", "msg-1"
+    _install_anthropic_fake(monkeypatch, response=reply)
+    resp = await AnthropicModelProvider(api_key="sk-test").complete(_request(model="alias"))
+    assert (resp.model, resp.requested_model, resp.response_id) == ("claude-specific", "alias", "msg-1")

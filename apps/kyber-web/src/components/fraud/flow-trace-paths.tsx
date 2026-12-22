@@ -22,9 +22,15 @@ function riskVariant(score: unknown): 'default' | 'warning' | 'danger' {
 }
 
 function patternVariant(tag: string): 'default' | 'warning' | 'danger' {
-  if (['circular', 'cycle_member', 'passes_through_mule'].includes(tag)) return 'danger';
-  if (['split', 'merge', 'fan_out', 'fan_in', 'aggregation_point'].includes(tag)) return 'warning';
+  if (['round_trip', 'mule_chain'].includes(tag)) return 'danger';
+  if (['layering', 'dispersion', 'aggregation'].includes(tag)) return 'warning';
   return 'default';
+}
+
+/** One transfer's own amount and asset; an unreadable amount is never shown as zero. */
+function stepAmount(step: Record<string, unknown>): string {
+  const asset = step.asset_id === 'unknown' ? 'asset not stated' : fmt(step.asset_id);
+  return step.amount === 'unknown' ? `Unknown amount, ${asset}` : `${fmt(step.amount)} ${asset}`;
 }
 
 type PathRow = Record<string, unknown>;
@@ -33,8 +39,7 @@ export function FlowTracePaths({ traceId }: FlowTracePathsProps) {
   const timeCtx = useTimeContext();
   const { data, isLoading } = useFlowTracePaths(traceId);
 
-  const raw = asRec(data as unknown);
-  const paths: PathRow[] = Array.isArray(raw.paths) ? raw.paths as PathRow[] : [];
+  const paths: PathRow[] = Array.isArray(data) ? data as PathRow[] : [];
 
   if (isLoading) return <LoadingState lines={3} />;
   if (paths.length === 0) {
@@ -44,10 +49,11 @@ export function FlowTracePaths({ traceId }: FlowTracePathsProps) {
   return (
     <div className="flex flex-col gap-2">
       {paths.map((path, i) => {
-        const nodes = Array.isArray(path.nodes) ? path.nodes as Record<string, unknown>[] : [];
+        const nodes = Array.isArray(path.path_nodes) ? path.path_nodes as string[] : [];
+        const steps = Array.isArray(path.amounts) ? path.amounts.map(asRec) : [];
         const patterns = Array.isArray(path.pattern_tags) ? path.pattern_tags as string[] : [];
         const riskScore = path.risk_score;
-        const hopCount = nodes.length;
+        const hopCount = Number(path.hop_count ?? 0);
         const totalAmount = path.total_amount_usd;
 
         return (
@@ -63,11 +69,9 @@ export function FlowTracePaths({ traceId }: FlowTracePathsProps) {
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
-                  {totalAmount !== undefined && (
-                    <span className="text-xs text-text-muted">
-                      ${formatCount(Number(totalAmount), timeCtx)}
-                    </span>
-                  )}
+                  <span className="text-xs text-text-muted">
+                    {typeof totalAmount === 'number' ? `$${formatCount(totalAmount, timeCtx)}` : 'No USD total'}
+                  </span>
                   <Badge variant={riskVariant(riskScore)}>
                     {riskScore !== undefined ? Number(riskScore).toFixed(1) : '—'}
                   </Badge>
@@ -79,9 +83,14 @@ export function FlowTracePaths({ traceId }: FlowTracePathsProps) {
                 {nodes.map((node, j) => (
                   <span key={j} className="flex items-center gap-1">
                     <span className="bg-surface-sunken px-1.5 py-0.5 rounded">
-                      {fmt(node.entity_id ?? node.id)}
+                      {fmt(node)}
                     </span>
-                    {j < nodes.length - 1 && <span className="text-text-muted">→</span>}
+                    {j < nodes.length - 1 && (
+                      <>
+                        {j < steps.length && <span>{stepAmount(asRec(steps[j]))}</span>}
+                        <span className="text-text-muted">→</span>
+                      </>
+                    )}
                   </span>
                 ))}
               </div>

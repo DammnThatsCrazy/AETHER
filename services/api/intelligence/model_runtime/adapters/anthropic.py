@@ -21,6 +21,7 @@ from intelligence.model_runtime.models import (
     ModelResponse,
     ModelTimeoutError,
     TokenUsage,
+    returned_text,
 )
 from intelligence.model_runtime.provider import BaseModelProvider
 
@@ -215,7 +216,9 @@ class AnthropicModelProvider(BaseModelProvider):
         output_tokens = (response.usage.output_tokens or 0) if response.usage else 0
         return ModelResponse(
             content=text,
-            model=model,
+            model=returned_text(getattr(response, "model", None)) or model,
+            requested_model=model,
+            response_id=returned_text(getattr(response, "id", None)),
             provider=ModelProvider.ANTHROPIC,
             usage=TokenUsage(
                 input_tokens=input_tokens,

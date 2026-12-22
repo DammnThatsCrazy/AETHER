@@ -38,7 +38,8 @@ def scope_dict(facts: Iterable[AgentFact]) -> dict[str, Any]:
 
 
 def economic_key(f: AgentFact) -> Optional[tuple[str, str]]:
-    """Explicit source correlation for one economic action across its phases.
+    """Explicit source correlation for one economic action across its phases,
+    inside one deployment. Use :func:`action_keys` to compare facts.
 
     A reported action id correlates phases on its own. An object reference names a
     target (a product can be bought twice), so it correlates only together with
@@ -51,6 +52,28 @@ def economic_key(f: AgentFact) -> Optional[tuple[str, str]]:
     if f.object_type and f.object_id and scope:
         return (f.agent_ref or "", f"object:{f.object_type}:{f.object_id}|{scope}")
     return None
+
+
+def action_keys(facts: Iterable[AgentFact]) -> dict[str, Optional[tuple]]:
+    """Event id -> the one economic action the fact reports, or None when nothing correlates it.
+
+    Two deployments can use the same action or object id for different actions, so
+    the key holds the deployment. A fact that omits its deployment belongs to the
+    only one that reported the id; when several did, it stays apart from them all.
+    """
+    keys = {f.event_id: (economic_key(f), f.deployment_id) for f in facts}
+    deployments: dict[tuple, set[str]] = {}
+    for key, deployment in keys.values():
+        if key and deployment:
+            deployments.setdefault(key, set()).add(deployment)
+
+    def full(key: Optional[tuple], deployment: Optional[str]) -> Optional[tuple]:
+        if key is None:
+            return None
+        known = deployments.get(key) or set()
+        return (*key, deployment or (next(iter(known)) if len(known) == 1 else None))
+
+    return {event_id: full(*found) for event_id, found in keys.items()}
 
 
 def _agrees(a: Optional[str], b: Optional[str]) -> bool:

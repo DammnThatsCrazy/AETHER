@@ -22,9 +22,10 @@ from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.model import build_behavior_model
 from intelligence.agent_behavior.responsibility import decompose
 from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_EVENTS, EXECUTION_EVENTS
-from intelligence.agent_behavior.work_scope import WorkLinks, economic_key
+from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
-READ_MODEL_VERSION = "1"
+#: 2: actions that reuse an order ID are told apart; daily limits hold per currency.
+READ_MODEL_VERSION = "2"
 
 
 def _section(state: str, data: Any, reason: Optional[str] = None) -> dict[str, Any]:
@@ -90,30 +91,29 @@ def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str,
     return ref if at_or_before and at_or_before[-1][2] == "granted" else None
 
 
-def _cited_grants(actions: Iterable[AgentFact]) -> dict[Any, set[str]]:
-    """The grants cited by any phase of each correlated action."""
-    cited: dict[Any, set[str]] = {}
+def _agreed(actions: Iterable[AgentFact], keys: dict[str, Any], name: str) -> dict[Any, str]:
+    """``name`` for each correlated action whose phases report one value for it.
+
+    A later phase often omits what an earlier one reported."""
+    found: dict[Any, set[str]] = {}
     for f in actions:
-        key = economic_key(f)
-        if key and f.delegation_id:
-            cited.setdefault(key, set()).add(f.delegation_id)
-    return cited
+        key, value = keys[f.event_id], getattr(f, name)
+        if key and value:
+            found.setdefault(key, set()).add(value)
+    return {key: next(iter(values)) for key, values in found.items() if len(values) == 1}
 
 
 def _observed_action(f: AgentFact, approval_ref: Optional[str] = None,
-                     cited: Optional[dict[Any, set[str]]] = None):
+                     grant_ref: Optional[str] = None, currency: Optional[str] = None):
+    """``grant_ref`` and ``currency``: what the action's phases agree on, for one that omits it."""
     from actions.delegation.authority_boundary import ObservedAction
 
-    # A later phase often omits the citation; the action's other phases supply it
-    # when they agree on one grant.
-    others = (cited or {}).get(economic_key(f)) or set()
-    grant_ref = f.delegation_id or (next(iter(others)) if len(others) == 1 else None)
     return ObservedAction(
         event_id=f.event_id, actor_ref=f.agent_ref or "", occurred_at=f.occurred_at,
         action=f.action_type or ("purchase" if f.event_type.startswith("agent_transaction_") else f.event_type),
         resource=f.resource_ref, amount=str(f.amount) if f.amount is not None else None,
-        merchant=f.attr("merchant", "merchantId"), protocol=f.attr("protocol"), asset=f.currency,
-        human_approval_ref=approval_ref, grant_ref=grant_ref,
+        merchant=f.attr("merchant", "merchantId"), protocol=f.attr("protocol"), asset=f.currency or currency,
+        human_approval_ref=approval_ref, grant_ref=f.delegation_id or grant_ref,
     )
 
 
@@ -133,21 +133,23 @@ _PHASE_RANK = {
 _ATTRIBUTION_REFS = ("decision_ref", "objective_ref", "authorization_ref", "currency")
 
 
-def distinct_actions(actions: list[AgentFact]) -> list[AgentFact]:
+def distinct_actions(actions: list[AgentFact], keys: Optional[dict[str, Any]] = None) -> list[AgentFact]:
     """One representative per correlated action: its most final phase, carrying
     attribution references reported only on earlier phases.
 
     Shared with Value 360's agent activity reader so a purchase reported as
-    initiated -> authorized -> settled is attributed once, not per phase."""
+    initiated -> authorized -> settled is attributed once, not per phase.
+    ``keys`` come from a wider set of the agent's facts, where there is one."""
     import dataclasses
 
+    keys = action_keys(actions) if keys is None else keys
     groups: dict[Any, list[AgentFact]] = {}
     for f in actions:
-        groups.setdefault(economic_key(f) or ("event", f.event_id), []).append(f)
+        groups.setdefault(keys[f.event_id] or ("event", f.event_id), []).append(f)
     chosen = []
     for group in groups.values():
         ordered = sorted(group, key=fact_order)
-        best = max(group, key=lambda f: (_PHASE_RANK.get(f.event_type, 1), f.occurred_at, f.event_id))
+        best = max(group, key=lambda f: (_PHASE_RANK.get(f.event_type, 1), *fact_order(f)))
         missing = {name: next((getattr(f, name) for f in ordered if getattr(f, name)), None)
                    for name in _ATTRIBUTION_REFS if not getattr(best, name)}
         missing = {k: v for k, v in missing.items() if v}
@@ -155,17 +157,51 @@ def distinct_actions(actions: list[AgentFact]) -> list[AgentFact]:
     return sorted(chosen, key=fact_order)
 
 
-def _prior_spends(actions: list[AgentFact], observed: list[Any], index: int) -> list[Any]:
+def _prior_spends(actions: list[AgentFact], observed: list[Any], index: int, keys: dict[str, Any]) -> list[Any]:
     """Earlier spends for the boundary check, counting each correlated action once
-    and never the current action's own earlier phases."""
-    current = economic_key(actions[index])
+    and never the current action's own earlier phases.
+
+    A report without a deployment, whose id several deployments use, may repeat
+    any of their reports. It is marked ``unclear``, so it is never added up."""
+    import dataclasses
+
+    named = {key[:-1] for key in keys.values() if key and key[-1]}
+    current = keys[actions[index].event_id]
+    unplaced = current is not None and current[-1] is None and current[:-1] in named
     latest: dict[Any, Any] = {}
     for f, o in zip(actions[:index], observed[:index]):
-        key = economic_key(f)
+        key = keys[f.event_id]
         if key is not None and key == current:
             continue
+        if key is not None and key[:-1] in named and (key[-1] is None or unplaced and key[:-1] == current[:-1]):
+            o = dataclasses.replace(o, unclear=True)
         latest[key or ("event", f.event_id)] = o
     return list(latest.values())
+
+
+def authority_checks(facts: list[AgentFact], agent_ref: str, grants: list[dict[str, Any]],
+                     only: Optional[set[str]] = None) -> list[dict[str, Any]]:
+    """Each value-moving action of the agent, checked against its recorded grants.
+
+    ``only`` limits the checks to those events; every action still counts as an
+    earlier spend."""
+    from actions.delegation.authority_boundary import check_action
+
+    mine = [f for f in facts if f.agent_ref == agent_ref]
+    actions = _value_actions(mine)
+    approvals = _approval_timeline(facts)
+    links = WorkLinks(facts)
+    keys = action_keys(mine)
+    cited, currencies = _agreed(actions, keys, "delegation_id"), _agreed(actions, keys, "currency")
+    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links),
+                                 cited.get(keys[f.event_id]), currencies.get(keys[f.event_id])) for f in actions]
+    return [check_action(a, grants, _prior_spends(actions, observed, i, keys)).to_dict() | {"event_id": a.event_id}
+            for i, a in enumerate(observed) if only is None or a.event_id in only]
+
+
+def _value_actions(mine: Iterable[AgentFact]) -> list[AgentFact]:
+    return [f for f in mine if f.amount is not None and (
+        f.event_type.startswith("agent_transaction_") or f.event_type.startswith("agent_execution_"))]
 
 
 def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
@@ -175,7 +211,6 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
     owning domains (WO-013, WO-020, WO-092–WO-094, WO-144, WO-161). This module
     only composes; each owner decides its own meaning. ``known`` is the state of a
     section built from these facts: ``partial`` when the read was cut short."""
-    from actions.delegation.authority_boundary import check_action
     from identity.identity.agent_identity import (
         agent_continuity, agent_identity, agent_identity_claims, continuity_hypotheses,
     )
@@ -188,17 +223,11 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
 
     tenant = facts[0].tenant_id if facts else ""
     mine = [f for f in facts if f.agent_ref == agent_ref]
-    actions = [f for f in mine if f.amount is not None and (
-        f.event_type.startswith("agent_transaction_") or f.event_type.startswith("agent_execution_"))]
-    approvals = _approval_timeline(facts)
-    links = WorkLinks(facts)
-    cited = _cited_grants(actions)
-    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links), cited) for f in actions]
-    checks = [check_action(a, grants, _prior_spends(actions, observed, i)).to_dict() | {"event_id": a.event_id}
-              for i, a in enumerate(observed)]
+    actions, keys = _value_actions(mine), action_keys(mine)
+    checks = authority_checks(facts, agent_ref, grants)
     value = attribute(
         [{"event_id": f.event_id, "amount": str(f.amount), "currency": f.currency,
-          "roles": decompose(f, facts, grants=grants)} for f in distinct_actions(actions)],
+          "roles": decompose(f, facts, grants=grants)} for f in distinct_actions(actions, keys)],
         agent_refs={f.agent_ref for f in facts if f.agent_ref},
     )
     adversarial = adversarial_signals(mine, checks)

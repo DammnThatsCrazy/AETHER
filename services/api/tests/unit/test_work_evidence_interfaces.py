@@ -142,3 +142,78 @@ def test_otel_genai_decodes_structured_values_when_content_is_opted_in():
     values = json.dumps(opted["content"])
     assert "refund ch_1?" in values and '"role": "user"' in values
     assert "refund ch_1?" not in json.dumps(otel_genai.map_spans(batch))
+
+
+def _call(span_id, *, op="chat", parent=None, inp=None, out=None, **attrs):
+    fields = {"gen_ai.operation.name": op, **{f"gen_ai.{k.replace('_', '.')}": v for k, v in attrs.items()}}
+    if inp is not None:
+        fields["gen_ai.usage.input_tokens"] = inp
+    if out is not None:
+        fields["gen_ai.usage.output_tokens"] = out
+    return {"traceId": "t1", "spanId": span_id, **({"parentSpanId": parent} if parent else {}), "attributes": fields}
+
+
+def _tokens(*spans):
+    (cost,) = otel_genai.map_spans({"spans": list(spans)})["costs"]
+    return cost
+
+
+def _root(**kw):
+    return _call("root", op="invoke_agent", agent_id="agent-1", **kw)
+
+
+@pytest.mark.parametrize("parent", [None, "root"])
+def test_a_summary_and_its_calls_count_as_30_tokens(parent):
+    calls = [_call("1", parent=parent, out=10), _call("2", parent=parent, out=20)]
+    cost = _tokens(_root(out=30), *calls)
+    assert cost["amount"] == "30"
+    assert "summary_differs" not in cost
+    # The order the spans arrive in changes nothing.
+    assert _tokens(*calls, _root(out=30)) == cost
+
+
+def test_a_summary_alone_is_used():
+    cost = _tokens(_root(inp=12, out=30), _call("1", response_model="model-x"))
+    assert (cost["amount"], cost["input_tokens"], cost["output_tokens"]) == ("42", 12, 30)
+
+
+def test_calls_of_one_agent_run_do_not_replace_the_summary_of_another():
+    cost = _tokens(_root(out=30), _call("1", parent="root", out=30),
+                   _call("second", op="invoke_agent", agent_id="agent-1", out=5),
+                   _call("tool", op="execute_tool", parent="second"))
+    assert cost["output_tokens"] == 35
+
+
+def test_nested_summaries_count_once():
+    cost = _tokens(_root(out=30), _call("inner", op="invoke_agent", agent_id="agent-1", parent="root", out=30),
+                   _call("1", parent="inner", out=30))
+    assert cost["output_tokens"] == 30
+
+
+def test_the_same_call_sent_twice_counts_once():
+    call = _call("1", out=10, response_id="X")
+    assert _tokens(call, call)["amount"] == "10"
+    # Reported again by a gateway, under a span of its own.
+    assert _tokens(call, _call("2", out=10, response_id="X"))["amount"] == "10"
+    tool = {**_call("9", op="execute_tool", parent="root")}
+    assert len(otel_genai.map_spans({"spans": [_root(), tool, tool]})["actions"]) == 1
+
+
+def test_a_summary_that_disagrees_is_noted():
+    cost = _tokens(_root(out=50), _call("1", out=10), _call("2", out=20))
+    assert cost["output_tokens"] == 30
+    assert cost["summary_differs"] == [{"field": "output_tokens", "summary": 50, "calls": 30}]
+
+
+def test_tokens_nobody_reported_are_not_zero():
+    cost = _tokens(_call("1", out=10))
+    assert cost["input_tokens"] is None and cost["output_tokens"] == 10
+
+
+def test_the_models_are_those_that_answered():
+    cost = _tokens(_root(out=30, request_model="auto"), _call("1", out=30, request_model="auto", response_model="model-x"))
+    assert cost["models"] == ["model-x"]
+
+
+def test_two_calls_without_a_summary():
+    assert _tokens(_call("1", out=10), _call("2", out=20))["amount"] == "30"

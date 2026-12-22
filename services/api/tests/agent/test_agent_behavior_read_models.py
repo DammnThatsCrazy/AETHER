@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -635,3 +636,112 @@ def test_every_section_built_from_facts_says_when_they_were_cut_short(truncated,
     built = {k: v["state"] for k, v in sec.items() if v["state"] != "unavailable"}
     assert {"identity", "authority", "value", "risk", "trust", "market", "observability"} <= set(built)
     assert set(built.values()) == {state}
+
+
+# ── What is one action (repair 1c) ─────────────────────────────────────────
+
+
+def _phase(event_id, kind, at="2026-10-22T10:00:00Z", deployment=None, action="order-1", **props):
+    event = {"messageId": event_id, "type": f"agent_transaction_{kind}", "tenantId": T, "timestamp": at,
+             "properties": {"agentId": "buyer", "actionId": action, "amount": "40.00", "currency": "USD", **props}}
+    return event | ({"validated_agent_deployment": {"deployment_id": deployment, "agent_id": "buyer"}} if deployment else {})
+
+
+def _distinct(*events):
+    from intelligence.agent_behavior.read_models import distinct_actions
+    return [f.event_id for f in distinct_actions(_facts(events))]
+
+
+def test_two_deployments_reusing_an_order_id_are_two_actions():
+    events = [_phase("a", "settled", deployment="d-1"), _phase("b", "settled", deployment="d-2")]
+    assert _distinct(*events) == ["a", "b"]
+    value = agent360_behavior(_facts(events), "buyer")["sections"]["value"]["data"]
+    assert [total["amount"] for total in value["totals"]] == ["80.00"]
+
+
+def test_a_phase_without_a_deployment_joins_the_only_possible_one():
+    assert _distinct(_phase("a", "initiated"), _phase("b", "settled", deployment="d-1")) == ["b"]
+
+
+def test_a_phase_without_a_deployment_stays_apart_when_two_are_possible():
+    assert _distinct(_phase("a", "initiated"), _phase("b", "settled", deployment="d-1"),
+                     _phase("c", "settled", deployment="d-2")) == ["a", "b", "c"]
+
+
+def test_the_later_settlement_wins_across_time_formats():
+    assert _distinct(_phase("e1", "settled", "2026-10-22T10:00:00Z"),
+                     _phase("e2", "settled", "2026-10-22T10:00:00.200Z")) == ["e2"]
+
+
+def test_started_authorized_settled_is_one_action():        # control
+    assert _distinct(*(_phase(kind, kind, f"2026-10-22T10:00:0{n}Z", "d-1")
+                       for n, kind in enumerate(("initiated", "authorized", "settled")))) == ["settled"]
+
+
+def test_input_order_changes_nothing():
+    from intelligence.agent_behavior.read_models import distinct_actions
+    facts = _facts([_phase("a", "initiated"), _phase("b", "authorized", deployment="d-1"),
+                    _phase("c", "settled", "2026-10-22T10:00:00.200Z", "d-1"), _phase("d", "settled", deployment="d-2", action="order-2")])
+    assert {tuple(f.event_id for f in distinct_actions(list(order)))
+            for order in itertools.permutations(facts)} == {("d", "c")}
+
+
+def test_another_deployments_grant_and_spend_are_not_this_actions():
+    """The same order ID elsewhere supplies no grant, and its amount counts as an earlier spend."""
+    grant = {"grantee_entity_id": "buyer", "grantor_entity_id": "p-1", "delegation_id": "g-1",
+             "starts_at": "2026-10-01T00:00:00Z", "ends_at": "2026-11-01T00:00:00Z", "scope": {"daily_limit": "60"}}
+    facts = _facts([_phase("a", "settled", "2026-10-22T10:00:00Z", "d-1", delegationId="g-1"),
+                    _phase("b", "settled", "2026-10-22T11:00:00Z", "d-2", delegationId="g-1")])
+    checks = agent360_behavior(facts, "buyer", grants=[grant])["sections"]["authority"]["data"]
+    assert ["daily_limit_exceeded" in check["reasons"] for check in checks] == [False, True]
+
+
+# ── What a spend is counted as (review of repair 1c) ─────────────────────────
+
+
+def _daily_checks(*events):
+    from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+    from intelligence.agent_behavior.facts import normalize_rows
+    from intelligence.agent_behavior.read_models import agent360_behavior
+
+    rows = []
+    for event_id, kind, at, amount, action, deployment, currency in events:
+        event = {"messageId": event_id, "type": f"agent_transaction_{kind}", "tenantId": "t",
+                 "timestamp": f"2026-11-10T{at}:00Z",
+                 "properties": {"agentId": "b", "actionId": action, "amount": amount,
+                                **({"currency": currency} if currency else {})}}
+        if deployment:
+            event["validated_agent_deployment"] = {"deployment_id": deployment, "agent_id": "b"}
+        rows += AgentExecutionProjector().project(event).rows
+    grant = {"grantee_entity_id": "b", "grantor_entity_id": "p", "delegation_id": "g",
+             "starts_at": "2026-01-01T00:00:00Z", "scope": {"daily_limit": "100"}}
+    checks = agent360_behavior(normalize_rows(rows, "t"), "b", grants=[grant])["sections"]["authority"]["data"]
+    return {check["event_id"]: (check["status"], check["reasons"]) for check in checks}
+
+
+def test_a_settlement_without_a_currency_takes_it_from_its_earlier_phase():
+    checks = _daily_checks(
+        ("i1", "initiated", "08:59", "90", "o1", None, "USD"),
+        ("s1", "settled", "09:00", "90", "o1", None, None),
+        ("s2", "settled", "11:00", "50", "o2", None, "USD"))
+    assert checks["s2"] == ("outside", ["daily_limit_exceeded"])
+
+
+def test_a_phase_that_may_be_the_same_action_never_breaks_the_limit_alone():
+    checks = _daily_checks(
+        ("x", "settled", "08:00", "10", "o1", "d2", "USD"),
+        ("i1", "initiated", "08:59", "60", "o1", None, "USD"),
+        ("s1", "settled", "09:00", "60", "o1", "d1", "USD"),
+        ("s2", "settled", "10:00", "20", "o2", "d1", "USD"),
+        ("s3", "settled", "11:00", "20", "o3", "d1", "USD"))
+    assert checks["s1"] == ("unknown", ["prior_spend_action_unclear"])
+    assert checks["s2"] == ("unknown", ["prior_spend_action_unclear"])
+    assert checks["s3"] == ("outside", ["daily_limit_exceeded"])  # 10 + 60 + 20 + 20 without the unclear one
+
+
+def test_a_phase_without_a_deployment_is_not_added_to_the_reports_it_may_repeat():
+    checks = _daily_checks(
+        ("x", "settled", "08:00", "10", "o1", "d2", "USD"),
+        ("a", "initiated", "08:30", "60", "o1", "d1", "USD"),
+        ("s", "settled", "09:00", "60", "o1", None, "USD"))
+    assert checks["s"] == ("unknown", ["prior_spend_action_unclear"])

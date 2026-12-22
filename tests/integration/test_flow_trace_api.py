@@ -323,3 +323,30 @@ async def test_depth_bounds_respected() -> None:
         assert "d6" not in resp["aggregation_points"]
     finally:
         _restore_flag(routes, "flow_trace_enabled", prev)
+
+
+@pytest.mark.asyncio
+async def test_stored_trace_keeps_transfer_ids_amounts_and_partial_state() -> None:
+    from repositories.repos import TransferRepository, reset_in_memory_stores
+    from value.flow_trace import routes
+
+    reset_in_memory_stores()
+    prev = _enable_flag(routes, "flow_trace_enabled", True)
+    repo = TransferRepository()
+    for tid, frm, to, amount in (("p1", "a", "b", "10"), ("p2", "a", "b", "20"), ("p3", "b", "c", "ten")):
+        await repo.record_transfer(transfer_id=tid, tenant_id="t1", from_entity_id=frm,
+                                   to_entity_id=to, asset_id="USD", amount=amount)
+    try:
+        body = routes.FlowTraceRequest(tenant_id="t1", anchor_entity_id="a")
+        created = await routes.create_trace(body, FakeRequest(), graph=FakeGraph(), producer=FakeProducer())
+        got = await routes.get_trace(created["id"], FakeRequest(), tenant_id="t1")
+        assert (got["partial"], got["partial_reasons"]) == (True, ["amount_unreadable"])
+        paths = (await routes.get_paths(created["id"], FakeRequest(), tenant_id="t1", limit=100))["data"]
+        assert sorted(p["path_edges"] for p in paths) == [["p1", "p3"], ["p2", "p3"]]
+        assert all(p["amounts"][1] == {"transfer_id": "p3", "asset_id": "USD", "amount": "unknown"}
+                   for p in paths)
+        # A trace stored before this was recorded does not claim to be complete.
+        await routes._traces.create({"id": "old", "tenant_id": "t1"})
+        assert (await routes.get_trace("old", FakeRequest(), tenant_id="t1"))["partial"] is None
+    finally:
+        _restore_flag(routes, "flow_trace_enabled", prev)

@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/value/flow_trace/": "sha256:a43f44890fade6c7101b80a3c20d7c011839d856fd7fda96a2b85d619c8ea230"
+  "services/api/value/flow_trace/": "sha256:13d789699b8fefb6856f44bb1392537466a009c479acec41ed45dd73fd96ac85"
 ---
 
 # Flow of Funds Trace
@@ -37,53 +37,68 @@ The Flow of Funds Trace service executes a BFS traversal over the transfer graph
 Given an anchor entity, the traversal engine (`FlowTraceEngine`):
 
 1. Expands the frontier hop by hop, fetching each frontier entity's transfers
-   from `TransferRepository` on demand (`from_entity_id` /`to_entity_id`
-   filtered by `tenant_id`, up to 200 transfers per direction per node)
-2. Executes iterative BFS up to `max_hops` hops in the requested direction
-   (`downstream` follows outbound transfers, `upstream` inbound, `both` runs
-   both expansions from every frontier node)
-3. Skips transfers below `min_amount_usd` when set, and never walks the same
-   directed edge twice
-4. Detects cycles when a transfer lands on an entity already on the current
-   path — the cycle members are recorded and a `round_trip`-tagged path is
-   emitted
-5. Accumulates per-node `total_received_usd` / `total_sent_usd`, then
-   identifies sources, sinks, and aggregation points from those flow totals
-6. Tags paths with pattern labels and scores each path and the overall trace
+   from `TransferRepository` on demand (`from_entity_id` / `to_entity_id`
+   filtered by `tenant_id`, up to 200 transfers per direction per entity)
+2. Runs up to `max_hops` hops in the requested direction (`downstream` follows
+   outbound transfers, `upstream` inbound, `both` reads both sides of every
+   entity it reaches)
+3. Identifies each transfer by its own ID, so two transfers between the same
+   pair are both kept and one seen from both ends counts once
+4. Adds amounts as exact decimals, one total per asset. Assets are never added
+   together
+5. Identifies sources, sinks and aggregation points from those totals
+6. Builds each path from the transfers actually followed, detects cycles, tags
+   the paths and scores each path and the overall trace
+
+An amount that cannot be read, or is negative, is `unknown` and never zero.
+Transfers carry the time Aether recorded them, so a path shows how transfers
+connect and does not claim the order of payment.
 
 ---
 
 ## Traversal Algorithm
 
+First the entities, each read once per side:
+
 ```
-BFS from anchor:
-  visited_edges = set()
-  visited_bfs = {anchor: 0}            # entity → minimum hop reached
-  queue = [(anchor, 0, [anchor], 0.0)] # (entity, hop, path, path_amount)
-
-  while queue:
-    current, hop, path, amt = queue.popleft()
-    if hop >= max_hops: continue
-
-    for transfer in transfers_of(current, direction):   # ≤200/direction
-      neighbor = other_end(transfer)
-      if transfer.amount < min_amount_usd: continue
-      if (current, neighbor) in visited_edges: continue
-      visited_edges.add((current, neighbor))
-      update neighbor.total_received_usd / current.total_sent_usd
-
-      if neighbor in path:
-        cycle_detected = True; record cycle members
-        emit path tagged "round_trip" (downstream direction)
-        continue
-
-      if hop + 1 <= visited_bfs.get(neighbor, ∞):   # allow shorter re-reach
-        visited_bfs[neighbor] = hop + 1
-        queue.append((neighbor, hop + 1, path + [neighbor], amt + transfer.amount))
+hops = {anchor: 0}; frontier = [anchor]
+while frontier:
+  entity = frontier.popleft()
+  if hops[entity] >= max_hops: continue
+  for side in requested sides:
+    for transfer in transfers_of(entity, side):      # at most 200, else partial
+      seen[transfer.id] = transfer
+      if other_end(transfer) not in hops: add it one hop further out
 ```
 
-When no cycle paths were emitted, one terminal path per discovered node is
-built (anchor→node downstream, node→anchor upstream) and tagged.
+Totals come from `seen`, so neither the reading order nor the path limit
+changes them. Then the paths, from the same transfers:
+
+- A path ends where no further transfer was found, at `max_hops`, or on the
+  transfer that returns to an entity already on the path (a cycle). A cycle
+  does not hide the other paths.
+- `path_nodes` runs in the direction the money moved. `path_edges` holds the
+  transfer IDs in the same order, and `amounts` each transfer's own asset and
+  amount.
+- `both` follows money in and money out apart, so no path joins two payers of
+  the same entity.
+- At most 500 paths are kept.
+
+### Totals named USD
+
+`total_received_usd`, `total_sent_usd` and a path's `total_amount_usd` hold
+only USD. A path's total is empty unless every step is a known USD amount. An
+entity's total is empty while a USD amount, or the asset of a transfer, is
+unknown. Aether does not convert currencies here. `min_amount_usd` leaves out
+only readable USD amounts below it, because no other amount can be compared
+with it.
+
+### Partial traces
+
+`partial` is true, with `partial_reasons`, when the trace does not cover
+everything: `hop_limit`, `transfers_per_entity_limit`, `path_limit`, `amount_unreadable`,
+`asset_not_stated` or `transfer_incomplete`. A trace stored before this was
+recorded has `partial: null`.
 
 ---
 
@@ -98,10 +113,10 @@ Tags currently assigned by the traversal engine:
 
 | Tag | Assigned when |
 |---|---|
-| `round_trip` | The path contains (or the trace detected) a cycle |
-| `mule_chain` | The path's node is an identified sink |
-| `dispersion` | The path's node is an identified source that sent > $10,000 |
-| `layering` | The node's inflow and outflow balance within 5% (pass-through behavior) |
+| `round_trip` | This path closes a cycle |
+| `mule_chain` | The path reaches an identified sink |
+| `dispersion` | The path passes an identified source that sent more than $10,000 in USD |
+| `layering` | An entity on the path passed on the same asset within 5% of what it received |
 
 The remaining vocabulary values are reserved for detector- and backend-side
 classification and appear on paths via the shared `FlowTracePath.pattern_tags`
@@ -113,14 +128,19 @@ field.
 
 Identification is **flow-amount based**, not degree based:
 
-- **Source** (injection point): sent > 0 and received = 0, or sent more than
-  2× what it received
-- **Sink** (final recipient): received > 0 and sent = 0, or received more than
-  2× what it sent
-- **Aggregation point** (converging flow): both inflow and outflow non-zero
+- **Source** (injection point): sent and did not receive, or sent more than
+  2× what it received in every asset it moved
+- **Sink** (final recipient): received and did not send, or received more than
+  2× what it sent in every asset it moved
+- **Aggregation point** (converging flow): some asset flowed both in and out
   with a received/sent ratio between 0.5 and 2.0 (pass-through consolidators)
 
-The anchor entity is excluded from source/sink identification.
+An entity that received one asset and sent another is neither source nor sink,
+because the two cannot be compared.
+
+The anchor entity is excluded from source/sink identification. So is an entity
+reached at the hop limit: its own transfers were not read, so the money may have
+moved on.
 
 ## Risk360 handoff
 
@@ -166,6 +186,8 @@ curl -X POST /v1/flow-trace/trace \
   "sink_nodes": ["e-cash-out-3"],
   "aggregation_points": ["e-consolidator-2"],
   "pattern_tags": ["round_trip", "mule_chain"],
+  "partial": false,
+  "partial_reasons": [],
   "risk_score": 78.3,
   "created_at": "2026-06-21T..."
 }
@@ -185,7 +207,7 @@ Pure functions in `services/api/value/flow_trace/scoring.py`; all scores in [0, 
 | Component | Weight | Normalization |
 |---|---|---|
 | Path depth (hops) | 25% | `min(hop_count / 10, 1)` |
-| Total amount | 25% | `min(log1p(amount) / log1p(1_000_000), 1)` |
+| Total amount in USD | 25% | `min(log1p(amount) / log1p(1_000_000), 1)`; when unknown it is left out and the rest is weighed against 75% |
 | Cycle in path | 20% | binary |
 | Passes through sink | 15% | binary |
 | Passes through source | 10% | binary |
@@ -209,7 +231,8 @@ Pure functions in `services/api/value/flow_trace/scoring.py`; all scores in [0, 
 |---|---|---|
 | `max_hops` | 6 | request accepts 1–20; effective value capped at `FLOW_TRACE_MAX_HOPS` (default 10) |
 | `min_amount_usd` | unset | — |
-| Transfers fetched per node per direction | 200 | 200 |
+| Transfers fetched per node per direction | 200 | 200 (more: `partial`) |
+| Paths kept per trace | 500 | 500 (more: `partial`) |
 | Paths returned per `GET /{id}/paths` | 100 | 1000 |
 | Traces returned per `GET /v1/flow-trace` | 50 | 200 |
 

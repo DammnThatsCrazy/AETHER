@@ -146,6 +146,7 @@ async def build_flow_overlay(
     # Aggregate risk across all paths per node
     node_risk: dict[str, list[Optional[float]]] = {}
     edges_seen: dict[tuple[str, str], RiskGraphEdge] = {}
+    edge_transfers: dict[tuple[str, str], set[str]] = {}
 
     source_ids = set(trace.get("source_nodes", []))
     sink_ids = set(trace.get("sink_nodes", []))
@@ -154,11 +155,15 @@ async def build_flow_overlay(
     for path in path_rows:
         path_nodes = path.get("path_nodes", [])
         path_risk = _score(path.get("risk_score"))
+        # Paths stored before transfers were listed by ID count one per path.
+        path_edges = path.get("path_edges") or []
         for node_id in path_nodes:
             node_risk.setdefault(node_id, []).append(path_risk)
         for i in range(len(path_nodes) - 1):
             src, dst = path_nodes[i], path_nodes[i + 1]
             edge_key = (src, dst)
+            transfers = edge_transfers.setdefault(edge_key, set())
+            transfers.add(path_edges[i] if i < len(path_edges) else str(uuid.uuid4()))
             if edge_key not in edges_seen:
                 edges_seen[edge_key] = RiskGraphEdge(
                     id=str(uuid.uuid4()),
@@ -170,7 +175,7 @@ async def build_flow_overlay(
                 )
             else:
                 existing = edges_seen[edge_key]
-                existing.transfer_count += 1
+                existing.transfer_count = len(transfers)
                 if path_risk is not None:
                     existing.risk_score = (
                         path_risk if existing.risk_score is None

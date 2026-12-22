@@ -24,10 +24,10 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/shared/graph-contract.ts": "sha256:dd7dccadacc923dfcfebdcc6474c71cb4f7c9cb05aa2355b5b2fb6e2a8035bba"
-  "services/api/graph/risk_overlay/": "sha256:6166ef8f70865b977a726d5ce739a93d781eefb2db2a52a54dc96de45c5f9cf5"
+  "services/api/graph/risk_overlay/": "sha256:80c1285d591d44fbeca5345f68d6806b7976d974d4887564ba8cb853d43446ac"
   "services/api/intelligence/fraud_networks/": "sha256:d5e8c0a0e46b89c971588b052c48eb357e6187f5d10b5863f902b1a5d77a4240"
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/value/flow_trace/": "sha256:a43f44890fade6c7101b80a3c20d7c011839d856fd7fda96a2b85d619c8ea230"
+  "services/api/value/flow_trace/": "sha256:13d789699b8fefb6856f44bb1392537466a009c479acec41ed45dd73fd96ac85"
 ---
 
 # Fraud Network Architecture
@@ -125,7 +125,9 @@ POST /v1/flow-trace/trace
   │
   ├─ Instantiate FlowTraceEngine(TransferRepository)
   ├─ engine.trace(tenant_id, anchor_entity_id, direction, max_hops)
-  │     BFS traversal
+  │     follow every transfer by its own ID, up to 200 per entity
+  │     list each route, up to 500, and say when the trace is partial
+  │     total each asset apart; only USD enters a USD total
   │     cycle detection
   │     sink / source / aggregation identification
   │     pattern tagging

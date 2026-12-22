@@ -71,6 +71,7 @@ class DeterministicModelProvider(AsyncModelProvider):
         return ModelResponse(
             content=content,
             model=model,
+            requested_model=request.model or None,
             provider=ModelProvider.DETERMINISTIC,
             usage=TokenUsage(
                 input_tokens=self._input_tokens,

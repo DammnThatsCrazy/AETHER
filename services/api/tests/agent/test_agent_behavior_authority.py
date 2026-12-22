@@ -460,3 +460,55 @@ def test_daily_limit_buckets_by_normalized_utc_day():
     # 2026-10-22T01:00+02:00 is 2026-10-21T23:00Z: the previous UTC day.
     other_day = act("p3", amount="60.00", at="2026-10-22T01:00:00+02:00")
     assert check_action(second, [grant], [other_day, second]).status == INSIDE
+
+
+# ── One currency per limit (repair 1c) ─────────────────────────────────────
+
+
+def _daily(limit="100", **scope):
+    return {**GRANT, "scope": {"daily_limit": limit, **scope}}
+
+
+def _earlier(amount, asset, n=0):
+    return act(f"p{n}", amount, "2026-10-22T08:00:00Z", asset=asset)
+
+
+def test_yen_spent_earlier_does_not_use_up_a_dollar_limit():
+    r = check_action(act(), [_daily()], [_earlier("1000", "JPY")])
+    assert r.status == INSIDE and r.reasons == []
+
+
+def test_earlier_dollars_still_count():                              # control
+    r = check_action(act(), [_daily()], [_earlier("90", "USD")])
+    assert r.status == OUTSIDE and r.reasons == ["daily_limit_exceeded"]
+
+
+def test_an_earlier_spend_without_a_currency_is_noted_not_added():
+    small = check_action(act(), [_daily()], [_earlier("10", None)])
+    assert small.status == INSIDE and "prior_spend_currency_unknown" in small.notes
+    large = check_action(act(), [_daily()], [_earlier("90", None)])
+    assert large.status == UNKNOWN and large.reasons == ["prior_spend_currency_unknown"]
+    sure = check_action(act(), [_daily()], [_earlier("90", None), _earlier("90", "USD", 1)])
+    assert sure.status == OUTSIDE and sure.reasons == ["daily_limit_exceeded"]
+
+
+def test_a_spend_without_a_currency_cannot_be_added_to_earlier_ones():
+    r = check_action(act(asset=None), [_daily()], [_earlier("90", "USD")])
+    assert r.status == UNKNOWN and r.reasons == ["spend_currency_unknown"]
+    alone = check_action(act("a2", "120", asset=None), [_daily()], [])
+    assert alone.status == OUTSIDE and alone.reasons == ["daily_limit_exceeded"]
+
+
+def test_a_limit_without_a_stated_currency_is_noted():
+    assert "limit_currency_not_stated" in check_action(act(), [_daily()]).notes
+    assert "limit_currency_not_stated" in check_action(act(), [_daily(asset_allowlist=["USD", "EUR"])]).notes
+    assert "limit_currency_not_stated" not in check_action(act(), [_daily(asset_allowlist=["USD"])]).notes
+    no_limit = {**GRANT, "scope": {"actions": ["purchase"]}}
+    assert "limit_currency_not_stated" not in check_action(act(), [no_limit]).notes
+
+
+def test_currency_codes_match_in_any_letter_case():
+    r = check_action(act(asset="usd"), [_daily(asset_allowlist=["USD"])], [_earlier("90", " Usd")])
+    assert r.reasons == ["daily_limit_exceeded"]
+    # An address is not a code: its letter case can matter.
+    assert check_action(act(asset="0xAb"), [_daily(asset_allowlist=["0xab"])]).reasons == ["asset_not_allowlisted"]
