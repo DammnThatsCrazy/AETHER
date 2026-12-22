@@ -11,7 +11,7 @@ estimated_read_minutes: 6
 toc_depth: 2
 source_files: [services/api/governance/kyber/identity/lifecycle.py, services/api/governance/kyber/identity/principals.py, services/api/governance/kyber/identity/directory_sync.py]
 source_hashes:
-  "services/api/governance/kyber/identity/directory_sync.py": "sha256:3b19c32b5737dc981851ebd8492aed842ffe30264dd641b6d00e9de712959e63"
+  "services/api/governance/kyber/identity/directory_sync.py": "sha256:b91266974ffbde437cdc285409d54ee210c1af74fde83b1d615a8fea20544f96"
   "services/api/governance/kyber/identity/lifecycle.py": "sha256:e88a66c1d7699f88c3a3d8c24eae7a0c0a13c52ab8425e4b96eac326ba39a315"
   "services/api/governance/kyber/identity/principals.py": "sha256:cfdbb385209075457b91636925f96f66347ee39c1c34b139dcbf08d31bee8e5e"
 ---

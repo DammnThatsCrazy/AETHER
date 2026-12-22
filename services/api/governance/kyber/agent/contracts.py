@@ -17,7 +17,9 @@ OWNER_ROLE_TEMPLATE = "founder_operator"
 
 ActionKind = Literal["request", "external"]
 ActionStatus = Literal[
-    "pending", "approved", "rejected", "cancelled", "expired", "running", "succeeded", "failed", "unknown"
+    "pending", "approved", "rejected", "cancelled", "expired", "running", "succeeded", "failed",
+    "unverified",  # a command ran, and its own checks have not confirmed the result
+    "unknown",
 ]
 
 
@@ -86,3 +88,5 @@ class AgentCaller:
     approval: Optional[AgentAction] = None
     #: True on the few routes that only prepare or describe a change.
     preparing: bool = False
+    #: Where the approved command ended, when the request ran one.
+    command_status: Optional[str] = None

@@ -568,29 +568,28 @@ async def get_delegations(
     """Delegations granted by, or received by, this entity."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    # DelegationRepository has no adjustable-limit read for either side —
-    # both enforce a fixed internal cap (200) — so this is heuristic-only,
-    # reported per list since granted/received are independently capped.
+    # Each list is capped on its own, except active received grants: active_for
+    # reads every page. One row past the cap tells a full list from a cut one.
     delegations_cap = 200
+    received_limit: Optional[int] = delegations_cap
     granted: list = []
     received: list = []
     granted_truncated = False
     received_truncated = False
     if role in ("grantor", "both"):
         granted = await repo.find_many(
-            filters={"grantor_entity_id": user_id, "tenant_id": tenant.tenant_id}, limit=delegations_cap,
+            filters={"grantor_entity_id": user_id, "tenant_id": tenant.tenant_id}, limit=delegations_cap + 1,
         )
-        granted_truncated = len(granted) == delegations_cap
+        granted_truncated = len(granted) > delegations_cap
+        granted = granted[:delegations_cap]
     if role in ("grantee", "both"):
         if active:
-            # active_for() further filters to active-only after its own
-            # internal 200-row fetch, so the post-filter count is a weaker
-            # signal than usual — still the best available without touching
-            # DelegationRepository (out of scope for this change).
+            received_limit = None
             received = await repo.active_for(user_id, tenant.tenant_id)
         else:
-            received = await repo.find_many(filters={"grantee_entity_id": user_id, "tenant_id": tenant.tenant_id}, limit=delegations_cap)
-        received_truncated = len(received) == delegations_cap
+            received = await repo.find_many(filters={"grantee_entity_id": user_id, "tenant_id": tenant.tenant_id}, limit=delegations_cap + 1)
+            received_truncated = len(received) > delegations_cap
+            received = received[:delegations_cap]
     return APIResponse(
         data={
             "user_id": user_id,
@@ -599,7 +598,7 @@ async def get_delegations(
         },
         meta={
             "granted": {"limit": delegations_cap, "returned": len(granted), "truncated": granted_truncated, "has_more": granted_truncated},
-            "received": {"limit": delegations_cap, "returned": len(received), "truncated": received_truncated, "has_more": received_truncated},
+            "received": {"limit": received_limit, "returned": len(received), "truncated": received_truncated, "has_more": received_truncated},
         },
     ).to_dict()
 

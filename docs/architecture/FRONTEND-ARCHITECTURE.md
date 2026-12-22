@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:428e27b8502dc3e521796820593ee0c6fa113b75503d6226d6dff85250bbd5de"
-  "apps/kyber-web/src/": "sha256:c7efeba90c79107f653cdfd08eca2fce692e42b7f7aad5bdeeb60f01f7642bc1"
+  "apps/kyber-web/src/": "sha256:bb1c28c2ae3d9e7ce6da683ed68b28cf762bebb67b3760ee2e45c20691142161"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
 
@@ -1106,7 +1106,9 @@ The **Platform agent** page (`/platform-agent`, under Waiting on you) is where t
 owner approves or declines each change the agent asks for, connects it and cuts
 it off. It shows what Aether recorded beside the agent's own words, sends the
 recorded digest with the decision, and offers a fresh Google sign-in when the
-backend asks for one. A new key is held in memory and shown once.
+backend asks for one. A new key is held in memory and shown once. Waiting requests
+are read apart from the history, oldest first; past 500 the page says it shows the
+oldest and brings in newer ones as those are decided.
 
 The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
 search over every tenant's entities (`/v1/kyber/graph/entities/search`), with

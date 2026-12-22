@@ -49,8 +49,23 @@ const data = <T>(schema: z.ZodType<T>) => (raw: unknown): T => z.object({ data: 
 export const fetchAgentKeys = (signal?: AbortSignal): Promise<AgentKey[]> =>
   requestJson(`${BASE}/keys`, data(z.array(keySchema)), { signal });
 
-export const fetchAgentActions = (signal?: AbortSignal): Promise<AgentAction[]> =>
-  requestJson(`${BASE}/actions`, data(z.array(actionSchema)), { signal });
+/** The most waiting requests Aether returns at once, oldest first. */
+export const PENDING_PAGE = 500;
+
+/**
+ * What waits for the owner, and the recent history. They are asked for
+ * separately so that newer requests can never push a waiting one off the page.
+ */
+export const fetchAgentActions = async (
+  signal?: AbortSignal,
+): Promise<{ waiting: AgentAction[]; past: AgentAction[] }> => {
+  const list = data(z.array(actionSchema));
+  const [waiting, recent] = await Promise.all([
+    requestJson(`${BASE}/actions?status=pending&limit=${PENDING_PAGE}`, list, { signal }),
+    requestJson(`${BASE}/actions`, list, { signal }),
+  ]);
+  return { waiting, past: recent.filter((a) => a.status !== 'pending') };
+};
 
 /** The returned key is shown once; Aether keeps only a fingerprint of it. */
 export const createAgentKey = (): Promise<string> =>

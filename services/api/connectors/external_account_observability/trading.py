@@ -26,12 +26,13 @@ import hashlib
 import json
 import re
 from decimal import Decimal, InvalidOperation
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from graph.web3.trading_platforms import MAX_ROUTE_STEPS, ROUTE_ROLES
+from shared.temporal.instant import MIN_INSTANT
 
 ObservationKind = Literal[
     "control", "seat", "review", "follow_up", "session", "strategy", "watch",
@@ -539,7 +540,7 @@ def observed_instant(value: Any) -> Optional[datetime]:
 
 def instant_sort_key(row: dict[str, Any]) -> tuple[datetime, str]:
     """Newest-first sort key: the observed instant, then the observation id."""
-    return (observed_instant(row.get("observed_at")) or datetime.min.replace(tzinfo=timezone.utc),
+    return (observed_instant(row.get("observed_at")) or MIN_INSTANT,
             str(row.get("observation_id") or ""))
 
 

@@ -3062,6 +3062,15 @@ class AgentExecutionRepository(BaseRepository):
         return results
 
 
+def delegation_in_force(grant: dict, now: datetime) -> bool:
+    """Whether a grant is active at ``now``. Times are compared as moments, and a
+    time that cannot be read never makes a grant active."""
+    starts, ends = (coerce_utc_lenient(grant.get(k)) for k in ("starts_at", "ends_at"))
+    started = not grant.get("starts_at") or (starts is not None and starts <= now)
+    open_ended = not grant.get("ends_at") or (ends is not None and ends > now)
+    return not grant.get("revoked_at") and started and open_ended
+
+
 class DelegationRepository(BaseRepository):
     """Scoped, time-bound, revocable entity-to-entity delegations.
 
@@ -3145,15 +3154,7 @@ class DelegationRepository(BaseRepository):
                 return cached
 
         now = utc_now()
-
-        def in_force(grant: dict) -> bool:
-            # A time that cannot be read never makes a grant active.
-            starts, ends = (coerce_utc_lenient(grant.get(k)) for k in ("starts_at", "ends_at"))
-            started = not grant.get("starts_at") or (starts is not None and starts <= now)
-            open_ended = not grant.get("ends_at") or (ends is not None and ends > now)
-            return not grant.get("revoked_at") and started and open_ended
-
-        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if in_force(g)]
+        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
 
         if self._cache is not None:
             await self._cache.set_json(cache_key, active, TTL.SHORT)

@@ -325,7 +325,8 @@ async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
     return compose_behavior_read_model(inputs, agent_ref, queued_reviews=reviews)
 
 
-PRINCIPAL_AGENTS_CAP = 25
+PRINCIPAL_AGENTS_CAP = 25       # agents whose activity is read
+PRINCIPAL_AGENTS_LISTED = 100   # agents returned
 GRANT_READ_PAGE = 100
 
 
@@ -422,6 +423,12 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
         if not agent["activity_loaded"]:
             agent["decisions"] = agent["usual_disposition"] = None
     data["agents_total"] = len(data["agents"])
+    if data["agents_total"] > PRINCIPAL_AGENTS_LISTED:
+        truncated = True
+        # Agents whose activity was read by grant stay; the rest fill up in name order.
+        kept = sorted(data["agents"], key=lambda a: (a["agent_ref"] not in runtime_refs, a["agent_ref"]))
+        data["agents"] = sorted(kept[:PRINCIPAL_AGENTS_LISTED], key=lambda a: a["agent_ref"])
     data["source_truncated"] = truncated
-    data["agents_capped_at"] = PRINCIPAL_AGENTS_CAP
+    data["agents_capped_at"] = PRINCIPAL_AGENTS_LISTED
+    data["activity_capped_at"] = PRINCIPAL_AGENTS_CAP
     return data

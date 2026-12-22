@@ -14,6 +14,7 @@ import {
   decideAgentAction,
   fetchAgentActions,
   fetchAgentKeys,
+  PENDING_PAGE,
   revokeAgentKey,
   type AgentAction,
 } from '@kyber/features/platform-agent';
@@ -26,6 +27,7 @@ const STATUS: Record<string, { label: string; variant: 'default' | 'success' | '
   running: { label: 'Running', variant: 'warning' },
   succeeded: { label: 'Done', variant: 'success' },
   failed: { label: 'Failed', variant: 'danger' },
+  unverified: { label: 'Ran, result not confirmed', variant: 'warning' },
   unknown: { label: 'Outcome unknown, check it', variant: 'danger' },
   rejected: { label: 'Declined', variant: 'default' },
   cancelled: { label: 'Withdrawn', variant: 'default' },
@@ -71,9 +73,7 @@ export function PlatformAgentPage() {
     [actions, keys],
   );
 
-  const all = actions.data ?? [];
-  const waiting = all.filter((a) => a.status === 'pending');
-  const past = all.filter((a) => a.status !== 'pending');
+  const { waiting, past } = actions.data ?? { waiting: [], past: [] };
   const live = (keys.data ?? []).filter((k) => !k.revoked_at);
   const needsSignIn = error !== null && /step-up/i.test(error);
 
@@ -107,6 +107,11 @@ export function PlatformAgentPage() {
         emptyDescription="Changes the agent wants to make appear here for you to approve or decline."
         onRetry={() => void actions.refresh()}
       >
+        {waiting.length >= PENDING_PAGE && (
+          <p className="text-xs text-warning">
+            Showing the {PENDING_PAGE} oldest. Newer requests appear as you decide these.
+          </p>
+        )}
         {waiting.map((action) => (
           <SecurityCard key={action.action_id} title={action.title}>
             <div className="space-y-2 text-xs" data-testid="agent-action">

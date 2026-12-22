@@ -708,6 +708,22 @@ async def test_privileged_principal_is_denied_when_strict_sync_is_required(
     assert reason == "directory_sync_unconfigured"
 
 
+async def test_directory_sync_offboards_an_absent_person_but_never_the_agent(principals, monkeypatch):
+    async def absent(_email):
+        return None
+
+    monkeypatch.setattr(directory_sync_service, "is_configured", lambda: True)
+    monkeypatch.setattr(directory_sync_service, "_fetch_directory_user", absent)
+    person = await _active_principal(principals)
+    agent = await principals.create_agent_principal(name="Agent", created_by="founder", environment="local")
+    counts = await directory_sync_service.reconcile_all()
+    assert (counts["checked"], counts["offboarded"], counts["errors"]) == (1, 1, 0)
+    assert (await principals.get_by_operator_id(person.operator_id)).employment_status == "offboarded"
+    result = await directory_sync_service.reconcile_principal(agent.operator_id)
+    assert (result.action, result.reason) == ("skipped", "not_a_person")
+    assert (await principals.get_by_operator_id(agent.operator_id)).is_active
+
+
 async def test_unconfigured_reconcile_does_not_mark_a_principal_fresh(principals):
     principal = await _active_principal(principals, templates=["observer"])
     result = await directory_sync_service.reconcile_principal(principal.operator_id)

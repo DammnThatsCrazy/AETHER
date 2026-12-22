@@ -14,9 +14,14 @@ const action = (over: Record<string, unknown> = {}) => ({
 const BASE = '/v1/kyber/agent';
 
 /** Specific routes first: the stub answers with the first pattern that matches. */
-const open = (actions: unknown[], extra: Record<string, StubRoute> = {}) =>
+const open = (actions: { status: string }[], extra: Record<string, StubRoute> = {}) =>
   renderWithAuth(<PlatformAgentPage />, {
-    extraRoutes: { ...extra, [`${BASE}/actions`]: { body: { data: actions } }, [`${BASE}/keys`]: { body: { data: [] } } },
+    extraRoutes: {
+      ...extra,
+      [`${BASE}/actions?status=pending`]: { body: { data: actions.filter((a) => a.status === 'pending') } },
+      [`${BASE}/actions`]: { body: { data: actions } },
+      [`${BASE}/keys`]: { body: { data: [] } },
+    },
   });
 
 afterEach(() => {
@@ -46,10 +51,22 @@ describe('PlatformAgentPage', () => {
     expect(await screen.findByRole('button', { name: 'Confirm it is me' })).toBeInTheDocument();
   });
 
-  it('never draws an unknown outcome as done', async () => {
-    open([action({ status: 'unknown' })]);
-    expect(await screen.findByText('Outcome unknown, check it')).toBeInTheDocument();
+  it.each([
+    ['unknown', 'Outcome unknown, check it'],
+    ['unverified', 'Ran, result not confirmed'],
+  ])('never draws an %s outcome as done', async (status, label) => {
+    open([action({ status })]);
+    expect(await screen.findByText(label)).toBeInTheDocument();
     expect(screen.queryByText('Done')).not.toBeInTheDocument();
+  });
+
+  it('still shows a waiting request that newer ones have pushed out of the history', async () => {
+    open([action({ action_id: 'kaa_2', title: 'Newer', status: 'succeeded' })], {
+      'status=pending': { body: { data: [action({ title: 'Older, still waiting' })] } },
+    });
+    expect(await screen.findByText('Older, still waiting')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByText('Newer')).toBeInTheDocument();
   });
 
   it('offers to connect an agent when none is connected', async () => {

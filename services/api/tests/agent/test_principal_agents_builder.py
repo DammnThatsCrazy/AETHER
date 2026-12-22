@@ -47,7 +47,7 @@ async def test_only_this_tenants_active_grants_link_agents(monkeypatch):
     assert all(a["link_basis"] == "recorded_grant" for a in data["agents"])
     assert data["identity_merge"] == "not_performed"
     assert data["source_truncated"] is True
-    assert data["agents_capped_at"] == behavior_read_model.PRINCIPAL_AGENTS_CAP
+    assert data["activity_capped_at"] == behavior_read_model.PRINCIPAL_AGENTS_CAP
 
 
 class PagedGrants:
@@ -91,3 +91,23 @@ async def test_more_than_100_grants_are_read_for_a_person(monkeypatch):
     monkeypatch.setattr(behavior_read_model, "load_behavior_facts", fake_load)
     data = await behavior_read_model.build_principal_agents(T, "person-1", grants_repo=grants)
     assert [a["agent_ref"] for a in data["agents"]] == ["agent-000", "agent-late"]
+
+
+async def test_the_list_is_bounded_and_says_so(monkeypatch):
+    data = await _build(monkeypatch, 130, 130)
+    assert len(data["agents"]) == data["agents_capped_at"] == 100
+    assert data["agents_total"] == 130 and data["source_truncated"] is True
+    assert data["activity_capped_at"] == 25 == sum(a["activity_loaded"] for a in data["agents"])
+
+
+async def test_agents_whose_work_was_read_are_never_cut_from_the_list(monkeypatch):
+    monkeypatch.setattr(behavior_read_model, "PRINCIPAL_AGENTS_LISTED", 3)
+
+    async def fake_load(tenant_id, ref):
+        # Four agents only named in the facts sort ahead of the one with a grant.
+        return [_fact(1, ref), *[_fact(i, f"a-named-{i}", "person-1") for i in range(2, 6)]], False
+
+    monkeypatch.setattr(behavior_read_model, "load_behavior_facts", fake_load)
+    data = await behavior_read_model.build_principal_agents(T, "person-1", grants_repo=PagedGrants(1, 1))
+    assert [a["agent_ref"] for a in data["agents"]] == ["a-named-2", "a-named-3", "agent-000"]
+    assert data["agents_total"] == 5 and data["source_truncated"] is True

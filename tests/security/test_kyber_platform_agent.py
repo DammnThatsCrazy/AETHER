@@ -278,6 +278,65 @@ async def test_a_tenant_command_runs_once_the_owner_approves_it(world: World):
     assert ran.status_code == 200, ran.text
     assert (await jobs.get_job(TENANT, job["id"]))["status"] != "failed"
 
+    # The record follows the command's own checks, now and when they run again.
+    async def recorded() -> dict:
+        return (await world.call("owner", "GET", f"/v1/kyber/agent/actions/{action['action_id']}")).json()["data"]
+
+    from governance.kyber.agent.service import agent_service
+    from governance.kyber.ops.commands import command_service
+
+    assert (await recorded())["status"] == "succeeded"
+    row = await agent_service._actions.find_by_id(action["action_id"])
+    await agent_service._actions.update(action["action_id"], {**row, "status": "unverified"})
+    stored = await command_service.require(command["command_id"])
+    stored.status = "executed_unverified"
+    await command_service._persist(stored)
+    checked = await world.call("agent", "POST", f"{path}/verify", headers=head)
+    assert checked.status_code == 200, checked.text
+    assert (await recorded())["status"] == "succeeded"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command,recorded", [
+    ("verified", "succeeded"), ("executed_unverified", "unverified"), ("failed", "failed"),
+    ("executing", "unverified"),
+])
+async def test_an_action_ends_as_its_command_did(world: World, monkeypatch: pytest.MonkeyPatch, command, recorded):
+    from types import SimpleNamespace
+
+    from governance.kyber.agent import gate, service
+
+    seen: list = []
+
+    async def finish(action, status, outcome):
+        seen.append((status, outcome))
+        return action
+
+    monkeypatch.setattr(service.agent_service, "finish", finish)
+    caller = gate.AgentCaller(key=None, session=None, approval=SimpleNamespace(status="running", action_id="kaa_x"))
+    request = SimpleNamespace(state=SimpleNamespace(kyber_agent=caller))
+    gate.note_command(request, command)
+    await gate.finish(request, 200)
+    assert seen == [(recorded, {"http_status": 200, "command_status": command})]
+
+
+@pytest.mark.asyncio
+async def test_raw_customer_data_needs_an_approval_even_to_read(world: World):
+    path, head = "/v1/kyber/imports/imp_missing", {"X-Kyber-Tenant": TENANT}
+    # The agent can open the scope itself, so the scope alone must not be enough.
+    scope = await world.call("agent", "POST", "/v1/kyber/scopes", json={
+        "tenant_id": TENANT, "purpose": "incident_response", "reason": "looking into a failure",
+        "disclosure_level": 5})
+    assert scope.status_code == 200, scope.text
+    refused = await world.call("agent", "GET", path, headers=head)
+    assert refused.status_code == 403 and "approval_required" in refused.text, refused.text
+    asked = await world.ask("GET", path, tenant=TENANT)
+    assert asked.status_code == 200 and asked.json()["data"]["needs_confirmation"], asked.text
+    assert (await world.decide(asked.json()["data"])).status_code == 200
+    allowed = {**head, "X-Kyber-Approval": asked.json()["data"]["action_id"]}
+    assert (await world.call("agent", "GET", path, headers=allowed)).status_code == 404
+    assert (await world.call("agent", "GET", path, headers=allowed)).status_code == 403
+
 
 @pytest.mark.asyncio
 async def test_a_person_can_open_a_scope_that_reaches_a_tenant_command(world: World):
@@ -300,6 +359,34 @@ async def test_an_outside_change_is_claimed_once_and_reported(world: World):
     assert (await world.call("agent", "POST", f"{base}/claim")).status_code == 403
     done = await world.call("agent", "POST", f"{base}/result", json={"status": "succeeded", "detail": "merged"})
     assert done.json()["data"]["status"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_newer_requests_never_push_a_waiting_one_out_of_reach(world: World, monkeypatch: pytest.MonkeyPatch):
+    from datetime import datetime, timedelta, timezone
+
+    from governance.kyber.agent.service import PENDING_DAYS, agent_service
+
+    now = datetime.now(timezone.utc)
+
+    async def titles(who: str) -> list[str]:
+        got = await world.call(who, "GET", "/v1/kyber/agent/actions", params={"status": "pending", "limit": 2})
+        assert got.status_code == 200, got.text
+        return [a["request"]["path"][-1] for a in got.json()["data"]]
+
+    asked = []
+    for n in range(5):
+        made = await world.ask("DELETE", f"/v1/admin/tenants/ten_{n}")
+        assert made.status_code == 200, made.text
+        asked.append(made.json()["data"])
+        row = await agent_service._actions.find_by_id(asked[n]["action_id"])
+        # The first two lapse a day from now, the rest later.
+        lapses = now + timedelta(days=1 if n < 2 else PENDING_DAYS + 5)
+        await agent_service._actions.update(asked[n]["action_id"], {
+            **row, "created_at": (now + timedelta(minutes=n)).isoformat(), "expires_at": lapses.isoformat()})
+    assert await titles("owner") == await titles("agent") == ["0", "1"]
+    monkeypatch.setattr(agent_service, "_now", lambda: now + timedelta(days=2))
+    assert [a.request["path"][-1] for a in await agent_service.list(status="pending", limit=2)] == ["2", "3"]
 
 
 @pytest.mark.asyncio

@@ -80,3 +80,50 @@ async def test_revoked_and_expired_grants_stay_inactive():
     await repo.revoke("revoked", "person-1")
     assert await _active(repo) == {"open"}
     assert len(await repo.history_for(AGENT, T)) == 3
+
+
+async def test_every_place_that_counts_active_grants_compares_moments(monkeypatch):
+    import actions.agent.economic as economic
+    from identity.profile import aggregator
+
+    for module in (economic, aggregator):
+        monkeypatch.setattr(module, "utc_now", lambda: NOW)
+    repo = DelegationRepository()
+    for ref, starts, ends in (
+        ("started", "2026-12-22T10:30:00+02:00", None),                 # 08:30Z
+        ("not-yet", "2026-12-22T08:30:00-02:00", None),                 # 10:30Z
+        ("ended", "2026-01-01T00:00:00Z", "2026-12-22T10:30:00+02:00"),
+        ("still-open", "2026-01-01T00:00:00Z", "2026-12-22T08:30:00-02:00"),
+        ("bad-end", "2026-01-01T00:00:00Z", "whenever"),
+    ):
+        await repo.grant(ref, T, AGENT, f"to-{ref}", {}, starts_at=starts, ends_at=ends)
+    profile = aggregator.Profile360Aggregator(delegation_repo=repo)
+    counts = (await profile.summary(AGENT, T))["snapshot"]["counts"]
+    assert (counts["delegations_granted"], counts["active_delegations_granted"]) == (5, 2)
+    edges = {e["to"]: e["active"] for e in (await profile.relationships(AGENT, T))["items"] if e["type"] == "delegation"}
+    assert {to for to, active in edges.items() if active} == {"to-started", "to-still-open"}
+    views = economic.AgentEconomicViews(payment_intents=None, settlements=None, delegations=repo, identities=None)
+    assert (await views.delegation_policy_view(AGENT, T))["granted_delegation_count"] == 2
+
+
+@pytest.mark.parametrize("count", [200, 201])
+async def test_the_profile_list_says_it_is_cut_short_only_when_it_is(count):
+    from types import SimpleNamespace
+
+    from identity.profile.routes import get_delegations
+
+    repo = DelegationRepository()
+    for i in range(count):
+        await _grant(repo, f"g{i}")
+    tenant = SimpleNamespace(tenant_id=T, require_permission=lambda _: None)
+    request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
+
+    async def read(user, role, active):
+        return await get_delegations(user, request, role=role, active=active, repo=repo)
+
+    active = await read(AGENT, "grantee", True)              # every page is read, so nothing is missing
+    assert len(active["data"]["received"]) == active["meta"]["received"]["returned"] == count
+    assert active["meta"]["received"]["truncated"] is active["meta"]["received"]["has_more"] is False
+    for answer, side in ((await read(AGENT, "grantee", False), "received"), (await read("person-1", "grantor", True), "granted")):
+        assert len(answer["data"][side]) == 200
+        assert answer["meta"][side]["truncated"] is (count > 200)

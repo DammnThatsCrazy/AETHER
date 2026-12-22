@@ -331,8 +331,8 @@ it is revoked, or once the founder who created it is no longer an active
 founder.
 
 **Reading** needs nothing more, within the `platform_agent` template. A tenant
-still needs an open scope with a purpose and reason, and raw evidence (D5) needs
-an approval. `PREPARING_ROUTES` lists the few POSTs it may send unapproved:
+still needs an open scope with a purpose and reason, and a route declared as raw
+evidence (D5) needs an approval, checked at admission whatever its handler asks. `PREPARING_ROUTES` lists the few POSTs it may send unapproved:
 opening a scope, drafting, dry-running and verifying a command, and filing its
 own requests.
 
@@ -345,10 +345,14 @@ own requests.
    recorded, apart from the agent's own words, and the decision names its
    digest. Class 4 and above, any undeclared changing route, raw evidence and
    every outside operation except a merge need a fresh step-up.
+   Waiting requests are listed oldest first and apart from the history, so newer
+   ones cannot push one out of the owner's reach.
 3. The agent sends that request with `X-Kyber-Approval`. Any difference is
    refused. An approval works once and lasts 24 hours; a request waits 7 days. A
    command that changed after approval is refused. An answer of 500 or above, or
-   none, is recorded as `unknown` and is never retried on the same approval.
+   none, is recorded as `unknown` and is never retried on the same approval. A
+   command's record follows the command: `failed` if it failed, `unverified` until
+   its own checks pass, and `succeeded` once they do.
 
 Aether cannot carry out an outside operation. The agent's host claims the
 approval, does the work with its own credentials and reports the result, so

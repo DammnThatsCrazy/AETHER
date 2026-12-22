@@ -231,8 +231,9 @@ async def reconcile_orders(
     Every row is consent-rechecked like the activity read. Amounts are as
     reported and are not independently verified.
     """
-    from datetime import timezone
     from decimal import Context, Decimal, Inexact
+
+    from shared.temporal.instant import MIN_INSTANT
 
     from config.settings import settings
     from connectors.external_account_observability.trading import (
@@ -247,7 +248,7 @@ async def reconcile_orders(
     # stored before the bound makes its order's amounts indeterminate rather
     # than rounded or dropped to zero.
     exact = Context(prec=100, traps=[Inexact])
-    epoch = datetime.min.replace(tzinfo=timezone.utc)
+    epoch = MIN_INSTANT
 
     window = {"from_exclusive": after.isoformat() if after else None,
               "to_exclusive": before.isoformat() if before else None,

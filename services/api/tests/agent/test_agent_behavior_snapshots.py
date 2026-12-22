@@ -260,10 +260,16 @@ def delete_as(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_signed_in_admin_deletes_all_or_only_older_snapshots(delete_as):
+async def test_a_signed_in_admin_deletes_all_or_only_older_snapshots(delete_as, monkeypatch):
+    import actions.agent.deployment_routes as routes
+
+    logged = []
+    monkeypatch.setattr(routes.logger, "info", lambda message, extra=None: logged.append(extra))
     repo, rows = await _store(30)
     assert await delete_as(before=rows[10]["window_end"]) == {"agent_ref": "a1", "deleted": 10}
     assert await delete_as() == {"agent_ref": "a1", "deleted": 20}
+    assert [(e["agent_ref"], e["before"], e["deleted"]) for e in logged] == [
+        ("a1", rows[10]["window_end"], 10), ("a1", None, 20)]
     assert await _left(repo) == 0
 
 
