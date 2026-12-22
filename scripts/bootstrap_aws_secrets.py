@@ -53,6 +53,14 @@ Secret paths (stored as individual SecretString, matching Terraform):
                                       (manual — from Stripe Dashboard)
     aether/kyber-google-client-id     (manual — from Google Cloud OAuth)
     aether/kyber-google-client-secret (manual — from Google Cloud OAuth)
+    aether/work-evidence-signing-key  (generated — Work Evidence verdict signing)
+    aether/serpapi-api-key            (manual — from SerpAPI)
+    aether/dataforseo-login           (manual — from DataForSEO)
+    aether/dataforseo-password        (manual — from DataForSEO)
+    aether/dune-api-key               (manual — from Dune)
+
+The last five are optional feature keys. Tasks mount one only when the
+Terraform profile lists it in feature_secrets_enabled.
 """
 
 from __future__ import annotations
@@ -92,6 +100,11 @@ _ENV_VAR_TO_SECRET_PATH: dict[str, str] = {
     "STRIPE_PRICE_DELTA_ANNUAL": "stripe-price-delta-annual",
     "KYBER_GOOGLE_CLIENT_ID": "kyber-google-client-id",
     "KYBER_GOOGLE_CLIENT_SECRET": "kyber-google-client-secret",
+    "WORK_EVIDENCE_SIGNING_KEY": "work-evidence-signing-key",
+    "SERPAPI_API_KEY": "serpapi-api-key",
+    "DATAFORSEO_LOGIN": "dataforseo-login",
+    "DATAFORSEO_PASSWORD": "dataforseo-password",
+    "DUNE_API_KEY": "dune-api-key",
 }
 
 # These are generated automatically; others must be supplied manually.
@@ -105,6 +118,7 @@ _AUTO_GENERATED = {
     "IDENTITY_VERIFICATION_TOKEN_KEY",
     "IDENTITY_VERIFICATION_TOKEN_KEY_PREVIOUS",
     "ORACLE_SIGNER_PRIVATE_KEY",
+    "WORK_EVIDENCE_SIGNING_KEY",
 }
 
 _STRIPE_PRICE_ENV_VARS = (
@@ -163,6 +177,7 @@ def _generate_all() -> dict[str, str]:
         "EXTRACTION_CANARY_SEED": secrets.token_urlsafe(32),
         "SDK_CONFIG_SECRET": secrets.token_urlsafe(48),
         "ORACLE_SIGNER_PRIVATE_KEY": _generate_eth_private_key(),
+        "WORK_EVIDENCE_SIGNING_KEY": secrets.token_urlsafe(48),
     }
 
 

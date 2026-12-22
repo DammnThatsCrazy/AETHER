@@ -203,6 +203,21 @@ run "staging_profile_plan" {
     skip_aurora                  = true
     log_retention_days           = 3
     stripe_annual_prices_enabled = true
+    feature_secrets_enabled      = ["work-evidence-signing-key", "dune-api-key"]
+  }
+
+  # Optional feature keys are mounted exactly as listed, in every lane: a
+  # listed key reaches the tasks and an unlisted stub never becomes a task
+  # dependency.
+  assert {
+    condition = alltrue([
+      contains(module.ecs.backend_secret_environment_names, "WORK_EVIDENCE_SIGNING_KEY"),
+      contains(module.ecs.backend_secret_environment_names, "DUNE_API_KEY"),
+      !contains(module.ecs.backend_secret_environment_names, "SERPAPI_API_KEY"),
+      !contains(module.ecs.backend_secret_environment_names, "DATAFORSEO_LOGIN"),
+      !contains(module.ecs.backend_secret_environment_names, "DATAFORSEO_PASSWORD"),
+    ])
+    error_message = "Staging does not mount exactly the feature key secrets listed in feature_secrets_enabled."
   }
 
   # Full staging does not run Stripe billing, so the yearly flag the staging
@@ -694,13 +709,23 @@ run "production_profile_plan" {
   command = plan
 
   variables {
-    deployment_profile  = "production"
-    environment         = "production"
-    network_egress_mode = null
-    aurora_min_acu      = 0.5
-    aurora_max_acu      = 4
-    log_retention_days  = 3
-    skip_aurora         = false
+    deployment_profile      = "production"
+    environment             = "production"
+    network_egress_mode     = null
+    aurora_min_acu          = 0.5
+    aurora_max_acu          = 4
+    log_retention_days      = 3
+    skip_aurora             = false
+    feature_secrets_enabled = []
+  }
+
+  # The production profile lists no optional feature keys (a unit test pins
+  # profiles/production.tfvars), so its tasks mount none.
+  assert {
+    condition = length(setintersection(toset(module.ecs.backend_secret_environment_names), toset([
+      "WORK_EVIDENCE_SIGNING_KEY", "SERPAPI_API_KEY", "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "DUNE_API_KEY",
+    ]))) == 0
+    error_message = "Production mounts an optional feature key secret it never listed."
   }
 
   # Production keeps self-serve sign-up unless a profile turns it off: the
@@ -1333,4 +1358,15 @@ run "aether_app_url_with_trailing_slash_is_rejected" {
   }
 
   expect_failures = [var.aether_app_url]
+}
+
+run "feature_secrets_reject_unknown_names" {
+  command = plan
+
+  variables {
+    feature_secrets_enabled      = ["openai-api-key"]
+    enable_access_mcp_repository = true
+  }
+
+  expect_failures = [var.feature_secrets_enabled]
 }

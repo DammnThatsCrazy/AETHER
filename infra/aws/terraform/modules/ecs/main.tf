@@ -479,6 +479,15 @@ locals {
     [for arn in values(var.companion_secret_arns) : arn],
   )
 
+  # Optional feature key secret → the environment variable the backend reads.
+  feature_secret_env_names = {
+    "work-evidence-signing-key" = "WORK_EVIDENCE_SIGNING_KEY"
+    "serpapi-api-key"           = "SERPAPI_API_KEY"
+    "dataforseo-login"          = "DATAFORSEO_LOGIN"
+    "dataforseo-password"       = "DATAFORSEO_PASSWORD"
+    "dune-api-key"              = "DUNE_API_KEY"
+  }
+
   # Secret name → container env var name mapping for backend.
   # lookup() tolerates missing keys so terraform import can evaluate the
   # graph before every secret is in state. Identity verification keys are
@@ -525,6 +534,12 @@ locals {
       STRIPE_PRICE_GAMMA_ANNUAL = lookup(var.secret_arns, "stripe-price-gamma-annual", "")
       STRIPE_PRICE_DELTA_ANNUAL = lookup(var.secret_arns, "stripe-price-delta-annual", "")
     } : {},
+    # Optional feature keys: mounted only when the profile lists them, so an
+    # unpopulated stub never blocks a task start.
+    {
+      for name in var.feature_secrets_enabled :
+      local.feature_secret_env_names[name] => lookup(var.secret_arns, name, "")
+    },
     # Redis AUTH token — read by shared/cache/cache.py as REDIS_PASSWORD.
     # Only mounted when ElastiCache exists; every task (API and workers)
     # shares this block, so an unconditional mapping would pin the

@@ -39,18 +39,18 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:d011c194de73b28e98af52ab46dd5d23771d6d6a19a3c1d77b84ae138c084986"
+  ".github/workflows/": "sha256:bf84c9503c6a58575d4e57ee77018ba9e10a563fa569685b07afbc63aecb8251"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
   "infra/aws/terraform/modules/ecr/main.tf": "sha256:f880cb8a6a4dfec313b115d89e6714906dcfcf3dc1cd4496945d7e86814d6407"
   "infra/aws/terraform/modules/kms_credentials/main.tf": "sha256:c1f29a39c56575b2a62de519767aa984cb80827644c4fd6ab79d021c53172bc6"
-  "infra/aws/terraform/modules/secrets/main.tf": "sha256:29607ea44951c132385a375626cb9dafd213a9f26fb87ce8d1694b6fd74524da"
+  "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
   "infra/cicd/aether-cicd/README.md": "sha256:666df63ebe85777e1b112c4ccbd6f10c8fce32211564464f07d162d18535a5e0"
   "infra/cicd/aether-cicd/main.py": "sha256:45ea58ecdc9250e8bedffcd9d9a369b1025c5dc7a1da23d38e0f6c1670494c0f"
   "infra/cicd/aether-cicd/quality_gates/": "sha256:c5f18dd825882b733505e259192deb3fd3293fe308c471a6a0a27ff5c3c4dce9"
   "infra/cicd/aether-cicd/stages/": "sha256:9b2cd637a45a28806e6aa2ed920dee2974212e0cbe7dce68dc0c79d105c3a238"
-  "scripts/release/check_staging_lane_contract.py": "sha256:385a5e2316e8c38d33e10119f996854af3a7f3bc9034ca3b3545829638c8122d"
+  "scripts/release/check_staging_lane_contract.py": "sha256:1ed6f5168b7cec0885df48405e49eaee82dfad286049b21172ec9fd6bc4e2cf3"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
   "scripts/release/reconcile_staging_plan_role.py": "sha256:57bba3c35673af5cac235028f22cb716829afab7a8c2d34b3f7281ba5d2fd8ae"
   "scripts/release/verify_effective_staging_apply_policy.py": "sha256:e06d55ce02df622bdf9dc4ae986361d1fcf2292eae9f7133be2219dd7853046a"
@@ -160,6 +160,11 @@ apply mounts them, the promotion workflow verifies both Secrets Manager
 `AWSCURRENT` versions using metadata only. For first-time setup, apply with the
 input false, populate both values, then generate a fresh plan with it true.
 CI validates the secret references and never reads the key values.
+The optional feature keys listed in `profiles/staging.tfvars`
+`feature_secrets_enabled` work the same way: reconciliation discovers and
+imports them, and the plan and apply preflights read the list through
+`check_staging_lane_contract.py --print-feature-secrets` and refuse a listed
+key that is not in state or has no `AWSCURRENT` version.
 The full-lane release requires the Kyber Google workforce contract and passes
 only the public client identifier into the Kyber bundle; its client secret is
 backend-only and is mounted from Secrets Manager at task start. The pilot lane
