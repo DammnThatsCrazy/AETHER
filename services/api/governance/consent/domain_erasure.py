@@ -16,6 +16,14 @@ These tables are created at runtime by repositories outside
 * ``children``: rows of other tables that belong to a deleted row through a link
   field (a message belongs to its inbox, a fill to its order). They are deleted
   too, recursively.
+* ``mentions``: for free-text records (assistant conversations). A row also
+  matches when any text in it names a subject reference as a whole token, so
+  "show me user-7" matches ``user-7`` but not ``user-77``.
+
+Two legal-retention audit stores are not deleted: :data:`AUDIT_PSEUDONYM_SPECS`
+replaces the subject's references in their person fields with a keyed,
+tenant-scoped pseudonym (:func:`pseudonymize_component`), so the audit trail
+keeps what happened and when without naming the person.
 
 Every lookup and delete is tenant-scoped (``delete_for_tenant_where`` always
 binds ``tenant_id``), and rows are read to exhaustion before anything is
@@ -26,6 +34,7 @@ reference, skips the whole component.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
@@ -41,6 +50,8 @@ class TableSpec:
     nested: bool = False
     #: (child spec, link field on the child that holds this row's id).
     children: tuple[tuple["TableSpec", str], ...] = field(default=())
+    #: Also match a whole-token mention of a subject ref in any text of the row.
+    mentions: bool = False
 
 
 def _repo(table: str) -> Any:
@@ -64,6 +75,25 @@ def _contains(value: Any, refs: frozenset[str]) -> bool:
     if isinstance(value, (list, tuple, set, frozenset)):
         return any(_contains(v, refs) for v in value)
     return value is not None and str(value) in refs
+
+
+# Characters that continue an identifier: a ref must not touch one on either side.
+_ID_CHAR = r"[A-Za-z0-9_.:@/-]"
+
+
+def _mention_pattern(refs: frozenset[str]) -> Optional[re.Pattern[str]]:
+    if not refs:
+        return None
+    alternatives = "|".join(re.escape(r) for r in sorted(refs, key=len, reverse=True))
+    return re.compile(rf"(?<!{_ID_CHAR})(?:{alternatives})(?!{_ID_CHAR})")
+
+
+def _mentions(value: Any, pattern: re.Pattern[str]) -> bool:
+    if isinstance(value, dict):
+        return any(_mentions(v, pattern) for v in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_mentions(v, pattern) for v in value)
+    return isinstance(value, str) and pattern.search(value) is not None
 
 
 async def _tenant_rows(table: str, tenant_id: str) -> list[dict]:
@@ -124,8 +154,10 @@ async def erase_spec(spec: TableSpec, tenant_id: str, refs: Iterable[str],
     if not wanted:
         return counts
     rows = await _tenant_rows(spec.table, tenant_id)
+    pattern = _mention_pattern(wanted) if spec.mentions else None
     doomed = [r for r in rows
               if (spec.nested and _contains(r, wanted))
+              or (pattern is not None and _mentions(r, pattern))
               or any(v in wanted for name in spec.match_fields for v in _values(r.get(name)))]
     await _erase_rows(spec, tenant_id, doomed, counts, wanted=wanted)
     return counts
@@ -262,6 +294,100 @@ PENDING_REVIEW_SPEC = TableSpec(
 EVIDENCE_ANCHOR_SPEC = TableSpec("provider_identity_evidence_anchors", ("id",), ("source_identity_id",))
 
 
+# Per-subject app state: Noesis assistant conversations the subject had or that
+# name them (by principal, by an exact reference anywhere, or by a whole-token
+# mention in a message), reward rows naming them anywhere, and their own
+# display preferences.
+SUBJECT_APP_STATE_SPECS: tuple[TableSpec, ...] = (
+    TableSpec("noesis_conversations", ("conversation_id", "id"), ("principal_id",), nested=True, mentions=True),
+    TableSpec("rewards", ("reward_id", "id"), ("entity_id", "user_id", "recipient_id", "subject_id"), nested=True),
+    TableSpec("viewer_temporal_preferences", ("id",), ("principal_id",)),
+)
+
+
+@dataclass(frozen=True)
+class PseudonymSpec:
+    """A legal-retention audit table whose person fields are pseudonymized."""
+
+    table: str
+    #: Fields that may hold a subject reference (a scalar, or a list of them).
+    person_fields: tuple[str, ...]
+
+
+# Audit evidence kept for its legal retention: the recommendation-execution log
+# (the entity acted on, the executor) and identity decision evidence (the
+# entity, the subject entity, the operator). The rows, their actions, times and
+# hashes stay; only the subject's references are replaced.
+AUDIT_PSEUDONYM_SPECS: tuple[PseudonymSpec, ...] = (
+    PseudonymSpec("consent_audit_log", ("entity_id", "executed_by", "reviewed_by")),
+    PseudonymSpec("identity_decision_evidence", ("entity_id", "subject_entity_id", "operator_id")),
+)
+
+PSEUDONYM_PREFIX = "erased:"
+
+
+def subject_pseudonym(tenant_id: str, ref: str) -> str:
+    """A stable keyed pseudonym for ``ref`` in ``tenant_id``.
+
+    HMAC-SHA256 under the identity hashing key, scoped per tenant, so the same
+    subject keeps one pseudonym across the audit trail (rows still group) but
+    the original reference cannot be recovered or guessed from it.
+    """
+    from identity.identity.hashing import hash_value
+
+    return PSEUDONYM_PREFIX + hash_value(str(ref), scope=f"dsr_pseudonym:{tenant_id}")[:32]
+
+
+def _pseudonymized(value: Any, tenant_id: str, refs: frozenset[str]) -> tuple[Any, bool]:
+    if isinstance(value, list):
+        out, changed = [], False
+        for item in value:
+            new, did = _pseudonymized(item, tenant_id, refs)
+            out.append(new)
+            changed = changed or did
+        return out, changed
+    if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value) in refs:
+        return subject_pseudonym(tenant_id, str(value)), True
+    return value, False
+
+
+async def pseudonymize_component(specs: Iterable[PseudonymSpec], tenant_id: str, refs: Iterable[str],
+                                 counts: Optional[dict[str, int]] = None) -> dict[str, int]:
+    """Replace the subject's references in each audit table's person fields.
+
+    Tenant-scoped; rows are read to exhaustion before any is rewritten. A
+    rewritten row records ``subject_pseudonymized_at`` and the reason, and is
+    otherwise unchanged. Running it twice changes nothing more.
+    """
+    from shared.common.common import utc_now
+
+    counts = {} if counts is None else counts
+    wanted = frozenset(str(r) for r in refs if r)
+    if not wanted:
+        return counts
+    for spec in specs:
+        repo = _repo(spec.table)
+        changed = 0
+        for row in await _tenant_rows(spec.table, tenant_id):
+            update: dict[str, Any] = {}
+            for name in spec.person_fields:
+                if name not in row:
+                    continue
+                new, did = _pseudonymized(row[name], tenant_id, wanted)
+                if did:
+                    update[name] = new
+            if not update or not row.get("id"):
+                continue
+            await repo.update(str(row["id"]), {
+                **update, "tenant_id": tenant_id,
+                "subject_pseudonymized_at": utc_now().isoformat(),
+                "subject_pseudonymized_reason": "dsr_erasure",
+            })
+            changed += 1
+        counts[spec.table] = counts.get(spec.table, 0) + changed
+    return counts
+
+
 async def erase_component(specs: Iterable[TableSpec], tenant_id: str, refs: Iterable[str],
                           counts: Optional[dict[str, int]] = None) -> dict[str, int]:
     counts = {} if counts is None else counts
@@ -272,6 +398,7 @@ async def erase_component(specs: Iterable[TableSpec], tenant_id: str, refs: Iter
 
 
 __all__ = [
+    "AUDIT_PSEUDONYM_SPECS",
     "AGENTIC_OBSERVABILITY_SPECS",
     "AGENT_COMMUNICATION_SPECS",
     "AGENT_CORRELATION_SPECS",
@@ -279,10 +406,15 @@ __all__ = [
     "FINANCIAL_HOLDINGS_SPECS",
     "INTELLIGENCE_FINDINGS_SPECS",
     "PENDING_REVIEW_SPEC",
+    "PSEUDONYM_PREFIX",
+    "PseudonymSpec",
     "STABLECOIN_LINK_SPEC",
+    "SUBJECT_APP_STATE_SPECS",
     "TableSpec",
     "erase_component",
     "erase_spec",
     "held_by",
+    "pseudonymize_component",
+    "subject_pseudonym",
     "tables_of",
 ]
