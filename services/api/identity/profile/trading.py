@@ -190,3 +190,164 @@ async def agent_trading(tenant_id: str, agent_id: str) -> dict[str, Any]:
         "suppressed": activity.get("suppressed", 0),
         "truncated": activity.get("truncated", False),
     }
+
+
+# ── Reconciliation over a history window ───────────────────────────────────
+
+RECONCILE_SCAN_LIMIT = 2001  # per role; one more than shown so truncation is known
+RECONCILE_ROW_LIMIT = 2000
+RECONCILE_ORDER_LIMIT = 500
+_OPEN_STATUSES = ("pending", "open", "partially_filled")
+
+
+def _dec(value: Any) -> Optional[Any]:
+    from decimal import Decimal, InvalidOperation
+
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+async def reconcile_orders(
+    tenant_id: str, entity_id: str, *, portfolio_id: Optional[str] = None,
+    after: Optional[datetime] = None, before: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Reconcile reported orders with their reported fills over a window.
+
+    For each order (by provider, portfolio and order id, newest report wins):
+    the reported quantity against the sum of fills naming it, fees by asset,
+    the protective stop the broker holds (its order id) and the order's own
+    status. Issues are named, never resolved: ``overfilled``, ``status_says_
+    filled_but_fills_short``, ``fills_complete_but_status_open``,
+    ``fills_in_another_mode``, ``protection_missing``. Fills naming an order
+    no report described are ``orphan_fills``; on-chain fills with only a
+    transaction hash are counted apart. Modes are never summed together.
+    Every row is consent-rechecked like the activity read. Amounts are as
+    reported and are not independently verified.
+    """
+    from decimal import Decimal
+
+    from config.settings import settings
+    from connectors.external_account_observability.trading import instant_sort_key
+    from connectors.external_account_observability.trading_service import repo
+
+    window = {"from_exclusive": after.isoformat() if after else None,
+              "to_exclusive": before.isoformat() if before else None,
+              "portfolio_id": portfolio_id}
+    if not settings.trading_observability.enabled:
+        return {"state": "unavailable", "reason": "feature_off", "window": window, "orders": []}
+    rows: dict[str, dict[str, Any]] = {}
+    truncated = False
+    try:
+        for field in _ROLE_FIELDS.values():
+            found = await repo().newest_observed(tenant_id, field, entity_id, limit=RECONCILE_SCAN_LIMIT,
+                                                after=after, before=before)
+            if len(found) >= RECONCILE_SCAN_LIMIT:
+                truncated = True
+            for row in found[:RECONCILE_ROW_LIMIT]:
+                if row.get("tenant_id") != tenant_id or row.get("kind") not in ("order", "fill"):
+                    continue
+                if portfolio_id is not None and row.get("portfolio_id") != portfolio_id:
+                    continue
+                rows.setdefault(row["observation_id"], row)
+    except Exception:  # noqa: BLE001 — a store failure is "unavailable", never "empty"
+        return {"state": "unavailable", "reason": "store_unavailable", "window": window, "orders": []}
+
+    suppressed = 0
+    visible: list[dict[str, Any]] = []
+    for row in sorted(rows.values(), key=instant_sort_key):
+        if await _visible(tenant_id, row):
+            visible.append(row)
+        else:
+            suppressed += 1
+
+    def key(row: dict[str, Any], order_id: str) -> tuple[str, str, str]:
+        return (str(row.get("provider") or "").lower(), str(row.get("portfolio_id") or ""), order_id)
+
+    orders: dict[tuple[str, str, str], dict[str, Any]] = {}
+    fills: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    onchain: dict[str, int] = {}
+    for row in visible:  # oldest first, so the newest order report wins
+        details = row.get("details") or {}
+        if row["kind"] == "order" and details.get("order_id"):
+            orders[key(row, str(details["order_id"]))] = row
+        elif row["kind"] == "fill":
+            if details.get("order_id"):
+                fills.setdefault(key(row, str(details["order_id"])), []).append(row)
+            else:
+                onchain[row["mode"]] = onchain.get(row["mode"], 0) + 1
+
+    out_orders: list[dict[str, Any]] = []
+    issues: dict[str, int] = {}
+    fees_by_mode: dict[str, dict[str, Any]] = {}
+    for k, order in orders.items():
+        details = order.get("details") or {}
+        mode = order["mode"]
+        own = fills.pop(k, [])
+        filled = sum((_dec((f.get("details") or {}).get("quantity")) or Decimal(0) for f in own), Decimal(0))
+        quantity = _dec(details.get("quantity"))
+        status = details.get("status")
+        stop = details.get("stop") or {}
+        found_issues: list[str] = []
+        if quantity is not None and filled > quantity:
+            found_issues.append("overfilled")
+        if quantity is not None and status == "filled" and filled < quantity:
+            found_issues.append("status_says_filled_but_fills_short")
+        if quantity is not None and quantity > 0 and status in _OPEN_STATUSES and filled >= quantity:
+            found_issues.append("fills_complete_but_status_open")
+        if any(f["mode"] != mode for f in own):
+            found_issues.append("fills_in_another_mode")
+        if details.get("protection_required") is True and stop.get("kind") != "broker_held" \
+                and status in ("open", "partially_filled", "filled"):
+            found_issues.append("protection_missing")
+        fees: dict[str, Any] = {}
+        for f in own:
+            fd = f.get("details") or {}
+            fee = _dec(fd.get("fee"))
+            if fee is None:
+                continue
+            asset = str(fd.get("fee_asset") or f.get("quote_asset") or "unknown")
+            fees[asset] = fees.get(asset, Decimal(0)) + fee
+            per_mode = fees_by_mode.setdefault(f["mode"], {})
+            per_mode[asset] = per_mode.get(asset, Decimal(0)) + fee
+        for issue in found_issues:
+            issues[issue] = issues.get(issue, 0) + 1
+        out_orders.append({
+            "provider": k[0], "portfolio_id": k[1], "order_id": k[2], "mode": mode,
+            "instrument": order.get("instrument"), "side": details.get("side"), "status": status,
+            "quantity": str(quantity) if quantity is not None else None,
+            "filled_quantity": str(filled), "fills": len(own),
+            "fees": {asset: str(v) for asset, v in sorted(fees.items())},
+            "protection": {"kind": stop.get("kind") or "none", "stop_order_id": stop.get("stop_order_id"),
+                           "required": details.get("protection_required") is True},
+            "last_reported_at": order["observed_at"], "issues": found_issues,
+        })
+    orphan_fills = sum(len(v) for v in fills.values())
+    if orphan_fills:
+        issues["orphan_fills"] = orphan_fills
+    out_orders.sort(key=lambda o: (bool(o["issues"]), o["last_reported_at"]), reverse=True)
+    if len(out_orders) > RECONCILE_ORDER_LIMIT:
+        out_orders, truncated = out_orders[:RECONCILE_ORDER_LIMIT], True
+    if not rows:
+        state = "empty"
+    elif not visible:
+        state = "suppressed"
+    else:
+        state = "degraded" if truncated else "available"
+    return {
+        "state": state,
+        "window": window,
+        "orders": out_orders,
+        "issues": issues,
+        "orphan_fills": orphan_fills,
+        "fills_without_order_id_by_mode": onchain,
+        "fees_by_mode": {m: {a: str(v) for a, v in sorted(f.items())} for m, f in sorted(fees_by_mode.items())},
+        "suppressed": suppressed,
+        "truncated": truncated,
+        "limits": {"scanned_per_role": RECONCILE_SCAN_LIMIT, "orders": RECONCILE_ORDER_LIMIT},
+        "note": "Reconciles what was reported. Amounts are as reported and are not independently verified; "
+                "modes are never summed together.",
+    }

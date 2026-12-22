@@ -64,6 +64,7 @@ Usage:
   aether attribution coverage CAMPAIGN_ID [--model M] [--start D] [--end D] [--json]
   aether trading activity ENTITY_ID [--json]
   aether trading agent AGENT_ID [--json]
+  aether trading reconciliation ENTITY_ID [--portfolio ID] [--from ISO_TIME] [--to ISO_TIME] [--json]
   aether trading coverage [--days N] [--json]
   aether trading platforms [--q TEXT] [--limit N] [--json]
   aether trading classify (--platform-id ID | --hostname HOST | --chain-id CHAIN --contract ADDRESS
@@ -636,7 +637,7 @@ async function main() {
   if (area === 'trading') {
     // WO-18: reads only. Aether observes trading done elsewhere; nothing here
     // trades, signs, moves funds or submits an observation.
-    const USAGE = `Usage: aether trading activity ENTITY_ID | agent AGENT_ID | coverage [--days N] | platforms [--q TEXT] [--limit N] | classify (--platform-id ID | --hostname HOST | --chain-id CHAIN --contract ADDRESS | --route-json JSON) (see aether --help)\n\n${HELP}`;
+    const USAGE = `Usage: aether trading activity ENTITY_ID | agent AGENT_ID | reconciliation ENTITY_ID [--portfolio ID] [--from ISO_TIME] [--to ISO_TIME] | coverage [--days N] | platforms [--q TEXT] [--limit N] | classify (--platform-id ID | --hostname HOST | --chain-id CHAIN --contract ADDRESS | --route-json JSON) (see aether --help)\n\n${HELP}`;
     const optionKeys = Object.keys(options);
     if (Object.values(options).some((v) => typeof v !== 'string')) throw new Error(USAGE);
     const allow = (keys) => { if (optionKeys.some((k) => !keys.includes(k))) throw new Error(USAGE); };
@@ -646,6 +647,14 @@ async function main() {
       if (positionals.length !== 3 || optionKeys.length) throw new Error(USAGE);
       operationId = `trading.${command}`;
       input = { entity_id: subcommand };
+    } else if (command === 'reconciliation') {
+      if (positionals.length !== 3) throw new Error(USAGE);
+      allow(['portfolio', 'from', 'to']);
+      operationId = 'trading.reconciliation';
+      input = { entity_id: subcommand,
+        ...(options.portfolio !== undefined ? { portfolio_id: options.portfolio } : {}),
+        ...(options.from !== undefined ? { from: options.from } : {}),
+        ...(options.to !== undefined ? { to: options.to } : {}) };
     } else if (command === 'coverage') {
       if (positionals.length !== 2) throw new Error(USAGE);
       allow(['days']);

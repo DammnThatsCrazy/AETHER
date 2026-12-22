@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { queryCache } from '@aether/ui';
-import { AgentTradingPanel, ProfileTradingActivityPanel } from '@aether-app/features/trading';
+import { AgentTradingPanel, ProfileTradingActivityPanel, ProfileTradingReconciliationPanel } from '@aether-app/features/trading';
 import { resolveProfileTab } from '@aether-app/pages/user-profile/user-profile-page';
 
 const state = vi.hoisted(() => ({ flags: { trading_observability_enabled: true } as Record<string, boolean> }));
@@ -30,7 +30,21 @@ const OBS = {
 };
 
 let activityStatus = 200;
+const reconcileQueries: URLSearchParams[] = [];
 const server = setupServer(
+  http.get(`${API}/v1/profile/:id/trading-reconciliation`, ({ request }) => {
+    reconcileQueries.push(new URL(request.url).searchParams);
+    return HttpResponse.json({ data: {
+      state: 'available', window: { from_exclusive: null, to_exclusive: null, portfolio_id: null },
+      orders: [{
+        provider: 'alpaca', portfolio_id: 'pf-1', order_id: 'o-2', mode: 'live', instrument: { asset_class: 'stock', symbol: 'AAPL' },
+        side: 'buy', status: 'filled', quantity: '5', filled_quantity: '3', fills: 1, fees: { USD: '0.25' },
+        protection: { kind: 'intended', stop_order_id: null, required: true }, last_reported_at: '2026-12-20T15:00:00Z',
+        issues: ['protection_missing', 'status_says_filled_but_fills_short'],
+      }],
+      issues: { protection_missing: 1 }, orphan_fills: 2, suppressed: 1, truncated: false,
+    } });
+  }),
   http.get(`${API}/v1/profile/:id/trading-activity`, () => (activityStatus === 200
     ? HttpResponse.json({ data: { state: 'available', items: [OBS], shown: 1, suppressed: 1, truncated: false } })
     : HttpResponse.json({ detail: 'down' }, { status: activityStatus }))),
@@ -79,6 +93,20 @@ describe('Trading panels', () => {
     expect(screen.getByText(/Acts for: user-7 \(human\)/)).toBeInTheDocument();
     expect(screen.getByText('AAPL')).toBeInTheDocument();
     expect(screen.getByTestId('agent-trading-inconsistent')).toHaveTextContent('1 decision(s) approved while a gate failed');
+  });
+
+  it('reconciles orders with fills, fees and protection, and changes the window', async () => {
+    reconcileQueries.length = 0;
+    render(<MemoryRouter><ProfileTradingReconciliationPanel entityId="user-7" /></MemoryRouter>);
+    const table = await screen.findByTestId('trading-reconciliation-table');
+    expect(table).toHaveTextContent('3 / 5');
+    expect(table).toHaveTextContent('0.25 USD');
+    expect(table).toHaveTextContent('Intended stop only');
+    expect(table).toHaveTextContent('protection missing');
+    expect(screen.getByText(/2 fill\(s\) name an order no report described/)).toBeInTheDocument();
+    expect(reconcileQueries[0]?.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(reconcileQueries.some((q) => q.get('from') === null)).toBe(true));
   });
 
   it('opens the Trading & DeFi tab from a ?tab=trading link', () => {

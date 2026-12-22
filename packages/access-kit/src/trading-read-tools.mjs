@@ -3,6 +3,7 @@ import {
   tradingCoverageInput,
   tradingEntityInput,
   tradingPlatformsInput,
+  tradingReconciliationInput,
 } from './trading-reads.mjs';
 import { getAccessOperation, invokeAccessOperation, offeredToCaller } from './access-operations.mjs';
 import { registerNamedReadTools } from './profile360-tools.mjs';
@@ -23,6 +24,12 @@ const TOOLS = [
     title: 'Read an agent\'s trading profile',
     description: 'An agent\'s reported trading decisions with their gates and review state, strategies, desk roles, the principals it acts for (with delegation IDs) and the platforms its routes touched. A decision marked inconsistent was approved while a gate failed or was stale.',
     input: tradingEntityInput, failure: 'The agent trading profile could not be read.',
+  },
+  {
+    name: 'trading_reconciliation', operation: 'trading.reconciliation',
+    title: 'Reconcile reported orders and fills',
+    description: 'For an entity, optionally one portfolio and a window (from and to are ISO-8601 instants, both exclusive): each reported order with its quantity, filled quantity from the fills naming it, fees by asset, protection (broker-held stop with its order ID, intended only or none) and named issues. Fills naming no reported order are orphan_fills. Modes are never summed together; amounts are as reported and not verified.',
+    input: tradingReconciliationInput, failure: 'The trading reconciliation could not be read.',
   },
   {
     name: 'trading_coverage', operation: 'trading.coverage',

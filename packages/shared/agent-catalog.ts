@@ -107,6 +107,7 @@ export const AGENT_CATALOG = {
         "trading_classify",
         "trading_coverage",
         "trading_platforms",
+        "trading_reconciliation",
         "usage_summary",
         "visibility_gaps",
         "visibility_overview"
@@ -169,6 +170,7 @@ export const AGENT_CATALOG = {
         "trading_classify",
         "trading_coverage",
         "trading_platforms",
+        "trading_reconciliation",
         "usage_summary",
         "visibility_gaps",
         "visibility_overview"
@@ -313,6 +315,7 @@ export const AGENT_CATALOG = {
               "attribution.coverage",
               "trading.activity",
               "trading.agent",
+              "trading.reconciliation",
               "trading.coverage",
               "trading.platforms",
               "trading.classify"
@@ -1874,6 +1877,45 @@ export const AGENT_CATALOG = {
       }
     },
     {
+      "name": "trading_reconciliation",
+      "title": "Reconcile reported orders and fills",
+      "description": "For an entity, optionally one portfolio and a window (from and to are ISO-8601 instants, both exclusive): each reported order with its quantity, filled quantity from the fills naming it, fees by asset, protection (broker-held stop with its order ID, intended only or none) and named issues. Fills naming no reported order are orphan_fills. Modes are never summed together; amounts are as reported and not verified.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "portfolio_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "from": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T[^\\s]+(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "to": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T[^\\s]+(Z|[+-]\\d{2}:\\d{2})$"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "usage_summary",
       "title": "Read Access Kit usage summary",
       "description": "Read the authenticated tenant’s non-billable Access Kit interaction count for the current billing period. This is a read-only projection of Aether billing usage and does not expose other usage dimensions or tenant identifiers.",
@@ -2554,6 +2596,19 @@ export const AGENT_CATALOG = {
       "owner": "trading_observability",
       "cli": "aether trading agent",
       "mcp": "trading_agent",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "trading.reconciliation",
+      "description": "Reconcile an entity's reported orders with their reported fills over an optional window (from, to; optional portfolio): quantity against filled, fees by asset, the broker-held protective stop and its order ID, and named issues such as overfilled, fills short of a filled status, missing protection and fills naming no reported order. Modes are never summed; amounts are as reported.",
+      "operation": "query",
+      "required_server_permission": "read",
+      "api": "GET /v1/profile/{entity_id}/trading-reconciliation",
+      "owner": "trading_observability",
+      "cli": "aether trading reconciliation",
+      "mcp": "trading_reconciliation",
       "delegated": false,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"

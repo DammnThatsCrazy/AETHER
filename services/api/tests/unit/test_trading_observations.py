@@ -762,3 +762,104 @@ def test_a_report_an_erasure_covers_is_not_stored_again():
     # Activity observed after the erasure is new data.
     later = _run(svc.ingest_one(T, base(provider_event_id="evt-later", observed_at="2026-12-22T09:00:00Z")))
     assert later.status == "accepted"
+
+
+# ── Reconciliation ─────────────────────────────────────────────────────────
+
+def _broker(kind, eid, at, details, **over):
+    return base(kind, provider="alpaca", provider_event_id=eid, observed_at=at, market_family="brokerage",
+                route=[], instrument={"asset_class": "stock", "symbol": "AAPL"}, quote_asset="USD",
+                details=details, **over)
+
+
+def test_reconciliation_matches_fills_to_orders_and_names_each_issue():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    held = {"kind": "broker_held", "stop_order_id": "s-1", "stop_price": "180"}
+    reports = [
+        _broker("order", "o1-new", "2026-12-20T14:00:00Z", {"order_id": "o-1", "status": "open", "side": "buy",
+                                                             "quantity": "10"}),
+        # The newer report of the same order wins.
+        _broker("order", "o1-filled", "2026-12-20T14:05:00Z", {"order_id": "o-1", "status": "filled", "side": "buy",
+                                                               "quantity": "10", "stop": held,
+                                                               "protection_required": True}),
+        _broker("fill", "f1", "2026-12-20T14:01:00Z", {"order_id": "o-1", "quantity": "4", "price": "190", "fee": "0.5"}),
+        _broker("fill", "f2", "2026-12-20T14:02:00Z", {"order_id": "o-1", "quantity": "6", "price": "190", "fee": "0.25"}),
+        _broker("order", "o2", "2026-12-20T15:00:00Z", {"order_id": "o-2", "status": "filled", "side": "buy",
+                                                        "quantity": "5", "protection_required": True}),
+        _broker("fill", "f3", "2026-12-20T15:01:00Z", {"order_id": "o-2", "quantity": "3", "price": "191"}),
+        _broker("order", "o3", "2026-12-20T16:00:00Z", {"order_id": "o-3", "status": "open", "side": "sell",
+                                                        "quantity": "2"}),
+        _broker("fill", "f4", "2026-12-20T16:01:00Z", {"order_id": "o-3", "quantity": "3", "price": "192"}),
+        _broker("fill", "f5", "2026-12-20T16:02:00Z", {"order_id": "o-9", "quantity": "1", "price": "192"}),
+        _broker("fill", "f6", "2026-12-20T16:03:00Z", {"order_id": "o-2", "quantity": "1", "price": "191"},
+                mode="paper"),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    assert view["state"] == "available"
+    by_id = {o["order_id"]: o for o in view["orders"]}
+    o1 = by_id["o-1"]
+    assert (o1["status"], o1["quantity"], o1["filled_quantity"], o1["fills"]) == ("filled", "10", "10", 2)
+    assert o1["fees"] == {"USD": "0.75"} and o1["issues"] == []
+    assert o1["protection"] == {"kind": "broker_held", "stop_order_id": "s-1", "required": True}
+    assert set(by_id["o-2"]["issues"]) == {"status_says_filled_but_fills_short", "protection_missing",
+                                           "fills_in_another_mode"}
+    assert set(by_id["o-3"]["issues"]) == {"overfilled", "fills_complete_but_status_open"}
+    assert view["orphan_fills"] == 1 and view["issues"]["orphan_fills"] == 1
+    # Fees are per mode, never summed across modes.
+    assert view["fees_by_mode"] == {"live": {"USD": "0.75"}}
+
+
+def test_reconciliation_window_portfolio_consent_and_unavailable(monkeypatch):
+    from datetime import datetime, timezone
+
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    order = {"order_id": "o-1", "status": "open", "side": "buy", "quantity": "1"}
+    _run(svc.ingest_batch(T, [
+        _broker("order", "early", "2026-12-01T10:00:00Z", {**order, "order_id": "o-early"}),
+        _broker("order", "late", "2026-12-20T10:00:00Z", order),
+        _broker("order", "other-pf", "2026-12-20T11:00:00Z", {**order, "order_id": "o-pf"}, portfolio_id="pf-2"),
+    ]))
+    window = _run(reconcile_orders(T, "user-7", after=datetime(2026, 12, 10, tzinfo=timezone.utc)))
+    assert sorted(o["order_id"] for o in window["orders"]) == ["o-1", "o-pf"]
+    assert window["window"]["from_exclusive"].startswith("2026-12-10")
+    one = _run(reconcile_orders(T, "user-7", portfolio_id="pf-2"))
+    assert [o["order_id"] for o in one["orders"]] == ["o-pf"]
+    # Consent revoked after intake: every row is suppressed, never shown.
+    REVOKED.add(("user-7", "financial_activity"))
+    hidden = _run(reconcile_orders(T, "user-7"))
+    assert hidden["state"] == "suppressed" and hidden["orders"] == [] and hidden["suppressed"] == 3
+    REVOKED.clear()
+    assert _run(reconcile_orders(T, "nobody"))["state"] == "empty"
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(svc.repo(), "newest_observed", broken)
+    assert _run(reconcile_orders(T, "user-7"))["state"] == "unavailable"
+
+
+def test_reconciliation_route_validates_its_window(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from connectors.external_account_observability import trading_routes as routes
+
+    monkeypatch.setattr(routes, "require_permission", lambda request, perm: None)
+    monkeypatch.setattr(routes, "active_tenant_id", lambda request: T)
+    request = SimpleNamespace()
+    for bad in ({"from_": "2026-12-01"}, {"to": "yesterday"},
+                {"from_": "2026-12-02T00:00:00Z", "to": "2026-12-01T00:00:00Z"}):
+        with pytest.raises(HTTPException) as err:
+            _run(routes.profile_trading_reconciliation("user-7", request, **{"portfolio_id": None, "from_": None,
+                                                                             "to": None, **bad}))
+        assert err.value.status_code == 422
+    ok = _run(routes.profile_trading_reconciliation("user-7", request, portfolio_id=None,
+                                                    from_="2026-12-01T00:00:00Z", to=None))
+    assert ok["data"]["state"] == "empty"
