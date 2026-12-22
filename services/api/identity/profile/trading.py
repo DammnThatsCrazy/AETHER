@@ -206,9 +206,10 @@ def _dec(value: Any) -> Optional[Any]:
     if value is None:
         return None
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
+    return number if number.is_finite() else None
 
 
 async def reconcile_orders(
@@ -217,13 +218,15 @@ async def reconcile_orders(
 ) -> dict[str, Any]:
     """Reconcile reported orders with their reported fills over a window.
 
-    For each order (by provider, portfolio and order id, newest report wins):
-    the reported quantity against the sum of fills naming it, fees by asset,
+    For each order (by provider, portfolio, order id and mode, newest report
+    wins): the reported quantity against the sum of fills in the same mode
+    naming it, fees by asset,
     the protective stop the broker holds (its order id) and the order's own
     status. Issues are named, never resolved: ``overfilled``, ``status_says_
     filled_but_fills_short``, ``fills_complete_but_status_open``,
-    ``fills_in_another_mode``, ``protection_missing``. Fills naming an order
-    no report described are ``orphan_fills``; on-chain fills with only a
+    ``fills_in_another_mode`` (a fill naming the order in a mode with no
+    order of its own; never counted toward it), ``protection_missing``.
+    Fills naming an order no report described are ``orphan_fills``; on-chain fills with only a
     transaction hash are counted apart. Modes are never summed together.
     Every row is consent-rechecked like the activity read. Amounts are as
     reported and are not independently verified.
@@ -267,13 +270,15 @@ async def reconcile_orders(
     def key(row: dict[str, Any], order_id: str) -> tuple[str, str, str]:
         return (str(row.get("provider") or "").lower(), str(row.get("portfolio_id") or ""), order_id)
 
-    orders: dict[tuple[str, str, str], dict[str, Any]] = {}
+    # Orders are kept per mode: a live and a paper order that share an ID are
+    # two orders, and only fills in the order's own mode count toward it.
+    orders: dict[tuple[tuple[str, str, str], str], dict[str, Any]] = {}
     fills: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     onchain: dict[str, int] = {}
     for row in visible:  # oldest first, so the newest order report wins
         details = row.get("details") or {}
         if row["kind"] == "order" and details.get("order_id"):
-            orders[key(row, str(details["order_id"]))] = row
+            orders[(key(row, str(details["order_id"])), row["mode"])] = row
         elif row["kind"] == "fill":
             if details.get("order_id"):
                 fills.setdefault(key(row, str(details["order_id"])), []).append(row)
@@ -283,10 +288,16 @@ async def reconcile_orders(
     out_orders: list[dict[str, Any]] = []
     issues: dict[str, int] = {}
     fees_by_mode: dict[str, dict[str, Any]] = {}
-    for k, order in orders.items():
+    matched: set[str] = set()
+    fee_counted: set[str] = set()
+    for (k, mode), order in orders.items():
         details = order.get("details") or {}
-        mode = order["mode"]
-        own = fills.pop(k, [])
+        named = fills.get(k, [])
+        own = [f for f in named if f["mode"] == mode]
+        # A fill in another mode with no order of its own in that mode is a
+        # cross-mode reference: reported as an issue, never counted here.
+        elsewhere = [f for f in named if f["mode"] != mode and (k, f["mode"]) not in orders]
+        matched.update(f["observation_id"] for f in own + elsewhere)
         filled = sum((_dec((f.get("details") or {}).get("quantity")) or Decimal(0) for f in own), Decimal(0))
         quantity = _dec(details.get("quantity"))
         status = details.get("status")
@@ -298,19 +309,23 @@ async def reconcile_orders(
             found_issues.append("status_says_filled_but_fills_short")
         if quantity is not None and quantity > 0 and status in _OPEN_STATUSES and filled >= quantity:
             found_issues.append("fills_complete_but_status_open")
-        if any(f["mode"] != mode for f in own):
+        if elsewhere:
             found_issues.append("fills_in_another_mode")
         if details.get("protection_required") is True and stop.get("kind") != "broker_held" \
                 and status in ("open", "partially_filled", "filled"):
             found_issues.append("protection_missing")
         fees: dict[str, Any] = {}
-        for f in own:
+        for f in own + elsewhere:
             fd = f.get("details") or {}
             fee = _dec(fd.get("fee"))
             if fee is None:
                 continue
             asset = str(fd.get("fee_asset") or f.get("quote_asset") or "unknown")
-            fees[asset] = fees.get(asset, Decimal(0)) + fee
+            if f["mode"] == mode:
+                fees[asset] = fees.get(asset, Decimal(0)) + fee
+            if f["observation_id"] in fee_counted:
+                continue  # a cross-mode fill can name orders in two modes; count its fee once
+            fee_counted.add(f["observation_id"])
             per_mode = fees_by_mode.setdefault(f["mode"], {})
             per_mode[asset] = per_mode.get(asset, Decimal(0)) + fee
         for issue in found_issues:
@@ -325,7 +340,7 @@ async def reconcile_orders(
                            "required": details.get("protection_required") is True},
             "last_reported_at": order["observed_at"], "issues": found_issues,
         })
-    orphan_fills = sum(len(v) for v in fills.values())
+    orphan_fills = sum(1 for v in fills.values() for f in v if f["observation_id"] not in matched)
     if orphan_fills:
         issues["orphan_fills"] = orphan_fills
     out_orders.sort(key=lambda o: (bool(o["issues"]), o["last_reported_at"]), reverse=True)

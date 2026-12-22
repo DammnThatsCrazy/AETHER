@@ -224,6 +224,23 @@ def test_a_gate_reported_as_passing_beyond_its_own_threshold_fails():
     assert "gate concentration reported pass beyond its own threshold" in result["reasons"]
 
 
+@pytest.mark.parametrize("value, threshold", [("NaN", "0.30"), ("0.42", "sNaN"), ("Infinity", "0.30"),
+                                              ("not-a-number", "0.30")])
+def test_a_compared_gate_needs_finite_decimal_value_and_threshold(value, threshold):
+    from connectors.external_account_observability import trading_service as svc
+
+    gates = _seven()
+    gates[3] = {"name": "concentration", "outcome": "pass", "value": value, "threshold": threshold,
+                "comparison": "at_most"}
+    bad = base("review", provider_event_id="evt-nan", policy_id="seven-gate", policy_version="v3",
+               details={"decision": "approved", "checklist": "seven_gate", "gates": gates})
+    with pytest.raises(ValueError):
+        TradingObservation.model_validate(bad)
+    # One unreadable gate rejects only its own report; the rest of the batch is stored.
+    out = _run(svc.ingest_batch(T, [bad, base(provider_event_id="evt-ok")]))
+    assert out["counts"] == {"invalid": 1, "accepted": 1}
+
+
 def test_orders_report_their_protection_and_a_required_stop_must_be_broker_held():
     from connectors.external_account_observability.trading import order_protection
 
@@ -811,6 +828,41 @@ def test_reconciliation_matches_fills_to_orders_and_names_each_issue():
     assert view["orphan_fills"] == 1 and view["issues"]["orphan_fills"] == 1
     # Fees are per mode, never summed across modes.
     assert view["fees_by_mode"] == {"live": {"USD": "0.75"}}
+
+
+def test_reconciliation_keeps_quantities_and_fees_within_one_mode():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    reports = [
+        # A live order whose only fill was reported in paper mode.
+        _broker("order", "o4", "2026-12-20T14:00:00Z", {"order_id": "o-4", "status": "open", "side": "buy",
+                                                        "quantity": "10"}),
+        _broker("fill", "f7", "2026-12-20T14:01:00Z", {"order_id": "o-4", "quantity": "10", "price": "190",
+                                                       "fee": "1"}, mode="paper"),
+        # A live and a paper order that share an order ID stay two orders.
+        _broker("order", "o5-live", "2026-12-20T15:00:00Z", {"order_id": "o-5", "status": "filled", "side": "buy",
+                                                             "quantity": "2"}),
+        _broker("order", "o5-paper", "2026-12-20T15:00:30Z", {"order_id": "o-5", "status": "filled", "side": "buy",
+                                                              "quantity": "3"}, mode="paper"),
+        _broker("fill", "f8", "2026-12-20T15:01:00Z", {"order_id": "o-5", "quantity": "2", "price": "190",
+                                                       "fee": "0.5"}),
+        _broker("fill", "f9", "2026-12-20T15:02:00Z", {"order_id": "o-5", "quantity": "3", "price": "190",
+                                                       "fee": "0.25"}, mode="paper"),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    by = {(o["order_id"], o["mode"]): o for o in view["orders"]}
+    o4 = by[("o-4", "live")]
+    assert (o4["filled_quantity"], o4["fills"], o4["fees"]) == ("0", 0, {})
+    assert o4["issues"] == ["fills_in_another_mode"]
+    live5, paper5 = by[("o-5", "live")], by[("o-5", "paper")]
+    assert (live5["filled_quantity"], live5["fees"], live5["issues"]) == ("2", {"USD": "0.5"}, [])
+    assert (paper5["filled_quantity"], paper5["fees"], paper5["issues"]) == ("3", {"USD": "0.25"}, [])
+    # A fill naming an order in another mode is a cross-mode reference, not an orphan.
+    assert view.get("orphan_fills", 0) == 0
+    assert view["fees_by_mode"] == {"live": {"USD": "0.5"}, "paper": {"USD": "1.25"}}
 
 
 def test_reconciliation_window_portfolio_consent_and_unavailable(monkeypatch):

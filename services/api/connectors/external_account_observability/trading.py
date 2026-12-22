@@ -156,6 +156,23 @@ class Gate(_Strict):
     # decimals: a concentration limit is ``at_most``, a liquidity floor ``at_least``.
     comparison: Optional[Literal["at_most", "at_least"]] = None
 
+    @model_validator(mode="after")
+    def _comparable(self) -> "Gate":
+        # A compared gate's value and threshold must be finite decimals, so the
+        # threshold check can never fail on NaN, infinity or free text.
+        if self.comparison is not None:
+            for name in ("value", "threshold"):
+                raw = getattr(self, name)
+                if raw is None:
+                    continue
+                try:
+                    number = Decimal(raw)
+                except (InvalidOperation, ValueError):
+                    raise ValueError(f"gate {self.name}: {name} must be a decimal when comparison is set") from None
+                if not number.is_finite():
+                    raise ValueError(f"gate {self.name}: {name} must be finite when comparison is set")
+        return self
+
 
 class TradingObservation(_Strict):
     """One reported trading event. ``details`` carries the kind's evidence."""
@@ -383,6 +400,8 @@ def _gate_breaks_its_threshold(gate: dict[str, Any]) -> bool:
     try:
         value, threshold = Decimal(str(gate["value"])), Decimal(str(gate["threshold"]))
     except (InvalidOperation, ValueError):
+        return False
+    if not (value.is_finite() and threshold.is_finite()):
         return False
     return value > threshold if comparison == "at_most" else value < threshold
 

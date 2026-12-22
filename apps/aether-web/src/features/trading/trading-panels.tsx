@@ -28,18 +28,18 @@ function ReconciliationBody({ view }: { view: TradingReconciliationView }) {
     return <p className="text-sm text-text-secondary">Reconciliation is unavailable; this does not mean there were no orders.</p>;
   }
   if (view.state === 'suppressed') return <p className="text-sm text-text-secondary">Hidden: consent no longer holds.</p>;
-  if (view.orders.length === 0) {
-    return <p className="text-sm text-text-secondary">No reported orders in this window.</p>;
-  }
   return (
     <div className="space-y-2">
+      {view.orders.length === 0 ? (
+        <p className="text-sm text-text-secondary">No reported orders in this window.</p>
+      ) : (
       <table className="w-full text-left text-xs" data-testid="trading-reconciliation-table">
         <thead className="text-text-muted">
           <tr><th>Order</th><th>Mode</th><th>Status</th><th>Filled / qty</th><th>Fees</th><th>Protection</th><th>Issues</th></tr>
         </thead>
         <tbody>
           {view.orders.map((order) => (
-            <tr key={`${order.provider}:${order.portfolio_id}:${order.order_id}`} className="border-t border-border-subtle align-top">
+            <tr key={`${order.provider}:${order.portfolio_id}:${order.order_id}:${order.mode}`} className="border-t border-border-subtle align-top">
               <td className="py-1 font-mono">{order.order_id}{order.instrument ? ` · ${instrumentLabel(order.instrument)}` : ''}</td>
               <td><Badge size="sm">{order.mode}</Badge></td>
               <td>{order.status ?? '—'}</td>
@@ -58,6 +58,7 @@ function ReconciliationBody({ view }: { view: TradingReconciliationView }) {
           ))}
         </tbody>
       </table>
+      )}
       {(view.orphan_fills ?? 0) > 0 && (
         <p className="text-xs text-danger">{view.orphan_fills} fill(s) name an order no report described.</p>
       )}

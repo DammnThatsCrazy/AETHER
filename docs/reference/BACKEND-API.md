@@ -48,10 +48,10 @@ source_hashes:
   "services/api/actions/": "sha256:a2a4f5779b850e3e604dd956f31b07d0a405714aedd45ef92895bacdc6fd135a"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
-  "services/api/connectors/": "sha256:10b21d3cdf49efbf1557f40337d724f7d5d9b136ba33fe48e121b94023a812a4"
+  "services/api/connectors/": "sha256:3a32ef3cf3ba153a282cbeef2cd400e97db6fe6fba1b5ae319baded0d9f9d507"
   "services/api/governance/": "sha256:b71472ae6d36b8ef1f2746d333934a89e2e11ae9b3d81087488514994ef2ae64"
   "services/api/graph/": "sha256:a0cf9395dc9f6c4beb7d959a3a99533e266b7d37572b3e8480235f519487d9a3"
-  "services/api/identity/": "sha256:c3816f5467d7db974dd511b186872486f94c801f63b74c107d77e7454efc9244"
+  "services/api/identity/": "sha256:53ffee05c772342c0c7911f8ec21c301d0bfd372eb1fe0f50d2b4b298e652935"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
   "services/api/intelligence/": "sha256:1b391fb34710b50f92692d8757ab22bea300fec42617361e820c33a37d7736f7"
   "services/api/journeys/": "sha256:92f980cb38c9bd0deb0944b890260558021bb23cfa52e81d4b0d735dbaba1929"
@@ -5100,7 +5100,8 @@ A `review` that names `checklist: "seven_gate"` must report all seven gates
 with explicit `sizing: "reduced"` (optional `size_fraction` 0–1); it never
 waives a failing or timed-out gate. A gate that reports a pass on the wrong
 side of its own `threshold` (per its `comparison`, `at_most` or `at_least`)
-counts as failing. An `order` reports its protection (a broker-held stop with
+counts as failing; with `comparison` set, `value` and `threshold` must be
+finite decimals or the report is `invalid`. An `order` reports its protection (a broker-held stop with
 its `stop_order_id`, an intended stop only, or none); one that says
 `protection_required` without a broker-held stop is `inconsistent`. These are
 checks of what was reported; Aether runs no gate and protects no order.
@@ -5112,7 +5113,7 @@ checks of what was reported; Aether runs no gate and protects no order.
 | GET | `/v1/observability/external-accounts/trading-observations/coverage?days=1..90` | `read`. Per provider: outcome rates and unknown/ambiguous route steps, each with numerator and denominator; data age; label feed states and failed pulls |
 | GET | `/v1/profile/{entity_id}/trading-activity` | `read`. Up to 50 reports as actor, owner or principal; state `available`, `empty`, `suppressed` or `unavailable` |
 | GET | `/v1/profile/{entity_id}/agent/trading` | `read`. An agent's decisions, strategies, desk roles, principals, route platforms and counts (inconsistent reviews and orders, order protection per mode); Agent 360 composes it as `profile.trading` |
-| GET | `/v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=` | `read`. Reported orders (newest report wins) reconciled with the fills naming them over an optional window (ISO-8601 instants with a timezone, both exclusive; 422 otherwise): quantity against filled, fees by asset, the protective stop and its order id, and named issues (`overfilled`, `status_says_filled_but_fills_short`, `fills_complete_but_status_open`, `fills_in_another_mode`, `protection_missing`); fills naming no reported order are `orphan_fills`. Modes never summed; consent rechecked per row; up to 500 orders |
+| GET | `/v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=` | `read`. Reported orders (per provider, portfolio, order id and mode; newest report wins) reconciled with the same-mode fills naming them over an optional window (ISO-8601 instants with a timezone, both exclusive; 422 otherwise): quantity against filled, fees by asset, the protective stop and its order id, and named issues (`overfilled`, `status_says_filled_but_fills_short`, `fills_complete_but_status_open`, `fills_in_another_mode`, `protection_missing`); fills naming no reported order are `orphan_fills`. Modes never summed; consent rechecked per row; up to 500 orders |
 | GET | `/v1/web3/trading-platforms?q=&limit=` | `read`, labels flag. Visible labels and each source's state |
 | POST | `/v1/web3/classify/trading-platform` | `read` (read-semantic POST), labels flag. `{step}` or `{route}` of up to 16 steps; `known`, `unknown` or `ambiguous` |
 | PUT | `/v1/web3/trading-platforms/registry` | `write`, labels flag. Tenant registry rows (1–1,000 per call, 10,000 in all) |

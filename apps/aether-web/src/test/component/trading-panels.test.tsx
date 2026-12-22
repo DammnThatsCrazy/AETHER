@@ -109,6 +109,17 @@ describe('Trading panels', () => {
     await waitFor(() => expect(reconcileQueries.some((q) => q.get('from') === null)).toBe(true));
   });
 
+  it('warns about orphan fills even when the window has no reported orders', async () => {
+    server.use(http.get(`${API}/v1/profile/:id/trading-reconciliation`, () => HttpResponse.json({ data: {
+      state: 'available', window: { from_exclusive: null, to_exclusive: null, portfolio_id: null },
+      orders: [], issues: { orphan_fills: 3 }, orphan_fills: 3, suppressed: 0, truncated: false,
+    } })));
+    render(<MemoryRouter><ProfileTradingReconciliationPanel entityId="user-7" /></MemoryRouter>);
+    expect(await screen.findByText('No reported orders in this window.')).toBeInTheDocument();
+    expect(screen.getByText(/3 fill\(s\) name an order no report described/)).toBeInTheDocument();
+    expect(screen.queryByTestId('trading-reconciliation-table')).not.toBeInTheDocument();
+  });
+
   it('opens the Trading & DeFi tab from a ?tab=trading link', () => {
     expect(resolveProfileTab('trading')).toBe('defi');
   });

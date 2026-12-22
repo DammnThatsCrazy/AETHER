@@ -54,7 +54,10 @@ explicit reduced sizing (`sizing: "reduced"`, optional `size_fraction` between
 `reduced_sizing_for`. A gate that reports a pass with a `value` on the wrong
 side of its own `threshold`, per its `comparison` (`at_most`, such as a
 holder-concentration limit, or `at_least`, such as a liquidity floor), counts
-as failing. The thresholds are whatever the report states.
+as failing. The thresholds are whatever the report states. A gate that sets
+`comparison` must give `value` and `threshold` as finite decimals; NaN,
+infinity or free text makes the report `invalid` without affecting the rest
+of a batch.
 
 **Broker safeguards.** An `order` reports its protection: a broker-held stop
 (`stop.kind: broker_held` with its `stop_order_id`), an intended stop only, or
@@ -164,12 +167,15 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
 - `GET /v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=`:
   reported orders reconciled with their reported fills over an optional window
   (instants with a timezone, both exclusive) and portfolio. Per order, keyed by
-  provider, portfolio and order id with the newest report winning: quantity,
-  filled quantity from the fills naming it, fees by asset, the protective stop
+  provider, portfolio, order id and mode with the newest report winning:
+  quantity, filled quantity from the fills in the same mode naming it, fees by
+  asset from those fills, the protective stop
   and its order id, and named issues (`overfilled`,
   `status_says_filled_but_fills_short`, `fills_complete_but_status_open`,
-  `fills_in_another_mode`, `protection_missing`). Fills naming no reported
-  order are `orphan_fills`; on-chain fills with only a transaction hash are
+  `fills_in_another_mode`, `protection_missing`). A fill naming the order in
+  a mode with no order of its own is `fills_in_another_mode` and never counts
+  toward the order. Fills naming no reported order are `orphan_fills`, shown
+  even when the window has no reported orders; on-chain fills with only a transaction hash are
   counted per mode apart. Fees are totalled per mode and never across modes.
   Every row is consent-rechecked; up to 2,000 rows per role are scanned and up
   to 500 orders returned (`truncated`, state `degraded`). The Profile Trading
