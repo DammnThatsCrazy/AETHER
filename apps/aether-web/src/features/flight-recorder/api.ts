@@ -58,13 +58,13 @@ export type Mark = z.infer<typeof markSchema>;
 export type Decision = Run['decisions'][number];
 export type Gap = Run['gaps'][number];
 
-/** The run, or `'gone'` when this person has no such session (deleted, expired or never theirs). */
+/** The run, or `'gone'` when this person has no such session (deleted, expired or never theirs) or may no longer read it. */
 export async function fetchRun(sessionRef: string, asOf: string | null): Promise<Run | 'gone'> {
   const moment = asOf ? `?as_of=${encodeURIComponent(asOf)}` : '';
   try {
     return (await restClient.get(`/v1/agent-sessions/${encodeURIComponent(sessionRef)}/run${moment}`, answerSchema)).run;
   } catch (error) {
-    if (error instanceof RestClientError && (error.status === 404 || error.status === 422)) return 'gone';
+    if (error instanceof RestClientError && ([401, 403, 404, 422].includes(error.status))) return 'gone';
     throw error;
   }
 }

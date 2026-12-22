@@ -14,11 +14,13 @@ interface RunTableProps {
 export function RunTable({ steps, selected, onSelect }: RunTableProps) {
   const time = useTimeContext();
   const [start, setStart] = useState(0);
-  const first = selected[0];
+  const first = selected[0]?.seq;
   useEffect(() => {
-    const index = first ? steps.indexOf(first) : -1;
+    const index = steps.findIndex(step => step.seq === first);
     if (index >= 0) setStart(index - (index % PER_PAGE));
-  }, [first, steps]);
+    // Only a new selection turns the page, not a new copy of the same run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first]);
   const end = Math.min(start + PER_PAGE, steps.length);
   const page = useMemo(() => steps.slice(start, end), [steps, start, end]);
 

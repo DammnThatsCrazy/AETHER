@@ -222,6 +222,74 @@ describe('FlightRecorder', () => {
     expect(screen.getByRole('group', { name: /^Time ruler/ })).toBeInTheDocument();
   });
 
+  it.each([401, 403])('stops showing the run when access ends (%i)', async code => {
+    await open();
+    status = code;
+    fireEvent(window, new Event('focus'));
+    expect(await screen.findByText('This session is not available')).toBeInTheDocument();
+    expect(screen.queryByText('Bash: pytest')).toBeNull();
+  });
+
+  it('stays on the table page being read when the session is checked again', async () => {
+    run = { ...crowded(450), session_ref: REF };
+    await open();
+    await userEvent.click(within(table()).getAllByRole('row')[1]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const before = asked.length;
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(asked.length).toBeGreaterThan(before));
+    await act(() => new Promise(done => setTimeout(done, 50)));
+    expect(screen.getByText('Steps 201 to 400 of 451')).toBeInTheDocument();
+  });
+
+  it('counts a failed call once in a group', async () => {
+    run = { ...RUN, gaps: [], marks: [...RUN.marks.map(item => ({ ...item, at: at(item.seq) })), mark(8, 36_000, 'session_ended')] };
+    const ruler = await open();
+    expect(names(ruler)[0]).toMatch(/^5 steps, .*, 1 call failed or not permitted, 1 decision$/);
+  });
+
+  it('places a gap that starts at the end of a call on the step that shows the call', async () => {
+    run = { ...RUN, gaps: [{ kind: 'clock_moved_back', count: 1, from_seq: 7, to_seq: 7 }] };
+    const ruler = await open();
+    expect(screen.getByRole('list', { name: 'Not recorded' })).toHaveTextContent('Shown at step 6.');
+    expect(within(table()).getAllByRole('row')[6]).toHaveTextContent('Clock moved back after this step');
+    expect(names(ruler)[5]).toContain('Clock moved back after this step');
+  });
+
+  it('spreads steps in order while the clock was behind, and never calls them simultaneous', async () => {
+    const seconds = [0, 3600, 600, 1200, 1800, 2400, 9000];
+    run = { ...RUN, decisions: [], attempts: [], lanes: RUN.lanes.slice(0, 1), marks: seconds.map((s, n) => mark(n + 1, s, 'request_received')),
+      gaps: [{ kind: 'clock_moved_back', count: 1, from_seq: 2, to_seq: 7 }] };
+    const ruler = await open();
+    expect(drawn(ruler)).toHaveLength(7);             // 3 to 6 are placed between 2 and 7
+    const xs = drawn(ruler).map(xOf);
+    expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+    expect(screen.getByText(/The computer's clock moved back during this run/)).toBeInTheDocument();
+  });
+
+  it('lists at most 20 steps that are too close together to draw apart', async () => {
+    run = { ...crowded(30), marks: [...Array.from({ length: 30 }, (_, n) => mark(n + 1, n / 1000, 'request_received')), mark(31, 3600, 'session_ended')] };
+    const ruler = await open();
+    await userEvent.click(drawn(ruler)[0]!);
+    const shown = screen.getByRole('region', { name: 'Selected step' });
+    expect(shown).toHaveTextContent('30 steps too close together to draw apart');
+    expect(within(shown).getAllByRole('button')).toHaveLength(20);
+    expect(shown).toHaveTextContent('The table below lists all of them.');
+  });
+
+  it('says that the next step is unknown when the agent is unknown', async () => {
+    run = { ...RUN, lanes: [...RUN.lanes, { lane: 'unknown', label: 'Agent not known' }],
+      marks: RUN.marks.map(item => (item.seq === 4 ? { ...item, lane: 'unknown' } : item)),
+      decisions: [{ decision_ref: `${REF}-4`, seq: 4, lane: 'unknown', trigger: 'switched', next_seq: null }],
+      gaps: [{ kind: 'report_without_agent', count: 1, from_seq: 4, to_seq: 4 }] };
+    const ruler = await open();
+    await userEvent.click(drawn(ruler)[3]!);
+    const shown = screen.getByRole('region', { name: 'Selected step' });
+    expect(shown).toHaveTextContent('What came next is unknown, because it is not known which agent this was.');
+    expect(shown).not.toHaveTextContent('No later tool use');
+    expect(shown).not.toHaveTextContent('Main agent');
+  });
+
   it('asks for a session when the address names none', () => {
     render(<MemoryRouter><FlightRecorder sessionRef={null} /></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Choose a session' })).toHaveAttribute('href', '/imports/agent-sessions');

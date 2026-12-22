@@ -127,9 +127,10 @@
   --aether-focus-offset: 2px;
 }
 
-/* A theme that the person chose wins over their computer's setting. */
+/* A theme that the person chose wins over their computer's setting. :where()
+   adds no weight, so an app's own `html.light` colors still win over these. */
 @media (prefers-color-scheme: light) {
-  :root:not(.dark) {
+  :root:where(:not(.dark)) {
     --color-surface-base:    #f5f4f0;
     --color-surface-raised:  #faf9f6;
     --color-surface-overlay: #eceae5;

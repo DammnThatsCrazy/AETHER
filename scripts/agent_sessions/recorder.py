@@ -630,7 +630,7 @@ def _events(payload: dict, log: _Log) -> list[dict]:
         events.append({"kind": "pull_request", "action": "opened",
                        "number": _pull_request_number(output, log.repository)})
     for extra in events[1:]:
-        if extra["kind"] == "test_result" and "call_ref" in event:
+        if "call_ref" in event:
             extra["call_ref"] = event["call_ref"]
     return events
 

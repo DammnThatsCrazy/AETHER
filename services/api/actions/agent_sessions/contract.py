@@ -140,6 +140,7 @@ class _PullRequest(_Event):
     kind: Literal["pull_request"]
     action: Annotated[str, _one_of("pull_request_actions")]
     number: Optional[Annotated[int, Field(ge=1, le=10**9)]]
+    call_ref: Reference = None  # type: ignore[assignment]
 
 
 class _Fork(_Event):

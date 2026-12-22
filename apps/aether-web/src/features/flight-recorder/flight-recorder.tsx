@@ -15,6 +15,7 @@ interface FlightRecorderProps {
   readonly onOpenDecision?: ((decisionRef: string) => void) | undefined;
 }
 
+const MOST_LISTED = 20;
 const PRODUCTS: Record<string, string> = { claude_code: 'Claude Code' };
 
 const chooseSession = <Link to="/imports/agent-sessions" className="text-sm text-accent hover:underline">Choose a session</Link>;
@@ -113,7 +114,7 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
           <section>
             <h2 className="mb-1 text-sm font-medium text-text-primary">Not recorded</h2>
             <ul aria-label="Not recorded" className="list-disc pl-5 text-xs text-text-secondary">
-              {listGaps(run.gaps).map(gap => <li key={gap.kind}>{gap.text}</li>)}
+              {listGaps(run.gaps, read.shownAt).map(gap => <li key={gap.kind}>{gap.text}</li>)}
             </ul>
           </section>
           <section className="min-w-0">
@@ -149,14 +150,16 @@ function Selected({ steps, bySeq, onSelect }: SelectedProps) {
             .filter(Boolean).map(text => <p key={text}>{text}</p>)}
           {only.decision && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {next ? <>What this agent used next: {link(next)}</> : 'No later tool use by this agent is recorded.'}
+              {only.lane === 'unknown' ? 'What came next is unknown, because it is not known which agent this was.'
+                : next ? <>What this agent used next: {link(next)}</> : 'No later tool use by this agent is recorded.'}
             </div>
           )}
         </>
       ) : (
         <>
-          <h2 className="mb-2 text-sm font-medium">{steps.length} steps at almost the same time</h2>
-          <div className="flex flex-wrap gap-2">{steps.map(step => <span key={step.seq}>{link(step)}</span>)}</div>
+          <h2 className="mb-2 text-sm font-medium">{`${steps.length} steps too close together to draw apart`}</h2>
+          <div className="flex flex-wrap gap-2">{steps.slice(0, MOST_LISTED).map(step => <span key={step.seq}>{link(step)}</span>)}</div>
+          {steps.length > MOST_LISTED && <p className="mt-2">These are the first {MOST_LISTED}. The table below lists all of them.</p>}
         </>
       )}
     </section>
