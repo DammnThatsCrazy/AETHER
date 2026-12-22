@@ -106,6 +106,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     from intelligence.agent_behavior.snapshot_store import (
         BehaviorSnapshotRepository, drift_over_stored_windows, record_window,
     )
+    from intelligence.agent_choice.alerts import alert_outside_permission
     from intelligence.risk360.pipeline import compute_assessment, persist_assessment
     from intelligence.risk360.signals import RiskEvidenceBundle, signals_from_evidence_bundle
 
@@ -130,6 +131,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     sections = compose_behavior_read_model(inputs, agent_ref)["sections"]
     # Checks from a cut-short read are still real checks; only absence is unproven.
     authority = sections["authority"]["data"] if sections["authority"]["state"] != "unavailable" else []
+    await alert_outside_permission(tenant_id, agent_ref, checks=authority or [], facts=inputs.facts)
     adversarial = (sections["risk"]["data"] or {}).get("adversarial", [])
     bundle = RiskEvidenceBundle(agent_behavior={
         "model": build_behavior_model(inputs.facts, agent_ref),

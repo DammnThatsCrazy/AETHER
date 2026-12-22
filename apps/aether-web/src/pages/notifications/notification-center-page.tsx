@@ -37,6 +37,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   'action-request': 'Action request',
   operational: 'Operational',
   digest: 'Digest',
+  'agent-choice': 'Agent choice',
 };
 
 function categoryLabel(category: string): string {
@@ -91,7 +92,10 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
             {notification.title}
           </p>
           {notification.body && (
-            <p className="mt-0.5 text-text-muted line-clamp-2 whitespace-pre-wrap break-words">{notification.body}</p>
+            // An agent choice alert ends with what is not known, so it is never cut short.
+            <p className={`mt-0.5 text-text-muted whitespace-pre-wrap break-words ${notification.category === 'agent-choice' ? '' : 'line-clamp-2'}`}>
+              {notification.body}
+            </p>
           )}
           {notification.link && (
             <a

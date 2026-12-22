@@ -1,0 +1,122 @@
+import { listGaps, plural, productName } from '../flight-recorder/model';
+import type { Look } from '../flight-recorder/drawing';
+import { FACTS, type ExplainedDecision, type FactName } from './api';
+
+const FACT_NAMES: Record<FactName, string> = {
+  available: 'Available', permitted: 'Allowed', recommended: 'Recommended', selected: 'Chosen',
+  attempted: 'Tried', replaced: 'Replaced', fulfilled: 'Request fulfilled',
+};
+const KNOWN: Record<string, string> = {
+  observed: 'Recorded', partial: 'Partly recorded', claimed: 'Claimed by the agent', unknown: 'Unknown', not_recorded: 'Not recorded',
+};
+const RESULTS: Record<string, string> = {
+  finished: 'Finished', succeeded: 'Finished', failed: 'Failed', not_permitted: 'Not permitted', no_result: 'No result recorded',
+  not_attempted: 'Not tried', tried_earlier: 'Tried earlier', passed_over: 'Passed over', not_chosen: 'Not chosen',
+  unknown: 'Unknown', not_recorded: 'Not recorded',
+};
+const TRIGGERS: Record<string, string> = {
+  switched: 'The agent said that it switched', gave_up: 'The agent said that it gave up',
+  failed: 'A tool call failed', not_permitted: 'A tool call was not permitted',
+  selected_action: 'The agent chose an option', failed_execution: 'The agent chose, and it failed',
+  escalated: 'The agent handed it to a person', constrained_non_action: 'The agent did nothing, because its options were blocked',
+  abstained: 'The agent decided to do nothing', deferred: 'The agent put it off', unknown: 'What the agent decided is unknown',
+};
+const REASONS: Record<string, string> = {
+  cost: 'too costly', failed: 'it failed', instructed: 'it was told to', missing_capability: 'it could not do the job',
+  not_permitted: 'it was not permitted', other: 'another reason', quality: 'the quality was not good enough', slow: 'too slow',
+};
+const VERDICTS = {
+  supported: 'The record supports this.', contradicted: 'The record contradicts this.',
+  unproven: 'Unproven: the record does not show whether this is true.',
+} as const;
+const TRACKED_GAPS: Record<string, string> = {
+  decision_actor_not_recorded: 'Which agent decided is not recorded.',
+  objective_not_recorded: 'What the agent was trying to do is not recorded.',
+  selected_action_not_recorded: 'Which option the agent chose is not recorded.',
+  execution_not_recorded: 'Whether the agent carried it out is not recorded.',
+  outcome_not_recorded: 'The outcome is not recorded.',
+  candidate_set_not_recorded: 'The agent did not say that its list of options is complete.',
+};
+
+const say = (words: Record<string, string>, key: string) => words[key] ?? key.replace(/_/g, ' ');
+
+export const known = (state: string) => say(KNOWN, state);
+export const outcome = (state: string) => say(RESULTS, state);
+export const headline = (decision: ExplainedDecision) => say(TRIGGERS, decision.trigger);
+
+/** The mark for a result, in the Flight Recorder's shapes. */
+export function lookOf(state: string): Look {
+  if (state === 'succeeded') return 'finished';
+  return state === 'finished' || state === 'failed' || state === 'not_permitted' || state === 'no_result' ? state : 'event';
+}
+
+export function askedBy(decision: ExplainedDecision): string {
+  return decision.asked_by.map(({ kind, ref, state }) => {
+    if (kind === 'person') return state === 'withheld' ? 'A person you may not see' : ref ?? 'Person not recorded';
+    return ref ? productName(ref) : 'Agent not recorded';
+  }).join(' → ');
+}
+
+export function factWords(decision: ExplainedDecision, name: FactName): { readonly options: string; readonly state: string } {
+  const { options, state } = decision.facts[name];
+  if (options.length) return { options: options.join('; '), state: known(state) };
+  if (name === 'replaced' && state === 'observed') return { options: 'Nothing. The next call used the same option.', state: known(state) };
+  if (name === 'replaced' && state === 'claimed') return { options: 'Not said which', state: known(state) };
+  return { options: '', state: known(state) };
+}
+
+export const factRows = (decision: ExplainedDecision) => FACTS.map(name => ({ name: FACT_NAMES[name], ...factWords(decision, name) }));
+
+export const reasonWords = ({ reason }: ExplainedDecision) =>
+  (reason ? `The agent said: ${say(REASONS, reason.category)}. ${VERDICTS[reason.verdict]}` : 'The agent gave no reason.');
+
+export const choiceWords = (decision: ExplainedDecision) => (decision.free_choice === 'possible'
+  ? 'More than one option was recorded as allowed, so the agent may have had a choice.'
+  : 'The record does not show that the agent had a free choice.');
+
+const lastTried = (decision: ExplainedDecision) => decision.facts.selected.options[0];
+
+export function resultWords(decision: ExplainedDecision): string {
+  const { state, tests, pull_request: pullRequest } = decision.result;
+  const option = lastTried(decision);
+  return [option ? `${option} ${outcome(state).toLowerCase()}` : outcome(state), ...tests, pullRequest].filter(Boolean).join(', ');
+}
+
+export const evidenceWords = ({ evidence_count: count }: ExplainedDecision) => `${count.present} of ${count.expected} things observed`;
+
+export function shapeWords({ fingerprint: shape }: ExplainedDecision): string {
+  return [
+    plural(shape.options, 'option', 'options'), plural(shape.retries, 'repeat', 'repeats'),
+    plural(shape.switches, 'switch', 'switches'), plural(shape.reversals, 'return to an earlier option', 'returns to an earlier option'),
+  ].join(', ');
+}
+
+export function gapWords(decision: ExplainedDecision): readonly string[] {
+  const own = decision.gaps.flatMap(gap => TRACKED_GAPS[gap.kind] ?? []);
+  const shared = listGaps(decision.gaps.filter(gap => !TRACKED_GAPS[gap.kind]), seq => seq).map(gap => gap.text);
+  return [...own, ...shared, 'Whether the result held later is not recorded.'];
+}
+
+export function timelineWords(decision: ExplainedDecision): string {
+  const steps = decision.path.map(step => `${step.option} ${outcome(step.state).toLowerCase()}${step.repeat ? ' again' : ''}`);
+  return ['Decision over time, in order: asked', ...steps, `result: ${resultWords(decision)}`].join(', ');
+}
+
+/** Everything about a decision that can change as Aether learns more. */
+function changing(decision: ExplainedDecision): readonly (readonly [string, string])[] {
+  return [
+    ['What happened', headline(decision)],
+    ['Asked by', askedBy(decision)],
+    ...factRows(decision).map(({ name, options, state }) => [name, [options, state].filter(Boolean).join('. ')] as const),
+    ['Options', decision.options.map(option => `${option.name}: ${outcome(option.result).toLowerCase()}`).join('; ') || 'None recorded'],
+    ['Reason', reasonWords(decision)],
+    ['Result', resultWords(decision)],
+    ['Not recorded', gapWords(decision).join(' ')],
+    ['Evidence', evidenceWords(decision)],
+  ];
+}
+
+export function differences(then: ExplainedDecision, now: ExplainedDecision) {
+  const before = new Map(changing(then));
+  return changing(now).map(([what, after]) => ({ what, then: before.get(what)!, now: after })).filter(row => row.then !== row.now);
+}

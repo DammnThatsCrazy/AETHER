@@ -204,3 +204,33 @@ def test_a_switch_does_not_name_an_unrelated_last_call_as_what_was_replaced():
 def test_a_switch_names_the_last_call_when_the_agent_considered_it():
     decision = explain(start(1), end(1), *reported(2, fork(reason="slow", considered=["Bash"])), start(3, "Read"))
     assert decision["facts"]["replaced"]["options"] == ["Bash: ls"]
+
+
+def test_calls_that_ran_at_the_same_time_are_not_tries_of_one_another():
+    """Three reads start together and all fail. The second did not follow from the first failing."""
+    together = [start(n, "Read") for n in (1, 2, 3)] + [end(n, "tool_failed", tool="Read") for n in (1, 2, 3)]
+    decision = explain(*together, start(4, "Read"), end(4, tool="Read"), seq=7)
+    assert [(step["seq"], step["repeat"]) for step in decision["path"]] == [(4, False), (8, True)]
+    assert decision["fingerprint"]["retries"] == 1
+
+
+def test_what_an_agent_does_after_ending_its_turn_does_not_answer_an_earlier_failure():
+    decision = explain(start(1), end(1, "tool_failed"), {"kind": "turn_finished"}, {"kind": "request_received"},
+                       start(2, "Read"), end(2, tool="Read"))
+    assert decision["facts"]["selected"] == {"state": "not_recorded", "options": [], "evidence": []}
+    assert [step["option"] for step in decision["path"]] == ["Bash: ls"]
+    assert decision["result"]["state"] == "not_recorded"
+
+
+def test_a_helper_still_working_when_the_main_agent_ends_its_turn_keeps_its_next_step():
+    decision = explain(start(1, agent_ref=HELPER), end(1, "tool_failed", agent_ref=HELPER), {"kind": "turn_finished"},
+                       start(2, "Read", agent_ref=HELPER))
+    assert decision["facts"]["selected"]["options"] == ["Read"]
+
+
+def test_a_report_that_names_other_tools_does_not_say_which_one_was_replaced():
+    decision = explain(start(1), end(1, "tool_failed"), *reported(2, fork(considered=["npm"])), start(3, "WebFetch"))
+    assert decision["facts"]["replaced"] == {"state": "claimed", "options": [], "evidence": [2, 5, 7]}
+    assert (decision["fingerprint"]["switches"], decision["reason"]["verdict"]) == (0, "supported")
+    named = explain(start(1), end(1, "tool_failed"), *reported(2, fork()), start(3, "WebFetch"))
+    assert named["facts"]["replaced"]["options"] == ["Bash: ls"]        # nothing it says is against it

@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1, 2 and 3 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; milestone 3 waits for the owner's review**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 to 4 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 waits for the owner's trust check of 30 decisions**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -233,8 +233,20 @@ appears as the agent's claim, marked supported, contradicted or unproven.
 **Flight Recorder is built** at `/explore?view=flight&session=`, for one imported
 session of the signed-in person. It is registered as the `flight_recorder` lens.
 Still missing: whether work was accepted or reopened (nothing records it, so the
-screen says so), sessions from sources other than the file import, and the panel
-that opens from a decision, which is milestone 4.
+screen says so) and sessions from sources other than the file import.
+
+**Choice 360 is built** as the 19th product surface, `/choice360/{decision}`, and
+beside the Flight Recorder. It is off by default and for development only. It
+explains a decision from the person's own imported session or from a tracked
+agent. Connected agents read tracked decisions through the product frame, never
+an imported session. A coding session never proves that the agent had a free
+choice. Money, email and phone alerts are not in it. The three live alerts appear
+in the in-app inbox; the one about permission comes from the daily behavior job,
+so it needs that job on and can be up to a day late.
+
+**The trust check** is `scripts/agent_sessions/trust_check.py`: it prints decisions
+as pairs, what Choice 360 says beside the raw events. The first real session held
+only 11 decisions, so 19 labelled made-up ones complete the first 30.
 
 **Placement.** Flight Recorder is a layer on the graph. Opening a decision slides
 Choice 360 out beside it, and the same view has its own linkable page. The first
@@ -308,7 +320,7 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
 - **Live alerts.** Three signals may interrupt at first: accepted work was
   reopened; an agent acted outside its recorded permission; the same switch
   happened three times in a week. Each links to its evidence and says what is
-  unknown. The permission alert waits for the R08 and R10 repairs, and reports
+  unknown. The R08 and R10 repairs that the permission alert waited for are in. It reports
   what happened; it never blocks anything. Alerts appear inside Aether first.
   Email follows and says only that something needs a look. Phone alerts wait for
   a separate go-ahead on mobile distribution.
@@ -334,8 +346,8 @@ the facts and never becomes a source of truth.
 "Then and now" needs the time each fact arrived. Intake records it, but the
 behavior reader does not carry it today, so L1 adds it.
 
-Adding Choice 360 changes the canonical 360 specification, its registry digest
-and the tests that pin 18 surfaces. Those change together, deliberately. The
+Adding Choice 360 changed the canonical 360 specification, its registry digest
+and the tests that pin the number of surfaces, together and deliberately. The
 name `decision_records` already belongs to Aether's own recommendations and is
 not reused.
 
@@ -377,8 +389,8 @@ At the owner's request the next plans were written together:
 
 | Plan | Builds | Starts after |
 | --- | --- | --- |
-| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built 22 December 2026; waits for the owner's review |
-| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Milestone 3 is reviewed |
+| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built and accepted 22 December 2026 |
+| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; waits for the owner's trust check |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |

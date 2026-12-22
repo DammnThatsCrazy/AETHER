@@ -28,6 +28,7 @@ from actions.agent_sessions.store import (
     MAX_LISTED, AgentSessionStore, ImportBlocked, RecordConflict, RecordOnHold, SessionOwnedByAnother, TooManySessions,
 )
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from intelligence.agent_choice.alerts import alert_repeated_switch
 from intelligence.agent_choice.runs import read_run
 from shared.auth.auth import signed_in_person
 
@@ -106,6 +107,8 @@ async def import_session(
         result = await AgentSessionStore().save(tenant_id, person_id, record, now=now)
     except tuple(_REFUSED) as error:
         raise _refuse(409, _REFUSED[type(error)]) from None
+    if result in ("imported", "replaced"):
+        await alert_repeated_switch(tenant_id, person_id, record.as_dict())
     return {"result": result, "summary": summarize(record)}
 
 

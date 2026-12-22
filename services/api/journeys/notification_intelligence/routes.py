@@ -64,6 +64,7 @@ from journeys.notification_intelligence.inbox import (
     unread_notification_count as _inbox_unread_count,
 )
 from ingestion.client_sync.emitter import enqueue_sync_change
+from shared.auth.auth import signed_in_person
 
 logger = get_logger("aether.service.notification_intelligence")
 
@@ -490,6 +491,7 @@ async def list_inbox(
         include_archived=include_archived,
         limit=limit,
         offset=offset,
+        viewer=signed_in_person(request.state.tenant),
     )
     return APIResponse(data=rows).to_dict()
 
@@ -499,7 +501,7 @@ async def inbox_unread_count(request: Request):
     """Unread (non-archived) inbox notification count for the tenant."""
     request.state.tenant.require_permission("read")
     tenant_id = request.state.tenant.tenant_id
-    count = await _inbox_unread_count(tenant_id)
+    count = await _inbox_unread_count(tenant_id, viewer=signed_in_person(request.state.tenant))
     return APIResponse(data={"unread": count}).to_dict()
 
 
@@ -508,7 +510,7 @@ async def inbox_read_all(request: Request):
     """Mark every unread inbox notification read for the tenant."""
     request.state.tenant.require_permission("write")
     tenant_id = request.state.tenant.tenant_id
-    count = await _inbox_mark_all_read(tenant_id)
+    count = await _inbox_mark_all_read(tenant_id, viewer=signed_in_person(request.state.tenant))
     await enqueue_sync_change(
         scope_key=f"t:{tenant_id}",
         principal_id=request.state.tenant.user_id or tenant_id,
@@ -523,7 +525,7 @@ async def inbox_mark_read(notification_id: str, request: Request):
     """Mark one inbox notification read (tenant-scoped, idempotent)."""
     request.state.tenant.require_permission("write")
     tenant_id = request.state.tenant.tenant_id
-    row = await _inbox_mark_read(tenant_id, notification_id)
+    row = await _inbox_mark_read(tenant_id, notification_id, viewer=signed_in_person(request.state.tenant))
     await enqueue_sync_change(
         scope_key=f"t:{tenant_id}",
         principal_id=request.state.tenant.user_id or tenant_id,
@@ -539,7 +541,7 @@ async def inbox_archive(notification_id: str, request: Request):
     """Archive one inbox notification (tenant-scoped, idempotent)."""
     request.state.tenant.require_permission("write")
     tenant_id = request.state.tenant.tenant_id
-    row = await _inbox_archive(tenant_id, notification_id)
+    row = await _inbox_archive(tenant_id, notification_id, viewer=signed_in_person(request.state.tenant))
     await enqueue_sync_change(
         scope_key=f"t:{tenant_id}",
         principal_id=request.state.tenant.user_id or tenant_id,

@@ -1,23 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, formatDateTime, useTimeContext } from '@aether/ui';
 import type { Run } from './api';
 import {
   SMALLEST_SPAN, describe, layOut, layOutBars, layOutBreaks, padded, plural, ticks,
   type Item, type RunSteps, type Span, type Step,
 } from './model';
+import { DANGER, INFO, INK, SURFACE, Shape, WARNING, useWidth, type Look } from './drawing';
 
 const ROW = 48;
 const LINE = 30;            // the lane's line, below its name
 const HIT = 24;
-const WIDTH_BEFORE_MEASURING = 800;
-
-const INFO = 'var(--color-info)';
-const DANGER = 'var(--color-danger)';
-const WARNING = 'var(--color-warning)';
-const INK = 'var(--color-text-secondary)';
-const SURFACE = 'var(--color-surface-raised)';
-
-type Look = 'finished' | 'failed' | 'not_permitted' | 'no_result' | 'claimed' | 'event';
 
 const LEGEND: readonly (readonly [Look, string])[] = [
   ['finished', 'Tool finished'], ['failed', 'Tool failed'], ['not_permitted', 'Not permitted'],
@@ -29,16 +21,6 @@ function lookOf(step: Step): Look {
   if (step.kind === 'tool_failed') return 'failed';
   if (step.kind === 'permission_denied') return 'not_permitted';
   return step.kind === 'tool_started' ? step.state ?? 'no_result' : 'event';
-}
-
-/** Every look has its own shape, so none depends on color. */
-function Shape({ look }: { readonly look: Look }) {
-  if (look === 'finished') return <circle r={5} fill={INFO} stroke={SURFACE} />;
-  if (look === 'failed') return <path d="M-4.5-4.5 4.5 4.5M4.5-4.5-4.5 4.5" stroke={DANGER} strokeWidth={2.5} strokeLinecap="round" />;
-  if (look === 'not_permitted') return <path d="M-5-5h10v10h-10zM-5 5 5-5" fill={SURFACE} stroke={DANGER} strokeWidth={1.75} />;
-  if (look === 'no_result') return <circle r={4.5} fill={SURFACE} stroke={WARNING} strokeWidth={2} strokeDasharray="3 2" />;
-  if (look === 'claimed') return <path d="M0-6 6 0 0 6-6 0z" fill={SURFACE} stroke={INK} strokeWidth={2} />;
-  return <path d="M0-6V6" stroke={INK} strokeWidth={2} strokeLinecap="round" />;
 }
 
 /** Calls that failed or were not permitted. A failed call has a step for its start and one for its end, so calls are counted. */
@@ -54,21 +36,6 @@ function Failures({ count }: { readonly count: number | string }) {
       <text x={left + 8} y={17} fontSize={10} fill="var(--color-text-primary)">{count}</text>
     </g>
   );
-}
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(WIDTH_BEFORE_MEASURING);
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setWidth(box.clientWidth || WIDTH_BEFORE_MEASURING);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
 }
 
 interface TimeRulerProps {
@@ -94,6 +61,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const [reading, setReading] = useState<number | null>(null);
   const [at, setAt] = useState(steps[0]!.seq);          // the step the keyboard is on
   const moveFocus = useRef(false);
+  const focused = useRef<Element | null>(null);         // the mark that has the keyboard
 
   const items = useMemo(() => layOut(steps, span, width), [steps, span, width]);
   const failuresOf = useMemo(() => new Map(items
@@ -111,9 +79,12 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const chosen = new Set(selected.map(step => step.seq));
 
   useEffect(() => {
-    if (!moveFocus.current) return;
+    const current = ref.current?.querySelector<SVGGElement>('[data-step][tabindex="0"]');
+    // A new width or view can put the step that had the keyboard in another mark.
+    const elsewhere = focused.current !== null && focused.current !== current;
+    if (!moveFocus.current && !elsewhere) return;
     moveFocus.current = false;
-    ref.current?.querySelector<SVGGElement>('[data-step][tabindex="0"]')?.focus();
+    current?.focus();
   });
 
   /** Puts the keyboard on a step, and moves the view when the step is outside it. */
@@ -252,7 +223,13 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
                   className="group cursor-pointer focus:outline-none"
                   onClick={() => open(item)}
                   onKeyDown={event => onKeyDown(event, item)}
-                  onFocus={() => { setAt(first.seq); setReading(first.seq); }}
+                  onFocus={event => {
+                    focused.current = event.currentTarget;
+                    // A mark of several steps keeps the one that the keyboard was on.
+                    setAt(now => (item.steps.some(step => step.seq === now) ? now : first.seq));
+                    setReading(first.seq);
+                  }}
+                  onBlur={() => { focused.current = null; }}
                   onPointerEnter={() => setReading(first.seq)}
                 >
                   <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={tall} rx={4} strokeWidth={2} fill={isChosen ? 'var(--color-surface-overlay)' : 'transparent'} stroke={isChosen ? INK : 'none'} />

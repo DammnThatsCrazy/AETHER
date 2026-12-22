@@ -6,7 +6,8 @@ it continues it: it starts with exactly the stored events.
 
 Rows are deleted 90 days after the session's last event, whenever they were
 imported. Expired rows are never returned, even before the daily purge runs.
-A person's rows are also deleted when they lose access to the workspace.
+A person's rows are also deleted when they lose access to the workspace. Alerts
+drawn from a session are deleted with it.
 
 The ``agent_session_records`` DSR component erases a person's rows and keeps the
 hashed row ID of each in ``agent_session_erasures``, so the same file cannot
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-from typing import Any, Literal, Optional
+from typing import Any, AsyncIterator, Literal, Optional
 
 from actions.agent_sessions.contract import SessionRecord, record_digest, summarize
 from repositories.repos import BaseRepository
@@ -96,6 +97,12 @@ async def _held(tenant_id: str, person_id: str) -> bool:
     from shared.storage.lifecycle import StorageLifecycle
 
     return await StorageLifecycle().active_hold(tenant_id, TABLE, person_id) is not None
+
+
+async def _forget_alerts(tenant_id: str, person_id: str, session_refs: Optional[set[str]] = None) -> None:
+    from journeys.notification_intelligence.inbox import forget_alerts
+
+    await forget_alerts(tenant_id, person_id, session_refs)
 
 
 class AgentSessionStore:
@@ -203,12 +210,26 @@ class AgentSessionStore:
             "next_cursor": f"{page[-1]['created_at']}~{page[-1]['id']}" if more else None,
         }
 
+    async def each_for(self, tenant_id: str, person_id: str, *, now: datetime) -> AsyncIterator[dict]:
+        """Every session the person can still read, whole, a page at a time."""
+        before = None
+        while True:
+            page = await self.repo.find_page_desc(
+                {"tenant_id": tenant_id, "person_id": person_id}, before=before, limit=_PAGE)
+            for row in page:
+                if not _expired(row, now):
+                    yield row
+            if len(page) < _PAGE:
+                return
+            before = (page[-1]["created_at"], page[-1]["id"])
+
     async def delete(self, tenant_id: str, person_id: str, session_ref: str) -> bool:
         row = await self._own_row(tenant_id, person_id, session_ref)
         if row is None:
             return False
         if await _held(tenant_id, person_id):
             raise RecordOnHold
+        await _forget_alerts(tenant_id, person_id, {session_ref})
         return await self.repo.delete_for_tenant_where(tenant_id, "id", [row["id"]]) > 0
 
     async def _ids_of(self, tenant_id: str, person_id: str) -> list[str]:
@@ -227,6 +248,7 @@ class AgentSessionStore:
         ids = await self._ids_of(tenant_id, person_id)
         if not ids or await _held(tenant_id, person_id):
             return 0
+        await _forget_alerts(tenant_id, person_id)
         return await self.repo.delete_for_tenant_where(tenant_id, "id", ids)
 
     async def block_reimport(self, tenant_id: str, person_id: str) -> None:
@@ -237,17 +259,21 @@ class AgentSessionStore:
     async def purge_expired(self, *, now: datetime) -> int:
         """Delete every expired row that no legal hold covers."""
         # Read every page first, then delete, so deletions never shift the pages.
-        expired: list[tuple[str, str, str]] = []
+        expired: list[tuple[str, str, str, str]] = []
         before = None
         while True:
             page = await self.repo.find_page_desc(before=before, limit=_PAGE)
-            expired += [(row["tenant_id"], row["person_id"], row["digest"]) for row in page if _expired(row, now)]
+            expired += [(row["tenant_id"], row["person_id"], row["session_ref"], row["digest"])
+                        for row in page if _expired(row, now)]
             if len(page) < _PAGE:
                 break
             before = (page[-1]["created_at"], page[-1]["id"])
         purged = 0
-        for tenant_id, person_id, digest in expired:
+        for tenant_id, person_id, session_ref, digest in expired:
             if not await _held(tenant_id, person_id):
                 # By digest: a longer file saved since the read is a new record and stays.
-                purged += await self.repo.delete_for_tenant_where(tenant_id, "digest", [digest])
+                deleted = await self.repo.delete_for_tenant_where(tenant_id, "digest", [digest])
+                if deleted:
+                    await _forget_alerts(tenant_id, person_id, {session_ref})
+                purged += deleted
         return purged

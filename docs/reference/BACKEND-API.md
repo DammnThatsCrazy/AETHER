@@ -45,16 +45,16 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:5a6a92ba574f20e54a3da2643e129dc9a2e0b102c496665705ee9f335655c12d"
+  "services/api/actions/": "sha256:2921ca41e2e54ddd78d46eb352c05df3a66dc4716df5c5d45bffd9730d554bdd"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:a4a1bf2da136e11f39a0bd604f193c93f34b090974b8ce4b78d9a4b39155c776"
+  "services/api/governance/": "sha256:0a906853d36db0132e01a811e30ccfded987675ad4f2f0e0933c3d0175c9d0f1"
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:0b02d99066551c5cd3fa8a9bd82c3be648365a6906a7f16758d39afa0873fc2c"
-  "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
+  "services/api/intelligence/": "sha256:aa922896827d9c9502252a49d8e58c8e0dbec036640906a7cdfe87ec97f35896"
+  "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
   "services/api/value/": "sha256:12ecebd504330154d75561a26e8d44b46a6013da764362a954ba49d184dfd5fb"
@@ -4543,6 +4543,8 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 
 `GET /v1/notifications/inbox` excludes archived rows by default; pass `include_archived=true` to include them.
 
+The tenant shares its inbox. A row with a `recipient_id` is private to that signed-in person: nobody else, and no API key or connected agent, can list, count, read or archive it. The mobile projections show shared rows only.
+
 ---
 
 ## Geo: places and location policy (`/v1/geo/*`)
@@ -5580,9 +5582,9 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 ### Choice 360
 
-`CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision and stores nothing.
+`CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision, and that read stores nothing. The same flag turns on three in-app alerts (below).
 
-`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `people: work_only` and `trust: reported_not_verified`.
+`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `arrivals` (when each part of an imported session reached Aether, to choose an `as_of` from; empty for a tracked agent), `people: work_only` and `trust: reported_not_verified`.
 
 | Call | Permission | What it reads |
 | --- | --- | --- |
@@ -5590,9 +5592,20 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 | With `agent` | `agent:manage` | A tracked agent's decision. `run` settles an id that several runs used; without it the answer is `state: ambiguous` with the candidates. `as_of` is refused (`422 as_of_not_supported`), because an agent's facts do not say when Aether learned them |
 
 - `facts` holds seven separate facts: `available`, `permitted`, `recommended`, `selected`, `attempted`, `replaced` and `fulfilled`. Each has a `state`, its `options` and its `evidence`. None fills in another.
+- In an imported session, what the agent chose is its next call before it ends its turn; after that, `selected` is `not_recorded`. A repeat (`path[].repeat`, `fingerprint.retries`) is a call that used the same option after the earlier one had ended. It does not show that the work was the same. `scripts/agent_sessions/trust_check.py` prints decisions beside their raw events, for a person to compare.
 - `asked_by` runs from the person to the agent that decided. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
+
+Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
+
+| Alert | When | Who sees it |
+| --- | --- | --- |
+| Accepted work reopened | The newest review of a work-evidence case before its case tool reopened it was an acceptance, and the reopening is at most 7 days old. Reviews and events may arrive in either order | The workspace |
+| Outside recorded permission | The agent behavior job finds a value-moving action of the last 7 days that is `outside` the grant recorded for it. `unknown` never alerts. Needs `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED` | The workspace |
+| Same switch again | A person's imported sessions report the same switch (same first tool, same second tool) at least 3 times within 7 days. A switch whose first tool is unclear is not counted, and one already named by an alert is not counted again | Only the person who imported the sessions |
+
+An alert appears once, even after it is read or archived. An alert drawn from a session is deleted with that session, whether the person deletes it, it expires, the person leaves the organization or a privacy erasure removes it. If an alert cannot be written, the import, case write or job still succeeds.
 
 ### Agent correlation
 

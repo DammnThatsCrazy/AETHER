@@ -96,6 +96,10 @@ class _Reader:
             decision = self._report(event, lane, certain=reporter is not None or set(self.lanes) <= {MAIN})
             self.reports.append({"seq": seq, "decision_ref": decision["decision_ref"], "action": event["action"],
                                  "reason": event["reason"], "considered": list(event["considered"])})
+        elif kind == "turn_finished":
+            # The main agent stopped. What it does after the next request answers that request.
+            self._waiting.pop(MAIN, None)
+            self._answered.pop(MAIN, None)
         if kind.startswith("permission_") and mark["call_ref"] is None:
             self.gaps.append(_gap("permission_without_call", 1, seq, seq))
 
