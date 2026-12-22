@@ -183,7 +183,7 @@ describe('Agent sessions page', () => {
   it.each([
     ['unchanged', 'This session is already imported. Importing it again changes nothing.', false],
     ['older_than_stored', 'You already imported a newer file for this session. This one will not replace it.', false],
-    ['conflict', 'This file does not match the session already imported, so it cannot be imported.', false],
+    ['conflict', 'This session conflicts with one already in Aether, so it cannot be imported.', false],
     ['replaced', 'This is a newer file for a session you already imported. It will replace the saved one.', true],
   ])('says when a file is %s', async (outcome, message, importable) => {
     would = outcome;
@@ -203,6 +203,30 @@ describe('Agent sessions page', () => {
     await user.upload(await screen.findByLabelText('Session file'), file());
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(screen.queryByRole('button', { name: 'Import this session' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the answer is lost', () => HttpResponse.error()],
+    ['the answer cannot be read', () => HttpResponse.json({ unexpected: true })],
+    ['the server fails', () => new HttpResponse(null, { status: 500 })],
+  ])('does not claim nothing changed when %s, and reloads the list', async (_, answer) => {
+    server.use(http.post(API, () => { saved = [SAVED]; return answer(); }));
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    expect(await screen.findByText(/not known whether this worked/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Imported sessions' })).toHaveTextContent('acme/shop');
+  });
+
+  it.each([
+    [401, /Sign in again/],
+    [403, /do not have permission/],
+  ])('explains a %i answer instead of calling it a lost connection', async (status, text) => {
+    server.use(http.post(`${API}/inspect`, () => HttpResponse.json({ detail: 'Permission required: write' }, { status })));
+    const user = open();
+    await user.upload(await screen.findByLabelText('Session file'), file());
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument();
   });
 
   it('confirms before deleting a session', async () => {

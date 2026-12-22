@@ -78,7 +78,7 @@ async function send(method: string, path: string, body?: string): Promise<Respon
   if (response.ok) return response;
   const refusal = refusalSchema.safeParse(await response.json().catch(() => null));
   if (refusal.success) throw new SessionRefused(refusal.data.detail.code, refusal.data.detail.where);
-  throw new SessionRefused(response.status === 413 ? 'too_large' : 'unavailable');
+  throw new SessionRefused(({ 401: 'signed_out', 403: 'not_allowed', 413: 'too_large' } as Record<number, string>)[response.status] ?? 'unavailable');
 }
 
 export async function inspectSession(text: string): Promise<Inspection> {

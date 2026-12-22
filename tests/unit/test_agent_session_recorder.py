@@ -270,6 +270,8 @@ def test_subagents_keep_only_built_in_type_names(session):
     ("! pytest -q", "PostToolUse", "unknown"),
     ("pytest -q &", "PostToolUse", "unknown"),
     ("cd app && pytest -q", "PostToolUseFailure", "unknown"),
+    ("exit 0 && pytest -q", "PostToolUse", "unknown"),
+    ("pytest -n 4", "PostToolUse", "passed"),
 ])
 def test_a_test_result_is_claimed_only_when_the_shell_result_is_the_tests(session, command, event, result):
     session.shell(command, event=event)
@@ -288,7 +290,24 @@ def test_a_test_started_in_the_background_has_no_result_yet(session):
     assert session.only("test_result")[0]["result"] == "unknown"
 
 
-@pytest.mark.parametrize("command", ["pytest --version", "pytest --collect-only", "npm install", "cat pytest"])
+def test_an_interrupted_test_run_has_no_known_result(session):
+    base = {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "pytest -q"}}
+    session.send("PreToolUse", **base)
+    session.send("PostToolUse", tool_response={"stdout": "", "interrupted": True}, **base)
+    assert session.only("test_result")[0]["result"] == "unknown"
+
+
+@pytest.mark.parametrize("command", ["uv run pytest -q", "poetry run pytest", "pnpm exec vitest run"])
+def test_a_test_started_by_an_environment_manager_is_a_gap_not_silence(session, command):
+    session.shell(command)
+    assert session.only("test_result") == []
+    assert session.gaps()["program_not_read"] == 1
+
+
+@pytest.mark.parametrize("command", ["pytest --version", "pytest --collect-only", "npm install", "cat pytest",
+                                     "cargo test --no-run", "make -n test", "make test --dry-run", "go test -list .",
+                                     "go test -list=. ./...", "go test -c", "pytest --fixtures", "pytest --markers",
+                                     "pytest --setup-plan", "npx jest --listTests"])
 def test_commands_that_run_no_tests_have_no_test_result(session, command):
     session.shell(command)
     assert session.only("test_result") == []
@@ -402,6 +421,28 @@ def test_a_session_over_the_event_limit_says_what_is_missing(rec, session, monke
     assert session.gaps()["events_not_exported"] == 3
 
 
+def test_an_exported_file_never_exceeds_the_size_aether_accepts(rec, session, monkeypatch):
+    monkeypatch.setitem(rec.VOCABULARY["limits"], "bytes", 40_000)
+    for number in range(400):
+        session.send("PreToolUse", tool_name="Read", tool_use_id=f"t{number}", tool_input={}, agent_id="a1")
+    path = Path(rec._export_command(session.ref, None, session.home))
+    assert json.loads(path.read_text()) == session.record()
+    assert session.gaps()["events_not_exported"] > 0
+    assert path.stat().st_size <= 40_000
+
+
+@pytest.mark.parametrize("problem", [FileNotFoundError("git"), subprocess.TimeoutExpired("git", 2)])
+def test_a_problem_with_git_loses_the_repository_name_not_the_session(rec, tmp_path, monkeypatch, problem):
+    def broken(*args, **options):
+        raise problem
+
+    monkeypatch.setattr(rec.subprocess, "run", broken)
+    session = Session(rec, tmp_path)
+    session.shell("ls")
+    assert session.record()["repository"] is None
+    assert session.kinds() == ["session_started", "tool_started", "tool_finished"]
+
+
 def test_logs_older_than_90_days_are_removed_at_session_start(rec, tmp_path):
     folder = tmp_path / ".aether" / "agent-sessions"
     folder.mkdir(parents=True)
@@ -443,11 +484,32 @@ def test_a_failure_inside_the_recorder_is_counted_as_a_gap(rec, session, monkeyp
 def test_every_hook_calls_the_recorder_with_a_short_timeout():
     settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
     hook = {"type": "command", "timeout": 5,
-            "command": 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_sessions/recorder.py" hook'}
+            "command": 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/agent_sessions/recorder.py" hook 2>/dev/null || exit 0'}
     assert settings == {"hooks": {event: [{"hooks": [hook]}] for event in (
         "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
         "PermissionRequest", "PermissionDenied", "SubagentStart", "SubagentStop", "PostCompact",
         "Stop", "SessionEnd")}}
+
+
+def configured_hook(project, home):
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+    command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    payload = {"hook_event_name": "SessionStart", "session_id": SESSION, "source": "startup"}
+    env = {"PATH": os.environ["PATH"], "HOME": str(home), "CLAUDE_PROJECT_DIR": str(project)}
+    return subprocess.run(["sh", "-c", command], input=json.dumps(payload), env=env,
+                          capture_output=True, text=True, check=False)
+
+
+def test_a_checkout_without_the_recorder_never_blocks_the_agent(tmp_path):
+    # Python exits 2 for a missing script, and Claude Code reads 2 as "block this tool".
+    result = configured_hook(tmp_path / "older-checkout", tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def test_the_configured_hook_records(tmp_path):
+    result = configured_hook(ROOT, tmp_path)
+    assert result.returncode == 0 and "recorded for Aether" in result.stdout
+    assert len(list((tmp_path / ".aether" / "agent-sessions").glob("*.jsonl"))) == 1
 
 
 def test_the_hook_settings_are_shared_through_git():

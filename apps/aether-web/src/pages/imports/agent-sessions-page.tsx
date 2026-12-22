@@ -17,7 +17,7 @@ const OUTCOMES: Record<Inspection['would'], { readonly text: string; readonly im
   replaced: { text: 'This is a newer file for a session you already imported. It will replace the saved one.', importable: true },
   unchanged: { text: 'This session is already imported. Importing it again changes nothing.', importable: false },
   older_than_stored: { text: 'You already imported a newer file for this session. This one will not replace it.', importable: false },
-  conflict: { text: 'This file does not match the session already imported, so it cannot be imported.', importable: false },
+  conflict: { text: 'This session conflicts with one already in Aether, so it cannot be imported.', importable: false },
 };
 
 const RESULTS = {
@@ -37,6 +37,9 @@ const REFUSALS: Record<string, string> = {
   conflict: OUTCOMES.conflict.text,
   person_required: 'Sign in as a person to import sessions. API keys cannot.',
   legal_hold: 'This session is on legal hold and cannot be deleted.',
+  signed_out: 'You are signed out. Sign in again, then choose the file again.',
+  not_allowed: 'You do not have permission to do this in this workspace.',
+  result_unknown: 'Aether did not answer, so it is not known whether this worked. Check the list below before you try again.',
   unavailable: 'Aether could not be reached or could not answer. Nothing was changed. Try again.',
 };
 
@@ -161,8 +164,7 @@ export function AgentSessionsPage() {
 
   const confirm = async () => {
     const outcome = await file.confirm();
-    if (!outcome) return;
-    setDone(RESULTS[outcome.result]);
+    if (outcome) setDone(RESULTS[outcome.result]);
     reload();
   };
 

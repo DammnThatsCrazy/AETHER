@@ -32,6 +32,12 @@ export interface ChosenFile {
 
 const asRefusal = (error: unknown) => (error instanceof SessionRefused ? error : new SessionRefused('unavailable'));
 
+/** A change whose answer was lost may still have been made, so never say that it was not. */
+const asChangeRefusal = (error: unknown) => {
+  const refusal = asRefusal(error);
+  return refusal.code === 'unavailable' ? new SessionRefused('result_unknown') : refusal;
+};
+
 /**
  * One file at a time: choose, inspect, confirm. The text that was inspected is
  * the text that is sent, and an answer about an earlier file is ignored.
@@ -72,7 +78,8 @@ export function useSessionFile() {
 
   const confirm = useCallback(async (): Promise<ImportResult | null> => {
     if (!chosen) return null;
-    const result = await run(() => importSession(chosen.text, chosen.inspection.digest));
+    const result = await run(() => importSession(chosen.text, chosen.inspection.digest)
+      .catch(error => { throw asChangeRefusal(error); }));
     if (result) setChosen(null);
     return result;
   }, [chosen, run]);
@@ -86,7 +93,7 @@ export async function removeSession(sessionRef: string): Promise<SessionRefused 
     await deleteSession(sessionRef);
     return null;
   } catch (error) {
-    const refusal = asRefusal(error);
+    const refusal = asChangeRefusal(error);
     return refusal.code === 'not_found' ? null : refusal;
   }
 }
