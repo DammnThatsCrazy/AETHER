@@ -255,6 +255,7 @@ opt-in `attribution_v1` view of `POST /v1/campaigns/{id}/graph`, a query whose
 limits sit in the body and which the middleware treats as read-semantic, so a
 read-only key reaches it and it is audited as a read), drop tenant IDs from responses and add a deep link to
 the Campaign 360 drill-down or the graph overlay.
+
 An agent worker's key, one holding only `agent:run_update`, is admitted to
 the run status and stop-check routes and refused on every other authenticated
 route.
