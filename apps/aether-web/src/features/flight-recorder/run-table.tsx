@@ -10,6 +10,12 @@ interface RunTableProps {
   readonly onSelect: (steps: readonly Step[]) => void;
 }
 
+/** How a step ended, a line for each fact. */
+function Result({ step }: { readonly step: Step }) {
+  return [step.result, step.claimed ? 'Claimed by the agent' : '', decisionWords(step), ...step.missing]
+    .filter(Boolean).map(text => <div key={text}>{text}</div>);
+}
+
 /** The same steps as the ruler, in words. Opens the page that holds the selected step. */
 export function RunTable({ steps, selected, onSelect }: RunTableProps) {
   const time = useTimeContext();
@@ -36,15 +42,14 @@ export function RunTable({ steps, selected, onSelect }: RunTableProps) {
       <>
         <div>{step.what}</div>
         {step.detail && <div className="break-words text-text-secondary">{step.detail}</div>}
-        <div className="text-text-secondary sm:hidden">{step.agent}</div>
+        <div className="sm:hidden">
+          <Result step={step} />
+          <div className="text-text-secondary">{step.agent}</div>
+        </div>
       </>
     ) },
-    { key: 'result', header: 'Result', render: (step: Step) => (
-      <>
-        {[step.result, step.claimed ? 'Claimed by the agent' : '', decisionWords(step), ...step.missing]
-          .filter(Boolean).map(text => <div key={text}>{text}</div>)}
-      </>
-    ) },
+    // A phone has no room for this column, so the result stands under what happened.
+    { key: 'result', header: 'Result', className: 'max-sm:hidden', render: (step: Step) => <Result step={step} /> },
   ];
 
   return (
