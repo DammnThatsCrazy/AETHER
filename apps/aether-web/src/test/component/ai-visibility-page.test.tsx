@@ -147,7 +147,8 @@ describe('Visibility 360 page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(calls.map(c => c.path)).toEqual(['estimate', 'runs']));
     // The run is followed while it works, and Start run waits for it.
-    expect(await screen.findByTestId('ai-visibility-run-progress')).toHaveTextContent('run running');
+    // It reads queued until the first status answer arrives.
+    await waitFor(() => expect(screen.getByTestId('ai-visibility-run-progress')).toHaveTextContent('run running'));
     expect(screen.getByRole('button', { name: 'Start run' })).toBeDisabled();
   });
 
