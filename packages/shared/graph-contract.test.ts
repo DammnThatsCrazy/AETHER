@@ -3,7 +3,6 @@ import {
   classifyEdgeType,
   countEdgesByLayer,
   isShownInLayer,
-  countEdgesByLayer,
   EDGE_LAYER_MAP,
   RELATIONSHIP_LAYERS,
   LAYER_COUNT,

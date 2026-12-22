@@ -221,7 +221,7 @@ New edge types added in v8.10.0 with their required EDGE_LAYER_MAP entries:
 | Edge Type | Layer | Description |
 |-----------|-------|-------------|
 | `ACQUIRED_VIA` | H2H | Campaign acquisition attribution |
-| `MEMBER_OF_CLUSTER` | EXCLUDED | Entity belongs to identity/behavioral cluster. A calculated grouping, never counted as contact; a view filtered to H2H still shows it |
+| `MEMBER_OF_CLUSTER` | EXCLUDED | Entity belongs to identity/behavioral cluster. A calculated grouping, never counted as contact. A graph filtered to H2H still shows it; the Relationships page lists it under "Shared group" |
 | `MEMBER_OF_FRAUD_NETWORK` | H2H | Entity is a fraud network member |
 | `MERGED_INTO` | H2H | Entity merged into another |
 | `SPLIT_FROM` | H2H | Entity split from another |

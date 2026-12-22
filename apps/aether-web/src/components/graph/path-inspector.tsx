@@ -11,6 +11,12 @@ import type {
   PathClassification,
 } from '@olympuslabs/aether-shared/operational-intelligence';
 
+/** The layer as a person should read it; links outside the four layers are never counted. */
+function layerName(layer: string, edgeType: string | undefined): string {
+  if (layer !== 'EXCLUDED') return layer;
+  return edgeType === 'MEMBER_OF_CLUSTER' ? 'Shared group' : 'Not counted';
+}
+
 const CLASSIFICATION_CONFIG: Record<PathClassification, { label: string; variant: 'default' | 'success' | 'warning' | 'danger' | 'info'; icon: string }> = {
   observed:         { label: 'Observed',        variant: 'success',  icon: '●' },
   causal_supported: { label: 'Causal',          variant: 'info',     icon: '◆' },
@@ -102,7 +108,7 @@ export function PathInspector({
             <div className="flex flex-wrap gap-2 pt-2">
               <ClassificationBadge classification={path.classification} />
               {path.layer_sequence.map((layer, i) => (
-                <Badge key={i} variant="default" aria-label={`Layer: ${layer}`}>{layer}</Badge>
+                <Badge key={i} variant="default" aria-label={`Layer: ${layerName(layer, path.edges[i]?.type)}`}>{layerName(layer, path.edges[i]?.type)}</Badge>
               ))}
             </div>
             <div className="space-y-2">
@@ -137,7 +143,7 @@ export function PathInspector({
                           <span aria-hidden="true">↓</span>
                           <span>{path.edges[i]!.type}</span>
                           <span className="font-mono">({Math.round(path.edges[i]!.confidence * 100)}%)</span>
-                          <Badge variant="default" className="text-[10px] py-0">{path.edges[i]!.layer}</Badge>
+                          <Badge variant="default" className="text-[10px] py-0">{layerName(path.edges[i]!.layer, path.edges[i]!.type)}</Badge>
                         </div>
                       )}
                     </div>

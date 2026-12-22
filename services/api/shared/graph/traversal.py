@@ -771,6 +771,8 @@ def _build_path_explanation(path: "RelationshipPath") -> "PathExplanation":
     """
     from datetime import datetime, timezone
 
+    from shared.graph.relationship_layers import layer_words
+
     hop_narrative: list[str] = []
     nodes = path.nodes
     edges = path.edges
@@ -781,7 +783,7 @@ def _build_path_explanation(path: "RelationshipPath") -> "PathExplanation":
         src_label = (src.label or src.kind) if src else edge.from_
         dst_label = (dst.label or dst.kind) if dst else edge.to
         hop_narrative.append(
-            f"Hop {i + 1}: {src_label} —[{edge.type}]→ {dst_label} (layer: {edge.layer})"
+            f"Hop {i + 1}: {src_label} —[{edge.type}]→ {dst_label} (layer: {layer_words(edge.type, edge.layer)})"
         )
 
     if nodes:
@@ -791,7 +793,9 @@ def _build_path_explanation(path: "RelationshipPath") -> "PathExplanation":
         start_label = path.source_id
         end_label = path.target_id
 
-    layer_str = " → ".join(path.layer_sequence) if path.layer_sequence else "unknown"
+    layer_str = " → ".join(
+        layer_words(edges[i].type if i < len(edges) else "", layer) for i, layer in enumerate(path.layer_sequence)
+    ) or "unknown"
     why_connected = (
         f"{start_label} is connected to {end_label} through {path.hop_count} hop(s) "
         f"via layers: {layer_str}. Path confidence: {path.path_confidence:.2%}."

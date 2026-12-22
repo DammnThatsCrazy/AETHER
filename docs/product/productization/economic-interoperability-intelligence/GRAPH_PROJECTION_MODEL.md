@@ -35,7 +35,7 @@ source_hashes:
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:37dbf1f8d17f7aa2cd1a916c6069d695d31c404c0edbc42c708f979734500140"
   "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
-  "services/api/shared/graph/relationship_layers.py": "sha256:bca879c5bbb8a622179bc84738dd4450eee3b7b0cf607ac1b9c4e193bf1bab32"
+  "services/api/shared/graph/relationship_layers.py": "sha256:78c3953d147c42a9e899713ac2917abdf05fc050b71fac146d27b4cf22023478"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"

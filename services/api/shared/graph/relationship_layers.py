@@ -656,6 +656,13 @@ SHOWN_WITH_LAYER: dict[str, RelationshipLayer] = {
 }
 
 
+def layer_words(edge_type: str, layer: str) -> str:
+    """The layer as a person should read it: ``EXCLUDED`` is not a word for them."""
+    if layer != RelationshipLayer.EXCLUDED:
+        return layer
+    return "shared group" if edge_type in SHOWN_WITH_LAYER else "not counted"
+
+
 def in_layers(edge_type: str, layers: Collection[str]) -> bool:
     """Whether a view filtered to ``layers`` shows this edge type."""
     return SHOWN_WITH_LAYER.get(edge_type, classify_edge_type(edge_type)) in layers

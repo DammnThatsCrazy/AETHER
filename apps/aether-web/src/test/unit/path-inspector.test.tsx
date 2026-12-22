@@ -127,4 +127,12 @@ describe('PathInspector', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('BotX')).toBeInTheDocument();
   });
+
+  it('names a cluster link in words, and any other uncounted link too', () => {
+    const edge = (type: string, hop: number) => ({ id: `x${hop}`, type, from: 'node-A', to: 'node-B', layer: 'EXCLUDED', hop, confidence: 0.9 });
+    render(<PathInspector path={{ ...MOCK_PATH, edges: [edge('MEMBER_OF_CLUSTER', 0), edge('CORRELATED_ACROSS_SOURCES', 1)], layer_sequence: ['EXCLUDED', 'EXCLUDED'] }} onClose={vi.fn()} />);
+    expect(screen.getByText('Shared group')).toBeInTheDocument();
+    expect(screen.getByText('Not counted')).toBeInTheDocument();
+    expect(screen.queryByText('EXCLUDED')).not.toBeInTheDocument();
+  });
 });

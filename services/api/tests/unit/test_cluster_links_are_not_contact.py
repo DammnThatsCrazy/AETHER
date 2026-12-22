@@ -59,3 +59,22 @@ async def test_a_persons_own_graph_still_shows_the_link(layers, shown):
     body = routes.UniversalGraphQueryRequest(tenant_id=T, anchors=["p1"], depth=1, **({"layers": layers} if layers else {}))
     out = await routes.universal_graph_query(body, REQUEST, graph=await _graph(), cache=NoCache())
     assert {e.type for e in out.edges} == shown
+
+
+def test_a_path_explanation_names_an_uncounted_link_in_words():
+    from graph.operational_intelligence.models import PathEdge, PathNode, PathScoreBreakdown, RelationshipPath
+    from shared.graph.path_scoring import score_path
+    from shared.graph.traversal import _build_path_explanation
+
+    edges = [PathEdge(id=t, type=t, **{"from": "a"}, to="b", layer=layer, hop=i, confidence=1.0)
+             for i, (t, layer) in enumerate([("MEMBER_OF_CLUSTER", "EXCLUDED"), ("CORRELATED_ACROSS_SOURCES", "EXCLUDED"),
+                                             ("SIMILAR_TO", "H2H")])]
+    said = _build_path_explanation(RelationshipPath(
+        path_id="p", tenant_id=T, source_id="a", target_id="b", ordered_node_ids=["a", "b"], ordered_edge_ids=["1"],
+        nodes=[PathNode(id="a", kind="User", hop=0), PathNode(id="b", kind="User", hop=1)], edges=edges, hop_count=3,
+        path_confidence=1.0, evidence_coverage=1.0, classification="observed",
+        layer_sequence=[e.layer for e in edges],
+        score_breakdown=PathScoreBreakdown(**score_path([_edge("SIMILAR_TO", "a", "b")], max_depth=6)),
+        computed_at="2026-01-01T00:00:00Z"))
+    assert "via layers: shared group → not counted → H2H." in said["why_connected"]
+    assert "EXCLUDED" not in str(said["hop_narrative"])

@@ -27,7 +27,7 @@ import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-type ClassFilter = 'all' | 'h2h' | 'h2a' | 'a2a' | 'other';
+type ClassFilter = 'all' | 'h2h' | 'h2a' | 'a2a' | 'group' | 'other';
 type View = 'network' | 'list' | 'types' | 'history' | 'paths';
 
 const VIEWS: readonly View[] = ['network', 'list', 'types', 'history', 'paths'];
@@ -39,6 +39,7 @@ function edgeClass(e: RelEdge): Exclude<ClassFilter, 'all'> {
   if (e.layer === 'H2H') return 'h2h';
   if (e.layer === 'H2A' || e.layer === 'A2H') return 'h2a';
   if (e.layer === 'A2A') return 'a2a';
+  if (e.type === 'MEMBER_OF_CLUSTER') return 'group'; // a calculated group, not contact
   return 'other';
 }
 
@@ -46,10 +47,11 @@ const LAYER_LABEL: Record<Exclude<ClassFilter, 'all'>, string> = {
   h2h: 'Human ↔ Human',
   h2a: 'Human ↔ Agent',
   a2a: 'Agent ↔ Agent',
+  group: 'Shared group',
   other: 'Other',
 };
 
-const LAYER_TONE: Record<Exclude<ClassFilter, 'all'>, Tone> = { h2h: 'blue', h2a: 'sage', a2a: 'solar', other: 'mute' };
+const LAYER_TONE: Record<Exclude<ClassFilter, 'all'>, Tone> = { h2h: 'blue', h2a: 'sage', a2a: 'solar', group: 'mute', other: 'mute' };
 
 function date(iso: string | null): string | null {
   if (!iso) return null;
@@ -417,7 +419,7 @@ function AnchoredRelationships({ anchorId }: { readonly anchorId: string }) {
   const counts = allEdges.reduce<Record<string, number>>((acc, e) => ({ ...acc, [edgeClass(e)]: (acc[edgeClass(e)] ?? 0) + 1 }), {});
   const filters: SegmentOption<ClassFilter>[] = [
     { value: 'all', label: `All${network.data ? ` · ${allEdges.length}` : ''}` },
-    ...(['h2h', 'h2a', 'a2a', 'other'] as const)
+    ...(['h2h', 'h2a', 'a2a', 'group', 'other'] as const)
       .filter(c => (counts[c] ?? 0) > 0)
       .map(c => ({ value: c, label: `${LAYER_LABEL[c]} · ${counts[c]}` })),
   ];
