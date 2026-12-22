@@ -227,6 +227,48 @@ def test_rollback_needs_the_schedule_stopped_and_restores_the_prior_snapshot():
     assert other["tenant_dune"] == []
 
 
+def test_polling_the_same_result_again_keeps_the_snapshot_a_rollback_restores():
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=False)
+        await pl.publish("tenant_dune", "t-a", "123", _result([_pool_row()]))
+        await pl.publish("tenant_dune", "t-a", "123", _result([_pool_row("raydium-v2")]))
+        again = await pl.publish("tenant_dune", "t-a", "123", _result([_pool_row("raydium-v2")]))
+        await pl.rollback("tenant_dune", "t-a", "123")
+        labels, _ = await pl.visible_label_sources("t-a")
+        return again, labels
+
+    again, labels = _run(scenario())
+    assert again["status"] == "unchanged"
+    assert [lbl.platform_id for lbl in labels["tenant_dune"]] == ["raydium-clmm"]
+
+
+def test_coverage_shows_shared_feed_refresh_diagnostics_only_to_eligible_workspaces(monkeypatch):
+    from config import settings as settings_mod
+    from connectors.dune_feeder import platform_labels as pl
+    from connectors.external_account_observability.trading_coverage import coverage
+
+    cfg = settings_mod.settings.trading_observability
+    monkeypatch.setattr(settings_mod.settings, "trading_observability",
+                        type(cfg)(enabled=True, platform_labels_enabled=True, olympus_query_ids=("777",)))
+
+    async def failing(query_id, key):
+        raise RuntimeError("down")
+
+    async def scenario():
+        await pl.configure_olympus_feed(["777"], hourly=False, actor_id="op")
+        await pl.refresh("olympus_dune", "t-a", fetch=failing, api_key="operator-key")
+        await pl.set_grant("t-a", "olympus_dune", state="active", rights=sorted(pl.OLYMPUS_RIGHTS), actor_id="op")
+        return await coverage("t-a"), await coverage("t-b")
+
+    eligible, stranger = _run(scenario())
+    feed = eligible["label_feeds"]["olympus_dune"]
+    assert feed["last_refresh_at"] is not None
+    assert feed["failed_pulls"]["numerator"] == 1 and feed["failed_pulls"]["denominator"] == 1
+    assert stranger["label_feeds"]["olympus_dune"]["last_refresh_at"] is None
+
+
 def test_revocation_suppresses_reads_and_resync_does_not_reapprove():
     from connectors.dune_feeder import platform_labels as pl
 

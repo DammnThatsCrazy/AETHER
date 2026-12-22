@@ -335,9 +335,9 @@ def test_activity_and_coverage_read_by_observation_time(monkeypatch):
     calls: list = []
     real = svc.TradingObservationRepository.newest_observed
 
-    async def spy(self, tenant_id, field, value, *, limit):
+    async def spy(self, tenant_id, field, value, *, limit, **bounds):
         calls.append((field, limit))
-        return await real(self, tenant_id, field, value, limit=limit)
+        return await real(self, tenant_id, field, value, limit=limit, **bounds)
 
     monkeypatch.setattr(svc.TradingObservationRepository, "newest_observed", spy)
     _run(svc.ingest_one(T, base()))
@@ -549,3 +549,78 @@ def test_routes_round_trip():
     assert client.get("/v1/profile/user-7/trading-activity").json()["data"]["state"] == "available"
     assert client.get("/v1/profile/sniper-1/agent/trading").json()["data"]["state"] == "available"
     assert client.get("/v1/observability/external-accounts/trading-observations/coverage").status_code == 200
+
+
+def test_two_tenants_reporting_the_same_platform_both_finish_graph_projection():
+    """Platform, instrument and wallet vertices must not be owned by whichever
+    tenant reported them first, or the second tenant's graph write never lands."""
+    from connectors.external_account_observability import trading_service as svc
+
+    a = _run(svc.ingest_one(T, base()))
+    b = _run(svc.ingest_one("tenant-b", base()))
+    rows = _IN_MEMORY_STORES["trading_observations"]
+    assert a.status == b.status == "accepted"
+    assert rows[a.observation_id]["projection"] == {"spine": True, "graph": True}
+    assert rows[b.observation_id]["projection"] == {"spine": True, "graph": True}
+
+
+def test_a_retry_does_not_publish_a_pending_projection_after_consent_is_revoked(monkeypatch):
+    from connectors.external_account_observability import trading_service as svc
+
+    calls = {"graph": 0}
+    real_graph = svc._project_graph
+
+    async def failing_graph(*args, **kwargs):
+        calls["graph"] += 1
+        return None
+
+    monkeypatch.setattr(svc, "_project_graph", failing_graph)
+    first = _run(svc.ingest_one(T, base()))
+    assert first.status == "accepted" and calls["graph"] == 1
+    REVOKED.add(("user-7", "financial_activity"))
+    monkeypatch.setattr(svc, "_project_graph", real_graph)
+    retry = _run(svc.ingest_one(T, base()))
+    assert retry.status == "consent_denied" and retry.observation_id == first.observation_id
+    assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {"spine": True}
+    # Once consent is back the same retry finishes the projection.
+    REVOKED.clear()
+    assert _run(svc.ingest_one(T, base())).status == "duplicate"
+    assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {
+        "spine": True, "graph": True}
+
+
+def test_impossible_timestamps_are_refused_and_offsets_order_by_instant():
+    from connectors.external_account_observability import trading_service as svc
+    from connectors.external_account_observability.trading import observed_instant
+    from identity.profile.trading import recent_activity
+
+    bad = _run(svc.ingest_one(T, base(provider_event_id="bad-ts", observed_at="2026-99-99T99:99:99Z")))
+    assert bad.status == "invalid"
+    assert observed_instant("2026-12-20T14:00:00.123456789Z") is not None
+    # 23:00+14:00 is 09:00Z, five hours before 14:00Z, although its text sorts later.
+    _run(svc.ingest_one(T, base(provider_event_id="early", observed_at="2026-12-20T23:00:00+14:00")))
+    _run(svc.ingest_one(T, base(provider_event_id="late", observed_at="2026-12-20T14:00:00Z")))
+    items = _run(recent_activity(T, "user-7"))["items"]
+    assert [i["observed_at"] for i in items] == ["2026-12-20T14:00:00Z", "2026-12-20T23:00:00+14:00"]
+
+
+def test_coverage_finds_the_newest_report_for_a_mixed_case_provider():
+    from connectors.external_account_observability import trading_service as svc
+    from connectors.external_account_observability.trading_coverage import coverage
+
+    _run(svc.ingest_one(T, base(provider="Phantom")))
+    source = next(s for s in _run(coverage(T))["sources"] if s["provider"] == "phantom")
+    assert source["accepted"] == 1 and source["newest_observed_at"] is not None
+
+
+def test_reports_about_the_same_portfolio_do_not_duplicate_relationship_edges():
+    from collections import Counter
+
+    from connectors.external_account_observability import trading_service as svc
+    from dependencies.providers import get_graph
+
+    _run(svc.ingest_one(T, base()))
+    _run(svc.ingest_one(T, base(provider_event_id="evt-fill-2")))
+    edges, _ = _run(get_graph().get_edges_for_tenant(T))
+    keys = [e.properties.get("idempotency_key") for e in edges]
+    assert keys and max(Counter(keys).values()) == 1

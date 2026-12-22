@@ -15,6 +15,7 @@ kept apart, so a gap is never mistaken for no activity:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal, Optional
 
 ROLE_SCAN_LIMIT = 51
@@ -72,6 +73,7 @@ def _view(row: dict[str, Any], roles: list[str]) -> dict[str, Any]:
 
 async def recent_activity(
     tenant_id: str, entity_id: str, *, kinds: Optional[tuple[str, ...]] = None,
+    after: Optional[datetime] = None, before: Optional[datetime] = None,
 ) -> dict[str, Any]:
     from config.settings import settings
     from connectors.external_account_observability.trading_service import repo
@@ -83,7 +85,8 @@ async def recent_activity(
     truncated = False
     try:
         for role, field in _ROLE_FIELDS.items():
-            rows = await repo().newest_observed(tenant_id, field, entity_id, limit=ROLE_SCAN_LIMIT)
+            rows = await repo().newest_observed(tenant_id, field, entity_id, limit=ROLE_SCAN_LIMIT,
+                                               after=after, before=before)
             if len(rows) >= ROLE_SCAN_LIMIT:
                 truncated = True
             for row in rows[:ROLE_SCAN_LIMIT]:
@@ -95,7 +98,10 @@ async def recent_activity(
                 roles_by_id.setdefault(row["observation_id"], []).append(role)
     except Exception:  # noqa: BLE001 — a store failure is "unavailable", never "empty"
         return {"state": "unavailable", "reason": "store_unavailable", "items": []}
-    ordered = sorted(merged.values(), key=lambda r: (r.get("observed_at") or "", r["observation_id"]), reverse=True)
+    from connectors.external_account_observability.trading import instant_sort_key
+
+    # By the reported instant, not its text: reports carry their own offsets.
+    ordered = sorted(merged.values(), key=instant_sort_key, reverse=True)
     shown: list[dict[str, Any]] = []
     suppressed = 0
     for row in ordered:

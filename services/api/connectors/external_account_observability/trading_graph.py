@@ -14,7 +14,7 @@ from typing import Any
 
 from connectors.external_account_observability.trading import TradingObservation
 from shared.graph.edge_properties import build_edge_properties
-from shared.graph.graph import Edge, EdgeType, Vertex, VertexType
+from shared.graph.graph import Edge, EdgeType, Vertex, VertexType, tenant_vertex_id
 
 _PROVENANCE = "trading_observation"
 _GROUP_VERTEX = {
@@ -77,7 +77,8 @@ def build_trading_mutations(
     for step in route:
         if step.get("status") != "known":
             continue
-        vtype, vid = platform_vertex(step["platform"])
+        vtype, bare = platform_vertex(step["platform"])
+        vid = tenant_vertex_id(tenant_id, bare)
         vertices.append(Vertex(vertex_id=vid, vertex_type=vtype, properties={
             "platform_id": step["platform"]["platform_id"], "category": step["platform"]["category"],
         }))
@@ -85,14 +86,14 @@ def build_trading_mutations(
     if obs.instrument is not None:
         inst = obs.instrument
         key = inst.market_id or (f"{inst.chain_id}:{inst.address}" if inst.address else inst.symbol)
-        inst_vid = f"instrument:{inst.asset_class}:{key}"
+        inst_vid = tenant_vertex_id(tenant_id, f"instrument:{inst.asset_class}:{key}")
         vertices.append(Vertex(vertex_id=inst_vid, vertex_type=VertexType.INSTRUMENT,
                                properties={"asset_class": inst.asset_class}))
         edge(EdgeType.PORTFOLIO_REFERENCES_INSTRUMENT, account, inst_vid)
     wallet = obs.details.get("wallet_address")
     chain = obs.details.get("chain_id") or (obs.instrument.chain_id if obs.instrument else None)
     if wallet and chain:
-        wallet_vid = f"wallet:{chain}:{wallet}"
+        wallet_vid = tenant_vertex_id(tenant_id, f"wallet:{chain}:{wallet}")
         vertices.append(Vertex(vertex_id=wallet_vid, vertex_type=VertexType.WALLET,
                                properties={"chain_id": str(chain)}))
         edge(EdgeType.PORTFOLIO_USES_WALLET, account, wallet_vid)

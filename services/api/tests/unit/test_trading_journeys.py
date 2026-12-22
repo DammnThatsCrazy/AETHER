@@ -152,3 +152,69 @@ def test_value360_reported_trading_is_unknown_with_the_feature_off(monkeypatch):
     section = _value360_section("entity", "user-7")
     assert section.state == "unknown"
     assert section.content["reason"] == "feature_off"
+
+
+def _value360_frame_slot(subject_id: str):
+    from shared.intelligence_projections import ProjectionSubject
+    from shared.intelligence_projections.contracts import (
+        Experience360FrameRequest,
+        Experience360PolicyDisposition,
+        Experience360PolicyEvaluation,
+    )
+    from shared.intelligence_projections.frame_runtime import build_experience360_frame
+    from shared.intelligence_projections.registry import ProviderRegistry
+    from shared.projection_engine.executor import ProjectionExecutor
+    from shared.projection_engine.runtime import ProjectionRuntime
+    from value.economic.economic360_provider import Economic360Provider
+
+    registry = ProviderRegistry()
+    registry.register(Economic360Provider(), source="test")
+    runtime = ProjectionRuntime(executor=ProjectionExecutor(registry=registry))
+    at = "2026-12-21T00:00:00Z"
+
+    class AllowReportedTrading:
+        async def evaluate(self, request):
+            allowed = Experience360PolicyDisposition(state="allowed", policyIds=["access_control.evaluate"],
+                                                     evaluatedAt=at)
+            return Experience360PolicyEvaluation(
+                surfaceId=request.surfaceId, tenantId=request.tenantId, evaluatedAt=at,
+                frameDisposition=Experience360PolicyDisposition(state="allowed", evaluatedAt=at),
+                slotDispositions={"reported_trading": allowed},
+            )
+
+    frame = _run(build_experience360_frame(
+        Experience360FrameRequest(surfaceId="value360", tenantId=T,
+                                  subject=ProjectionSubject(kind="entity", id=subject_id),
+                                  requestedSlotIds=["reported_trading"]),
+        policy_evaluator=AllowReportedTrading(), projection_runtime=runtime,
+    ))
+    data = frame.model_dump(mode="json", by_alias=True)
+    slots = data["slots"]
+    if isinstance(slots, dict):
+        return slots["reported_trading"]
+    return next(s for s in slots if s.get("id") == "reported_trading")
+
+
+def test_value360_frame_binds_reported_trading_with_observation_evidence():
+    _ingest("alpaca_paper_bracket.json")
+    slot = _value360_frame_slot("user-7")
+    assert slot["state"] == "available", slot.get("limitations")
+    assert slot["evidenceRefs"] and all(r["source"] == "trading_observations" for r in slot["evidenceRefs"])
+
+
+def test_value360_reported_trading_honours_the_requested_window():
+    from shared.intelligence_projections import ProjectionRequest, ProjectionSubject
+    from value.economic.economic360_provider import Economic360Provider
+
+    _ingest("alpaca_paper_bracket.json")
+
+    def section(**window):
+        request = ProjectionRequest(projectionId="economic360", tenantId=T,
+                                    subject=ProjectionSubject(kind="entity", id="user-7"),
+                                    timeRange=window or None)
+        return _run(Economic360Provider()._reported_trading_section(request))  # noqa: SLF001
+
+    assert section().state == "available"
+    old = section(**{"from": "2025-01-01T00:00:00Z", "to": "2025-02-01T00:00:00Z"})
+    assert old.state == "empty" and old.content["timeScope"]["mode"] == "explicit_observed_at_window"
+    assert section(**{"from": "January"}).content["reason"] == "reported_trading_time_range_invalid"

@@ -124,7 +124,7 @@ source_hashes:
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
   "services/api/value/commerce/routes.py": "sha256:9b68c0d975d7b81b530ff8eb91e95ee6c37e10034498dbf248f1889f026c5897"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
-  "services/api/value/economic/economic360_provider.py": "sha256:d1d632dca2cd7e9692eed1940f1861a934c0111d626d44c35524e374e28587db"
+  "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
 ---
@@ -724,7 +724,11 @@ positions and results. Backtest, practice, paper, live and unknown modes stay
 apart; nothing is summed across them and no return is computed. It follows the
 profile reads' visibility rules (suppressed when every row is hidden,
 `degraded` when the bounded history is truncated, `unknown` with
-`FEATURE_TRADING_OBSERVABILITY` off); other subjects are `not_applicable`.
+`FEATURE_TRADING_OBSERVABILITY` off); other subjects are `not_applicable`. A
+requested `timeRange` bounds the read by observed instant before its limits
+(an unparseable bound is `unknown`), and each shown report is an `event`
+evidence reference from `trading_observations`, which the composer needs to
+bind the slot.
 Agent 360, Execution 360 and Communication 360 add agent ↔ agent
 communication to their `interactions` section as `agentToAgent`. Agent 360
 shows peers, channels, decode states and swarms, joined through the canonical

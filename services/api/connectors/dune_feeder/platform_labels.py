@@ -280,13 +280,21 @@ async def publish(
         return {"query_id": query_id, "status": "kept_previous" if previous else "refused",
                 "reason": exc.reason, "published_at": previous.get("published_at") if previous else None}
     rows = [lbl.to_dict() for lbl in labels]
+    digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+    execution_id = str(result.get("execution_id") or "")
+    if previous is not None and digest == previous.get("digest"):
+        # Hourly polling often sees the same completed execution again. Identical
+        # labels are not a new snapshot: replacing ``previous`` with a copy of the
+        # current one would throw away the last distinct snapshot a rollback restores.
+        return {"query_id": query_id, "status": "unchanged", "rows": previous.get("row_count", len(rows)),
+                "published_at": previous.get("published_at")}
     record = {
         "snapshot_id": sid, "tenant_id": scope, "source": source, "query_id": query_id,
-        "execution_id": str(result.get("execution_id") or ""), "rows": rows,
+        "execution_id": execution_id, "rows": rows,
         "row_count": len(rows), "published_at": _now(),
-        "previous": ({k: previous[k] for k in ("rows", "row_count", "published_at", "execution_id")}
+        "previous": ({k: previous.get(k) for k in ("rows", "row_count", "published_at", "execution_id", "digest")}
                      if previous else None),
-        "digest": hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest(),
+        "digest": digest,
     }
     if previous is None:
         await stores().snapshots.insert(sid, record)

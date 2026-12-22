@@ -26,6 +26,8 @@ from connectors.external_account_observability.trading import (
     TradingObservation,
     consent_purposes,
     consent_subjects,
+    instant_sort_key,
+    observed_instant,
     review_consistency,
 )
 from repositories.repos import BaseRepository
@@ -47,14 +49,17 @@ class TradingObservationRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("trading_observations")
 
-    async def newest_observed(self, tenant_id: str, field: str, value: str, *, limit: int) -> list[dict[str, Any]]:
+    async def newest_observed(self, tenant_id: str, field: str, value: str, *, limit: int,
+                              after: Optional[datetime] = None,
+                              before: Optional[datetime] = None) -> list[dict[str, Any]]:
         """The tenant's newest-observed rows where ``field`` equals ``value``.
 
         Orders by the reported ``observed_at`` before the limit is applied.
         ``find_many`` cannot (on PostgreSQL it sorts only by created_at,
         updated_at or detected_at), so late-arriving historical reports would
         otherwise displace genuinely newer activity. ``field`` is one of a fixed
-        set of top-level keys, never caller text.
+        set of top-level keys, never caller text. ``after``/``before`` bound the
+        observed instant strictly, before the limit, for windowed reads.
         """
         import json
 
@@ -63,17 +68,30 @@ class TradingObservationRepository(BaseRepository):
         pool = await self._ensure_pool()
         if pool is None:
             rows = [r for r in self._store.values()
-                    if r.get("tenant_id") == tenant_id and r.get(field) == value]
-            rows.sort(key=lambda r: (r.get("observed_at") or "", r.get("observation_id") or ""), reverse=True)
+                    if r.get("tenant_id") == tenant_id and _field_matches(field, r.get(field), value)
+                    and _in_window(r.get("observed_at"), after, before)]
+            rows.sort(key=instant_sort_key, reverse=True)
             return [dict(r) for r in rows[:limit]]
         await self._ensure_table()
+        # Providers are matched without case, as intake counts them; the
+        # observation keeps the spelling the report used.
+        match = (f"lower(data->>'{field}') = lower($2)" if field == "provider"
+                 else f"data->>'{field}' = $2")
+        params: list[Any] = [tenant_id, value, limit]
+        bounds = ""
+        if after is not None:
+            params.append(after)
+            bounds += f" AND (data->>'observed_at')::timestamptz > ${len(params)}"
+        if before is not None:
+            params.append(before)
+            bounds += f" AND (data->>'observed_at')::timestamptz < ${len(params)}"
         async with pool.acquire() as conn:
             records = await conn.fetch(
                 f"""SELECT data FROM {self.table_name}
-                   WHERE tenant_id = $1 AND data->>'{field}' = $2
+                   WHERE tenant_id = $1 AND {match}{bounds}
                    ORDER BY (data->>'observed_at')::timestamptz DESC, id DESC
                    LIMIT $3""",
-                tenant_id, value, limit,
+                *params,
             )
         out: list[dict[str, Any]] = []
         for record in records:
@@ -83,6 +101,21 @@ class TradingObservationRepository(BaseRepository):
             if isinstance(data, dict) and data.get("tenant_id") == tenant_id:
                 out.append(data)
         return out
+
+
+def _in_window(observed_at: Any, after: Optional[datetime], before: Optional[datetime]) -> bool:
+    if after is None and before is None:
+        return True
+    when = observed_instant(observed_at)
+    if when is None:
+        return False
+    return (after is None or when > after) and (before is None or when < before)
+
+
+def _field_matches(field: str, stored: Any, value: str) -> bool:
+    if field == "provider":
+        return isinstance(stored, str) and stored.lower() == value.lower()
+    return stored == value
 
 
 _repo: Optional[TradingObservationRepository] = None
@@ -272,7 +305,14 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
         if existing.get("tenant_id") != tenant_id:
             return IntakeResult(status="conflict", reason="observation_conflict")
         if existing.get("digest") == obs.digest():
-            await _finish_projection(tenant_id, obs, obs_id, existing)
+            projection = existing.get("projection") or {}
+            if not (projection.get("spine") and projection.get("graph")):
+                # A pending projection publishes the report, so consent must
+                # still hold; a revoked receipt leaves it stored but unpublished.
+                allowed, reason, _ = await _check_consent(tenant_id, obs)
+                if not allowed:
+                    return IntakeResult(status="consent_denied", observation_id=obs_id, reason=reason)
+                await _finish_projection(tenant_id, obs, obs_id, existing)
             return IntakeResult(status="duplicate", observation_id=obs_id,
                                 route=existing.get("route"), consistency=existing.get("consistency"))
         return IntakeResult(status="conflict", observation_id=obs_id, reason="observation_conflict")
@@ -392,6 +432,7 @@ async def _project_graph(tenant_id: str, obs: TradingObservation, obs_id: str, r
 
     vertices, edges = build_trading_mutations(tenant_id, obs, obs_id, route)
     try:
+        edges = await _edges_not_yet_written(edges)
         projection = await persist_mutations([*vertices, *edges], tenant_id=tenant_id, trace_id=obs_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("trading graph projection failed", extra={"observation_id": obs_id, "error": type(exc).__name__})
@@ -405,6 +446,35 @@ async def _project_graph(tenant_id: str, obs: TradingObservation, obs_id: str, r
         )
         return None
     return projection.graph_mutations_persisted
+
+
+async def _edges_not_yet_written(edges: list[Any]) -> list[Any]:
+    """Drop edges whose relationship key the graph already holds.
+
+    Edge keys are per relationship (tenant, type, endpoints, relationship id),
+    so a second report about the same portfolio, or a retry after a partial
+    write, re-emits keys that are already stored. With the mutation gateway
+    off or in shadow, the graph backends append rather than upsert, so the
+    check happens here: one outgoing-edge read per (vertex, edge type).
+    """
+    from dependencies.providers import get_graph
+
+    graph = get_graph()
+    seen: dict[tuple[str, str], set[str]] = {}
+    fresh = []
+    for edge in edges:
+        key = (edge.properties or {}).get("idempotency_key")
+        if not key:
+            fresh.append(edge)
+            continue
+        slot = (edge.from_vertex_id, str(edge.edge_type))
+        if slot not in seen:
+            stored = await graph.get_edges(edge.from_vertex_id, edge_type=edge.edge_type, direction="out")
+            seen[slot] = {str((e.properties or {}).get("idempotency_key")) for e in stored}
+        if str(key) not in seen[slot]:
+            seen[slot].add(str(key))
+            fresh.append(edge)
+    return fresh
 
 
 def _short(exc: Exception) -> str:

@@ -20,17 +20,16 @@ def _rate(numerator: int, denominator: int) -> dict[str, Any]:
 
 
 def _age_seconds(ts: Optional[str]) -> Optional[int]:
-    if not ts:
-        return None
-    try:
-        when = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    except ValueError:
+    from connectors.external_account_observability.trading import observed_instant
+
+    when = observed_instant(ts) if ts else None
+    if when is None:
         return None
     return max(0, int((datetime.now(timezone.utc) - when).total_seconds()))
 
 
 async def coverage(tenant_id: str, *, days: int = 30) -> dict[str, Any]:
-    from connectors.dune_feeder.platform_labels import get_feed, visible_label_sources
+    from connectors.dune_feeder.platform_labels import get_feed, get_grant, grant_allows, visible_label_sources
     from connectors.external_account_observability.trading_service import repo, stats_repo
 
     stats = await stats_repo().find_many(filters={"tenant_id": tenant_id}, limit=days * 200,
@@ -67,7 +66,12 @@ async def coverage(tenant_id: str, *, days: int = 30) -> dict[str, Any]:
     _, states = await visible_label_sources(tenant_id)
     feeds = {}
     for source in ("tenant_dune", "olympus_dune"):
-        feed = await get_feed(source, tenant_id) if source == "tenant_dune" else None
+        # The shared Olympus feed's refresh diagnostics (when it last ran and how
+        # many pulls failed, never its rows) are shown only to a workspace whose
+        # grant lets it read that feed.
+        readable = source == "tenant_dune" or (
+            grant_allows(await get_grant(tenant_id, source), source, tenant_id)[0])
+        feed = await get_feed(source, tenant_id) if readable else None
         run = (feed or {}).get("last_run") or {}
         queries = run.get("queries") or []
         failed = sum(1 for q in queries if q.get("status") in ("pull_failed", "refused", "kept_previous"))

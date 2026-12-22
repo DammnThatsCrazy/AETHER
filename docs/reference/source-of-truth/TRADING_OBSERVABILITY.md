@@ -58,10 +58,20 @@ the counted layers, keyed once per relationship and carry no amounts:
 principal) or `DELEGATED_TO` (agent principal), `PORTFOLIO_ROUTED_VIA` (known
 steps only), `PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`. The
 reported portfolio is a `TRADING_ACCOUNT` vertex with id
-`trading_account:reported:<sha24(tenant|portfolio)>`. If the spine or the graph write
-fails after the report is stored, sending the same report again finishes only
-the part still pending; a graph write reported as `failed` or `partial` stays
-pending.
+`trading_account:reported:<sha24(tenant|portfolio)>`. Platform, instrument and
+wallet vertices are each tenant's own copy (`<tenant>:app:<id>`,
+`<tenant>:instrument:...`, `<tenant>:wallet:...`), so two tenants reporting
+the same platform both project. An edge whose relationship key the graph
+already holds is not written again, so later reports about the same portfolio
+and partial-write retries add no duplicate edges. If the spine or the graph
+write fails after the report is stored, sending the same report again finishes
+only the part still pending, after rechecking consent (a revoked receipt
+returns `consent_denied` and leaves the report unpublished); a graph write
+reported as `failed` or `partial` stays pending.
+
+`observed_at` must be a real calendar date and time with an offset. Reads
+order by the instant it names, not its text, because reports carry their own
+offsets. Providers are matched without case.
 
 ## Platform labels
 
@@ -79,8 +89,10 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   visible: a query removed from the feed stops labelling at once and no
   longer counts toward the cap. A source whose active rows exceed 10,000 is
   withheld.
-- The schedule refreshes hourly; a rollback restores a query's previous
-  snapshot and needs the schedule stopped; revoking the grant stops label reads
+- The schedule refreshes hourly; a pull that returns the same labels as the
+  current snapshot is `unchanged` and does not replace the previous one, so a
+  rollback still restores the last distinct snapshot. A rollback needs the
+  schedule stopped; revoking the grant stops label reads
   at once.
 - Classification is exact. A step resolves to one label (`known`), none
   (`unknown`) or several (`ambiguous`, with candidates). A label identifies a
@@ -112,7 +124,8 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
   accepted, duplicates, conflicts, consent denials, invalid, missing actor
   evidence and unknown and ambiguous route steps, each with numerator,
   denominator and rate; newest report and data age; label feed states, label
-  age and failed pulls. Only stats inside the window count. Counters are
+  age and failed pulls (for the shared Olympus feed, only to a workspace
+  whose grant lets it read that feed). Only stats inside the window count. Counters are
   updated by compare-and-swap, so concurrent intake for one provider and day
   loses no counts.
 - Value 360 `reported_trading` (optional slot, Economic360 section of the same

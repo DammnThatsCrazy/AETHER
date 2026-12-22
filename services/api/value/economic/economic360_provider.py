@@ -4455,10 +4455,30 @@ class Economic360Provider:
                 id=section_id, state="not_applicable", title=title,
                 content={"reason": "reported_trading_applies_to_person_and_agent_subjects"},
             )
+        from connectors.external_account_observability.trading import observed_instant
         from identity.profile.trading import recent_activity, summarize_activity
 
+        # A requested window bounds the read before its limits (strictly after
+        # ``from``, strictly before ``to``), so a historical window never shows
+        # recent results. A bound that is not a timezone-aware instant is not
+        # guessed at: the section is unknown.
+        time_range = request.timeRange
+        after = observed_instant(time_range.from_) if time_range and time_range.from_ else None
+        before = observed_instant(time_range.to) if time_range and time_range.to else None
+        time_scope = {
+            "mode": "explicit_observed_at_window" if time_range else "newest_reports",
+            "boundarySemantics": "strictly_after_from_and_strictly_before_to",
+            "fromExclusive": time_range.from_ if time_range else None,
+            "toExclusive": time_range.to if time_range else None,
+        }
+        if time_range and ((time_range.from_ and after is None) or (time_range.to and before is None)):
+            return ProjectionSection(
+                id=section_id, state="unknown", title=title,
+                content={"reason": "reported_trading_time_range_invalid", "timeScope": time_scope},
+                warnings=["reported_trading_time_range_invalid"],
+            )
         try:
-            activity = await recent_activity(request.tenantId, request.subject.id)
+            activity = await recent_activity(request.tenantId, request.subject.id, after=after, before=before)
         except Exception:  # noqa: BLE001 - source failure is unknown, never empty
             activity = {"state": "unavailable", "reason": "store_unavailable", "items": []}
         state = {"available": "available", "empty": "empty",
@@ -4477,6 +4497,17 @@ class Economic360Provider:
                  "instrument": i.get("instrument"), "details": i.get("details") or {}}
                 for i in items if i["kind"] in _REPORTED_TRADING_RESULT_KINDS
             ][:_MAX_REPORTED_TRADING_RESULTS],
+            "timeScope": time_scope,
+            # Each shown report is evidence for the slot: the composer binds
+            # content only when it carries recognised evidence references.
+            "evidence": [
+                EvidenceRef(
+                    id=i["observation_id"], type="event", source="trading_observations",
+                    observedAt=i["observed_at"],
+                    uri=f"store://trading_observations/{quote(i['observation_id'], safe='')}",
+                ).model_dump(mode="json", by_alias=True, exclude_none=True)
+                for i in items
+            ],
             "executionByAether": False,
             "verified": False,
             "note": "Reported by the source; modes are kept apart and no return is computed.",

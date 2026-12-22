@@ -26,6 +26,7 @@ import hashlib
 import json
 import re
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -181,8 +182,13 @@ class TradingObservation(_Strict):
     @field_validator("observed_at")
     @classmethod
     def _iso(cls, v: str) -> str:
+        # The shape check keeps the stored text predictable; parsing it rejects
+        # impossible dates and clocks (2026-99-99T99:99Z) that a PostgreSQL
+        # timestamptz cast would otherwise fail on when reads order by it.
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})", v):
             raise ValueError("observed_at must be an ISO-8601 timestamp with a timezone")
+        if observed_instant(v) is None:
+            raise ValueError("observed_at must be a real calendar date and time")
         return v
 
     @model_validator(mode="after")
@@ -377,6 +383,33 @@ def review_consistency(obs: TradingObservation) -> dict[str, Any]:
         "reasons": reasons,
         "non_passing_gates": failing,
     }
+
+
+def observed_instant(value: Any) -> Optional[datetime]:
+    """``observed_at`` as a timezone-aware instant, or None when it is not one.
+
+    Reports carry their own offsets, so their text does not sort by time
+    (``23:00+14:00`` is earlier than ``14:00Z``); compare these instants.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    head, dot, rest = text.partition(".")
+    if dot:  # fromisoformat takes at most microseconds
+        digits = re.match(r"\d+", rest)
+        frac = digits.group(0) if digits else ""
+        text = f"{head}.{(frac + '000000')[:6]}{rest[len(frac):]}"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def instant_sort_key(row: dict[str, Any]) -> tuple[datetime, str]:
+    """Newest-first sort key: the observed instant, then the observation id."""
+    return (observed_instant(row.get("observed_at")) or datetime.min.replace(tzinfo=timezone.utc),
+            str(row.get("observation_id") or ""))
 
 
 def consent_purposes(obs: TradingObservation) -> list[str]:
