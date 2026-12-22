@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:4368908b17ef68982e353d91088bbed8ded53354dea89c914f1936978f8255cf"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:8369f0dcdef6515f4b6db0294371a315fd98de42cdcb80dbe35de34a93fddea4"
+  "services/api/intelligence/": "sha256:1915f9326eddfbdaa2c0bf42e98c41c6ad8c79e0daab01615e443ee860f10dcd"
   "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -953,7 +953,9 @@ are never linked. ML inference: `POST /v1/ml/predict` and `/v1/ml/predict/batch`
 answer **403** (`inference_denied:fence_blocked:<fence>:model_inference:<category>`)
 when the tenant raised a category the model reads (its registry
 `inference_data_categories`) to `electric` or `vault`, even when consent
-enforcement is evidence-only. Feature generation: semantic memory, context-card
+enforcement is evidence-only. Feature generation: `POST /v1/semantic/observations`
+(and the event worker and replay) records a fenced event as a content-free
+`abstained` observation whose `abstention_reason` names the fence. Semantic memory, context-card
 and embedding writes answer **403** `fence_blocked:<fence>:feature_generation:<category>`
 for a subject whose category is fenced. Categories come from the subject type;
 cards and embeddings inherit it from their source memories.

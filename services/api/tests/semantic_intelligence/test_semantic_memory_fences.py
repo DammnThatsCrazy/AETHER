@@ -133,6 +133,7 @@ def test_unreadable_fence_store_refuses_the_write(monkeypatch) -> None:
         raise RuntimeError("fence store down")
 
     monkeypatch.setattr(fences.fence_resolver, "list_overrides", _broken)
+    fences.fence_resolver._cache.clear()  # the observation write cached a readable answer
     response = client.post("/v1/semantic/memory/records", json=_memory(observation))
     assert response.status_code == 503
     assert "fence_unavailable" in response.text
@@ -157,3 +158,70 @@ def test_embedding_inherits_the_subject_type_through_its_cards(monkeypatch) -> N
 
     assert response.status_code == 403
     assert "feature_generation:deterministic_identity" in response.text
+
+
+# --- semantic observations: classification is feature generation -----------
+
+def _observe(client, **extra):
+    response = client.post("/v1/semantic/observations", json={
+        "source_event_id": "evt_fence_1", "actor_ref": "profile_fence",
+        "primary_subject_ref": SUBJECT, "content": "I recommend this product, it is excellent",
+        "purposes": ["analytics"], **extra,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()["data"]
+
+
+def test_observation_of_a_fenced_actor_is_recorded_unread():
+    client = _client()
+    _raise("pseudonymous", "electric")
+
+    data = _observe(client)
+
+    obs = data["semantic_observation"]
+    assert obs["status"] == "abstained"
+    assert obs["abstention_reason"] == "fence_blocked:electric:feature_generation:pseudonymous"
+    assert obs.get("content") in (None, "")
+    assert data["sentiment_observations"] == []
+
+
+def test_observation_is_classified_under_a_wrought_iron_fence():
+    client = _client()
+    _raise("deterministic_identity", "wrought_iron")
+
+    obs = _observe(client)["semantic_observation"]
+    assert obs["status"] != "abstained" or not obs["abstention_reason"].startswith("fence")
+
+
+def test_fenced_person_target_blocks_classification():
+    client = _client()
+    _raise("agent", "vault")
+
+    obs = _observe(client, actor_type="agent")["semantic_observation"]
+    assert obs["abstention_reason"] == "fence_blocked:vault:feature_generation:agent"
+
+    _raise("deterministic_identity", "vault")
+    obs = _observe(client, actor_type="product", target_type="person",
+                   source_event_id="evt_fence_2")["semantic_observation"]
+    assert obs["abstention_reason"] == "fence_blocked:vault:feature_generation:deterministic_identity"
+
+
+def test_observation_with_no_person_level_subject_is_not_fenced():
+    client = _client()
+    for category in ("deterministic_identity", "pseudonymous", "agent"):
+        _raise(category, "vault")
+
+    obs = _observe(client, actor_type="product")["semantic_observation"]
+    assert not (obs.get("abstention_reason") or "").startswith("fence")
+
+
+def test_unreadable_fence_store_records_the_observation_unread(monkeypatch):
+    client = _client()
+
+    async def _broken(*_a, **_k):
+        raise RuntimeError("fence store down")
+
+    monkeypatch.setattr(fences.fence_resolver, "list_overrides", _broken)
+    fences.fence_resolver._cache.clear()
+    obs = _observe(client)["semantic_observation"]
+    assert (obs["status"], obs["abstention_reason"]) == ("abstained", "fence_unavailable")
