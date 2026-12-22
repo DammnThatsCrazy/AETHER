@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from itertools import count
 from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior.dynamics import SNAPSHOT_VERSION, detect_drift, snapshot
@@ -46,6 +47,24 @@ class BehaviorSnapshotRepository(BaseRepository):
             return await self.update(sid, row)
         return await self.insert(sid, row)
 
+    async def _stored(self, tenant_id: str, agent_ref: str, *,
+                      max_pages: Optional[int] = None) -> list[dict[str, Any]]:
+        """The agent's rows, read page by page: all of them unless ``max_pages`` is given."""
+        filters = {"tenant_id": tenant_id, "agent_ref": agent_ref}
+        rows: list[dict[str, Any]] = []
+        for page in count() if max_pages is None else range(max_pages):
+            batch = await self.find_many(filters=filters, limit=WINDOW_READ_PAGE, offset=page * WINDOW_READ_PAGE)
+            rows.extend(r for r in batch if r.get("tenant_id") == tenant_id)
+            if len(batch) < WINDOW_READ_PAGE:
+                break
+        return rows
+
+    async def _delete_rows(self, rows: Iterable[dict[str, Any]]) -> int:
+        deleted = 0
+        for row in rows:
+            deleted += bool(await self.delete(row["id"]))
+        return deleted
+
     async def windows(self, tenant_id: str, agent_ref: str, limit: int = 50) -> list[dict[str, Any]]:
         """The ``limit`` chronologically latest windows, oldest first.
 
@@ -54,13 +73,7 @@ class BehaviorSnapshotRepository(BaseRepository):
         older windows were backfilled after newer ones. The agent's rows are
         read in pages (one row per window, bounded) and ordered by window
         instant before the limit applies."""
-        filters = {"tenant_id": tenant_id, "agent_ref": agent_ref}
-        rows: list[dict[str, Any]] = []
-        for page in range(WINDOW_READ_MAX_PAGES):
-            batch = await self.find_many(filters=filters, limit=WINDOW_READ_PAGE, offset=page * WINDOW_READ_PAGE)
-            rows.extend(r for r in batch if r.get("tenant_id") == tenant_id)
-            if len(batch) < WINDOW_READ_PAGE:
-                break
+        rows = await self._stored(tenant_id, agent_ref, max_pages=WINDOW_READ_MAX_PAGES)
 
         def instant(value: Any) -> float:
             at = coerce_utc_lenient(value)
@@ -73,22 +86,18 @@ class BehaviorSnapshotRepository(BaseRepository):
         return rows[-max(1, min(limit, 200)):]
 
     async def delete_by_agent(self, tenant_id: str, agent_ref: str) -> int:
-        count = 0
-        for row in await self.windows(tenant_id, agent_ref, limit=200):
-            if await self.delete(row["id"]):
-                count += 1
-        return count
+        """Delete every stored window. Rows are listed before any is deleted,
+        because deleting while paging would shift the later pages."""
+        return await self._delete_rows(await self._stored(tenant_id, agent_ref))
 
     async def purge_before(self, tenant_id: str, agent_ref: str, window_end: str) -> int:
         cutoff = coerce_utc_lenient(window_end)
         if cutoff is None:
             raise ValueError(f"invalid window_end: {window_end!r}")
-        count = 0
-        for row in await self.windows(tenant_id, agent_ref, limit=200):
-            row_end = coerce_utc_lenient(row["window_end"])
-            if row_end is not None and row_end < cutoff and await self.delete(row["id"]):
-                count += 1
-        return count
+        return await self._delete_rows([
+            row for row in await self._stored(tenant_id, agent_ref)
+            if (end := coerce_utc_lenient(row["window_end"])) is not None and end < cutoff
+        ])
 
 
 def compute_window_snapshot(
