@@ -2522,6 +2522,71 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md",
+      "title": "Flight Recorder — Milestone 3 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-3-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md",
+      "title": "Choice 360 — Milestone 4 Implementation Plan",
+      "slug": "plans/agent-attribution-milestone-4-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md",
+      "title": "Repair 1b — Deletion and Silent Caps",
+      "slug": "plans/agent-attribution-repair-1b-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md",
+      "title": "Repair 1c — Money and Counts",
+      "slug": "plans/agent-attribution-repair-1c-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md",
+      "title": "Repair 1d — Measurement",
+      "slug": "plans/agent-attribution-repair-1d-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
       "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
       "slug": "plans/ai-visibility-phases",

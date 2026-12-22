@@ -14,11 +14,13 @@ import hashlib
 import json
 import re
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+
+from shared.temporal.instant import assume_utc
 
 VOCABULARY = json.loads(
     (Path(__file__).resolve().parents[2] / "shared" / "agent_sessions" / "vocabulary.json").read_text(encoding="utf-8")
@@ -59,7 +61,7 @@ def _one_of(*lists: str) -> AfterValidator:
 
 
 def parse_time(value: str) -> datetime:
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+    return assume_utc(datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ"))
 
 
 def _is_time(value: str) -> bool:
