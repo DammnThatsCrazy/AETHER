@@ -1,0 +1,436 @@
+"""The agent session recorder: what it records, and what it must never record."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "agent_sessions" / "recorder.py"
+MARKER = "zq-secret-7f3a"
+SESSION = "11111111-2222-3333-4444-555555555555"
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(scope="module")
+def rec():
+    spec = importlib.util.spec_from_file_location("agent_session_recorder", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Session:
+    """Sends hook payloads for one session, one second apart."""
+
+    def __init__(self, rec, home, *, start="startup"):
+        self.rec, self.home, self.now = rec, home, NOW
+        self.ref = rec.reference(SESSION)
+        self.replies = []
+        if start:
+            self.send("SessionStart", source=start)
+
+    def send(self, event, **fields):
+        self.now += timedelta(seconds=1)
+        reply = self.rec.record_hook(
+            {"hook_event_name": event, "session_id": SESSION, "cwd": str(self.home), **fields},
+            home=self.home, now=self.now,
+        )
+        self.replies.append(reply)
+        return reply
+
+    def shell(self, command, call="t1", *, event="PostToolUse", stdout="", error="Exit code 1\nx", **tool_input):
+        base = {"tool_name": "Bash", "tool_use_id": call, "tool_input": {"command": command, **tool_input}}
+        self.send("PreToolUse", **base)
+        result = {"error": error} if event == "PostToolUseFailure" else {"tool_response": {"stdout": stdout}}
+        return self.send(event, duration_ms=12, **base, **result)
+
+    def record(self):
+        return self.rec.export_record(self.ref, home=self.home)
+
+    def kinds(self):
+        return [event["kind"] for event in self.record()["events"]]
+
+    def gaps(self):
+        return {gap["kind"]: gap["count"] for gap in self.record()["gaps"]}
+
+    def only(self, kind):
+        return [event for event in self.record()["events"] if event["kind"] == kind]
+
+
+@pytest.fixture
+def session(rec, tmp_path, monkeypatch):
+    monkeypatch.delenv("AETHER_SESSION_RECORDING", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    return Session(rec, tmp_path)
+
+
+def all_text_under(folder: Path) -> str:
+    files = [path for path in folder.rglob("*") if path.is_file()]
+    assert files, "nothing was written, so this check would prove nothing"
+    return "".join(str(path) + path.read_text() for path in files)
+
+
+# ── Reading a command ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("command, programs, complete", [
+    ("git status", ["git"], True),
+    (f"TOKEN={MARKER} curl https://{MARKER}.test", ["curl"], True),
+    ("cd /tmp && npm ci | tail -3; pytest -q", ["cd", "npm", "tail", "pytest"], True),
+    (f"./{MARKER}.sh", ["other"], True),
+    (f"cat <<'E'\n{MARKER} rm x\nE", ["cat"], False),
+    (f"echo '{MARKER}", [], False),
+    (f"bash -c 'git push {MARKER}'", ["bash"], False),
+    (f"git log $({MARKER})", ["git"], False),
+    ("git log `date`", ["git"], False),
+    ('echo "$(rm x)" && ls', ["echo"], False),
+    ("grep ';' pytest", ["grep"], True),
+    ("grep '|' git && ls", ["grep", "ls"], True),
+    ("/opt/venv/bin/python3.13 -V", ["python3"], True),
+    ("ls > git 2>&1 && cat < curl", ["ls", "cat"], True),
+    ("ls &> git; pwd", ["ls", "pwd"], True),
+    ("git add a\ngit commit", ["git", "git"], True),
+    ("git \\\n status", ["git"], True),
+    ("ls # git push; rm x", ["ls"], True),
+    ("for f in git rm; do cat $f; done", ["cat"], True),
+    ("if grep -q x y; then ls; fi", ["grep", "ls"], True),
+    ("(cd x && ls)", ["cd", "ls"], True),
+    ("timeout 60 pytest", ["timeout"], False),
+    ("[[ -f x && git ]]", [], False),
+    ("", [], True),
+])
+def test_only_listed_program_names_are_read(rec, command, programs, complete):
+    assert rec.read_programs(command) == (programs, complete)
+
+
+# ── What must never be recorded ──────────────────────────────────────────────
+
+
+def test_no_content_reaches_the_log_or_the_file(rec, session, tmp_path):
+    session.send("UserPromptSubmit", prompt=MARKER, transcript_path=f"/{MARKER}")
+    session.shell(f"KEY={MARKER} git log {MARKER}", stdout=MARKER, description=MARKER)
+    session.shell(f"pytest {MARKER}", "t2", event="PostToolUseFailure", error=f"Exit code 1\n{MARKER}")
+    session.send("PreToolUse", tool_name="Write", tool_use_id="t3",
+                 tool_input={"file_path": f"/{MARKER}", "content": MARKER}, cwd=f"/{MARKER}")
+    session.send("PreToolUse", tool_name=f"bad {MARKER}", tool_use_id="t4", tool_input={}, model=f"m {MARKER}")
+    session.send("PermissionDenied", tool_name="Bash", tool_input={"command": MARKER}, reason=MARKER)
+    session.send("SubagentStart", agent_id=MARKER, agent_type=MARKER)
+    session.send("SubagentStop", agent_id=MARKER, agent_type=MARKER, last_assistant_message=MARKER)
+    session.send("PostCompact", trigger="auto", compact_summary=MARKER)
+    session.send("Stop", last_assistant_message=MARKER)
+    session.send("SessionEnd", reason=MARKER)
+    text = json.dumps(session.record())
+    assert "git" in text and "pytest" in text
+    assert MARKER not in all_text_under(tmp_path) + text + json.dumps(session.replies)
+
+
+def test_the_file_never_holds_the_agents_own_identifiers(session, tmp_path):
+    session.shell("ls", "toolu_raw_id")
+    text = all_text_under(tmp_path) + json.dumps(session.record())
+    assert SESSION not in text and "toolu_raw_id" not in text
+
+
+def test_the_log_is_readable_only_by_its_owner(session, tmp_path):
+    folder = tmp_path / ".aether" / "agent-sessions"
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert stat.S_IMODE((folder / f"{session.ref}.jsonl").stat().st_mode) == 0o600
+
+
+# ── The record ───────────────────────────────────────────────────────────────
+
+
+def test_a_session_is_recorded_in_order(session):
+    session.send("UserPromptSubmit", prompt="x")
+    session.shell("git status")
+    session.send("Stop")
+    session.send("SessionEnd", reason="other")
+    record = session.record()
+    assert record["format"] == "aether.agent_session/1"
+    assert record["agent_product"] == "claude_code"
+    assert record["environment"] == "local"
+    assert record["repository"] is None
+    assert record["ended"] is True
+    assert record["started_at"] == "2026-12-22T12:00:01.000Z"
+    assert record["last_event_at"] == "2026-12-22T12:00:06.000Z"
+    assert session.kinds() == [
+        "session_started", "request_received", "tool_started", "tool_finished", "turn_finished", "session_ended"]
+    assert [event["seq"] for event in record["events"]] == [1, 2, 3, 4, 5, 6]
+    started, finished = session.only("tool_started")[0], session.only("tool_finished")[0]
+    assert started["programs"] == ["git"] and started["tool"] == "Bash"
+    assert finished["duration_ms"] == 12 and finished["call_ref"] == started["call_ref"]
+    assert session.gaps() == {"built_in_tools_not_recorded": 1}
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://github.com/acme/app.git", "acme/app"),
+    ("git@github.com:acme/app.git", "acme/app"),
+    (f"https://user:{MARKER}@github.com/acme/app", "acme/app"),
+    ("http://local_proxy@127.0.0.1:1234/git/acme/app", "acme/app"),
+    (f"/home/me/{MARKER}/app", None),
+    (f"file:///home/me/{MARKER}", None),
+    ("", None),
+])
+def test_the_repository_is_named_without_paths_or_credentials(rec, url, expected):
+    assert rec.repository_name(url) == expected
+
+
+def test_parallel_hooks_lose_nothing(rec, tmp_path):
+    session = Session(rec, tmp_path)
+    environment = {**os.environ, "HOME": str(tmp_path), "AETHER_SESSION_RECORDING": "on"}
+
+    def fire(number):
+        payload = {"hook_event_name": "PreToolUse", "session_id": SESSION, "tool_name": "Read",
+                   "tool_use_id": f"t{number}", "tool_input": {}}
+        return subprocess.run([sys.executable, "-I", str(SCRIPT), "hook"], input=json.dumps(payload),
+                              text=True, capture_output=True, env=environment, timeout=60)
+
+    with ThreadPoolExecutor(10) as pool:
+        results = list(pool.map(fire, range(40)))
+    assert {(r.returncode, r.stdout, r.stderr) for r in results} == {(0, "", "")}
+    started = session.only("tool_started")
+    assert len({event["call_ref"] for event in started}) == 40
+    assert "recorder_error" not in session.gaps()
+
+
+def test_a_session_from_before_recording_is_not_recorded(rec, tmp_path):
+    for source in ("resume", "compact", "fork"):
+        session = Session(rec, tmp_path, start=source)
+        session.shell("ls")
+        assert session.replies == [None, None, None]
+        assert not list(tmp_path.rglob("*.jsonl"))
+
+
+def test_a_resumed_session_with_its_log_continues(session):
+    session.send("SessionEnd", reason="other")
+    session.send("SessionStart", source="resume")
+    session.shell("ls")
+    assert session.kinds().count("session_started") == 1
+    assert session.record()["ended"] is False
+    assert len(session.only("tool_finished")) == 1
+
+
+def test_a_cut_off_session_exports_with_its_unfinished_call_as_a_gap(session, tmp_path):
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="t1", tool_input={"command": "sleep 90"})
+    log = next(tmp_path.rglob("*.jsonl"))
+    with log.open("a") as handle:
+        handle.write('{"kind": "tool_fini')
+    assert session.record()["ended"] is False
+    assert session.gaps() == {"built_in_tools_not_recorded": 1, "call_without_result": 1, "recorder_error": 1}
+    session.send("Stop")
+    assert session.kinds()[-1] == "turn_finished"
+
+
+def test_a_refusal_is_not_a_persons_decision(session):
+    session.send("PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+    session.send("PermissionDenied", tool_name="Bash", tool_input={"command": "ls"}, reason="user said no")
+    assert session.kinds()[1:] == ["permission_requested", "permission_denied"]
+    assert set(session.only("permission_denied")[0]) == {"seq", "at", "kind", "tool"}
+    assert "user" not in json.dumps(session.record())
+    assert session.gaps()["permission_without_call"] == 2
+
+
+def test_a_denied_call_is_not_reported_as_unfinished(session):
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="t1", tool_input={"command": "ls"})
+    session.send("PermissionDenied", tool_name="Bash", tool_use_id="t1", tool_input={"command": "ls"})
+    assert "call_without_result" not in session.gaps()
+
+
+def test_subagents_keep_only_built_in_type_names(session):
+    session.send("SubagentStart", agent_id="a1", agent_type="Explore")
+    session.send("PreToolUse", tool_name="Read", tool_use_id="t1", tool_input={}, agent_id="a1")
+    session.send("SubagentStart", agent_id="a2", agent_type="acme-secret-reviewer")
+    first, second = session.only("subagent_started")
+    assert (first["agent_type"], second["agent_type"]) == ("Explore", "custom")
+    assert session.only("tool_started")[0]["agent_ref"] == first["agent_ref"]
+
+
+# ── Test results ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("command, event, result", [
+    ("pytest -q", "PostToolUse", "passed"),
+    ("python -m pytest -q", "PostToolUse", "passed"),
+    ("npm run test:unit", "PostToolUse", "passed"),
+    ("pytest -q", "PostToolUseFailure", "failed"),
+    ("pytest -q 2>&1", "PostToolUseFailure", "failed"),
+    ("cd app && pytest -q", "PostToolUse", "passed"),
+    ("pytest -q | tail -3", "PostToolUse", "unknown"),
+    ("pytest -q; true", "PostToolUse", "unknown"),
+    ("pytest -q\ntrue", "PostToolUse", "unknown"),
+    ("pytest -q || true", "PostToolUse", "unknown"),
+    ("! pytest -q", "PostToolUse", "unknown"),
+    ("pytest -q &", "PostToolUse", "unknown"),
+    ("cd app && pytest -q", "PostToolUseFailure", "unknown"),
+])
+def test_a_test_result_is_claimed_only_when_the_shell_result_is_the_tests(session, command, event, result):
+    session.shell(command, event=event)
+    assert [event["result"] for event in session.only("test_result")] == [result]
+
+
+@pytest.mark.parametrize("error", ["Exit code 4\nno such option", "Exit code 127", "Command timed out", ""])
+def test_a_test_command_that_did_not_run_its_tests_is_not_a_failed_test(session, error):
+    session.shell("pytest -q", event="PostToolUseFailure", error=error)
+    assert session.only("test_result")[0]["result"] == "unknown"
+
+
+def test_a_test_started_in_the_background_has_no_result_yet(session):
+    session.shell("pytest -q", run_in_background=True)
+    assert session.only("test_result")[0]["result"] == "unknown"
+
+
+@pytest.mark.parametrize("command", ["pytest --version", "pytest --collect-only", "npm install", "cat pytest"])
+def test_commands_that_run_no_tests_have_no_test_result(session, command):
+    session.shell(command)
+    assert session.only("test_result") == []
+
+
+# ── Pull requests ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("command, stdout, number", [
+    ("gh pr create --title x", "https://github.com/acme/app/pull/12\n", 12),
+    ("gh api repos/acme/app/pulls -f title=x", '{"url": "x", "number": 12, "title": "y"}', 12),
+    ("gh api -X POST repos/acme/app/pulls -f title=x --jq .number", "12\n", 12),
+    ("gh pr create --title x", "", None),
+])
+def test_opening_a_pull_request_records_the_number_and_offers_the_file(session, command, stdout, number):
+    reply = session.shell(command, stdout=stdout)
+    assert [(e["action"], e["number"]) for e in session.only("pull_request")] == [("opened", number)]
+    output = reply["hookSpecificOutput"]
+    assert output["hookEventName"] == "PostToolUse"
+    assert f"recorder.py export --session {session.ref}" in output["additionalContext"]
+
+
+@pytest.mark.parametrize("command, stdout", [
+    ("gh api repos/acme/app/pulls", '[{"number": 12}]'),
+    ("gh api repos/acme/app/pulls/12", '{"number": 12}'),
+    ("gh pr create --dry-run", ""),
+    ("gh pr create || true", "a pull request already exists: https://github.com/acme/app/pull/12"),
+    ("gh pr view 12", "https://github.com/acme/app/pull/12"),
+    ("gh pr create; echo done", "done"),
+])
+def test_reading_or_failing_to_open_a_pull_request_is_not_opening_one(session, command, stdout):
+    assert session.shell(command, stdout=stdout) is None
+    assert session.only("pull_request") == []
+
+
+PUSHED = "   1a2b3c4d5..6e7f8a9b0  dev -> dev"
+
+
+def test_a_push_updates_the_known_pull_request(session):
+    session.shell("gh pr create", stdout="https://github.com/acme/app/pull/12")
+    reply = session.shell("git push origin dev 2>&1 | tail -1", "t2", stdout=PUSHED)
+    assert reply is not None
+    assert [(e["action"], e["number"]) for e in session.only("pull_request")] == [("opened", 12), ("updated", 12)]
+    assert session.shell("git push", "t3", stdout="Everything up-to-date") is None
+    assert len(session.only("pull_request")) == 2
+
+
+def test_a_push_with_no_known_pull_request_offers_nothing(session):
+    assert session.shell("git push", stdout=PUSHED) is None
+    assert session.only("pull_request") == []
+
+
+# ── Self-report at forks ─────────────────────────────────────────────────────
+
+
+def run(*args, home, stdin=""):
+    environment = {k: v for k, v in os.environ.items() if k != "AETHER_SESSION_RECORDING"}
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args], input=stdin, text=True,
+                          capture_output=True, env={**environment, "HOME": str(home)}, timeout=60)
+
+
+def test_the_start_reply_says_how_to_report_a_fork(session):
+    context = session.replies[0]["hookSpecificOutput"]["additionalContext"]
+    assert len(context) <= 600
+    assert f"fork --session {session.ref}" in context and "export" in context
+
+
+def test_a_fork_report_is_recorded(session, tmp_path):
+    result = run("fork", "--session", session.ref, "--action", "switched", "--reason", "slow",
+                 "--considered", "Bash,WebFetch,mcp__docs__search,curl", home=tmp_path)
+    assert result.returncode == 0, result.stderr
+    event = session.only("fork_reported")[0]
+    assert (event["action"], event["reason"]) == ("switched", "slow")
+    assert event["considered"] == ["Bash", "WebFetch", "mcp__docs__search", "curl"]
+
+
+@pytest.mark.parametrize("args", [
+    ["--action", MARKER, "--reason", "slow"],
+    ["--action", "switched", "--reason", MARKER],
+    ["--action", "switched", "--reason", "slow", "--considered", MARKER],
+    ["--action", "switched", "--reason", "slow", "--considered", f"Bash {MARKER}"],
+    ["--action", "switched", "--reason", "slow", "--considered", ",".join(["Bash"] * 11)],
+])
+def test_a_fork_report_refuses_free_text(session, tmp_path, args):
+    assert run("fork", "--session", session.ref, *args, home=tmp_path).returncode == 2
+    assert session.only("fork_reported") == []
+    assert MARKER not in all_text_under(tmp_path)
+
+
+# ── Commands, limits and switching off ───────────────────────────────────────
+
+
+def test_export_writes_a_private_file_and_prints_where(session, tmp_path):
+    result = run("export", "--session", session.ref, home=tmp_path)
+    path = Path(result.stdout.strip())
+    assert result.returncode == 0 and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert json.loads(path.read_text()) == session.record()
+
+
+@pytest.mark.parametrize("ref", ["../../etc/passwd", "0" * 32])
+def test_exporting_an_unknown_session_fails_plainly(session, tmp_path, ref):
+    result = run("export", "--session", ref, home=tmp_path)
+    assert result.returncode == 2 and "Traceback" not in result.stderr
+
+
+def test_a_session_over_the_event_limit_says_what_is_missing(rec, session, monkeypatch):
+    monkeypatch.setitem(rec.VOCABULARY["limits"], "events", 3)
+    for _ in range(5):
+        session.send("Stop")
+    assert len(session.record()["events"]) == 3
+    assert session.gaps()["events_not_exported"] == 3
+
+
+def test_logs_older_than_90_days_are_removed_at_session_start(rec, tmp_path):
+    folder = tmp_path / ".aether" / "agent-sessions"
+    folder.mkdir(parents=True)
+    old, recent, unrelated = folder / f"{'a' * 32}.jsonl", folder / f"{'b' * 32}.jsonl", folder / "notes.txt"
+    for path, days in ((old, 91), (recent, 89), (unrelated, 400)):
+        path.write_text("{}\n")
+        moment = (NOW - timedelta(days=days)).timestamp()
+        os.utime(path, (moment, moment))
+    Session(rec, tmp_path)
+    assert (old.exists(), recent.exists(), unrelated.exists()) == (False, True, True)
+
+
+def test_recording_can_be_turned_off(rec, monkeypatch, tmp_path):
+    monkeypatch.setenv("AETHER_SESSION_RECORDING", "off")
+    session = Session(rec, tmp_path)
+    session.shell("ls")
+    assert session.replies == [None, None, None] and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("stdin", ["", "not json", "[]", '{"hook_event_name": 7}',
+                                   '{"hook_event_name": "PreToolUse", "session_id": 4}'])
+def test_a_broken_hook_call_exits_zero_and_prints_nothing(tmp_path, stdin):
+    result = run("hook", home=tmp_path, stdin=stdin)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def test_a_failure_inside_the_recorder_is_counted_as_a_gap(rec, session, monkeypatch):
+    def broken(command):
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(rec, "_read_command", broken)
+    assert session.send("PreToolUse", tool_name="Bash", tool_use_id="t1", tool_input={"command": "ls"}) is None
+    assert session.gaps()["recorder_error"] == 1
