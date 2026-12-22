@@ -10,6 +10,7 @@ events, even where the recording computer's clock moved back.
 * A decision is a reported switch or giving up, a failed call or a refusal, with
   the next call *the same agent* made. Its reference is the position of the event
   that opened it, so a longer file of the same session never changes it.
+* A report keeps the agent's reason and the tools it says it considered.
 * What only the agent said is ``claimed``; everything else is ``observed``.
 * A refusal is ``not_permitted``. The file cannot say who or what refused.
 """
@@ -68,6 +69,7 @@ class _Reader:
         self.marks: list[dict[str, Any]] = []
         self.attempts: list[dict[str, Any]] = []
         self.decisions: list[dict[str, Any]] = []
+        self.reports: list[dict[str, Any]] = []
         self.gaps: list[dict[str, Any]] = []
         self.unseen_helpers = 0
         self._helpers = 0
@@ -91,7 +93,9 @@ class _Reader:
         elif kind in _ENDINGS:
             self._end(event, mark)
         elif kind == "fork_reported":
-            self._report(event, lane, certain=reporter is not None or set(self.lanes) <= {MAIN})
+            decision = self._report(event, lane, certain=reporter is not None or set(self.lanes) <= {MAIN})
+            self.reports.append({"seq": seq, "decision_ref": decision["decision_ref"], "action": event["action"],
+                                 "reason": event["reason"], "considered": list(event["considered"])})
         if kind.startswith("permission_") and mark["call_ref"] is None:
             self.gaps.append(_gap("permission_without_call", 1, seq, seq))
 
@@ -177,18 +181,19 @@ class _Reader:
 
     # ── Decisions ────────────────────────────────────────────────────────────
 
-    def _decide(self, seq: int, lane: str, trigger: str, *, waits: bool = True) -> None:
+    def _decide(self, seq: int, lane: str, trigger: str, *, waits: bool = True) -> dict[str, Any]:
         decision = {"decision_ref": f"{self.session_ref}-{seq}", "seq": seq, "lane": lane, "trigger": trigger,
                     "next_seq": None}
         self.decisions.append(decision)
         if waits:
             self._waiting.setdefault(lane, []).append(decision)
+        return decision
 
-    def _report(self, event: dict[str, Any], lane: str, *, certain: bool) -> None:
+    def _report(self, event: dict[str, Any], lane: str, *, certain: bool) -> dict[str, Any]:
+        """The decision a report belongs to: the failure it follows, or one of its own."""
         if not certain:
             self.gaps.append(_gap("report_without_agent", 1, event["seq"], event["seq"]))
-            self._decide(event["seq"], lane, event["action"], waits=False)
-            return
+            return self._decide(event["seq"], lane, event["action"], waits=False)
         # The command that makes the report is not the next step, so what it answered waits again.
         reopened = self._answered.pop(lane, [])
         for decision in reopened:
@@ -198,8 +203,8 @@ class _Reader:
             self._waiting[lane] = waiting
         if waiting and waiting[-1]["trigger"] in ("failed", "not_permitted"):
             waiting[-1]["trigger"] = event["action"]
-        else:
-            self._decide(event["seq"], lane, event["action"])
+            return waiting[-1]
+        return self._decide(event["seq"], lane, event["action"])
 
     # ── What is missing ──────────────────────────────────────────────────────
 
@@ -272,6 +277,7 @@ def read_run(row: dict[str, Any], *, as_of: Optional[datetime] = None) -> dict[s
         "marks": reader.marks,
         "attempts": reader.attempts,
         "decisions": reader.decisions,
+        "reports": reader.reports,
         "gaps": gaps,
         "knowledge": {
             "as_of": _stamp(as_of) if as_of else None, "arrivals": arrivals,
