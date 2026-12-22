@@ -202,6 +202,8 @@ async def set_grant(
 ) -> dict[str, Any]:
     if state not in ("active", "restricted", "expired", "revoked", "ambiguous"):
         raise LabelError("grant_state_invalid")
+    if expires_at and _instant(expires_at) is None:
+        raise LabelError("grant_expiry_invalid")
     gid = _sid("grant", source, tenant_id)
     grant = {
         "grant_id": gid, "tenant_id": tenant_id, "source": source,
@@ -217,6 +219,14 @@ async def set_grant(
     return grant
 
 
+def _instant(value: Any) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def grant_allows(grant: Optional[dict[str, Any]], source: DuneLabelSource, tenant_id: str) -> tuple[bool, str]:
     if grant is None:
         return False, "no_grant"
@@ -225,8 +235,13 @@ def grant_allows(grant: Optional[dict[str, Any]], source: DuneLabelSource, tenan
     state = grant.get("state")
     if state != "active":
         return False, state or "no_grant"
-    if grant.get("expires_at") and grant["expires_at"] <= _now():
-        return False, "expired"
+    if grant.get("expires_at"):
+        # Compare instants: operators may give any offset, and the text of
+        # ``02:00+02:00`` sorts after ``01:00+00:00`` though it is earlier.
+        # An expiry that is not a timezone-aware instant fails closed.
+        expires = _instant(grant["expires_at"])
+        if expires is None or expires <= datetime.now(timezone.utc):
+            return False, "expired"
     needed = TENANT_RIGHTS if source == "tenant_dune" else OLYMPUS_RIGHTS
     owner_ok = grant.get("owner") == (tenant_id if source == "tenant_dune" else OLYMPUS_SCOPE)
     if not owner_ok or not needed.issubset(set(grant.get("rights") or [])):
@@ -488,7 +503,10 @@ async def refresh(source: DuneLabelSource, tenant_id: str, *, fetch=None, api_ke
         results.append(await publish(source, tenant_id, query_id, body))
     run = {"source": source, "status": "done", "queries": results, "refreshed_at": _now(),
            "run_id": uuid.uuid4().hex}
-    await stores().feeds.update(feed["feed_id"], {**feed, "last_run": run})
+    # Record only the run. ``feed`` was read before the (slow) Dune pulls; writing
+    # it back would undo a schedule stop or query change made meanwhile. The
+    # update re-reads the row and merges just these fields.
+    await stores().feeds.update(feed["feed_id"], {"tenant_id": feed["tenant_id"], "last_run": run})
     return run
 
 

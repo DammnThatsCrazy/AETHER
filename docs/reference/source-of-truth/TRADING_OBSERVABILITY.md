@@ -96,7 +96,9 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   current snapshot is `unchanged` and does not replace the previous one, so a
   rollback still restores the last distinct snapshot. A rollback needs the
   schedule stopped; revoking the grant stops label reads
-  at once.
+  at once. A grant's `expires_at` must be a timezone-aware instant and is
+  compared as one. A refresh records only its run on the feed, so a schedule
+  stop or query change made while it was pulling is kept.
 - Classification is exact. A step resolves to one label (`known`), none
   (`unknown`) or several (`ambiguous`, with candidates). A label identifies a
   platform and creates no trade, integration or ownership claim.

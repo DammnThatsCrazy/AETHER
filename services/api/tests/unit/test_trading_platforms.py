@@ -365,3 +365,53 @@ def test_due_feeds_reaches_every_active_feed_past_recently_refreshed_ones(monkey
         return await pl.due_feeds(now=now)
 
     assert [f["tenant_id"] for f in _run(scenario())] == ["t-3"]
+
+
+def test_grant_expiry_is_compared_as_an_instant():
+    from datetime import datetime, timedelta, timezone
+
+    from connectors.dune_feeder import platform_labels as pl
+
+    now = datetime.now(timezone.utc)
+    # An hour ago, written in +02:00: its text sorts after "now" in UTC.
+    past = (now - timedelta(hours=1)).astimezone(timezone(timedelta(hours=2))).isoformat()
+    future = (now + timedelta(hours=1)).astimezone(timezone(timedelta(hours=-5))).isoformat()
+
+    def grant(expires_at):
+        return {"tenant_id": "t-a", "state": "active", "owner": pl.OLYMPUS_SCOPE,
+                "rights": sorted(pl.OLYMPUS_RIGHTS), "expires_at": expires_at}
+
+    assert pl.grant_allows(grant(past), "olympus_dune", "t-a") == (False, "expired")
+    assert pl.grant_allows(grant(future), "olympus_dune", "t-a") == (True, "active")
+    assert pl.grant_allows(grant("someday"), "olympus_dune", "t-a") == (False, "expired")
+    with pytest.raises(LabelError, match="grant_expiry_invalid"):
+        _run(pl.set_grant("t-a", "olympus_dune", state="active", rights=sorted(pl.OLYMPUS_RIGHTS),
+                          actor_id="op", expires_at="someday"))
+
+
+def test_a_refresh_does_not_undo_a_schedule_stop_made_while_it_ran(monkeypatch):
+    import copy
+
+    from connectors.dune_feeder import platform_labels as pl
+
+    # PostgreSQL returns a detached copy of the row; the in-memory store hands
+    # back the live dict, which would hide a stale write.
+    real_get_feed = pl.get_feed
+
+    async def detached_get_feed(source, tenant_id):
+        return copy.deepcopy(await real_get_feed(source, tenant_id))
+
+    monkeypatch.setattr(pl, "get_feed", detached_get_feed)
+
+    async def fetch(query_id, key):
+        # The user stops the schedule while the pull is in flight.
+        await pl.set_schedule("tenant_dune", "t-a", active=False)
+        return _result([_pool_row()])
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=True)
+        await pl.refresh("tenant_dune", "t-a", fetch=fetch, api_key="tenant-key")
+        return await pl.get_feed("tenant_dune", "t-a")
+
+    feed = _run(scenario())
+    assert feed["schedule_active"] is False and feed["last_run"]["status"] == "done"
