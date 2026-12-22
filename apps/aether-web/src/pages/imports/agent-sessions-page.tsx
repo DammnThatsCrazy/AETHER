@@ -62,7 +62,7 @@ const repository = (summary: SessionSummary) => summary.repository ?? 'Unknown r
 function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-text-muted">{label}</dt>
+      <dt className="text-xs text-text-secondary">{label}</dt>
       <dd className="mt-0.5 break-words text-text-primary">{children}</dd>
     </div>
   );
@@ -80,7 +80,7 @@ function Facts({ summary, time }: { readonly summary: SessionSummary; readonly t
       <Fact label="Session end">{summary.ended ? 'Recorded' : 'Not recorded'}</Fact>
       <Fact label="Tools used">{listed(summary.tools)}</Fact>
       <Fact label="Programs run">{listed(summary.programs)}</Fact>
-      <Fact label="Subagent models">{summary.models.join(', ') || 'None named'}</Fact>
+      <Fact label="Models">{summary.models.join(', ') || 'None named'}</Fact>
       <Fact label="Failed calls">
         {summary.failures === 0 ? 'None' : `${summary.failures}; next used the same tool ${next.same_tool}, another tool ${next.other_tool}`}
       </Fact>
@@ -117,13 +117,15 @@ function Events({ events }: { readonly events: readonly SessionEvent[] }) {
         {open ? 'Hide events' : `Show all ${events.length} events`}
       </Button>
       {open && (
-        <DataTable
-          caption="Every event in the file"
-          className="max-h-96"
-          columns={EVENT_COLUMNS}
-          data={events.slice(start, end)}
-          keyExtractor={event => String(event.seq)}
-        />
+        <div role="group" aria-label="Events, scrollable" tabIndex={0} className="max-h-96 overflow-auto">
+          <DataTable
+            caption="Every event in the file"
+            className="overflow-visible"
+            columns={EVENT_COLUMNS}
+            data={events.slice(start, end)}
+            keyExtractor={event => String(event.seq)}
+          />
+        </div>
       )}
       {open && events.length > EVENTS_PER_PAGE && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
@@ -239,11 +241,11 @@ export function AgentSessionsPage() {
             <section aria-label="What the file contains" className="ui-card space-y-4">
               <div>
                 <h2 className="text-sm font-medium text-text-primary">What the file contains</h2>
-                <p className="mt-0.5 break-all text-xs text-text-muted">{file.chosen.name}</p>
+                <p className="mt-0.5 break-all text-xs text-text-secondary">{file.chosen.name}</p>
               </div>
               <Facts summary={inspection.summary} time={time} />
               <div>
-                <h3 className="text-xs text-text-muted">Not in this file</h3>
+                <h3 className="text-xs text-text-secondary">Not in this file</h3>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-text-secondary">
                   {inspection.summary.gaps.map(gap => (
                     <li key={gap.kind}>{GAPS[gap.kind]?.(gap.count) ?? `${gap.kind}: ${gap.count}`}</li>

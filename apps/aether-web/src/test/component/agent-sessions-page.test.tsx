@@ -25,7 +25,7 @@ const RECORD = {
 const SUMMARY = {
   session_ref: REF, agent_product: 'claude_code', agent_version: '2.1.0', environment: 'cloud', repository: 'acme/shop',
   started_at: RECORD.started_at, last_event_at: RECORD.last_event_at, ended: false, event_count: 3,
-  tools: [{ name: 'Bash', count: 7 }], programs: [{ name: 'pytest', count: 4 }], models: [], failures: 1,
+  tools: [{ name: 'Bash', count: 7 }], programs: [{ name: 'pytest', count: 4 }], models: ['claude-haiku-5-5'], failures: 1,
   after_failure: { same_tool: 1, other_tool: 0 }, permission_denied: 0, forks: { gave_up: 0, switched: 1 },
   test_results: { failed: 1, passed: 3, unknown: 0 }, pull_requests: [42], gaps: RECORD.gaps,
   expires_at: '2027-03-22T09:30:00.000Z',
@@ -107,6 +107,7 @@ describe('Agent sessions page', () => {
     expect(within(found).getByText(/Dec 22, 2026.*to.*Dec 22, 2026/)).toBeInTheDocument();
     expect(within(found).getByText(/2 tool calls have no recorded result/)).toBeInTheDocument();
     expect(within(found).getByText(/built-in tools were available is not recorded/i)).toBeInTheDocument();
+    expect(within(found).getByText('Models').nextSibling).toHaveTextContent('claude-haiku-5-5');
     expect(calls.map(call => call.method)).toEqual(['inspect']);
   });
 
@@ -116,6 +117,7 @@ describe('Agent sessions page', () => {
     await user.click(within(found).getByRole('button', { name: 'Show all 3 events' }));
     const events = within(found).getByRole('table', { name: 'Every event in the file' });
     expect(within(events).getAllByRole('row')).toHaveLength(4);
+    expect(within(found).getByRole('group', { name: 'Events, scrollable' })).toHaveAttribute('tabindex', '0');
     for (const text of [/programs: pytest, tail/, /duration_ms: 1200/, 'session_started']) {
       expect(within(events).getByText(text)).toBeInTheDocument();
     }
@@ -242,6 +244,13 @@ describe('Agent sessions page', () => {
     const levels = screen.getAllByRole('heading').map(heading => Number(heading.tagName[1]));
     expect(levels[0]).toBe(1);
     levels.forEach((level, i) => expect(level - (levels[i - 1] ?? 0)).toBeLessThanOrEqual(1));
+  });
+
+  it('says when saved sessions cannot be loaded, and never calls that empty', async () => {
+    server.use(http.get(API, () => HttpResponse.json({ message: 'down' }, { status: 503 })));
+    open();
+    expect(await screen.findByText('Sessions could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText('No sessions imported yet')).not.toBeInTheDocument();
   });
 
   it('explains that import is turned off when the routes are missing', async () => {

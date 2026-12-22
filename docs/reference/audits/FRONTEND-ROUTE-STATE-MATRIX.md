@@ -92,6 +92,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/deployments` | external-agent deployments | yes | I | A | A | A | I | `deployments-page.test.tsx` |
 | `/deployments/:id` | deployment health and activity | yes | I | A | A | — | I | parameterized route-state family |
 | `/imports` | import sessions | yes | I | A | A | A | I | `imports-page.test.tsx` |
+| `/imports/agent-sessions` | saved agent sessions, file check and import | no | I | A | A | A | A | `agent-sessions-page.test.tsx` |
 | `/imports/:id` | schema, mapping, validation, commit | yes | I | A | A | — | I | parameterized route-state family |
 | `/payment-rails` | providers, sessions, reconciliation | yes | I | A | A | A | A | `payment-rails-page.test.tsx`, `capability-state-surface.test.tsx` |
 | `/ai-efficiency` | invocations, cost, findings | yes | I | A | A | A | A | `ai-efficiency-page.test.tsx` |
