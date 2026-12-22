@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:1fea289d3f37ea22dc98ca33ff929f2ec9937534130da7fdab821bab2e3d1a0c"
-  "apps/kyber-web/src/": "sha256:2d135965079c57c916eddd6ca854b1494d7a5c8a1413dd32c892ad6b8b3e5503"
-  "packages/ui/core/src/": "sha256:9eb2e583c0bd7f6b88c09dc89c535933672ba17898d42afb487939b796260f86"
+  "apps/aether-web/src/": "sha256:bf831a6ac37219ca35af1ae8a3799b422e70cf79b9882efde93e883c76aa6db1"
+  "apps/kyber-web/src/": "sha256:c7efeba90c79107f653cdfd08eca2fce692e42b7f7aad5bdeeb60f01f7642bc1"
+  "packages/ui/core/src/": "sha256:1f6f511280564832599f64c74a836164dec3864312caefa74f126df942c95df8"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -366,6 +366,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?entity={entity_id}      → network view scoped to an object (hops 1–4 or all)
 /explore?view=trace              → journey-scoped trace: flow, globe and replay
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
+/explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
@@ -443,6 +444,14 @@ coding-agent session. The page shows every field of the file and what importing
 it would do before it offers the import button, sends exactly the text that was
 inspected, and lists or deletes only the signed-in person's own sessions. Where
 `AGENT_SESSION_IMPORT_ENABLED` is off it says that import is turned off.
+"Open" on a saved session leads to the Flight Recorder
+(`features/flight-recorder`, `/explore?view=flight&session=`). It draws one lane
+per agent over time, groups steps that are too close to show (at most 400 drawn
+marks, with exact counts), draws gaps as gaps, and lists every step in a table.
+It says that the run is reported and not verified, and marks what only the agent
+said. A person can read it as Aether knew it before each import. It checks the
+session again every five minutes and when the window gets focus, so a deleted
+session does not stay on screen.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the

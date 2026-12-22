@@ -35,7 +35,9 @@ const eventSchema = z.object({ seq: z.number(), at: z.string(), kind: z.string()
 
 const inspectionSchema = z.object({
   digest: z.string(),
-  would: z.enum(['imported', 'replaced', 'unchanged', 'older_than_stored', 'conflict']),
+  would: z.enum([
+    'imported', 'replaced', 'unchanged', 'older_than_stored', 'conflict', 'import_blocked', 'too_many_sessions',
+  ]),
   summary: summarySchema,
   record: z.object({ format: z.string(), events: z.array(eventSchema) }).passthrough(),
 });

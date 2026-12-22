@@ -79,7 +79,7 @@ Time = Annotated[str, _check(_is_time)]
 Reference = Annotated[str, _shaped("reference")]
 Tool = Annotated[str, _shaped("tool")]
 Program = Annotated[str, _check(lambda word: word == "other" or word in _PROGRAMS)]
-Considered = Annotated[str, _check(lambda word: word in _OPTIONS or bool(_MCP_TOOL.fullmatch(word)))]
+Considered = Annotated[str, _check(lambda word: word == "other" or word in _OPTIONS or bool(_MCP_TOOL.fullmatch(word)))]
 AgentType = Annotated[str, _check(lambda word: word == "custom" or word in VOCABULARY["agent_types"])]
 Version = Annotated[str, _check(re.compile(r"\d{1,6}\.\d{1,6}\.\d{1,6}", re.ASCII).fullmatch)]
 

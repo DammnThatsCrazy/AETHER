@@ -45,18 +45,18 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:be17e3bd2f34e1e8b2753315e5749df5eb90f7446eba3c6896877323920e72a9"
+  "services/api/actions/": "sha256:8bd1fd7ba245721ddcf4ab69c5b280ac667138790e1022848e8c51ae9cac30eb"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:ab7d5fedc32a9544dc010c283cf7b249d43f9126b38872a348c6e4352971a135"
-  "services/api/governance/": "sha256:3ccbf7f961e5693834c54f94402355d9f15e9da0563dbe558a5dff7cee5d0daa"
+  "services/api/governance/": "sha256:6ccb0e264454a45ffffe61e8e67484144a0409a44b3c23597b6c2ca3f799570e"
   "services/api/graph/": "sha256:9e961d863320e09ead92e26ebf38aa1d15093c98158cc18c17ff837b56150659"
   "services/api/identity/": "sha256:ee80e109c394290fb8af697144851768ca642db7453a34af7b148b21e8ea2c84"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:c8fd014d1684cd628a7dae10891633b039edcffca69146b97511d447df4b305c"
-  "services/api/journeys/": "sha256:ea998e137551ebf85d66ef39d81fa1b50bcfa5d721e3850a041c9e9983fc3d7d"
+  "services/api/intelligence/": "sha256:49a80ebb2781eae20e671c334c7e6241dbaf9cb3e7993545d8295026dd5e995f"
+  "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:5caa4d4ccff390e0f0573aaf3b69ba60e60e42f0e57095f61d3e30b6949ba5d3"
+  "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
   "services/api/value/": "sha256:12ecebd504330154d75561a26e8d44b46a6013da764362a954ba49d184dfd5fb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -5510,10 +5510,11 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 | Route | Permission | What it does |
 | --- | --- | --- |
-| `POST /v1/agent-sessions/inspect` | `write` | Checks the file and returns `digest`, `summary`, the whole `record` and `would`: what importing it would do (`imported`, `replaced`, `unchanged`, `older_than_stored` or `conflict`). Stores nothing |
+| `POST /v1/agent-sessions/inspect` | `write` | Checks the file and returns `digest`, `summary`, the whole `record` and `would`: what importing it would do (`imported`, `replaced`, `unchanged`, `older_than_stored`, `conflict`, `import_blocked` or `too_many_sessions`). Stores nothing |
 | `POST /v1/agent-sessions?confirmed_digest=` | `write` | Imports the file whose `digest` was inspected. Returns `result` and `summary` |
 | `GET /v1/agent-sessions` | `read` | Lists the caller's sessions, newest import first, without events (`limit` at most 20, `cursor`) |
 | `GET /v1/agent-sessions/{session_ref}` | `read` | One session with its `record` and `arrivals` (when each part of the events reached Aether) |
+| `GET /v1/agent-sessions/{session_ref}/run?as_of=` | `read` | The session as one ordered run for the Flight Recorder: `lanes`, `marks`, `attempts`, `decisions` and `gaps`, with `trust: reported_not_verified`. `as_of` (a time with an offset) shows only the events that had reached Aether by then; `knowledge` says how many. Writes nothing |
 | `DELETE /v1/agent-sessions/{session_ref}` | `write` | Deletes one session (`204`) |
 
 - Only a signed-in person can call these. API keys, service credentials and connected agents get `403 person_required`. Another person's session looks missing (`404`).
@@ -5523,6 +5524,9 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - `gaps` lists what the record is missing. `built_in_tools_not_recorded` is always present: which built-in tools were available is not recorded.
 - When two files of a session hold the same events, the one that knows of more gaps is the newer one. If each knows of a gap the other lacks, the import is a `conflict`.
 - Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
+- A person can import a session again after deleting it. After a privacy erasure they cannot (`409 import_blocked`): `agent_session_erasures` keeps the hashed ID of each erased session, with no person, repository or content.
+- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
+- Recording keeps the name of a connected (MCP) tool only when `vocabulary.json` lists it; any other becomes `other`, because a private tool's name can identify a client. Files made before this rule still import with the names they hold.
 
 ### Agent correlation
 

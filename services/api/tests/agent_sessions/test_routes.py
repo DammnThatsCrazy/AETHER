@@ -215,6 +215,88 @@ def test_import_is_off_by_default(monkeypatch):
     assert "agent_session_import" in Settings.__dataclass_fields__
 
 
+def test_an_erased_session_is_refused_before_and_at_import(client, raw):
+    import asyncio
+
+    from governance.consent import erasure_planes as planes
+
+    body = raw(["ls"])
+    upload(client, body)
+    subject = planes.ErasureSubject(tenant_id="t-1", user_id="p-1")
+    asyncio.run(planes.erase_agent_session_plane(subject))
+    assert client.post(f"{BASE}/inspect", content=body).json()["would"] == "import_blocked"
+    response = upload(client, body)
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "import_blocked")
+    assert rows() == []
+
+
+def test_a_session_past_the_limit_is_refused_before_and_at_import(client, raw, monkeypatch):
+    monkeypatch.setattr("actions.agent_sessions.store.MAX_SESSIONS", 1)
+    upload(client, raw(["ls"]))
+    body = raw(["ls"], session_id="s-2")
+    assert client.post(f"{BASE}/inspect", content=body).json()["would"] == "too_many_sessions"
+    response = upload(client, body)
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "too_many_sessions")
+    assert len(rows()) == 1
+
+
+# ── A session as a run ───────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def saved(client, raw):
+    body = raw(["ls", "FAIL pytest", "pwd"])
+    upload(client, body)
+    return json.loads(body)["session_ref"]
+
+
+def test_the_importer_reads_their_run(client, saved):
+    response = client.get(f"{BASE}/{saved}/run")
+    assert response.status_code == 200
+    seen = response.json()
+    assert seen["trust"] == "reported_not_verified"
+    assert seen["run"]["session_ref"] == saved and len(seen["run"]["marks"]) == 8
+    assert [decision["trigger"] for decision in seen["run"]["decisions"]] == ["failed"]
+
+
+def test_a_run_can_be_read_as_it_was_known_earlier(client, saved):
+    run = client.get(f"{BASE}/{saved}/run", params={"as_of": "2020-01-01T00:00:00Z"}).json()["run"]
+    assert run["marks"] == [] and run["knowledge"]["known_events"] == 0
+    assert run["knowledge"]["total_events"] == 8
+    later = client.get(f"{BASE}/{saved}/run", params={"as_of": "2099-01-01T02:00:00+02:00"}).json()["run"]
+    assert len(later["marks"]) == 8 and later["knowledge"]["as_of"] == "2099-01-01T00:00:00.000Z"
+
+
+@pytest.mark.parametrize("who", [{"user_id": "p-2"}, {"tenant_id": "t-2"}])
+def test_anyone_elses_run_is_not_found(client, saved, who):
+    act_as(client, **who)
+    assert client.get(f"{BASE}/{saved}/run").status_code == 404
+
+
+@pytest.mark.parametrize("credential", ["api_key", "delegated_agent"])
+def test_a_key_or_agent_cannot_read_a_run(client, saved, credential):
+    act_as(client, credential_class=credential)
+    response = client.get(f"{BASE}/{saved}/run")
+    assert (response.status_code, response.json()["detail"]["code"]) == (403, "person_required")
+
+
+@pytest.mark.parametrize("moment", ["yesterday", "", "2026-12-22T10:00:00"])
+def test_an_unreadable_moment_is_refused(client, saved, moment):
+    assert client.get(f"{BASE}/{saved}/run", params={"as_of": moment}).status_code == 422
+
+
+def test_an_expired_sessions_run_is_not_found(client, saved):
+    rows()[0]["expires_at"] = "2020-01-01T00:00:00.000Z"
+    assert client.get(f"{BASE}/{saved}/run").status_code == 404
+
+
+def test_reading_a_run_writes_nothing(client, saved):
+    before = copy.deepcopy(_IN_MEMORY_STORES)
+    client.get(f"{BASE}/{saved}/run")
+    assert {table: dict(kept) for table, kept in _IN_MEMORY_STORES.items() if kept} == {
+        table: dict(kept) for table, kept in before.items() if kept}
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 def test_the_routes_exist_only_when_the_flag_is_on(enabled):
     import os

@@ -39,6 +39,13 @@
     "PowerShell", "Read", "SendMessage", "Skill", "Task", "TaskCreate", "TaskStop", "TaskUpdate", "TodoWrite",
     "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"
   ],
+  "connected_tools": {
+    "figma": ["create_new_file", "generate_diagram", "get_code_connect_map", "get_design_context", "get_figjam", "get_metadata", "get_screenshot", "get_variable_defs", "search_design_system", "use_figma"],
+    "github": ["add_issue_comment", "create_branch", "create_or_update_file", "create_pull_request", "get_commit", "get_file_contents", "issue_read", "issue_write", "list_commits", "list_issues", "list_pull_requests", "merge_pull_request", "pull_request_read", "push_files", "search_code", "search_issues", "search_pull_requests", "search_repositories", "update_pull_request"],
+    "google_drive": ["create_file", "download_file_content", "get_file_metadata", "list_recent_files", "read_file_content", "search_files"],
+    "playwright": ["browser_click", "browser_close", "browser_console_messages", "browser_evaluate", "browser_fill_form", "browser_navigate", "browser_network_requests", "browser_press_key", "browser_snapshot", "browser_take_screenshot", "browser_type", "browser_wait_for"],
+    "slack": ["slack_read_channel", "slack_read_thread", "slack_search_channels", "slack_search_public", "slack_search_users", "slack_send_message"]
+  },
   "test_programs": [
     "bun", "cargo", "go", "jest", "make", "mocha", "npm", "playwright", "pnpm", "pytest", "unittest", "vitest", "yarn"
   ],

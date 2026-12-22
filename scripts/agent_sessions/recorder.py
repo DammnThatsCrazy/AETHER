@@ -3,13 +3,16 @@
 
 Claude Code calls ``recorder.py hook`` on each hook event. The recorder writes
 one content-free line per event to ``~/.aether/agent-sessions``. ``export``
-turns that log into the file a person can inspect and import into Aether, and
-``fork`` records why the agent switched tools or gave up.
+turns that log into the file a person can inspect and import into Aether,
+``fork`` records why the agent switched tools or gave up, and ``status`` shows
+whether recording works.
 
 Prompts, code, file contents, command output, command arguments, file paths,
 branch names and free text are read in memory at most, and never written. Every
 value written is a number, a hash, a fixed word from ``vocabulary.json``, a
-tool or model name, or the repository's name.
+tool or model name, or the repository's name. The name of a connected tool is
+kept only when ``vocabulary.json`` lists it, because a private one can name a
+client.
 
 Standard library only: this runs on every tool call, on any machine.
 """
@@ -32,6 +35,7 @@ VOCABULARY = json.loads(
     (ROOT / "services" / "api" / "shared" / "agent_sessions" / "vocabulary.json").read_text(encoding="utf-8")
 )
 PROGRAMS = frozenset(VOCABULARY["programs"])
+CONNECTED_TOOLS = VOCABULARY["connected_tools"]
 COMMAND = "python3 scripts/agent_sessions/recorder.py"
 
 _REFERENCE, _TOOL, _MCP_TOOL, _MODEL, _REPOSITORY_NAME = (
@@ -377,6 +381,31 @@ def _stamp(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def _is_off() -> bool:
+    return os.environ.get("AETHER_SESSION_RECORDING", "").lower() == "off"
+
+
+def _open_folder(home: Path) -> Path:
+    folder = _folder(home)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.chmod(0o700)
+    return folder
+
+
+def _append(path: Path, line: dict) -> None:
+    data = (json.dumps(line, separators=(",", ":")) + "\n").encode("utf-8")
+    flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    handle = os.open(path, flags, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        size = os.fstat(handle).st_size
+        if size and os.pread(handle, 1, size - 1) != b"\n":
+            data = b"\n" + data      # a killed process left half a line
+        os.write(handle, data)
+    finally:
+        os.close(handle)
+
+
 class _Log:
     """One session's log: a header line, then one line per event."""
 
@@ -389,32 +418,28 @@ class _Log:
         return self.path.is_file()
 
     def append(self, line: dict) -> None:
-        data = (json.dumps(line, separators=(",", ":")) + "\n").encode("utf-8")
-        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-        handle = os.open(self.path, flags, 0o600)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            size = os.fstat(handle).st_size
-            if size and os.pread(handle, 1, size - 1) != b"\n":
-                data = b"\n" + data      # a killed process left half a line
-            os.write(handle, data)
-        finally:
-            os.close(handle)
+        _append(self.path, line)
         self._lines = None
 
     def lines(self) -> list[dict]:
         if self._lines is None:
-            self._lines, self.damaged = [], 0
-            for raw in self.path.read_bytes().splitlines():
-                try:
-                    line = json.loads(raw)
-                except ValueError:
-                    line = None
-                if isinstance(line, dict):
-                    self._lines.append(line)
-                else:
-                    self.damaged += 1
+            self._lines, self.damaged = self.read(self.path)
         return self._lines
+
+    @staticmethod
+    def read(path: Path) -> tuple[list[dict], int]:
+        """The lines of a log, and how many could not be read."""
+        lines, damaged = [], 0
+        for raw in path.read_bytes().splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                line = None
+            if isinstance(line, dict):
+                lines.append(line)
+            else:
+                damaged += 1
+        return lines, damaged
 
     @property
     def header(self) -> dict:
@@ -427,6 +452,35 @@ class _Log:
     @property
     def events(self) -> list[dict]:
         return [line for line in self.lines() if line.get("kind") in VOCABULARY["event_kinds"]]
+
+
+# ── What was not recorded ────────────────────────────────────────────────────
+
+_MISSED = {"before_recording": "began before recording", "inside_another": "ran inside another session"}
+
+
+def _missed_log(home: Path) -> Path:
+    return _folder(home) / "missed.log"
+
+
+def _note_missed(why: str, home: Path, now: datetime) -> None:
+    """Count a session that was skipped, or a hook call that failed. Names neither."""
+    _open_folder(home)
+    _append(_missed_log(home), {"at": _stamp(now), "why": why})
+
+
+def _missed(home: Path) -> list[dict]:
+    return _Log.read(_missed_log(home))[0] if _missed_log(home).is_file() else []
+
+
+def _forget_missed_before(oldest: datetime, home: Path) -> None:
+    if not any(str(line.get("at")) < _stamp(oldest) for line in _missed(home)):
+        return
+    with open(_missed_log(home), "r+", encoding="utf-8") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        kept = [line for line in _missed(home) if str(line.get("at")) >= _stamp(oldest)]
+        file.truncate(0)
+        file.writelines(json.dumps(line, separators=(",", ":")) + "\n" for line in kept)
 
 
 def repository_name(url: str) -> Optional[str]:
@@ -471,13 +525,13 @@ def _reuses_an_outer_session_id(session_id: str) -> bool:
 
 
 def _open_log(log: _Log, payload: dict, home: Path, now: datetime) -> None:
-    folder = _folder(home)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    folder.chmod(0o700)
-    oldest = (now - timedelta(days=VOCABULARY["limits"]["retention_days"])).timestamp()
+    folder = _open_folder(home)
+    oldest = now - timedelta(days=VOCABULARY["limits"]["retention_days"])
     for path in folder.iterdir():
-        if path.suffix in (".json", ".jsonl") and _REFERENCE.fullmatch(path.stem) and path.stat().st_mtime < oldest:
+        if (path.suffix in (".json", ".jsonl") and _REFERENCE.fullmatch(path.stem)
+                and path.stat().st_mtime < oldest.timestamp()):
             path.unlink(missing_ok=True)
+    _forget_missed_before(oldest, home)
     if log.exists():
         return
     version = _VERSION.match(os.environ.get("AI_AGENT", ""))
@@ -496,6 +550,19 @@ _SIMPLE = {"UserPromptSubmit": "request_received", "Stop": "turn_finished",
 _TOOL_KINDS = {"PreToolUse": "tool_started", "PostToolUse": "tool_finished", "PostToolUseFailure": "tool_failed",
                "PermissionRequest": "permission_requested", "PermissionDenied": "permission_denied"}
 _SUBAGENT = {"SubagentStart": "subagent_started", "SubagentStop": "subagent_finished"}
+
+
+def recorded_tool(name: Any) -> str:
+    """The name to record for a tool: a connected one keeps its name only when it is listed."""
+    if not isinstance(name, str) or not _TOOL.fullmatch(name):
+        return "other"
+    if not name.startswith("mcp__"):
+        return name
+    server, _, tool = name.removeprefix("mcp__").partition("__")
+    server = server.lower().removeprefix("claude_ai_").replace("-", "_")
+    if server not in CONNECTED_TOOLS or not tool:
+        return "other"
+    return f"mcp__{server}__{tool if tool in CONNECTED_TOOLS[server] else 'other'}"
 
 
 def _dict(value: Any) -> dict:
@@ -529,7 +596,7 @@ def _events(payload: dict, log: _Log) -> list[dict]:
         return []
 
     tool = payload.get("tool_name")
-    event = {"kind": _TOOL_KINDS[hook], "tool": tool if isinstance(tool, str) and _TOOL.fullmatch(tool) else "other"}
+    event = {"kind": _TOOL_KINDS[hook], "tool": recorded_tool(tool)}
     _add_reference(event, "call_ref", payload.get("tool_use_id"))
     _add_reference(event, "agent_ref", payload.get("agent_id"))
     duration = payload.get("duration_ms")
@@ -572,11 +639,19 @@ def _reply(hook: str, text: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": hook, "additionalContext": text}}
 
 
+NOTICE = (
+    "This session's steps are recorded for Aether on this computer, without prompts, code or file contents. "
+    "Nothing is sent unless you import the file. To turn this off, set AETHER_SESSION_RECORDING=off."
+)
+
+
 def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
     """Record one hook call. Returns the reply for the agent, if there is one."""
-    if os.environ.get("AETHER_SESSION_RECORDING", "").lower() == "off":
+    if _is_off():
         return None
     if _reuses_an_outer_session_id(payload["session_id"]):
+        if payload["hook_event_name"] == "SessionStart":
+            _note_missed("inside_another", home, now)
         return None              # its steps are not the outer session's own
     session_ref = reference(payload["session_id"])
     log = _Log(session_ref, home)
@@ -584,14 +659,15 @@ def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
     if hook == "SessionStart":
         # A session that began before recording would look complete but not be.
         if not log.exists() and payload.get("source") not in ("startup", "clear"):
+            _note_missed("before_recording", home, now)
             return None
         _open_log(log, payload, home, now)
-        return _reply(hook, (
+        return {"systemMessage": NOTICE, **_reply(hook, (
             "This session's steps are recorded for Aether, without prompts, code or file contents. When you switch "
             f"tools or give up on one, run `{COMMAND} fork --session {session_ref} --action switched|gave_up "
             f"--reason {'|'.join(VOCABULARY['fork_reasons'])} --considered ToolA,ToolB`. When the person signs off, "
             f"offer them the file from `{COMMAND} export --session {session_ref}`."
-        ))
+        ))}
     if not log.exists():
         return None
     try:
@@ -619,6 +695,7 @@ def report_fork(session_ref: str, action: str, reason: str, considered: list[str
         raise ValueError(f"name at most {VOCABULARY['limits']['considered']} tools")
     if not all(name in known or _MCP_TOOL.fullmatch(name) for name in considered):
         raise ValueError("considered takes tool or program names only")
+    considered = [name if name in known else recorded_tool(name) for name in considered]
     _existing(session_ref, home).append({"kind": "fork_reported", "at": _stamp(now), "action": action,
                                          "reason": reason, "considered": considered})
 
@@ -689,6 +766,35 @@ def _export_command(session_ref: Optional[str], out: Optional[str], home: Path) 
     return str(path)
 
 
+def _count(number: int, one: str) -> str:
+    return f"{number} {one}{'' if number == 1 else 's'}"
+
+
+def describe_status(*, home: Path) -> str:
+    """Whether recording works on this computer, in plain text. Writes nothing."""
+    lines = ["Recording is off. AETHER_SESSION_RECORDING is set to off." if _is_off() else "Recording is on."]
+    paths = [path for path in _folder(home).glob("*.jsonl") if _REFERENCE.fullmatch(path.stem)]
+    logs = [log for log in (_Log(path.stem, home) for path in paths) if log.events]
+    missed = _missed(home)
+    if not logs and not missed:
+        return "\n".join([*lines, "Nothing has been recorded on this computer."])
+    if logs:
+        last = max(logs, key=lambda log: log.events[-1]["at"])
+        lines.append(f"Last session: {last.path.stem}, last step at {last.events[-1]['at']}, "
+                     f"{_count(len(last.events), 'event')}.")
+    skipped = {why: sum(line.get("why") == why for line in missed) for why in _MISSED}
+    reasons = ", ".join(f"{count} {_MISSED[why]}" for why, count in skipped.items() if count)
+    failures = sum(line.get("why") == "failed" for line in missed) + sum(
+        log.damaged + sum(line.get("kind") == "recorder_error" for line in log.lines()) for log in logs)
+    return "\n".join([
+        *lines,
+        f"Sessions recorded: {len(logs)}",
+        f"Sessions skipped: {sum(skipped.values())}" + (f" ({reasons})" if reasons else ""),
+        f"Recorder failures: {failures}",
+        f"These counts cover the last {VOCABULARY['limits']['retention_days']} days.",
+    ])
+
+
 def _hook_command(home: Path) -> None:
     """Never blocks, fails or speaks up: the agent's work comes first."""
     try:
@@ -696,7 +802,11 @@ def _hook_command(home: Path) -> None:
         if reply:
             print(json.dumps(reply))
     except Exception:  # noqa: BLE001
-        pass
+        try:
+            if not _is_off():
+                _note_missed("failed", home, datetime.now(timezone.utc))
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def main(arguments: Optional[list[str]] = None) -> int:
@@ -711,6 +821,7 @@ def main(arguments: Optional[list[str]] = None) -> int:
     fork.add_argument("--action", required=True, choices=VOCABULARY["fork_actions"])
     fork.add_argument("--reason", required=True, choices=VOCABULARY["fork_reasons"])
     fork.add_argument("--considered", default="", help="tool names separated by commas")
+    commands.add_parser("status", help="show whether recording works on this computer")
     options = parser.parse_args(arguments)
     home = Path.home()
     if options.command == "hook":
@@ -719,6 +830,8 @@ def main(arguments: Optional[list[str]] = None) -> int:
     try:
         if options.command == "export":
             print(_export_command(options.session, options.out, home))
+        elif options.command == "status":
+            print(describe_status(home=home))
         else:
             considered = [name for name in options.considered.split(",") if name]
             report_fork(options.session, options.action, options.reason, considered, home=home,

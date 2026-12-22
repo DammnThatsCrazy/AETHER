@@ -8,7 +8,9 @@ from datetime import timedelta
 import pytest
 
 from actions.agent_sessions.contract import parse_record
-from actions.agent_sessions.store import AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother
+from actions.agent_sessions.store import (
+    AgentSessionStore, ImportBlocked, RecordConflict, RecordOnHold, SessionOwnedByAnother, TooManySessions,
+)
 from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
 from shared.storage.lifecycle import StorageLifecycle
 
@@ -16,6 +18,7 @@ from .conftest import NOW, encode, stamp
 
 TENANT, PERSON = "t-1", "person-1"
 TABLE = "agent_session_records"
+BLOCKS = "agent_session_erasures"
 
 
 @pytest.fixture(autouse=True)
@@ -209,3 +212,104 @@ async def test_the_daily_retention_pass_purges_sessions(store, parsed):
 
     await store.save(TENANT, PERSON, parsed(), now=NOW)
     assert await agent_session_retention_pass(now=NOW + timedelta(days=91)) == 1
+
+
+# ── Erasure, limits and leavers ──────────────────────────────────────────────
+
+
+async def erase(person=PERSON, tenant=TENANT):
+    from governance.consent import erasure_planes as planes
+
+    subject = planes.ErasureSubject(tenant_id=tenant, user_id=person)
+    return (await planes.erase_agent_session_plane(subject))[planes.AGENT_SESSION_COMPONENT]
+
+
+async def test_a_person_can_import_again_after_their_own_delete(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    assert await store.delete(TENANT, PERSON, record.session_ref)
+    assert await store.save(TENANT, PERSON, record, now=NOW) == "imported"
+
+
+async def test_an_erased_session_cannot_be_imported_again(store, parsed):
+    record, longer, other = parsed(["ls"]), parsed(["ls", "pwd"]), parsed(session_id="s-2")
+    await store.save(TENANT, PERSON, record, now=NOW)
+    assert (await erase()).records_impacted == 1
+    assert rows() == []
+    for file in (record, longer):
+        for person in (PERSON, "person-2"):
+            with pytest.raises(ImportBlocked):
+                await store.save(TENANT, person, file, now=NOW)
+            with pytest.raises(ImportBlocked):
+                await store.compare(TENANT, person, file)
+    assert rows() == []
+    assert await store.save(TENANT, PERSON, other, now=NOW) == "imported"
+    assert await store.save("t-2", PERSON, record, now=NOW) == "imported"     # tenants never meet
+
+
+async def test_the_erasure_block_holds_no_person_or_repository(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    await erase()
+    (block,) = _IN_MEMORY_STORES[BLOCKS].values()
+    assert set(block) == {"id", "tenant_id", "created_at", "updated_at"}
+    assert record.session_ref not in str(block) and PERSON not in str(block)
+
+
+async def test_an_erasure_that_overlaps_an_import_still_wins(store, parsed, monkeypatch):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    row_id = rows()[0]["id"]
+    await store.delete(TENANT, PERSON, record.session_ref)
+    write = store.repo.insert_if_absent
+
+    async def erased_just_before(*args):
+        await store.blocks.insert_if_absent(row_id, {"tenant_id": TENANT}, TENANT)
+        return await write(*args)
+
+    monkeypatch.setattr(store.repo, "insert_if_absent", erased_just_before)
+    with pytest.raises(ImportBlocked):
+        await store.save(TENANT, PERSON, record, now=NOW)
+    assert rows() == []
+
+
+async def test_an_erasure_stopped_by_a_legal_hold_blocks_nothing(store, parsed):
+    record = parsed()
+    await store.save(TENANT, PERSON, record, now=NOW)
+    await StorageLifecycle().place_hold(TENANT, reason="inquiry", resource_type=TABLE, subject_ref=PERSON)
+    assert (await erase()).status == "skipped_legal_hold"
+    assert len(rows()) == 1 and not _IN_MEMORY_STORES.get(BLOCKS)
+
+
+async def test_a_session_past_the_limit_is_refused_and_replacing_one_is_not(store, parsed, monkeypatch):
+    from actions.agent_sessions import store as module
+
+    assert module.MAX_SESSIONS == 500
+    monkeypatch.setattr(module, "MAX_SESSIONS", 2)
+    first, longer = parsed(["ls"]), parsed(["ls", "pwd"])
+    await store.save(TENANT, PERSON, first, now=NOW)
+    await store.save(TENANT, PERSON, parsed(session_id="s-2"), now=NOW)
+    third = parsed(session_id="s-3")
+    with pytest.raises(TooManySessions):
+        await store.compare(TENANT, PERSON, third)
+    with pytest.raises(TooManySessions):
+        await store.save(TENANT, PERSON, third, now=NOW)
+    assert await store.save(TENANT, PERSON, longer, now=NOW) == "replaced"
+    assert await store.save(TENANT, "person-2", third, now=NOW) == "imported"   # each person has their own limit
+
+
+async def test_ending_access_deletes_only_that_persons_sessions(store, parsed, monkeypatch):
+    monkeypatch.setattr("actions.agent_sessions.store._PAGE", 2)
+    for number in range(5):
+        await store.save(TENANT, PERSON, parsed(session_id=f"s-{number}"), now=NOW)
+    await store.save(TENANT, "person-2", parsed(session_id="theirs"), now=NOW)
+    await store.save("t-2", PERSON, parsed(session_id="elsewhere"), now=NOW)
+    assert await store.delete_for_person(TENANT, PERSON) == 5
+    assert sorted((row["tenant_id"], row["person_id"]) for row in rows()) == [(TENANT, "person-2"), ("t-2", PERSON)]
+
+
+async def test_a_legal_hold_keeps_a_leavers_sessions(store, parsed):
+    await store.save(TENANT, PERSON, parsed(), now=NOW)
+    await StorageLifecycle().place_hold(TENANT, reason="inquiry", resource_type=TABLE, subject_ref=PERSON)
+    assert await store.delete_for_person(TENANT, PERSON) == 0
+    assert len(rows()) == 1
