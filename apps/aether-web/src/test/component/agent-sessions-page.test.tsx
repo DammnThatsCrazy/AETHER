@@ -302,6 +302,13 @@ describe('Agent sessions page', () => {
     expect(hint).toHaveClass('text-text-secondary');
   });
 
+  it('opens a saved session in the Flight Recorder', async () => {
+    saved = [SAVED];
+    open();
+    expect(await screen.findByRole('link', { name: /^Open the session from .* in acme\/shop$/ }))
+      .toHaveAttribute('href', `/explore?view=flight&session=${REF}`);
+  });
+
   it('says why a session cannot be deleted', async () => {
     saved = [SAVED];
     server.use(http.delete(`${API}/${REF}`, () => HttpResponse.json({ detail: { code: 'legal_hold', where: '' } }, { status: 409 })));

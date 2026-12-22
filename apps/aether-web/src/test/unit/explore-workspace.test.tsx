@@ -149,6 +149,19 @@ function renderWorkspace(path = '/explore') {
   );
 }
 
+describe('ExplorePage Flight Recorder (?view=flight)', () => {
+  it('shows the session named in the address, and asks for one when there is none', async () => {
+    const asked = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 404 }));
+    const { unmount } = renderWorkspace(`/explore?view=flight&session=${'a'.repeat(32)}`);
+    expect(await screen.findByText('This session is not available')).toBeInTheDocument();
+    expect(String(asked.mock.calls[0]![0])).toContain(`/v1/agent-sessions/${'a'.repeat(32)}/run`);
+    unmount();
+    renderWorkspace('/explore?view=flight');
+    expect(screen.getByText('No session chosen')).toBeInTheDocument();
+    asked.mockRestore();
+  });
+});
+
 describe('ExplorePage advanced explorer (?view=advanced)', () => {
   it('composes the real GraphPage and preserves canonical scope/time labels', () => {
     renderWorkspace('/explore?view=advanced');

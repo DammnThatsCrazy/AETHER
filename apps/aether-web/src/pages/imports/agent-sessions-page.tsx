@@ -219,16 +219,17 @@ export function AgentSessionsPage() {
       key: 'delete',
       header: 'Action',
       className: 'w-px whitespace-nowrap',
-      render: ({ summary }: { summary: SessionSummary }) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`Delete the session from ${formatInstant(summary.started_at, time)} in ${repository(summary)}`}
-          onClick={() => setDeleting(summary)}
-        >
-          Delete
-        </Button>
-      ),
+      render: ({ summary }: { summary: SessionSummary }) => {
+        const session = `the session from ${formatInstant(summary.started_at, time)} in ${repository(summary)}`;
+        return (
+          <div className="flex gap-1 max-sm:flex-col">
+            <Button asChild variant="secondary" size="sm">
+              <Link to={`/explore?view=flight&session=${summary.session_ref}`} aria-label={`Open ${session}`}>Open</Link>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label={`Delete ${session}`} onClick={() => setDeleting(summary)}>Delete</Button>
+          </div>
+        );
+      },
     },
   ];
 
