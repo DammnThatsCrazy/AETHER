@@ -694,6 +694,25 @@ def test_impossible_timestamps_are_refused_and_offsets_order_by_instant():
     assert [i["observed_at"] for i in items] == ["2026-12-20T14:00:00Z", "2026-12-20T23:00:00+14:00"]
 
 
+@pytest.mark.parametrize("offset", ["+14:01", "+16:00", "-14:30", "-23:59"])
+def test_offsets_beyond_real_time_zones_are_refused(offset):
+    # PostgreSQL's timestamptz cast refuses displacements of 16 hours or more,
+    # and reads order and window by that cast, so one such report would fail
+    # every read naming its parties. Real zones lie within -12:00..+14:00.
+    from connectors.external_account_observability import trading_service as svc
+
+    bad = _run(svc.ingest_one(T, base(provider_event_id=f"tz{offset}", observed_at=f"2026-12-20T14:00:00{offset}")))
+    assert bad.status == "invalid" and "offset" in (bad.reason or "")
+
+
+@pytest.mark.parametrize("offset", ["+14:00", "-12:00", "+05:45", "-00:00"])
+def test_real_time_zone_offsets_are_accepted(offset):
+    from connectors.external_account_observability import trading_service as svc
+
+    ok = _run(svc.ingest_one(T, base(provider_event_id=f"tz{offset}", observed_at=f"2026-12-20T14:00:00{offset}")))
+    assert ok.status == "accepted"
+
+
 def test_coverage_finds_the_newest_report_for_a_mixed_case_provider():
     from connectors.external_account_observability import trading_service as svc
     from connectors.external_account_observability.trading_coverage import coverage
