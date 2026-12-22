@@ -181,6 +181,23 @@ describe('FlightRecorder', () => {
     expect(drawn(ruler)).toHaveLength(2);
   });
 
+  it('marks a circle with how many calls in it failed or were not permitted', async () => {
+    const plain = crowded(20);
+    run = { ...plain, marks: [...plain.marks.slice(0, 20),
+      // One failed call has two marks and counts once.
+      mark(21, 20, 'tool_started', { call_ref: call(1), label: 'Bash', end_seq: 22, state: 'failed' }),
+      mark(22, 21, 'tool_failed', { call_ref: call(1), label: 'Bash', state: 'failed' }),
+      mark(23, 22, 'permission_denied', { call_ref: call(2), label: 'Write', state: 'not_permitted' }),
+      mark(24, 36_000, 'request_received'), mark(25, 36_001, 'request_received')] };
+    const ruler = await open();
+    const [first] = drawn(ruler);
+    expect(first).toHaveAccessibleName(/2 calls failed or not permitted/);
+    const marks = [...ruler.querySelectorAll('[data-failures]')];
+    expect(marks.map(item => [item.getAttribute('data-failures'), item.textContent])).toEqual([['1', '2']]);
+    expect(first).toHaveTextContent(/^23$/);      // the spoken name must contain the button's visible text
+    expect(screen.getByRole('list', { name: 'What the marks mean' })).toHaveTextContent('Calls in a circle that failed or were not permitted');
+  });
+
   it('keeps moving with the arrow keys past the edge of a zoomed view', async () => {
     run = crowded(20);
     const ruler = await open();

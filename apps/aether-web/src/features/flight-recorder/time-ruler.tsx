@@ -6,7 +6,7 @@ import {
   type Item, type RunSteps, type Span, type Step,
 } from './model';
 
-const ROW = 44;
+const ROW = 48;
 const LINE = 30;            // the lane's line, below its name
 const HIT = 24;
 const WIDTH_BEFORE_MEASURING = 800;
@@ -39,6 +39,21 @@ function Shape({ look }: { readonly look: Look }) {
   if (look === 'no_result') return <circle r={4.5} fill={SURFACE} stroke={WARNING} strokeWidth={2} strokeDasharray="3 2" />;
   if (look === 'claimed') return <path d="M0-6 6 0 0 6-6 0z" fill={SURFACE} stroke={INK} strokeWidth={2} />;
   return <path d="M0-6V6" stroke={INK} strokeWidth={2} strokeLinecap="round" />;
+}
+
+/** Calls that failed or were not permitted. A failed call has a step for its start and one for its end, so calls are counted. */
+const failuresIn = (item: Item) =>
+  new Set(item.steps.filter(step => ['failed', 'not_permitted'].includes(lookOf(step))).map(step => step.call ?? step.seq)).size;
+
+/** A small cross and a count, centered below a circle. */
+function Failures({ count }: { readonly count: number | string }) {
+  const left = -(8 + String(count).length * 5.5) / 2;
+  return (
+    <g>
+      <path d={`M${left} 11l5 5m0-5l-5 5`} stroke={DANGER} strokeWidth={1.75} strokeLinecap="round" />
+      <text x={left + 8} y={17} fontSize={10} fill="var(--color-text-primary)">{count}</text>
+    </g>
+  );
 }
 
 function useWidth() {
@@ -81,6 +96,10 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const moveFocus = useRef(false);
 
   const items = useMemo(() => layOut(steps, span, width), [steps, span, width]);
+  const failuresOf = useMemo(() => new Map(items
+    .filter(item => item.steps.length > 1)
+    .map(item => [item, failuresIn(item)] as const)
+    .filter(([, count]) => count > 0)), [items]);
   const bars = useMemo(() => layOutBars(steps, span, width), [steps, span, width]);
   const breaks = useMemo(() => layOutBreaks(run, read, span, width), [run, read, span, width]);
   const rows = useMemo(() => new Map(run.lanes.map((lane, index) => [lane.lane, index])), [run]);
@@ -154,8 +173,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const say = (step: Step) => describe(step, formatDateTime(step.at, time));
   const nameOf = (item: Item) => {
     if (item.steps.length === 1) return say(item.steps[0]!);
-    // A failed call has a step for its start and one for its end, so calls are counted.
-    const failed = new Set(item.steps.filter(step => ['failed', 'not_permitted'].includes(lookOf(step))).map(step => step.call ?? step.seq)).size;
+    const failed = failuresIn(item);
     const missing = item.steps.filter(step => step.missing.length).length;
     const times = item.steps.map(step => step.at).sort();
     const decisions = item.steps.filter(step => step.decision).length;
@@ -218,6 +236,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
               const alone = item.steps.length === 1;
               const pill = Math.max(18, String(item.steps.length).length * 6 + 8);
               const isChosen = item.steps.some(step => chosen.has(step.seq));
+              const tall = failuresOf.has(item) ? HIT + 7 : HIT;
               const flagged = item.steps.some(step => step.decision);
               return (
                 <g
@@ -236,8 +255,8 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
                   onFocus={() => { setAt(first.seq); setReading(first.seq); }}
                   onPointerEnter={() => setReading(first.seq)}
                 >
-                  <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={HIT} rx={4} strokeWidth={2} fill={isChosen ? 'var(--color-surface-overlay)' : 'transparent'} stroke={isChosen ? INK : 'none'} />
-                  <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={HIT} rx={4} strokeWidth={2} fill="none" stroke="var(--color-text-primary)" className="opacity-0 group-focus-visible:opacity-100" />
+                  <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={tall} rx={4} strokeWidth={2} fill={isChosen ? 'var(--color-surface-overlay)' : 'transparent'} stroke={isChosen ? INK : 'none'} />
+                  <rect x={-HIT / 2} y={-HIT / 2} width={HIT} height={tall} rx={4} strokeWidth={2} fill="none" stroke="var(--color-text-primary)" className="opacity-0 group-focus-visible:opacity-100" />
                   {alone ? <Shape look={lookOf(first)} /> : (
                     <>
                       <rect x={-pill / 2} y={-8} width={pill} height={16} rx={8} fill={SURFACE} stroke={INK} />
@@ -248,6 +267,12 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
                 </g>
               );
             })}
+            {/* Beside the buttons, not in them: each button's name already says the count. */}
+            {[...failuresOf].map(([item, count]) => (
+              <g key={item.steps[0]!.seq} data-failures={item.steps[0]!.seq} aria-hidden pointerEvents="none" transform={`translate(${item.x} ${yOf(item.lane)})`}>
+                <Failures count={count} />
+              </g>
+            ))}
           </svg>
         </div>
       </div>
@@ -276,6 +301,9 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
         </li>
         <li className="inline-flex items-center gap-1.5">
           <svg width={16} height={16} aria-hidden><rect y={3} width={16} height={10} fill={`url(#${hatch})`} /></svg>Something not recorded
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <svg width={18} height={16} viewBox="-9 6 18 16" aria-hidden><Failures count="n" /></svg>Calls in a circle that failed or were not permitted
         </li>
         <li>A number is that many steps too close to show. Open it to zoom in.</li>
       </ul>
