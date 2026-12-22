@@ -61,11 +61,15 @@ async def load_behavior_facts(tenant_id: str, agent_ref: str, *, analytics: Any 
         )
         descendant_rows.extend(child_rows[:BEHAVIOR_FACT_LIMIT])
         truncated = truncated or child_more
-    return normalize_rows(rows[:BEHAVIOR_FACT_LIMIT] + descendant_rows + spawns, tenant_id), truncated
+    # A spawn alone can name the wrong parent when the work came by delegation.
+    handed, handed_truncated = await _load_delegations_into(analytics, tenant_id, agent_ref, spawns)
+    truncated = truncated or handed_truncated
+    return normalize_rows(rows[:BEHAVIOR_FACT_LIMIT] + descendant_rows + spawns + handed, tenant_id), truncated
 
 
 MAX_JOURNEY_DESCENDANTS = 25
 SPAWN_EDGE_MAX_PAGES = 10
+MAX_PARENT_AGENTS = 25
 
 
 async def _load_spawn_edges(analytics: Any, tenant_id: str) -> tuple[list[dict[str, Any]], bool]:
@@ -81,6 +85,36 @@ async def _load_spawn_edges(analytics: Any, tenant_id: str) -> tuple[list[dict[s
         if not more or not cursor:
             return edges, False
     return edges, True
+
+
+async def _load_delegations_into(
+    analytics: Any, tenant_id: str, agent_ref: str, spawns: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Delegations into the agent and each parent above it, over at most
+    ``MAX_PARENT_AGENTS`` agents; ``truncated`` when some remain unread."""
+    from intelligence.agent_behavior.facts import normalize_rows
+
+    spawned_by: dict[str, set[str]] = {}
+    for f in normalize_rows(spawns, tenant_id):
+        if f.child_agent_ref and (parent := f.parent_agent_ref or f.agent_ref):
+            spawned_by.setdefault(f.child_agent_ref, set()).add(parent)
+    found: list[dict[str, Any]] = []
+    truncated, seen, queue = False, {agent_ref}, [agent_ref]
+    for _ in range(MAX_PARENT_AGENTS):
+        if not queue:
+            return found, truncated
+        ref = queue.pop(0)
+        rows, _cursor, more = await analytics.query_silver_page(
+            SILVER_TABLE, {"tenant_id": tenant_id, "source_event_type": "agent_delegated_task",
+                           "delegated_to_ref": ref}, limit=BEHAVIOR_FACT_LIMIT,
+        )
+        found.extend(rows)
+        truncated = truncated or more
+        parents = spawned_by.get(ref, set()) | {
+            f.agent_ref for f in normalize_rows(rows, tenant_id) if f.agent_ref}
+        queue.extend(sorted(parents - seen))
+        seen |= parents
+    return found, truncated or bool(queue)
 
 
 def _descendants(spawn_facts: list[Any], root: str, limit: int) -> tuple[list[str], bool]:

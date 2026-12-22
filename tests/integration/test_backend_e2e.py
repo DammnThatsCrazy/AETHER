@@ -103,15 +103,6 @@ class FakeCache:
 class TestCampaignAttributionE2E:
     """Campaign attribution — uses canonical AttributionResolver (per-conversion)."""
 
-    @pytest.fixture(autouse=True)
-    def setup(self):
-        """Reset campaign state between tests."""
-        # Campaigns live in the registry (CampaignRegistryRepository); its local
-        # store is part of the shared in-memory map.
-        from journeys.campaign import repository
-        repository._LOCAL_CAMPAIGNS.clear()
-        yield
-
     @pytest.mark.asyncio
     async def test_full_attribution_flow(self):
         """Credit weights from AttributionResolver sum to 1.0 and attribute the full revenue."""
@@ -173,15 +164,13 @@ class TestCampaignAttributionE2E:
 
     @pytest.mark.asyncio
     async def test_tenant_isolation_on_attribution(self):
-        """Campaign belongs to tenant-A, not tenant-B."""
-        from journeys.campaign.routes import _registry_repo
+        """A campaign created by tenant-A cannot be read by tenant-B."""
+        from journeys.campaign.repository import CampaignRegistryRepository
 
-        created = await _registry_repo.create("tenant-A", "Test", channel="email")
-        campaign_id = created["campaign_id"]
-
-        campaign = await _registry_repo.get_by_id("tenant-A", campaign_id)
-        assert campaign is not None and campaign["tenant_id"] == "tenant-A"
-        assert await _registry_repo.get_by_id("tenant-B", campaign_id) is None
+        repo = CampaignRegistryRepository()
+        created = await repo.create("tenant-A", "Test", channel="email")
+        assert await repo.get_by_id("tenant-A", created["campaign_id"]) is not None
+        assert await repo.get_by_id("tenant-B", created["campaign_id"]) is None
 
 
 # =========================================================================

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, Optional
 
 import pytest
@@ -30,11 +31,16 @@ def _link(vid: str, a: str, b: str, status: str, cls: str, key: str) -> dict[str
             "key_kind": key, "supporting_keys": [key], "reason": f"matched_{key}"}
 
 
+def _grant(ref: str, grantor: str, **window: Any) -> dict[str, Any]:
+    return {"delegation_id": ref, "grantor_entity_id": grantor, "starts_at": "2026-11-01T00:00:00Z",
+            "created_at": "2026-11-01T00:00:00Z", **window}
+
+
 class FakeReads:
     def __init__(self) -> None:
-        self.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"},
-                       {"agent_entity_id": "agent-grok", "attribution_class": "direct"},
-                       {"agent_entity_id": "agent-unbound", "attribution_class": "direct"}]
+        self.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "verified"},
+                       {"agent_entity_id": "agent-grok", "attribution_class": "verified"},
+                       {"agent_entity_id": "agent-unbound", "attribution_class": "verified"}]
         self.refs: dict[str, Optional[set[tuple[str, str]]]] = {
             "agent-claude": {("claude", "claude-src-1")}, "agent-grok": {("grok", "grok-src-1")},
             "agent-unbound": set()}
@@ -87,6 +93,8 @@ class FakeReads:
             },
         }
         self.calls: list[tuple[str, Any]] = []
+        self.grants: Optional[list[dict[str, Any]]] = [_grant("g-person", PERSON)]
+        self.proven_tasks: dict[str, Optional[set[str]]] = {}
 
     async def agents_for_principal(self, tenant_id, principal, limit):
         assert tenant_id == T and principal == PERSON
@@ -99,8 +107,15 @@ class FakeReads:
         self.calls.append(("tasks", frozenset(refs)))
         return [t for t in self.tasks if t["agent_ref"] in refs], False
 
+    async def grants_for_agent(self, tenant_id, refs):
+        return self.grants
+
     async def chain_for_task(self, tenant_id, task_ref):
+        self.calls.append(("chain", task_ref))
         return self.chains.get(task_ref)
+
+    async def tasks_proving_record(self, tenant_id, observation_id):
+        return self.proven_tasks.get(observation_id, set())
 
     async def proven_wallets(self, tenant_id, principal):
         return self.wallets
@@ -241,6 +256,185 @@ def test_an_object_reference_candidate_outranks_an_earlier_time_only_match() -> 
     assert [(r["row_id"], r["kind"]) for r in rows] == [("verdict:v11", "candidate_record")]
 
 
+# --- One agent, two people ----------------------------------------------------
+
+A, B = "person-a", "person-b"
+
+
+def _shared_task(ref: str, **extra: Any) -> dict[str, Any]:
+    return {"task_ref": ref, "agent_ref": "src", "agent_platform": "claude",
+            "issued_at": "2026-12-01T10:00:00+00:00", **extra}
+
+
+A_TASKS = {f"t-a-{n}" for n in range(100)}
+B_TASKS = {f"t-b-{n}" for n in range(100)}
+LOOSE_TASKS = {f"t-loose-{n}" for n in range(3)}
+
+
+class SharedAgentReads(FakeReads):
+    def __init__(self, *, with_b: bool = True) -> None:
+        super().__init__()
+        self.agents = [{"agent_entity_id": "agent-shared", "attribution_class": "verified"}]
+        self.refs = {"agent-shared": {("claude", "src")}}
+        self.grants = [_grant("g-a", A), _grant("g-b", B)]
+        self.tasks = [_shared_task(t, delegation_id="g-a") for t in sorted(A_TASKS)]
+        self.tasks += [_shared_task(t) for t in sorted(LOOSE_TASKS)]
+        if with_b:
+            self.tasks += [_shared_task(t, delegation_id="g-b") for t in sorted(B_TASKS)]
+        self.chains = {t["task_ref"]: {"observations": [], "proven_links": [], "unproven_links": [],
+                                       "gaps": [], "truncated": False} for t in self.tasks}
+
+    async def agents_for_principal(self, tenant_id, principal, limit):
+        return list(self.agents), False
+
+
+def _refs(result: dict[str, Any]) -> set[str]:
+    return {r["task_ref"] for r in result["rows"] if r["kind"] == "task"}
+
+
+def test_two_people_sharing_an_agent_each_see_only_their_own_tasks() -> None:
+    a = _run(SharedAgentReads(), principal_entity_id=A, max_tasks=500)
+    b = _run(SharedAgentReads(), principal_entity_id=B, max_tasks=500)
+    assert _refs(a) == A_TASKS and _refs(b) == B_TASKS
+    assert a["unassigned_tasks"] == b["unassigned_tasks"] == 3
+    assert a["gaps"] == [{"kind": "tasks_not_tied_to_one_person", "agent_entity_id": "agent-shared", "count": 3}]
+
+
+def test_another_persons_tasks_never_change_my_timeline() -> None:
+    alone = _run(SharedAgentReads(with_b=False), principal_entity_id=A)
+    assert _run(SharedAgentReads(), principal_entity_id=A) == alone
+
+
+def test_withheld_tasks_are_never_read_or_named() -> None:
+    reads = SharedAgentReads()
+    # A record of my task is also a weak candidate for another person's task.
+    reads.chains["t-a-0"] = {
+        "observations": [_node("claude:report:1", "agent_runtime", "2026-12-01T10:01:00+00:00")],
+        "proven_links": [], "gaps": [], "truncated": False,
+        "unproven_links": [_link("v1", "claude:report:1", "aether_mcp:task:t-b-0", "candidate",
+                                 "TEMPORALLY_CORRELATED", "time_window")]}
+    result = _run(reads, principal_entity_id=A)
+    assert {ref for name, ref in reads.calls if name == "chain"} == A_TASKS
+    shown = json.dumps(result)
+    assert not [ref for ref in B_TASKS | LOOSE_TASKS if f"{ref}\"" in shown]
+
+
+def test_the_agent_timeline_still_shows_every_task() -> None:
+    result = _run(SharedAgentReads(), agent_entity_id="agent-shared", max_tasks=500)
+    assert _refs(result) == A_TASKS | B_TASKS | LOOSE_TASKS
+    assert result["unassigned_tasks"] == 0
+
+
+def test_an_agent_with_only_someone_elses_tasks_looks_unused() -> None:
+    reads = SharedAgentReads()
+    reads.tasks = [_shared_task("t-b-0", agent_platform="x", agent_ref="agent-shared", delegation_id="g-b")]
+    reads.refs = {"agent-shared": set()}
+    shown = _run(reads, principal_entity_id=A)
+    reads.tasks = []
+    assert shown == _run(reads, principal_entity_id=A)
+
+
+def test_unreadable_grants_leave_the_timeline_incomplete() -> None:
+    reads = SharedAgentReads()
+    reads.grants = None
+    result = _content(reads, principal_entity_id=A)
+    assert _refs(result) == set() and result["state"] == "degraded"
+    assert {"kind": "agent_grants_unreadable", "agent_entity_id": "agent-shared"} in result["gaps"]
+
+
+def test_each_row_says_what_ties_it_to_the_person() -> None:
+    def basis(grant: dict[str, Any], **task: Any) -> set[Any]:
+        reads = SharedAgentReads()
+        reads.grants, reads.tasks = [grant], [_shared_task("t-a-0", **task)]
+        reads.chains["t-a-0"]["observations"] = [
+            _node("claude:report:1", "agent_runtime", "2026-12-01T10:01:00+00:00")]
+        rows = _run(reads, principal_entity_id=A)["rows"]
+        assert len(rows) == 2
+        return {r["principal_basis"] for r in rows}
+
+    mine = _grant("g-a", A, made_by_grantor=True)
+    assert basis(mine, delegation_id="g-a") == {"cited_grant_made_by_person"}
+    # Anyone who can write grants can name any grantor, so this is weaker.
+    assert basis(_grant("g-a", A, made_by_grantor=False), delegation_id="g-a") == {
+        "cited_grant_recorded_by_another"}
+    assert basis(mine) == {"only_person_with_a_grant"}
+    # An agent's own timeline makes no claim about whose task it was.
+    agent_rows = _run(SharedAgentReads(), agent_entity_id="agent-shared")["rows"]
+    assert not any("principal_basis" in r for r in agent_rows)
+
+
+def test_a_grant_from_my_own_agent_does_not_look_like_another_person() -> None:
+    # A's orchestrator hands work to its helper; the grantor is an agent.
+    reads = SharedAgentReads()
+    reads.agents.append({"agent_entity_id": "agent-orch", "attribution_class": "verified"})
+    reads.refs["agent-orch"] = {("claude", "orch-src")}
+    reads.grants = [_grant("g-orch", "agent-orch")]
+    reads.tasks = [_shared_task("t-1", delegation_id="g-orch")]
+    result = _run(reads, principal_entity_id=A)
+    assert _refs(result) == set() and result["unassigned_tasks"] == 1
+
+
+def test_a_shared_orchestrators_hand_off_is_not_proof_for_either_person() -> None:
+    # The orchestrator works for A and B, so its grant to the helper may be B's work.
+    reads = SharedAgentReads()
+    reads.agents.append({"agent_entity_id": "agent-orch", "attribution_class": "verified"})
+    reads.refs["agent-orch"] = {("claude", "orch-src")}
+    reads.grants = [_grant("g-orch", "agent-orch"), _grant("g-a", A)]
+    reads.tasks = [_shared_task("t-1")]
+    full = _run(reads, principal_entity_id=A)
+    assert _refs(full) == set() and full["unassigned_tasks"] == 1
+    # Filtering to one agent must not change whose task it is.
+    filtered = _run(reads, principal_entity_id=A, agent_entity_id="agent-shared")
+    assert _refs(filtered) == set() and filtered["unassigned_tasks"] == 1
+
+
+def test_a_record_proven_for_someone_elses_task_is_not_shown_as_nearby() -> None:
+    def run(owners: Optional[set[str]]) -> dict[str, Any]:
+        reads = SharedAgentReads()
+        reads.tasks = [_shared_task("t-a-0", delegation_id="g-a"), _shared_task("t-a-1", delegation_id="g-a"),
+                       _shared_task("t-b-0", delegation_id="g-b")]
+        reads.chains["t-a-0"] = {
+            "observations": [_node("claude:report:1", "agent_runtime", "2026-12-01T10:01:00+00:00")],
+            "proven_links": [], "gaps": [], "truncated": False,
+            "unproven_links": [_link("v1", "claude:report:1", "shop:order:777", "candidate",
+                                     "TEMPORALLY_CORRELATED", "time_window")]}
+        reads.proven_tasks = {"shop:order:777": owners}
+        return _run(reads, principal_entity_id=A)
+
+    assert "777" in json.dumps(run(set())) and "777" in json.dumps(run({"t-a-1"}))
+    hidden = run({"t-b-0"})
+    assert "777" not in json.dumps(hidden) and hidden["truncated"] is False
+    # Not knowing whose record it is leaves it out, and says the answer is partial.
+    unknown = run(None)
+    assert "777" not in json.dumps(unknown) and unknown["truncated"] is True
+
+
+def test_a_shared_record_does_not_bring_in_the_other_persons_work() -> None:
+    # Both people's tasks touched order 7, so one chain reaches both.
+    reads = SharedAgentReads()
+    reads.tasks = [_shared_task("t-a-0", delegation_id="g-a"), _shared_task("t-b-0", delegation_id="g-b")]
+    at = "2026-12-01T10:01:00+00:00"
+    token, ref = ("DETERMINISTIC_BINDING", "aether_correlation_token"), ("DETERMINISTIC_BINDING", "object_ref")
+    reads.chains["t-a-0"] = {
+        "observations": [_node("aether_mcp:task:t-a-0", "agent_runtime", at, kind="task_registered"),
+                         _node("call:a", "tool_bridge", at), _node("shop:order:7", "system_of_record", at),
+                         _node("call:b", "tool_bridge", at), _node("stripe:pay:b", "system_of_record", at),
+                         _node("aether_mcp:task:t-b-0", "agent_runtime", at, kind="task_registered")],
+        "proven_links": [_link("v1", "call:a", "aether_mcp:task:t-a-0", "linked", *token),
+                         _link("v2", "call:a", "shop:order:7", "linked", *ref),
+                         _link("v3", "call:b", "shop:order:7", "linked", *ref),
+                         _link("v4", "call:b", "aether_mcp:task:t-b-0", "linked", *token),
+                         _link("v5", "call:b", "stripe:pay:b", "linked", *ref)],
+        "unproven_links": [_link("v6", "call:b", "shop:order:8", "candidate", "TENANT_DECLARED",
+                                 "declared_object_ref")],
+        "gaps": [], "truncated": False}
+    shown = _run(reads, principal_entity_id=A)
+    assert {r.get("observation_id") for r in shown["rows"]} == {None, "call:a", "shop:order:7"}
+    # The agent's own page still shows the whole chain.
+    agent = _run(reads, agent_entity_id="agent-shared")
+    assert "stripe:pay:b" in {r.get("observation_id") for r in agent["rows"]}
+
+
 def test_subject_is_required() -> None:
     with pytest.raises(ValueError):
         asyncio.run(build_agent_timeline(T, FakeReads()))
@@ -310,6 +504,55 @@ def test_adapter_binds_only_active_tenant_admin_refs() -> None:
     reads = GovernedTimelineReads(bindings=bindings)
     assert asyncio.run(reads.source_refs_for_agent(T, "a1")) == {("anthropic", "src-1")}
     assert asyncio.run(GovernedTimelineReads(bindings=_Repo([], fail=True)).source_refs_for_agent(T, "a1")) is None
+
+
+def test_adapter_says_which_tasks_prove_a_record() -> None:
+    class Chains:
+        def __init__(self, chain: Any) -> None:
+            self.chain = chain
+
+        async def chain_for_observation(self, tenant_id: str, observation_id: str) -> Any:
+            return self.chain
+
+    def read(chain: Any) -> Any:
+        return asyncio.run(GovernedTimelineReads(correlation=Chains(chain)).tasks_proving_record(T, "o-1"))
+
+    nodes = [_node("o-1", "system_of_record", "x"),
+             _node("aether_mcp:task:t-9", "agent_runtime", "x", kind="task_registered")]
+    assert read({"observations": nodes, "truncated": False}) == {"t-9"}
+    assert read({"observations": nodes[:1], "truncated": False}) == set()
+    assert read({"observations": nodes[:1], "truncated": True}) is None
+    assert read(None) is None
+
+
+class _Grants:
+    def __init__(self, rows: list[dict[str, Any]], fail: bool = False) -> None:
+        self.rows, self.fail = rows, fail
+
+    async def history_for(self, grantee: str, tenant_id: str) -> list[dict[str, Any]]:
+        if self.fail:
+            raise RuntimeError("down")
+        return [r for r in self.rows
+                if r["grantee_entity_id"] == grantee and r["tenant_id"] == tenant_id][:200]
+
+
+def test_adapter_reads_every_grant_made_to_the_agent_or_says_it_could_not() -> None:
+    def row(ref: str, grantee: str, tenant: str = T) -> dict[str, Any]:
+        return {**_grant(ref, A), "grantee_entity_id": grantee, "tenant_id": tenant}
+
+    def read(rows: list[dict[str, Any]], **kw: Any) -> Any:
+        return asyncio.run(GovernedTimelineReads(grants=_Grants(rows, **kw)).grants_for_agent(T, {"a1", "src"}))
+
+    rows = [row("g1", "a1"), row("g2", "src"), row("g3", "other"), row("g4", "a1", "tenant-b")]
+    assert {g["delegation_id"] for g in read(rows)} == {"g1", "g2"}
+    by_person = {**row("g5", "a1"), "asserted_by_entity_id": A}
+    by_admin = {**row("g6", "a1"), "asserted_by_entity_id": "admin-1"}
+    assert {g["delegation_id"]: g["made_by_grantor"] for g in read([by_person, by_admin, row("g1", "a1")])} == {
+        "g5": True, "g6": False, "g1": False}
+    assert len(read([row(f"g{n}", "a1") for n in range(199)])) == 199
+    # A full page may hide more grants, so the owner is unknown.
+    assert read([row(f"g{n}", "a1") for n in range(200)]) is None
+    assert read(rows, fail=True) is None
 
 
 def test_adapter_wallet_control_needs_signature_method_and_evidence() -> None:
@@ -444,7 +687,7 @@ def test_adapter_unavailable_chain_is_none() -> None:
 def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
     """Claude's agent-1 and Grok's agent-1 are different agents."""
     reads = FakeReads()
-    reads.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "direct"}]
+    reads.agents = [{"agent_entity_id": "agent-claude", "attribution_class": "verified"}]
     reads.refs = {"agent-claude": {("claude", "agent-1")}}
     reads.tasks = [
         {"task_ref": "t-claude", "agent_ref": "agent-1", "agent_platform": "claude",
@@ -512,7 +755,8 @@ def _agent360_attribution(monkeypatch, *, telemetry: bool = True, authorized: bo
         settings.external_agent_telemetry, enabled=telemetry, registry_enabled=telemetry))
     subject = SimpleNamespace(kind="agent", id="claude-src-1")
     auth = SimpleNamespace(capabilityKey="agent_behavior", policyState="allowed", tenantId=T,
-                           targetProjectionId="agent360", sourceSubject=subject)
+                           targetProjectionId="agent360", sourceSubject=subject,
+                           sourceSlotId="actor_attribution")
     request = SimpleNamespace(subject=subject, timeRange=time_range, asOf=None)
     context = SimpleNamespace(experience360ReadAuthorizations=[auth] if authorized else [], asOf=None)
     provider = Agent360Provider(source=object(), attribution_timeline_reads=FakeReads())

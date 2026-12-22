@@ -20,7 +20,7 @@ def _projection(subject_id: str):
     subject = ProjectionSubject(kind="agent", id=subject_id)
     req = ProjectionRequest(projectionId="agent360", tenantId=T, subject=subject)
     auths = [ProjectionReadAuthorization(
-        tenantId=T, sourceSurfaceId="agent360", sourceSubject=subject, sourceSlotId="behavior",
+        tenantId=T, sourceSurfaceId="agent360", sourceSubject=subject, sourceSlotId="agent_behavior",
         consumerProjectionId="agent360", targetProjectionId="agent360",
         capabilityKey="agent_behavior", policyState="allowed")]
     ctx = ProjectionContext(projectionId="agent360", tenantId=T, registryState="in_flight",

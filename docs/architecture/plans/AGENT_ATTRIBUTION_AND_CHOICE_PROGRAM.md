@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; no code built**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestone 1 built on `development`, waiting for the owner's review; nothing else built**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -49,22 +49,26 @@ What #925 changes in the plan:
 - **WO-84 and WO-87 stay open.** One of WO-84's five checks passes (R07) and
   two of WO-87's five (R14, R18).
 
+**After milestone 1** (22 December 2026, same packaged checks and synthetic
+data): 16 of the 23 targeted checks still fail. R08, R10, R15 and G01 now pass,
+as do the timeline and narrow-slot probes and the release baseline.
+
 A passing check closes that check only. Its work order closes on its own
 acceptance evidence.
 
 ### Open defects
 
-"Live" means a mounted route, provider or scheduled job reaches the code in the
+Rows marked "fixed" were repaired by milestone 1. "Live" means a mounted route, provider or scheduled job reaches the code in the
 source tree. It says nothing about a deployed environment.
 
 | Check | Order | Defect | Reach |
 | --- | --- | --- | --- |
-| Timeline probe | WO-60 | Two people who share one agent each receive both people's tasks | Live: Profile and Agent 360 timeline |
-| R15 | WO-87 | An agent's influence section includes unrelated agents | Live: Agent 360 behavior |
-| G01 | WO-75 | The instruction source is the first parent seen, not this task's parent | Live: Agent 360, Value 360 |
-| R10 | WO-84 | An action that cites one grant is reported inside another person's grant | Live, reporting only |
-| R08 | WO-84 | A missing merchant or resource still reports `inside` | Live, reporting only |
-| Narrow-slot probe | WO-21 | Asking for `actor_attribution` alone suppresses a permitted timeline | Live: Experience 360 |
+| Timeline probe (fixed) | WO-60 | Two people who share one agent each receive both people's tasks | Live: Profile and Agent 360 timeline |
+| R15 (fixed) | WO-87 | An agent's influence section includes unrelated agents | Live: Agent 360 behavior |
+| G01 (fixed) | WO-75 | The instruction source is the first parent seen, not this task's parent | Live: Agent 360, Value 360 |
+| R10 (fixed) | WO-84 | An action that cites one grant is reported inside another person's grant | Live, reporting only |
+| R08 (fixed) | WO-84 | A missing merchant or resource still reports `inside` | Live, reporting only |
+| Narrow-slot probe (fixed) | WO-21 | Asking for `actor_attribution` alone suppresses a permitted timeline | Live: Experience 360 |
 | R06 | WO-85 | Two deployments that reuse an order ID collapse into one action | Live: Agent 360 value |
 | R05 | WO-85 | Of two settlements, the later one can lose on string time order | Live: Agent 360 value |
 | R09 | WO-85 | A JPY amount counts against a USD daily limit | Live, reporting only |
@@ -501,7 +505,7 @@ Each step is a gate for the next:
 
 | Decision | Needed before |
 | --- | --- |
-| Approve the milestone 1 build plan | Any build |
+| Review the milestone 1 result | Milestone 2, session import |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register

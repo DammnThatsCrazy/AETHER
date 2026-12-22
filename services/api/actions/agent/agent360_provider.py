@@ -156,6 +156,7 @@ REASON_BEHAVIOR_DISABLED = "agent_behavior_disabled"
 REASON_BEHAVIOR_NOT_AUTHORIZED = "agent_behavior_not_authorized"
 #: Capability key a caller's server-derived read authorization must carry.
 BEHAVIOR_CAPABILITY = "agent_behavior"
+BEHAVIOR_SLOT = "agent_behavior"
 REASON_BEHAVIOR_UNAVAILABLE = "agent_behavior_source_unavailable"
 REASON_BEHAVIOR_TRUNCATED = "agent_behavior_source_truncated"
 REASON_BEHAVIOR_BINDING_UNREADABLE = "agent_behavior_runtime_binding_unreadable"
@@ -3483,6 +3484,21 @@ class Agent360Provider:
             lensIds=request.lensIds,
         )
 
+    def _behavior_authorized(
+        self, request: ProjectionRequest, context: ProjectionContext, tenant_id: str, slots: tuple[str, ...],
+    ) -> bool:
+        """An ``agent:manage`` read decision issued for this agent and one of ``slots``."""
+        return any(
+            auth.capabilityKey == BEHAVIOR_CAPABILITY
+            and auth.policyState == "allowed"
+            and auth.tenantId == tenant_id
+            and auth.targetProjectionId == self.projection_id
+            and auth.sourceSlotId in slots
+            and auth.sourceSubject.kind == request.subject.kind
+            and auth.sourceSubject.id == request.subject.id
+            for auth in context.experience360ReadAuthorizations
+        )
+
     async def _attribution_timeline(
         self,
         request: ProjectionRequest,
@@ -3501,16 +3517,8 @@ class Agent360Provider:
         telemetry = settings.external_agent_telemetry
         if not (telemetry.enabled or telemetry.registry_enabled):
             return {"state": "not_applicable", "reason": "external agent telemetry is not enabled"}
-        authorized = any(
-            auth.capabilityKey == BEHAVIOR_CAPABILITY
-            and auth.policyState == "allowed"
-            and auth.tenantId == tenant_id
-            and auth.targetProjectionId == self.projection_id
-            and auth.sourceSubject.kind == request.subject.kind
-            and auth.sourceSubject.id == request.subject.id
-            for auth in context.experience360ReadAuthorizations
-        )
-        if not authorized:
+        # Either agent slot may ask for the timeline; the permission is the same.
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT, AGENT_TIMELINE_SLOT)):
             return {"state": "suppressed", "reason": "the agent timeline requires an agent:manage read authorization"}
         if request.timeRange is not None or request.asOf is not None or context.asOf is not None:
             return {"state": "unknown", "reason": "the agent timeline holds current state; time anchors are not applied"}
@@ -3553,16 +3561,7 @@ class Agent360Provider:
         telemetry = settings.external_agent_telemetry
         if not (telemetry.enabled or telemetry.registry_enabled):
             return section("not_applicable", "external agent telemetry is not enabled")
-        authorized = any(
-            auth.capabilityKey == BEHAVIOR_CAPABILITY
-            and auth.policyState == "allowed"
-            and auth.tenantId == tenant_id
-            and auth.targetProjectionId == self.projection_id
-            and auth.sourceSubject.kind == request.subject.kind
-            and auth.sourceSubject.id == request.subject.id
-            for auth in context.experience360ReadAuthorizations
-        )
-        if not authorized:
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT,)):
             return section("suppressed", "agent lineage requires an agent:manage read authorization")
         if request.timeRange is not None or request.asOf is not None or context.asOf is not None:
             return section("unknown", "the lineage read model holds current state; time anchors are not applied")
@@ -3658,16 +3657,7 @@ class Agent360Provider:
                 "not_applicable", "external agent telemetry is not enabled",
                 REASON_BEHAVIOR_DISABLED,
             ), [], [REASON_BEHAVIOR_DISABLED]
-        authorized = any(
-            auth.capabilityKey == BEHAVIOR_CAPABILITY
-            and auth.policyState == "allowed"
-            and auth.tenantId == tenant_id
-            and auth.targetProjectionId == self.projection_id
-            and auth.sourceSubject.kind == request.subject.kind
-            and auth.sourceSubject.id == request.subject.id
-            for auth in context.experience360ReadAuthorizations
-        )
-        if not authorized:
+        if not self._behavior_authorized(request, context, tenant_id, (BEHAVIOR_SLOT,)):
             return uniform(
                 "suppressed", "agent behavior requires an agent:manage read authorization",
                 REASON_BEHAVIOR_NOT_AUTHORIZED,

@@ -108,6 +108,9 @@ def test_the_person_timeline_shows_all_three_chains_centred_on_the_person(journe
         assert effects[provider]["agent_entity_id"] == SHOPPER
     tasks = {row["agent_entity_id"] for row in timeline["rows"] if row["kind"] == "task"}
     assert tasks == {CLAUDE, SHOPPER}
+    # The tenant's server recorded these grants for the person, and it shows.
+    assert {row["principal_basis"] for row in timeline["rows"]} == {"cited_grant_recorded_by_another"}
+    assert timeline["unassigned_tasks"] == 0
 
 
 def test_rejected_verdicts_and_duplicates_never_appear_as_rows(journey):
@@ -159,6 +162,14 @@ def test_each_agent_frame_carries_only_its_own_timeline(journey, agent):
     (timeline,) = slot["agentTimeline"]
     assert timeline["agents"] == [agent]
     assert timeline["proven"] == timeline["evidence"] > 0
+
+
+def test_asking_for_the_timeline_alone_returns_the_same_timeline(journey):
+    full = _slot(journey, f"agent360:{CLAUDE}", "actor_attribution")
+    (narrow,) = journey["narrow_frame"]
+    assert narrow["id"] == "actor_attribution"
+    assert narrow["agentTimeline"] == full["agentTimeline"]
+    assert not [s for s in narrow["sections"] if "behavior" in s]
 
 
 @pytest.mark.parametrize("agent", [CLAUDE, SHOPPER])

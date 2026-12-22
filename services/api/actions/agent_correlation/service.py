@@ -108,6 +108,7 @@ class CorrelationService:
         agent_platform: str,
         agent_ref: Optional[str] = None,
         principal_ref: Optional[str] = None,
+        delegation_id: Optional[str] = None,
         description: Optional[str] = None,
         ttl: timedelta = timedelta(days=7),
         now: Optional[datetime] = None,
@@ -127,6 +128,9 @@ class CorrelationService:
             "agent_ref": agent_ref,
             # A principal named by the agent is a declaration, never proof.
             "declared_principal_ref": principal_ref,
+            # The grant the agent says it runs under. Stored as cited; readers
+            # check it against the recorded grant, so a revocation still applies.
+            "delegation_id": delegation_id,
             "description": (description or "")[:2000],
             "key_id": issued.key_id,
             "issued_at": issued.issued_at.isoformat(),
@@ -207,7 +211,7 @@ class CorrelationService:
             return None
         chain["task"] = (
             {k: task.get(k) for k in (
-                "task_ref", "agent_platform", "agent_ref", "declared_principal_ref",
+                "task_ref", "agent_platform", "agent_ref", "declared_principal_ref", "delegation_id",
                 "description", "issued_at", "expires_at",
             )}
             if task else None

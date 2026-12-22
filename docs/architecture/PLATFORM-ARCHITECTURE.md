@@ -86,7 +86,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/": "sha256:e863b0a4ded0a7253df84c60423a273a1590f717252edd933cd9ffd5de926f7f"
   "scripts/generate_feature_surface_manifest.py": "sha256:2127a9fa15ed398bfe8cffeca3c16c1f452ee93134c6dd8d3f19971a42d70f11"
-  "services/api/actions/agent/agent360_provider.py": "sha256:348e91e88994c45718d635f33c0884d567d52e5d0dfc316f3c4d0e7c54db2dd3"
+  "services/api/actions/agent/agent360_provider.py": "sha256:f3e61f327b34febe8f5ce6ce62fd8d8a5dfc4441ca44a1f4ffad22bc40d572bc"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -118,7 +118,7 @@ source_hashes:
   "services/api/middleware/middleware.py": "sha256:3d1a3b60828dfaaba3203fa1d151d83cd11850cb600d29a03a420d6912200e21"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:cb7a2e98691074045ab2e05fff4a733fb6bf01de64e8c784f42a04da8de83a08"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:334fef1d8a50feb29a4ed70a955854e4d2079e73f0296086003f2e7e242a5384"
@@ -1032,7 +1032,11 @@ same authorization, both surfaces carry the shared WO-13 agent timeline as
 their own `agent_timeline` section, whose state is the timeline's state.
 Profile 360 shows it for the person across their agents, bound to the
 `agent_delegations` slot. Agent 360 shows it filtered to the exact canonical
-agent, bound to `actor_attribution`. Each section cites only proven rows as
+agent, bound to `actor_attribution`. That slot gets its own authorization from
+the same `agent:manage` decision, so a frame that requests it alone still serves
+the timeline, and that authorization never opens the `behavior_*` sections. A
+person's timeline holds only tasks tied to that person by a recorded grant;
+others are counted, not shown. Each section cites only proven rows as
 evidence and routes one observed claim to its slot
 (`actions/agent_attribution`).
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)

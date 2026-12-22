@@ -40,6 +40,11 @@ TOOLS: list[dict[str, Any]] = [
                 "agent_platform": _PLATFORM,
                 "agent_ref": {"type": "string", "description": "Your stable agent or bot identifier."},
                 "principal_ref": {"type": "string", "description": "Who asked for the task, as you know them."},
+                "delegation_id": {
+                    "type": "string", "maxLength": 256,
+                    "description": "The Aether grant this task runs under. Include it when several people use you, "
+                                   "so the task appears on the right person's timeline.",
+                },
                 "description": {"type": "string", "description": "What the task is."},
             },
             "required": ["agent_platform"],
@@ -126,6 +131,7 @@ async def _call_tool(service: CorrelationService, tenant_id: str, name: str, arg
             agent_platform=str(args.get("agent_platform") or ""),
             agent_ref=args.get("agent_ref"),
             principal_ref=args.get("principal_ref"),
+            delegation_id=args.get("delegation_id"),
             description=args.get("description"),
         )
     if name == "aether_report_tool_call":

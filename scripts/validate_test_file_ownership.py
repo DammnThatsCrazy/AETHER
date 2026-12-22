@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.lib.test_suites import is_pytest_suite, load_suites  # noqa: E402
 
 BASELINE = ROOT / "config" / "unowned_test_files.txt"
-TEST_ROOTS = ("services/api/tests", "tests/unit")
+TEST_ROOTS = ("services/api/tests", "tests/unit", "tests/integration", "tests/chaos")
 PR_LANES = frozenset({"fast", "pr", "integration"})
 
 

@@ -42,7 +42,7 @@ def test_provider_domains_match_the_shipped_scope():
     # store only (no live polling), code-complete and flag-gated.
     # derivatives: Hyperliquid, dYdX, GMX, Drift perpetuals, the Polymarket
     # event-contract account adapter (public-wallet reads, no credential), and
-    # the Bybit, Coinbase Futures and Kalshi account adapters.
+    # the Kalshi, Bybit and Coinbase futures account adapters.
     assert matrix["summary"]["by_domain"] == {
         "communications": 8, "derivatives": 8, "interop": 7, "payments": 5,
         "prediction_market": 2, "stablecoin_chain": 2,

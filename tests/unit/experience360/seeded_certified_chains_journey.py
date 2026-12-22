@@ -17,7 +17,8 @@ each centred on one person:
    attribute and the Stripe PaymentIntent in its metadata.
 
 Both agents are canonical Agent entities owned by the person, bound to the
-runtime reference they report from, under a delegation from the person. The
+runtime reference they report from, under a delegation from the person, which
+each task cites: that is what ties the task to the person. The
 tenant then reads the timeline route and each task's chain, and reads Profile
 360 for the person and Agent 360 for each agent. Both carry the timeline as
 their own ``agent_timeline`` section: the person's frame shows it in the
@@ -240,7 +241,7 @@ def _journey() -> dict:
         # Chains 1 and 2: Claude's trading task, one tool call per venue.
         task = mcp("aether_register_task", {
             "agent_platform": CLAUDE_PLATFORM, "agent_ref": CLAUDE_REF, "principal_ref": PERSON,
-            "description": "Hedge BTC on Hyperliquid and Polymarket"})
+            "delegation_id": f"cc-delegation-{CLAUDE}", "description": "Hedge BTC on Hyperliquid and Polymarket"})
         hl_tx, pm_tx = _tx("hyperliquid"), _tx("polymarket")
         mcp("aether_report_tool_call", {
             "correlation_token": task["correlation_token"], "agent_platform": CLAUDE_PLATFORM,
@@ -264,7 +265,7 @@ def _journey() -> dict:
         # Chain 3: the shopping agent; both records carry its correlation token.
         shop_task = mcp("aether_register_task", {
             "agent_platform": SHOPPER_PLATFORM, "agent_ref": SHOPPER_REF, "principal_ref": PERSON,
-            "description": "Buy running shoes"})
+            "delegation_id": f"cc-delegation-{SHOPPER}", "description": "Buy running shoes"})
         token = shop_task["correlation_token"]
         mcp("aether_report_tool_call", {
             "correlation_token": token, "agent_platform": SHOPPER_PLATFORM, "call_id": "cc-call-shop-1",
@@ -306,6 +307,9 @@ def _journey() -> dict:
             frame = call("POST", "/v1/experience360/frames",
                          {"surfaceId": surface, "subject": {"kind": kind, "id": subject}})
             frames[f"{surface}:{subject}"] = _slots(frame)
+        out["narrow_frame"] = _slots(call("POST", "/v1/experience360/frames", {
+            "surfaceId": "agent360", "subject": {"kind": "agent", "id": CLAUDE},
+            "requestedSlotIds": ["actor_attribution"]}))
         out["profile_id"] = profile_id
         out["frames"] = frames
 
