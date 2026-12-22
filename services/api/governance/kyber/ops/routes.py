@@ -770,6 +770,7 @@ async def request_command(
             getattr(authorized, "decision", None), "policy_decision_id", None
         ),
         metadata=body.metadata,
+        owner_approval_pending=getattr(request.state, "kyber_agent", None) is not None,
     )
     return APIResponse(
         data={
@@ -878,6 +879,14 @@ async def execute_command(
     authorized, _spec = await _authorize_command(
         request, command.command_type, command.tenant_ids
     )
+    approval = getattr(getattr(request.state, "kyber_agent", None), "approval", None)
+    if approval is not None:
+        from ..agent.gate import require_same_command
+
+        require_same_command(approval, command)
+        await command_service.apply_owner_approval(
+            command_id, owner_id=approval.decided_by, action_id=approval.action_id
+        )
     result = await command_service.execute(
         command_id, actor_id=getattr(authorized, "operator_id", "unknown")
     )

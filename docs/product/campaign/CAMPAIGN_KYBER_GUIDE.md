@@ -10,13 +10,15 @@ source_files: [services/api/journeys/measurement/routes/kyber.py, services/api/j
 source_hashes:
   "apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx": "sha256:d4eefb1bd8be378b9648b5eab417465556d3c4f6adb371f37f71932d88f28241"
   "apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx": "sha256:f0549cb401a7429d814a7fed00b4cb317cda3485adf5f9c84269fac6616443a9"
-  "services/api/journeys/measurement/routes/kyber.py": "sha256:c5099fa9fda2a8158cb896ce583a0f56d7c1b12d03def1c780f5f046a50253a2"
+  "services/api/journeys/measurement/routes/kyber.py": "sha256:35ef72b9b776c31a6d8fbb1767e653310ef47d23a43b9a674f1c8324ca0269bd"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
 # Campaign Intelligence — Kyber Operator Guide
 
 ## Operator endpoints
+
+Tenant reads and actions apply to the tenant whose access scope you have open.
 
 | Method | Path | Purpose |
 |---|---|---|

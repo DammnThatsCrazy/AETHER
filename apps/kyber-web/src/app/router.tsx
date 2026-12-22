@@ -77,6 +77,7 @@ const Campaign360Page = lazy(() => import('@kyber/pages/measurement/campaign-360
 const DeliveryOpsPage = lazy(() => import('@kyber/pages/delivery').then(m => ({ default: m.DeliveryOpsPage })));
 const AgentLineagePage = lazy(() => import('@kyber/pages/agent-lineage').then(m => ({ default: m.AgentLineagePage })));
 const AgentTelemetryPage = lazy(() => import('@kyber/pages/agent-telemetry').then(m => ({ default: m.AgentTelemetryPage })));
+const PlatformAgentPage = lazy(() => import('@kyber/pages/platform-agent').then(m => ({ default: m.PlatformAgentPage })));
 const AgentAccessPage = lazy(() => import('@kyber/pages/agent-access').then(m => ({ default: m.AgentAccessPage })));
 // Kyber's own operating plane: platform topology, the tenant's own view, the
 // prioritised exception queue, and the governed command plane.
@@ -217,6 +218,7 @@ export function AppRouter() {
                 <Route path="/delivery" element={<PageSuspense><DeliveryOpsPage /></PageSuspense>} />
                 <Route path="/agent-lineage" element={<PageSuspense><AgentLineagePage /></PageSuspense>} />
                 <Route path="/agent-telemetry" element={<PageSuspense><AgentTelemetryPage /></PageSuspense>} />
+                <Route path="/platform-agent" element={<PageSuspense><PlatformAgentPage /></PageSuspense>} />
                 <Route path="/agent-access" element={<PageSuspense><AgentAccessPage /></PageSuspense>} />
                 <Route path="/payment-rails" element={<PageSuspense><PaymentRailsPage /></PageSuspense>} />
                 <Route path="/ai-efficiency" element={<PageSuspense><AiEfficiencyPage /></PageSuspense>} />

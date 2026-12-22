@@ -9,7 +9,7 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:84ff8a676f6475a82d2fd4f4c067f16252fce322bf37eae32864bd2bfddf5014"
+  "config/storage_policies.yaml": "sha256:b1bfbe391f10316c046e95fbd0bd921021bedca0b69314eb4d82521510723a41"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:2d46e68fedbdd8f6f7bd7b5751328c77ad23ed97650f3b17d952f8d636d60258"
   "services/api/governance/consent/erasure_planes.py": "sha256:be325f5e70b1141b22f4b4d52ebf167ce997813aa1c4157bb270afb98e105e2d"
@@ -235,6 +235,10 @@ component.
 
 Matching scans the tenant's rows of each table. That is acceptable for a
 background DSR job, but its cost grows with the tenant's data in those domains.
+
+`kyber_agent_keys` and `kyber_agent_actions` hold the platform owner's decisions
+and are kept as legal evidence, so no component erases them. A requested change
+may name a tenant or an id in its path or body; that copy stays with the decision.
 
 Three policies were corrected while closing these gaps:
 `agent_correlation_account_bindings` maps the tenant's own provider accounts

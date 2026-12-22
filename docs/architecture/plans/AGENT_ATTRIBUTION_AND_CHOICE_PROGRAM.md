@@ -538,6 +538,22 @@ Aether.
 | Read or delete it as another person | Not found |
 | Time added per hook, 100 calls on one cloud machine | Median 61 ms, slowest 100 ms |
 
+The owner's review on the same day used a longer real session and found two
+faults, both fixed in the recorder:
+
+- **Two runs in one record.** An agent started inside a session normally gets
+  its own ID. One started with the agent's own environment markers removed
+  reuses the outer session's ID, and its steps joined that record. Its steps are
+  now left out. This check needs Linux's process list; elsewhere it does nothing.
+- **Test results lost.** Agents shorten test output, which hides the exit status.
+  The recorder now also reads the summary line that pytest, Vitest and Jest
+  print, and keeps only passed or failed. If runs and lines do not pair up, the
+  result stays unknown. Replaying that session's 486 commands gave 66 results
+  where there had been none; 71 runs stayed unknown.
+
+It also reads past text given to a command as input and past `timeout`, which
+halved the commands it could not fully read, from 246 to 125.
+
 ## Decisions still open
 
 Aether tells a tenant what is happening and how it knows. Kyber is where

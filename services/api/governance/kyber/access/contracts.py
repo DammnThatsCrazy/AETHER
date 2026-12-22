@@ -42,7 +42,7 @@ SessionStatus = Literal[
 #: Which authentication factors a session actually presented. Authority
 #: sessions require at minimum google_oidc + webauthn + device_proof.
 AuthenticationMethod = Literal[
-    "google_oidc", "webauthn", "device_proof", "device_grant", "bootstrap"
+    "google_oidc", "webauthn", "device_proof", "device_grant", "bootstrap", "agent_key"
 ]
 
 #: Coarse strength band derived from the presented methods.

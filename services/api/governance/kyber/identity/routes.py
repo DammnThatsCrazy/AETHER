@@ -428,16 +428,26 @@ async def kyber_me(context: Any = Depends(_require(SELF_CAPABILITY))) -> dict:
         operator_id, environment=environment
     )
 
+    # The session carries its own status, strength and expiries; reading them off
+    # the access context reported every signed-in operator as "restricted".
+    session = _ctx_get(context, "session", default=context)
+    session_id = str(_ctx_get(session, "session_id", default=""))
+    from governance.kyber.access.scopes import access_scope_service
+    from governance.kyber.sessions.step_up import step_up_service
+
+    active_scope = await access_scope_service.current_scope(session_id)
+    step_up_expires_at = (await step_up_service.describe(session_id))["step_up_expires_at"]
+
     view = KyberPrincipalView(
         operator_id=principal.operator_id,
         email=principal.email,
         display_name=principal.display_name,
         employment_status=principal.employment_status,
         environment=environment,
-        session_id=str(_ctx_get(context, "session_id", default="")),
-        session_status=_ctx_get(context, "session_status", default="restricted"),
+        session_id=str(_ctx_get(session, "session_id", default="")),
+        session_status=_ctx_get(session, "status", "session_status", default="restricted"),
         authentication_strength=_ctx_get(
-            context, "authentication_strength", default="none"
+            session, "authentication_strength", default="none"
         ),
         device_id=_ctx_get(context, "device_id"),
         device_approval_state=_ctx_get(context, "device_approval_state"),
@@ -445,11 +455,11 @@ async def kyber_me(context: Any = Depends(_require(SELF_CAPABILITY))) -> dict:
         capabilities=sorted(capabilities),
         max_disclosure=int(max_disclosure_for(template_ids)),
         max_action_class=max_action_class_for(template_ids),
-        presence_expires_at=_ctx_get(context, "presence_expires_at"),
-        authority_expires_at=_ctx_get(context, "authority_expires_at"),
-        idle_expires_at=_ctx_get(context, "idle_expires_at"),
-        step_up_expires_at=_ctx_get(context, "step_up_expires_at"),
-        active_scope=_ctx_get(context, "active_scope"),
+        presence_expires_at=_ctx_get(session, "presence_expires_at"),
+        authority_expires_at=_ctx_get(session, "authority_expires_at"),
+        idle_expires_at=_ctx_get(session, "idle_expires_at"),
+        step_up_expires_at=step_up_expires_at,
+        active_scope=active_scope,
         may_approve_devices=bool(set(template_ids) & DEVICE_APPROVER_TEMPLATE_IDS),
     )
     return APIResponse(data=view.model_dump()).to_dict()

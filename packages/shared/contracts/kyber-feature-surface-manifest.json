@@ -975,6 +975,14 @@
       ]
     },
     {
+      "feature_id": "imports-agent-sessions",
+      "aether_route": "/imports/agent-sessions",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "a person's own imported agent sessions; the API returns them only to the signed-in person who imported them, not to the rest of the tenant, so there is nothing an operator may mirror",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "imports-id",
       "aether_route": "/imports/:id",
       "tenant_parity_required": true,

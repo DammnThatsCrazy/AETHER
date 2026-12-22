@@ -49,15 +49,15 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:3a32ef3cf3ba153a282cbeef2cd400e97db6fe6fba1b5ae319baded0d9f9d507"
-  "services/api/governance/": "sha256:b71472ae6d36b8ef1f2746d333934a89e2e11ae9b3d81087488514994ef2ae64"
-  "services/api/graph/": "sha256:a0cf9395dc9f6c4beb7d959a3a99533e266b7d37572b3e8480235f519487d9a3"
+  "services/api/governance/": "sha256:e23dbc95344e2bab2b2702d84916bcc9f808cd37b5f71f0b067873c755f72ccd"
+  "services/api/graph/": "sha256:3de4ddf26842ad4c7ee228d5f1414fec6035f3ba10dfa174717d7bdd8ceacc59"
   "services/api/identity/": "sha256:53ffee05c772342c0c7911f8ec21c301d0bfd372eb1fe0f50d2b4b298e652935"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
   "services/api/intelligence/": "sha256:1b391fb34710b50f92692d8757ab22bea300fec42617361e820c33a37d7736f7"
-  "services/api/journeys/": "sha256:92f980cb38c9bd0deb0944b890260558021bb23cfa52e81d4b0d735dbaba1929"
+  "services/api/journeys/": "sha256:aedb845338bfa41d2bd1193bd1c7159a2a9f63e2ca724aeba8d39a9e4188743a"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:5caa4d4ccff390e0f0573aaf3b69ba60e60e42f0e57095f61d3e30b6949ba5d3"
-  "services/api/value/": "sha256:171697c674170877a810574a0ee9c3a55041a4819965c61a742792faeea2b1f7"
+  "services/api/value/": "sha256:12ecebd504330154d75561a26e8d44b46a6013da764362a954ba49d184dfd5fb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -71,6 +71,10 @@ The thin-client architecture requires the backend to handle all processing that 
 All endpoints require an API key passed as:
 - Header: `Authorization: Bearer <api-key>`
 - Or query parameter: `?apiKey=<api-key>`
+
+Kyber routes take a workforce session cookie instead, or the platform agent's
+`X-Kyber-Agent-Key`. See
+[Kyber Access Control](source-of-truth/KYBER_ACCESS_CONTROL.md).
 
 Public paths (`/`, `/health`, `/v1/health`, `/v1/metrics`, `/docs`,
 `/openapi.json`, `/redoc`) bypass authentication and rate limiting.
@@ -184,7 +188,7 @@ ROUTE_POLICY_PLATFORM_OPERATOR_REQUIRED` when the registry is enforced.
 Handlers that act on another tenant or on process-global state also check for a
 platform operator themselves, so the rule holds when the registry only
 observes: tenant create/read/update, admin API-key mint/list/revoke, tenant
-deactivation and deletion, the cross-tenant delivery job list, the overage
+deactivation and deletion, the tenant list, the cross-tenant delivery job list, the overage
 cycle, `PUT /v1/fraud/config`, `POST /v1/web3/seed`, `GET
 /v1/lake/quality/{domain}`, `POST /v1/onchain/listener/configure`, `POST
 /v1/x402/graph/snapshot`, `GET /v1/cis/health/global`, the global asset-registry
@@ -195,6 +199,12 @@ observability metrics). Admin billing routes,
 SDK drift analysis, the SDK fleet read and CIS tenant governance accept another
 tenant's id only from a platform operator. A tenant manages its own account
 through `/v1/me/*`, `/v1/account/*` and `/v1/billing/*`.
+
+### Listing tenants
+
+`GET /v1/admin/tenants?limit=&offset=&plan=&status=` returns
+`{"tenants": [...], "total": n}` to a platform operator, newest first. `limit`
+is 1 to 200 and defaults to 25.
 
 ### Administrative tenant cleanup
 

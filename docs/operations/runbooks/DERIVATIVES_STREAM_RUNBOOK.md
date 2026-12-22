@@ -11,7 +11,7 @@ source_files:
   - services/api/value/derivatives/admin_routes.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/value/derivatives/admin_routes.py": "sha256:41419b80b418a95450c4635de38a907480c2404e052312bb43caaab5e48e8d22"
+  "services/api/value/derivatives/admin_routes.py": "sha256:a3123481cb079e5fb2947fec546d630068201b859410a77eaf10565e60a2c8fa"
   "services/api/value/derivatives/connectors/stream.py": "sha256:5dd156c359956ad22c41d0393959dad9cf8c7340c449a5779af4d3dc4e524fff"
 ---
 

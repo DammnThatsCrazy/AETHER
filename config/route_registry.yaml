@@ -1098,6 +1098,55 @@ kyber_routes:
     capability: kyber.incident.close
     disclosure: D4
     action_class: 1
+  # ── Platform agent ────────────────────────────────────────────────────────
+  # The owner connects the agent, reviews its changes and can cut it off. The
+  # agent files changes and reports on them; it can never reach a decision or a
+  # key route (governance/kyber/agent/gate.py).
+  - route: "POST /v1/kyber/agent/keys"
+    capability: kyber.agent.manage
+    disclosure: D1
+    action_class: 4
+  - route: "GET /v1/kyber/agent/keys"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 0
+  - route: "POST /v1/kyber/agent/keys/{key_id}/revoke"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 3
+  - route: "POST /v1/kyber/agent/actions"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 1
+  - route: "GET /v1/kyber/agent/actions"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 0
+  - route: "GET /v1/kyber/agent/actions/{action_id}"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 0
+  - route: "POST /v1/kyber/agent/actions/{action_id}/approve"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 3
+  - route: "POST /v1/kyber/agent/actions/{action_id}/reject"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 3
+  - route: "POST /v1/kyber/agent/actions/{action_id}/cancel"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 1
+  - route: "POST /v1/kyber/agent/actions/{action_id}/claim"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 1
+  - route: "POST /v1/kyber/agent/actions/{action_id}/result"
+    capability: kyber.workforce.self.read
+    disclosure: D0
+    action_class: 1
+
   - route: "GET /v1/kyber/ops/commands/types"
     capability: kyber.workforce.self.read
     disclosure: D0

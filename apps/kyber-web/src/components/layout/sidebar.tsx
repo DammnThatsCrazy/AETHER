@@ -56,6 +56,8 @@ export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   { path: '/live',            label: 'Live',            workspace: 'fleet', section: 'Overview', destination: 'kyber-live' },
   { path: '/command',         label: 'Command',         workspace: 'fleet', section: 'Overview', destination: 'kyber-command' },
   { path: '/review',          label: 'Waiting on you',          workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-review' },
+  // Reuses the review icon; the backend lets only an owner read or decide.
+  { path: '/platform-agent',  label: 'Platform agent', workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-review' },
   { path: '/entities',        label: 'Entities',        workspace: 'fleet', section: 'Combined graph', destination: 'kyber-entities' },
   { path: '/noesis',          label: 'Noesis',          workspace: 'fleet', section: 'Combined graph', destination: 'kyber-noesis' },
   { path: '/tenants',         label: 'Tenants',         workspace: 'fleet', section: 'Customers', destination: 'kyber-tenants' },

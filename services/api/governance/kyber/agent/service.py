@@ -1,0 +1,308 @@
+"""Agent keys and the owner-approval queue.
+
+The agent holds one key. It never expires and is never renewed; the owner can
+revoke it at any moment, and it stops working if the owner who created it stops
+being an active owner. The key alone can read. To change anything the agent
+files the exact change here, and only an owner's approval of that exact change
+lets it through, once.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from datetime import datetime, timedelta
+from typing import Any, Optional
+
+from repositories.repos import BaseRepository
+from shared.common.common import (
+    BadRequestError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+    parse_iso,
+)
+from shared.logger.logger import get_logger, metrics
+from shared.temporal.clock import SYSTEM_CLOCK, Clock
+
+from .contracts import (
+    AGENT_ROLE_TEMPLATE,
+    OWNER_ROLE_TEMPLATE,
+    PLATFORM_TENANT,
+    AgentAction,
+    AgentKey,
+)
+
+logger = get_logger("aether.kyber.agent")
+
+AGENT_KEY_PREFIX = "kagt_"
+#: How long a request waits for the owner, and how long an approval stays usable.
+PENDING_DAYS = 7
+APPROVED_HOURS = 24
+_TOUCH_SECONDS = 60
+
+
+def hash_key(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def request_digest(method: str, path: str, tenant_id: Optional[str], body: Any) -> str:
+    """Bind an approval to one method, path and query, tenant and JSON body."""
+    return _digest({"method": method.upper(), "path": path, "tenant_id": tenant_id or None, "body": body})
+
+
+def external_digest(operation: str, target: str, params: dict[str, Any]) -> str:
+    return _digest({"operation": operation, "target": target, "params": params})
+
+
+def _digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _strip(row: dict, model: type) -> dict:
+    return {k: v for k, v in row.items() if k in model.model_fields}
+
+
+class AgentKeyRepository(BaseRepository):
+    """JSONB store for ``kyber_agent_keys``."""
+
+    def __init__(self) -> None:
+        super().__init__("kyber_agent_keys")
+
+
+class AgentActionRepository(BaseRepository):
+    """JSONB store for ``kyber_agent_actions``."""
+
+    def __init__(self) -> None:
+        super().__init__("kyber_agent_actions")
+
+
+async def _audit(actor_id: str, actor_type: str, event: str, resource: str, *, outcome: str = "allowed",
+                 tenant_id: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> None:
+    from governance.security.audit_ledger import audit_ledger
+
+    await audit_ledger.record(
+        actor_id=actor_id,
+        actor_type=actor_type,  # type: ignore[arg-type]
+        event_type=f"kyber.agent.{event}",
+        resource_type="kyber_agent",
+        action=event,
+        outcome=outcome,  # type: ignore[arg-type]
+        tenant_id=tenant_id,
+        resource_id=resource,
+        metadata=metadata or {},
+    )
+
+
+class AgentService:
+    """Create, check and revoke keys; file, decide and consume actions."""
+
+    def __init__(self, *, clock: Clock = SYSTEM_CLOCK) -> None:
+        self._keys = AgentKeyRepository()
+        self._actions = AgentActionRepository()
+        self._clock = clock
+
+    def set_clock(self, clock: Clock) -> None:
+        self._clock = clock
+
+    def _now(self) -> datetime:
+        return self._clock.now()
+
+    # ── Keys ────────────────────────────────────────────────────────────────
+
+    async def create_key(self, *, name: str, created_by: str, environment: str) -> tuple[AgentKey, str]:
+        """Create the agent's identity and key. The raw key is returned only here."""
+        from ..identity.principals import principal_service
+
+        if not await self._is_owner(created_by, environment):
+            raise ForbiddenError("Only an owner may connect the agent")
+        principal = await principal_service.create_agent_principal(
+            name=name, created_by=created_by, environment=environment
+        )
+        raw = AGENT_KEY_PREFIX + secrets.token_urlsafe(32)
+        key = AgentKey(
+            name=name,
+            token_hash=hash_key(raw),
+            operator_id=principal.operator_id,
+            created_by=created_by,
+            environment=environment,
+        )
+        await self._keys.insert(key.key_id, key.model_dump())
+        await _audit(created_by, "olympus_operator", "key_created", key.key_id, metadata={"name": name})
+        return key, raw
+
+    async def list_keys(self) -> list[AgentKey]:
+        rows = await self._keys.find_many({}, limit=200)
+        return sorted((AgentKey(**_strip(r, AgentKey)) for r in rows), key=lambda k: k.created_at, reverse=True)
+
+    async def revoke_key(self, key_id: str, *, revoked_by: str) -> AgentKey:
+        row = await self._keys.find_by_id(key_id)
+        if row is None:
+            raise NotFoundError("Agent key")
+        key = AgentKey(**_strip(row, AgentKey))
+        if key.revoked_at is None:
+            key.revoked_at, key.revoked_by = self._now().isoformat(), revoked_by
+            await self._keys.update(key_id, key.model_dump())
+            await _audit(revoked_by, "olympus_operator", "key_revoked", key_id)
+        return key
+
+    async def authenticate(self, raw: str) -> AgentKey:
+        """Resolve a raw key. There is no expiry to check, only revocation."""
+        rows = await self._keys.find_many({"token_hash": hash_key(raw)}, limit=1) if raw else []
+        if not rows:
+            metrics.increment("kyber_auth_failure_total", labels={"reason": "agent_key_unknown"})
+            raise UnauthorizedError("This agent key is not known")
+        key = AgentKey(**_strip(rows[0], AgentKey))
+        if key.revoked_at:
+            raise UnauthorizedError("This agent key was revoked")
+        if not await self._is_owner(key.created_by, key.environment):
+            raise UnauthorizedError("The owner who connected this agent is no longer an active owner")
+        now = self._now()
+        last = parse_iso(key.last_used_at) if key.last_used_at else None
+        if last is None or (now - last).total_seconds() >= _TOUCH_SECONDS:
+            # Conditional, so recording a use can never undo a revocation.
+            await self._keys.replace_if_matches(
+                key.key_id, {**key.model_dump(), "last_used_at": now.isoformat()},
+                PLATFORM_TENANT, {"revoked_at": None},
+            )
+        return key
+
+    @staticmethod
+    async def _is_owner(operator_id: str, environment: str) -> bool:
+        from ..access.dependencies import get_providers
+
+        principals = get_providers().principals
+        if principals is None:
+            return False
+        principal = await principals.get_by_operator_id(operator_id)
+        if principal is None or not principal.is_active:
+            return False
+        return OWNER_ROLE_TEMPLATE in await principals.role_template_ids(operator_id, environment=environment)
+
+    # ── Actions ─────────────────────────────────────────────────────────────
+
+    async def submit(self, action_fields: dict[str, Any], *, key: AgentKey) -> AgentAction:
+        """File one change for the owner. The same idempotency key returns the first."""
+        idem = action_fields["idempotency_key"]
+        for row in await self._actions.find_many({"idempotency_key": idem, "key_id": key.key_id}, limit=1):
+            existing = await self._expire(AgentAction(**_strip(row, AgentAction)))
+            if existing.digest != action_fields["digest"]:
+                raise BadRequestError("This idempotency key was already used for a different change")
+            return existing
+        # The id is derived from the idempotency key, so two concurrent
+        # submissions cannot both be stored.
+        action = AgentAction(
+            action_id="kaa_" + _digest([key.key_id, idem])[:32],
+            key_id=key.key_id,
+            agent_operator_id=key.operator_id,
+            expires_at=(self._now() + timedelta(days=PENDING_DAYS)).isoformat(),
+            **action_fields,
+        )
+        if not await self._actions.insert_if_absent(action.action_id, action.model_dump(), PLATFORM_TENANT):
+            return await self.get(action.action_id)
+        await _audit(key.operator_id, "agent", "action_requested", action.action_id,
+                     tenant_id=(action.request or {}).get("tenant_id"),
+                     metadata={"title": action.title, "digest": action.digest, "action_class": action.action_class})
+        return action
+
+    async def get(self, action_id: str) -> AgentAction:
+        row = await self._actions.find_by_id(action_id)
+        if row is None:
+            raise NotFoundError("Agent action")
+        return await self._expire(AgentAction(**_strip(row, AgentAction)))
+
+    async def list(self, *, status: Optional[str] = None, limit: int = 100) -> list[AgentAction]:
+        rows = await self._actions.find_many({"status": status} if status else {}, limit=limit)
+        actions = [await self._expire(AgentAction(**_strip(r, AgentAction))) for r in rows]
+        return sorted((a for a in actions if not status or a.status == status),
+                      key=lambda a: a.created_at, reverse=True)
+
+    async def decide(self, action_id: str, *, owner_id: str, digest: str, approve: bool,
+                     note: Optional[str] = None) -> AgentAction:
+        """Record the owner's decision on exactly what they were shown."""
+        action = await self.get(action_id)
+        if owner_id == action.agent_operator_id:  # pragma: no cover - the gate refuses the agent first
+            raise ForbiddenError("The agent cannot decide its own request")
+        if action.status != "pending":
+            raise BadRequestError(f"This request is already {action.status}")
+        if not secrets.compare_digest(digest, action.digest):
+            raise BadRequestError("This request is not the one you were shown; reload and look again")
+        now = self._now()
+        decided = await self._move(action, "approved" if approve else "rejected", {
+            "decided_by": owner_id, "decided_at": now.isoformat(), "decision_note": note,
+            "expires_at": (now + timedelta(hours=APPROVED_HOURS)).isoformat(),
+        })
+        await _audit(owner_id, "olympus_operator", "action_approved" if approve else "action_rejected",
+                     action_id, tenant_id=(action.request or {}).get("tenant_id"),
+                     metadata={"title": action.title, "digest": action.digest})
+        return decided
+
+    async def cancel(self, action_id: str, *, key: AgentKey) -> AgentAction:
+        action = self._own(await self.get(action_id), key)
+        if action.status not in ("pending", "approved"):
+            raise BadRequestError(f"This request is already {action.status}")
+        return await self._move(action, "cancelled", {"finished_at": self._now().isoformat()})
+
+    async def match(self, action_id: str, *, key: AgentKey, digest: str) -> AgentAction:
+        """The approved action a live request claims to be, or a refusal."""
+        action = self._own(await self.get(action_id), key)
+        if action.kind != "request" or action.status != "approved":
+            raise approval_required(f"The owner has not approved this request (it is {action.status})")
+        if not secrets.compare_digest(digest, action.digest):
+            raise approval_required("This is not the change the owner approved")
+        return action
+
+    async def start(self, action: AgentAction) -> AgentAction:
+        """Use the approval. Only one caller can win."""
+        return await self._move(action, "running", {"started_at": self._now().isoformat()})
+
+    async def claim_external(self, action_id: str, *, key: AgentKey) -> AgentAction:
+        action = self._own(await self.get(action_id), key)
+        if action.kind != "external" or action.status != "approved":
+            raise approval_required(f"The owner has not approved this change (it is {action.status})")
+        return await self.start(action)
+
+    async def finish(self, action: AgentAction, status: str, outcome: dict[str, Any]) -> AgentAction:
+        done = await self._move(action, status, {"finished_at": self._now().isoformat(), "outcome": outcome})
+        await _audit(action.agent_operator_id, "agent", f"action_{status}", action.action_id,
+                     outcome="allowed" if status == "succeeded" else "failed",
+                     tenant_id=(action.request or {}).get("tenant_id"), metadata=outcome)
+        return done
+
+    async def finish_external(self, action_id: str, *, key: AgentKey, status: str, detail: str) -> AgentAction:
+        action = self._own(await self.get(action_id), key)
+        if action.kind != "external" or action.status != "running":
+            raise BadRequestError(f"This change is not running (it is {action.status})")
+        return await self.finish(action, status, {"detail": detail})
+
+    async def _move(self, action: AgentAction, status: str, patch: dict[str, Any]) -> AgentAction:
+        """Change status only if nobody else changed it first."""
+        updated = action.model_copy(update={**patch, "status": status})
+        if not await self._actions.replace_if_matches(
+            action.action_id, updated.model_dump(), PLATFORM_TENANT, {"status": action.status}
+        ):
+            raise BadRequestError("This request changed a moment ago; reload it")
+        return updated
+
+    async def _expire(self, action: AgentAction) -> AgentAction:
+        if action.status in ("pending", "approved") and self._now() >= parse_iso(action.expires_at):
+            try:
+                return await self._move(action, "expired", {})
+            except BadRequestError:
+                row = await self._actions.find_by_id(action.action_id)
+                return AgentAction(**_strip(row or {}, AgentAction))
+        return action
+
+    @staticmethod
+    def _own(action: AgentAction, key: AgentKey) -> AgentAction:
+        if action.key_id != key.key_id:
+            raise NotFoundError("Agent action")
+        return action
+
+
+def approval_required(detail: str) -> ForbiddenError:
+    return ForbiddenError(detail, details={"denial_reason": "approval_required"})
+
+
+agent_service = AgentService()

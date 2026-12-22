@@ -48,7 +48,7 @@ never read as a passing verifier.
 from __future__ import annotations
 
 import importlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Literal, Optional
 
 from repositories.repos import BaseRepository
@@ -57,6 +57,7 @@ from shared.logger.logger import get_logger, metrics
 
 from ..sessions.cookies import read_session_token
 from ..sessions.validation import validate_mutating_request
+from ..agent.contracts import AgentCaller
 from .capabilities import (
     ACTION_CLASS_READ,
     SELF_CAPABILITY,
@@ -203,6 +204,11 @@ class KyberAccessContext:
     def device_id(self) -> Optional[str]:
         return self.session.device_id
 
+    @property
+    def active_tenant_scopes(self) -> list[AccessScope]:
+        """The live scope as the list the route-policy boundary reads."""
+        return [self.scope] if self.scope is not None else []
+
     def has_capability(self, capability_id: str) -> bool:
         """Whether the caller holds a capability, without a second lookup."""
         return capability_id in self.capabilities
@@ -268,6 +274,16 @@ def _requested_tenant(request: Any) -> Optional[str]:
     state = getattr(request, "state", None)
     value = getattr(state, "tenant_id", None) if state is not None else None
     return str(value) if value else None
+
+
+def _agent_caller(request: Any) -> Optional[AgentCaller]:
+    """The platform agent, when the admission gate authenticated it.
+
+    Read only from server-side request state: a key that reaches a route
+    without passing the gate identifies nobody.
+    """
+    caller = getattr(getattr(request, "state", None), "kyber_agent", None)
+    return caller if isinstance(caller, AgentCaller) else None
 
 
 def _route_policy(request: Any) -> Any:
@@ -470,15 +486,20 @@ async def _evaluate(request: Any, spec: _AccessSpec, trace: dict[str, Any]) -> K
     # 1 ── Session.
     from ..sessions.service import session_service
 
-    raw_token = read_session_token(request)
-    if not raw_token:
-        raise _Denied("no_session", "No Kyber session")
+    agent = _agent_caller(request)
+    reason: Optional[DenialReason] = None
+    if agent is not None:
+        session = agent.session
+    else:
+        raw_token = read_session_token(request)
+        if not raw_token:
+            raise _Denied("no_session", "No Kyber session")
 
-    session, reason = await session_service.validate(
-        raw_token,
-        client_ip=_client_ip(request),
-        user_agent=_header(request, "User-Agent"),
-    )
+        session, reason = await session_service.validate(
+            raw_token,
+            client_ip=_client_ip(request),
+            user_agent=_header(request, "User-Agent"),
+        )
     if session is None:
         raise _Denied(reason or "no_session", "Kyber session is not usable")
     environment = session.environment
@@ -499,7 +520,9 @@ async def _evaluate(request: Any, spec: _AccessSpec, trace: dict[str, Any]) -> K
     # Request-shape controls for mutating requests. A forged origin or a
     # missing CSRF token is a malformed request, not an authorization outcome,
     # so it carries no DenialReason.
-    shape_failure = validate_mutating_request(request)
+    # The agent's key is a header no browser attaches by itself, so there is
+    # nothing to forge; its changes are bound to an approval instead.
+    shape_failure = validate_mutating_request(request) if agent is None else None
     if shape_failure is not None:
         raise _Denied(None, "Request rejected by Kyber request validation", code=shape_failure)
 
@@ -519,7 +542,7 @@ async def _evaluate(request: Any, spec: _AccessSpec, trace: dict[str, Any]) -> K
     role_max_action = max_action_class_for(template_ids)
     privileged = role_max_action > ACTION_CLASS_READ or role_ceiling >= DisclosureLevel.D2_TENANT_MASKED
 
-    if not spec.presence_only:
+    if not spec.presence_only and agent is None:
         # 3 ── Directory freshness. A stale directory record means Kyber cannot
         # confirm the person is still employed; privileged authority is
         # withdrawn until the reconciliation catches up.
@@ -622,7 +645,21 @@ async def _evaluate(request: Any, spec: _AccessSpec, trace: dict[str, Any]) -> K
     if requested_disclosure is not None and granted < requested_disclosure:
         raise _Denied("disclosure_exceeded", "Requested disclosure exceeds the effective ceiling")
 
-    # 11 ── Step-up.
+    # 11 ── Step-up. The agent has no passkey and no Google account to re-prove.
+    # Where a person must sign in again, it must hold the owner's approval of
+    # this exact request; drafting and dry-running a change needs neither.
+    if agent is not None:
+        if (
+            action_class in STEP_UP_ACTION_CLASSES or granted >= DisclosureLevel.D5_RAW_EVIDENCE
+        ) and agent.approval is None and not agent.preparing:
+            raise _Denied("approval_required", "The owner must approve this first")
+        return KyberAccessContext(
+            session=session, principal=principal, role_template_ids=template_ids,
+            capabilities=capabilities, granted_disclosure=granted, scope=scope,
+            environment=environment, capability=capability, tenant_id=requested_tenant,
+            stepped_up=True,
+        )
+
     needs_step_up = (
         requires_step_up(granted)
         or action_class in STEP_UP_ACTION_CLASSES
@@ -849,6 +886,44 @@ async def resolve_access_context(
     return context
 
 
+async def resolve_boundary_context(request: Any) -> KyberAccessContext:
+    """Identify the Kyber caller before route policy runs.
+
+    Route policy and the older operator guards read the caller from request
+    state, which nothing had set yet, so a signed-in operator looked anonymous
+    to both. This proves who is calling and attaches what they hold; it grants
+    nothing, and each route still authorizes itself. Only a refusal is recorded
+    here, because an admitted request is recorded by its own route.
+    """
+    spec = _AccessSpec(capability_id=SELF_CAPABILITY)
+    trace: dict[str, Any] = {"tenant_id": _requested_tenant(request)}
+    try:
+        try:
+            context = await _evaluate(request, spec, trace)
+        except _Denied as denied:
+            if denied.reason != "session_restricted":
+                raise
+            context = await _evaluate(request, replace(spec, presence_only=True), trace)
+            context.role_template_ids, context.capabilities = [], frozenset({SELF_CAPABILITY})
+            return context
+    except _Denied as denied:
+        await _emit_decision(_build_decision(
+            request, spec, trace=trace, reason=denied.reason, allowed=False,
+            extra={"reason": denied.code or denied.reason or "denied", "detail": denied.detail},
+        ))
+        raise _http_error(denied.reason or denied.code, denied.detail) from None
+
+    from ..sessions.step_up import step_up_service
+    from .scopes import access_scope_service
+
+    context.scope = await access_scope_service.current_scope(context.session.session_id)
+    if _agent_caller(request) is None:
+        context.stepped_up = (
+            await step_up_service.active_grant(context.session.session_id)
+        ) is not None
+    return context
+
+
 def require_kyber_access(
     capability: Optional[str] = None,
     *,
@@ -955,5 +1030,6 @@ __all__ = [
     "require_kyber_presence",
     "reset_providers",
     "resolve_access_context",
+    "resolve_boundary_context",
     "set_providers",
 ]

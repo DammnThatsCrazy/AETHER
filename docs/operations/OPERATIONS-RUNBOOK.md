@@ -63,7 +63,7 @@ source_hashes:
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:cdde8cc6eda9f517c804aa275ede16fb5332d30dcc9f5316d2dbe9e6bcaaa483"
+  "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
@@ -387,6 +387,7 @@ edge or IP rate limit:
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /v1/kyber/auth/login`, `GET /v1/kyber/auth/callback`, `POST /v1/kyber/workforce/invitations/accept`, `POST /v1/kyber/auth/bootstrap` | Kyber operator sign-in; each verifies the Google identity or invitation itself |
 | `POST /v1/tenants` | Public tenant sign-up |
 | `POST /v1/auth/register` | Email sign-up step 1 (send OTP) |
 | `POST /v1/auth/verify-email` | Email sign-up step 2 (verify OTP, create tenant) |

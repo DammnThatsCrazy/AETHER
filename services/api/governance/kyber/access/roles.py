@@ -44,6 +44,7 @@ RoleTemplateId = Literal[
     "designer",
     "security_auditor",
     "observer",
+    "platform_agent",
 ]
 
 _D = DisclosureLevel
@@ -133,6 +134,8 @@ _WORKFORCE_ADMIN = {
     "kyber.workforce.manage",
     "kyber.role.manage",
 }
+#: Held by the owner alone. The agent can never hold either.
+_AGENT_OWNER = {"kyber.agent.approve", "kyber.agent.manage"}
 
 
 ROLE_TEMPLATES: dict[str, RoleTemplate] = {
@@ -147,13 +150,16 @@ ROLE_TEMPLATES: dict[str, RoleTemplate] = {
                 | _ALL_COMMANDS
                 | _INCIDENT_WRITE
                 | _WORKFORCE_ADMIN
+                | _AGENT_OWNER
                 | {"kyber.platform.cost.read", "kyber.tenant.raw.read", "kyber.export.create"}
             ),
             max_disclosure=_D.D5_RAW_EVIDENCE,
             max_action_class=ACTION_CLASS_FLEET_DESTRUCTIVE,
             device_registration_days=90,
-            session_absolute_minutes=24 * 60,
-            session_idle_minutes=4 * 60,
+            # The owner stays signed in for a month of use. What a stolen cookie
+            # could do most harm with still needs a fresh sign-in (step-up).
+            session_absolute_minutes=30 * 24 * 60,
+            session_idle_minutes=7 * 24 * 60,
             step_up_minutes=15,
             may_approve_devices=True,
             description="Full operating authority. The one role that may approve "
@@ -181,6 +187,28 @@ ROLE_TEMPLATES: dict[str, RoleTemplate] = {
             may_approve_devices=False,
             description="Break-glass identity. Not for routine operation; every "
                         "use raises a critical alert and expires automatically.",
+        ),
+        RoleTemplate(
+            template_id="platform_agent",
+            display_name="Platform Agent",
+            access_roles=("olympus_operator",),
+            capabilities=frozenset(
+                _READ_EVIDENCE
+                | _ALL_COMMANDS
+                | _INCIDENT_WRITE
+                | {"kyber.platform.cost.read", "kyber.tenant.raw.read", "kyber.export.create"}
+            ),
+            # Reach, not permission: every change also needs an owner's approval
+            # of exactly that change (governance/kyber/agent/gate.py).
+            max_disclosure=_D.D5_RAW_EVIDENCE,
+            max_action_class=ACTION_CLASS_FLEET_DESTRUCTIVE,
+            device_registration_days=0,
+            session_absolute_minutes=0,
+            session_idle_minutes=0,
+            step_up_minutes=0,
+            presence_minutes=0,
+            description="The Olympus platform agent. Reads the whole system with "
+                        "its own key; changes only what the owner approved.",
         ),
         RoleTemplate(
             template_id="cto_engineering_command",
