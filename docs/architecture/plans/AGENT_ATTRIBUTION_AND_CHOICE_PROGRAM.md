@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; milestone 2 is waiting for the owner's review; nothing else built**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; session import approved 22 December 2026; the plans for milestones 3 and 4 and repairs 1b to 1d are waiting for the owner's review and none of them is built**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -362,6 +362,17 @@ Flight Recorder, Choice 360. L2 follows once the trust check passes.
 Each milestone has its own build plan, written after the one before it is
 reviewed. The first is [`AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md);
 the second is [`AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md`](AGENT_ATTRIBUTION_MILESTONE_2_PLAN.md).
+At the owner's request the next plans were written together:
+
+| Plan | Builds | Starts after |
+| --- | --- | --- |
+| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Its plan is approved |
+| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Milestone 3 is reviewed |
+| [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Its plan is approved |
+| [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
+| [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
+
+L2 to L6 have no plan yet. They wait for the trust check, which can change them.
 
 The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
 repair behind that number has landed.
@@ -560,7 +571,7 @@ Aether tells a tenant what is happening and how it knows. Kyber is where
 Olympus staff diagnose, repair and release it. An agent that helps run both
 needs an identity, limits, a way to be stopped, someone to answer to, and proof
 of what it did. The decisions below are the ones that need leaves unsettled.
-Every recommendation is a proposal until the owner accepts it. Only A4 and most of B1 are
+Every recommendation is a proposal until the owner accepts it. A4, most of B1 and a Kyber agent that touches A1 to A3 are
 built. "Today" was checked in the code on 22 December 2026.
 
 ### Who the agent is and what it may do
@@ -569,9 +580,9 @@ Needed before any agent operates Aether or Kyber.
 
 | # | Decision | Today | Recommendation |
 | --- | --- | --- | --- |
-| A1 | Which agent runs it | `services/agents` plans and dispatches fixed workers; no model call was found there. Coding sessions are separate | One operator agent on the existing agent layer, using the existing model runtime. Coding sessions stay a separate, recorded builder |
-| A2 | Its identity | Kyber recognizes only staff who sign in; agent routes use tenant credentials | Its own short-lived identity with a named responsible person. It never uses a person's login |
-| A3 | What it does alone | Kyber grades actions 0 to 5; no agent has a ceiling | Read and add notes (0, 1) at first. Retries (2) once earned. A person decides 3 and above, and every merge, release, payment and role change |
+| A1 | Which agent runs it | **Partly built.** Kyber admits one platform agent (`services/api/governance/kyber/agent/`). Which program acts as it is not decided | One operator agent on the existing agent layer, using the existing model runtime. Coding sessions stay a separate, recorded builder |
+| A2 | Its identity | **Built differently from the recommendation.** The platform agent has one permanent key. A person's login is not used | Its own short-lived identity with a named responsible person. It never uses a person's login |
+| A3 | What it does alone | **Built differently from the recommendation.** The platform agent may read and draft. Every change needs the owner's approval of that exact request, once | Read and add notes (0, 1) at first. Retries (2) once earned. A person decides 3 and above, and every merge, release, payment and role change |
 | A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back, close a repair or release the stop. A key could do all five before 22 December 2026 | Done |
 | A5 | Whose data it sees | Staff with tenant read access can search all tenants without giving a reason | One tenant at a time, masked, with a purpose and an end time. No search across tenants |
 | A6 | Instructions found in data | No rule in this program | Text from tenants, events, tickets and web pages is data. It never widens what the agent may do |
@@ -617,7 +628,7 @@ Needed before milestone 3.
 
 | Decision | Needed before |
 | --- | --- |
-| Review the built session import | Planning milestone 3 |
+| Review the plans for milestones 3 and 4 and repairs 1b to 1d | Building any of them |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register
