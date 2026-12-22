@@ -919,23 +919,36 @@ def register_middleware(app: FastAPI) -> None:
         from shared.graph.graph import set_communication_graph_access
         set_communication_graph_access(False)
 
+        from governance.kyber.agent import gate as kyber_gate
+
         # --- Auth (skip public paths) ---
-        if not _is_public_path(route_template):
+        if (
+            not _is_public_path(route_template)
+            and (request.method, route_template) not in kyber_gate.PREAUTH_ROUTES
+        ):
             try:
                 registry = get_registry()
-                context = await _authenticate_async(
+                # A Kyber session or the platform agent's key is its own
+                # credential; neither is an Aether tenant's API key.
+                kyber_caller = await kyber_gate.admit(request, route_template)
+                context = kyber_caller or await _authenticate_async(
                     request, registry.jwt_handler, registry.api_key_validator
                 )
             except AetherError as e:
                 return JSONResponse(status_code=e.code.value, content=e.to_dict())
             request.state.tenant = context
-            request.state.tenant_id = context.tenant_id
+            # On Kyber routes a tenant is only ever the one a scope names.
+            request.state.tenant_id = (
+                None if kyber_caller is not None and "/kyber" in route_template else context.tenant_id
+            )
             from shared.agent_communication.contracts import METADATA_PERMISSION
             try:
                 set_communication_graph_access(bool(context.has_permission(METADATA_PERMISSION)))
             except Exception:  # noqa: BLE001 - a context that cannot answer is a denial
                 set_communication_graph_access(False)
-            platform_operator = await is_platform_operator(context.tenant_id)
+            platform_operator = kyber_caller is not None or await is_platform_operator(
+                context.tenant_id
+            )
             request.state.platform_operator = platform_operator
             # PR 2 route policy hook (observe by default; enforced mode denies
             # unclassified / Kyber-mismatch / platform-operator routes). Never raises.
@@ -1172,7 +1185,16 @@ def register_middleware(app: FastAPI) -> None:
                     )
 
         # --- Execute request ---
-        response: Response = await call_next(request)
+        try:
+            await kyber_gate.begin(request)
+        except AetherError as e:
+            return JSONResponse(status_code=e.code.value, content=e.to_dict())
+        try:
+            response: Response = await call_next(request)
+        except Exception:
+            await kyber_gate.finish(request, None)
+            raise
+        await kyber_gate.finish(request, response.status_code)
         response = await _finalize_access_response(request, response)
 
         # --- Response headers ---
@@ -1464,8 +1486,10 @@ def _evaluate_kyber_capability(request: Request, path: str, pol) -> Optional[Aet
         declared = get_capability(capability)
     except Exception:
         declared = None
-    if declared is not None and declared.tenant_scoped:
-        # When the route names a tenant the scope must match it; otherwise the
+    opening_scope = (request.method, path) == ("POST", "/v1/kyber/scopes")
+    if declared is not None and declared.tenant_scoped and not opening_scope:
+        # Opening a scope cannot require one; its own dependency still checks
+        # the capability. When the route names a tenant the scope must match it; otherwise the
         # boundary can only require that SOME scope is active and leaves the
         # precise target to the route's own Kyber dependency, which knows the
         # resource the identifier belongs to.

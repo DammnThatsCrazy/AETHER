@@ -1092,6 +1092,12 @@ last tenant viewed. Selecting a tenant is navigation, never a grant: the
 backend's purpose-bound access scope still decides what a tenant read returns.
 The selection is remembered per browser (storage failures fall back to memory).
 
+The **Platform agent** page (`/platform-agent`, under Waiting on you) is where the
+owner approves or declines each change the agent asks for, connects it and cuts
+it off. It shows what Aether recorded beside the agent's own words, sends the
+recorded digest with the decision, and offers a fresh Google sign-in when the
+backend asks for one. A new key is held in memory and shown once.
+
 The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
 search over every tenant's entities (`/v1/kyber/graph/entities/search`), with
 the notice that each search and each entity opened is recorded in History.

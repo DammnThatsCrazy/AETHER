@@ -662,6 +662,10 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   person by the `agent_session_records` plane, and are deleted by the daily
   retention worker 90 days after the session's last event. `BaseRepository`
   shape (`short_lived`, hard delete).
+- `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
+  never the key) and `kyber_agent_actions` (each change the platform agent asked
+  for, who decided it and what came of it). Platform records, not tenant rows;
+  `BaseRepository` shape (`legal`, preserve).
 - `20261022_journey_handoffs` creates `journey_handoffs` (token hash only,
   tenant/app/journey bound, single-use state), owned by
   `repositories/journey_handoff_repo.py` with DDL parity tested.

@@ -18,6 +18,8 @@ source_hashes:
 
 ## Operator endpoints
 
+Tenant reads and actions apply to the tenant whose access scope you have open.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/kyber/measurement/campaign/fleet-health` | Fleet-wide resolution health |

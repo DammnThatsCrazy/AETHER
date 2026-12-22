@@ -387,6 +387,7 @@ edge or IP rate limit:
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /v1/kyber/auth/login`, `GET /v1/kyber/auth/callback`, `POST /v1/kyber/workforce/invitations/accept`, `POST /v1/kyber/auth/bootstrap` | Kyber operator sign-in; each verifies the Google identity or invitation itself |
 | `POST /v1/tenants` | Public tenant sign-up |
 | `POST /v1/auth/register` | Email sign-up step 1 (send OTP) |
 | `POST /v1/auth/verify-email` | Email sign-up step 2 (verify OTP, create tenant) |

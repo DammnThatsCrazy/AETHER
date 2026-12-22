@@ -134,6 +134,10 @@ and the tenant read as returned: pass / fail, readiness and blocking reasons are
 the server's, a missing run shows "No run" (never a pass), and a checkpoint
 read failure is named in the table rather than shown as no checkpoints.
 
+Kyber's Platform agent page (`/platform-agent`) renders `GET /v1/kyber/agent/actions`
+and `/keys` as returned. The agent's own words are labelled as its words, and an
+unknown outcome is shown as unknown, never as done.
+
 Settings → AI Agents reads no tenant data. Its harness list, earned status and
 config shapes are the generated agent catalog, built from the live MCP server.
 It never shows or stores a key.

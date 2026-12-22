@@ -27,8 +27,9 @@ This module is the missing executor. It is deliberately narrow:
   rather than silently defaulting to "sweepable".
 
 * **Evidence is never touched.** ``kyber_access_scopes``,
-  ``kyber_access_decisions``, ``kyber_authentication_events`` and
-  ``kyber_device_approval_events`` are ``retention_class: legal`` —
+  ``kyber_access_decisions``, ``kyber_authentication_events``,
+  ``kyber_device_approval_events``, ``kyber_agent_keys`` and
+  ``kyber_agent_actions`` are ``retention_class: legal`` —
   security evidence must outlive the session that produced it. They are listed
   in :data:`KYBER_EVIDENCE_TABLES` for assertion purposes and the policy guard
   refuses them independently: a sweeper that deletes evidence is far worse than
@@ -80,6 +81,8 @@ KYBER_EVIDENCE_TABLES: tuple[str, ...] = (
     "kyber_access_scopes",
     "kyber_access_decisions",
     "kyber_authentication_events",
+    "kyber_agent_keys",
+    "kyber_agent_actions",
 )
 
 #: Retention class this sweeper is allowed to act on. Anything else is skipped.

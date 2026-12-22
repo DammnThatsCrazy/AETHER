@@ -67,6 +67,10 @@ directory Kyber can no longer query.
    - disables role bindings and capability grants,
    - writes an audit record for each of the above.
 
+   A platform agent key the person created stops working at once, because the
+   key is only good while its founder is active. Another founder must connect
+   the agent again at `/platform-agent`.
+
    The response carries a structured report of exactly what was revoked. Read
    it — do not assume.
 

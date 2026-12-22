@@ -47,6 +47,7 @@ export {
   buildLoginUrl,
   sanitiseReturnTo,
   startLogin,
+  buildGoogleStepUpUrl,
   endSession,
   requestStepUpOptions,
   verifyStepUp,

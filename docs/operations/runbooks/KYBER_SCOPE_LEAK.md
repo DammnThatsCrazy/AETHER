@@ -49,6 +49,8 @@ Classify before you remediate — the responses are different.
 1. **Contain.** Revoke the implicated scopes and sessions:
    `DELETE /v1/kyber/scopes/{scope_id}`, then
    `POST /v1/kyber/auth/sessions/{session_id}/revoke`.
+   If the scope's `session_id` starts with `kak_`, the platform agent opened it:
+   cut the agent off at `/platform-agent`.
    For a suspected class A or B defect affecting a route, set
    `KYBER_BACKEND_AUTHZ_ENFORCED=true` if it is somehow off, and disable the
    implicated feature flag if one exists. Do not deploy a code fix yet.

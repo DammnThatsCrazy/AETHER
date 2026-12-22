@@ -494,6 +494,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis. Both Records are listed in `GET /v1/experience360/catalog` (`records`) and are named Access Kit reads (CLI, MCP, Node) |
 | `/v1/governed-reads/*` | GET | Governed reads (WO-09): source health, connection detail, coverage gaps, lineage traversal and graph changes, each rights-gated with its own state and limitations, and named Access Kit reads |
 | `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |
+| `/v1/kyber/agent/*` | GET/POST | Platform agent: its key (founder only) and the changes it asks the owner to approve |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |
 | `/v1/ml/predict` | POST | ML inference (single; 9 models: intent, bot, session, identity, journey, churn, LTV, anomaly, attribution) |
@@ -644,7 +645,10 @@ operator tenants (Olympus staff; see [Access Control](ACCESS-CONTROL.md#platform
 skip it, together with the burst limit and quota metering. The middleware
 resolves that operator status before the route policy, which admits only
 admins of platform operator tenants or Kyber operators to `/v1/admin/**` and
-`/v1/diagnostics/**`. See
+`/v1/diagnostics/**`. A Kyber session or the platform agent's key is checked before
+the API key, and an agent request that would change something is refused without
+the owner's approval of exactly that request
+([Kyber Access Control](../reference/source-of-truth/KYBER_ACCESS_CONTROL.md)). See
 [Model Extraction Defense](MODEL-EXTRACTION-DEFENSE.md) for full documentation.
 
 ## Multi-Model Intelligence Harness (0.1.0-alpha.0)

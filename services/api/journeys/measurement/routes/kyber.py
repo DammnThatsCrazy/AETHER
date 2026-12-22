@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Optional
 from uuid import uuid4
@@ -48,6 +49,11 @@ def _require_kyber_tenant(request: Request):
     if tenant is None:
         from shared.common.common import UnauthorizedError
         raise UnauthorizedError("Authentication required")
+    # A workforce operator belongs to no tenant: they act on the one whose
+    # purpose-bound scope they opened, and these handlers compare against it.
+    scope = getattr(getattr(request.state, "kyber_context", None), "scope", None)
+    if scope is not None:
+        return replace(tenant, tenant_id=scope.tenant_id)
     return tenant
 
 

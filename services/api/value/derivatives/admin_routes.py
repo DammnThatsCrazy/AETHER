@@ -33,7 +33,7 @@ def _gate(request: Request) -> None:
     # Canonical fail-closed operator check (replaces the never-set
     # is_platform_admin flag): only kyber:operator grant or the operator
     # tenant-id allowlist passes; Aether tenants (incl. Role.ADMIN) are denied.
-    if not _is_kyber_operator(tenant):
+    if not _is_kyber_operator(tenant, request=request):
         raise ForbiddenError("Kyber operator access required; Aether tenants may not access Kyber")
     tenant.require_permission(Permissions.DERIVATIVES_OPERATOR)
 

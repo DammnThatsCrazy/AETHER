@@ -10,7 +10,7 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
@@ -135,6 +135,21 @@ async def create_tenant(body: TenantCreate, request: Request):
         "status": "active",
     })
     return APIResponse(data=tenant).to_dict()
+
+
+@router.get("/tenants")
+async def list_tenants(
+    request: Request,
+    limit: int = Query(default=25, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    plan: Optional[str] = None,
+    status: Optional[str] = None,
+):
+    request.state.tenant.require_permission("admin")
+    require_platform_operator(request)
+    filters = {k: v for k, v in {"plan": plan, "status": status}.items() if v}
+    tenants = await _repo.find_many(filters=filters, limit=limit, offset=offset)
+    return APIResponse(data={"tenants": tenants, "total": await _repo.count(filters)}).to_dict()
 
 
 @router.get("/tenants/{tenant_id}")

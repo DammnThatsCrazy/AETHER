@@ -236,6 +236,10 @@ component.
 Matching scans the tenant's rows of each table. That is acceptable for a
 background DSR job, but its cost grows with the tenant's data in those domains.
 
+`kyber_agent_keys` and `kyber_agent_actions` hold the platform owner's decisions
+and are kept as legal evidence, so no component erases them. A requested change
+may name a tenant or an id in its path or body; that copy stays with the decision.
+
 Three policies were corrected while closing these gaps:
 `agent_correlation_account_bindings` maps the tenant's own provider accounts
 (configuration, not subject data), whereas an origin account mapping names a

@@ -72,6 +72,10 @@ All endpoints require an API key passed as:
 - Header: `Authorization: Bearer <api-key>`
 - Or query parameter: `?apiKey=<api-key>`
 
+Kyber routes take a workforce session cookie instead, or the platform agent's
+`X-Kyber-Agent-Key`. See
+[Kyber Access Control](source-of-truth/KYBER_ACCESS_CONTROL.md).
+
 Public paths (`/`, `/health`, `/v1/health`, `/v1/metrics`, `/docs`,
 `/openapi.json`, `/redoc`) bypass authentication and rate limiting.
 `/v1/status/history` is public too; it bypasses API-key auth and the plan
@@ -184,7 +188,7 @@ ROUTE_POLICY_PLATFORM_OPERATOR_REQUIRED` when the registry is enforced.
 Handlers that act on another tenant or on process-global state also check for a
 platform operator themselves, so the rule holds when the registry only
 observes: tenant create/read/update, admin API-key mint/list/revoke, tenant
-deactivation and deletion, the cross-tenant delivery job list, the overage
+deactivation and deletion, the tenant list, the cross-tenant delivery job list, the overage
 cycle, `PUT /v1/fraud/config`, `POST /v1/web3/seed`, `GET
 /v1/lake/quality/{domain}`, `POST /v1/onchain/listener/configure`, `POST
 /v1/x402/graph/snapshot`, `GET /v1/cis/health/global`, the global asset-registry
@@ -195,6 +199,12 @@ observability metrics). Admin billing routes,
 SDK drift analysis, the SDK fleet read and CIS tenant governance accept another
 tenant's id only from a platform operator. A tenant manages its own account
 through `/v1/me/*`, `/v1/account/*` and `/v1/billing/*`.
+
+### Listing tenants
+
+`GET /v1/admin/tenants?limit=&offset=&plan=&status=` returns
+`{"tenants": [...], "total": n}` to a platform operator, newest first. `limit`
+is 1 to 200 and defaults to 25.
 
 ### Administrative tenant cleanup
 
