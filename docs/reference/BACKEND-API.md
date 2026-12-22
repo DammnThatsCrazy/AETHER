@@ -50,11 +50,11 @@ source_hashes:
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:8ea4b1e6b1d5bc6f0376756626e4ce5a72c63db423f16315a9ba86e69fdbc471"
-  "services/api/graph/": "sha256:4368908b17ef68982e353d91088bbed8ded53354dea89c914f1936978f8255cf"
+  "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:0c7cf96e092e3b436a178f6e2e4e9f498649c5c32604e3e3907f2f84c51c4270"
-  "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
+  "services/api/intelligence/": "sha256:2157abd0abbd4df777b7d3eb7bd87a896e76503aa32a01ad25c294efeafbc394"
+  "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
   "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
@@ -7264,7 +7264,7 @@ own linked subjects and never writes graph truth. Responses follow
 | POST | `/v1/social360/propagation/runs` | Compute one run for `window_start`..`window_end` (optional `instrument_keys`, `channels`, `exposure_window_seconds`, `max_hops`, `include_live`). Returns one episode per instrument and side: first-entry adopters, evidence-backed exposure paths, separate reach/radius/breadth/velocity/lag metrics, an exposed-vs-unexposed baseline, coordination signals, and an inferred `organic` / `viral` / `coordinated` / `insufficient_data` classification. `include_live` first syncs the tenant's linked accounts through rights admission. Runs use only fills admitted under a grant; others are excluded and reported as `unadmitted_fills_excluded` |
 | POST | `/v1/social360/propagation/subjects/{subject_id}/summary` | Profile360 view of one subject inside the same run: episodes seeded or joined, and inbound and outbound paths |
 | GET | `/v1/social360/propagation/runs` | Saved runs of the tenant (runs created with `save=true`), newest first |
-| GET | `/v1/social360/propagation/runs/{run_id}` | One saved run with `stale` and `stale_reasons`: `source_grant_revoked` when a grant behind one of its fills is no longer active, `linked_population_changed` when links were added, revoked or reassigned. `404` for another tenant's run |
+| GET | `/v1/social360/propagation/runs/{run_id}` | One saved run with `stale` and `stale_reasons`: `source_grant_revoked` when a grant behind one of its fills is no longer active, `linked_population_changed` when links were added, revoked or reassigned, `algorithm_changed` when an earlier version of the calculation made it. `404` for another tenant's run |
 | POST | `/v1/social360/propagation/runs/{run_id}/recompute` | Run the saved query again over current inputs and save the new run with `supersedes` set. When the result is unchanged (same `run_id`) nothing is superseded; the saved run's provenance (`grant_refs`, `population_digest`) is refreshed in place if it moved, so its staleness clears |
 
 

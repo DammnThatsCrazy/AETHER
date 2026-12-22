@@ -64,7 +64,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
-  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/repositories/repos.py": "sha256:05b133e1484a30f69a16b97c8fab1f0a50e7ebfb993c2bd8f5bb49d610f36cd1"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -777,6 +777,29 @@ Behavior snapshots and Value 360 activity need nothing: snapshots do not hold
 permission results, and Value 360 activity is computed on every read. A fund
 trace stored before transfers were followed by ID shows `partial: null`; run the
 trace again to replace it.
+
+### Recompute saved propagation runs
+
+When the propagation calculation changes (`ALGORITHM_VERSION` in
+`services/api/intelligence/propagation/contracts.py`), a run saved by the earlier
+version is still returned, with `stale: true` and the reason
+`algorithm_changed`. Nothing is recomputed by itself. For each tenant, with the
+tenant's own credential:
+
+1. List the saved runs: `GET /v1/social360/propagation/runs`.
+2. Read each one: `GET /v1/social360/propagation/runs/{run_id}`.
+3. For each run with the reason `algorithm_changed`:
+   `POST /v1/social360/propagation/runs/{run_id}/recompute`. This saves a new run
+   with `supersedes` set to the old one, and counts as usage. The old run stays
+   as a record of what was shown.
+
+The list holds the newest 100 runs. A new run uses the fills and links of today,
+so it can also differ because those changed.
+
+Graph layer counts are computed on every read, so they need no recompute. After
+the change that stopped counting cluster membership as human contact, expect the
+`H2H` count to drop and `EXCLUDED` to rise by the same number. Compare trends
+only from that deployment on.
 
 The catalog observer is independent from tenant telemetry collection. It reads
 the public xAI Marketplace JSON-LD index every six hours by default (override

@@ -23,10 +23,10 @@ reviewed_source_commits:
   - commit: "2db88c7cc"
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "packages/shared/graph-contract.ts": "sha256:dd7dccadacc923dfcfebdcc6474c71cb4f7c9cb05aa2355b5b2fb6e2a8035bba"
+  "packages/shared/graph-contract.ts": "sha256:e1bce032dd577cafeacc0827bd206d334c3c78d1a83365b699a8e2031ceed6bf"
   "services/api/graph/risk_overlay/": "sha256:80c1285d591d44fbeca5345f68d6806b7976d974d4887564ba8cb853d43446ac"
   "services/api/intelligence/fraud_networks/": "sha256:d5e8c0a0e46b89c971588b052c48eb357e6187f5d10b5863f902b1a5d77a4240"
-  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/repositories/repos.py": "sha256:05b133e1484a30f69a16b97c8fab1f0a50e7ebfb993c2bd8f5bb49d610f36cd1"
   "services/api/value/flow_trace/": "sha256:bb471b2e13c7732d46405320bf337cd143d604904c83b6fab5cbd4aebda7f059"
 ---
 

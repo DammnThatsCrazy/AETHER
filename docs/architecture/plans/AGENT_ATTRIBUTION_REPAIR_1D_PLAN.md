@@ -53,7 +53,7 @@ canonical_owner: backend@aether
 
 **Interfaces:** `ALGORITHM_VERSION` becomes `1.1.0`. A saved run from an older version adds the stale reason `algorithm_changed`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 def test_an_unrelated_exposure_leaves_the_radius_unknown():   # None before and after
@@ -67,24 +67,24 @@ def test_a_related_exposure_still_gives_a_radius():           # control
 async def test_a_run_saved_by_the_old_version_is_out_of_date(): ...
 ```
 
-- [ ] Fix: exposure is known for an episode only when an exposure starts from one of its adopters or reaches one. The baseline uses the same time window as the adopters. Sort exposures by parsed time.
-- [ ] Commit: `fix: keep spread measurements stable`
+- [x] Fix: exposure is known for an episode only when an exposure starts from one of its adopters or reaches one. The baseline uses the same time window as the adopters. Sort exposures by parsed time.
+- [x] Commit: `fix: keep spread measurements stable`
 
 ### Task 2: Remove the unused contagion helper (G02, G03)
 
 **Files:** Modify `services/api/intelligence/agent_behavior/population.py`, `services/api/tests/agent/test_agent_behavior_advanced.py`, and docs that name it.
 
-- [ ] Search again for callers, including names built at run time. Stop and report if there is one.
-- [ ] Remove the function and its test. Leave the separate social and risk features that also use the word.
-- [ ] Commit: `chore: remove the unused contagion helper`
+- [x] Search again for callers, including names built at run time. Stop and report if there is one.
+- [x] Remove the function and its test. Leave the separate social and risk features that also use the word.
+- [x] Commit: `chore: remove the unused contagion helper`
 
 ### Task 3: Stop counting cluster membership as contact (G04)
 
 **Files:** Modify `services/api/shared/graph/relationship_layers.py`. Test `services/api/tests/graph/`.
 
-- [ ] Tests: a cluster link is not in the human-to-human count; a real human-to-human link still is (control); the cluster page and a person's own graph still show the link.
-- [ ] Fix: classify `MEMBER_OF_CLUSTER` as `EXCLUDED`. Check every reader of the layer, including campaign attribution and agent routes.
-- [ ] Commit: `fix: stop counting cluster membership as human contact`
+- [x] Tests: a cluster link is not in the human-to-human count; a real human-to-human link still is (control); the cluster page and a person's own graph still show the link.
+- [x] Fix: classify `MEMBER_OF_CLUSTER` as `EXCLUDED`. Check every reader of the layer, including campaign attribution and agent routes.
+- [x] Commit: `fix: stop counting cluster membership as human contact`
 
 ### Task 4: Reach every agent after a restart (WO-88)
 
@@ -92,7 +92,7 @@ async def test_a_run_saved_by_the_old_version_is_out_of_date(): ...
 
 **Interfaces:** Produces `BehaviorRotationRepository.position() -> tuple[str, str] | None` and `advance(expected, new) -> bool`. `PassReport` adds `agents_total` and `agents_not_reached`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 async def test_a_restart_continues_after_the_last_finished_agent(): ...
@@ -105,11 +105,11 @@ async def test_one_failing_agent_does_not_stop_the_position(): ...
 def test_tenants_still_take_turns():      # control
 ```
 
-- [ ] Fix: save the position after each agent finishes, only if it is still the one that was read. Order agents the same way every time, so a removed one still has a place. Four passes of 500 reach 2,000 agents a day; above that, the report says who was missed. Raising the size is a separate choice.
-- [ ] Commit: `fix: continue the daily behavior job after a restart`
+- [x] Fix: save the position after each agent finishes, only if it is still the one that was read. Order agents the same way every time, so a removed one still has a place. Four passes of 500 reach 2,000 agents a day; above that, the report says who was missed. Raising the size is a separate choice.
+- [x] Commit: `fix: continue the daily behavior job after a restart`
 
 ### Task 5: Recompute and evidence (WO-81)
 
-- [ ] On local synthetic data, recompute saved propagation runs and graph counts, and record before and after. Write the steps for other environments; running them there needs a separate go-ahead.
-- [ ] Run the packaged checks. Expected: R11 to R13, G04 and the capacity model pass; G02 and G03 are recorded as withdrawn; no check that passed before fails.
+- [x] On local synthetic data, recompute saved propagation runs and graph counts, and record before and after. Write the steps for other environments; running them there needs a separate go-ahead.
+- [x] Run the packaged checks. Expected: R11 to R13, G04 and the capacity model pass; G02 and G03 are recorded as withdrawn; no check that passed before fails.
 - [ ] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.

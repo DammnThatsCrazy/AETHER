@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 to 4 and repairs 1b and 1c built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 to 4 and repairs 1b, 1c and 1d built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -58,7 +58,7 @@ acceptance evidence.
 
 ### Open defects
 
-Rows marked "fixed" were repaired by milestone 1 or repair 1c; repair 1b is reported under its own heading. "Live" means a mounted route, provider or scheduled job reaches the code in the
+Rows marked "fixed" were repaired by milestone 1 or repair 1c; repairs 1b and 1d are reported under their own headings. "Live" means a mounted route, provider or scheduled job reaches the code in the
 source tree. It says nothing about a deployed environment.
 
 | Check | Order | Defect | Reach |
@@ -82,7 +82,7 @@ source tree. It says nothing about a deployed environment.
 | G04 | WO-76 | Cluster membership counts as a human-to-human interaction | Live: graph layer counts |
 | R11, R12, R13 | WO-86 | Episode radius, baseline cohort and exposure choice are unstable | Live: propagation service |
 | Capacity model | WO-88 | A restart sends the daily behavior job back to its first 500 agents | Live where the job flag is on |
-| G02, G03 | WO-78 | A later or unrelated delegation changes an adoption link | **No caller**: `population.contagion` |
+| G02, G03 | WO-78 | A later or unrelated delegation changes an adoption link | **No caller**: `population.contagion`, removed by repair 1d |
 
 R06 assumes an order ID is local to its source. A shared transaction reference
 from an authoritative system would justify merging.
@@ -128,8 +128,7 @@ would reveal how much they did. The agent's own page still shows every task to
 people permitted to see it.
 
 1a goes first because it can show one person another person's work. The four
-are otherwise independent. In 1d, `contagion` either gains a real consumer or
-is removed; repairing an unused helper is not a goal. In 1b, connect the
+are otherwise independent. In 1b, connect the
 snapshot delete to an operator path or correct the storage policy's claim.
 
 **1b is built.** Its eight checks pass. The snapshot delete is now a route for a
@@ -153,6 +152,26 @@ Behavior snapshots hold no permission result, so their version stays: a new one
 would store each day twice. Value 360 activity is computed on every read. The
 steps for other environments are in the operations runbook; running them there
 needs a separate go-ahead.
+
+**1d is built.** R11 to R13, G04 and the capacity model pass, and no check that
+passed before fails. G02 and G03 are withdrawn: they test `contagion`, which
+nothing used, so it was removed. The packaged edge-layer inventory now differs
+for `MEMBER_OF_CLUSTER`, which is the change itself. On local synthetic data,
+with runs saved by the previous code:
+
+| Saved result | Before | After |
+| --- | --- | --- |
+| Two adopters, exposure window one hour, one exposure a day later | Exposed group 2 | Exposed group 1 |
+| Two exposures, one timed in another time zone | First exposure `later` | First exposure `earlier` |
+| One exposure between two people who did not adopt | Radius 0 | Radius unknown |
+| One ordinary exposure | Radius 1, exposed group 1 | The same |
+| Graph with three cluster memberships and one human link | 4 human links | 1 human link, 3 not counted |
+| Daily job, 2,001 agents, restarted before each of five passes | 500 reached | 2,001 reached |
+
+A run saved by the earlier version is marked out of date until someone
+recomputes it; the earlier run stays. Graph counts are computed on every read.
+The steps for other environments are in the operations runbook; running them
+there needs a separate go-ahead.
 
 **Exit:** each repair ships a test that fails before the fix and a positive
 control; all 23 checks pass; stored results that change are recomputed (WO-81).
@@ -410,11 +429,11 @@ At the owner's request the next plans were written together:
 | [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; the owner compared 30 decisions and found no wrong claim |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Built 22 December 2026 |
-| [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
+| [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Built 22 December 2026 |
 
 L2 to L6 have no plan yet. The trust check passed and changed none of them.
 
-The remaining repair (1d) runs beside L1. A lens shows a number only once the
+All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.
 
 **Our own sessions.** New sessions only, and none from before collection

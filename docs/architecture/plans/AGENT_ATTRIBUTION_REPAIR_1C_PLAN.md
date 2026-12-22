@@ -54,7 +54,7 @@ canonical_owner: backend@aether
 
 **Interfaces:** Produces `action_keys(facts: Iterable[AgentFact]) -> dict[str, tuple | None]`, from event ID to key. It replaces each direct use of `economic_key` outside `work_scope.py`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 def test_two_deployments_reusing_an_order_id_are_two_actions(): ...
@@ -65,14 +65,14 @@ def test_started_authorized_settled_is_one_action():        # control
 def test_input_order_changes_nothing(): ...
 ```
 
-- [ ] Fix: add the deployment to the key; choose the final report with `fact_order`, not text order.
-- [ ] Commit: `fix: tell apart actions that reuse an order ID`
+- [x] Fix: add the deployment to the key; choose the final report with `fact_order`, not text order.
+- [x] Commit: `fix: tell apart actions that reuse an order ID`
 
 ### Task 2: One currency per limit (R09)
 
 **Files:** Modify `services/api/actions/delegation/authority_boundary.py`. Test `services/api/tests/agent/test_agent_behavior_authority.py`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 def test_yen_spent_earlier_does_not_use_up_a_dollar_limit(): ...
@@ -82,8 +82,8 @@ def test_a_limit_without_a_stated_currency_is_noted():               # note "lim
 def test_currency_codes_match_in_any_letter_case(): ...
 ```
 
-- [ ] Fix: add only earlier spends in the same currency. When an unknown-currency spend could have broken the limit, the result is `unknown`, not `inside`.
-- [ ] Commit: `fix: check a daily limit in one currency`
+- [x] Fix: add only earlier spends in the same currency. When an unknown-currency spend could have broken the limit, the result is `unknown`, not `inside`.
+- [x] Commit: `fix: check a daily limit in one currency`
 
 ### Task 3: Follow every transfer (WO-45, WO-46)
 
@@ -91,7 +91,7 @@ def test_currency_codes_match_in_any_letter_case(): ...
 
 **Interfaces:** Nodes add `received_by_asset` and `sent_by_asset` (`dict[str, str]`, exact decimals). Paths fill `path_edges` with transfer IDs in order and add `amounts` (one `{transfer_id, asset_id, amount}` per step). The result adds `partial` and `partial_reasons`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 async def test_two_transfers_between_the_same_pair_total_30(order):   # both orders
@@ -105,9 +105,9 @@ async def test_too_many_paths_stops_and_says_partial(): ...           # limit 50
 async def test_one_transfer_downstream():                             # control
 ```
 
-- [ ] Fix: track visited transfers by ID, use `Decimal`, and build each path from the steps actually followed. The transfer time is when Aether recorded it, so do not claim payment order from it.
-- [ ] Check the readers of these totals: risk scoring in `scoring.py`, the risk overlay, `risk360/provider.py`.
-- [ ] Commit: `fix: trace every transfer by its own ID and asset`
+- [x] Fix: track visited transfers by ID, use `Decimal`, and build each path from the steps actually followed. The transfer time is when Aether recorded it, so do not claim payment order from it.
+- [x] Check the readers of these totals: risk scoring in `scoring.py`, the risk overlay, `risk360/provider.py`.
+- [x] Commit: `fix: trace every transfer by its own ID and asset`
 
 ### Task 4: Count each model call once and keep what came back (WO-66, WO-67)
 
@@ -115,7 +115,7 @@ async def test_one_transfer_downstream():                             # control
 
 **Interfaces:** `ModelResponse.model` becomes the returned model, or the requested one when none came back. It adds `requested_model: str | None`, `response_id: str | None`, `endpoint: str | None`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 def test_a_summary_and_its_calls_count_as_30_tokens(): ...
@@ -128,12 +128,12 @@ async def test_the_requested_model_is_kept_beside_it(): ...
 async def test_a_reply_that_names_no_model_uses_the_requested_one(): ...
 ```
 
-- [ ] Fix, then search every reader of `ModelResponse.model`. Price and limit lookups use `requested_model`.
-- [ ] Commit: `fix: count each model call once and keep the returned model`
+- [x] Fix, then search every reader of `ModelResponse.model`. Price and limit lookups use `requested_model`.
+- [x] Commit: `fix: count each model call once and keep the returned model`
 
 ### Task 5: Recompute and evidence (WO-81)
 
 - [x] List the stored results these repairs change: behavior snapshots, risk assessments, Value 360 activity. Raise their version numbers so old results are not read as new.
 - [x] Recompute them on local synthetic data and record before and after. Write the steps for other environments; running them there needs a separate go-ahead.
 - [x] Run the packaged checks. Expected: R05, R06, R09, the flow probe and the model probe pass; no check that passed before fails.
-- [ ] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.
+- [x] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.
