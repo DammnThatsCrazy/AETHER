@@ -7,6 +7,66 @@ import { api } from '@aether-app/lib/api/endpoints';
 import { useGraphData, useGraphZoom } from '@aether-app/features/graph/use-graph-data';
 
 describe('canonical graph exploration hook', () => {
+  it('keeps a cluster link on the graph and in the human view, without calling it human contact', async () => {
+    const queryLatest = vi.fn().mockResolvedValue({
+      contract_version: '1',
+      query_id: 'query-1',
+      normalized_context: {
+        version: '1',
+        scope: { tenant_id: 'tenant-authority', surface: 'graph' },
+        temporal: { mode: 'window', field: 'occurred_at', timezone: 'UTC' },
+      },
+      data: {
+        nodes: [
+          { id: 'human-1', kind: 'User', label: 'Human one', properties: {} },
+          { id: 'agent-1', kind: 'Agent', label: 'Agent one', properties: {} },
+        ],
+        edges: [
+          { id: 'edge-2', type: 'MEMBER_OF_CLUSTER', from: 'human-1', to: 'cluster-1', directed: true, properties: {} },
+          {
+            id: 'edge-1',
+            type: 'DELEGATES',
+            from: 'human-1',
+            to: 'agent-1',
+            directed: true,
+            properties: {},
+          },
+        ],
+      },
+      completeness: { complete: true, sampled: false, truncated: false },
+      truth: { overall_state: 'ready', dimensions: [], freshness_watermark: '2026-07-28T00:00:00Z' },
+      applicability: { entries: [] },
+      execution: { duration_ms: 2, cache_status: 'miss', adapters: ['graph'] },
+      warnings: [],
+    });
+    const client = { queryLatest } as unknown as ExplorationClient;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GraphContextProvider
+        scope={{
+          tenant_id: 'tenant-authority',
+          workspace_id: 'workspace-authority',
+          environment_id: 'environment-authority',
+        }}
+        surface="graph"
+        client={client}
+      >
+        {children}
+      </GraphContextProvider>
+    );
+
+    const { result } = renderHook(() => useGraphData(), { wrapper });
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.nodes.map(node => node.id)).toEqual(['human-1', 'agent-1']);
+    const shown = () => result.current.edges.map(edge => edge.id).sort();
+    expect(shown()).toEqual(['edge-1', 'edge-2']);
+    expect(result.current.edges.find(edge => edge.id === 'edge-2')?.interactionClass).toBe('GROUP');
+    act(() => result.current.setActiveLayer('H2H'));
+    expect(shown()).toEqual(['edge-2']);
+    act(() => result.current.setActiveLayer('H2A'));
+    expect(shown()).toEqual(['edge-1']);
+  });
+
   it('uses provider tenant authority and maps the confirmed graph adapter shape', async () => {
     const queryLatest = vi.fn().mockResolvedValue({
       contract_version: '1',

@@ -13,7 +13,7 @@ from intelligence.agent_behavior.dynamics import (
 from intelligence.agent_behavior.facts import normalize_rows
 from intelligence.agent_behavior.model import build_behavior_model
 from intelligence.agent_behavior.population import (
-    adversarial_signals, behavioral_syndicates, contagion, demand_graph, identity_discontinuity,
+    adversarial_signals, behavioral_syndicates, demand_graph, identity_discontinuity,
     market_compatibility, strategic_episodes, swarm_episodes,
 )
 from intelligence.agent_behavior.responsibility import infer_influence
@@ -156,17 +156,11 @@ def test_gs_b_swarm_demand_and_market():
     assert signals_from_adversarial(FIXTURE["tenant_id"], "gsb-swarm-root", adv)[0].risk_dimension == "security"
 
 
-def test_syndicates_are_similarity_not_control_and_contagion_follows_edges():
+def test_syndicates_are_similarity_not_control():
     models = [build_behavior_model(facts(*[("agent_tool_invocation_observed", a, {"toolName": "scan", "status": "succeeded"})] * 6,
                                          tenant=T), a) for a in ("s1", "s2", "s3")]
     [syn] = behavioral_syndicates(models)
     assert syn["members"] == ["s1", "s2", "s3"] and syn["implies_common_control"] is False
-    fs = facts(("agent_tool_invocation_observed", "p", {"toolName": "new"}),
-               ("agent_subagent_spawned", "p", {"parentAgentId": "p", "childAgentId": "k"}),
-               ("agent_tool_invocation_observed", "k", {"toolName": "new"}),
-               ("agent_tool_invocation_observed", "z", {"toolName": "new"}))
-    cg = contagion(fs, "new")
-    assert cg["linked_adoptions"] == ["k"] and cg["linked_share"] == 1.0 and cg["adopters"] == 3
 
 
 def test_strategic_negotiation_market_and_discontinuity():

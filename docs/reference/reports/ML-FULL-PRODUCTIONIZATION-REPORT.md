@@ -16,7 +16,7 @@ source_hashes:
   "infra/local/docker-compose.yml": "sha256:71bfda6ac3eb75b3f568828ab1246405f239e94f5b6d5481880dc2c6084a52b0"
   "services/ml/common/artifact_registry.py": "sha256:5c20f5bd0fdd0d98c8ded43a5e1b470372097d252f3646187840550c8926ea83"
   "services/ml/common/feature_contracts.py": "sha256:42b763eaa9d0cd71191a3ab3b7b58f03c5176deff6c550979272449cc671bd99"
-  "services/ml/common/model_registry.py": "sha256:6b27000fbdabb8c3c614157cddd68e1ee45da6c1d729a41287c644c5e4d1b113"
+  "services/ml/common/model_registry.py": "sha256:2c9c61b4b054676d7342e41c9899aa8fcd36b7e858ac35b885c49f1dd89f00dd"
   "services/ml/docker/Dockerfile": "sha256:dd379b3e4129fbe375350003b2061ce0db3f96c50b7c4cea8b9b1714d3923355"
   "services/ml/serving/src/api.py": "sha256:6f4245be3d28dd75a1ba1495252ec6418cd66e28b13d7f2de9c1e26fe6443147"
 ---

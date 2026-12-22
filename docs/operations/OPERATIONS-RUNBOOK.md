@@ -64,7 +64,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
-  "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
+  "services/api/repositories/repos.py": "sha256:37dbf1f8d17f7aa2cd1a916c6069d695d31c404c0edbc42c708f979734500140"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
@@ -707,7 +707,7 @@ FEATURE_TENANT_SURFACES=true   → mounts services/api/tenancy/surfaces router a
 FEATURE_AGENT_COMMUNICATIONS=true → mounts services/api/actions/agent_communication router at /v1/agent-communications (WO-15; on in staging, off in production until the WO-15 staging pass). AGENT_COMMUNICATIONS_MAX_PAYLOAD_BYTES (default 262144) caps a stored body; a larger one keeps its fingerprint only and is recorded not_captured / outside_capture_coverage. AGENT_COMMUNICATIONS_TRANSLATION_MODEL (default empty: translation off) names the model-registry model used for literal translation; the tenant must be entitled to it and every call reserves and settles against the tenant's model token budget. AGENT_COMMUNICATIONS_RETENTION_PRESET (metadata_only, bodies_7d, bodies_30d default, bodies_90d) sets how long bodies are kept; run POST /v1/agent-communications/retention/apply (admin) per tenant to delete expired bodies and their translations; when the response has complete: false, call it again with the returned cursor until it is complete. Active legal holds on agent_communication_payloads or agent_communication_translations (or tenant-wide holds) keep what they cover; the response counts bodies_held and translations_held and lists the legal_holds, and a held body or translation is deleted by the first sweep after its hold is released (pass translation_cursor back with cursor when a run is incomplete). Alert AgentCommunicationOffRosterContact (info) fires when a structural analysis finds an agent messaging a peer outside its run's declared tree; review the contacts in GET /v1/agent-communications/analysis — nothing is blocked
 FEATURE_TRADING_OBSERVABILITY=true → mounts services/api/connectors/external_account_observability/trading_routes at /v1/observability/external-accounts/trading-observations[/batch|/coverage], /v1/web3/trading-platforms, /v1/web3/classify/trading-platform, /v1/integrations/connectors/dune/platform-feed[/refresh|/schedule|/rollback|/revoke], /v1/profile/{id}/trading-activity, /v1/profile/{id}/agent/trading and the admin registry at /v1/admin/trading-platforms (WO-18; on in staging, off in production). FEATURE_TRADING_PLATFORM_LABELS=true additionally shows platform labels and enables the hourly Dune label refresh in the dune_polling worker; it has no effect while FEATURE_TRADING_OBSERVABILITY is off
 AGENT_SESSION_IMPORT_ENABLED=true → mounts services/api/actions/agent_sessions router at /v1/agent-sessions (signed-in people only; development only, off in staging and production); the daily retention worker deletes each record 90 days after its session's last event
-CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (read only; development only, off in staging and production). When it is off, the catalog leaves the surface out and its frames return 404
+CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (read only; development only, off in staging and production), and turns on three in-app alerts about agent choices, which never leave Aether. When it is off, the catalog leaves the surface out and its frames return 404
 AETHER_PATTERN_DISCOVERY_ENABLED=true → mounts services/api/intelligence/pattern_discovery routers at /v1/intelligence/patterns, /v1/kyber/patterns and the /v1/profile|agent|risk360/.../patterns sections
 PATTERN_DISCOVERY_SCHEDULER_ENABLED=true (default) → the pattern_discovery_sweep worker (materializer role) enqueues one pattern_discovery.run job per tenant every PATTERN_DISCOVERY_INTERVAL_MINUTES; inert while AETHER_PATTERN_DISCOVERY_ENABLED is off
 AETHER_PATTERN_NOTIFICATIONS_ENABLED=true (default) → a run that surfaces high or critical patterns raises one in-app notification per tenant per day (category pattern_discovery)
@@ -743,6 +743,63 @@ via the shared durable store (`agent_deployments` / `agent_deployment_audit`
 tables — run Alembic migrations first in hosted modes). Disable by clearing
 the flags and restarting; registry data is preserved. See
 `docs/reference/source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md` for the full runbook.
+
+### Recheck stored permission findings
+
+When the agent permission check changes, a finding stored by the earlier check
+stays in `risk_signals` and keeps counting in the agent's risk. Its
+`detector_version` differs from `AUTHORITY_VERSION` in
+`services/api/intelligence/risk360/agent_behavior_signals.py`. Run this once per
+tenant after deploying such a change, from `services/api`, with the environment's
+own settings:
+
+```bash
+python -m intelligence.agent_behavior.recompute --tenant <tenant>
+python -m intelligence.agent_behavior.recompute --tenant <tenant> --apply
+```
+
+1. Back up `risk_signals`: `--apply` deletes the earlier findings that the
+   current check no longer makes.
+2. The first command only counts. `superseded` is the number of earlier findings.
+3. The second judges each earlier finding again, over everything the agent
+   reported. A finding that still holds takes the current version (`confirmed`).
+   One that does not is removed (`removed`). The agent, and the canonical Agent
+   that holds a copy, are then assessed again.
+4. `not_rechecked` findings stay as they are, because the agent has more than
+   20,000 reports, a cited event is no longer stored, or the binding of a copy is
+   gone. A person has to judge them.
+5. If old events have been deleted from the store, earlier spends of the same day
+   may be missing. Compare `removed` with the backup before you delete it.
+
+Earlier assessments stay as history. The command sends no alert. If it stops
+half-way, run it again.
+Behavior snapshots and Value 360 activity need nothing: snapshots do not hold
+permission results, and Value 360 activity is computed on every read. A fund
+trace stored before transfers were followed by ID shows `partial: null`; run the
+trace again to replace it.
+
+### Recompute saved propagation runs
+
+When the propagation calculation changes (`ALGORITHM_VERSION` in
+`services/api/intelligence/propagation/contracts.py`), a run saved by the earlier
+version is still returned, with `stale: true` and the reason
+`algorithm_changed`. Nothing is recomputed by itself. For each tenant, with the
+tenant's own credential:
+
+1. List the saved runs: `GET /v1/social360/propagation/runs`.
+2. Read each one: `GET /v1/social360/propagation/runs/{run_id}`.
+3. For each run with the reason `algorithm_changed`:
+   `POST /v1/social360/propagation/runs/{run_id}/recompute`. This saves a new run
+   with `supersedes` set to the old one, and counts as usage. The old run stays
+   as a record of what was shown.
+
+The list holds the newest 100 runs. A new run uses the fills and links of today,
+so it can also differ because those changed.
+
+Graph layer counts are computed on every read, so they need no recompute. After
+the change that stopped counting cluster membership as human contact, expect the
+`H2H` count to drop and `EXCLUDED` to rise by the same number. Compare trends
+only from that deployment on.
 
 The catalog observer is independent from tenant telemetry collection. It reads
 the public xAI Marketplace JSON-LD index every six hours by default (override

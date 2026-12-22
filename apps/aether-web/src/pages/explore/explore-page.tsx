@@ -6,7 +6,7 @@ import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { ExploreAdvancedView } from './explore-advanced-view';
 import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
-import { FlightRecorder } from '@aether-app/features/flight-recorder';
+import { FlightWorkspace } from './flight-workspace';
 import { useExploreGraphRead } from './explore-read';
 import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
@@ -20,7 +20,8 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
  * - `view=advanced`: the Entity Graph explorer, registered lenses, query
  *   builder and snapshots (GraphPage composed as before);
  * - `view=flight`: the Flight Recorder for the imported agent session named by
- *   `session`. It reads that session only, never the graph.
+ *   `session`, with Choice 360 beside it when a decision is opened. It reads
+ *   that session only, never the graph.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -68,7 +69,7 @@ export function ExplorePage() {
     return <ExploreAdvancedView onBack={() => setView(null)} />;
   }
   if (view === 'flight') {
-    return <FlightRecorder sessionRef={params.get('session')} />;
+    return <FlightWorkspace key={params.get('session')} sessionRef={params.get('session')} />;
   }
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }

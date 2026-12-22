@@ -540,6 +540,7 @@ suites:
       [
         "services/api/value/value",
         "services/api/tests/valuation",
+        "services/api/tests/value/test_flow_trace.py",
       ]
     runner:
       [
@@ -547,6 +548,7 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/valuation",
+        "services/api/tests/value/test_flow_trace.py",
         "-v",
         "--tb=short",
       ]
@@ -1325,6 +1327,7 @@ suites:
       "tests/unit/test_privacy_manifests.py",
       "tests/unit/test_security_governance_domain_twin.py",
       "tests/unit/test_social360_guardrails.py",
+      "tests/unit/test_tenant_fence_overrides.py",
       "tests/unit/test_trust_containment.py",
       "tests/unit/test_web3_crossdomain_privacy.py",
       "--workers",
@@ -1355,6 +1358,7 @@ suites:
     runner: [
       "python",
       "scripts/run_pytest_files.py",
+      "tests/unit/test_agent_choice_trust_check.py",
       "tests/unit/test_agent_session_recorder.py",
       "tests/unit/test_aws_deployment_runtime.py",
       "tests/unit/test_aws_operational_fail_closed.py",

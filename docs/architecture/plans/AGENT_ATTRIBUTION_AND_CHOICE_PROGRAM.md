@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1, 2 and 3 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; milestone 3 waits for the owner's review**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 to 4 and repairs 1b, 1c and 1d built on `development`; session import and the five later plans approved 22 December 2026; the owner accepted milestone 3 on 22 December 2026; milestone 4 passed the owner's trust check of 30 decisions on 22 December 2026**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -58,7 +58,7 @@ acceptance evidence.
 
 ### Open defects
 
-Rows marked "fixed" were repaired by milestone 1. "Live" means a mounted route, provider or scheduled job reaches the code in the
+Rows marked "fixed" were repaired by milestone 1 or repair 1c; repairs 1b and 1d are reported under their own headings. "Live" means a mounted route, provider or scheduled job reaches the code in the
 source tree. It says nothing about a deployed environment.
 
 | Check | Order | Defect | Reach |
@@ -69,11 +69,11 @@ source tree. It says nothing about a deployed environment.
 | R10 (fixed) | WO-84 | An action that cites one grant is reported inside another person's grant | Live, reporting only |
 | R08 (fixed) | WO-84 | A missing merchant or resource still reports `inside` | Live, reporting only |
 | Narrow-slot probe (fixed) | WO-21 | Asking for `actor_attribution` alone suppresses a permitted timeline | Live: Experience 360 |
-| R06 | WO-85 | Two deployments that reuse an order ID collapse into one action | Live: Agent 360 value |
-| R05 | WO-85 | Of two settlements, the later one can lose on string time order | Live: Agent 360 value |
-| R09 | WO-85 | A JPY amount counts against a USD daily limit | Live, reporting only |
-| Flow probe | WO-45, WO-46 | Transfers of USD 10 and 20 total 10 or 20 depending on order; paths carry no edge IDs | Live: flow trace |
-| Model probe | WO-66, WO-67 | A parent summary and its children count as 60 tokens, not 30; the returned model ID is lost | Library behavior; consumers not traced |
+| R06 (fixed) | WO-85 | Two deployments that reuse an order ID collapse into one action | Live: Agent 360 value |
+| R05 (fixed) | WO-85 | Of two settlements, the later one can lose on string time order | Live: Agent 360 value |
+| R09 (fixed) | WO-85 | A JPY amount counts against a USD daily limit | Live, reporting only |
+| Flow probe (fixed) | WO-45, WO-46 | Transfers of USD 10 and 20 total 10 or 20 depending on order; paths carry no edge IDs | Live: flow trace |
+| Model probe (fixed) | WO-66, WO-67 | A parent summary and its children count as 60 tokens, not 30; the returned model ID is lost | Library behavior; consumers not traced |
 | R01, R02 | WO-83 | Deleting 250 snapshots leaves 50; the cutoff purge removes none | **No caller**; `storage_policies.yaml` names these as the operator delete |
 | R03, R04 | WO-84 | Only 200 grants are read, with no sign that more exist | Live, including the delegation engine, where it can wrongly deny |
 | R16, R17 | WO-87 | Truncated inputs still show `available`; the 26th agent is dropped silently | Live: Agent 360, Profile 360 |
@@ -82,7 +82,7 @@ source tree. It says nothing about a deployed environment.
 | G04 | WO-76 | Cluster membership counts as a human-to-human interaction | Live: graph layer counts |
 | R11, R12, R13 | WO-86 | Episode radius, baseline cohort and exposure choice are unstable | Live: propagation service |
 | Capacity model | WO-88 | A restart sends the daily behavior job back to its first 500 agents | Live where the job flag is on |
-| G02, G03 | WO-78 | A later or unrelated delegation changes an adoption link | **No caller**: `population.contagion` |
+| G02, G03 | WO-78 | A later or unrelated delegation changes an adoption link | **No caller**: `population.contagion`, removed by repair 1d |
 
 R06 assumes an order ID is local to its source. A shared transaction reference
 from an authoritative system would justify merging.
@@ -128,14 +128,50 @@ would reveal how much they did. The agent's own page still shows every task to
 people permitted to see it.
 
 1a goes first because it can show one person another person's work. The four
-are otherwise independent. In 1d, `contagion` either gains a real consumer or
-is removed; repairing an unused helper is not a goal. In 1b, connect the
+are otherwise independent. In 1b, connect the
 snapshot delete to an operator path or correct the storage policy's claim.
 
 **1b is built.** Its eight checks pass. The snapshot delete is now a route for a
 signed-in admin. The packaged cluster check needed a by-id read added to its
 graph stand-in, which the real graph client already has. One agent's risk
 assessment from complete facts is the same before and after.
+
+**1c is built.** R05, R06, R09 and the flow and model probes pass, and no check
+that passed before fails. The stored results it changes are the findings of the
+permission check: an earlier check's finding stayed in `risk_signals` and kept
+counting in the agent's risk. Those findings now carry the check's own version,
+and `python -m intelligence.agent_behavior.recompute` rechecks them. On local
+synthetic data, with findings stored by the previous code:
+
+| Agent, daily limit 100 | Stored before | After a normal pass | After the recheck |
+| --- | --- | --- | --- |
+| Spent 90 JPY, then 50 USD | Two findings, risk `derived` | The same two | None, risk `unknown` |
+| Spent 90 USD, then 50 USD | Two findings, risk `derived` | Two, new version | Two, new version |
+
+Behavior snapshots hold no permission result, so their version stays: a new one
+would store each day twice. Value 360 activity is computed on every read. The
+steps for other environments are in the operations runbook; running them there
+needs a separate go-ahead.
+
+**1d is built.** R11 to R13, G04 and the capacity model pass, and no check that
+passed before fails. G02 and G03 are withdrawn: they test `contagion`, which
+nothing used, so it was removed. The packaged edge-layer inventory now differs
+for `MEMBER_OF_CLUSTER`, which is the change itself. On local synthetic data,
+with runs saved by the previous code:
+
+| Saved result | Before | After |
+| --- | --- | --- |
+| Two adopters, exposure window one hour, one exposure a day later | Exposed group 2 | Exposed group 1 |
+| Two exposures, one timed in another time zone | First exposure `later` | First exposure `earlier` |
+| One exposure between two people who did not adopt | Radius 0 | Radius unknown |
+| One ordinary exposure | Radius 1, exposed group 1 | The same |
+| Graph with three cluster memberships and one human link | 4 human links | 1 human link, 3 not counted |
+| Daily job, 2,001 agents, restarted before each of five passes | 500 reached | 2,001 reached |
+
+A run saved by the earlier version is marked out of date until someone
+recomputes it; the earlier run stays. Graph counts are computed on every read.
+The steps for other environments are in the operations runbook; running them
+there needs a separate go-ahead.
 
 **Exit:** each repair ships a test that fails before the fix and a positive
 control; all 23 checks pass; stored results that change are recomputed (WO-81).
@@ -233,8 +269,20 @@ appears as the agent's claim, marked supported, contradicted or unproven.
 **Flight Recorder is built** at `/explore?view=flight&session=`, for one imported
 session of the signed-in person. It is registered as the `flight_recorder` lens.
 Still missing: whether work was accepted or reopened (nothing records it, so the
-screen says so), sessions from sources other than the file import, and the panel
-that opens from a decision, which is milestone 4.
+screen says so) and sessions from sources other than the file import.
+
+**Choice 360 is built** as the 19th product surface, `/choice360/{decision}`, and
+beside the Flight Recorder. It is off by default and for development only. It
+explains a decision from the person's own imported session or from a tracked
+agent. Connected agents read tracked decisions through the product frame, never
+an imported session. A coding session never proves that the agent had a free
+choice. Money, email and phone alerts are not in it. The three live alerts appear
+in the in-app inbox; the one about permission comes from the daily behavior job,
+so it needs that job on and can be up to a day late.
+
+**The trust check** is `scripts/agent_sessions/trust_check.py`: it prints decisions
+as pairs, what Choice 360 says beside the raw events. The first real session held
+only 11 decisions, so 19 labelled made-up ones complete the first 30.
 
 **Placement.** Flight Recorder is a layer on the graph. Opening a decision slides
 Choice 360 out beside it, and the same view has its own linkable page. The first
@@ -308,7 +356,7 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
 - **Live alerts.** Three signals may interrupt at first: accepted work was
   reopened; an agent acted outside its recorded permission; the same switch
   happened three times in a week. Each links to its evidence and says what is
-  unknown. The permission alert waits for the R08 and R10 repairs, and reports
+  unknown. The R08 and R10 repairs that the permission alert waited for are in. It reports
   what happened; it never blocks anything. Alerts appear inside Aether first.
   Email follows and says only that something needs a look. Phone alerts wait for
   a separate go-ahead on mobile distribution.
@@ -334,8 +382,8 @@ the facts and never becomes a source of truth.
 "Then and now" needs the time each fact arrived. Intake records it, but the
 behavior reader does not carry it today, so L1 adds it.
 
-Adding Choice 360 changes the canonical 360 specification, its registry digest
-and the tests that pin 18 surfaces. Those change together, deliberately. The
+Adding Choice 360 changed the canonical 360 specification, its registry digest
+and the tests that pin the number of surfaces, together and deliberately. The
 name `decision_records` already belongs to Aether's own recommendations and is
 not reused.
 
@@ -377,15 +425,15 @@ At the owner's request the next plans were written together:
 
 | Plan | Builds | Starts after |
 | --- | --- | --- |
-| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built 22 December 2026; waits for the owner's review |
-| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Milestone 3 is reviewed |
+| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built and accepted 22 December 2026 |
+| [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Built 22 December 2026; the owner compared 30 decisions and found no wrong claim |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
-| [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |
-| [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Its plan is approved; 1b first, because both change `scheduler.py` |
+| [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Built 22 December 2026 |
+| [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Built 22 December 2026 |
 
-L2 to L6 have no plan yet. They wait for the trust check, which can change them.
+L2 to L6 have no plan yet. The trust check passed and changed none of them.
 
-The remaining repairs (1b–1d) run beside L1. A lens shows a number only once the
+All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.
 
 **Our own sessions.** New sessions only, and none from before collection

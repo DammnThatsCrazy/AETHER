@@ -277,13 +277,16 @@ class _MigratedPool:
                 for name, spec in self.schema.get(args[0], {}).items()
             ]
         m = re.search(
-            r"SELECT (\*|data) FROM (\w+)\s+WHERE (.*?)\s+ORDER BY (\w+) (\w+)\s+LIMIT",
+            r"SELECT (\*|data) FROM (\w+)\s+WHERE (.*?)\s+ORDER BY ((?:\w+ \w+)(?:,\s*\w+ \w+)*)\s+LIMIT",
             query, re.S,
         )
         assert m, query
-        select, table, where, order, _direction = m.groups()
+        select, table, where, order_by = m.groups()
         self._require(table, select if select != "*" else "id")
-        self._require(table, order)
+        # Paginated reads order by ``created_at DESC, id DESC``; every column
+        # named in the ORDER BY must exist in the migrated schema.
+        for term in order_by.split(","):
+            self._require(table, term.split()[0])
         return [
             dict(r) for r in self.rows[table].values()
             if self._matches(table, r, where, args)

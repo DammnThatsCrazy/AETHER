@@ -8,8 +8,8 @@ status: stable
 since_version: "0.1.0"
 source_files: [apps/kyber-web/src/pages/fraud/, apps/kyber-web/src/components/fraud/]
 source_hashes:
-  "apps/kyber-web/src/components/fraud/": "sha256:d4304a989c3fc9f4c4c358fc8af93e6d4657bfff8e763a8b63d9335e78278c94"
-  "apps/kyber-web/src/pages/fraud/": "sha256:9388f7fd633d3e7165a673f3a9909ba2d856cd040421652094f8efda47f57cd4"
+  "apps/kyber-web/src/components/fraud/": "sha256:6b197df5a1acff31f50bffd80ab7fe63fc9cd3a5ee748566366db344a7c5fbbf"
+  "apps/kyber-web/src/pages/fraud/": "sha256:bda480db01abb02f52f70c85705691d45f872d640c459eefbd34b49215f73274"
 ---
 
 # Kyber Fraud Investigations Workspace
@@ -106,7 +106,7 @@ Slide-out panel showing:
 - Edge ID and type
 - Source and target entity IDs
 - Circular flag
-- Transfer details: total amount USD, transfer count
+- Transfer details: total amount USD, number of distinct transfers
 - Risk score badge
 - Evidence refs backing this edge
 
@@ -121,9 +121,9 @@ Fill the trace form:
 1. **Anchor Entity ID** — the entity to start from
 2. **Direction** — `downstream` (follows money out), `upstream` (follows money in), `both`
 3. **Max Hops** — 1–10, platform max configurable via `FLOW_TRACE_MAX_HOPS`
-4. **Min Amount USD** — filter out small transfers
+4. **Min Amount USD** — leaves out USD transfers below the amount; transfers in other assets stay
 
-Click **Trace** to submit. The BFS traversal runs synchronously and the result appears immediately.
+Click **Trace** to submit. The trace runs synchronously and the result appears immediately.
 
 ### Reading Results
 
@@ -131,8 +131,9 @@ The result card shows:
 
 - Anchor entity, direction, source count, sink count
 - **Cycle Detected** badge (red) if a cycle was found
-- The **Flow Trace Paths** component below: each path card shows hop count, pattern tags, total amount, and risk score
-- Path node chain rendered as `e1 → e2 → e3` sequence
+- The **Flow Trace Paths** component below: each path card shows hop count, pattern tags, risk score and the USD total, or "No USD total" when a transfer is not in USD or cannot be read
+- Path node chain rendered as `e1 → e2 → e3`, with each transfer's own amount and asset
+- "This trace is partial", with the reasons, when a limit was reached or a transfer could not be read in full
 
 ### Recent Traces
 

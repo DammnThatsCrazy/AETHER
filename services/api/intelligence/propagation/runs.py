@@ -5,7 +5,8 @@ its inputs (the grants of the fills it used and a digest of the linked
 population). Reading it back checks those inputs against the current state:
 
 * ``source_grant_revoked`` — a grant behind one of its fills is no longer active;
-* ``linked_population_changed`` — links were added, revoked or reassigned.
+* ``linked_population_changed`` — links were added, revoked or reassigned;
+* ``algorithm_changed`` — an earlier version of the calculation made it.
 
 A stale run is still returned (it is a record of what was computed), marked
 ``stale`` with its reasons; ``recompute`` runs the same query again and saves
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from intelligence.propagation.contracts import ExposureChannel, PropagationQuery, PropagationRun
+from intelligence.propagation.contracts import ALGORITHM_VERSION, ExposureChannel, PropagationQuery, PropagationRun
 from shared.common.common import utc_now
 
 SAVED_RUN_LIST_LIMIT = 100
@@ -133,6 +134,8 @@ class PropagationRunStore:
         from intelligence.propagation.service import population_digest
 
         reasons: list[str] = []
+        if (record.get("run") or {}).get("algorithm_version") != ALGORITHM_VERSION:
+            reasons.append("algorithm_changed")
         for grant_id in record.get("grant_refs") or []:
             grant = await self._grant_service().get_grant(grant_id, tenant_id=tenant_id)
             status = getattr(getattr(grant, "status", None), "value", getattr(grant, "status", None))

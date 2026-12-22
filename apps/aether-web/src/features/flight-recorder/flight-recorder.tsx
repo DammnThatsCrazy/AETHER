@@ -4,7 +4,7 @@ import {
   Button, Card, CardContent, EmptyState, ErrorState, LoadingState, Select, formatDateTime, formatInstant, useTimeContext,
 } from '@aether/ui';
 import type { Run } from './api';
-import { decisionWords, listGaps, readSteps, type Step } from './model';
+import { decisionWords, listGaps, moments, productName, readSteps, type Step } from './model';
 import { RunTable } from './run-table';
 import { TimeRuler } from './time-ruler';
 import { useRun } from './use-run';
@@ -12,11 +12,11 @@ import { useRun } from './use-run';
 interface FlightRecorderProps {
   /** The saved session to show, or null when the address names none. */
   readonly sessionRef: string | null;
-  readonly onOpenDecision?: ((decisionRef: string) => void) | undefined;
+  /** Called with the decision and, when an earlier moment is shown, that moment. */
+  readonly onOpenDecision?: ((decisionRef: string, asOf: string | null) => void) | undefined;
 }
 
 const MOST_LISTED = 20;
-const PRODUCTS: Record<string, string> = { claude_code: 'Claude Code' };
 
 const chooseSession = <Link to="/imports/agent-sessions" className="text-sm text-accent hover:underline">Choose a session</Link>;
 
@@ -33,19 +33,6 @@ export function FlightRecorder({ sessionRef, onOpenDecision }: FlightRecorderPro
         : <EmptyState title="No session chosen" description="Open one of your imported agent sessions." action={chooseSession} />}
     </div>
   );
-}
-
-const ordinal = (n: number, last: number) => (n === 0 ? 'the first import' : n === last ? 'the latest import' : `import ${n + 1}`);
-
-/** Each moment at which what Aether knew changed. The empty value is now. */
-function moments(arrivals: Run['knowledge']['arrivals']) {
-  if (!arrivals.length) return [];
-  const last = arrivals.length - 1;
-  return [
-    { value: '', label: 'Now' },
-    ...arrivals.slice(0, -1).map((arrival, n) => ({ value: arrival.at, label: `After ${ordinal(n, last)} (${arrival.events} events)` })).reverse(),
-    { value: new Date(Date.parse(arrivals[0]!.at) - 1).toISOString(), label: 'Before the first import' },
-  ];
 }
 
 function Recorder({ sessionRef, onOpenDecision }: { readonly sessionRef: string } & Pick<FlightRecorderProps, 'onOpenDecision'>) {
@@ -81,14 +68,14 @@ function RunView({ run, onOpenDecision }: { readonly run: Run } & Pick<FlightRec
 
   const select = (steps: readonly Step[]) => {
     setChosen(steps.map(step => step.seq));
-    if (steps.length === 1 && steps[0]!.decision) onOpenDecision?.(steps[0]!.decision.decision_ref);
+    if (steps.length === 1 && steps[0]!.decision) onOpenDecision?.(steps[0]!.decision.decision_ref, asOf);
   };
 
   return (
     <>
       <Card><CardContent className="flex flex-col gap-1 text-sm">
         <p className="font-medium text-text-primary">
-          {run.repository ?? 'Repository not recorded'}, {PRODUCTS[run.agent_product] ?? run.agent_product}
+          {run.repository ?? 'Repository not recorded'}, {productName(run.agent_product)}
         </p>
         {run.started_at && run.last_event_at && (
           <p className="text-text-secondary">
@@ -137,6 +124,12 @@ interface SelectedProps {
   readonly onSelect: (steps: readonly Step[]) => void;
 }
 
+const NO_NEXT = {
+  none: 'No later tool use by this agent is recorded.',
+  stopped: 'This agent stopped before it used another tool.',
+  new_request: 'A new request came in, so what this agent used next is not shown as its answer to this step.',
+} as const;
+
 function Selected({ steps, bySeq, onSelect }: SelectedProps) {
   const time = useTimeContext();
   const only = steps.length === 1 ? steps[0]! : null;
@@ -157,7 +150,7 @@ function Selected({ steps, bySeq, onSelect }: SelectedProps) {
           {only.decision && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {only.lane === 'unknown' ? 'What came next is unknown, because it is not known which agent this was.'
-                : next ? <>What this agent used next: {link(next)}</> : 'No later tool use by this agent is recorded.'}
+                : next ? <>What this agent used next: {link(next)}</> : NO_NEXT[only.decision.no_next ?? 'none']}
             </div>
           )}
         </>

@@ -20,7 +20,7 @@ from dependencies.providers import get_cache, get_graph
 from shared.cache.cache import CacheKey
 from shared.common.common import APIResponse, ForbiddenError
 from shared.graph.graph import Edge, GraphClient, Vertex
-from shared.graph.relationship_layers import RelationshipLayer, classify_edge_type, get_layer_stats
+from shared.graph.relationship_layers import RelationshipLayer, classify_edge_type, get_layer_stats, in_layers
 from shared.graph.traversal import GraphTraversalEngine, TraversalResult, _build_path_explanation
 from shared.graph.path_scoring import classify_path, compute_evidence_coverage, make_path_id, score_path
 from shared.logger.logger import metrics
@@ -1206,8 +1206,7 @@ async def universal_graph_query(
 
     # ── Layer filter ──────────────────────────────────────────────────────────
     if body.layers:
-        allowed_layers = set(body.layers)
-        all_edges = [e for e in all_edges if classify_edge_type(e.edge_type) in allowed_layers]
+        all_edges = [e for e in all_edges if in_layers(e.edge_type, set(body.layers))]
 
     # ── Boolean filter ────────────────────────────────────────────────────────
     if body.filter:

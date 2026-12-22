@@ -19,7 +19,7 @@ source_hashes:
   "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e5a9c6b8018a11541cd1d2b4675a20abecdcc011308625d8720c51c360317dae"
   "services/api/intelligence/semantic_intelligence/engine.py": "sha256:bc9108433ee39c3e19eb0a25733c2adba758ba385cdbd69d9efadf6cc1f926b6"
   "services/api/intelligence/semantic_intelligence/models.py": "sha256:ab92fd86b05450401286413d7b153e24bc4eb830f2de434a5b08032cbad85e9b"
-  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:c40c52f8da950cb6aaa5099b4158e7a74aaaa48e85272f49a8fcb6ba7ecd4a2a"
+  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:7b90740e9968576ceb603350151486b15411860815e3558571f59a9363361c18"
 ---
 
 # Semantic-Sentiment Intelligence Plane
@@ -104,6 +104,7 @@ Tenant APIs:
 - `POST /v1/semantic/observations`
 - `POST /v1/semantic/memory/records` (explicit memory from exact observations; consent decided at write time for the named `purpose`)
 - `POST /v1/semantic/memory/cards` and `POST /v1/semantic/memory/embeddings/metadata` (name a `purpose` or an existing exact `policy_decision_ref`)
+- Observation classification (route, event worker and replay) records a content-free `abstained` observation naming the fence when the actor's category, or a person-like target's, is fenced against `feature_generation`. All three memory-plane writes refuse such a subject. See [data boundaries](../../architecture/blueprints/universal-governance-assurance/data-boundaries.md).
 - `GET /v1/semantic/observations/{observation_id}`
 - `GET /v1/semantic/observations`
 - `POST /v1/semantic/reprocess`

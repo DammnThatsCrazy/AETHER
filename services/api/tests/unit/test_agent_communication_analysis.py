@@ -932,6 +932,7 @@ def test_a_dense_sender_is_scanned_in_linear_time():
 def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():
     # Many senders with no prior contacts against a full baseline: no pattern,
     # and the baseline is indexed once rather than rescanned per sender.
+    import gc
     import time
 
     from intelligence.pattern_discovery.detectors import communications as det
@@ -948,10 +949,25 @@ def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():
         return best, out
 
     # Sizes large enough that the small run is not a few milliseconds of noise.
-    small, out = timed(2_000)
-    large, _ = timed(16_000)
-    assert out == []
-    assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
+    # A collector pause or a busy shared runner can stretch one measurement
+    # window, so the comparison gets up to three independent windows with the
+    # collector paused. The bound stays at 24x: a per-sender baseline rescan is
+    # ~64x at 8x the input and fails every window.
+    ratios = []
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for _ in range(3):
+            small, out = timed(2_000)
+            large, _ = timed(16_000)
+            assert out == []
+            ratios.append(large / max(small, 0.002))
+            if ratios[-1] < 24:
+                break
+    finally:
+        if was_enabled:
+            gc.enable()
+    assert ratios[-1] < 24, ratios  # 8x the input, far from 64x the time
 
 
 def test_new_peer_contact_counts_known_peers_for_refs_containing_the_separator():

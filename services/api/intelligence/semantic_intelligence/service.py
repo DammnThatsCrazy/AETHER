@@ -233,6 +233,21 @@ class SemanticIntelligenceService:
             )
             return await store.put_semantic(obs), []
 
+        # 1b. Tenant data-boundary fences. Interpreting what an actor said is
+        #     feature generation over the actor's (and a person-like target's)
+        #     data. A fenced event is recorded as a content-free abstention
+        #     naming the fence, so the pipeline still shows it was seen.
+        fenced = await self._fence_block(payload, tenant_id)
+        if fenced is not None:
+            obs = self._status_observation(
+                payload, tenant_id, ObservationStatus.ABSTAINED, fenced
+            )
+            metrics.increment(
+                "aether_semantic_observations_abstained_total",
+                labels={"tenant_id": tenant_id, "reason": fenced.split(":", 1)[0]},
+            )
+            return await store.put_semantic(obs), []
+
         # 2. Eligibility routing (worker path supplies it; route path classifies directly).
         if eligibility is Eligibility.QUARANTINE:
             obs = self._status_observation(
@@ -388,6 +403,16 @@ class SemanticIntelligenceService:
             if not allowed:
                 return reason or "consent_denied"
         return None
+
+    async def _fence_block(self, payload: dict[str, Any], tenant_id: str) -> Optional[str]:
+        """The fence that forbids classifying this event, else None."""
+        from .fences import feature_fence_reason
+
+        subject_types = {
+            str(payload.get("actor_type") or "profile"),
+            str(payload.get("target_type") or "other"),
+        }
+        return await feature_fence_reason(tenant_id, subject_types)
 
     def _status_observation(
         self,

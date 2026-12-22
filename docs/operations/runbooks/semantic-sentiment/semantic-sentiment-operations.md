@@ -16,7 +16,7 @@ canonical_owner: platform-intelligence@aether
 estimated_read_minutes: 6
 source_hashes:
   "services/api/alembic/versions/20260702_semantic_sentiment.py": "sha256:2d092c70599288b4966360b916e2c2c20a1110829524e828a4126fd9ebd3e426"
-  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:c40c52f8da950cb6aaa5099b4158e7a74aaaa48e85272f49a8fcb6ba7ecd4a2a"
+  "services/api/intelligence/semantic_intelligence/routes.py": "sha256:7b90740e9968576ceb603350151486b15411860815e3558571f59a9363361c18"
 ---
 
 # Semantic-Sentiment Operations Runbook
@@ -38,6 +38,32 @@ for that purpose; the denied `generate_feature` decision is in
 authority could not be reached and nothing was written; retry once it recovers.
 A 422 names the failed exact check (source observations, decision binding or
 append-only memory id).
+
+A 403 that starts with `fence_blocked:` (for example
+`fence_blocked:electric:feature_generation:deterministic_identity`) means the
+tenant raised the subject's data category to a fence that forbids feature
+generation (`GET /v1/policy/fences`). This applies to every memory, card and
+embedding write, including one that cites an existing decision. The write is
+refused before any consent decision is recorded. This is the tenant's choice,
+not a fault. The category comes from the subject type: person and profile map
+to identity categories, and wallet, account, agent, organization and campaign
+map to their own. Cards and embeddings take the type of their source memories.
+A 403 `fence_categories_unknown` means the sources could not be resolved while
+the tenant has a raise. A 503 `fence_unavailable` means the fence store could
+not be read, and nothing was written.
+
+## Observation recorded as abstained by a fence
+
+Classifying an observation is feature generation over the actor's data, and
+over the target's when the target is person-like. When the tenant has fenced
+that category, the route, the event worker and replay all record the event as a
+content-free observation with status `abstained`. Its `abstention_reason` names
+the fence (for example `fence_blocked:electric:feature_generation:pseudonymous`).
+No sentiment is derived and the observation feeds no rollup. The abstained
+counter carries reason `fence_blocked`. `fence_unavailable` means the fence
+store could not be read, so the event was not interpreted. Raising the fence to
+wrought iron or picket, or clearing it, lets new events through; replay
+reinterprets past ones.
 
 ## Queue lag or backlog
 

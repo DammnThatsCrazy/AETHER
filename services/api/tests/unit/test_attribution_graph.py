@@ -355,3 +355,20 @@ async def test_a_linked_edge_keeps_its_evidence(properties, evidence) -> None:
     out = await _graph(_reader(graph))
     [shown] = [e for e in out["edges"] if e["type"] == "CORRELATED_ACROSS_SOURCES"]
     assert shown["evidence"] == evidence
+
+
+@pytest.mark.asyncio
+async def test_a_shared_cluster_is_shown_but_is_not_human_contact() -> None:
+    vertices = {**VERTICES, "cluster-1": "IdentityCluster", "user-3": "User"}
+    edges = EDGES + [("MEMBER_OF_CLUSTER", "user-1", "cluster-1", T), ("MEMBER_OF_CLUSTER", "user-3", "cluster-1", T),
+                     ("INTERACTS_WITH", "user-1", "tp-cr-1", T)]
+    before = await _graph(_reader(FakeGraph(vertices, EDGES)))
+    out = await _graph(_reader(FakeGraph(vertices, edges)), depth=2)
+    link = next(e for e in out["edges"] if e["type"] == "MEMBER_OF_CLUSTER")
+    assert link["counted"] is False
+    assert out["layer_counts"]["H2H"] == before["layer_counts"]["H2H"]
+
+    # Leaving out human contact leaves out the group too, so the walk does not reach its other members.
+    agents_only = await _graph(_reader(FakeGraph(vertices, edges)), depth=3,
+                               relationship_layers=["H2A", "A2H", "A2A"])
+    assert "INTERACTS_WITH" in _types(agents_only) and "MEMBER_OF_CLUSTER" not in _types(agents_only)

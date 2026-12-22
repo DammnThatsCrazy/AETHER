@@ -153,14 +153,24 @@ class WorkEvidenceService:
     async def record_events(self, tenant_id: str, case_id: str, events: Iterable[dict[str, Any]]) -> dict[str, int]:
         await self.case(tenant_id, case_id)
         added = duplicate = 0
+        reopened = False
         for raw in events:
             event = CaseEvent.from_dict({**raw, "case_id": case_id})
+            reopened = reopened or event.kind == "reopened"
             if await self.events.insert_if_absent(event.event_id, {**event.to_dict(), "recorded_at": now_iso()},
                                                   tenant_id):
                 added += 1
             else:
                 duplicate += 1
+        if reopened:
+            await self._alert_reopened(tenant_id, case_id)
         return {"added": added, "duplicate": duplicate}
+
+    async def _alert_reopened(self, tenant_id: str, case_id: str) -> None:
+        """Reviews and events arrive in any order, so either may complete the picture."""
+        from intelligence.agent_choice.alerts import alert_reopened_work
+
+        await alert_reopened_work(tenant_id, case_id, verdicts=self.verdicts, events=self.events)
 
     # ------------------------------------------------------------ grants, attempts, verdicts, costs
 
@@ -262,6 +272,8 @@ class WorkEvidenceService:
         row = {**verdict.to_dict(), "case_id": attempt["case_id"], "recorded_at": now_iso()}
         if not await self.verdicts.insert_if_absent(verdict.verdict_id, row, tenant_id):
             return await self.verdicts.get(tenant_id, verdict.verdict_id) or row
+        if verdict.verdict == "accepted":
+            await self._alert_reopened(tenant_id, attempt["case_id"])
         return row
 
     async def record_cost(self, tenant_id: str, payload: dict[str, Any]) -> dict[str, Any]:

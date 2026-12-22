@@ -53,6 +53,12 @@ Desktop and mobile read the **same** `notification_inbox` records — a
 notification opened on mobile is opened on desktop. Client-specific copies are not
 created (only delivery-attempt records are per-channel).
 
+One exception: a row with a `recipient_id` is private to that person. Every inbox
+function takes `viewer`, the signed-in person asking, and treats another person's
+row as missing. The mobile projections pass no viewer, so they show shared rows only.
+`create_alert_once` writes rows that stay inside Aether: it publishes no event, so
+no delivery can start from one. The three agent choice alerts use it.
+
 ## Contract twins (C2)
 
 The notification and delivery models were Python-only; C2 adds their TS twins,

@@ -1,12 +1,30 @@
-"""Read-only consent PolicyDecision evidence surface."""
+"""Consent PolicyDecision evidence surface and tenant data-boundary fences."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from typing import Literal, Optional
 
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
+
+from governance.policy import signal_use_matrix as matrix
 from governance.policy.engine import consent_policy_engine
+from governance.policy.fences import (
+    FENCE_PERMITS,
+    FenceError,
+    category_floor,
+    fence_resolver,
+    stricter,
+)
+from governance.security.audit_ledger import audit_ledger
+from governance.security.contracts import sanitize_metadata
 from governance.security.request_context import tenant_actor
+from shared.common.common import BadRequestError
 
 router = APIRouter(prefix="/v1/policy", tags=["Policy"])
+
+#: Raising or clearing a fence changes how a tenant's data may be used, so it
+#: needs the same permission as managing consent (admins hold every permission).
+_FENCE_MANAGE_PERMISSION = "consent:manage"
 
 
 @router.get("/decisions")
@@ -15,3 +33,95 @@ async def list_policy_decisions(request: Request, limit: int = 100) -> dict:
     actor = tenant_actor(request)
     decisions = await consent_policy_engine.list_decisions(actor.tenant_id, limit=limit)
     return {"decisions": decisions, "count": len(decisions)}
+
+
+class FenceOverrideBody(BaseModel):
+    fence: Literal["vault", "electric", "wrought_iron", "picket"]
+    tenant_surface_id: Optional[str] = Field(
+        default=None, description="Raise the fence for one tenant surface only."
+    )
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
+@router.get("/fences")
+async def list_fences(request: Request) -> dict:
+    """Each data category's floor, the tenant's raises, and the effective fence."""
+    actor = tenant_actor(request)
+    request.state.tenant.require_permission("read")
+    overrides = await fence_resolver.list_overrides(actor.tenant_id)
+    categories = sorted({s.get("data_category") for s in matrix._index().values()})
+    rows = []
+    for cat in categories:
+        floor = category_floor(cat)
+        raises = [o for o in overrides if o.get("data_category") == cat]
+        tenant_wide = [o.get("fence") for o in raises if not o.get("tenant_surface_id")]
+        effective = stricter(floor, *tenant_wide)
+        rows.append({
+            "data_category": cat,
+            "floor": floor,
+            "effective_fence": effective,
+            "permitted_uses": sorted(FENCE_PERMITS[effective]),
+            "overrides": [
+                {k: o.get(k) for k in ("fence", "tenant_surface_id", "reason", "set_by", "set_at")}
+                for o in raises
+            ],
+        })
+    return {"fences": rows, "count": len(rows)}
+
+
+@router.put("/fences/{data_category}")
+async def raise_fence(data_category: str, body: FenceOverrideBody, request: Request) -> dict:
+    """Raise a data category's fence. Lowering below the floor is refused."""
+    actor = tenant_actor(request)
+    request.state.tenant.require_permission(_FENCE_MANAGE_PERMISSION)
+    try:
+        record = await fence_resolver.set_override(
+            tenant_id=actor.tenant_id,
+            data_category=data_category,
+            fence=body.fence,
+            actor_id=actor.actor_id,
+            tenant_surface_id=body.tenant_surface_id,
+            reason=body.reason,
+        )
+    except FenceError as exc:
+        await _audit(actor, "raise", data_category, "blocked", body.fence,
+                     body.tenant_surface_id, str(exc))
+        raise BadRequestError(str(exc)) from None
+    await _audit(actor, "raise", data_category, "allowed", body.fence, body.tenant_surface_id)
+    return {"override": record}
+
+
+@router.delete("/fences/{data_category}")
+async def clear_fence(
+    data_category: str,
+    request: Request,
+    tenant_surface_id: Optional[str] = Query(default=None),
+) -> dict:
+    """Remove a tenant raise; the category returns to its floor, never below."""
+    actor = tenant_actor(request)
+    request.state.tenant.require_permission(_FENCE_MANAGE_PERMISSION)
+    if category_floor(data_category) is None:
+        raise BadRequestError(f"unknown data category {data_category!r}")
+    cleared = await fence_resolver.clear_override(
+        tenant_id=actor.tenant_id, data_category=data_category,
+        tenant_surface_id=tenant_surface_id,
+    )
+    await _audit(actor, "clear", data_category, "allowed", None, tenant_surface_id)
+    return {"cleared": cleared, "floor": category_floor(data_category)}
+
+
+async def _audit(actor, op: str, category: str, outcome: str, fence: Optional[str],  # noqa: ANN001
+                 surface: Optional[str], error: Optional[str] = None) -> None:
+    await audit_ledger.record(
+        actor_id=actor.actor_id,
+        actor_type=actor.actor_type,
+        event_type=f"data_boundary.fence_{op}",
+        resource_type="data_boundary_fence",
+        action=f"fence_{op}",
+        outcome=outcome,
+        tenant_id=actor.tenant_id,
+        resource_id=category,
+        ip_address=actor.ip_address,
+        user_agent=actor.user_agent,
+        metadata=sanitize_metadata({"fence": fence, "tenant_surface_id": surface, "error": error}),
+    )

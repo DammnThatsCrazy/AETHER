@@ -23,9 +23,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:51a90175c2e81d419025ef0eef3493dd1b141169b8ba36de7e8bf55c030efe4a"
+  "apps/aether-web/": "sha256:3f8c287caffb55ba11d31e53a24ff1c66ca6def162cce8d95b2857be700b275c"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:7eaef4668f6ad719bc972f71114f9c19bf9d2cb389fc2939abd61d01dfcdd4cf"
+  "apps/kyber-web/": "sha256:a05717785a728015cb8160d5f045ac3acdd1036591c0f686932f6c40d779b504"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -120,6 +120,11 @@ start, and groups steps that are too close to draw, with an exact count of the
 steps and of the calls that failed or were not permitted. Where the
 computer's clock was behind, it spreads the steps evenly in file order and says that
 distances there are not real.
+
+Choice 360 (`features/choice-360/`, `/choice360/:decisionRef`) reads
+`/v1/choice360/decisions/{decision_ref}`. Options, results, the reason's verdict, the
+evidence count and the gaps are the server's; the client puts them in words and finds
+which of them differ between two moments. Its timeline shows order, not time, and says so.
 
 The execution explain page (`features/executions/`) reads
 `/v1/executions/{id}/explain?run=` and shows each value with the grade the

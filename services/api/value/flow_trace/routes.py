@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from config.settings import settings
 from dependencies.providers import get_graph, get_producer
 from repositories.repos import (
+    AssetRepository,
     FlowTracePathRepository,
     FlowTraceRepository,
     InvestigationRepository,
@@ -93,6 +94,8 @@ def _to_response(row: dict) -> FlowTraceResponse:
         cycle_nodes=row.get("cycle_nodes", []),
         risk_score=row.get("risk_score", 0.0),
         pattern_tags=row.get("pattern_tags", []),
+        partial=row.get("partial"),
+        partial_reasons=row.get("partial_reasons", []),
         evidence_refs=[EvidenceRef(**e) for e in row.get("evidence_refs", [])],
         created_at=row.get("created_at", ""),
         completed_at=row.get("completed_at"),
@@ -111,7 +114,7 @@ async def create_trace(
     _require(request, body.tenant_id, "fraud:evaluate")
     now = _utc_now()
 
-    engine = FlowTraceEngine(TransferRepository())
+    engine = FlowTraceEngine(TransferRepository(), AssetRepository())
     result = await engine.trace(
         tenant_id=body.tenant_id,
         anchor_entity_id=body.anchor_entity_id,
@@ -164,6 +167,8 @@ async def create_trace(
         "cycle_nodes": result["cycle_nodes"],
         "risk_score": trace_risk,
         "pattern_tags": result["pattern_tags"],
+        "partial": result["partial"],
+        "partial_reasons": result["partial_reasons"],
         "evidence_refs": [],
         "created_at": now,
         "completed_at": _utc_now(),
@@ -180,6 +185,7 @@ async def create_trace(
             "tenant_id": body.tenant_id,
             "path_nodes": p.path_nodes,
             "path_edges": p.path_edges,
+            "amounts": [a.model_dump() for a in p.amounts],
             "hop_count": p.hop_count,
             "total_amount_usd": p.total_amount_usd,
             "risk_score": p.risk_score,

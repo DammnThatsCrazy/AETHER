@@ -363,7 +363,7 @@ function Inspector({ data, onClose, tenantId }: { data: InspectorPayload; onClos
           {data.type === 'edge' && (
             <div className="space-y-3 pt-2">
               <div className="flex items-center gap-2">
-                <Badge variant="info">{data.edge.interactionClass}</Badge>
+                <Badge variant="info">{data.edge.interactionClass === 'GROUP' ? 'Shared group' : data.edge.interactionClass}</Badge>
                 <span className="text-sm text-text-primary">{data.edge.relationType}</span>
               </div>
               <div className="space-y-2 text-xs">

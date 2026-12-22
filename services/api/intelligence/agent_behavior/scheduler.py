@@ -28,7 +28,9 @@ MAX_AGENTS_PER_PASS = 500
 @dataclass
 class PassReport:
     window: tuple[str, str]
+    agents_total: int = 0        # active agents when the pass began
     agents_seen: int = 0
+    agents_not_reached: int = 0  # left for a later pass
     snapshots_recorded: int = 0
     drift_detected: int = 0
     assessments_persisted: int = 0
@@ -51,51 +53,58 @@ def last_complete_day(now: Optional[datetime] = None) -> tuple[str, str]:
     return start.strftime(fmt), end.strftime(fmt)
 
 
-# Where the next pass resumes. A process-local position is enough: a restart
-# only restarts the rotation, and every pass stays bounded.
-_rotation_after: Optional[tuple[str, str]] = None
+def turns(agents: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """Each agent's turn within its tenant: 0 for the first agent, and so on."""
+    by_tenant: dict[str, int] = defaultdict(int)
+    out: dict[tuple[str, str], int] = {}
+    for tenant_id, agent_id in sorted(set(agents)):
+        out[(tenant_id, agent_id)] = by_tenant[tenant_id]
+        by_tenant[tenant_id] += 1
+    return out
 
 
 def fair_batch(pairs: Iterable[tuple[str, str]], limit: int,
-               after: Optional[tuple[str, str]] = None) -> list[tuple[str, str]]:
+               after: Optional[tuple[str, str]] = None,
+               registered: Iterable[tuple[str, str]] = (),
+               after_turn: Optional[int] = None) -> list[tuple[str, str]]:
     """Next bounded batch, resuming after ``after`` and interleaving tenants.
 
     Tenants are taken round-robin so one tenant cannot fill the batch, and the
-    order is rotated to start after the previous pass's last pair, so every
-    active agent is visited within ceil(n / limit) passes."""
-    by_tenant: dict[str, list[str]] = defaultdict(list)
-    for tenant_id, agent_id in sorted(set(pairs)):
-        by_tenant[tenant_id].append(agent_id)
-    order: list[tuple[str, str]] = []
-    queues = [(t, list(agents)) for t, agents in sorted(by_tenant.items())]
-    while queues:
-        for tenant_id, agents in queues:
-            order.append((tenant_id, agents.pop(0)))
-        queues = [(t, a) for t, a in queues if a]
-    if after in order:
-        start = order.index(after) + 1
+    order is rotated to start after the last finished agent, so every active
+    agent is visited within ceil(n / limit) passes. Turns come from every
+    ``registered`` agent, not only the active ones in ``pairs``, so an agent
+    that is switched off moves no other agent. ``after_turn`` is the turn
+    ``after`` had when it finished: if registrations have changed it since, the
+    earlier of the two is used, which can repeat an agent but skips none."""
+    active = set(pairs)
+    turn = turns(active | set(registered))
+    order = sorted(active, key=lambda pair: (turn[pair], pair[0]))
+    if after is not None:
+        tenant_id, agent_id = after
+        starts = []
+        if after_turn is not None:
+            starts.append(sum((turn[p], p[0]) <= (after_turn, tenant_id) for p in order))
+        if after in turn:
+            starts.append(sum((turn[p], p[0]) <= (turn[after], tenant_id) for p in order))
+        elif any(t == tenant_id for t, _ in turn):
+            # No longer registered: its tenant's next agent now has its turn.
+            gone = sum(t == tenant_id and a < agent_id for t, a in turn)
+            starts.append(sum((turn[p], p[0]) < (gone, tenant_id) for p in order))
+        start = min(starts, default=0)
         order = order[start:] + order[:start]
     return order[:limit]
 
 
-async def active_agents(limit: int = MAX_AGENTS_PER_PASS) -> list[tuple[str, str]]:
-    """Next fair batch of distinct ``(tenant_id, agent_id)`` of active registered
-    deployments, advancing the rotation.
+async def active_agents() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Distinct ``(tenant_id, agent_id)`` of the active and of all registered deployments.
 
     A system-level enumeration (like retention sweeps); every later read is
     tenant-scoped."""
-    global _rotation_after
     from actions.agent.deployments import get_deployment_repository
 
-    pairs = {
-        (r["tenant_id"], r["agent_id"])
-        for r in await get_deployment_repository().list_all()
-        if r.get("status") == "active" and r.get("tenant_id") and r.get("agent_id")
-    }
-    batch = fair_batch(pairs, limit, _rotation_after)
-    if batch:
-        _rotation_after = batch[-1]
-    return batch
+    rows = [r for r in await get_deployment_repository().list_all() if r.get("tenant_id") and r.get("agent_id")]
+    return ({(r["tenant_id"], r["agent_id"]) for r in rows if r.get("status") == "active"},
+            {(r["tenant_id"], r["agent_id"]) for r in rows})
 
 
 async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], report: PassReport) -> None:
@@ -106,6 +115,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     from intelligence.agent_behavior.snapshot_store import (
         BehaviorSnapshotRepository, drift_over_stored_windows, record_window,
     )
+    from intelligence.agent_choice.alerts import alert_outside_permission
     from intelligence.risk360.pipeline import compute_assessment, persist_assessment
     from intelligence.risk360.signals import RiskEvidenceBundle, signals_from_evidence_bundle
 
@@ -130,6 +140,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     sections = compose_behavior_read_model(inputs, agent_ref)["sections"]
     # Checks from a cut-short read are still real checks; only absence is unproven.
     authority = sections["authority"]["data"] if sections["authority"]["state"] != "unavailable" else []
+    await alert_outside_permission(tenant_id, agent_ref, checks=authority or [], facts=inputs.facts)
     adversarial = (sections["risk"]["data"] or {}).get("adversarial", [])
     bundle = RiskEvidenceBundle(agent_behavior={
         "model": build_behavior_model(inputs.facts, agent_ref),
@@ -180,9 +191,27 @@ async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[
 
 async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[str, str]]] = None,
                    tenants: Optional[list[str]] = None) -> PassReport:
+    """One pass: the named ``agents``, or the next batch of all active ones.
+
+    The place in the rotation is saved after each finished agent, so a pass that
+    stops halfway is continued, not started over. A job that finds the place
+    already moved leaves the rest to the job that moved it."""
+    from repositories.repos import BehaviorRotationRepository
+
     window = last_complete_day(now)
     report = PassReport(window=window)
-    for tenant_id, agent_ref in (agents if agents is not None else await active_agents()):
+    rotation = BehaviorRotationRepository() if agents is None else None
+    position = None
+    if rotation is not None:
+        active, registered = await active_agents()
+        position = await rotation.position()
+        turn = turns(active | registered)
+        after, after_turn = (position[:2], position[2]) if position else (None, None)
+        agents = fair_batch(active, MAX_AGENTS_PER_PASS, after, registered, after_turn)
+        report.agents_total = len(active)
+    else:
+        report.agents_total = len(agents)
+    for tenant_id, agent_ref in agents:
         report.agents_seen += 1
         try:
             await run_agent(tenant_id, agent_ref, window, report)
@@ -191,6 +220,17 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
         except Exception as exc:  # noqa: BLE001 - one agent must not stop the pass
             report.errors.append(f"{tenant_id}:{agent_ref}:{type(exc).__name__}")
             metrics.increment("agent_behavior_job_errors_total")
+        if rotation is not None:
+            try:
+                finished = (tenant_id, agent_ref, turn[(tenant_id, agent_ref)])
+                if not await rotation.advance(position, finished):
+                    break
+                position = finished
+            except Exception as exc:  # noqa: BLE001 - an unsaved place only repeats work
+                if (error := f"rotation:{type(exc).__name__}") not in report.errors:
+                    report.errors.append(error)
+                metrics.increment("agent_behavior_job_errors_total")
+    report.agents_not_reached = report.agents_total - report.agents_seen
     metrics.increment("agent_behavior_job_snapshots_total", value=report.snapshots_recorded)
     await expire_continuity_reviews(report, tenants=tenants)
     return report

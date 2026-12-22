@@ -188,4 +188,15 @@ describe('Relationships', () => {
     renderAt('/relationships/u1?view=paths&to=zz&depth=3');
     expect(await screen.findByTestId('path-none')).toHaveTextContent('No path within 3 hops.');
   });
+
+  it('gives cluster links their own group, apart from human contact', async () => {
+    s.traverse = () => Promise.resolve({
+      ...NETWORK,
+      nodes: [...NETWORK.nodes, { id: 'c1', kind: 'IdentityCluster', label: 'Shared cluster', properties: {} }],
+      edges: [...NETWORK.edges, { id: 'u1:MEMBER_OF_CLUSTER:c1', type: 'MEMBER_OF_CLUSTER', from: 'u1', to: 'c1', directed: true, properties: {} }],
+    });
+    renderAt('/relationships/u1');
+    expect(await screen.findByText('Shared group · 1')).toBeInTheDocument();
+    expect(screen.getByText('Human ↔ Human · 1')).toBeInTheDocument();
+  });
 });

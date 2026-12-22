@@ -45,19 +45,19 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:5a6a92ba574f20e54a3da2643e129dc9a2e0b102c496665705ee9f335655c12d"
+  "services/api/actions/": "sha256:a46ed3d1f579251ff9cf62b34411cf574b3c3d56b45cd02a5039e5d20568dec5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:199845bc6cdc1d62d4e0226e55cf7f141c4f87d8cecf8fe533a5d2793a7a54fb"
-  "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
-  "services/api/identity/": "sha256:84783732a3c172b97b85e69b46c84d5a521485efd445faa2cb7572d735665021"
+  "services/api/governance/": "sha256:8ea4b1e6b1d5bc6f0376756626e4ce5a72c63db423f16315a9ba86e69fdbc471"
+  "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
+  "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:579333f06a10e0f368c8d90f948cdfedf765fb4f85dfd2de94805d0188eeeaf9"
-  "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
+  "services/api/intelligence/": "sha256:10512db3ba42e4cd754436841e6601acfe95c66ecd86fdcc0d41400732e77f34"
+  "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
-  "services/api/value/": "sha256:12ecebd504330154d75561a26e8d44b46a6013da764362a954ba49d184dfd5fb"
+  "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -901,6 +901,69 @@ worker (supervised, **gated off by default** via
   the scheduled worker is the alerting authority).
 
 **Response 200**: `{ "verified": <int>, "verification_failures": <int>, "failing_tenants": [...] }` (aggregate) or a single-tenant `ChainVerifierResult` (`verified`, `rows_scanned`, `chains_verified`, `broken_record_ids`, `break_location`).
+
+---
+
+## Consent Policy Decisions and Data-Boundary Fences
+
+Tenant-scoped surface over the consent policy engine
+(`services/api/governance/policy/`). Every data category in
+`packages/shared/contracts/signal-use-matrix.json` sits behind a fence derived
+from its flags: `vault`, `electric`, `wrought_iron`, or `picket`, from most to
+least protective. A tenant may raise a category's fence, for all its surfaces
+or for one `tenant_surface_id`. It can never lower one below that floor. The
+engine applies the effective fence on every decision that names a fenced use
+(`view`, `identity_link`, `graph_projection`, `model_training`; `model_inference`
+is enforced by the ML inference gate and `feature_generation` by the memory-plane
+writes and the ML feature store). Model:
+[Data boundaries](../architecture/blueprints/universal-governance-assurance/data-boundaries.md).
+
+### GET /v1/policy/decisions
+
+**Permission**: authenticated tenant. Lists the tenant's consent policy
+decisions, including `use`, `fence`, `fence_floor`, and `denied_reason`
+(`missing_consent:*`, `signal_use_denied:<use>`, `fence_blocked:<fence>:<use>`,
+or `fence_unavailable`).
+
+### GET /v1/policy/fences
+
+**Permission**: `read`. Returns one row per data category:
+`{data_category, floor, effective_fence, permitted_uses, overrides[]}`.
+`effective_fence` shows tenant-wide raises. Raises for a single surface are
+listed in `overrides`.
+
+### PUT /v1/policy/fences/{data_category}
+
+**Permission**: `consent:manage` (admins hold every permission). Body:
+`{ "fence": "vault"|"electric"|"wrought_iron"|"picket", "tenant_surface_id"?: str, "reason"?: str }`.
+Raises the category's fence. **400** for an unknown category or fence, or for a
+fence looser than the floor. Every attempt, allowed or refused, writes a
+`data_boundary.fence_raise` audit-ledger event.
+
+### DELETE /v1/policy/fences/{data_category}
+
+**Permission**: `consent:manage`. Optional `?tenant_surface_id=`. Removes the
+tenant's raise. The category returns to its floor, never below. Writes a
+`data_boundary.fence_clear` audit-ledger event. **Response 200**:
+`{ "cleared": <bool>, "floor": <fence> }`.
+
+**Where fences are enforced.** Consent policy decisions that name a fenced use.
+Identity resolution: identifiers in a category raised against `identity_link`
+are never linked. ML inference: `POST /v1/ml/predict` and `/v1/ml/predict/batch`
+answer **403** (`inference_denied:fence_blocked:<fence>:model_inference:<category>`)
+when the tenant raised a category the model reads (its registry
+`inference_data_categories`) to `electric` or `vault`, even when consent
+enforcement is evidence-only. Feature generation: `POST /v1/semantic/observations`
+(and the event worker and replay) records a fenced event as a content-free
+`abstained` observation whose `abstention_reason` names the fence. Semantic memory, context-card
+and embedding writes answer **403** `fence_blocked:<fence>:feature_generation:<category>`
+for a subject whose category is fenced. Categories come from the subject type;
+cards and embeddings inherit it from their source memories.
+`GET /v1/ml/features/{entity_id}` answers **403** `features_denied:...`. It uses
+the requested model's categories, or every model's when no `model_id` is given. Profile360 sections: withheld with `summary.withheld`. The
+model-training data gate: records in a raised category are quarantined. A
+raise takes effect at once in the API process that set it, and in other
+processes within 5 seconds.
 
 ---
 
@@ -4493,6 +4556,8 @@ Tenant-scoped notification inbox for the operator console. Reads and archives ar
 
 `GET /v1/notifications/inbox` excludes archived rows by default; pass `include_archived=true` to include them.
 
+The tenant shares its inbox. A row with a `recipient_id` is private to that signed-in person: nobody else, and no API key or connected agent, can list, count, read or archive it. The mobile projections show shared rows only.
+
 ---
 
 ## Geo: places and location policy (`/v1/geo/*`)
@@ -5078,7 +5143,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | GET | `/v1/work-evidence/marketplace/tasks?limit=` | `analytics`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Stored AgenC tasks: `source_ref`, label, freshness, the four roles (task creator, worker agent, signing wallet, payout wallet), settlement (amount normalized only for USDC on Solana; `degraded` without a signature), receipt grade (`verified`, `provider_reported`, `declared`, `missing`) and verification (`claimed`, `verified`, `failed`), and outcome (`linked` to a commerce order, else `unknown`) |
 | POST | `/v1/work-evidence/marketplace/agenc/sync` | `write`; needs `FEATURE_WORK_EVIDENCE_MARKETPLACE`. Body `{wallets, source: fixture\|live}`. Reads only tasks created by the tenant's `wallets` (others are counted, never stored), deduplicated by a durable event key (task, status, the whole settlement and the source's `updated_at`, so a corrected mint, payer or destination account is re-checked, not dropped as a duplicate); a task is identified per cluster (`agenc:<mainnet|devnet>:task:<id>`), so the same id on two clusters is two tasks. `live` reads the operator's AgenC indexer (`AGENC_API_BASE`) and is limited to `WORK_EVIDENCE_AGENC_DEMO_TENANTS` (`live_reads_demo_only`). Settlements are checked on Solana through the tenant's or operator's RPC only with `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`; the check matches the transfer authority (`settlement.payer`, e.g. the escrow PDA) and destination token account (`settlement.destination_token_account`) the source reports, and a settlement reporting neither stays `claimed` (`transfer_accounts_unreported`); a verified receipt notes that the token account's owner is as reported. An unreachable RPC leaves the receipt `claimed` for the next sync. A task with a malformed amount counts as `invalid`. A snapshot older (by the source's `updated_at`) than the stored task counts as `stale` and is not stored; each store is a compare-and-swap (`task_contended` 409 under sustained contention). Read-only: Aether never posts, claims, approves or pays a task |
 | GET | `/v1/work-evidence/agents/{agent_ref}/attempts`, `.../runs/{run_id}/attempts` | `analytics`. The Agent 360 / Execution 360 view: attempts joined by exact `agent_ref`, given as the runtime id or as `agent:<id>` (both are matched) (or the run's `task_ref` / `trace_id`), the newest 200 by start time (`truncated` when more exist; `scanCapped` when over 5,000 were matched), each with its case, state, action count, artifact digest and the case tool's verdict (an observed verdict outranks an annotation), plus a `tally` and `acceptedShare` of reviewed attempts. `empty` when none |
-| POST | `/v1/work-evidence/interfaces/{interface}/map` | `analytics`. Body `{record, include_content}`. Maps one external record into work-evidence shape and stores nothing: `otel_genai` (OpenTelemetry GenAI spans → attempt with its `trace_id`, tool actions, token cost; prompt, response and tool-argument content dropped and counted unless `include_content`, which returns it with structured OTLP `arrayValue` / `kvlistValue` attributes decoded to JSON; one batch is one attempt, so spans from more than one trace or invoking more than one agent are `unreadable_record`), `x402_v2` (V2 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` and legacy `X-PAYMENT` headers → a payment observation and a settlement cost `claimed`, `provider_reported` or `failed`; signatures never returned), `a2a_agent_card` (Agent Card → `declared` identity claim; task → attempt fields with `a2a:task` / `a2a:context` transport refs and digested artifacts), `erc8004` (registration → `erc8004:eip155:<chain>:<registry>:<agentId>` external reference; feedback → a source-qualified signal with `aether_score: null`, whose `agent_ref` is the identity registration's reference and whose `source` is the reputation registry). `unknown_interface` 404, `unreadable_record` 422 |
+| POST | `/v1/work-evidence/interfaces/{interface}/map` | `analytics`. Body `{record, include_content}`. Maps one external record into work-evidence shape and stores nothing: `otel_genai` (OpenTelemetry GenAI spans → attempt with its `trace_id`, tool actions, token cost (each model call counts once, by span ID and response ID; an agent span is a summary used only when no call reports that token kind, and a kind nobody reports is `null`); prompt, response and tool-argument content dropped and counted unless `include_content`, which returns it with structured OTLP `arrayValue` / `kvlistValue` attributes decoded to JSON; one batch is one attempt, so spans from more than one trace or invoking more than one agent are `unreadable_record`), `x402_v2` (V2 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` and legacy `X-PAYMENT` headers → a payment observation and a settlement cost `claimed`, `provider_reported` or `failed`; signatures never returned), `a2a_agent_card` (Agent Card → `declared` identity claim; task → attempt fields with `a2a:task` / `a2a:context` transport refs and digested artifacts), `erc8004` (registration → `erc8004:eip155:<chain>:<registry>:<agentId>` external reference; feedback → a source-qualified signal with `aether_score: null`, whose `agent_ref` is the identity registration's reference and whose `source` is the reputation registry). `unknown_interface` 404, `unreadable_record` 422 |
 | POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them, stamped with the server's time (a caller `at` or `verdict_id` is ignored) |
 | POST | `/v1/work-evidence/cases/{case_id}/disclosures` | `admin` and a named user. Authorize and sign a minimal summary for one audience and purpose |
 
@@ -5416,7 +5481,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 
 ### Agent behavior read models
 
-- `GET /v1/agent/agents/{agent_ref}/behavior` — `agent:manage`, registry flag. Agent360 behavior read model rebuilt from the agent's Silver facts: usual tools and dispositions, features with sample sizes and confidence intervals, capabilities and competencies, preferences (only over observed, permitted alternatives), failure resolution, journey, influence graph (only this agent, the chain of agents that instructed it, the agents below it and what acted on those) and an observability envelope listing what Aether cannot see. It also composes owner-supplied sections: `identity` (recognition state, continuity, non-merge-eligible resolver claims, derived review items, queued `agent_continuity_candidate` reviews, and `continuity_decisions` recording reviewer confirm/reject as `reviewer_asserted` with `merge_performed: false`), `authority` (each value-moving action checked against the agent's recorded grant history, judged by the grant window that applied when the action happened, with one correlated purchase counted once across its lifecycle phases (correlated by `actionId`, or by object within the same decision or task), with daily limits summing earlier spends ordered and bucketed by their UTC instant rather than timestamp text: `inside`, `outside` or `unknown`. An action that cites a grant is checked against that grant alone (`cited_grant_not_found` when it is not on record for this agent; a grant whose times or amount limits cannot be read gives `unknown` with `grant_window_unreadable` or `<limit>_unreadable`, unless something else already puts the action `outside`); without a citation the best result across the grants is reported. When a grant limits a resource, merchant, protocol, asset or amount the action did not report, the check is `unknown` with `<field>_not_reported`, unless another limit is broken; `unknown` raises no risk signal), `value` (agent-selected/executed/influenced totals per currency, one row per correlated action, `reported` until a rail confirms), `risk` (Risk360 signals, not findings), `trust` (kept separate from reputation) and `market` (per-merchant agent compatibility). Each section reports `available`, `partial` (the 1,000-fact read, a spawned worker's read, the tenant's spawn-edge read (paged, 10 pages of 1,000) or the 25-descendant journey bound was capped) or `unavailable` with a reason. Human approval counts only when the referenced authorization's latest status at the action's time is `granted`. A canonical Agent id is read under the one runtime reference a tenant admin bound to it (`requested_agent_ref`, `agent_ref_basis`), and only from the deployments those bindings name; its authority checks also use the grants made to the canonical Agent; with several bindings, or an unreadable one, `source_status` is `ambiguous_runtime_binding` or `runtime_binding_unreadable` and no sections are returned. Each decision row carries its `scope` (agent, deployment, run) and its human `overrides`. Decision, approval, override and outcome references join only inside one agent, deployment and run, or across an explicit parent run or a delegated, handed-off or returned task (that task only, never the delegator's other tasks); time orders linked facts and never links them. An override's result is matched on its action when it names one, otherwise its decision, task or run, and is `linked`, `open` (nothing final recorded) or `ambiguous` (results disagree in meaning, such as `success` and `denied`). The journey counts a hop as `explicit_handoff` when a redeemed journey handoff is recorded for a journey the agent reported; those are read only for a caller who also holds `read`. Agent refs are source-reported; this is not an identity resolution.
+- `GET /v1/agent/agents/{agent_ref}/behavior` — `agent:manage`, registry flag. Agent360 behavior read model rebuilt from the agent's Silver facts: usual tools and dispositions, features with sample sizes and confidence intervals, capabilities and competencies, preferences (only over observed, permitted alternatives), failure resolution, journey, influence graph (only this agent, the chain of agents that instructed it, the agents below it and what acted on those) and an observability envelope listing what Aether cannot see. It also composes owner-supplied sections: `identity` (recognition state, continuity, non-merge-eligible resolver claims, derived review items, queued `agent_continuity_candidate` reviews, and `continuity_decisions` recording reviewer confirm/reject as `reviewer_asserted` with `merge_performed: false`), `authority` (each value-moving action checked against the agent's recorded grant history, judged by the grant window that applied when the action happened, with one correlated purchase counted once across its lifecycle phases (correlated by `actionId`, or by object within the same decision or task, inside one deployment: the same ID from two deployments is two actions), with daily limits applied to each currency on its own (nothing is converted; an earlier spend without a currency gives `unknown` when it could decide the result, and so does an earlier report without a deployment that may repeat another one: `prior_spend_action_unclear`) and summing earlier spends ordered and bucketed by their UTC instant rather than timestamp text: `inside`, `outside` or `unknown`. An action that cites a grant is checked against that grant alone (`cited_grant_not_found` when it is not on record for this agent; a grant whose times or amount limits cannot be read gives `unknown` with `grant_window_unreadable` or `<limit>_unreadable`, unless something else already puts the action `outside`); without a citation the best result across the grants is reported. When a grant limits a resource, merchant, protocol, asset or amount the action did not report, the check is `unknown` with `<field>_not_reported`, unless another limit is broken; `unknown` raises no risk signal), `value` (agent-selected/executed/influenced totals per currency, one row per correlated action, `reported` until a rail confirms), `risk` (Risk360 signals, not findings), `trust` (kept separate from reputation) and `market` (per-merchant agent compatibility). Each section reports `available`, `partial` (the 1,000-fact read, a spawned worker's read, the tenant's spawn-edge read (paged, 10 pages of 1,000) or the 25-descendant journey bound was capped) or `unavailable` with a reason. Human approval counts only when the referenced authorization's latest status at the action's time is `granted`. A canonical Agent id is read under the one runtime reference a tenant admin bound to it (`requested_agent_ref`, `agent_ref_basis`), and only from the deployments those bindings name; its authority checks also use the grants made to the canonical Agent; with several bindings, or an unreadable one, `source_status` is `ambiguous_runtime_binding` or `runtime_binding_unreadable` and no sections are returned. Each decision row carries its `scope` (agent, deployment, run) and its human `overrides`. Decision, approval, override and outcome references join only inside one agent, deployment and run, or across an explicit parent run or a delegated, handed-off or returned task (that task only, never the delegator's other tasks); time orders linked facts and never links them. An override's result is matched on its action when it names one, otherwise its decision, task or run, and is `linked`, `open` (nothing final recorded) or `ambiguous` (results disagree in meaning, such as `success` and `denied`). The journey counts a hop as `explicit_handoff` when a redeemed journey handoff is recorded for a journey the agent reported; those are read only for a caller who also holds `read`. Agent refs are source-reported; this is not an identity resolution.
 - `POST /v1/agent/agents/{agent_ref}/behavior/snapshots` — `agent:manage`, registry flag. Body `{window_start, window_end}` (ISO-8601; bounds and fact times compare as UTC instants). Reads the agent's facts inside the window itself (paged), computes the behavior snapshot and stores it in `agent_behavior_snapshots` (a rebuildable cache; the same window recomputes to the same row). Returns `{snapshot, recorded, source_truncated}`; a window too large to read whole returns `recorded: false` and stores nothing, so a partial snapshot never overwrites a complete one. `GET /v1/agent/agents/{agent_ref}/behavior/drift` compares the two most recent stored windows and returns `insufficient_windows` until two exist; drift requires interval-separated change.
 - `DELETE /v1/agent/agents/{agent_ref}/behavior/snapshots?before=` — a signed-in person with `admin`, registry flag; an API key or connected agent gets `403`. Deletes every stored snapshot of the agent, or with `before` (an ISO-8601 instant) only windows that ended earlier. Returns `{agent_ref, deleted}`. `409` while a legal hold covers the tenant's snapshots. Snapshots are derived, so no evidence is lost.
 - `GET /v1/agent/agents/{agent_ref}/behavior/calibration` — registry flag, tenant-scoped. Forward interval coverage over the agent's stored snapshot windows: does window *i*'s interval contain window *i+1*'s observed rate. Needs 20 window pairs per rate before it reports a status; `calibrated` is always `false` because no labelled outcomes are used. Derived and rebuildable, writes nothing.
@@ -5530,9 +5595,9 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 ### Choice 360
 
-`CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision and stores nothing.
+`CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision, and that read stores nothing. The same flag turns on three in-app alerts (below).
 
-`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `people: work_only` and `trust: reported_not_verified`.
+`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `arrivals` (when each part of an imported session reached Aether, to choose an `as_of` from; empty for a tracked agent), `people: work_only` and `trust: reported_not_verified`.
 
 | Call | Permission | What it reads |
 | --- | --- | --- |
@@ -5540,9 +5605,24 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 | With `agent` | `agent:manage` | A tracked agent's decision. `run` settles an id that several runs used; without it the answer is `state: ambiguous` with the candidates. `as_of` is refused (`422 as_of_not_supported`), because an agent's facts do not say when Aether learned them |
 
 - `facts` holds seven separate facts: `available`, `permitted`, `recommended`, `selected`, `attempted`, `replaced` and `fulfilled`. Each has a `state`, its `options` and its `evidence`. None fills in another.
-- `asked_by` runs from the person to the agent that decided. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
+- In an imported session, what the agent chose is its next call before it ends its turn; after that, `selected` is `not_recorded`. A repeat (`path[].repeat`, `fingerprint.retries`) is a call that used the same option after the earlier one had ended. It does not show that the work was the same. `scripts/agent_sessions/trust_check.py` prints decisions beside their raw events, for a person to compare.
+- What an agent does after its turn ended, or after a new request, answers nothing from before: in the session run, `decisions[].no_next` says why there is no next step (`stopped` or `new_request`).
+- A report never says what the agent switched to. An option has `replaced_by` only when the agent's next call used a tool that the report names. `replaced` names no option when the switch may already have happened before the report. A considered tool is `not_attempted` only when no step of that agent can be missing; otherwise it is `unknown`.
+- A stated reason is `contradicted` only when nothing recorded before the report, by any agent of the session, could be what it meant and no steps were lost. Otherwise it is `unproven`.
+- A tracked agent's run belongs to the option that it names. One that names none belongs to the chosen option only when just one was chosen; otherwise the gap `executed_option_not_recorded` says so. A completed decision is not evidence that its option ran.
+- `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
+
+Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
+
+| Alert | When | Who sees it |
+| --- | --- | --- |
+| Accepted work reopened | The newest review of a work-evidence case before its case tool reopened it was an acceptance, and the reopening is at most 7 days old. Reviews and events may arrive in either order | The workspace |
+| Outside recorded permission | The agent behavior job finds a value-moving action of the last 7 days that is `outside` the grant recorded for it. `unknown` never alerts, nor does an attempt that failed. All reports of one action count once. Needs `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED` | The workspace |
+| Same switch again | A person's imported sessions report the same switch (same first tool, same second tool) at least 3 times within 7 days. Only a switch whose report names both tools is counted, and one already named by an alert is not counted again | Only the person who imported the sessions |
+
+An alert appears once, even after it is read or archived. An alert drawn from a session is deleted with that session, whether the person deletes it, it expires, the person leaves the organization or a privacy erasure removes it. If an alert cannot be written, the import, case write or job still succeeds.
 
 ### Agent correlation
 
@@ -5795,7 +5875,7 @@ These endpoints are gated by feature flags (`FEATURE_FRAUD_NETWORKS`, `FEATURE_F
 
 | Method | Path | Permission | Description |
 |--------|------|-----------|-------------|
-| POST | `/v1/flow-trace/trace` | `fraud:write` | Execute BFS traversal from anchor entity |
+| POST | `/v1/flow-trace/trace` | `fraud:write` | Trace every transfer from an anchor entity by its own ID and asset; `partial` and `partial_reasons` say what was not covered |
 | GET | `/v1/flow-trace` | `fraud:read` | List traces for tenant |
 | GET | `/v1/flow-trace/{trace_id}` | `fraud:read` | Get trace detail |
 | GET | `/v1/flow-trace/{trace_id}/paths` | `fraud:read` | All discovered paths with pattern tags |
@@ -7186,7 +7266,7 @@ own linked subjects and never writes graph truth. Responses follow
 | POST | `/v1/social360/propagation/runs` | Compute one run for `window_start`..`window_end` (optional `instrument_keys`, `channels`, `exposure_window_seconds`, `max_hops`, `include_live`). Returns one episode per instrument and side: first-entry adopters, evidence-backed exposure paths, separate reach/radius/breadth/velocity/lag metrics, an exposed-vs-unexposed baseline, coordination signals, and an inferred `organic` / `viral` / `coordinated` / `insufficient_data` classification. `include_live` first syncs the tenant's linked accounts through rights admission. Runs use only fills admitted under a grant; others are excluded and reported as `unadmitted_fills_excluded` |
 | POST | `/v1/social360/propagation/subjects/{subject_id}/summary` | Profile360 view of one subject inside the same run: episodes seeded or joined, and inbound and outbound paths |
 | GET | `/v1/social360/propagation/runs` | Saved runs of the tenant (runs created with `save=true`), newest first |
-| GET | `/v1/social360/propagation/runs/{run_id}` | One saved run with `stale` and `stale_reasons`: `source_grant_revoked` when a grant behind one of its fills is no longer active, `linked_population_changed` when links were added, revoked or reassigned. `404` for another tenant's run |
+| GET | `/v1/social360/propagation/runs/{run_id}` | One saved run with `stale` and `stale_reasons`: `source_grant_revoked` when a grant behind one of its fills is no longer active, `linked_population_changed` when links were added, revoked or reassigned, `algorithm_changed` when an earlier version of the calculation made it. `404` for another tenant's run |
 | POST | `/v1/social360/propagation/runs/{run_id}/recompute` | Run the saved query again over current inputs and save the new run with `supersedes` set. When the result is unchanged (same `run_id`) nothing is superseded; the saved run's provenance (`grant_refs`, `population_digest`) is refreshed in place if it moved, so its staleness clears |
 
 

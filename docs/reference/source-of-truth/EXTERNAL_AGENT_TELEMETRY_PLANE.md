@@ -135,7 +135,15 @@ Scheduled behavior jobs (`AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, interval
 `AETHER_AGENT_BEHAVIOR_JOBS_INTERVAL_SECONDS`, default off) run under the
 `maintenance` worker role: stored daily behavior snapshots, drift between stored
 windows and Risk360 assessments from agent behavior evidence, for agents of
-active registered deployments. Each pass also expires open agent continuity review items not reported
+active registered deployments. A pass takes at most 500 agents, tenants in turn,
+and saves its place in `agent_behavior_rotation` after each finished agent, so
+the next pass, also after a restart, continues there. An agent registered or
+removed in between can make some agents run twice, but skips none. Of two jobs that run at
+once, the one that finds the place already moved leaves the rest to the other.
+The pass report gives `agents_total`, `agents_seen` and `agents_not_reached`
+(left for a later pass). At the default interval of six hours, four passes reach
+2,000 agents a day. With more, some days have no snapshot for some agents.
+Each pass also expires open agent continuity review items not reported
 for `AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30, `0` disables). An
 expired item leaves the queue, is never merged or deleted, and reopens when the
 same evidence is reported again.

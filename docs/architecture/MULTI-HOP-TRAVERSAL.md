@@ -11,7 +11,7 @@ reviewed_source_commits:
   - {'commit': '0efa07cb', 'reason': 'Reviewed the target-aware temporal shortest-path helper, total-depth guards for shortest/Yen searches, and deterministic equal-cost candidate ordering; the algorithm reference below was updated to match the implementation.'}
 source_hashes:
   "services/api/shared/graph/path_scoring.py": "sha256:4bff43191e835d86308a2668dea5ee891ff6768da3d5fe332e32a7be2f592b07"
-  "services/api/shared/graph/traversal.py": "sha256:535bf5ced5e37f83b65d40a9fb74f5aaf63daf36d6ad9dc769e4fd0469fb8718"
+  "services/api/shared/graph/traversal.py": "sha256:b07a5ee402e13dcd7d4f3d27f11eb8b5c029ef7c717dfd5fec3c55b774161b5b"
 ---
 
 # Multi-Hop Traversal Algorithms

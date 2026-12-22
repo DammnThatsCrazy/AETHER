@@ -28,7 +28,7 @@ The graph has exactly four relationship layers:
 
 | Layer | Abbreviation | Direction | Description |
 |-------|-------------|-----------|-------------|
-| Human-to-Human | **H2H** | Human ↔ Human | Identity graph: merges, referrals, clusters, behavioral similarity |
+| Human-to-Human | **H2H** | Human ↔ Human | Identity graph: merges, referrals, behavioral similarity. Belonging to a cluster is shown here but not counted |
 | Human-to-Agent | **H2A** | Human → Agent | Delegation, configuration, ownership, supervision |
 | Agent-to-Human | **A2H** | Agent → Human | Notifications, recommendations, result delivery, escalations |
 | Agent-to-Agent | **A2A** | Agent ↔ Agent/Service/Protocol | Orchestration, hiring, payments, trust propagation |

@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:bfc41711c846416b4e3291655a54b53d4cce7a8e49f85b3d9fd56057ee58f785"
-  "apps/kyber-web/src/": "sha256:bb1c28c2ae3d9e7ce6da683ed68b28cf762bebb67b3760ee2e45c20691142161"
+  "apps/aether-web/src/": "sha256:3589065cc6b7da09e8b913620f30026a7513f88ecfbd74592af4218385c76b5e"
+  "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
 
@@ -149,7 +149,7 @@ the root.
   handoff-derived `/settings/integrations?…` target, else the tenant root `/`
   (which resolves to onboarding or Home; login and `/callback` share this
   fallback).
-- The intelligence **graph canvas** showing the tenant's users, organizations, and AI agents — layer/overlay toggles (H2H/H2A/A2H/A2A, risk, trust, campaign, economic, fraud), path finder with multi-hop traversal modes (Shortest / Strongest / K-Shortest), cluster panel, and cluster drill-down to Cluster360; summary strip (entity/relationship/cluster/risk-alert counts), truncation warning when entity set exceeds 200, replay mode with date picker, observation-class node styling (solid/dashed/dotted borders), Recommendation/Prediction outcome panel in Inspector, **PathInspector** panel (shown in right panel when a path is active — Overview/Hops/Evidence/Score tabs, save-to-investigation action)
+- The intelligence **graph canvas** showing the tenant's users, organizations, and AI agents — layer/overlay toggles (H2H/H2A/A2H/A2A, risk, trust, campaign, economic, fraud), path finder with multi-hop traversal modes (Shortest / Strongest / K-Shortest), cluster panel, and cluster drill-down to Cluster360; summary strip (entity/relationship/cluster/risk-alert counts), truncation warning when entity set exceeds 200, replay mode with date picker, observation-class node styling (solid/dashed/dotted borders), Recommendation/Prediction outcome panel in Inspector, **PathInspector** panel (shown in right panel when a path is active — Overview/Hops/Evidence/Score tabs, save-to-investigation action) A cluster link is drawn dashed as a *shared group*: it shows under All and H2H, but is not human contact.
 - **Cluster360** (`/clusters/:clusterId`) — 7-tab cluster surface: Overview (type, state, formation reason, confidence, risk score, properties), Members (paginated DataTable with confidence + join date), Timeline (merge/split/growth events), Economic (revenue, spend, LTV, value tier, top-member breakdown), Campaigns (attributed campaigns, top channel, conversion rate), Risk (aggregate score, fraud network link, alert count, evidence refs, high-risk members), Geography (country distribution bars, concentration score)
 - **Semantic zoom** — graph canvas supports server-backed macro→cluster→entity zoom: macro level uses a `depth: 1` query scoped to cluster node types (the backend minimum depth is 1; depth-0 is rejected); clicking a cluster fetches depth-1 member expansion via `useGraphZoom(tenantId?)`. The helper derives tenant authority from `GraphContext` and fails closed if a legacy tenant argument conflicts; the current traversal API is tenant-only until a separate workspace/environment contract migration.
 - **Entity Profile360** panels — what tenants drill into when they click a graph node
@@ -169,7 +169,7 @@ the root.
   succeeds; rotation pauses delivery until re-verification. The Usage & Plan
   page shows the non-billable Access Kit interaction count without an included
   quota or price bar.
-- **Notification center** — paginated inbox for notification-intelligence and agent alerts with severity filtering, read/acknowledge state, and quiet-hours/timezone preference persistence (`pages/notifications/notification-center-page.tsx`)
+- **Notification center** — paginated inbox for notification-intelligence and agent alerts with severity filtering, read/acknowledge state, and quiet-hours/timezone preference persistence (`pages/notifications/notification-center-page.tsx`). Agent choice alerts are shown in full, because each ends with what is not known, and link, in the same window, to Choice 360 or the case
 - **Governed 360 frame slots** — `ExperienceFramePanel` reads one frame from `POST /v1/experience360/frames` through `restClient` and renders each slot's state, requirement, reason codes, limitations, evidence-reference count, and policy disposition exactly as the server sent them. Unknown state words are shown verbatim, and slot `content` is never rendered (`features/experience-frame/`). It is mounted as the Campaign 360 "Frame" tab (surface `campaign360`, subject kind `campaign`). `ExperienceFrameGroup` shows several surfaces for one subject id, each with a subject kind its slot bindings serve, loading and failing on its own: Agent 360 page (`agent360`, `execution360` as `agent`), the Profile "360 frames" tab (`profile360`, `risk360`, `value360`, `social360` as `entity` with the profile id, `communications360` as `profile`), the Journey "360 frames" tab (`journey360` as `journey` with the compiled journey id), Episode detail (`episode360`, `execution360` as `episode`), Relationships (`social360`, `risk360` as `entity`) and Cluster 360 (`risk360`, `value360` as `cluster`). Pages keep their own visuals; the group is the shared server-owned slot account. There is no Kyber twin: the route is bound to the authenticated tenant.
 - **Discovered patterns** (gated on the `pattern_discovery_enabled` capability) — Profile 360 overview and Agent 360 pages render the consent-gated pattern sections (`/v1/profile|agent|risk360/.../patterns`), with new / changed badges and mark-seen, the Risk overview shows the surfaced feed with a what's-new link, `/patterns` is the tenant page ("New since you last looked" and "All surfaced" views; pin / hide / rename, optional verdict, pattern graph, "Show on graph"), Explore highlights a pattern's members (`?pattern=`) and lists patterns touching the objects in view, and Campaign 360, Journey detail, Geo (country level) and Communications render the segment lenses (`features/pattern-discovery/`)
 - **Agent communication** (WO-15) — the Agent 360 "Agent communication" panel (peers, contact assessments, a swarm graph with declared trees solid and inferred swarms dashed), message detail with an explicit, audited original / translation toggle (keyed by observation, so opened content never carries over to another message), and the run's agent messages inside run evidence (`features/agent-communication/`, reading `/v1/agent-communications/{agents/:id/contacts,runs/:id,observations/:id/detail}`)
@@ -367,6 +367,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=trace              → journey-scoped trace: flow, globe and replay
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
+/choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
@@ -449,9 +450,21 @@ inspected, and lists or deletes only the signed-in person's own sessions. Where
 per agent over time, groups steps that are too close to show (at most 400 drawn
 marks, with exact counts), draws gaps as gaps, and lists every step in a table.
 It says that the run is reported and not verified, and marks what only the agent
-said. A person can read it as Aether knew it before each import. It checks the
+said. When a decision has no next step it says why: the agent stopped, or a new
+request came in. A person can read it as Aether knew it before each import. It checks the
 session again every five minutes and when the window gets focus, so a deleted
 session does not stay on screen.
+
+Opening a decision there shows Choice 360 (`features/choice-360`) beside the
+recorder, below it on a narrow screen. Escape or Close returns the keyboard to the
+same step. The same component has its own page, `/choice360/:decisionRef`: with
+`agent` (and `run`, when several runs used one decision ID) it shows a tracked
+agent's decision, and without `agent` a decision from the person's own imported
+session. It opens on a timeline with one lane per option, with the options table one
+step away, and always lists all seven facts, including those not recorded. For an
+imported session it can compare what Aether knew after an earlier import with what it
+knows now. Where `CHOICE360_ENABLED` is off, it says that the decision is not
+available.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyEdgeType,
   countEdgesByLayer,
+  isShownInLayer,
   EDGE_LAYER_MAP,
   RELATIONSHIP_LAYERS,
   LAYER_COUNT,
@@ -64,5 +65,18 @@ describe('graph-contract', () => {
       const counts = countEdgesByLayer([{ type: 'not_a_real_edge' }]);
       expect(Object.values(counts).every((v) => v === 0)).toBe(true);
     });
+  });
+});
+
+describe('cluster links', () => {
+  it('are not counted as human contact', () => {
+    expect(countEdgesByLayer([{ type: 'MEMBER_OF_CLUSTER' }, { type: 'SIMILAR_TO' }]).H2H).toBe(1);
+  });
+
+  it('are shown with the human layer, and with no other', () => {
+    expect(isShownInLayer('MEMBER_OF_CLUSTER', 'H2H')).toBe(true);
+    expect(isShownInLayer('MEMBER_OF_CLUSTER', 'A2A')).toBe(false);
+    expect(isShownInLayer('SIMILAR_TO', 'H2H')).toBe(true);
+    expect(isShownInLayer('unknown_edge', 'H2H')).toBe(false);
   });
 });

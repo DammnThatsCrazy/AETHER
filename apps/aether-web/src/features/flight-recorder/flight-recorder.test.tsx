@@ -40,7 +40,7 @@ const RUN: Run = {
     { call_ref: call(2), lane: HELPER, tool: 'Read', programs: [], start_seq: 5, end_seq: null, state: 'no_result', duration_ms: null },
     { call_ref: call(3), lane: 'main', tool: 'WebFetch', programs: [], start_seq: 6, end_seq: 7, state: 'finished', duration_ms: 90 },
   ],
-  decisions: [{ decision_ref: `${REF}-3`, seq: 3, lane: 'main', trigger: 'switched', next_seq: 6 }],
+  decisions: [{ decision_ref: `${REF}-3`, seq: 3, lane: 'main', trigger: 'switched', next_seq: 6, no_next: null }],
   gaps: [
     { kind: 'call_without_result', count: 1, from_seq: 5, to_seq: 5 },
     { kind: 'recorder_error', count: 2, from_seq: null, to_seq: null },
@@ -72,7 +72,7 @@ afterAll(() => server.close());
 beforeEach(() => { run = RUN; status = 200; asked.length = 0; queryCache.clear(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { server.resetHandlers(); vi.restoreAllMocks(); });
 
-const open = async (props: { onOpenDecision?: (ref: string) => void } = {}) => {
+const open = async (props: { onOpenDecision?: (ref: string, asOf: string | null) => void } = {}) => {
   render(<MemoryRouter><FlightRecorder sessionRef={REF} {...props} /></MemoryRouter>);
   return screen.findByRole('group', { name: /^Time ruler/ });
 };
@@ -141,7 +141,7 @@ describe('FlightRecorder', () => {
     await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(document.activeElement).toHaveAttribute('aria-label', expect.stringContaining('Step 3, '));
     await user.keyboard('{Enter}');
-    expect(opened).toHaveBeenCalledWith(`${REF}-3`);
+    expect(opened).toHaveBeenCalledWith(`${REF}-3`, null);
     await user.keyboard('{ArrowLeft}');
     expect(document.activeElement).toHaveAttribute('aria-label', expect.stringContaining('Step 2, '));
     await user.keyboard('{End}');
@@ -303,10 +303,21 @@ describe('FlightRecorder', () => {
     expect(shown).toHaveTextContent('The table below lists all of them.');
   });
 
+  it.each([
+    [null, 'No later tool use by this agent is recorded.'],
+    ['stopped', 'This agent stopped before it used another tool.'],
+    ['new_request', 'A new request came in, so what this agent used next is not shown as its answer to this step.'],
+  ] as const)('says why a decision has no next step (%s)', async (why, words) => {
+    run = { ...RUN, decisions: [{ ...RUN.decisions[0]!, next_seq: null, no_next: why }] };
+    const ruler = await open();
+    await userEvent.click(drawn(ruler)[2]!);
+    expect(screen.getByRole('region', { name: 'Selected step' })).toHaveTextContent(words);
+  });
+
   it('says that the next step is unknown when the agent is unknown', async () => {
     run = { ...RUN, lanes: [...RUN.lanes, { lane: 'unknown', label: 'Agent not known' }],
       marks: RUN.marks.map(item => (item.seq === 4 ? { ...item, lane: 'unknown' } : item)),
-      decisions: [{ decision_ref: `${REF}-4`, seq: 4, lane: 'unknown', trigger: 'switched', next_seq: null }],
+      decisions: [{ decision_ref: `${REF}-4`, seq: 4, lane: 'unknown', trigger: 'switched', next_seq: null, no_next: null }],
       gaps: [{ kind: 'report_without_agent', count: 1, from_seq: 4, to_seq: 4 }] };
     const ruler = await open();
     await userEvent.click(drawn(ruler)[3]!);

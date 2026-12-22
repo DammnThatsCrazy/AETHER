@@ -273,9 +273,10 @@ AGENT_COMMUNICATION_SPECS: tuple[TableSpec, ...] = (
 )
 
 # Imported agent sessions belong to the person who imported them. The record
-# itself names nobody.
+# itself names nobody. Alerts drawn from them are private to the same person.
 AGENT_SESSION_SPECS: tuple[TableSpec, ...] = (
     TableSpec("agent_session_records", ("id",), ("person_id",)),
+    TableSpec("notification_inbox", ("id",), ("recipient_id",)),
 )
 
 # Intelligence findings about the subject.

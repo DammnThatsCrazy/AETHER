@@ -13,6 +13,7 @@ import asyncio
 import inspect
 import os
 import time
+from urllib.parse import urlsplit
 
 from intelligence.model_runtime.models import (
     ModelNotConfigured,
@@ -22,8 +23,16 @@ from intelligence.model_runtime.models import (
     ModelResponse,
     ModelTimeoutError,
     TokenUsage,
+    returned_text,
 )
 from intelligence.model_runtime.provider import BaseModelProvider
+
+
+def _endpoint(base_url: str) -> str | None:
+    """The base URL without any user name, password, query or fragment."""
+    parts = urlsplit(base_url)
+    host = parts.netloc.rpartition("@")[2]
+    return f"{parts.scheme}://{host}{parts.path}" if parts.scheme and host else None
 
 
 class OpenAIModelProvider(BaseModelProvider):
@@ -244,7 +253,10 @@ class OpenAIModelProvider(BaseModelProvider):
 
         return ModelResponse(
             content=text,
-            model=model,
+            model=returned_text(body.get("model")) or model,
+            requested_model=model,
+            response_id=returned_text(body.get("id")),
+            endpoint=_endpoint(self.base_url),
             provider=ModelProvider.OPENAI,
             usage=TokenUsage(
                 input_tokens=input_tokens,

@@ -37,7 +37,7 @@ CANONICAL_LAYERS: frozenset[RelationshipLayer] = frozenset({
 LAYER_COUNT = len(CANONICAL_LAYERS)  # must be 4
 
 LAYER_DESCRIPTIONS: dict[RelationshipLayer, str] = {
-    RelationshipLayer.H2H: "Identity graph: merges, referrals, clusters, behavioral similarity",
+    RelationshipLayer.H2H: "Identity graph: merges, referrals, behavioral similarity",
     RelationshipLayer.H2A: "Delegation, configuration, ownership, supervision of agents by humans",
     RelationshipLayer.A2H: "Agent notifications, recommendations, result delivery, and escalations to humans",
     RelationshipLayer.A2A: "Orchestration, hiring, payments, and trust propagation between agents",

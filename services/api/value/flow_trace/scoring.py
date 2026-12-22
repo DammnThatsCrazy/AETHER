@@ -5,10 +5,12 @@ No I/O, no async, no side effects. All scores in [0, 100].
 
 from __future__ import annotations
 
+from typing import Optional
+
 
 def score_path(
     hop_count: int,
-    total_amount_usd: float,
+    total_amount_usd: Optional[float],
     contains_cycle: bool,
     passes_through_sink: bool,
     passes_through_source: bool,
@@ -23,14 +25,19 @@ def score_path(
         passes through sink      → 15%
         passes through source    → 10%
         pattern breadth          →  5%
+
+    An amount that is not known in USD is left out, not scored as zero: the
+    other parts are then weighed against the remaining 75%.
     """
     import math
 
     depth_norm = min(hop_count / 10.0, 1.0)
     depth_contrib = depth_norm * 100.0 * 0.25
 
-    amt_norm = min(math.log1p(max(total_amount_usd, 0)) / math.log1p(1_000_000), 1.0)
-    amt_contrib = amt_norm * 100.0 * 0.25
+    amt_contrib, weighed = 0.0, 0.75
+    if total_amount_usd is not None:
+        amt_norm = min(math.log1p(max(total_amount_usd, 0)) / math.log1p(1_000_000), 1.0)
+        amt_contrib, weighed = amt_norm * 100.0 * 0.25, 1.0
 
     cycle_contrib = 100.0 * 0.20 if contains_cycle else 0.0
     sink_contrib = 100.0 * 0.15 if passes_through_sink else 0.0
@@ -40,6 +47,7 @@ def score_path(
     pattern_contrib = pattern_norm * 100.0 * 0.05
 
     total = depth_contrib + amt_contrib + cycle_contrib + sink_contrib + source_contrib + pattern_contrib
+    total /= weighed
     return round(min(total, 100.0), 4)
 
 

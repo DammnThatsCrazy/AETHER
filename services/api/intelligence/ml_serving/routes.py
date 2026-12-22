@@ -490,6 +490,16 @@ async def predict(
             ip_address=getattr(request.client, "host", None) if request.client else None,
             user_agent=request.headers.get("user-agent"),
         )
+        if gate.blocked and gate.fence_denials:
+            # The tenant fenced a data category this model reads.
+            metrics.increment(
+                "ml_inference_fence_denied", labels={"model": canonical_id}
+            )
+            logger.warning(
+                "ML inference blocked by tenant data-boundary fence: model=%s categories=%s",
+                canonical_id, sorted(gate.fence_denials),
+            )
+            raise ForbiddenError(gate.reason or "inference denied: data-boundary fence")
         if gate.blocked:
             metrics.increment(
                 "ml_inference_consent_denied", labels={"model": canonical_id}
@@ -781,6 +791,20 @@ async def predict_batch(
             f"Batch prediction for '{canonical_id}' requires privileged access."
         )
 
+    # Tenant data-boundary fences: a batch serves predictions about many
+    # subjects, so a category the tenant fenced against model_inference blocks
+    # the whole batch. Fails closed when the fence store cannot be read.
+    from intelligence.model_governance.inference_gate import (
+        fence_denial_reason,
+        inference_fence_denials,
+    )
+    _categories, batch_fence_denials = await inference_fence_denials(
+        tenant.tenant_id, canonical_id
+    )
+    if batch_fence_denials:
+        metrics.increment("ml_inference_fence_denied", labels={"model": canonical_id})
+        raise ForbiddenError(fence_denial_reason(batch_fence_denials))
+
     # Pre-request extraction defense for batch
     defense = _get_defense_layer()
     if defense is not None:
@@ -861,6 +885,31 @@ async def get_features(
     """
     tenant = request.state.tenant
     tenant_id = getattr(tenant, "tenant_id", "unknown")
+
+    # Tenant data-boundary fences on feature generation: the categories of the
+    # requested model's inputs, or of every model's when none is named (the
+    # entity's cached feature set can hold features for any model). Fails
+    # closed when the fence store cannot be read.
+    from intelligence.model_governance.inference_gate import (
+        fence_denial_reason,
+        inference_fence_denials,
+    )
+    fence_model: Optional[str] = None
+    if model_id:
+        try:
+            fence_model, _ = _resolve_canonical(model_id)
+        except BadRequestError:
+            fence_model = model_id  # unknown model: its categories are unknown
+    _categories, feature_fence_denials = await inference_fence_denials(
+        tenant_id, fence_model, use="feature_generation"
+    )
+    if feature_fence_denials:
+        metrics.increment("ml_feature_fence_denied", labels={"model": fence_model or "*"})
+        raise ForbiddenError(
+            fence_denial_reason(feature_fence_denials).replace(
+                "inference_denied:", "features_denied:", 1
+            )
+        )
 
     # Enforce tenant isolation — feature keys are tenant-scoped
     cache_key = CacheKey.custom(f"features:{tenant_id}:{entity_id}")

@@ -185,6 +185,23 @@ export function listGaps(gaps: readonly Gap[], shownAt: RunSteps['shownAt']): re
   });
 }
 
+const ordinal = (n: number, last: number) => (n === 0 ? 'the first import' : n === last ? 'the latest import' : `import ${n + 1}`);
+
+/** Each moment at which what Aether knew changed. The empty value is now. */
+export function moments(arrivals: Run['knowledge']['arrivals']) {
+  if (!arrivals.length) return [];
+  const last = arrivals.length - 1;
+  return [
+    { value: '', label: 'Now' },
+    ...arrivals.slice(0, -1).map((arrival, n) => ({ value: arrival.at, label: `After ${ordinal(n, last)} (${arrival.events} events)` })).reverse(),
+    { value: new Date(Date.parse(arrivals[0]!.at) - 1).toISOString(), label: 'Before the first import' },
+  ];
+}
+
+const PRODUCTS: Record<string, string> = { claude_code: 'Claude Code' };
+
+export const productName = (product: string) => PRODUCTS[product] ?? product;
+
 // ── The ruler ───────────────────────────────────────────────────────────────
 
 export interface Span { readonly from: number; readonly to: number }

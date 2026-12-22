@@ -1,6 +1,7 @@
 """Scheduled agent behavior job (default OFF, derived writes only)."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -91,7 +92,8 @@ async def test_active_agents_lists_only_active_registered_deployments():
     await mk("other", "tenant-b")
     await repo.transition(T, paused["id"], "paused", actor="t", request_id="r")
     # the in-memory repository is process-shared, so ignore other tests' tenants
-    mine = [p for p in await scheduler.active_agents() if p[0] in {T, "tenant-b"}]
+    active, registered = await scheduler.active_agents()
+    mine = [p for p in scheduler.fair_batch(active, 500, registered=registered) if p[0] in {T, "tenant-b"}]
     assert mine == [("tenant-b", "other"), (T, "live")]
     assert live["id"]
 
@@ -150,7 +152,205 @@ async def test_window_too_large_to_read_whole_never_overwrites_a_stored_snapshot
     assert await BehaviorSnapshotRepository().windows(T, "a1") == before
 
 
-def test_batches_rotate_through_every_agent_and_interleave_tenants():
+def _registry(monkeypatch, pairs):
+    """The registered deployments; the caller may change the rows between passes."""
+    from actions.agent import deployments
+
+    rows = [{"tenant_id": t, "agent_id": a, "status": "active"} for t, a in pairs]
+
+    class Registry:
+        async def list_all(self):
+            return rows
+
+    monkeypatch.setattr(deployments, "get_deployment_repository", lambda: Registry())
+    return rows
+
+
+@pytest.fixture
+def visits(monkeypatch):
+    """Agents in the order the job worked on them, without the work itself."""
+    seen: list[tuple[str, str]] = []
+
+    async def visit(tenant, agent, window, report):
+        seen.append((tenant, agent))
+
+    monkeypatch.setattr(scheduler, "run_agent", visit)
+    return seen
+
+
+async def _new_process_pass(monkeypatch):
+    """One pass in a process that has just started: nothing remembered in memory."""
+    monkeypatch.setattr(scheduler, "_rotation_after", None, raising=False)
+    return await scheduler.run_once(NOW, tenants=[])
+
+
+def _agents(n, tenant=T):
+    return [(tenant, f"a{i:04d}") for i in range(n)]
+
+
+@pytest.mark.asyncio
+async def test_a_restart_continues_after_the_last_finished_agent(monkeypatch, visits):
+    from repositories.repos import BehaviorRotationRepository
+
+    _registry(monkeypatch, _agents(5))
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 2)
+    await _new_process_pass(monkeypatch)
+    assert await BehaviorRotationRepository().position() == (T, "a0001", 1)  # kept in storage, not in the process
+    await _new_process_pass(monkeypatch)
+    assert visits == _agents(4)
+
+
+@pytest.mark.asyncio
+async def test_2001_agents_are_all_reached_in_five_passes_with_a_restart_each_time(monkeypatch, visits):
+    _registry(monkeypatch, _agents(1900) + _agents(101, "tenant-b"))
+    for _ in range(5):
+        await _new_process_pass(monkeypatch)
+    assert len(visits) == 2500 and len(set(visits)) == 2001
+    assert len(set(visits[:2001])) == 2001
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_stops_halfway_repeats_none_and_skips_none(monkeypatch, visits):
+    _registry(monkeypatch, _agents(4))
+    visit = scheduler.run_agent
+
+    async def stopped(tenant, agent, window, report):
+        if agent == "a0002":
+            raise asyncio.CancelledError
+        await visit(tenant, agent, window, report)
+
+    monkeypatch.setattr(scheduler, "run_agent", stopped)
+    with pytest.raises(asyncio.CancelledError):
+        await scheduler.run_once(NOW, tenants=[])
+    monkeypatch.setattr(scheduler, "run_agent", visit)
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 2)
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits == _agents(4)
+
+
+@pytest.mark.asyncio
+async def test_a_second_job_cannot_move_the_position_back(monkeypatch, visits):
+    from repositories.repos import BehaviorRotationRepository
+
+    _registry(monkeypatch, _agents(6))
+    rotation = BehaviorRotationRepository()
+    assert await rotation.advance(None, (T, "a0000", 0))
+    assert not await rotation.advance(None, (T, "a0003", 3))
+    assert await rotation.advance((T, "a0000", 0), (T, "a0001", 1))
+    assert not await rotation.advance((T, "a0000", 0), (T, "a0000", 0))
+    assert await rotation.position() == (T, "a0001", 1)
+
+    visit = scheduler.run_agent
+
+    async def overtaken(tenant, agent, window, report):
+        await visit(tenant, agent, window, report)
+        await rotation.advance((T, "a0001", 1), (T, "a0004", 4))  # the other job, further along
+
+    monkeypatch.setattr(scheduler, "run_agent", overtaken)
+    report = await scheduler.run_once(NOW, tenants=[])
+    assert await rotation.position() == (T, "a0004", 4)
+    assert visits == [(T, "a0002")] and report.agents_not_reached == 5  # leaves the rest to the other job
+
+
+@pytest.mark.asyncio
+async def test_a_removed_agent_does_not_restart_the_rotation(monkeypatch, visits):
+    rows = _registry(monkeypatch, _agents(4) + _agents(4, "tenant-b"))
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 4)
+    await scheduler.run_once(NOW, tenants=[])
+    assert set(visits) == {*_agents(2), *_agents(2, "tenant-b")}
+    for row in rows:
+        if row["agent_id"] == "a0000" or (row["tenant_id"], row["agent_id"]) == visits[-1]:
+            row["status"] = "revoked"
+    await scheduler.run_once(NOW, tenants=[])
+    assert set(visits[4:]) == {(t, a) for t in (T, "tenant-b") for a in ("a0002", "a0003")}
+
+
+@pytest.mark.asyncio
+async def test_a_newly_registered_agent_makes_the_job_skip_none(monkeypatch, visits):
+    tenants = [f"t{i:03d}" for i in range(100)]
+    before = [(t, f"a{i}") for t in tenants for i in range(5)]
+    rows = _registry(monkeypatch, before)
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 150)
+    await scheduler.run_once(NOW, tenants=[])
+    # Sorts before the saved agent, in the saved agent's own tenant.
+    rows.append({"tenant_id": visits[-1][0], "agent_id": "a", "status": "active"})
+    for _ in range(3):
+        await scheduler.run_once(NOW, tenants=[])
+    assert set(before) <= set(visits) and len(visits) == 600
+
+
+@pytest.mark.asyncio
+async def test_a_tenant_that_disappears_does_not_restart_the_rotation(monkeypatch, visits):
+    rows = _registry(monkeypatch, [(t, f"a{i}") for t in ("t-a", "t-b", "t-c") for i in range(4)])
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 8)
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits[-1] == ("t-b", "a2")
+    rows[:] = [r for r in rows if r["tenant_id"] != "t-b"]
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 3)
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits[8:] == [("t-c", "a2"), ("t-a", "a3"), ("t-c", "a3")]
+
+
+@pytest.mark.asyncio
+async def test_a_last_agent_deleted_from_the_registry_keeps_its_place(monkeypatch, visits):
+    rows = _registry(monkeypatch, _agents(5))
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 2)
+    await scheduler.run_once(NOW, tenants=[])
+    del rows[1]
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits == _agents(4)
+
+
+@pytest.mark.asyncio
+async def test_the_report_says_how_many_agents_were_not_reached(monkeypatch, visits):
+    _registry(monkeypatch, _agents(5))
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 3)
+    out = (await scheduler.run_once(NOW, tenants=[])).to_dict()
+    assert (out["agents_total"], out["agents_seen"], out["agents_not_reached"]) == (5, 3, 2)
+    named = await scheduler.run_once(NOW, agents=[(T, "a0000")], tenants=[])
+    assert (named.agents_total, named.agents_not_reached) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_one_failing_agent_does_not_stop_the_position(monkeypatch, visits):
+    from repositories.repos import BehaviorRotationRepository
+
+    _registry(monkeypatch, _agents(3))
+    visit = scheduler.run_agent
+
+    async def flaky(tenant, agent, window, report):
+        if agent == "a0001":
+            raise RuntimeError("boom")
+        await visit(tenant, agent, window, report)
+
+    monkeypatch.setattr(scheduler, "run_agent", flaky)
+    report = await scheduler.run_once(NOW, tenants=[])
+    assert report.errors == [f"{T}:a0001:RuntimeError"] and visits == [(T, "a0000"), (T, "a0002")]
+    assert await BehaviorRotationRepository().position() == (T, "a0002", 2)
+
+
+@pytest.mark.asyncio
+async def test_a_position_that_cannot_be_saved_does_not_stop_the_pass(monkeypatch, visits):
+    from repositories.repos import BehaviorRotationRepository
+
+    async def broken(self, expected, new):
+        raise ConnectionError("storage")
+
+    monkeypatch.setattr(BehaviorRotationRepository, "advance", broken)
+    _registry(monkeypatch, _agents(2))
+    report = await scheduler.run_once(NOW, tenants=[])
+    assert visits == _agents(2) and report.errors == ["rotation:ConnectionError"]
+
+
+@pytest.mark.asyncio
+async def test_naming_the_agents_leaves_the_position_alone(visits):
+    from repositories.repos import BehaviorRotationRepository
+
+    await scheduler.run_once(NOW, agents=[(T, "a0009")], tenants=[])
+    assert await BehaviorRotationRepository().position() is None
+
+
+def test_tenants_still_take_turns():
     pairs = [("t-a", f"a{i:02d}") for i in range(6)] + [("t-b", "b00"), ("t-c", "c00")]
     first = scheduler.fair_batch(pairs, 3)
     assert {t for t, _ in first} == {"t-a", "t-b", "t-c"}  # one tenant cannot fill a batch

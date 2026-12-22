@@ -12,7 +12,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:b7d6440c17a92ba52a34544131ce939001d8988ebb50bf6e3e2c5092c55c218f"
-  "services/api/identity/profile/intelligence.py": "sha256:3f03fa88f1950baa21e51dd46570d72ae41dd1051bb44fc83096b450ddd57e74"
+  "services/api/identity/profile/intelligence.py": "sha256:724fff2fe86813e23ed911502901dfc0a8b6631c6a80d00957aff7507e40a105"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:658b562c58efe318af51024b93407ae55d8c587d5994d5ed50f74baea5f25ab9"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
@@ -185,7 +185,21 @@ Sensitive economic surfaces are consent-gated. The web2/credit surface
 (`economic/web2`) evaluates a central consent `PolicyDecision`
 (`services/api/governance/policy`): its envelope summary carries a `policy_decision_id`, and on
 missing `credit` consent it returns `{consent_required: true, granted: false,
-policy_decision_id, redacted_fields}` rather than the data.
+policy_decision_id, denied_reason, fence, redacted_fields}` rather than the data.
+The same decision also checks the tenant's data-boundary fence for the `credit`
+category (`services/api/governance/policy/fences.py`). If the tenant raised that
+fence to `vault`, the surface is withheld with `consent_required: false` and
+`denied_reason: "fence_blocked:vault:view"`. Granting consent cannot reopen a
+fence the tenant raised.
+
+Other Profile360 sections apply only tenant raises, because their floors are
+already enforced by consent. Location history (`precise_location`), asset
+composition, P&L and on-chain trading profile (`onchain`), device performance
+(`device`), and journey economics (`journey`) are each withheld when the tenant
+has raised that category to a fence that forbids viewing. A withheld section
+keeps its envelope, with `items: []` and
+`summary: {withheld: true, denied_reason, fence, data_category}`. An unreadable
+fence store withholds the section (`fence_unavailable`).
 
 ### Kyber Profile360 surface
 

@@ -21,6 +21,16 @@ function asRec(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
+/** Why a trace does not cover everything; keys are the API's `partial_reasons`. */
+const PARTIAL_REASONS: Record<string, string> = {
+  hop_limit: 'The trace stopped at its hop limit, and the money may have moved on from there.',
+  transfers_per_entity_limit: 'An account has more than 200 transfers, and only 200 were read.',
+  path_limit: 'There are more than 500 paths, and only 500 are listed.',
+  amount_unreadable: 'At least one amount could not be read, so its total is unknown.',
+  asset_not_stated: 'At least one transfer does not name its asset.',
+  transfer_incomplete: 'At least one transfer record is missing details and was left out.',
+};
+
 type Direction = 'upstream' | 'downstream' | 'both';
 
 export function FlowTracePage() {
@@ -37,8 +47,7 @@ export function FlowTracePage() {
   const { data: traceDetail, isLoading: detailLoading } = useFlowTraceDetail(traceId);
   const createTrace = useCreateFlowTrace();
 
-  const rawTraces = asRec(traces as unknown);
-  const traceList = Array.isArray(rawTraces.traces) ? rawTraces.traces as Record<string, unknown>[] : [];
+  const traceList = Array.isArray(traces) ? traces as Record<string, unknown>[] : [];
 
   async function handleCreate() {
     if (!form.anchor_entity_id.trim()) {
@@ -61,6 +70,7 @@ export function FlowTracePage() {
   }
 
   const trace = asRec(traceDetail);
+  const partialReasons = Array.isArray(trace.partial_reasons) ? trace.partial_reasons as string[] : [];
 
   return (
     <PermissionGate>
@@ -160,6 +170,16 @@ export function FlowTracePage() {
                       {fmt((trace.sink_nodes as unknown[])?.length ?? 0)}
                     </div>
                   </div>
+                  {trace.partial === true && (
+                    <p role="status" className="text-sm text-text-secondary">
+                      This trace is partial. {partialReasons.map(r => PARTIAL_REASONS[r] ?? r).join(' ')}
+                    </p>
+                  )}
+                  {!!trace.anchor_entity_id && typeof trace.partial !== 'boolean' && (
+                    <p role="status" className="text-sm text-text-secondary">
+                      This trace was made before transfers were counted by asset, so its totals may mix assets. Run it again.
+                    </p>
+                  )}
                   <FlowTracePaths traceId={traceId} />
                 </div>
               )}

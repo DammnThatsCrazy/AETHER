@@ -34,6 +34,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/graph` | graph summary, paths, clusters | yes | I | A | A | — | I | parameterized route-state family |
 | `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx` |
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
+| `/choice360/:decisionRef` | one agent decision over time, then and now, from the agent-session timeline | no | I | A | A | A | I | `choice-360.test.tsx` (own page, decision no longer available, read cut short) |
 | `/noesis` | Noesis conversations and answers | no | I | A | A | A | I | `noesis-page.test.tsx`, `noesis-workspace.test.tsx` |
 | `/agents/:agentId` | Agent 360 profile and evidence-linked operations | no | I | — | I | — | — | gap |
 | `/executions/:actionId` | `/v1/executions/{id}/explain` (Workstream E) | no | A | A | A | A | — | `execution-explain-page.test.tsx` |
@@ -207,15 +208,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 178 data-bearing route patterns above: 86 Aether and
+The denominator is the 179 data-bearing route patterns above: 87 Aether and
 92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 178 (21.3%) | tracked for every route |
-| Empty-state assertions | 161 / 178 (90.4%) | at least 90% overall |
-| Error/unavailable assertions | 142 / 178 (79.8%) | 100% of critical routes |
-| Populated-state assertions | 74 / 178 (41.6%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 179 (21.2%) | tracked for every route |
+| Empty-state assertions | 162 / 179 (90.5%) | at least 90% overall |
+| Error/unavailable assertions | 143 / 179 (79.9%) | 100% of critical routes |
+| Populated-state assertions | 75 / 179 (41.9%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

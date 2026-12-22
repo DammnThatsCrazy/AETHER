@@ -124,6 +124,7 @@ const GRAPH_STYLE: StylesheetJson = [
   { selector: 'edge.H2A', style: { 'line-color': '#f59e0b', 'opacity': 0.7 } },
   { selector: 'edge.A2H', style: { 'line-color': '#22c55e', 'opacity': 0.7 } },
   { selector: 'edge.A2A', style: { 'line-color': '#ef4444', 'opacity': 0.7 } },
+  { selector: 'edge.GROUP', style: { 'line-color': '#94a3b8', 'line-style': 'dashed', 'opacity': 0.6 } },
   { selector: 'edge.highlighted', style: { 'line-color': '#4a6cf7', 'width': 2, 'opacity': 1 } },
   { selector: 'edge.path', style: { 'line-color': '#a855f7', 'width': 3, 'opacity': 1 } },
 ];

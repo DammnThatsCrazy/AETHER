@@ -61,10 +61,11 @@ async def _from_session(request: Request, decision_ref: str, as_of: Optional[dat
     row = None
     if settings.agent_session_import.enabled:
         row = await AgentSessionStore().get(tenant_id, person_id, named[1], now=datetime.now(timezone.utc))
-    decision = session_decision(read_run(row, as_of=as_of), decision_ref) if row is not None else None
+    run = read_run(row, as_of=as_of) if row is not None else None
+    decision = session_decision(run, decision_ref) if run else None
     if decision is None:
         raise _refuse(404, "not_found")
-    return {"decision": decision, "source_truncated": False}
+    return {"decision": decision, "source_truncated": False, "arrivals": run["knowledge"]["arrivals"]}
 
 
 async def _from_agent(
@@ -84,7 +85,8 @@ async def _from_agent(
     if detail is None:
         raise _refuse(404, "not_found")
     show_people = await _may_read_people(request, decision_ref)
-    return {"decision": tracked_decision(detail, show_people=show_people), "source_truncated": truncated}
+    return {"decision": tracked_decision(detail, show_people=show_people), "source_truncated": truncated,
+            "arrivals": []}
 
 
 @router.get("/decisions/{decision_ref}")

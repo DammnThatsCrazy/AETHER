@@ -12,9 +12,9 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/operational-intelligence.ts": "sha256:5631f8e8a9ad38167c7ea545837ab0259b3fa3e360af331fb7055d8fe9326d34"
   "services/api/graph/operational_intelligence/models.py": "sha256:815062a32e218e8835f81cddb4957ceb69b48d18c7cf8d81647ed4439c696e66"
-  "services/api/graph/operational_intelligence/routes.py": "sha256:6f4463ec781f438b10fe4358bbaf190f66c226c8616ed2d25101566408b9c3bc"
+  "services/api/graph/operational_intelligence/routes.py": "sha256:3a9f0924debb9f847d8a4f7284e30f72ae249ca68bd8a0e0f7a61711df3502d3"
   "services/api/shared/graph/path_scoring.py": "sha256:4bff43191e835d86308a2668dea5ee891ff6768da3d5fe332e32a7be2f592b07"
-  "services/api/shared/graph/traversal.py": "sha256:535bf5ced5e37f83b65d40a9fb74f5aaf63daf36d6ad9dc769e4fd0469fb8718"
+  "services/api/shared/graph/traversal.py": "sha256:b07a5ee402e13dcd7d4f3d27f11eb8b5c029ef7c717dfd5fec3c55b774161b5b"
 ---
 
 # Canonical Path Intelligence
@@ -40,7 +40,8 @@ hop_count          len(nodes) - 1
 path_confidence    Scored output (see PathScoreBreakdown formula)
 evidence_coverage  Fraction of edges with a source_event_id or evidence ref
 classification     Worst-case PathClassification along the path
-layer_sequence     Ordered list of RelationshipLayer values (H2H/H2A/A2H/A2A)
+layer_sequence     Ordered list of RelationshipLayer values (H2H/H2A/A2H/A2A, or EXCLUDED, which
+                   people read as "shared group" or "not counted")
 score_breakdown    PathScoreBreakdown with all scoring components
 as_of              Optional bitemporal as-of timestamp
 computed_at        ISO-8601 timestamp of path computation

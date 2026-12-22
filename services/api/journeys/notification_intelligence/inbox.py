@@ -12,12 +12,20 @@ Dedupe contract: a create carrying a ``dedupe_key`` that matches an UNREAD,
 non-archived row for the same tenant created within the last 24 hours
 increments that row's ``count`` instead of inserting a new row.
 
+A row with a ``recipient_id`` belongs to that one person. Every function that reads
+or changes rows takes ``viewer``, the signed-in person asking, and treats another
+person's row as missing. Without a ``viewer`` only shared rows are seen.
+
+``create_alert_once`` writes a row that stays inside Aether: nothing is published,
+so no email, phone or webhook delivery can start from it.
+
 Event publishing is best-effort and defensive: topics are resolved with
 ``getattr(Topic, name, None)`` (topics may be added concurrently) and any
 publish failure is swallowed — the inbox write is the source of truth.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -160,6 +168,11 @@ def _parse_ts(raw: Any) -> Optional[datetime]:
     return parsed
 
 
+def _visible(row: Optional[dict], tenant_id: str, viewer: Optional[str]) -> bool:
+    """Whether this caller may know that the row exists."""
+    return bool(row) and row.get("tenant_id") == tenant_id and row.get("recipient_id") in (None, viewer)
+
+
 async def publish_notification_event(
     topic_attr: str, tenant_id: str, payload: dict[str, Any]
 ) -> None:
@@ -290,6 +303,81 @@ async def create_inbox_notification(
     return created
 
 
+async def create_alert_once(
+    tenant_id: str,
+    *,
+    alert_key: str,
+    category: Any,
+    severity: Any,
+    title: str,
+    body: str,
+    link: str,
+    evidence: list[str],
+    unknown: str,
+    recipient_id: Optional[str] = None,
+    about: Optional[list[str]] = None,
+) -> bool:
+    """Create an alert that appears once, only inside Aether. False when it already exists.
+
+    ``alert_key`` decides the row ID, so an alert that was read or archived never
+    comes back. ``recipient_id`` makes it private to that person. ``about`` names
+    what it was drawn from, so ``forget_alerts`` can remove it with its source.
+    """
+    # A key names its recipient too, so two people can hold the same alert.
+    alert_id = hashlib.sha256("\n".join((tenant_id, recipient_id or "", alert_key)).encode()).hexdigest()
+    row = {
+        "id": alert_id,
+        "tenant_id": tenant_id,
+        "category": _coerce_category(category),
+        "severity": _coerce_severity(severity),
+        "title": title,
+        "body": body,
+        "link": link,
+        "correlation_id": None,
+        "dedupe_key": alert_key,
+        "read": False,
+        "read_at": None,
+        "archived": False,
+        "count": 1,
+        "created_at": utc_now().isoformat(),
+        "evidence": evidence,
+        "unknown": unknown,
+        "about": about or [],
+        **({"recipient_id": recipient_id} if recipient_id else {}),
+    }
+    created = await get_inbox_repository().insert_if_absent(alert_id, row, tenant_id)
+    metrics.increment(
+        "aether_notification_inbox_total",
+        labels={"tenant_id": tenant_id, "outcome": "created" if created else "deduplicated"},
+    )
+    return created
+
+
+async def _every_row(filters: dict[str, Any]) -> list[dict]:
+    rows: list[dict] = []
+    while True:
+        page = await get_inbox_repository().find_many(
+            filters=filters, limit=_SCAN_LIMIT, offset=len(rows), sort_by="created_at")
+        rows += page
+        if len(page) < _SCAN_LIMIT:
+            return rows
+
+
+async def alerts_of(tenant_id: str, *, category: Any, recipient_id: Optional[str] = None) -> list[dict]:
+    """Every alert of one kind held by one person, or shared, read and archived ones too."""
+    filters = {"tenant_id": tenant_id, "category": _coerce_category(category)}
+    if recipient_id:
+        filters["recipient_id"] = recipient_id
+    return [row for row in await _every_row(filters) if row.get("recipient_id") == recipient_id]
+
+
+async def forget_alerts(tenant_id: str, recipient_id: str, about: Optional[set[str]] = None) -> int:
+    """Delete a person's private alerts: those drawn from any of ``about``, or all of them."""
+    rows = await _every_row({"tenant_id": tenant_id, "recipient_id": recipient_id})
+    ids = [row["id"] for row in rows if about is None or about & set(row.get("about") or ())]
+    return await get_inbox_repository().delete_for_tenant_where(tenant_id, "id", ids) if ids else 0
+
+
 async def list_inbox_notifications(
     tenant_id: str,
     *,
@@ -297,6 +385,7 @@ async def list_inbox_notifications(
     include_archived: bool = False,
     limit: int = 50,
     offset: int = 0,
+    viewer: Optional[str] = None,
 ) -> list[dict]:
     """Newest-first inbox listing for a tenant with unread filtering and
     offset/limit pagination (applied after read/archived filtering)."""
@@ -309,17 +398,18 @@ async def list_inbox_notifications(
     )
     filtered = [
         r for r in rows
-        if (include_archived or not r.get("archived"))
+        if _visible(r, tenant_id, viewer)
+        and (include_archived or not r.get("archived"))
         and (not unread_only or not r.get("read"))
     ]
     return filtered[offset: offset + limit]
 
 
-async def unread_notification_count(tenant_id: str) -> int:
+async def unread_notification_count(tenant_id: str, *, viewer: Optional[str] = None) -> int:
     """Count of unread, non-archived inbox rows for a tenant."""
     repo = get_inbox_repository()
     rows = await repo.find_many(filters={"tenant_id": tenant_id}, limit=_SCAN_LIMIT)
-    return sum(1 for r in rows if not r.get("read") and not r.get("archived"))
+    return sum(1 for r in rows if _visible(r, tenant_id, viewer) and not r.get("read") and not r.get("archived"))
 
 
 async def inbox_snapshot(
@@ -329,6 +419,7 @@ async def inbox_snapshot(
     include_archived: bool = False,
     limit: int = 50,
     offset: int = 0,
+    viewer: Optional[str] = None,
 ) -> dict:
     """Single-snapshot inbox listing + unread count.
 
@@ -345,10 +436,12 @@ async def inbox_snapshot(
         sort_by="created_at",
         sort_order="desc",
     )
-    unread = sum(1 for r in rows if not r.get("read") and not r.get("archived"))
+    unread = sum(
+        1 for r in rows if _visible(r, tenant_id, viewer) and not r.get("read") and not r.get("archived"))
     filtered = [
         r for r in rows
-        if (include_archived or not r.get("archived"))
+        if _visible(r, tenant_id, viewer)
+        and (include_archived or not r.get("archived"))
         and (not unread_only or not r.get("read"))
     ]
     return {
@@ -357,7 +450,7 @@ async def inbox_snapshot(
     }
 
 
-async def mark_notification_read(tenant_id: str, notification_id: str) -> dict:
+async def mark_notification_read(tenant_id: str, notification_id: str, *, viewer: Optional[str] = None) -> dict:
     """Mark one notification read (tenant-scoped). Idempotent.
 
     M8-B5: uses an atomic flag merge (``data || flags``) instead of the blind
@@ -366,7 +459,7 @@ async def mark_notification_read(tenant_id: str, notification_id: str) -> dict:
     """
     repo = get_inbox_repository()
     row = await repo.find_by_id(notification_id)
-    if not row or row.get("tenant_id") != tenant_id:
+    if not _visible(row, tenant_id, viewer):
         raise NotFoundError(f"Inbox notification {notification_id!r} not found")
     if not row.get("read"):
         updated = await repo.set_flags(
@@ -379,14 +472,14 @@ async def mark_notification_read(tenant_id: str, notification_id: str) -> dict:
     return row
 
 
-async def mark_all_notifications_read(tenant_id: str) -> int:
+async def mark_all_notifications_read(tenant_id: str, *, viewer: Optional[str] = None) -> int:
     """Mark every unread, non-archived notification read. Returns the count."""
     repo = get_inbox_repository()
     rows = await repo.find_many(filters={"tenant_id": tenant_id}, limit=_SCAN_LIMIT)
     now_iso = utc_now().isoformat()
     updated = 0
     for row in rows:
-        if row.get("read") or row.get("archived"):
+        if not _visible(row, tenant_id, viewer) or row.get("read") or row.get("archived"):
             continue
         # Atomic merge (M8-B5): never clobbers a concurrent archive/flag change.
         await repo.set_flags(row["id"], tenant_id, {"read": True, "read_at": now_iso})
@@ -398,12 +491,12 @@ async def mark_all_notifications_read(tenant_id: str) -> int:
     return updated
 
 
-async def archive_notification(tenant_id: str, notification_id: str) -> dict:
+async def archive_notification(tenant_id: str, notification_id: str, *, viewer: Optional[str] = None) -> dict:
     """Archive one notification (tenant-scoped). Idempotent. Archived rows
     drop out of listings and the unread count."""
     repo = get_inbox_repository()
     row = await repo.find_by_id(notification_id)
-    if not row or row.get("tenant_id") != tenant_id:
+    if not _visible(row, tenant_id, viewer):
         raise NotFoundError(f"Inbox notification {notification_id!r} not found")
     if not row.get("archived"):
         # Atomic merge (M8-B5): never clobbers a concurrent read/flag change.

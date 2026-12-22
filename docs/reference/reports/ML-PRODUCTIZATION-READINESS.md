@@ -10,10 +10,10 @@ canonical_owner: ml@aether
 source_files: [services/ml/common/model_registry.py, services/ml/common/feature_contracts.py, services/ml/common/artifact_registry.py, services/ml/training/pipelines/train.py, services/ml/serving/src/api.py, services/api/intelligence/ml_serving/routes.py, services/api/governance/model_extraction_defense/defense_layer.py]
 source_hashes:
   "services/api/governance/model_extraction_defense/defense_layer.py": "sha256:f6c9effcb694d2e3b00e3939c418208ad7137568dc7ceb5704b88f0ae086730a"
-  "services/api/intelligence/ml_serving/routes.py": "sha256:7438c7b8fd7245e70c11919ed9dccdc9c358489e97caa1a4452e5ca586ee74c5"
+  "services/api/intelligence/ml_serving/routes.py": "sha256:a863d6fa3d0712607f23db2459557a6caaaef61f94318436c4e90747e3265856"
   "services/ml/common/artifact_registry.py": "sha256:5c20f5bd0fdd0d98c8ded43a5e1b470372097d252f3646187840550c8926ea83"
   "services/ml/common/feature_contracts.py": "sha256:42b763eaa9d0cd71191a3ab3b7b58f03c5176deff6c550979272449cc671bd99"
-  "services/ml/common/model_registry.py": "sha256:6b27000fbdabb8c3c614157cddd68e1ee45da6c1d729a41287c644c5e4d1b113"
+  "services/ml/common/model_registry.py": "sha256:2c9c61b4b054676d7342e41c9899aa8fcd36b7e858ac35b885c49f1dd89f00dd"
   "services/ml/serving/src/api.py": "sha256:6f4245be3d28dd75a1ba1495252ec6418cd66e28b13d7f2de9c1e26fe6443147"
   "services/ml/training/pipelines/train.py": "sha256:98f93d379b93e93aa1e9a80eec03c8d1697408d7b58339e42ef4076a4c4cdbd8"
 ---
@@ -413,7 +413,14 @@ bias audit) are missing. The backend enforces two additional gates
   labels.
 - **InferencePolicyGate** — every inference records a `serve_inference` consent
   PolicyDecision; fail-closed under `ML_INFERENCE_POLICY_ENFORCE` or a
-  `fail_closed_required` model.
+  `fail_closed_required` model. It also enforces tenant data-boundary fences
+  on the model's declared `inference_data_categories`: a category the tenant
+  raised to electric or vault blocks serving whatever the enforcement switch
+  says. `/v1/ml/predict/batch` applies the same fence check (it records no
+  per-subject consent decision).
+  `/v1/ml/features/{entity_id}` applies the same check with the
+  `feature_generation` use: the requested model's categories, or every model's
+  when no `model_id` is given.
 
 These are enforced in CI by `scripts/validate_ml_registry.py` and
 `scripts/validate_model_governance.py`.

@@ -4727,6 +4727,36 @@ class StorageLegalHoldRepository(BaseRepository):
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+class BehaviorRotationRepository(BaseRepository):
+    """Where the daily agent behavior job continues after a restart.
+
+    One platform-owned row with the last agent the job finished and the turn
+    that agent had, which later registrations can change. It is moved
+    only by the job that read the position it replaces, so of two jobs one
+    keeps going and the other sees ``False``.
+    """
+
+    ROW_ID = "agent_behavior_daily"
+
+    def __init__(self) -> None:
+        super().__init__("agent_behavior_rotation")
+
+    @staticmethod
+    def _fields(position: tuple[str, str, int]) -> dict[str, Any]:
+        return {"after_tenant_id": position[0], "after_agent_id": position[1], "after_turn": position[2]}
+
+    async def position(self) -> Optional[tuple[str, str, int]]:
+        """``(tenant_id, agent_id, turn)`` of the last finished agent."""
+        row = await self.find_by_id(self.ROW_ID)
+        return (row["after_tenant_id"], row["after_agent_id"], row["after_turn"]) if row else None
+
+    async def advance(self, expected: Optional[tuple[str, str, int]], new: tuple[str, str, int]) -> bool:
+        record = {"tenant_id": "platform", **self._fields(new)}
+        if expected is None:
+            return await self.insert_if_absent(self.ROW_ID, record, "platform")
+        return await self.replace_if_matches(self.ROW_ID, record, "platform", self._fields(expected))
+
+
 class PropagationRunRepository(BaseRepository):
     """Saved propagation runs of one tenant (derived intelligence).
 

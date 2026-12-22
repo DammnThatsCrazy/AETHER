@@ -84,7 +84,8 @@ def test_a_command_whose_program_was_not_read_is_never_called_a_retry():
 
 
 def test_a_reported_switch_names_what_replaced_it():
-    decision = explain(start(1), end(1, "tool_failed"), *reported(2, fork()), start(3, "WebFetch"), end(3, tool="WebFetch"))
+    decision = explain(start(1), end(1, "tool_failed"), *reported(2, fork(considered=["Bash", "WebFetch"])), start(3, "WebFetch"),
+                       end(3, tool="WebFetch"))
     assert decision["facts"]["replaced"] == {"state": "claimed", "options": ["Bash: ls"], "evidence": [2, 5, 7]}
     assert option(decision, "Bash: ls")["replaced_by"] == "WebFetch"
     assert decision["fingerprint"]["switches"] == 1
@@ -204,3 +205,108 @@ def test_a_switch_does_not_name_an_unrelated_last_call_as_what_was_replaced():
 def test_a_switch_names_the_last_call_when_the_agent_considered_it():
     decision = explain(start(1), end(1), *reported(2, fork(reason="slow", considered=["Bash"])), start(3, "Read"))
     assert decision["facts"]["replaced"]["options"] == ["Bash: ls"]
+
+
+def test_calls_that_ran_at_the_same_time_are_not_tries_of_one_another():
+    """Three reads start together and all fail. The second did not follow from the first failing."""
+    together = [start(n, "Read") for n in (1, 2, 3)] + [end(n, "tool_failed", tool="Read") for n in (1, 2, 3)]
+    decision = explain(*together, start(4, "Read"), end(4, tool="Read"), seq=7)
+    assert [(step["seq"], step["repeat"]) for step in decision["path"]] == [(4, False), (8, True)]
+    assert decision["fingerprint"]["retries"] == 1
+
+
+def test_what_an_agent_does_after_ending_its_turn_does_not_answer_an_earlier_failure():
+    decision = explain(start(1), end(1, "tool_failed"), {"kind": "turn_finished"}, {"kind": "request_received"},
+                       start(2, "Read"), end(2, tool="Read"))
+    assert decision["facts"]["selected"] == {"state": "not_recorded", "options": [], "evidence": []}
+    assert [step["option"] for step in decision["path"]] == ["Bash: ls"]
+    assert decision["result"]["state"] == "not_recorded"
+
+
+def test_a_helper_still_working_when_the_main_agent_ends_its_turn_keeps_its_next_step():
+    decision = explain(start(1, agent_ref=HELPER), end(1, "tool_failed", agent_ref=HELPER), {"kind": "turn_finished"},
+                       start(2, "Read", agent_ref=HELPER))
+    assert decision["facts"]["selected"]["options"] == ["Read"]
+
+
+def test_a_report_that_names_other_tools_does_not_say_which_one_was_replaced():
+    decision = explain(start(1), end(1, "tool_failed"), *reported(2, fork(considered=["npm"])), start(3, "WebFetch"))
+    assert decision["facts"]["replaced"] == {"state": "claimed", "options": [], "evidence": [2, 5, 7]}
+    assert (decision["fingerprint"]["switches"], decision["reason"]["verdict"]) == (0, "supported")
+    named = explain(start(1), end(1, "tool_failed"), *reported(2, fork()), start(3, "WebFetch"))
+    assert named["facts"]["replaced"]["options"] == ["Bash: ls"]        # nothing it says is against it
+
+
+@pytest.mark.parametrize("events, kwargs", [
+    # A refusal that names no call.
+    ([start(1), end(1), {"kind": "permission_denied", "tool": "Bash"}, *reported(2, fork(reason="not_permitted"))], {}),
+    # A failure whose start was not recorded.
+    ([start(1), end(1), end(9, "tool_failed"), *reported(2, fork())], {}),
+    # A helper's call failed, and the main agent says so.
+    ([start(1, "Agent"), start(3, agent_ref=HELPER), end(3, "tool_failed", agent_ref=HELPER), end(1, tool="Agent"),
+      *reported(2, fork())], {}),
+    # A helper's call had not ended.
+    ([start(3, agent_ref=HELPER), start(1), end(1), *reported(2, fork())], {}),
+    # Some steps were lost.
+    ([start(1), end(1), *reported(2, fork())], {"gaps": [{"kind": "recorder_error", "count": 3}]}),
+])
+def test_a_reason_is_not_contradicted_when_the_record_may_hold_what_was_meant(events, kwargs):
+    run = read_run(row(*events, **kwargs))
+    [report] = run["reports"]
+    assert session_decision(run, report["decision_ref"])["reason"]["verdict"] == "unproven"
+
+
+def test_the_replacement_is_named_only_when_the_agent_named_it():
+    failed = [start(1), end(1, "tool_failed")]
+    decision = explain(*failed, *reported(2, fork(considered=["Bash", "WebFetch"])), start(3, "ToolSearch"),
+                       end(3, tool="ToolSearch"), start(4, "WebFetch"))
+    assert decision["facts"]["replaced"]["options"] == ["Bash: ls"]
+    assert "replaced_by" not in option(decision, "Bash: ls")
+    assert option(decision, "WebFetch")["result"] == "tried_later"
+    decision = explain(*failed, *reported(2, fork(considered=["Bash", "WebFetch"])), start(3, "WebFetch"))
+    assert option(decision, "Bash: ls")["replaced_by"] == "WebFetch"
+
+
+def test_a_considered_tool_is_not_called_untried_when_the_record_cannot_tell():
+    report = reported(2, fork(considered=["curl"]))
+    unread = explain(start(1), end(1, "tool_failed"), *report, start(3, programs=[]))
+    assert option(unread, "curl")["result"] == "unknown"
+    lost = explain(start(1), end(1, "tool_failed"), *report, gaps=[{"kind": "recorder_error", "count": 1}])
+    assert option(lost, "curl")["result"] == "unknown"
+    whose = explain(start(1, agent_ref=HELPER, programs=["python3"]), start(2, programs=["python3"]), fork(considered=["curl"]))
+    assert option(whose, "curl")["result"] == "unknown"
+
+
+def test_a_call_from_an_earlier_request_is_not_an_earlier_try():
+    decision = explain(start(1), end(1), {"kind": "turn_finished"}, {"kind": "request_received"},
+                       start(2), end(2, "tool_failed"), start(3, "Read"))
+    assert [step["seq"] for step in decision["path"]] == [6, 8]
+
+
+@pytest.mark.parametrize("tool", ["other", "mcp__github__other"])
+def test_two_tools_recorded_without_their_names_are_not_called_the_same(tool):
+    decision = explain(start(1, tool), end(1, "tool_failed", tool=tool), start(2, tool), end(2, tool=tool))
+    assert decision["facts"]["replaced"]["state"] == "unknown"
+    assert decision["fingerprint"]["retries"] == 0
+
+
+def test_a_switch_that_may_already_have_happened_does_not_name_what_was_left():
+    # Bash failed, Read worked, and then the agent says it switched between the two: Read is what it went to.
+    steps = [start(1), end(1, "tool_failed"), start(2, "Read"), end(2, tool="Read"),
+             *reported(3, fork(considered=["Bash", "Read"]))]
+    for following in ("Agent", "Bash"):
+        decision = explain(*steps, start(4, following), end(4, tool=following), seq=7)
+        assert decision["trigger"] == "switched"
+        assert decision["facts"]["replaced"]["options"] == [], following
+        assert not any("replaced_by" in item for item in decision["options"]), following
+    # In an earlier request, the use of Bash says nothing about this switch.
+    decision = explain(start(1), end(1), {"kind": "turn_finished"}, {"kind": "request_received"}, start(2, "Read"),
+                       end(2, "tool_failed", tool="Read"), *reported(3, fork(considered=["Bash", "Read"])), start(4))
+    assert decision["facts"]["replaced"]["options"] == ["Read"]
+
+
+def test_a_second_clear_switch_between_the_same_tools_names_both():
+    names = fork(considered=["Bash", "Read"])
+    decision = explain(start(1), end(1, "tool_failed"), *reported(2, names), start(3, "Read"), end(3, tool="Read"),
+                       start(4), end(4, "tool_failed"), *reported(5, names), start(6, "Read"), seq=10)
+    assert option(decision, "Bash: ls")["replaced_by"] == "Read"
