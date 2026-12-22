@@ -46,7 +46,7 @@ source_hashes:
   "docs/reference/source-of-truth/GRAPH_ALIGNMENT.md": "sha256:7947b82f30ce6c73dec05e1aa9413c0a3cd0fffbc4b85f517a75c43ab2b4a559"
   "scripts/allowlists/graph_write_paths.json": "sha256:37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
   "scripts/validate_graph_write_paths.py": "sha256:8aa1712fcde56cb9ac6919841976e1b80a832a1ede79345af5b0edfbf8cbe07e"
-  "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
+  "services/api/actions/agent/deployment_routes.py": "sha256:522cb3bf992f7a9a1b9eb8074d177e37e0ea34f1d0164bdccb7ce2000bc4a771"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"
@@ -60,7 +60,7 @@ source_hashes:
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
+  "services/api/repositories/repos.py": "sha256:c9e7a070b18c0368cc5d487fe4e8b2c8823797ff21c9b207817160fce596951d"
   "services/api/shared/graph/": "sha256:c12f570d35cb0620a867c34d2b40565bb5b0ed29d1805a2d24d78f0d9688004f"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
@@ -871,8 +871,9 @@ Full Cluster360 surface available at `/clusters/:clusterId` in Aether. API route
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `GET` | `/v1/clusters` | The tenant's clusters; `meta.partial` is true when one cluster type has more than the 5,000 read at once |
 | `GET` | `/v1/clusters/{cluster_id}` | Full cluster record with all 25 standard fields |
-| `GET` | `/v1/clusters/{cluster_id}/members` | Paginated member list |
+| `GET` | `/v1/clusters/{cluster_id}/members` | Paginated member list, read from the cluster's own edges |
 | `GET` | `/v1/clusters/{cluster_id}/timeline` | Merge/split/growth events |
 | `GET` | `/v1/clusters/{cluster_id}/graph` | Cluster subgraph |
 | `GET` | `/v1/clusters/{cluster_id}/economic` | Economic summary |

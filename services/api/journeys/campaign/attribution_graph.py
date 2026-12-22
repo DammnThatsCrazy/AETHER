@@ -333,7 +333,7 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
                     "id": edge_id, "source": edge.from_vertex_id, "target": edge.to_vertex_id,
                     "type": edge.edge_type, "layer": layer.value,
                     "counted": layer is not RelationshipLayer.EXCLUDED,
-                    "evidence": [str(x) for x in (edge.properties.get("evidence_ids") or [])][:10],
+                    "evidence": _edge_evidence(edge.properties),
                     "valid_from": valid_text,
                 }
             if len(edges) >= WALK_CEILING:
@@ -342,6 +342,13 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
             queue.append((other, depth + 1))
     if unknown_types:
         gaps.append({"code": "unclassified_edge_types", "detail": ", ".join(sorted(unknown_types))})
+
+
+def _edge_evidence(properties: dict[str, Any]) -> list[str]:
+    """Evidence behind an edge. ``evidence_refs`` is what the writer stores; edges
+    written earlier may carry ``evidence_ids``."""
+    refs = [*(properties.get("evidence_refs") or []), *(properties.get("evidence_ids") or [])]
+    return list(dict.fromkeys(str(ref) for ref in refs))[:10]
 
 
 def _withheld(reason: Optional[str], now: datetime) -> dict[str, Any]:

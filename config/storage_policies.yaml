@@ -2786,7 +2786,8 @@ policies:
   # ref and window: aggregated rates plus Silver event ids, no payloads and no
   # person data (ADR-AB-002). Deleting them loses no evidence; erasure of the
   # underlying Silver facts is followed by recomputation, and
-  # delete_by_agent()/purge_before() give operators a physical delete.
+  # DELETE /v1/agent/agents/{agent_ref}/behavior/snapshots gives a signed-in
+  # tenant admin a physical delete.
   - resource_type: agent_behavior_snapshots
     authoritative_store: postgres
     metadata_store: postgres

@@ -37,7 +37,7 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:b1bfbe391f10316c046e95fbd0bd921021bedca0b69314eb4d82521510723a41"
+  "config/storage_policies.yaml": "sha256:fcaf4e281014a6963e9e21b4aa0b82d035dd560068ee755fb190e16fbf3f9fa6"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:02b91c45909437ba74236eb54f3f4535c8787b5511ee8cd29bc2942454279e7f"
   "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"

@@ -1091,7 +1091,7 @@ async def test_repository_agent_identity_uses_explicit_tenant_binding_and_agent_
 
 
 @pytest.mark.asyncio
-async def test_repository_active_delegation_read_marks_repository_cap_as_incomplete():
+async def test_repository_active_delegation_read_is_complete_at_any_size():
     class DelegationSource:
         async def active_for(self, canonical_agent_entity_id, tenant_id):
             assert canonical_agent_entity_id == "canonical-agent-a"
@@ -1112,7 +1112,8 @@ async def test_repository_active_delegation_read_marks_repository_cap_as_incompl
 
     assert isinstance(result, Agent360ReadBatch)
     assert len(result.rows) == 200
-    assert result.truncated is True
+    # active_for() reads every recorded grant, so 200 rows is not a cut-short read.
+    assert result.truncated is False
 
 
 @pytest.mark.asyncio

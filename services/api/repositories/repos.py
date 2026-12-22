@@ -592,10 +592,13 @@ class BaseRepository(ABC):
             # (e.g. ``created_at`` on notification_intelligence_events).
             safe_sort = self._default_sort
         select_expr = "data" if self._jsonb_mode else "*"
+        # Rows written in the same instant need a fixed order, or a row can be
+        # missed between two pages.
+        tie_break = f", id {direction}" if self._jsonb_mode else ""
         query = f"""
             SELECT {select_expr} FROM {self.table_name}
             WHERE {' AND '.join(conditions)}
-            ORDER BY {safe_sort} {direction}
+            ORDER BY {safe_sort} {direction}{tie_break}
             LIMIT ${idx} OFFSET ${idx + 1}
         """
         params.extend([limit, offset])
@@ -3117,10 +3120,17 @@ class DelegationRepository(BaseRepository):
         """Every delegation recorded for an entity in a tenant, including expired
         and revoked ones, for judging historical actions against the grant that
         applied at the time. Uncached; the caller evaluates each grant's window."""
-        return await self.find_many(
-            filters={"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id},
-            limit=200,
-        )
+        filters = {"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id}
+        grants: dict[str, dict] = {}
+        offset, page = 0, 200
+        while True:
+            batch = await self.find_many(filters=filters, limit=page, offset=offset)
+            # Newest first: a grant recorded meanwhile repeats a row, and never hides one.
+            for grant in batch:
+                grants.setdefault(grant["delegation_id"], grant)
+            if len(batch) < page:
+                return list(grants.values())
+            offset += page
 
     async def active_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Return every currently-active delegation for an entity scoped to tenant.
@@ -3134,17 +3144,16 @@ class DelegationRepository(BaseRepository):
             if cached is not None:
                 return cached
 
-        all_for_grantee = await self.find_many(
-            filters={"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id},
-            limit=200,
-        )
-        now_iso = utc_now().isoformat()
-        active = [
-            d for d in all_for_grantee
-            if not d.get("revoked_at")
-            and (d.get("starts_at") or "") <= now_iso
-            and (not d.get("ends_at") or d["ends_at"] > now_iso)
-        ]
+        now = utc_now()
+
+        def in_force(grant: dict) -> bool:
+            # A time that cannot be read never makes a grant active.
+            starts, ends = (coerce_utc_lenient(grant.get(k)) for k in ("starts_at", "ends_at"))
+            started = not grant.get("starts_at") or (starts is not None and starts <= now)
+            open_ended = not grant.get("ends_at") or (ends is not None and ends > now)
+            return not grant.get("revoked_at") and started and open_ended
+
+        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if in_force(g)]
 
         if self._cache is not None:
             await self._cache.set_json(cache_key, active, TTL.SHORT)

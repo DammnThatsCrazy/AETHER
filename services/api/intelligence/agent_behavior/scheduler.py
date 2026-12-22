@@ -128,7 +128,8 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         report.drift_detected += 1
 
     sections = compose_behavior_read_model(inputs, agent_ref)["sections"]
-    authority = sections["authority"]["data"] if sections["authority"]["state"] == "available" else []
+    # Checks from a cut-short read are still real checks; only absence is unproven.
+    authority = sections["authority"]["data"] if sections["authority"]["state"] != "unavailable" else []
     adversarial = (sections["risk"]["data"] or {}).get("adversarial", [])
     bundle = RiskEvidenceBundle(agent_behavior={
         "model": build_behavior_model(inputs.facts, agent_ref),

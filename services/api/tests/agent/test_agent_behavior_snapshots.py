@@ -190,3 +190,115 @@ async def test_windows_returns_the_latest_windows_even_when_older_ones_were_back
     latest = await repo.windows(T, "a1", limit=2)
     assert [(r["window_start"], r["window_end"]) for r in latest] == [D1, D2]
     assert (await drift_over_stored_windows(repo, T, "a1"))["status"] == "drift_detected"
+
+
+def _windows(n, tenant=T, agent="a1"):
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    for i in range(n):
+        w = tuple((start + timedelta(days=i + d)).isoformat() for d in (0, 1))
+        yield {"id": snapshot_id(tenant, agent, w), "tenant_id": tenant, "agent_ref": agent,
+               "window_start": w[0], "window_end": w[1], "snapshot": {"window": list(w)}}
+
+
+async def _store(n, **who):
+    repo = BehaviorSnapshotRepository()
+    rows = list(_windows(n, **who))
+    for row in rows:
+        await repo.insert(row["id"], row)
+    return repo, rows
+
+
+async def _left(repo, tenant=T, agent="a1"):
+    return await repo.count({"tenant_id": tenant, "agent_ref": agent})
+
+
+@pytest.mark.asyncio
+async def test_deleting_an_agents_snapshots_leaves_none_and_touches_nobody_else():
+    repo, _ = await _store(250)
+    await _store(3, agent="a2")
+    await _store(3, tenant="other")
+    assert await repo.delete_by_agent(T, "a1") == 250
+    assert await _left(repo) == 0
+    assert await _left(repo, agent="a2") == 3 and await _left(repo, tenant="other") == 3
+
+
+@pytest.mark.asyncio
+async def test_the_cutoff_removes_only_older_windows():
+    repo, rows = await _store(250)
+    assert await repo.purge_before(T, "a1", rows[25]["window_end"]) == 25
+    assert await _left(repo) == 225
+    assert await repo.find_by_id(rows[24]["id"]) is None and await repo.find_by_id(rows[25]["id"])
+
+
+@pytest.mark.asyncio
+async def test_more_windows_than_one_read_allows_are_all_deleted():
+    repo, _ = await _store(5001)
+    assert await repo.delete_by_agent(T, "a1") == 5001
+    assert await _left(repo) == 0
+
+
+@pytest.fixture
+def delete_as(monkeypatch):
+    """Call the delete route as one kind of caller; return its result or error status."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    import actions.agent.deployment_routes as routes
+    from shared.auth.auth import Role, TenantContext
+
+    monkeypatch.setattr(routes.settings, "external_agent_telemetry", dataclasses.replace(
+        routes.settings.external_agent_telemetry, enabled=True, registry_enabled=True))
+
+    async def call(permissions=("admin",), credential="human_session", user="u-1", before=None):
+        tenant = TenantContext(tenant_id=T, user_id=user, role=Role.ADMIN if "admin" in permissions else Role.VIEWER,
+                               permissions=list(permissions), credential_class=credential)
+        request = SimpleNamespace(state=SimpleNamespace(tenant=tenant), headers={})
+        return (await routes.delete_behavior_snapshots("a1", request, before=before))["data"]
+    return call
+
+
+@pytest.mark.asyncio
+async def test_a_signed_in_admin_deletes_all_or_only_older_snapshots(delete_as):
+    repo, rows = await _store(30)
+    assert await delete_as(before=rows[10]["window_end"]) == {"agent_ref": "a1", "deleted": 10}
+    assert await delete_as() == {"agent_ref": "a1", "deleted": 20}
+    assert await _left(repo) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("caller", [
+    {"permissions": ("agent:manage", "read")},          # signed in, not an admin
+    {"credential": "tenant_api_key"},                    # an admin key is not a person
+    {"credential": "delegated_agent"},
+])
+async def test_only_a_signed_in_admin_may_delete(delete_as, caller):
+    from shared.common.common import ForbiddenError
+
+    repo, _ = await _store(2)
+    with pytest.raises(ForbiddenError):
+        await delete_as(**caller)
+    assert await _left(repo) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_legal_hold_refuses_the_delete(delete_as):
+    from shared.common.common import ConflictError
+    from shared.storage.lifecycle import StorageLifecycle
+
+    repo, _ = await _store(2)
+    await StorageLifecycle().place_hold(T, reason="inquiry")
+    with pytest.raises(ConflictError, match="legal hold"):
+        await delete_as()
+    assert await _left(repo) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_cutoff_deletes_nothing(delete_as):
+    from shared.common.common import BadRequestError
+
+    repo, _ = await _store(2)
+    with pytest.raises(BadRequestError):
+        await delete_as(before="last tuesday")
+    assert await _left(repo) == 2

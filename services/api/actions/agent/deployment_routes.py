@@ -26,7 +26,8 @@ from actions.agent.deployments import (
 from actions.agentic_observability.foundation import require_permission as _require_perm
 from actions.agent_marketplace.models import AgentMarketplaceOrigin
 from repositories.repos import EntityRepository
-from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
+from shared.auth.auth import signed_in_person
+from shared.common.common import APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.service.agent.deployments.routes")
@@ -817,6 +818,35 @@ async def record_behavior_snapshot(agent_ref: str, body: BehaviorSnapshotRequest
                                  "source_truncated": True}).to_dict()
     snap = await record_window(BehaviorSnapshotRepository(), tenant.tenant_id, agent_ref, facts, window)
     return APIResponse(data={"snapshot": snap, "recorded": True, "source_truncated": False}).to_dict()
+
+
+@lineage_router.delete("/{agent_ref}/behavior/snapshots")
+async def delete_behavior_snapshots(
+    agent_ref: str, request: Request,
+    before: Annotated[Optional[str], Query(max_length=40)] = None,
+):
+    """Delete an agent's stored window snapshots, or only those that ended before ``before``.
+
+    For a signed-in admin of this tenant. Snapshots are derived, so no evidence is lost."""
+    _require_registry_enabled()
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    if signed_in_person(tenant) is None:
+        raise ForbiddenError("Deleting behavior snapshots requires a signed-in person")
+    from intelligence.agent_behavior.snapshot_store import TABLE, BehaviorSnapshotRepository
+    from shared.storage.lifecycle import StorageLifecycle
+    from shared.temporal.instant import coerce_utc_lenient
+
+    if before is not None and coerce_utc_lenient(before) is None:
+        raise BadRequestError("before must be an ISO-8601 instant")
+    if await StorageLifecycle().active_hold(tenant.tenant_id, TABLE) is not None:
+        raise ConflictError("A legal hold covers these snapshots")
+    repo = BehaviorSnapshotRepository()
+    deleted = (await repo.delete_by_agent(tenant.tenant_id, agent_ref) if before is None
+               else await repo.purge_before(tenant.tenant_id, agent_ref, before))
+    logger.info("agent behavior snapshots deleted", extra={
+        "tenant_id": tenant.tenant_id, "actor": _actor_id(request), "deleted": deleted})
+    return APIResponse(data={"agent_ref": agent_ref, "deleted": deleted}).to_dict()
 
 
 @lineage_router.get("/{agent_ref}/behavior/drift")
