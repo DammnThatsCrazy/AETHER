@@ -26,7 +26,7 @@ import hashlib
 import json
 import re
 from decimal import Decimal, InvalidOperation
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -76,6 +76,8 @@ _FORBIDDEN_EXECUTION_KEYS = frozenset({
 # computed exactly: 40 significant digits, magnitudes between 1E-40 and 1E+40.
 DECIMAL_MAX_DIGITS = 40
 DECIMAL_MAX_EXPONENT = 40
+# The widest offset a reported instant may carry (real zones: -12:00..+14:00).
+MAX_UTC_OFFSET = timedelta(hours=14)
 
 
 def within_amount_bounds(dec: Decimal) -> bool:
@@ -223,8 +225,15 @@ class TradingObservation(_Strict):
         # timestamptz cast would otherwise fail on when reads order by it.
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})", v):
             raise ValueError("observed_at must be an ISO-8601 timestamp with a timezone")
-        if observed_instant(v) is None:
+        instant = observed_instant(v)
+        if instant is None:
             raise ValueError("observed_at must be a real calendar date and time")
+        # Real zones lie within -12:00..+14:00; PostgreSQL refuses a cast with a
+        # displacement of 16 hours or more, which would fail every read that
+        # orders or windows by this report.
+        offset = instant.utcoffset()
+        if offset is None or abs(offset) > MAX_UTC_OFFSET:
+            raise ValueError("observed_at offset must lie within -14:00..+14:00")
         return v
 
     @model_validator(mode="after")

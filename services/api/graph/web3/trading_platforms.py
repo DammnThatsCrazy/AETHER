@@ -61,9 +61,15 @@ class LabelError(ValueError):
 
 
 def normalize_chain(chain_id: Any) -> str:
+    # A chain is a name or a numeric chain ID; an object, list or flag is
+    # refused rather than stringified into a chain nothing can match.
+    if chain_id is not None and (isinstance(chain_id, bool) or not isinstance(chain_id, (str, int))):
+        raise LabelError("chain_id_invalid")
     raw = str(chain_id or "").strip().lower()
     if not raw:
         raise LabelError("chain_id_required")
+    if len(raw) > 64:
+        raise LabelError("chain_id_invalid")
     return _CHAIN_ALIASES.get(raw, raw)
 
 
@@ -123,6 +129,18 @@ class PlatformLabel:
         }
 
 
+def _text_list(value: Any, code: str) -> list[Any]:
+    """A column of names: comma or space separated text, or a list. Anything
+    else (a number, an object) is refused, never iterated or stringified."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [v for v in re.split(r"[,\s]+", value) if v]
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    raise LabelError(code)
+
+
 def label_from_row(row: dict[str, Any], source: LabelSource) -> PlatformLabel:
     """Build a label from a tenant registry row or a Dune result row.
 
@@ -134,18 +152,15 @@ def label_from_row(row: dict[str, Any], source: LabelSource) -> PlatformLabel:
     if source == "registry":
         raise LabelError("registry_labels_are_built_in")
     platform_id = normalize_id(row.get("platform_id") or row.get("project"))
-    display = str(row.get("label") or row.get("display_name") or row.get("project") or "").strip()
+    display = row.get("label") or row.get("display_name") or row.get("project") or ""
+    display = display.strip() if isinstance(display, str) else ""
     category = str(row.get("category") or "").strip().lower()
     if not display or len(display) > 128:
         raise LabelError("label_required")
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", category):
         raise LabelError("category_invalid")
-    aliases = row.get("aliases") or []
-    if isinstance(aliases, str):
-        aliases = [a for a in re.split(r"[,\s]+", aliases) if a]
-    hosts = row.get("hostnames") or ([row["domain"]] if row.get("domain") else [])
-    if isinstance(hosts, str):
-        hosts = [h for h in re.split(r"[,\s]+", hosts) if h]
+    aliases = _text_list(row.get("aliases"), "aliases_invalid")
+    hosts = _text_list(row.get("hostnames") or ([row["domain"]] if row.get("domain") else []), "hostnames_invalid")
     contracts: list[tuple[str, str]] = []
     address = row.get("contract_address") or row.get("project_contract_address")
     chain = row.get("chain_id") or row.get("blockchain")

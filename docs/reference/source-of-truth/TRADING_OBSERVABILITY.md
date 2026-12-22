@@ -30,7 +30,7 @@ with 1 to 100 items and answers each one. Both need `write`, and intake needs
 |---|---|
 | `kind` | One of 15: `control`, `seat`, `review`, `follow_up`, `session`, `strategy`, `watch`, `intent`, `order`, `fill`, `rejection`, `position`, `liquidity`, `portfolio`, `performance`. Each maps onto an existing canonical agent event (`KIND_EVENT`). |
 | `provider`, `provider_event_id` | The identity key is `tenant | provider | provider_event_id`. |
-| `observed_at` | ISO 8601 with a time zone. |
+| `observed_at` | ISO 8601 with a time zone whose offset lies within -14:00..+14:00. |
 | `market_family` | `web3`, `brokerage` or `prediction_market`. |
 | `mode` | `backtest`, `practice`, `paper`, `live` or `unknown`. |
 | `actor`, `principal`, `delegation_id` | The actor is required. A principal must differ from the actor, only an agent acts for a principal, and `delegation_id` is required exactly when there is a principal. |
@@ -102,9 +102,11 @@ only the part still pending, after rechecking consent (a revoked receipt
 returns `consent_denied` and leaves the report unpublished); a graph write
 reported as `failed` or `partial` stays pending.
 
-`observed_at` must be a real calendar date and time with an offset. Reads
-order by the instant it names, not its text, because reports carry their own
-offsets. Providers are matched without case.
+`observed_at` must be a real calendar date and time with an offset no wider
+than 14 hours (real zones lie within -12:00..+14:00; PostgreSQL refuses a
+displacement of 16 hours or more, and reads order and window by that cast).
+Reads order by the instant it names, not its text, because reports carry their
+own offsets. Providers are matched without case.
 
 ## Platform labels
 
@@ -117,7 +119,12 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   rights `lake`, `graph` and `insights`. The Olympus grant is
   `olympus_provider` with `baseline`, `graph` and `insights`.
 - A result is published only when its run completed, was not partial, has 1 to
-  1,000 rows and no personal or trade columns. A refused pull keeps the
+  1,000 rows and no personal or trade columns. Every row must be a valid
+  label: `aliases` and `hostnames` are text (comma or space separated) or a
+  list, the label is text, and a chain is a name or numeric chain ID of at
+  most 64 characters; a wrong-typed column refuses the result
+  (`row_invalid:<code>`) and the run goes on to the feed's other queries. The
+  tenant registry applies the same row rules (422). A refused pull keeps the
   previous snapshot. Only the feed's currently configured queries are
   visible: a query removed from the feed stops labelling at once and no
   longer counts toward the cap. A source whose active rows exceed 10,000 is
