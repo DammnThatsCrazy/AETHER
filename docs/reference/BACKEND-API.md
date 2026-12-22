@@ -48,9 +48,9 @@ source_hashes:
   "services/api/actions/": "sha256:cecbd6536ee2addbbf270e82cfaa27dad4e37149b8fdd573df597963e14c9b2c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
-  "services/api/connectors/": "sha256:2764fda81a299a259b6b3205531e6945a3e07aaf29d5a626dcc82c0c10d82797"
+  "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:75c69e8801f72cfa9bacc284cada20b2581dbf1b8cd2069ee7ac847b2e330f0e"
-  "services/api/graph/": "sha256:9e961d863320e09ead92e26ebf38aa1d15093c98158cc18c17ff837b56150659"
+  "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
   "services/api/identity/": "sha256:fae7c2e02e3e3aaf3805ea391a76c29cefda9666408dd6e7b45cf7ae4995e1ff"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
   "services/api/intelligence/": "sha256:c48bac5a7701e61a6556c3d3881bf77334b1d90fd7265538279492fa3d0ec271"
@@ -5119,15 +5119,15 @@ checks of what was reported; Aether runs no gate and protects no order.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/v1/observability/external-accounts/trading-observations` | `write`. One observation (15 kinds). 201 accepted, 200 duplicate (same digest), 409 conflict, 403 consent denied, 422 invalid |
+| POST | `/v1/observability/external-accounts/trading-observations` | `write`. One observation (15 kinds). 201 accepted, 200 duplicate (same digest), 409 conflict, 403 consent denied, 422 invalid (including an `observed_at` offset beyond ±14:00) |
 | POST | `/v1/observability/external-accounts/trading-observations/batch` | `write`. `{observations}` with 1–100 items; per-item results and counts |
 | GET | `/v1/observability/external-accounts/trading-observations/coverage?days=1..90` | `read`. Per provider: outcome rates and unknown/ambiguous route steps, each with numerator and denominator; data age; label feed states and failed pulls |
 | GET | `/v1/profile/{entity_id}/trading-activity` | `read`. Up to 50 reports as actor, owner or principal; state `available`, `empty`, `suppressed` or `unavailable` |
 | GET | `/v1/profile/{entity_id}/agent/trading` | `read`. An agent's decisions, strategies, desk roles, principals, route platforms and counts (inconsistent reviews and orders, order protection per mode); Agent 360 composes it as `profile.trading` |
 | GET | `/v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=` | `read`. Reported orders (per provider, portfolio, order id and mode; newest report wins) reconciled with the same-mode fills naming them over an optional window (ISO-8601 instants with a timezone, both exclusive; 422 otherwise): quantity against filled and fees by asset (summed exactly; an amount stored beyond the bound makes `filled_quantity` null with `amounts_indeterminate` and adds its mode to `fees_incomplete_modes`), the protective stop and its order id (a string), and named issues (`overfilled`, `status_says_filled_but_fills_short`, `fills_complete_but_status_open`, `fills_in_another_mode`, `protection_missing`); fills naming no reported order are `orphan_fills`. Modes never summed; consent rechecked per row; orders with issues first, then newest by reported instant; up to 500 orders |
 | GET | `/v1/web3/trading-platforms?q=&limit=` | `read`, labels flag. Visible labels and each source's state |
-| POST | `/v1/web3/classify/trading-platform` | `read` (read-semantic POST), labels flag. `{step}` or `{route}` of up to 16 steps; `known`, `unknown` or `ambiguous` |
-| PUT | `/v1/web3/trading-platforms/registry` | `write`, labels flag. Tenant registry rows (1–1,000 per call, 10,000 in all) |
+| POST | `/v1/web3/classify/trading-platform` | `read` (read-semantic POST), labels flag. `{step}` or `{route}` of up to 16 steps; `known`, `unknown` or `ambiguous`; 422 for an invalid step (e.g. a chain that is not a name or numeric ID) |
+| PUT | `/v1/web3/trading-platforms/registry` | `write`, labels flag. Tenant registry rows (1–1,000 per call, 10,000 in all); 422 for a row with a wrong-typed column (`aliases`/`hostnames` must be text or a list) |
 | GET, PUT | `/v1/integrations/connectors/dune/platform-feed` | `read` / `write`, labels flag. The tenant's private Dune label queries (up to 10; saving needs `authorize_private_labels`) |
 | POST | `/v1/integrations/connectors/dune/platform-feed/{refresh,schedule,rollback,revoke}` | `write`, labels flag. Pull now (`grant_inactive` and nothing pulled unless the grant holds); start or stop the hourly schedule; restore a query's previous snapshot (schedule stopped); revoke the grant, which also stops the hourly schedule |
 | PUT, POST | `/v1/admin/trading-platforms/olympus-feed`, `.../olympus-feed/refresh`, `.../olympus-feed/grants/{tenant_id}` | Kyber operator. The shared Olympus Labs label feed (allowlisted query ids) and per-tenant grants |
