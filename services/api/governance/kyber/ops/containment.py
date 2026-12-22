@@ -67,6 +67,9 @@ SAFE_MODE_PRESERVED: tuple[str, ...] = ("ingestion",)
 #: The control that gates the command plane itself.
 COMMAND_CONTROL = "kyber_commands"
 
+#: The control that stops the agent, for one tenant or for all of them.
+AGENT_CONTROL = "agent_runtime"
+
 
 def current_environment() -> str:
     """The environment this process is actually running in.
@@ -472,6 +475,23 @@ class ContainmentSwitchRepository(BaseRepository):
 # ── The service ──────────────────────────────────────────────────────────────
 
 
+async def _set_agent_stop(
+    scope: str, target: Optional[str], control: str, *,
+    enabled: bool, actor_id: str, reason: str,
+) -> None:
+    """Make an agent switch do what it says: the agent reads its own record."""
+    if control != AGENT_CONTROL or scope not in ("global", "tenant"):
+        return
+    from actions.agent.runtime_repository import FLEET_TENANT, get_agent_runtime_repository
+
+    tenant_id = FLEET_TENANT if scope == "global" else target
+    if not tenant_id:
+        return
+    repo = get_agent_runtime_repository()
+    if bool((await repo.get_kill_switch(tenant_id))["enabled"]) != enabled:
+        await repo.set_kill_switch(tenant_id, enabled, actor_id, reason, "")
+
+
 class ContainmentService:
     """Activate, deactivate and query scoped pauses, including safe mode."""
 
@@ -510,6 +530,13 @@ class ContainmentService:
                 "indistinguishable from an outage"
             )
 
+        if control == AGENT_CONTROL and scope == "global" and target:
+            raise BadRequestError("a fleet-wide agent stop has no target; use the tenant scope to stop one")
+
+        # Before the lookup, so asking again repairs a switch the agent missed.
+        await _set_agent_stop(
+            scope, target, control, enabled=True, actor_id=actor_id, reason=reason
+        )
         existing = await self._find_active(scope, target, control)
         if existing is not None:
             logger.info(
@@ -581,6 +608,10 @@ class ContainmentService:
         switch = await self._find_active(scope, target, control)
         if switch is None:
             return None
+        # The agent first: if this fails the switch still shows, and can be retried.
+        await _set_agent_stop(
+            scope, target, control, enabled=False, actor_id=actor_id, reason=reason
+        )
         switch.active = False
         switch.deactivated_by = actor_id
         switch.deactivated_at = now_iso()

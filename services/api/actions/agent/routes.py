@@ -23,7 +23,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
-from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
+from shared.auth.auth import signed_in_person
+from shared.common.common import APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from shared.events.events import Event, EventProducer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType, tenant_of
 from shared.graph.relationship_layers import get_cross_layer_paths, get_layer_subgraph, RelationshipLayer
@@ -41,7 +42,7 @@ from actions.agent.worker_bridge import BridgeUnavailableError
 def _queue_for_controller(name: str) -> str:
     """Map a controller to the Celery queue it is routed to.
 
-    Mirrors ``services/agents/queue/celery_app.py`` task_routes: the named
+    Mirrors ``services/agents/task_queue/celery_app.py`` task_routes: the named
     controller queues route 1:1, everything else falls to ``default``.
     """
     return name if name in QUEUES else "default"
@@ -78,6 +79,22 @@ def _request_id(request: Request) -> str:
 def _actor_id(request: Request) -> str:
     tenant = request.state.tenant
     return getattr(tenant, "user_id", None) or getattr(tenant, "tenant_id", "operator")
+
+
+def _require_person(request: Request, permission: str) -> str:
+    """The signed-in person making a decision an agent must not make for itself.
+
+    A permission alone is not enough: the key that proposed a change could
+    otherwise approve it, and a stopped agent could start itself again.
+    Rejecting, quarantining and stopping only halt work, so they need the
+    permission but not a person.
+    """
+    tenant = request.state.tenant
+    tenant.require_permission(permission)
+    person_id = signed_in_person(tenant)
+    if person_id is None:
+        raise ForbiddenError("Only a signed-in person can do this, not a key or an agent")
+    return person_id
 
 
 def _envelope(data: Any, request: Request, status: str = "success", meta: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -365,8 +382,8 @@ async def list_review_batches(request: Request, status: str | None = None, limit
 @router.post("/review-batches/{batch_id}/approve")
 async def approve_review_batch(batch_id: str, body: ReviewDecision, request: Request):
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
-    batch = await _runtime_repo.review_decision(tenant.tenant_id, batch_id, "approve", _actor_id(request), body.notes, _request_id(request))
+    person_id = _require_person(request, "agent:approve")
+    batch = await _runtime_repo.review_decision(tenant.tenant_id, batch_id, "approve", person_id, body.notes, _request_id(request))
     if batch is None:
         raise NotFoundError("Review batch")
     metrics.increment("agent_mutation_approvals")
@@ -386,7 +403,7 @@ async def approve_review_batch(batch_id: str, body: ReviewDecision, request: Req
         else:
             from actions.agent.mutation_commit import commit_approved_mutations
             commit_summary = await commit_approved_mutations(
-                tenant.tenant_id, batch_id, _actor_id(request), _request_id(request)
+                tenant.tenant_id, batch_id, person_id, _request_id(request)
             )
             batch = await _runtime_repo.review_batches.get(batch_id) or batch
             meta = {"commit": commit_summary}
@@ -608,14 +625,20 @@ async def get_audit_trail(request: Request, limit: int = 50):
 
 @router.post("/kill-switch")
 async def toggle_kill_switch(body: KillSwitchAction, request: Request):
-    """Engage or release the tenant-scoped agent kill switch."""
+    """Engage or release the tenant-scoped agent kill switch.
+
+    Any admin credential may engage it; only a signed-in admin may release it.
+    The answer is what the tenant is left with: releasing its own stop does not
+    lift a fleet-wide one, which only a Kyber operator can release."""
     tenant = request.state.tenant
     tenant.require_permission("admin")
     enabled = body.action == "engage"
-    state = await _runtime_repo.set_kill_switch(tenant.tenant_id, enabled, _actor_id(request), body.reason, _request_id(request))
+    actor_id = _actor_id(request) if enabled else _require_person(request, "admin")
+    await _runtime_repo.set_kill_switch(tenant.tenant_id, enabled, actor_id, body.reason, _request_id(request))
+    state = await _runtime_repo.get_kill_switch(tenant.tenant_id)
     logger.warning("Agent kill switch action=%s tenant=%s request_id=%s", body.action, tenant.tenant_id, _request_id(request))
     metrics.increment("agent_kill_switch_toggled", labels={"enabled": str(enabled).lower()})
-    return _envelope({"kill_switch": enabled, "action": body.action, "state": state}, request)
+    return _envelope({"kill_switch": state["enabled"], "action": body.action, "state": state}, request)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -697,14 +720,14 @@ async def get_mutation_evidence(mutation_id: str, request: Request):
 async def rollback_committed_mutation(mutation_id: str, body: MutationActionRequest, request: Request):
     """Roll back a committed mutation with verification + repair (item 3).
 
-    Requires ``agent:approve`` — reverting a canonical commit is as sensitive as
-    approving one. Allowed while the kill switch is engaged (rollback is
-    incident remediation, not new agent work)."""
+    Requires a signed-in person with ``agent:approve`` — reverting a canonical
+    commit is as sensitive as approving one. Allowed while the kill switch is
+    engaged (rollback is incident remediation, not new agent work)."""
     _require_review_flag()
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_person(request, "agent:approve")
     from actions.agent.mutation_commit import rollback_mutation
-    mutation = await rollback_mutation(tenant.tenant_id, mutation_id, _actor_id(request), _request_id(request))
+    mutation = await rollback_mutation(tenant.tenant_id, mutation_id, person_id, _request_id(request))
     metrics.increment("agent_mutation_rollbacks", labels={"status": mutation.get("status", "unknown")})
     return _envelope(mutation, request)
 
@@ -740,9 +763,9 @@ async def reapprove_batch(batch_id: str, body: ReviewDecision, request: Request)
     """Re-grant approval on a modified/quarantined batch, then commit (kill-switch aware)."""
     _require_review_flag()
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_person(request, "agent:approve")
     batch = await _runtime_repo.reapprove_batch(
-        tenant.tenant_id, batch_id, _actor_id(request), _request_id(request), notes=body.notes
+        tenant.tenant_id, batch_id, person_id, _request_id(request), notes=body.notes
     )
     if batch is None:
         raise NotFoundError("Review batch")
@@ -752,7 +775,7 @@ async def reapprove_batch(batch_id: str, body: ReviewDecision, request: Request)
     if not kill_switch.get("enabled"):
         from actions.agent.mutation_commit import commit_approved_mutations
         commit_summary = await commit_approved_mutations(
-            tenant.tenant_id, batch_id, _actor_id(request), _request_id(request)
+            tenant.tenant_id, batch_id, person_id, _request_id(request)
         )
         batch = await _runtime_repo.review_batches.get(batch_id) or batch
     meta = {"commit": commit_summary} if commit_summary is not None else {"commit_blocked": "kill_switch_engaged"}
@@ -783,9 +806,9 @@ async def list_repairs(request: Request, status: str | None = None, limit: int =
 async def resolve_repair(repair_id: str, body: MutationActionRequest, request: Request):
     """Mark a rollback-repair task resolved after the operator restores state."""
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_person(request, "agent:approve")
     task = await _runtime_repo.resolve_repair_task(
-        tenant.tenant_id, repair_id, _actor_id(request), _request_id(request), resolution=body.reason
+        tenant.tenant_id, repair_id, person_id, _request_id(request), resolution=body.reason
     )
     if task is None:
         raise NotFoundError("Repair task")

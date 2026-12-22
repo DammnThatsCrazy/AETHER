@@ -72,14 +72,14 @@ def _result_to_dict(result: TaskResult) -> dict[str, Any]:
 # Celery tasks (registered only if Celery is available)
 # ---------------------------------------------------------------------------
 
-from queue.celery_app import get_celery_app, is_celery_available
+from task_queue.celery_app import get_celery_app, is_celery_available
 
 _app = get_celery_app()
 
 if _app is not None:
 
     @_app.task(
-        name="queue.tasks.execute_task",
+        name="task_queue.tasks.execute_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -95,7 +95,7 @@ if _app is not None:
         return _result_to_dict(result)
 
     @_app.task(
-        name="queue.tasks.execute_discovery_task",
+        name="task_queue.tasks.execute_discovery_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -108,7 +108,7 @@ if _app is not None:
         return _result_to_dict(result)
 
     @_app.task(
-        name="queue.tasks.execute_enrichment_task",
+        name="task_queue.tasks.execute_enrichment_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -120,21 +120,21 @@ if _app is not None:
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_verification_task", bind=True, max_retries=3, default_retry_delay=30, queue="verification")
+    @_app.task(name="task_queue.tasks.execute_verification_task", bind=True, max_retries=3, default_retry_delay=30, queue="verification")
     def execute_verification_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the 'verification' queue."""
         task = _dict_to_task(task_data)
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_commit_task", bind=True, max_retries=3, default_retry_delay=30, queue="commit")
+    @_app.task(name="task_queue.tasks.execute_commit_task", bind=True, max_retries=3, default_retry_delay=30, queue="commit")
     def execute_commit_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the human-approved commit queue."""
         task = _dict_to_task(task_data)
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_recovery_task", bind=True, max_retries=5, default_retry_delay=60, queue="recovery")
+    @_app.task(name="task_queue.tasks.execute_recovery_task", bind=True, max_retries=5, default_retry_delay=60, queue="recovery")
     def execute_recovery_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the recovery queue."""
         task = _dict_to_task(task_data)
@@ -184,8 +184,13 @@ def execute_objective_step_impl(
     execute the step, then report ``completed`` — or ``retry``/``failed`` on
     exception (``retry`` while Celery retries remain, ``failed`` on the last
     attempt). Callable directly (without Celery) for tests and in-memory mode.
+
+    The step asks the backend whether the agent is stopped before it starts and
+    before every outside call. A stop ends the run as ``failed`` with no retry; if
+    the backend cannot say, the step halts and is retried like any other failure.
     """
     from agent_controller.runtime.backend_client import get_backend_client
+    from workers.outbound import StepStopped, check_stop, stop_check
 
     run_id = str(envelope.get("run_id", ""))
     tenant_id = str(envelope.get("tenant_id", ""))
@@ -196,7 +201,18 @@ def execute_objective_step_impl(
     worker_id = os.getenv("AETHER_WORKER_ID", "agent-layer-worker")
     client.post_run_status(run_id, "running", tenant_id=tenant_id, worker_id=worker_id)
     try:
-        output = _execute_envelope_step(envelope)
+        try:
+            with stop_check(lambda: client.stop_reason(run_id)):
+                check_stop()
+                output = _execute_envelope_step(envelope)
+        except StepStopped as stop:
+            if stop.unconfirmed is not None:
+                raise stop.unconfirmed
+            logger.warning("Step stopped: run=%s tenant=%s reason=%s", run_id, tenant_id, stop)
+            client.post_run_status(
+                run_id, "failed", error=str(stop), tenant_id=tenant_id, worker_id=worker_id
+            )
+            return {"run_id": run_id, "success": False, "stopped": True}
     except Exception as exc:
         client.post_run_status(
             run_id,

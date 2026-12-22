@@ -275,6 +275,22 @@ describe('Command Center ops panels (enableAgentCommandCenter on)', () => {
     await waitFor(() => expect(mocks.killSwitch).toHaveBeenCalledWith('engage', 'kyber operator action'));
     await waitFor(() => expect(screen.getByText('kill switch engaged')).toBeInTheDocument());
   });
+
+  it('says why the agent is still stopped when a release leaves the fleet stop in place', async () => {
+    mocks.health.mockResolvedValue({ ...HEALTH_FIXTURE, kill_switch: true });
+    mocks.killSwitch.mockResolvedValue({
+      kill_switch: true,
+      action: 'release',
+      state: { scope: 'fleet', reason: 'Stopped for every tenant by a Kyber operator' },
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Release kill switch…' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
+
+    expect(await screen.findByText(/Still stopped: Stopped for every tenant/)).toBeInTheDocument();
+    expect(screen.getByText('kill switch engaged')).toBeInTheDocument();
+  });
 });
 
 describe('Command Center ops panels (enableAgentCommandCenter off)', () => {

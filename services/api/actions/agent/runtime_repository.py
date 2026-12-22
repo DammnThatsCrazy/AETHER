@@ -21,6 +21,8 @@ from shared.logger.logger import metrics
 from shared.store import DurableStore, get_store
 
 
+# The one key that stops the agent for every tenant. Never a real tenant id.
+FLEET_TENANT = "*"
 # A controller heartbeat older than this is treated as stale (worker likely dead)
 # so a one-off "healthy" beat can't mark a controller healthy forever.
 HEARTBEAT_STALE_SECONDS = int(os.getenv("AGENT_HEARTBEAT_STALE_SECONDS", "90"))
@@ -1075,6 +1077,16 @@ class AgentRuntimeRepository:
         return state
 
     async def get_kill_switch(self, tenant_id: str) -> dict[str, Any]:
+        """Whether this tenant's agent is stopped, by its own stop or the fleet's.
+
+        Tenants read this, so a fleet stop does not say which operator engaged it
+        or why: the reason may name another customer.
+        """
+        fleet = await self.control.get(f"kill_switch:{FLEET_TENANT}")
+        if tenant_id != FLEET_TENANT and fleet and fleet.get("enabled"):
+            return {"tenant_id": tenant_id, "enabled": True, "scope": "fleet",
+                    "reason": "Stopped for every tenant by a Kyber operator",
+                    "updated_at": fleet.get("updated_at"), "updated_by": None}
         return await self.control.get(f"kill_switch:{tenant_id}") or {"tenant_id": tenant_id, "enabled": False, "reason": "", "updated_at": None, "updated_by": None}
 
 

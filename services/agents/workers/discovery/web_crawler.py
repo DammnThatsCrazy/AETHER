@@ -18,6 +18,7 @@ from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
 from workers.base import BaseWorker
+from workers import outbound
 from workers.outbound import UnsafeDestinationError, fetch_public
 
 logger = logging.getLogger("aether.worker.web_crawler")
@@ -60,7 +61,7 @@ class WebCrawlerWorker(BaseWorker):
 
         # -- Fetch the page (public internet addresses only) -----------------
         try:
-            with httpx.Client(timeout=_HTTP_TIMEOUT, headers={"User-Agent": _USER_AGENT}) as client:
+            with outbound.Client(timeout=_HTTP_TIMEOUT, headers={"User-Agent": _USER_AGENT}) as client:
                 response, final_url = fetch_public(client, url)
         except UnsafeDestinationError as exc:
             logger.warning(f"Refused crawl of {url}: {exc}")

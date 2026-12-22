@@ -398,6 +398,15 @@ SEAMS: tuple[Seam, ...] = (
         why="Read back from the runtime's own control store; the setter's "
             "return value is not confirmation.",
     ),
+    Seam(
+        caller="governance.kyber.ops.containment._set_agent_stop",
+        module="actions.agent.runtime_repository",
+        singleton="AgentRuntimeRepository",
+        attribute="set_kill_switch",
+        positional=5,
+        why="An agent switch flipped or released on the containment plane must "
+            "reach the record the agent actually reads.",
+    ),
     # ── graph projector → the operator exception queue ────────────────────────
     # The projector reports its own ill health: a stalled projection, an
     # exhausted fetch window, a failed topology sync. A frozen projection that

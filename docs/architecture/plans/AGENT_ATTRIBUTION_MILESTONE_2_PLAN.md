@@ -376,3 +376,38 @@ def test_the_routes_do_not_exist_when_the_flag_is_off(): ...        # default se
 - [ ] **Step 5: Run `make verification-disposition BASE=<first commit's parent> EXECUTE=1`.** Report each failure and its cause.
 - [ ] **Step 6: Final review by one fresh reviewer,** then one fix pass.
 - [ ] **Step 7: Push to `development` and stop for the owner's review.** Milestone 3 gets its own plan after that.
+
+## Decisions made while building
+
+The builder decided these where the plan was silent. The owner can reverse any
+of them. Decisions still missing are in the
+[program](AGENT_ATTRIBUTION_AND_CHOICE_PROGRAM.md#decisions-still-open).
+
+| # | Decision | Cost if wrong |
+| --- | --- | --- |
+| 1 | Commands are read across lines until a heredoc, substitution or nested shell | A wider parser to maintain |
+| 2 | A session cut at the size or event limit carries its own gap | One more gap word |
+| 3 | A test "failed" only on exit code 1, or 101 for cargo | Some real failures read unknown |
+| 4 | A push counts as a pull request update only when its output shows a moved commit | An update can be missed, or a push to another branch counted |
+| 5 | A fork report accepts only known tools, listed programs and connected tool names | An unlisted tool is refused |
+| 6 | A session first seen when resumed, forked or compacted is not recorded | Those sessions are absent |
+| 7 | The summary says "same tool" or "other tool" after a failure, not "retry" or "switch" | A less direct label |
+| 8 | The recorder and server share one file of name rules | None seen |
+| 9 | Tests join the existing agent correlation suite | One suite covers two features |
+| 10 | The shared erasure process erases sessions | None seen |
+| 11 | Each row keeps when each part of the session arrived | A small extra field |
+| 12 | A legal hold blocks deletion and expiry | The person sees a refusal |
+| 13 | Storage class is `short_lived`; the store enforces 90 days | The class name does not say 90 days |
+| 14 | Connected agents are refused like API keys | An agent cannot import for its owner |
+| 15 | A session someone else imported answers "conflict", without saying so | A less specific message |
+| 16 | The routes have their own flag | None seen |
+| 17 | Accessibility was checked in a browser by hand, with no new library | No automatic check in CI |
+| 18 | The shared dialog has an optional label | One more property |
+| 19 | The text inspected is the text saved | None seen |
+| 20 | A newer file cannot change where the session ran | It must be deleted and imported again |
+| 21 | The list shows at most 20 sessions a page | More paging |
+| 22 | Expiry deletes the exact version it checked | None seen |
+| 23 | Runners such as uv and poetry count as "could not be read" | Many Python projects show no test result, with a gap |
+| 24 | Two findings the reviewer called minor were fixed | A larger fix pass |
+| 25 | Items the reviewer declined to judge stand | An unusual SSH remote may record two folder names as the repository |
+| 26 | Files with the same events and contradicting gaps conflict | A rare file is refused |

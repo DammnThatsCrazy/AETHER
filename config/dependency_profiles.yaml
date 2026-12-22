@@ -26,7 +26,7 @@ profiles:
     docker: false
     runtime_class: heavy
   python-agent:
-    python_extra: agent,dev
+    python_extra: agent,agent-celery,dev
     node: false
     docker: false
     runtime_class: medium

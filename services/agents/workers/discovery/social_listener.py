@@ -21,6 +21,7 @@ import httpx
 from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
+from workers import outbound
 from workers.base import BaseWorker
 
 logger = logging.getLogger("aether.worker.social_listener")
@@ -232,7 +233,7 @@ class SocialListenerWorker(BaseWorker):
             )
 
         try:
-            resp = httpx.get(
+            resp = outbound.get(
                 url, params=params, headers=headers, timeout=_HTTP_TIMEOUT
             )
 
@@ -305,7 +306,7 @@ class SocialListenerWorker(BaseWorker):
             }
 
             try:
-                resp = httpx.get(
+                resp = outbound.get(
                     url,
                     params=params,
                     headers={"User-Agent": _USER_AGENT},
@@ -403,7 +404,7 @@ class SocialListenerWorker(BaseWorker):
             params = {"limit": 100}
 
             try:
-                resp = httpx.get(
+                resp = outbound.get(
                     url,
                     params=params,
                     headers=headers,

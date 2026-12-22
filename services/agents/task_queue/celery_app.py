@@ -5,18 +5,25 @@ task routing, and retry policies.
 
 Usage:
     # Start worker:
-    celery -A queue.celery_app worker -l info -Q discovery,enrichment,default
+    celery -A task_queue.celery_app worker -l info -Q discovery,enrichment,default
 
     # Start beat scheduler:
-    celery -A queue.celery_app beat -l info
+    celery -A task_queue.celery_app beat -l info
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import sys
+from pathlib import Path
 
 logger = logging.getLogger("aether.queue")
+
+# Jobs import from this directory when they run. The celery command has it on the
+# import path only while the app loads, then removes one entry for it; adding
+# another, even when one is present, leaves it there for the jobs.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Broker / backend URLs (default to local Redis)
 BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
@@ -36,6 +43,8 @@ try:
         "aether_agent",
         broker=BROKER_URL,
         backend=RESULT_BACKEND,
+        # Without this the worker starts but rejects every job as unregistered.
+        include=["task_queue.tasks"],
     )
 
     _celery_app.conf.update(
@@ -54,12 +63,12 @@ try:
 
         # Routing: all production controller queues are explicitly routable.
         task_routes={
-            "queue.tasks.execute_discovery_task": {"queue": "discovery"},
-            "queue.tasks.execute_enrichment_task": {"queue": "enrichment"},
-            "queue.tasks.execute_verification_task": {"queue": "verification"},
-            "queue.tasks.execute_commit_task": {"queue": "commit"},
-            "queue.tasks.execute_recovery_task": {"queue": "recovery"},
-            "queue.tasks.execute_task": {"queue": "default"},
+            "task_queue.tasks.execute_discovery_task": {"queue": "discovery"},
+            "task_queue.tasks.execute_enrichment_task": {"queue": "enrichment"},
+            "task_queue.tasks.execute_verification_task": {"queue": "verification"},
+            "task_queue.tasks.execute_commit_task": {"queue": "commit"},
+            "task_queue.tasks.execute_recovery_task": {"queue": "recovery"},
+            "task_queue.tasks.execute_task": {"queue": "default"},
             # Backend worker bridge dispatches this by name with an explicit
             # per-envelope queue; this entry is the fallback when no queue is
             # given (e.g. manual/apply_async without routing).

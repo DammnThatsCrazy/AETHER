@@ -157,6 +157,7 @@ async def test_reading_stops_as_soon_as_the_limit_is_passed():
     {"user_id": None},                          # an API key
     {"credential_class": "service_credential"},
     {"credential_class": "mcp_oauth"},          # an agent acting for a person
+    {"role": Role.SERVICE},                     # a service token, whatever user it names
 ])
 def test_only_a_signed_in_person_can_import_or_read(client, raw, identity):
     act_as(client, **identity)

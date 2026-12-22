@@ -38,9 +38,9 @@ Kyber points to the backend with `VITE_API_BASE_URL` when `VITE_KYBER_ENV` is `l
 - `GET /v1/agent/objectives` and `GET /v1/agent/objectives/{id}` for the Objective Board and Run History.
 - `POST /v1/agent/objectives/{id}/pause|resume|cancel` for supervised lifecycle control.
 - `POST /v1/agent/dispatch` to dispatch a controller step.
-- `GET /v1/agent/review-batches` plus approve/reject routes for the Review Queue.
+- `GET /v1/agent/review-batches` plus approve/reject routes for the Review Queue. Only a signed-in person can approve; a key or service credential is refused.
 - `GET /v1/agent/events` for the Feed / Timeline.
-- `POST /v1/agent/kill-switch` for tenant-scoped emergency stop/release.
+- `POST /v1/agent/kill-switch` for tenant-scoped emergency stop/release. Any admin credential can stop; only a signed-in admin can release. The answer also covers a fleet-wide stop, which only a Kyber operator can release.
 - `POST /v1/agent/controllers/heartbeat` and `GET /v1/agent/controllers/status` for worker/controller status.
 
 All routes require an authenticated tenant context. Mutating routes require action-specific permissions such as `agent:dispatch`, `agent:pause`, `agent:approve`, `agent:heartbeat`, or `admin` for the kill switch.
@@ -51,9 +51,20 @@ Local worker examples:
 
 ```bash
 cd services/agents
-celery -A queue.celery_app worker -l info -Q discovery,enrichment,verification,commit,recovery,default
-celery -A queue.celery_app beat -l info
+celery -A task_queue.celery_app worker -l info -Q discovery,enrichment,verification,commit,recovery,default
+celery -A task_queue.celery_app beat -l info
 ```
+
+First install the queue support, from the repository root:
+`pip install -e ".[agent-celery]"`. The API needs Celery too, because it sends
+jobs through the same Redis.
+
+Each worker needs `CELERY_BROKER_URL` (the same broker the API uses),
+`AETHER_BACKEND_URL`, and `AETHER_WORKER_TOKEN`. That key needs the `read`,
+`write` and `agent:run_update` permissions: the API requires `write` of any
+credential that posts, so a key with `agent:run_update` alone can ask about a
+stop but cannot report results. If a worker logs "Run status rejected" with
+`http=403`, check these permissions.
 
 Hosted workers should run separate queue pools for `discovery`, `enrichment`, `verification`, `commit`, `recovery`, and `default`. Workers must heartbeat through `/v1/agent/controllers/heartbeat` with controller name, worker id, status, queue depth, and non-secret metadata. Catalyst cron/wake scheduling should persist triggers in `catalyst_wake_triggers` and replay missed fires after restart.
 
@@ -66,7 +77,8 @@ Agents must never write canonical graph state directly. They stage mutation prop
 - **Process restart:** objectives, runs, review batches, events, and heartbeats are reloadable from the durable store.
 - **Worker lost/stuck:** queue depth and heartbeat age identify stale controllers; recovery should create a new worker run with the same idempotency key.
 - **Redis unavailable in hosted mode:** startup/request handling fails closed instead of silently switching to in-memory state.
-- **Kill switch engaged:** objective submission and dispatch are blocked until an admin releases the switch.
+- **Kill switch engaged:** objective submission and dispatch are blocked until a signed-in admin releases the switch, or a Kyber operator releases a fleet-wide one. Running steps halt before their next outside call and end as `failed`; replay them after the release.
+- **Worker cannot reach the backend:** the step halts, because it cannot confirm that the agent may run. Outside local mode this includes a worker with no `AETHER_BACKEND_URL`. Deploy the backend before the workers: an older backend has no stop check.
 - **Rejected mutation:** mutation remains non-canonical and is auditable in the timeline.
 
 ## Launch checklist

@@ -25,6 +25,7 @@ from config.settings import WorkerType
 from models.core import AgentTask, TaskResult
 
 from workers.base import BaseWorker
+from workers import outbound
 from workers.outbound import UnsafeDestinationError, fetch_public, resolve_public_addresses
 
 logger = logging.getLogger("aether.worker.competitor_tracker")
@@ -100,7 +101,7 @@ class CompetitorTrackerWorker(BaseWorker):
         if track_jobs and "/careers" not in watch_pages:
             watch_pages = list(watch_pages) + ["/careers"]
 
-        client = httpx.Client(
+        client = outbound.Client(
             timeout=_HTTP_TIMEOUT,
             headers={"User-Agent": _USER_AGENT},
         )

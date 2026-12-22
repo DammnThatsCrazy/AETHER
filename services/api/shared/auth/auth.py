@@ -179,6 +179,22 @@ class TenantContext:
             )
 
 
+#: Credential classes a person signs in with. API keys and login tokens are both
+#: "legacy", but only a login token names a user.
+PERSON_CREDENTIAL_CLASSES = frozenset({"human_session", "legacy"})
+
+
+def signed_in_person(tenant: TenantContext) -> Optional[str]:
+    """The user ID of the person making this request, or None.
+
+    None for an API key (an admin key too), a service credential, a service token
+    and a connected agent, even one acting for a person.
+    """
+    if tenant.credential_class not in PERSON_CREDENTIAL_CLASSES or tenant.role == Role.SERVICE:
+        return None
+    return tenant.user_id or None
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # JWT HANDLER (PyJWT when available, manual HS256 fallback)
 # ═══════════════════════════════════════════════════════════════════════════

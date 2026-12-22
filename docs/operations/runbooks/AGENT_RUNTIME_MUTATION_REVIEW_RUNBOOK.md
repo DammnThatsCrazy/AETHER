@@ -11,8 +11,8 @@ source_files:
   - services/api/actions/agent/mutation_commit.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/actions/agent/mutation_commit.py": "sha256:738e936f630f69091a278cece603ae64e35be3c074d3b740f0e84f582bff5cfc"
-  "services/api/actions/agent/runtime_repository.py": "sha256:40faa2e405baadb9974ee14fed3d433731959fe38fce64ef99f103462106b780"
+  "services/api/actions/agent/mutation_commit.py": "sha256:1d758678a93a767a64a1ec26b6998dc345fc9f9fe13e28387f726ad198fca9f8"
+  "services/api/actions/agent/runtime_repository.py": "sha256:3702d278f402b42bc03c235a1512db9a34e9c1d05e4579d50c595926745bc789"
 ---
 
 # Agent Runtime & Mutation Review Runbook
@@ -47,6 +47,9 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
 2. **Partial failure**: a bad mutation (e.g. unsupported target) fails while the
    good ones commit; the batch is `quarantined` — the failure is loud, per
    mutation, never silent.
+   A stop engaged part-way through a batch halts the remaining writes
+   (`kill_switch_engaged`). They stay approved: release the stop, then
+   re-approve the batch, which commits what is left.
 3. **Graph write failure**: a graph error marks the mutation `failed_commit` and
    preserves the error string; nothing is half-applied.
 4. **Validator/CIS block**: a `GraphWriteValidator` rejection or a CIS
