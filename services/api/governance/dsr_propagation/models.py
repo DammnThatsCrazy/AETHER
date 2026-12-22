@@ -94,6 +94,8 @@ DSRComponent = Literal[
     "intelligence_subject_findings",
     "activity_session_episodes",
     "subject_computed_results",
+    "subject_app_state",
+    "audit_subject_pseudonyms",
 ]
 DSR_COMPONENTS: tuple[DSRComponent, ...] = (
     "identity_aliases",
@@ -150,6 +152,8 @@ DSR_COMPONENTS: tuple[DSRComponent, ...] = (
     "intelligence_subject_findings",
     "activity_session_episodes",
     "subject_computed_results",
+    "subject_app_state",
+    "audit_subject_pseudonyms",
 )
 
 # ── Per-step status machine (prompt §3.11) ────────────────────────────────────

@@ -9,11 +9,11 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:81d82b97ad90edc4db3570c1ff717a154c22ac34b0035ec3fd3716402a12ccb4"
+  "config/storage_policies.yaml": "sha256:fcaf4e281014a6963e9e21b4aa0b82d035dd560068ee755fb190e16fbf3f9fa6"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:d49ad039172ab56e5b3b68929dd9165f4b5c58d42106b23779dc9554acdf28ec"
-  "services/api/governance/consent/erasure_planes.py": "sha256:0ab6570fe01b55e775a5e561ecfa6e76a3075753ab79fa78dfefe5e8152424db"
-  "services/api/governance/dsr_propagation/models.py": "sha256:0729ed04dbeb8113addec4c7de37336f8d251f7e279b96eae2e874a82415f194"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:2d46e68fedbdd8f6f7bd7b5751328c77ad23ed97650f3b17d952f8d636d60258"
+  "services/api/governance/consent/erasure_planes.py": "sha256:be325f5e70b1141b22f4b4d52ebf167ce997813aa1c4157bb270afb98e105e2d"
+  "services/api/governance/dsr_propagation/models.py": "sha256:d0318a093db855cec12cd38df17f71961a9c173d8f7ed3f8eaf6c2835cc70e74"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
@@ -124,6 +124,8 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `intelligence_subject_findings` | `risk_assessments`, `risk_signals` (every source, not only fan-out), `recommendations` with their `recommendation_feedback`, `outcome_observations`; `fraud_hypotheses`, `fleet_hypotheses`, `exploration_result_snapshots`, `external_outcome_events` naming the subject anywhere | hard delete; an aggregate record naming the subject is deleted whole, because it was computed with that subject | rows deleted per table; `requires_recompute` when any |
 | `activity_session_episodes` | episode store (`activity_session` episodes with subject `user:<id>`), `episode_session_index`, `episode_source_event_index`, `episode_conversion_outcome_index` | hard delete the subject's person-session episodes (found through the session index and by subject, so an unindexed one still goes), their `(person, session)` index rows, the source-event index rows pointing at them, and every conversion index row that links one of those episodes; other subjects' and other kinds' episodes stay. An active legal hold on any of `episode_session_index`, `episode_source_event_index` or `episode_conversion_outcome_index` (resource-wide or covering any subject ref) skips the whole plane with `skipped_legal_hold` | rows deleted per store |
 | `subject_computed_results` | `computed_results`, `computation_restatements` | hard delete every computed result whose subject is `entity:<id>` for one of the subject's entity refs (active and superseded, such as the commerce value producer's gross, refunds and net), and the restatement rows naming them; other subjects and other tenants stay. An active legal hold on `computed_results` for any subject ref skips the plane with `skipped_legal_hold` | rows deleted per table |
+| `subject_app_state` | `noesis_conversations`, `rewards`, `viewer_temporal_preferences` | hard delete the subject's Noesis assistant conversations (by the `principal_id` that started them), any conversation naming a subject ref exactly anywhere or as a whole token in a message (`user-7.` and `user-7:` match; `user-77`, `user-7.5` and `user-7:x` do not), reward rows naming a subject ref anywhere, and the subject's own display preferences; other subjects' rows and other tenants stay. An active legal hold on any of the three tables for any subject ref skips the plane with `skipped_legal_hold` | rows deleted per table |
+| `audit_subject_pseudonyms` | `consent_audit_log`, `identity_decision_evidence` | **exempt from deletion** (legal retention, `delete_behavior: preserve` / `tombstone`): the rows stay, and every subject ref in a person field (`entity_id`, `executed_by`, `reviewed_by`; `entity_id`, `subject_entity_id`, `operator_id`) is replaced with `erased:` plus a keyed HMAC-SHA256 pseudonym scoped to the tenant, so one subject keeps one pseudonym across the trail and the original cannot be recovered; actions, times, hashes and other people stay, and the row records `subject_pseudonymized_at`. Running it again changes nothing. An active legal hold on either table for any subject ref skips the plane with `skipped_legal_hold`, keeping the rows as recorded | rows pseudonymized per table |
 
 Matching in exports is exact-value (a short id never matches as a substring);
 an artifact that cannot be decoded is purged conservatively because it is a
@@ -193,14 +195,12 @@ relay never publishes it. The outbox chain still verifies.
   vertex's personal properties are blanked to null by name. The keys remain.
 - `reward_action_payloads`, ClickHouse Bronze projections, and Data Exchange
   ingress import files are not yet covered.
-- Five stores that can name a subject have storage policies but no subject
-  erasure path yet: `consent_audit_log` (recommendation-execution audit, kept
-  as `preserve`), `identity_decision_evidence` (decision evidence,
-  `tombstone`), `noesis_conversations`, `viewer_temporal_preferences` and
-  `rewards` (no writer found under `services/api`). Their policies say
-  `requires_consent_invalidation: false` because nothing invalidates them today;
-  each is marked `FLAG` in `config/storage_policies.yaml` until its coverage is
-  decided.
+- `rewards` has no writer under `services/api`; `subject_app_state` erases its
+  rows by any exact subject reference, whatever the writer's schema. Noesis
+  conversations created before `principal_id` was recorded are found only when
+  they name the subject exactly or as a whole token. Consent revocation (as
+  opposed to erasure) invalidates none of the five former `FLAG` stores
+  (`requires_consent_invalidation: false`).
 - Time-based retention (the storage lifecycle sweep, not DSR erasure) can be
   checked against the retention authority under `RIGHTS_RETENTION_ROLLOUT`
   (`off` default, staging `shadow`): the decision is recorded beside each

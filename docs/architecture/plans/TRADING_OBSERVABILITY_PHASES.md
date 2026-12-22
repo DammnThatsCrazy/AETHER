@@ -33,6 +33,10 @@ is [TRADING_OBSERVABILITY](../../reference/source-of-truth/TRADING_OBSERVABILITY
 | S5b | Value 360: an optional `reported_trading` slot over a new Economic360 section; counts by kind and mode, reported fills, positions and results, modes never summed, no computed return | `value/economic/economic360_provider.py`, `intelligence-projection-registry.json` |
 | S6 | Fixture journeys: a Solana Phantom → Jupiter → Raydium route with a rejection, an Alpaca paper bracket order with partial fills, a fee and a broker-held stop, and a Hyperliquid testnet perp agent | `services/api/tests/fixtures/trading/`, `tests/unit/test_trading_journeys.py` |
 | S7 | Flags on in staging only, storage policies, subject erasure (`trading_observations` in `agentic_observability_records`), registries, docs | `config/release/feature_flags/staging.yaml` |
+| S8 (WO-18b) | Review remediation: intake honours erasure markers on replay; a refresh pulls nothing after revoke and revoke stops the schedule; the label scheduler needs the main flag; schedule toggles write only schedule fields; the registry cap counts only new labels; a per-query rollback control on the Trading platforms page | `trading_service.py`, `platform_labels.py`, `scheduler.py`, `trading_routes.py`, `trading-platforms.tsx` |
+| S9 (WO-18b) | Seven-gate checklist with explicit reduced sizing for a missing creator history, gate thresholds checked against their own comparison, and broker safeguards (order protection, protection required without a broker-held stop) in the consistency result, reads and UI | `trading.py`, `identity/profile/trading.py`, `@aether/ui` `TradingActivity` |
+| S10 (WO-18b) | History windows and reconciliation of reported orders, fills, fees and protective order IDs per portfolio: `GET /v1/profile/{id}/trading-reconciliation`, Access Kit `trading.reconciliation`, and a Profile reconciliation card | `identity/profile/trading.py`, `trading_routes.py`, `packages/access-kit/src/trading-*.mjs`, `features/trading/` |
+| S11 (WO-18b) | DSR erasure split for five flagged stores: delete per-subject app state (`subject_app_state`: Noesis conversations, rewards, viewer preferences); pseudonymize the two legal-retention audit stores (`audit_subject_pseudonyms`: `consent_audit_log`, `identity_decision_evidence`) | `governance/consent/domain_erasure.py`, `erasure_planes.py`, `config/storage_policies.yaml` |
 
 ## Flags
 
@@ -51,7 +55,8 @@ default on.
 - Live provider captures. They run at staging with approval; the journey tests
   use synthetic fixtures in each provider's shape.
 - The development → staging promotion and the production flag change. Both
-  wait for a staging pass.
+  wait for a staging pass. WO-18b keeps production flags off and does not
+  promote.
 
 ## Claims check: the findings review
 
@@ -86,11 +91,12 @@ build differs from the review's wording), **Partly** (some of it is true) or
 | Timeouts or stale gates cannot pass; an approval over a failing gate is flagged | Holds | `review_consistency`; `test_review_consistency_flags_approvals_over_failing_or_stale_gates` |
 | A broker-held stop needs an order ID, unlike an intended stop | Holds | the `order` kind rule; the Alpaca journey |
 | Backtest, practice, paper, live and unknown modes stay distinct | Holds | every read; Value 360 `reported_trading` never sums across modes |
-| The seven-gate checklist and reduced sizing for a missing history | Partly | Gates are recorded and checked generically by name, outcome and age; no fixed seven-gate list or sizing rule is built in |
-| Feed Aether with `aether trading refresh` and `aether trading import`; no trading command in MCP | Changed | The Access Kit has five trading reads in the CLI and MCP and no trading writes (its kernel writes observations only through `/v1/batch`). Observations go to the REST intake; label refresh is the Trading platforms page or the refresh route |
+| The seven-gate checklist and reduced sizing for a missing history | Holds | WO-18b: `checklist: seven_gate` requires all seven named gates (one left out is `missing`); a missing creator history passes only with `sizing: reduced`; a pass beyond the gate's own threshold fails (`test_seven_gate_checklist_counts_a_gate_left_out_as_missing`, `test_a_missing_creator_history_passes_only_with_explicit_reduced_sizing`, `test_a_gate_reported_as_passing_beyond_its_own_threshold_fails`) |
+| Broker safeguards: intended against broker-held stop, missing protection | Holds | WO-18b: orders report `consistency.protection`; `protection_required` without a broker-held stop is inconsistent and counted per mode (`test_orders_report_their_protection_and_a_required_stop_must_be_broker_held`) |
+| Feed Aether with `aether trading refresh` and `aether trading import`; no trading command in MCP | Changed | The Access Kit has six trading reads in the CLI and MCP and no trading writes (its kernel writes observations only through `/v1/batch`). Observations go to the REST intake; label refresh is the Trading platforms page or the refresh route |
 | 607 backend, 82 UI and 59 Access Kit tests passed | Changed | Those counts are from the review's tree. This PR's counts are in its verification evidence |
 | Recommended work 1: separation proven with real Olympus and tenant queries and a second tenant | Not shown | Simulated responses only; needs a staging run with live Dune keys |
-| Recommended work 2: one Web3 route and one paper account reconciled against receipts, fills, fees and protective order IDs | Partly | Synthetic Solana, Alpaca paper and Hyperliquid testnet journeys in each provider's shape; live reconciliation needs staging captures |
+| Recommended work 2: one Web3 route and one paper account reconciled against receipts, fills, fees and protective order IDs | Partly | WO-18b builds the reconciliation (orders against fills, fees by asset, protective stop IDs, named issues; `test_reconciliation_matches_fills_to_orders_and_names_each_issue`); live captures to reconcile still need staging |
 | Recommended work 3: attribution coverage by source | Holds | coverage reports unknown and ambiguous steps, missing actor evidence, data and label age, failed pulls and duplicates per provider with denominators |
-| Recommended work 4: complete history, historical reconciliation, deletion of written graph relationships | Partly | Graph relationship deletion on erasure is done and tested; complete history windows and historical reconciliation are not built |
+| Recommended work 4: complete history, historical reconciliation, deletion of written graph relationships | Holds | Graph relationship deletion on erasure; WO-18b adds windowed reconciliation (`from`, `to`, portfolio; up to 2,000 rows per role, `truncated` past that) with `test_reconciliation_window_portfolio_consent_and_unavailable` |
 | No live provider sync, production deployment, verified profitability or exhaustive coverage | Holds | Flags are on in staging only; Aether verifies no reported result |

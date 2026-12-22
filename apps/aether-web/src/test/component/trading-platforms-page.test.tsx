@@ -145,4 +145,28 @@ describe('Trading platforms page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop hourly refresh' }));
     await waitFor(() => expect(calls.find((c) => c.path === 'schedule')?.body).toEqual({ active: false }));
   });
+
+  it('rolls a query back only while the hourly refresh is stopped', async () => {
+    let active = true;
+    server.use(
+      http.get(`${API}/v1/integrations/connectors/dune/platform-feed`, () => HttpResponse.json({
+        feed: { query_ids: ['1234567'], schedule: 'hourly', schedule_active: active },
+        grant: { state: 'active' }, sources: SEARCH.sources,
+      })),
+      http.post(`${API}/v1/integrations/connectors/dune/platform-feed/rollback`, async ({ request }) => {
+        calls.push({ path: 'rollback', body: await request.json() });
+        return HttpResponse.json({ query_id: '1234567', status: 'rolled_back', rows: 3 });
+      }),
+    );
+    const { unmount } = renderPage();
+    expect(await screen.findByRole('button', { name: 'Roll back 1234567' })).toBeDisabled();
+    unmount();
+    queryCache.clear();
+    active = false;
+    renderPage();
+    const button = await screen.findByRole('button', { name: 'Roll back 1234567' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(calls.find((c) => c.path === 'rollback')?.body).toEqual({ query_id: '1234567' }));
+  });
 });

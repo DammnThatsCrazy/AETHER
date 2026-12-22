@@ -59,6 +59,9 @@ class NoesisConversationStore:
                 "updated_at": now,
                 "messages": [user_message, assistant_message],
             }
+            if principal_id:
+                # Who started it, so a data-subject erasure finds it by principal.
+                record["principal_id"] = principal_id
             await self._repo.insert(conversation_id, record)
         await enqueue_sync_change(
             scope_key=f"t:{effective_tenant_id}",

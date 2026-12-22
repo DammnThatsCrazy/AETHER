@@ -12583,8 +12583,9 @@ policies:
   # and constant table names (scripts/release/check_storage_policies.py).
 
   # Recommendation-execution audit rows (action, recommendation, entity_id, executor).
-  # Audit evidence, never hard-deleted. FLAG: names entity_id and has no subject-erasure
-  # path in governance/consent; erasure coverage is not yet decided.
+  # Audit evidence, never hard-deleted. A DSR erasure keeps the rows and replaces the
+  # subject's references (entity_id, executed_by, reviewed_by) with a keyed, tenant-scoped
+  # pseudonym (component audit_subject_pseudonyms); a legal hold keeps them as recorded.
   - resource_type: consent_audit_log
     authoritative_store: postgres
     metadata_store: postgres
@@ -12641,8 +12642,9 @@ policies:
     requires_permission_hash: false
 
   # Identity merge/decision evidence (identity/identity/decision_evidence.py), the same
-  # class as identity_verification_evidence. FLAG: names entity_id and operator_id and
-  # has no subject-erasure path in governance/consent.
+  # class as identity_verification_evidence. A DSR erasure keeps the rows and replaces the
+  # subject's references (entity_id, subject_entity_id, operator_id) with a keyed,
+  # tenant-scoped pseudonym (component audit_subject_pseudonyms); a legal hold keeps them.
   - resource_type: identity_decision_evidence
     authoritative_store: postgres
     metadata_store: postgres
@@ -12661,8 +12663,8 @@ policies:
     requires_permission_hash: false
 
   # Noesis assistant conversation turns (intelligence/noesis/conversations.py), tenant
-  # and surface scoped, may carry principal_id and free text. FLAG: no subject-erasure
-  # path in governance/consent.
+  # and surface scoped, carry the starting principal_id and free text. A DSR erasure
+  # deletes the subject's conversations and any naming them (component subject_app_state).
   - resource_type: noesis_conversations
     authoritative_store: postgres
     metadata_store: postgres
@@ -12680,8 +12682,8 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
-  # Rewards rows read by Noesis (intelligence/noesis/service.py). FLAG: no writer or
-  # subject-erasure path found under services/api; confirm ownership before relying on it.
+  # Rewards rows read by Noesis (intelligence/noesis/service.py); no writer under
+  # services/api. A DSR erasure deletes rows naming the subject anywhere (subject_app_state).
   - resource_type: rewards
     authoritative_store: postgres
     metadata_store: postgres
@@ -12755,7 +12757,7 @@ policies:
     requires_permission_hash: false
 
   # Per-viewer time-zone preferences (tenancy/temporal_preferences), keyed by viewer.
-  # FLAG: no subject-erasure path in governance/consent.
+  # A DSR erasure deletes the subject's own row (component subject_app_state).
   - resource_type: viewer_temporal_preferences
     authoritative_store: postgres
     metadata_store: postgres

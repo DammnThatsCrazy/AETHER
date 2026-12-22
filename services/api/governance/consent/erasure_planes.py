@@ -166,6 +166,8 @@ WORK_EVIDENCE_COMPONENT = "work_evidence_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
 ACTIVITY_SESSION_EPISODES_COMPONENT = "activity_session_episodes"
 SUBJECT_COMPUTED_RESULTS_COMPONENT = "subject_computed_results"
+SUBJECT_APP_STATE_COMPONENT = "subject_app_state"
+AUDIT_SUBJECT_PSEUDONYMS_COMPONENT = "audit_subject_pseudonyms"
 
 ERASURE_ACTOR = "dsr_erasure_job"
 ERASURE_REASON = "dsr_erasure"
@@ -2174,6 +2176,37 @@ async def erase_intelligence_findings_plane(subject: ErasureSubject) -> dict[str
         subject, INTELLIGENCE_FINDINGS_COMPONENT, INTELLIGENCE_FINDINGS_SPECS, recompute=True)
 
 
+async def erase_subject_app_state_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Noesis conversations the subject had or that name them (by principal, an
+    exact reference anywhere, or a whole-token mention in a message), reward
+    rows naming them, and their display preferences: hard delete."""
+    from governance.consent.domain_erasure import SUBJECT_APP_STATE_SPECS
+
+    return await _erase_domain_component(subject, SUBJECT_APP_STATE_COMPONENT, SUBJECT_APP_STATE_SPECS)
+
+
+async def pseudonymize_audit_subject_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Legal-retention audit rows (the recommendation-execution log and identity
+    decision evidence) are kept; the subject's references in their person
+    fields are replaced with a keyed, tenant-scoped pseudonym. A legal hold on
+    either table for any subject ref skips the plane, keeping the rows as they
+    were recorded."""
+    from governance.consent import domain_erasure as domain
+
+    tables = [spec.table for spec in domain.AUDIT_PSEUDONYM_SPECS]
+    hold = await domain.held_by(subject.tenant_id, tables, subject.refs)
+    if hold is not None:
+        return {AUDIT_SUBJECT_PSEUDONYMS_COMPONENT: Receipt(
+            status="skipped_legal_hold",
+            policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+            blocked_reason=str(hold.get("reason") or "legal hold"),
+        )}
+    counts = await domain.pseudonymize_component(domain.AUDIT_PSEUDONYM_SPECS, subject.tenant_id, subject.refs)
+    return {AUDIT_SUBJECT_PSEUDONYMS_COMPONENT: Receipt(
+        records_impacted=sum(counts.values()), detail=dict(counts),
+        policy_decision_id="storage_policy:audit_tables:legal/pseudonymize_subject")}
+
+
 #: Every store the session-episode plane deletes from; a hold on any keeps all.
 _SESSION_EPISODE_HOLD_RESOURCES = (
     "episode_session_index",
@@ -2381,6 +2414,8 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
     ("work_evidence", (WORK_EVIDENCE_COMPONENT,), erase_work_evidence_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),
+    ("subject_app_state", (SUBJECT_APP_STATE_COMPONENT,), erase_subject_app_state_plane),
+    ("audit_subject_pseudonyms", (AUDIT_SUBJECT_PSEUDONYMS_COMPONENT,), pseudonymize_audit_subject_plane),
     (
         "activity_session_episodes",
         (ACTIVITY_SESSION_EPISODES_COMPONENT,),

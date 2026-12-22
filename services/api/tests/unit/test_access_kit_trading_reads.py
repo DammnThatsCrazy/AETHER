@@ -12,6 +12,7 @@ from connectors.external_account_observability import trading_routes
 TRADING_READS = {
     ("GET", "/v1/profile/{entity_id}/trading-activity"): "trading.activity.read",
     ("GET", "/v1/profile/{entity_id}/agent/trading"): "trading.agent.read",
+    ("GET", "/v1/profile/{entity_id}/trading-reconciliation"): "trading.reconciliation.read",
     ("GET", "/v1/observability/external-accounts/trading-observations/coverage"): "trading.coverage.read",
     ("GET", "/v1/web3/trading-platforms"): "trading.platforms.read",
     ("POST", "/v1/web3/classify/trading-platform"): "trading.classify.read",

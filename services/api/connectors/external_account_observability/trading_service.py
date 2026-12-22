@@ -2,8 +2,9 @@
 
 For each reported observation the service:
 
-1. checks the financial (and, for Web3 activity, ``web3``) consent receipts of
-   every human actor or principal; an agent needs no receipt of its own;
+1. refuses a report an erasure covers, then checks the financial (and, for
+   Web3 activity, ``web3``) consent receipts of every human actor or
+   principal (the owner is one of them); an agent needs no receipt of its own;
 2. resolves the route against the label sources this workspace may read;
 3. stores the observation once per ``(tenant, provider, provider_event_id)``: a
    retry with the same body returns the stored receipt, a different body under
@@ -174,6 +175,24 @@ async def _check_consent(tenant_id: str, obs: TradingObservation) -> tuple[bool,
     return True, None, receipts
 
 
+async def _erased(tenant_id: str, obs: TradingObservation) -> bool:
+    """True when an erasure covers this report for any human it names.
+
+    The report's own ``observed_at`` is the activity time: an erasure
+    submitted at or after it was meant to cover it, so a provider replaying an
+    old report after the erasure does not store it again. Activity observed
+    after the erasure is new data. A lookup failure raises (the caller
+    retries) rather than storing.
+    """
+    from governance.consent.erasure_fence import erasure_fences_event
+
+    for subject_id, _ in consent_subjects(obs):
+        if await erasure_fences_event(tenant_id, user_id=subject_id, anonymous_id=None,
+                                      received_at=obs.observed_at):
+            return True
+    return False
+
+
 def _normalize_wallet(obs: TradingObservation) -> None:
     from graph.web3.trading_platforms import LabelError, normalize_address, normalize_chain
 
@@ -307,8 +326,11 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
         if existing.get("digest") == obs.digest():
             projection = existing.get("projection") or {}
             if not (projection.get("spine") and projection.get("graph")):
-                # A pending projection publishes the report, so consent must
-                # still hold; a revoked receipt leaves it stored but unpublished.
+                # A pending projection publishes the report, so the erasure
+                # fence and consent must both still hold; either leaves it
+                # stored but unpublished.
+                if await _erased(tenant_id, obs):
+                    return IntakeResult(status="consent_denied", observation_id=obs_id, reason="subject_erased")
                 allowed, reason, _ = await _check_consent(tenant_id, obs)
                 if not allowed:
                     return IntakeResult(status="consent_denied", observation_id=obs_id, reason=reason)
@@ -317,6 +339,8 @@ async def _ingest_one(tenant_id: str, payload: dict[str, Any], *, catalog=None) 
                                 route=existing.get("route"), consistency=existing.get("consistency"))
         return IntakeResult(status="conflict", observation_id=obs_id, reason="observation_conflict")
 
+    if await _erased(tenant_id, obs):
+        return IntakeResult(status="consent_denied", reason="subject_erased")
     allowed, reason, receipts = await _check_consent(tenant_id, obs)
     if not allowed:
         return IntakeResult(status="consent_denied", reason=reason)

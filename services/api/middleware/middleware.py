@@ -125,6 +125,7 @@ _ACCESS_KIT_CAPABILITIES = {
     # refused. Classification is a POST query (a route in the body).
     ("GET", "/v1/profile/{entity_id}/trading-activity"): "trading.activity.read",
     ("GET", "/v1/profile/{entity_id}/agent/trading"): "trading.agent.read",
+    ("GET", "/v1/profile/{entity_id}/trading-reconciliation"): "trading.reconciliation.read",
     ("GET", "/v1/observability/external-accounts/trading-observations/coverage"): "trading.coverage.read",
     ("GET", "/v1/web3/trading-platforms"): "trading.platforms.read",
     ("POST", "/v1/web3/classify/trading-platform"): "trading.classify.read",
@@ -138,7 +139,7 @@ _NOT_DELEGATED_CAPABILITIES = frozenset({
     "attribution.graph.read",
     # Reported trading is consent-gated financial activity: kept off delegated
     # sessions until a delegated audit exists, like Campaign 360.
-    "trading.activity.read", "trading.agent.read", "trading.coverage.read",
+    "trading.activity.read", "trading.agent.read", "trading.coverage.read", "trading.reconciliation.read",
     "trading.platforms.read", "trading.classify.read",
 })
 # Further Access Kit capabilities kept out of ``_ACCESS_KIT_CAPABILITIES`` on

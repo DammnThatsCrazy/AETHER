@@ -412,18 +412,24 @@ observes; it never trades, signs or moves funds:
 ```sh
 aether trading activity ENTITY_ID --json
 aether trading agent AGENT_ID --json
+aether trading reconciliation ENTITY_ID --portfolio pf-main --from 2026-12-01T00:00:00Z --json
 aether trading coverage --days 30 --json
 aether trading platforms --q jupiter --json
 aether trading classify --route-json '[{"role":"wallet_app","hostname":"phantom.app"},{"role":"aggregator","platform_id":"jupiter"}]' --json
 ```
 
-MCP hosts get `trading_activity`, `trading_agent`, `trading_coverage`,
-`trading_platforms` and `trading_classify`; Node callers reach the same
-operations through `invokeAccessOperation`. All five need `read` and are not
+MCP hosts get `trading_activity`, `trading_agent`, `trading_reconciliation`,
+`trading_coverage`, `trading_platforms` and `trading_classify`; Node callers
+reach the same operations through `invokeAccessOperation`. All six need `read`
+and are not
 offered to delegated OAuth sessions, because reported trading is
 consent-gated financial activity. `activity` returns `suppressed` when consent
 no longer holds and `unavailable` when the read failed; neither means no
-trading. `coverage` gives every rate with its numerator and denominator.
+trading. `reconciliation` matches each reported order to the fills naming it
+over an optional window (`--from`, `--to`: instants with a timezone, both
+exclusive) and portfolio, with fees by asset, the protective stop and named
+issues; modes are never summed and amounts are as reported. `coverage` gives
+every rate with its numerator and denominator.
 `classify` names each step by exactly one of `platform_id`, `hostname`, or
 `chain_id` with `contract_address`, and returns `known`, `unknown` or
 `ambiguous`; a label identifies a platform and is never a trade or ownership

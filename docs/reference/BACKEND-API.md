@@ -48,12 +48,12 @@ source_hashes:
   "services/api/actions/": "sha256:be17e3bd2f34e1e8b2753315e5749df5eb90f7446eba3c6896877323920e72a9"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
-  "services/api/connectors/": "sha256:2e9df2d6059322425ad7779e05dff3b0365575bc3ea44ba2e028dd2c3d48c22e"
-  "services/api/governance/": "sha256:3dfd31c0a306863663fd3593165d4ac05ed807c9a8c532fea5dc414c97f19177"
+  "services/api/connectors/": "sha256:ab7d5fedc32a9544dc010c283cf7b249d43f9126b38872a348c6e4352971a135"
+  "services/api/governance/": "sha256:c2be118e1bc8e29063f3d81021e136112afa6369e2f8280244cf66d507b23309"
   "services/api/graph/": "sha256:9e961d863320e09ead92e26ebf38aa1d15093c98158cc18c17ff837b56150659"
-  "services/api/identity/": "sha256:f38467f58467644892dd1bf1ea8f65a8f99f21c35bfeb09c4b6033a23d597a57"
+  "services/api/identity/": "sha256:ee80e109c394290fb8af697144851768ca642db7453a34af7b148b21e8ea2c84"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:eea9684b859380d8d01e5ecd010208d6e293f53ee850bed15c89fa2598633085"
+  "services/api/intelligence/": "sha256:c8fd014d1684cd628a7dae10891633b039edcffca69146b97511d447df4b305c"
   "services/api/journeys/": "sha256:ea998e137551ebf85d66ef39d81fa1b50bcfa5d721e3850a041c9e9983fc3d7d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:5caa4d4ccff390e0f0573aaf3b69ba60e60e42f0e57095f61d3e30b6949ba5d3"
@@ -1895,7 +1895,14 @@ artifacts; tenant view caches; replay envelopes; connector-derived identities;
 derivatives P&L snapshots; Silver facts; the hash-chained Bronze tier; and
 the domain-module stores (agentic observability, cross-domain accounts and RWA
 holdings, agent correlation observations, and intelligence findings such as
-risk assessments, recommendations and hypotheses naming the subject).
+risk assessments, recommendations and hypotheses naming the subject); and
+per-subject app state (Noesis conversations the subject started or that name
+them, reward rows naming them, their display preferences). Two
+legal-retention audit stores, the recommendation-execution log
+(`consent_audit_log`) and identity decision evidence, keep their rows with the
+subject's references replaced by a keyed, tenant-scoped pseudonym
+(`audit_subject_pseudonyms`). New Noesis conversations record the
+`principal_id` that started them.
 Bronze rows are erased by chain-preserving tombstone. Reward eligibility
 decisions are retained under legal retention (`skipped_legal_hold`). No step
 is left `pending`, so the request's `overall` becomes `completed`, or
@@ -5091,7 +5098,24 @@ routes need `FEATURE_TRADING_PLATFORM_LABELS`. Both flags are on in staging and
 off in production. `GET /v1/capabilities` reports
 `trading_observability_enabled` and `trading_platform_labels_enabled`. Each
 human actor or principal needs a `financial_activity` consent receipt (plus
-`web3` for web3 activity); agents need none.
+`web3` for web3 activity); agents need none. A report about a subject whose
+erasure was submitted at or after its observed time is refused
+(`consent_denied`, reason `subject_erased`), so a provider replaying an old
+report cannot undo an erasure.
+
+A `review` that names `checklist: "seven_gate"` must report all seven gates
+(`authority`, `sell_simulation`, `liquidity`, `concentration`,
+`creator_history`, `final_quote`, `freshness`); one left out counts as
+`missing`. A missing or unknown creator history lets an approval stand only
+with explicit `sizing: "reduced"` (optional `size_fraction` 0–1; null means omitted); it never
+waives a failing or timed-out gate. A gate that reports a pass on the wrong
+side of its own `threshold` (per its `comparison`, `at_most` or `at_least`)
+counts as failing; with `comparison` set, `value` and `threshold` must be
+finite decimals or the report is `invalid`. Every reported amount has at most 40 significant
+digits within 1E-40..1E+40, or the report is `invalid`. An `order` reports its protection (a broker-held stop with
+its `stop_order_id`, an intended stop only, or none); one that says
+`protection_required` without a broker-held stop is `inconsistent`. These are
+checks of what was reported; Aether runs no gate and protects no order.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -5099,17 +5123,21 @@ human actor or principal needs a `financial_activity` consent receipt (plus
 | POST | `/v1/observability/external-accounts/trading-observations/batch` | `write`. `{observations}` with 1–100 items; per-item results and counts |
 | GET | `/v1/observability/external-accounts/trading-observations/coverage?days=1..90` | `read`. Per provider: outcome rates and unknown/ambiguous route steps, each with numerator and denominator; data age; label feed states and failed pulls |
 | GET | `/v1/profile/{entity_id}/trading-activity` | `read`. Up to 50 reports as actor, owner or principal; state `available`, `empty`, `suppressed` or `unavailable` |
-| GET | `/v1/profile/{entity_id}/agent/trading` | `read`. An agent's decisions, strategies, desk roles, principals, route platforms and counts; Agent 360 composes it as `profile.trading` |
+| GET | `/v1/profile/{entity_id}/agent/trading` | `read`. An agent's decisions, strategies, desk roles, principals, route platforms and counts (inconsistent reviews and orders, order protection per mode); Agent 360 composes it as `profile.trading` |
+| GET | `/v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=` | `read`. Reported orders (per provider, portfolio, order id and mode; newest report wins) reconciled with the same-mode fills naming them over an optional window (ISO-8601 instants with a timezone, both exclusive; 422 otherwise): quantity against filled and fees by asset (summed exactly; an amount stored beyond the bound makes `filled_quantity` null with `amounts_indeterminate` and adds its mode to `fees_incomplete_modes`), the protective stop and its order id (a string), and named issues (`overfilled`, `status_says_filled_but_fills_short`, `fills_complete_but_status_open`, `fills_in_another_mode`, `protection_missing`); fills naming no reported order are `orphan_fills`. Modes never summed; consent rechecked per row; orders with issues first, then newest by reported instant; up to 500 orders |
 | GET | `/v1/web3/trading-platforms?q=&limit=` | `read`, labels flag. Visible labels and each source's state |
 | POST | `/v1/web3/classify/trading-platform` | `read` (read-semantic POST), labels flag. `{step}` or `{route}` of up to 16 steps; `known`, `unknown` or `ambiguous` |
 | PUT | `/v1/web3/trading-platforms/registry` | `write`, labels flag. Tenant registry rows (1–1,000 per call, 10,000 in all) |
 | GET, PUT | `/v1/integrations/connectors/dune/platform-feed` | `read` / `write`, labels flag. The tenant's private Dune label queries (up to 10; saving needs `authorize_private_labels`) |
-| POST | `/v1/integrations/connectors/dune/platform-feed/{refresh,schedule,rollback,revoke}` | `write`, labels flag. Pull now; start or stop the hourly schedule; restore a query's previous snapshot (schedule stopped); revoke the grant |
+| POST | `/v1/integrations/connectors/dune/platform-feed/{refresh,schedule,rollback,revoke}` | `write`, labels flag. Pull now (`grant_inactive` and nothing pulled unless the grant holds); start or stop the hourly schedule; restore a query's previous snapshot (schedule stopped); revoke the grant, which also stops the hourly schedule |
 | PUT, POST | `/v1/admin/trading-platforms/olympus-feed`, `.../olympus-feed/refresh`, `.../olympus-feed/grants/{tenant_id}` | Kyber operator. The shared Olympus Labs label feed (allowlisted query ids) and per-tenant grants |
 
 `GET /v1/profile/{id}/trading-profile` adds `activity` (the trading activity
-read) when the flag is on. The Access Kit names the five reads (`trading.*`)
-and no trading write.
+read) when the flag is on. The Access Kit names the six reads (`trading.*`)
+and no trading write. The hourly label refresh runs only while both
+`FEATURE_TRADING_OBSERVABILITY` and `FEATURE_TRADING_PLATFORM_LABELS` are on,
+and a tenant registry at its 10,000-row cap still accepts corrections to
+labels it already holds.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

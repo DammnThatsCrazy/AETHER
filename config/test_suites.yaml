@@ -862,6 +862,66 @@ suites:
     evidence_artifact: "ci-evidence/suites/agent-correlation-journeys.json"
     quarantine: null
 
+  # Data subject erasure (DSR): every erasure plane, the propagation ledger,
+  # domain-store erasure, pseudonymized audit references and the coverage
+  # registry, against in-memory stores. No network.
+  - id: dsr-erasure
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [dsr-erasure]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 90
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/dsr"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/dsr", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/dsr-erasure.json"
+    quarantine: null
+
+  # One-person operations: supervised agent runs, mutation review and commit,
+  # the worker bridge, fleet stop, halting running steps and person approval,
+  # against in-memory stores. No network.
+  - id: one-person-ops
+    suite_role: component
+    subsystem: backend
+    owner: backend
+    components: [one-person-ops]
+    contracts: [backend]
+    dependencies: []
+    dependency_profile: python-backend
+    runtime_class: heavy
+    isolation: process
+    lane: pr
+    profiles: [local, ci, release]
+    expected_runtime_seconds: 90
+    hard_runtime_budget_seconds: 600
+    paths: ["services/api/tests/one_person_ops"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/one_person_ops", "--workers", "4"]
+    requires:
+      python_packages: []
+      services: []
+      docker: false
+      credentials: []
+    environments: [local, ci, release]
+    skip_policy: never
+    release_class: pr_gate
+    evidence_artifact: "ci-evidence/suites/one-person-ops.json"
+    quarantine: null
+
   # ---------------------------------------------------------------------------
   - id: root-unit-control
     suite_role: component

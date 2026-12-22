@@ -48,7 +48,7 @@ import {
 } from './profile-model';
 import { ProfileNetworkMap, neighbourHref } from './profile-network-map';
 import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
-import { ProfileTradingActivityPanel } from '@aether-app/features/trading';
+import { ProfileTradingActivityPanel, ProfileTradingReconciliationPanel } from '@aether-app/features/trading';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -1641,6 +1641,7 @@ function DeFiTab({ userId, window }: { userId: string; window: string }) {
   return (
     <div className="space-y-6">
       <ProfileTradingActivityPanel entityId={userId} />
+      <ProfileTradingReconciliationPanel entityId={userId} />
       <Section title="DeFi tier" loading={tl} error={te}>
         <div className="flex items-center gap-4">
           {tierSummary.tier

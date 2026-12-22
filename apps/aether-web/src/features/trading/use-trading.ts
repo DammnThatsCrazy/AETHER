@@ -58,7 +58,16 @@ const observation = z.object({
   instrument: instrument.nullable().optional(),
   route: z.array(routeStep),
   details: z.record(z.unknown()).optional(),
-  consistency: z.object({ status: z.string() }).passthrough().nullable().optional(),
+  consistency: z.object({
+    status: z.string(),
+    reasons: z.array(z.string()).optional(),
+    protection: z.string().optional(),
+    checklist: z.object({
+      name: z.string(),
+      missing_gates: z.array(z.string()).optional(),
+      reduced_sizing_for: z.array(z.string()).optional(),
+    }).passthrough().optional(),
+  }).passthrough().nullable().optional(),
 }).passthrough();
 export type TradingObservationRow = z.infer<typeof observation>;
 
@@ -84,6 +93,8 @@ export const agentTradingSchema = z.object({
   platforms: z.array(z.object({ platform_id: z.string(), display_name: z.string(), roles: z.array(z.string()) }).passthrough()),
   summary: z.object({
     by_kind: z.record(z.number()), by_mode: z.record(z.number()), inconsistent_reviews: z.number(),
+    inconsistent_orders: z.number().optional(),
+    order_protection_by_mode: z.record(z.record(z.number())).optional(),
   }).passthrough(),
   suppressed: z.number().optional(),
   truncated: z.boolean().optional(),
@@ -169,6 +180,40 @@ function useFlag(name: string): boolean {
   }
 }
 
+const reconciledOrder = z.object({
+  provider: z.string(),
+  portfolio_id: z.string(),
+  order_id: z.string(),
+  mode: z.string(),
+  instrument: instrument.nullable().optional(),
+  side: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  quantity: z.string().nullable().optional(),
+  filled_quantity: z.string().nullable(),
+  fills: z.number(),
+  fees: z.record(z.string()),
+  protection: z.object({ kind: z.string(), stop_order_id: z.string().nullable().optional(), required: z.boolean() }),
+  last_reported_at: z.string(),
+  issues: z.array(z.string()),
+}).passthrough();
+
+const reconciliationSchema = z.object({
+  state: z.enum(['available', 'degraded', 'empty', 'suppressed', 'unavailable']),
+  reason: z.string().nullable().optional(),
+  window: z.object({
+    from_exclusive: z.string().nullable(), to_exclusive: z.string().nullable(), portfolio_id: z.string().nullable(),
+  }).passthrough(),
+  orders: z.array(reconciledOrder),
+  issues: z.record(z.number()).optional(),
+  orphan_fills: z.number().optional(),
+  fills_without_order_id_by_mode: z.record(z.number()).optional(),
+  fees_by_mode: z.record(z.record(z.string())).optional(),
+  fees_incomplete_modes: z.array(z.string()).optional(),
+  suppressed: z.number().optional(),
+  truncated: z.boolean().optional(),
+}).passthrough();
+export type TradingReconciliationView = z.infer<typeof reconciliationSchema>;
+
 export function useTradingEnabled(): boolean {
   return useFlag('trading_observability_enabled');
 }
@@ -184,6 +229,20 @@ export function useTradingActivity(entityId: string) {
   return useQuery({
     key: `trading-activity:${entityId}`,
     fetcher: () => restClient.get(`/v1/profile/${enc(entityId)}/trading-activity`, enveloped(activitySchema)),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+/** Orders reconciled with fills, fees and protection; days bounds the window (from now). */
+export function useTradingReconciliation(entityId: string, days: number | null = 30) {
+  const enabled = useTradingEnabled() && Boolean(entityId);
+  return useQuery({
+    key: `trading-reconciliation:${entityId}:${days ?? 'all'}`,
+    fetcher: () => {
+      const from = days ? `?from=${enc(new Date(Date.now() - days * 86_400_000).toISOString())}` : '';
+      return restClient.get(`/v1/profile/${enc(entityId)}/trading-reconciliation${from}`, enveloped(reconciliationSchema));
+    },
     enabled,
     staleTime: 30_000,
   });

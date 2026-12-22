@@ -522,6 +522,8 @@ async def _run_completeness_planes(
             "intelligence_subject_findings",
             "activity_session_episodes",
             "subject_computed_results",
+            "subject_app_state",
+            "audit_subject_pseudonyms",
         )
     ))
     try:

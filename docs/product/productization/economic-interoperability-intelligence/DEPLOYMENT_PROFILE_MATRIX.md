@@ -17,6 +17,8 @@ source_files:
   - scripts/lib/preflight_env.py
   - scripts/release/check_staging_task_definition_contract.py
 canonical_owner: platform@aether
+reviewed_source_commits:
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/environments/.env.example": "sha256:6327c67c2eb4123c0d12765ddea35469b013f0a658beaa8605b27df6a2ec6e0a"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"

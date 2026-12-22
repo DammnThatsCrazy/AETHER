@@ -34,6 +34,25 @@ describe('TradingActivity', () => {
     expect(html).toContain('Aether never executes trades');
   });
 
+  it('shows order protection, reduced sizing and gates left out of a checklist', () => {
+    const order: TradingActivityItem = {
+      ...item, observation_id: 'obs-2', kind: 'order',
+      consistency: { status: 'inconsistent', protection: 'intended_only',
+        reasons: ['protection required but the order has intended only protection'] },
+    };
+    const review: TradingActivityItem = {
+      ...item, observation_id: 'obs-3', kind: 'review',
+      consistency: { status: 'inconsistent', reasons: ['approval reported with non-passing gates: final_quote'],
+        checklist: { name: 'seven_gate', missing_gates: ['final_quote'], reduced_sizing_for: ['creator_history'] } },
+    };
+    const html = renderToStaticMarkup(<TradingActivity state="available" items={[order, review]} />);
+    expect(html).toContain('Intended stop only');
+    expect(html).toContain('Protection missing');
+    expect(html).toContain('Reduced sizing');
+    expect(html).toContain('Gates not reported: final quote');
+    expect(html).toContain('approval reported with non-passing gates: final_quote');
+  });
+
   it('never presents an unavailable read as no trading', () => {
     const html = renderToStaticMarkup(<TradingActivity state="unavailable" items={[]} reason="store_unavailable" />);
     expect(html).toContain('Trading activity unavailable');

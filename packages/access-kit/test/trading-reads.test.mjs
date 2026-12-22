@@ -33,6 +33,7 @@ function toolsFor(env) {
 const OPS = {
   'trading.activity': 'trading_activity',
   'trading.agent': 'trading_agent',
+  'trading.reconciliation': 'trading_reconciliation',
   'trading.coverage': 'trading_coverage',
   'trading.platforms': 'trading_platforms',
   'trading.classify': 'trading_classify',
@@ -71,7 +72,7 @@ test('trading reads are hidden from delegated callers and refused by name', asyn
   const delegatedIds = listOfferedOperations(delegatedEnv).map((op) => op.id);
   for (const id of Object.keys(OPS)) assert.equal(delegatedIds.includes(id), false, id);
   assert.equal(toolsFor(delegatedEnv).size, 0);
-  assert.equal(toolsFor(keyEnv).size, 5);
+  assert.equal(toolsFor(keyEnv).size, 6);
   for (const { config } of toolsFor(keyEnv).values()) assert.equal(config.annotations.readOnlyHint, true);
   const calls = captureFetch(t, activityBody);
   const tools = new Map();
@@ -87,6 +88,9 @@ test('schemas reject unknown keys, bad windows and ambiguous classify input', as
   const bad = [
     ['trading.activity', { entity_id: 'user-1', tenant_id: 'x' }],
     ['trading.activity', { entity_id: ' user-1' }],
+    ['trading.reconciliation', { entity_id: 'user-1', from: '2026-12-01' }],
+    ['trading.reconciliation', { entity_id: 'user-1', to: '2026-12-01T00:00:00' }],
+    ['trading.reconciliation', { entity_id: 'user-1', mode: 'live' }],
     ['trading.coverage', { days: 0 }],
     ['trading.coverage', { days: 91 }],
     ['trading.platforms', { limit: 201 }],
@@ -112,6 +116,19 @@ test('activity and agent reads encode the entity, drop tenant_id and add a deep 
   const agent = await invokeAccessOperation('trading.agent', { entity_id: 'agent/1' }, keyEnv);
   assert.equal(calls[1].url.pathname, '/v1/profile/agent%2F1/agent/trading');
   assert.equal(agent.data.deep_link, '/agents/agent%2F1#trading');
+});
+
+test('reconciliation passes its window and portfolio and deep-links to the trading tab', async (t) => {
+  const calls = captureFetch(t, { data: { state: 'available', tenant_id: 'tenant-private', orders: [] } });
+  const out = await invokeAccessOperation('trading.reconciliation', {
+    entity_id: 'user 1', portfolio_id: 'pf-main', from: '2026-12-01T00:00:00Z', to: '2026-12-22T00:00:00+02:00',
+  }, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/profile/user%201/trading-reconciliation');
+  assert.equal(calls[0].url.searchParams.get('portfolio_id'), 'pf-main');
+  assert.equal(calls[0].url.searchParams.get('from'), '2026-12-01T00:00:00Z');
+  assert.equal(calls[0].url.searchParams.get('to'), '2026-12-22T00:00:00+02:00');
+  assert.equal('tenant_id' in out.data, false);
+  assert.equal(out.data.deep_link, '/users/user%201?tab=trading');
 });
 
 test('coverage and platform search pass their query parameters', async (t) => {
@@ -159,6 +176,8 @@ test('the CLI rejects malformed trading commands with usage', () => {
     ['trading', 'activity'],
     ['trading', 'agent', 'a-1', '--bogus', 'x'],
     ['trading', 'coverage', '--limit', '3'],
+    ['trading', 'reconciliation'],
+    ['trading', 'reconciliation', 'u-1', '--mode', 'live'],
     ['trading', 'classify'],
     ['trading', 'classify', '--route-json', '[]', '--hostname', 'jup.ag'],
     ['trading', 'import'],

@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:81d82b97ad90edc4db3570c1ff717a154c22ac34b0035ec3fd3716402a12ccb4"
+  "config/storage_policies.yaml": "sha256:fcaf4e281014a6963e9e21b4aa0b82d035dd560068ee755fb190e16fbf3f9fa6"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -368,8 +368,13 @@ at the actual tool or resource invocation boundary.
   match `data->>'field'`; explicit-column tables use the column, including
   `_column_renames`, or the `_payload_column` key. A retry deletes nothing. The
   `consent.erasure` completeness planes use it for the identity, Profile 360,
-  Gold feature, connector and replay stores
-  (`docs/reference/privacy/dsr-erasure-coverage.md`). `DeletionPlan.execute`
+  Gold feature, connector, replay and per-subject app-state stores
+  (`noesis_conversations`, `rewards`, `viewer_temporal_preferences`;
+  `docs/reference/privacy/dsr-erasure-coverage.md`). Two legal-retention audit
+  stores are never deleted by an erasure: `consent_audit_log` and
+  `identity_decision_evidence` keep their rows, and the subject's references
+  in their person fields are replaced in place (`BaseRepository.update`) with a
+  keyed, tenant-scoped pseudonym (`audit_subject_pseudonyms`). `DeletionPlan.execute`
   (`shared/privacy/retention.py`) uses it for `HARD_DELETE` and `EDGE_SEVER`
   steps whenever the store adapter provides it, so a plan only deletes its own
   tenant's rows; a plan with no tenant fails those steps instead of deleting
