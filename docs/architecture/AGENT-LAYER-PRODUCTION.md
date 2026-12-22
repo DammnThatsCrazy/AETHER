@@ -60,11 +60,12 @@ First install the queue support, from the repository root:
 jobs through the same Redis.
 
 Each worker needs `CELERY_BROKER_URL` (the same broker the API uses),
-`AETHER_BACKEND_URL`, and `AETHER_WORKER_TOKEN`. That key needs the `read`,
-`write` and `agent:run_update` permissions: the API requires `write` of any
-credential that posts, so a key with `agent:run_update` alone can ask about a
-stop but cannot report results. If a worker logs "Run status rejected" with
-`http=403`, check these permissions.
+`AETHER_BACKEND_URL`, and `AETHER_WORKER_TOKEN`. Issue that key
+with `agent:run_update` as its only permission, through the platform admin route
+`POST /v1/admin/tenants/{tenant_id}/api-keys`. It can then ask about a stop and
+report on its tenant's runs, and the API refuses it everywhere else. Do not add
+`read` or `write`: any other permission lifts that limit. A key belongs to one
+tenant, so a worker using it can only report on that tenant's runs.
 
 Hosted workers should run separate queue pools for `discovery`, `enrichment`, `verification`, `commit`, `recovery`, and `default`. Workers must heartbeat through `/v1/agent/controllers/heartbeat` with controller name, worker id, status, queue depth, and non-secret metadata. Catalyst cron/wake scheduling should persist triggers in `catalyst_wake_triggers` and replay missed fires after restart.
 

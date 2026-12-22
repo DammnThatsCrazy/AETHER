@@ -64,9 +64,11 @@ Objectives created before claims existed are still found by scan.
   `BridgeUnavailableError` outside local mode and the run is marked
   `dispatch_failed`; local mode logs and continues (in-memory development).
 - Workers report back over HTTP with a **worker service credential**
-  (`agent:run_update` permission, mirroring the `agent:heartbeat` precedent, plus the `read` and `write` the API requires of any key that posts):
+  (`agent:run_update` permission, mirroring the `agent:heartbeat` precedent):
   `POST /v1/agent/runs/{run_id}/status` (`running|completed|failed|retry`)
-  with sanitized output/error. Operator tokens cannot spoof worker updates.
+  with sanitized output/error. Operator tokens cannot spoof worker updates. A
+  key with only that permission reaches this route and the stop check below,
+  for its own tenant's runs, and is refused everywhere else.
 - **A stop reaches running steps.** Before each step and each outside call the
   worker asks `GET /v1/agent/runs/{run_id}/stop-check` (same permission). On a
   stop it halts, and the run ends as `failed` with no retry; an operator replays
