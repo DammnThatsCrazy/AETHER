@@ -544,7 +544,7 @@ Aether tells a tenant what is happening and how it knows. Kyber is where
 Olympus staff diagnose, repair and release it. An agent that helps run both
 needs an identity, limits, a way to be stopped, someone to answer to, and proof
 of what it did. The decisions below are the ones that need leaves unsettled.
-Every recommendation is a proposal until the owner accepts it, and none is
+Every recommendation is a proposal until the owner accepts it. Only A4 is
 built. "Today" was checked in the code on 22 December 2026.
 
 ### Who the agent is and what it may do
@@ -556,7 +556,7 @@ Needed before any agent operates Aether or Kyber.
 | A1 | Which agent runs it | `services/agents` plans and dispatches fixed workers; no model call was found there. Coding sessions are separate | One operator agent on the existing agent layer, using the existing model runtime. Coding sessions stay a separate, recorded builder |
 | A2 | Its identity | Kyber recognizes only staff who sign in; agent routes use tenant credentials | Its own short-lived identity with a named responsible person. It never uses a person's login |
 | A3 | What it does alone | Kyber grades actions 0 to 5; no agent has a ceiling | Read and add notes (0, 1) at first. Retries (2) once earned. A person decides 3 and above, and every merge, release, payment and role change |
-| A4 | Who may approve its work | **Defect.** Any credential with `agent:approve` can approve, with no person attached. A test created a class 4 graph change and approved it with the same key | Only a signed-in person, never the credential that proposed it. Fix before staged review is switched on anywhere |
+| A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back or close a repair. A key could do all four before 22 December 2026 | Still open: a key with the `admin` permission can release the stop. Require a person for that with B1 |
 | A5 | Whose data it sees | Staff with tenant read access can search all tenants without giving a reason | One tenant at a time, masked, with a purpose and an end time. No search across tenants |
 | A6 | Instructions found in data | No rule in this program | Text from tenants, events, tickets and web pages is data. It never widens what the agent may do |
 

@@ -1,0 +1,144 @@
+"""Only a signed-in person may approve an agent's graph change.
+
+A credential with no person behind it could otherwise propose a change and
+approve it itself. Uses the real TenantContext, so an admin key is covered too.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from actions.agent import mutation_commit
+from actions.agent.routes import (
+    MutationActionRequest,
+    ReviewDecision,
+    _runtime_repo,
+    approve_review_batch,
+    quarantine_batch,
+    reapprove_batch,
+    reject_review_batch,
+    resolve_repair,
+    rollback_committed_mutation,
+)
+from shared.auth.auth import JWTHandler, Role, TenantContext, _build_context_from_key_data
+from shared.common.common import ForbiddenError
+
+from .conftest import tenant_id
+
+PERMISSIONS = ["agent:manage", "agent:approve", "agent:run_update"]
+MUTATION = {
+    "mutation_class": 4,
+    "target": {"kind": "vertex", "vertex_type": "Company", "vertex_id": "v-person"},
+    "diff": {"properties": {"name": "Changed"}},
+}
+
+
+def _token(tenant: str, **claims) -> TenantContext:
+    return JWTHandler(secret="x" * 32).extract_context(
+        {"tenant_id": tenant, "permissions": PERMISSIONS, **claims}
+    )
+
+
+NOT_A_PERSON = {
+    "api_key": lambda t: _build_context_from_key_data({"tenant_id": t, "permissions": PERMISSIONS}),
+    "admin_api_key": lambda t: _build_context_from_key_data({"tenant_id": t, "role": "admin"}),
+    "service_credential": lambda t: TenantContext(
+        tenant_id=t, role=Role.EDITOR, permissions=PERMISSIONS, credential_class="service_credential"),
+    "service_credential_naming_a_user": lambda t: TenantContext(
+        tenant_id=t, user_id="user-1", permissions=PERMISSIONS, credential_class="service_credential"),
+    "connected_agent": lambda t: TenantContext(
+        tenant_id=t, user_id="user-1", permissions=PERMISSIONS, credential_class="mcp_oauth"),
+    "service_token": lambda t: _token(t, sub="worker-1", role="service"),
+    "token_without_a_person": lambda t: _token(t),
+}
+PERSON = {
+    "session": lambda t: TenantContext(
+        tenant_id=t, user_id="user-1", permissions=PERMISSIONS, credential_class="human_session"),
+    "login_token": lambda t: _token(t, sub="user-1"),
+}
+
+
+def _request(context: TenantContext) -> SimpleNamespace:
+    return SimpleNamespace(state=SimpleNamespace(tenant=context, request_id="req-1"), headers={})
+
+
+class _Graph:
+    def __init__(self) -> None:
+        self.written: list[str] = []
+
+    async def upsert_vertex(self, vertex):
+        self.written.append(vertex.vertex_id)
+        return vertex.vertex_id
+
+
+@pytest.fixture()
+def graph(monkeypatch) -> _Graph:
+    fake = _Graph()
+    monkeypatch.setattr(mutation_commit, "_graph_client", lambda: fake)
+    return fake
+
+
+async def _batch(tenant: str) -> tuple[str, str]:
+    batch = await _runtime_repo.create_review_batch(tenant, "", [MUTATION], "worker-1", "req-1")
+    return batch["batch_id"], batch["mutation_ids"][0]
+
+
+@pytest.mark.parametrize("credential", NOT_A_PERSON)
+async def test_only_a_person_approves(credential, review_commit_enabled, graph):
+    tenant = tenant_id()
+    batch_id, mutation_id = await _batch(tenant)
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await approve_review_batch(batch_id, ReviewDecision(), _request(NOT_A_PERSON[credential](tenant)))
+    assert (await _runtime_repo.review_batches.get(batch_id))["status"] == "pending"
+    assert (await _runtime_repo.staged_mutations.get(mutation_id))["status"] == "staged"
+    assert graph.written == []
+
+
+@pytest.mark.parametrize("credential", NOT_A_PERSON)
+async def test_only_a_person_reapproves(credential, review_commit_enabled, graph):
+    tenant = tenant_id()
+    batch_id, mutation_id = await _batch(tenant)
+    await _runtime_repo.quarantine_review_batch(tenant, batch_id, "user-1", "hold", "req-1")
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await reapprove_batch(batch_id, ReviewDecision(), _request(NOT_A_PERSON[credential](tenant)))
+    assert (await _runtime_repo.staged_mutations.get(mutation_id))["status"] == "quarantined"
+    assert graph.written == []
+
+
+@pytest.mark.parametrize("credential", NOT_A_PERSON)
+async def test_only_a_person_rolls_back_or_closes_a_repair(credential, review_commit_enabled):
+    tenant = tenant_id()
+    request = _request(NOT_A_PERSON[credential](tenant))
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await rollback_committed_mutation("mut-1", MutationActionRequest(), request)
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await resolve_repair("repair-1", MutationActionRequest(), request)
+
+
+@pytest.mark.parametrize("credential", PERSON)
+async def test_a_person_approves_and_is_named(credential, graph):
+    tenant = tenant_id()
+    batch_id, mutation_id = await _batch(tenant)
+    result = await approve_review_batch(batch_id, ReviewDecision(), _request(PERSON[credential](tenant)))
+    assert result["data"]["status"] == "approved"
+    assert (await _runtime_repo.staged_mutations.get(mutation_id))["approved_by"] == "user-1"
+
+
+async def test_a_person_still_needs_the_permission():
+    tenant = tenant_id()
+    batch_id, _ = await _batch(tenant)
+    context = TenantContext(tenant_id=tenant, user_id="user-1", credential_class="human_session")
+    with pytest.raises(ForbiddenError, match="agent:approve"):
+        await approve_review_batch(batch_id, ReviewDecision(), _request(context))
+
+
+async def test_a_key_may_still_stop_work(review_commit_enabled):
+    """Rejecting and quarantining only ever stop a change."""
+    tenant = tenant_id()
+    request = _request(NOT_A_PERSON["api_key"](tenant))
+    rejected, _ = await _batch(tenant)
+    held, _ = await _batch(tenant)
+    assert (await reject_review_batch(rejected, ReviewDecision(), request))["data"]["status"] == "rejected"
+    assert (await quarantine_batch(held, MutationActionRequest(), request))["data"]["status"] == "quarantined"

@@ -38,7 +38,7 @@ Kyber points to the backend with `VITE_API_BASE_URL` when `VITE_KYBER_ENV` is `l
 - `GET /v1/agent/objectives` and `GET /v1/agent/objectives/{id}` for the Objective Board and Run History.
 - `POST /v1/agent/objectives/{id}/pause|resume|cancel` for supervised lifecycle control.
 - `POST /v1/agent/dispatch` to dispatch a controller step.
-- `GET /v1/agent/review-batches` plus approve/reject routes for the Review Queue.
+- `GET /v1/agent/review-batches` plus approve/reject routes for the Review Queue. Only a signed-in person can approve; a key or service credential is refused.
 - `GET /v1/agent/events` for the Feed / Timeline.
 - `POST /v1/agent/kill-switch` for tenant-scoped emergency stop/release.
 - `POST /v1/agent/controllers/heartbeat` and `GET /v1/agent/controllers/status` for worker/controller status.

@@ -23,7 +23,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
-from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
+from shared.auth.auth import signed_in_person
+from shared.common.common import APIResponse, BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from shared.events.events import Event, EventProducer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType, tenant_of
 from shared.graph.relationship_layers import get_cross_layer_paths, get_layer_subgraph, RelationshipLayer
@@ -78,6 +79,21 @@ def _request_id(request: Request) -> str:
 def _actor_id(request: Request) -> str:
     tenant = request.state.tenant
     return getattr(tenant, "user_id", None) or getattr(tenant, "tenant_id", "operator")
+
+
+def _require_approver(request: Request) -> str:
+    """The signed-in person deciding on an agent's graph change.
+
+    A permission alone is not enough: the key that proposed a change could
+    otherwise approve it. Rejecting and quarantining only stop work, so they need
+    the permission but not a person.
+    """
+    tenant = request.state.tenant
+    tenant.require_permission("agent:approve")
+    person_id = signed_in_person(tenant)
+    if person_id is None:
+        raise ForbiddenError("Only a signed-in person can approve, roll back or repair an agent's change")
+    return person_id
 
 
 def _envelope(data: Any, request: Request, status: str = "success", meta: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -365,8 +381,8 @@ async def list_review_batches(request: Request, status: str | None = None, limit
 @router.post("/review-batches/{batch_id}/approve")
 async def approve_review_batch(batch_id: str, body: ReviewDecision, request: Request):
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
-    batch = await _runtime_repo.review_decision(tenant.tenant_id, batch_id, "approve", _actor_id(request), body.notes, _request_id(request))
+    person_id = _require_approver(request)
+    batch = await _runtime_repo.review_decision(tenant.tenant_id, batch_id, "approve", person_id, body.notes, _request_id(request))
     if batch is None:
         raise NotFoundError("Review batch")
     metrics.increment("agent_mutation_approvals")
@@ -386,7 +402,7 @@ async def approve_review_batch(batch_id: str, body: ReviewDecision, request: Req
         else:
             from actions.agent.mutation_commit import commit_approved_mutations
             commit_summary = await commit_approved_mutations(
-                tenant.tenant_id, batch_id, _actor_id(request), _request_id(request)
+                tenant.tenant_id, batch_id, person_id, _request_id(request)
             )
             batch = await _runtime_repo.review_batches.get(batch_id) or batch
             meta = {"commit": commit_summary}
@@ -697,14 +713,14 @@ async def get_mutation_evidence(mutation_id: str, request: Request):
 async def rollback_committed_mutation(mutation_id: str, body: MutationActionRequest, request: Request):
     """Roll back a committed mutation with verification + repair (item 3).
 
-    Requires ``agent:approve`` — reverting a canonical commit is as sensitive as
-    approving one. Allowed while the kill switch is engaged (rollback is
-    incident remediation, not new agent work)."""
+    Requires a signed-in person with ``agent:approve`` — reverting a canonical
+    commit is as sensitive as approving one. Allowed while the kill switch is
+    engaged (rollback is incident remediation, not new agent work)."""
     _require_review_flag()
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_approver(request)
     from actions.agent.mutation_commit import rollback_mutation
-    mutation = await rollback_mutation(tenant.tenant_id, mutation_id, _actor_id(request), _request_id(request))
+    mutation = await rollback_mutation(tenant.tenant_id, mutation_id, person_id, _request_id(request))
     metrics.increment("agent_mutation_rollbacks", labels={"status": mutation.get("status", "unknown")})
     return _envelope(mutation, request)
 
@@ -740,9 +756,9 @@ async def reapprove_batch(batch_id: str, body: ReviewDecision, request: Request)
     """Re-grant approval on a modified/quarantined batch, then commit (kill-switch aware)."""
     _require_review_flag()
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_approver(request)
     batch = await _runtime_repo.reapprove_batch(
-        tenant.tenant_id, batch_id, _actor_id(request), _request_id(request), notes=body.notes
+        tenant.tenant_id, batch_id, person_id, _request_id(request), notes=body.notes
     )
     if batch is None:
         raise NotFoundError("Review batch")
@@ -752,7 +768,7 @@ async def reapprove_batch(batch_id: str, body: ReviewDecision, request: Request)
     if not kill_switch.get("enabled"):
         from actions.agent.mutation_commit import commit_approved_mutations
         commit_summary = await commit_approved_mutations(
-            tenant.tenant_id, batch_id, _actor_id(request), _request_id(request)
+            tenant.tenant_id, batch_id, person_id, _request_id(request)
         )
         batch = await _runtime_repo.review_batches.get(batch_id) or batch
     meta = {"commit": commit_summary} if commit_summary is not None else {"commit_blocked": "kill_switch_engaged"}
@@ -783,9 +799,9 @@ async def list_repairs(request: Request, status: str | None = None, limit: int =
 async def resolve_repair(repair_id: str, body: MutationActionRequest, request: Request):
     """Mark a rollback-repair task resolved after the operator restores state."""
     tenant = request.state.tenant
-    tenant.require_permission("agent:approve")
+    person_id = _require_approver(request)
     task = await _runtime_repo.resolve_repair_task(
-        tenant.tenant_id, repair_id, _actor_id(request), _request_id(request), resolution=body.reason
+        tenant.tenant_id, repair_id, person_id, _request_id(request), resolution=body.reason
     )
     if task is None:
         raise NotFoundError("Repair task")

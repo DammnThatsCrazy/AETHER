@@ -17,6 +17,7 @@ import pytest
 os.environ.setdefault("AETHER_ENV", "local")
 
 from config.settings import settings  # noqa: E402
+from shared.auth.auth import Role  # noqa: E402
 from shared.common.common import ForbiddenError  # noqa: E402
 
 OPERATOR_PERMISSIONS = {"agent:manage", "agent:dispatch", "agent:pause", "agent:approve", "admin"}
@@ -27,6 +28,8 @@ class FakeTenant:
     def __init__(self, tenant_id: str, permissions: set[str] | None = None):
         self.tenant_id = tenant_id
         self.user_id = f"user-{tenant_id}"
+        self.credential_class = "human_session"
+        self.role = Role.EDITOR
         self.permissions = set(permissions) if permissions is not None else set(OPERATOR_PERMISSIONS)
 
     def require_permission(self, permission: str) -> None:

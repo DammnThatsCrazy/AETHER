@@ -73,6 +73,11 @@ Objectives created before claims existed are still found by scan.
 
 - Commit runs **only after an explicit operator approval** of a review batch;
   there is no path from staged → committed that skips approval.
+- Approving, re-approving, rolling back and closing a repair need a signed-in
+  person as well as `agent:approve`. An API key (an admin key too), a service
+  credential, a service token or a connected agent is refused, so an agent
+  cannot approve its own work. The person may be the one who submitted the
+  objective. Rejecting and quarantining need only the permission.
 - Each approved mutation is validated (`GraphWriteValidator`, mutation-class
   checks, staged-action-specific edge idempotency keys) and — when CIS is
   enabled — evaluated by the CIS mutation gateway; quarantine-band mutations
