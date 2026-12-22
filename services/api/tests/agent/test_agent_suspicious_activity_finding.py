@@ -201,7 +201,7 @@ async def test_concurrent_reviews_both_persist(monkeypatch):
     finding = await _open(monkeypatch, repo=repo)
     fid = finding["finding_id"]
     stale = dict(repo.rows[fid])
-    real_get = F.get_finding
+    real_get = F._stored_finding
     reads = {"n": 0}
 
     async def first_read_is_stale(tenant_id, finding_id, *, repo=None):
@@ -214,7 +214,7 @@ async def test_concurrent_reviews_both_persist(monkeypatch):
             return dict(stale)
         return await real_get(tenant_id, finding_id, repo=repo)
 
-    monkeypatch.setattr(F, "get_finding", first_read_is_stale)
+    monkeypatch.setattr(F, "_stored_finding", first_read_is_stale)
     saved = await F.review_finding(TENANT, fid, conclusion="needs_more_evidence", reviewer="user-1", repo=repo)
     reviewers = [r["reviewer"] for r in repo.rows[fid]["reviews"]]
     assert reviewers == ["user-2", "user-1"] and saved["review_revision"] == 2
@@ -228,6 +228,40 @@ async def test_erasure_reads_every_page(monkeypatch):
                                   "principal_entity_id": PERSON if i % 2 == 0 else "other"}
     assert await F.erase_findings(TENANT, [PERSON], repo=repo) == 3
     assert sorted(repo.rows) == ["asaf_1", "asaf_3"]
+
+
+async def test_a_finding_saved_before_ownership_checks_hides_its_task_records(monkeypatch):
+    """Its rows may be another person's work on a shared agent, so no read returns them."""
+    repo = _Repo()
+    opened = await _open(monkeypatch, signals=[_SIGNAL], repo=repo)
+    key = opened["finding_id"]
+    await F.review_finding(TENANT, key, conclusion="benign", reviewer="u1",
+                           evidence_refs=["obs-near", "sig-1"], repo=repo)
+    # New findings are built from checked timelines and stay whole.
+    current = await F.get_finding(TENANT, key, repo=repo)
+    assert current["actions"] and "obs-near" in str(current) and "task_records_withheld" not in current
+
+    del repo.rows[key]["task_ownership_checked"]
+    repo.rows[key]["gaps"] = [{"kind": "chain_role_missing", "task_ref": "task-9"}]
+    stored = dict(repo.rows[key])
+    [listed] = await F.list_findings(TENANT, principal_entity_id=PERSON, repo=repo)
+    reviewed = await F.review_finding(TENANT, key, conclusion="needs_more_evidence", reviewer="u2", repo=repo)
+    for shown in (await F.get_finding(TENANT, key, repo=repo), listed, reviewed):
+        text = str(shown)
+        assert not [ref for ref in ("task-1", "task-2", "task-9", "obs-pay", "obs-near", "obs-claim") if ref in text]
+        assert shown["task_records_withheld"] is True and shown["actions"] == shown["gaps"] == []
+        assert shown["source_completeness"]["timeline"] == "withheld:saved_before_ownership_check"
+        # What did not come from tasks, and the reviewer's conclusion, stay.
+        ids = {o["observation_id"] for o in shown["observations"]}
+        assert {"risk_signal", "shared_infrastructure"} <= {o["kind"] for o in shown["observations"]}
+        assert all(set(h["supporting_observations"]) <= ids for h in shown["competing_hypotheses"])
+        assert shown["reviews"][0]["conclusion"] == "benign"
+        assert shown["reviews"][0]["evidence_refs"] == ["sig-1"]
+    # Hiding never edits the record, and neither does a later review.
+    kept = repo.rows[key]
+    assert [kept[k] for k in ("actions", "observations", "gaps")] == [
+        stored[k] for k in ("actions", "observations", "gaps")]
+    assert kept["reviews"][0]["evidence_refs"] == ["obs-near", "sig-1"]
 
 
 async def test_findings_are_tenant_scoped(monkeypatch):

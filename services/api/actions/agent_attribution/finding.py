@@ -269,15 +269,56 @@ def redact_communication(finding: dict[str, Any]) -> dict[str, Any]:
     out["source_completeness"] = completeness
     if not hidden:
         return out
-    out["observations"] = [o for o in observations if o.get("observation_id") not in hidden]
+    out.update(_without_observations(out, hidden))
+    out["communication_redacted"] = True
+    return out
+
+
+def _without_observations(finding: dict[str, Any], hidden: set[Any]) -> dict[str, Any]:
+    """The finding's observations and hypotheses without the hidden observations."""
     hypotheses = []
-    for hypothesis in out.get("competing_hypotheses") or []:
+    for hypothesis in finding.get("competing_hypotheses") or []:
         supporting = [i for i in hypothesis.get("supporting_observations") or [] if i not in hidden]
         if supporting:
             hypotheses.append({**hypothesis, "supporting_observations": supporting})
-    out["competing_hypotheses"] = hypotheses
-    out["communication_redacted"] = True
-    return out
+    return {"observations": [o for o in finding.get("observations") or [] if o.get("observation_id") not in hidden],
+            "competing_hypotheses": hypotheses}
+
+
+#: Observations drawn from the person's task timeline.
+TASK_OBSERVATION_KINDS = frozenset({"reported_unverified", "near_in_time_not_linked"})
+
+
+def _without_unchecked_task_records(finding: dict[str, Any]) -> dict[str, Any]:
+    """The finding without task records saved before timelines checked whose task it was.
+
+    Those may be another person's work on a shared agent, and nothing saved with
+    them says whose. The stored record is unchanged; opening a new finding reads
+    the checked timeline.
+    """
+    if finding.get("task_ownership_checked") is True:
+        return finding
+    observations = [o for o in finding.get("observations") or [] if o.get("kind") in TASK_OBSERVATION_KINDS]
+    named = {str(ref.get("id")) for o in observations for ref in o.get("evidence_refs") or []}
+    named |= {str(row[key]) for row in [*(finding.get("actions") or []), *(finding.get("gaps") or []),
+                                        *(o.get("basis") or {} for o in observations)] if isinstance(row, dict)
+              for key in ("row_id", "task_ref", "observation_id", "related_observation_id") if row.get(key)}
+
+    def reviewed(review: Any) -> Any:
+        if not isinstance(review, dict):
+            return review
+        return {**review, "evidence_refs": [r for r in review.get("evidence_refs") or [] if r not in named]}
+
+    return {
+        **finding,
+        **_without_observations(finding, {o.get("observation_id") for o in observations}),
+        "actions": [], "gaps": [],
+        "review": reviewed(finding.get("review")),
+        "reviews": [reviewed(r) for r in finding.get("reviews") or []],
+        "source_completeness": {**(finding.get("source_completeness") or {}),
+                                "timeline": "withheld:saved_before_ownership_check"},
+        "task_records_withheld": True,
+    }
 
 
 def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[str, Any],
@@ -331,6 +372,7 @@ def build_finding(*, tenant_id: str, principal_entity_id: str, timeline: dict[st
         "gaps": list(timeline.get("gaps") or [])[:MAX_ITEMS],
         "review": None,
         "reviews": [],
+        "task_ownership_checked": True,
     }
 
 
@@ -453,6 +495,11 @@ async def open_finding(tenant_id: str, principal_entity_id: str, *, opened_by: s
 
 
 async def get_finding(tenant_id: str, finding_id: str, *, repo: Any = None) -> Optional[dict[str, Any]]:
+    finding = await _stored_finding(tenant_id, finding_id, repo=repo)
+    return None if finding is None else _without_unchecked_task_records(finding)
+
+
+async def _stored_finding(tenant_id: str, finding_id: str, *, repo: Any = None) -> Optional[dict[str, Any]]:
     row = await (repo or SuspiciousActivityFindingRepository()).find_by_id(finding_id)
     return row if isinstance(row, dict) and row.get("tenant_id") == tenant_id else None
 
@@ -463,7 +510,7 @@ async def list_findings(tenant_id: str, *, principal_entity_id: Optional[str] = 
     if principal_entity_id:
         filters["principal_entity_id"] = principal_entity_id
     rows = await (repo or SuspiciousActivityFindingRepository()).find_many(filters=filters, limit=limit)
-    return sorted((r for r in rows if r.get("tenant_id") == tenant_id
+    return sorted((_without_unchecked_task_records(r) for r in rows if r.get("tenant_id") == tenant_id
                    and (not principal_entity_id or r.get("principal_entity_id") == principal_entity_id)),
                   key=lambda r: r.get("opened_at") or "", reverse=True)
 
@@ -473,7 +520,7 @@ async def review_finding(tenant_id: str, finding_id: str, *, conclusion: str, re
                          repo: Any = None) -> dict[str, Any]:
     """Record a reviewer's conclusion. The observations and hypotheses never change."""
     repo = repo or SuspiciousActivityFindingRepository()
-    finding = await get_finding(tenant_id, finding_id, repo=repo)
+    finding = await _stored_finding(tenant_id, finding_id, repo=repo)
     if finding is None:
         raise LookupError("finding not found")
     if conclusion not in CONCLUSIONS:
@@ -502,8 +549,8 @@ async def review_finding(tenant_id: str, finding_id: str, *, conclusion: str, re
         }
         if await repo.replace_if_matches(finding_id, updated, tenant_id,
                                          {"review_revision": revision}):
-            return updated
-        finding = await get_finding(tenant_id, finding_id, repo=repo)
+            return _without_unchecked_task_records(updated)
+        finding = await _stored_finding(tenant_id, finding_id, repo=repo)
         if finding is None:
             raise LookupError("finding not found")
     raise FindingError("the finding changed while saving the conclusion; retry")
