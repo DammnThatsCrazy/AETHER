@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:923774ba129de0ebec63aed542bd70932b5119858df1b13427206a2781afbd1d"
+  "packages/shared/": "sha256:ec7eb704308fd0f47abeaa8ea41358bd1672c47c4247a4bdc9aa235d0ac1f154"
   "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:522cb3bf992f7a9a1b9eb8074d177e37e0ea34f1d0164bdccb7ce2000bc4a771"
@@ -1061,7 +1061,8 @@ Imported agent sessions (`actions/agent_sessions`, development only) are kept
 apart from the shared event store: one row per session, holding a content-free
 record written on the machine that ran it. The person who imported a session is
 the only one who can read or delete it, and it is deleted 90 days after its last
-event.
+event. `intelligence/agent_choice` reads a stored session as one ordered run for
+the `flight_recorder` lens; it writes nothing.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with

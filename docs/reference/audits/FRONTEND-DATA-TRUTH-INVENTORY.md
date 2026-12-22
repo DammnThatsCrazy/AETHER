@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:ea592be8bc8338b0d3d34b1d4b4eb04bdd2474ec0473336853d2b2b65f0c0971"
+  "apps/aether-web/": "sha256:532a22e698395459cf8982c7ac440ce0cd911bc57ce20c742310cc51229fb0aa"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:7ad3328f8106299815f3a5b928f7696bea5e886082321d54cefd35522b129fd7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -112,6 +112,11 @@ The agent sessions import page (`pages/imports/agent-sessions-page.tsx`) reads
 `/v1/agent-sessions` and shows the server's inspection result, summary, gaps
 and stored sessions as returned; it computes no summary of its own and says
 import is turned off when the server does not mount the routes.
+
+The Flight Recorder (`features/flight-recorder/`, `/explore?view=flight`) reads
+`/v1/agent-sessions/{session_ref}/run`. Lanes, results, decisions and gaps are the
+server's. The client only places steps in time, folds a finished call into its
+start, and groups steps that are too close to draw, with an exact count.
 
 The execution explain page (`features/executions/`) reads
 `/v1/executions/{id}/explain?run=` and shows each value with the grade the
