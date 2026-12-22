@@ -115,16 +115,28 @@ class AgentSessionStore:
         if await self.blocks.find_by_id(_row_id(tenant_id, session_ref)) is not None:
             raise ImportBlocked
 
-    async def _refuse_over_limit(self, tenant_id: str, person_id: str) -> None:
-        if await self.repo.count({"tenant_id": tenant_id, "person_id": person_id}) >= MAX_SESSIONS:
+    async def _refuse_over_limit(self, tenant_id: str, person_id: str, now: datetime) -> None:
+        own = {"tenant_id": tenant_id, "person_id": person_id}
+        if await self.repo.count(own) < MAX_SESSIONS:
+            return
+        # Expired rows wait for the purge or a legal hold. The person cannot see
+        # them, so only the others count.
+        kept, before = 0, None
+        while kept < MAX_SESSIONS:
+            page = await self.repo.find_page_desc(own, before=before, limit=_PAGE)
+            kept += sum(not _expired(row, now) for row in page)
+            if len(page) < _PAGE:
+                break
+            before = (page[-1]["created_at"], page[-1]["id"])
+        if kept >= MAX_SESSIONS:
             raise TooManySessions
 
-    async def compare(self, tenant_id: str, person_id: str, record: SessionRecord) -> SaveResult:
+    async def compare(self, tenant_id: str, person_id: str, record: SessionRecord, *, now: datetime) -> SaveResult:
         """What ``save`` would do. Writes nothing."""
         await self._refuse_if_blocked(tenant_id, record.session_ref)
         row = await self._row(tenant_id, record.session_ref)
         if row is None:
-            await self._refuse_over_limit(tenant_id, person_id)
+            await self._refuse_over_limit(tenant_id, person_id, now)
             return "imported"
         if row.get("person_id") != person_id:
             raise SessionOwnedByAnother
@@ -155,7 +167,7 @@ class AgentSessionStore:
                 "record": record.as_dict(),
             }
             if row is None:
-                await self._refuse_over_limit(tenant_id, person_id)
+                await self._refuse_over_limit(tenant_id, person_id, now)
                 written = await self.repo.insert_if_absent(row_id, new, tenant_id)
             else:
                 new["created_at"] = row.get("created_at")

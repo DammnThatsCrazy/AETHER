@@ -8,6 +8,8 @@ export interface Step {
   readonly t: number;
   readonly endT: number | null;
   readonly lane: string;
+  /** The tool call it belongs to. */
+  readonly call: string | null;
   readonly agent: string;
   readonly kind: string;
   readonly what: string;
@@ -40,7 +42,7 @@ const KINDS: Record<string, string> = {
 
 const STATES = { finished: 'Finished', failed: 'Failed', not_permitted: 'Not permitted', no_result: 'No result recorded' } as const;
 
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 const GAPS: Record<string, (count: number) => string> = {
   acceptance_not_recorded: () => 'Whether the work was accepted is not recorded.',
@@ -54,6 +56,7 @@ const GAPS: Record<string, (count: number) => string> = {
   permission_without_call: n => `${plural(n, 'permission event', 'permission events')} could not be matched to a tool call.`,
   program_not_read: n => `${plural(n, 'command', 'commands')} could not be read, so some programs may be missing.`,
   recorder_error: n => `The recorder failed ${plural(n, 'time', 'times')}, so some events may be missing.`,
+  step_without_agent: n => `${plural(n, 'step does', 'steps do')} not say which agent took ${n === 1 ? 'it' : 'them'}.`,
   report_without_agent: n => `${plural(n, 'reported change', 'reported changes')} could be from more than one agent.`,
 };
 
@@ -62,11 +65,12 @@ const GAPS_AT_A_STEP: Record<string, string> = {
   clock_moved_back: 'Clock moved back after this step',
   events_not_exported: 'Later events left out',
   permission_without_call: 'Not matched to a tool call',
+  step_without_agent: 'Which agent took this step is not recorded',
   report_without_agent: 'More than one agent could have reported this',
 };
 
 /** Gaps that belong to one agent. The others break every lane. */
-const ONE_LANE = new Set(['call_without_result', 'permission_without_call', 'report_without_agent']);
+const ONE_LANE = new Set(['call_without_result', 'permission_without_call', 'report_without_agent', 'step_without_agent']);
 
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);
 
@@ -83,24 +87,54 @@ export interface RunSteps {
   readonly bySeq: ReadonlyMap<number, Step>;
   /** Ruler place of every event, also of those drawn with their start. */
   readonly times: ReadonlyMap<number, number>;
+  /** The step that shows an event: itself, or the start of its finished call. */
+  readonly shownAt: (seq: number) => number;
+}
+
+/**
+ * Places every event in file order. While the clock was behind, times say
+ * nothing about place, so those events are spread evenly until it caught up.
+ * If it never did, they keep their recorded distances from the step back.
+ */
+function placeInTime(run: Run): Map<number, number> {
+  const { marks } = run;
+  const indexes = new Map(marks.map((mark, index) => [mark.seq, index]));
+  const recorded = marks.map(mark => Date.parse(mark.at));
+  const placed = [...recorded];
+  for (const gap of run.gaps) {
+    const from = gap.kind === 'clock_moved_back' ? indexes.get(gap.from_seq!) : undefined;
+    const to = indexes.get(gap.to_seq ?? -1);
+    if (from === undefined || to === undefined || to <= from) continue;
+    const start = Math.max(recorded[from]!, from ? placed[from - 1]! : -Infinity);
+    const caughtUp = recorded[to]! >= start;
+    for (let i = from + 1; i <= to; i += 1) {
+      placed[i] = caughtUp
+        ? start + ((recorded[to]! - start) * (i - from)) / (to - from)
+        : start + Math.max(recorded[i]! - recorded[from + 1]!, 0);
+    }
+  }
+  const times = new Map<number, number>();
+  let latest = -Infinity;
+  marks.forEach((mark, index) => {
+    latest = Math.max(latest, placed[index]!);
+    times.set(mark.seq, latest);
+  });
+  return times;
 }
 
 export function readSteps(run: Run): RunSteps {
   const agents = new Map(run.lanes.map(lane => [lane.lane, lane.label]));
   const attempts = new Map(run.attempts.map(attempt => [attempt.start_seq, attempt]));
-  const drawnWithStart = new Set(run.attempts.filter(a => a.state === 'finished').map(a => a.end_seq));
+  const drawnWithStart = new Map(run.attempts.flatMap(a => (a.state === 'finished' && a.end_seq !== null ? [[a.end_seq, a.start_seq] as const] : [])));
+  const shownAt = (seq: number) => drawnWithStart.get(seq) ?? seq;
   const decisions = new Map(run.decisions.map(decision => [decision.seq, decision]));
   const missing = new Map<number, string[]>();
   for (const gap of run.gaps) {
     if (gap.from_seq === null) continue;
-    missing.set(gap.from_seq, [...(missing.get(gap.from_seq) ?? []), GAPS_AT_A_STEP[gap.kind] ?? gap.kind]);
+    const seq = shownAt(gap.from_seq);
+    missing.set(seq, [...(missing.get(seq) ?? []), GAPS_AT_A_STEP[gap.kind] ?? gap.kind]);
   }
-  const times = new Map<number, number>();
-  let latest = -Infinity;
-  for (const mark of run.marks) {
-    latest = Math.max(latest, Date.parse(mark.at));
-    times.set(mark.seq, latest);
-  }
+  const times = placeInTime(run);
   const steps = run.marks.filter(mark => !drawnWithStart.has(mark.seq)).map((mark): Step => {
     const attempt = attempts.get(mark.seq);
     const state = mark.kind === 'tool_started' && mark.state ? STATES[mark.state] : '';
@@ -111,6 +145,7 @@ export function readSteps(run: Run): RunSteps {
       t: times.get(mark.seq)!,
       endT: mark.end_seq === null ? null : times.get(mark.end_seq) ?? null,
       lane: mark.lane,
+      call: mark.call_ref,
       agent: agents.get(mark.lane) ?? mark.lane,
       kind: mark.kind,
       what: KINDS[mark.kind] ?? mark.kind,
@@ -122,7 +157,7 @@ export function readSteps(run: Run): RunSteps {
       missing: (missing.get(mark.seq) ?? []).filter(text => text !== state),
     };
   });
-  return { steps, bySeq: new Map(steps.map(step => [step.seq, step])), times };
+  return { steps, bySeq: new Map(steps.map(step => [step.seq, step])), times, shownAt };
 }
 
 /** A step in one line, for the ruler's labels and its reading line. */
@@ -134,12 +169,12 @@ export function describe(step: Step, time: string): string {
 }
 
 /** One line per kind of gap, and where to find those that have a place. */
-export function listGaps(gaps: readonly Gap[]): readonly { readonly kind: string; readonly text: string }[] {
+export function listGaps(gaps: readonly Gap[], shownAt: RunSteps['shownAt']): readonly { readonly kind: string; readonly text: string }[] {
   const kinds = new Map<string, { count: number; places: number[] }>();
   for (const gap of gaps) {
     const entry = kinds.get(gap.kind) ?? { count: 0, places: [] };
     entry.count += gap.count;
-    if (gap.from_seq !== null) entry.places.push(gap.from_seq);
+    if (gap.from_seq !== null) entry.places.push(shownAt(gap.from_seq));
     kinds.set(gap.kind, entry);
   }
   return [...kinds].map(([kind, { count, places }]) => {

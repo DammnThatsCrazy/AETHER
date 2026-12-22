@@ -5,7 +5,8 @@ and returns marks, attempts, decisions and gaps. File order is the order of
 events, even where the recording computer's clock moved back.
 
 * A lane is one agent: ``main``, then each helper in order of appearance. Helpers
-  of which only the end was recorded share one lane.
+  of which only the end was recorded share one lane, and so do steps that do not
+  say which agent took them.
 * A decision is a reported switch or giving up, a failed call or a refusal, with
   the next call *the same agent* made. Its reference is the position of the event
   that opened it, so a longer file of the same session never changes it.
@@ -19,11 +20,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 MAIN = "main"
+UNKNOWN = "unknown"       # steps that do not say which agent took them
 UNSEEN = "unseen"         # helpers of which only the end was recorded
 #: Recorded after the session ends, so a session file can never hold them.
 _NEVER_RECORDED = ("acceptance_not_recorded", "reopening_not_recorded")
 #: Hooks that run at the same time can be written slightly out of step.
 _CLOCK_TOLERANCE = timedelta(seconds=1)
+#: Seen in what a command did. Any agent could have run the command.
+_FROM_A_COMMAND = ("test_result", "pull_request", "fork_reported")
 _ENDINGS = {"tool_finished": "finished", "tool_failed": "failed", "permission_denied": "not_permitted"}
 
 
@@ -96,7 +100,7 @@ class _Reader:
     def _lane_of(self, event: dict[str, Any], reporter: Optional[dict]) -> str:
         opened = self._open.get(event.get("call_ref") or "")
         lane = event.get("agent_ref") or (opened[0]["lane"] if opened else None) or (
-            reporter["lane"] if reporter else MAIN)
+            reporter["lane"] if reporter else None) or self._unnamed_lane(event)
         if event["kind"] == "subagent_finished" and lane not in self.lanes:
             lane = UNSEEN
             self.unseen_helpers += 1
@@ -105,6 +109,8 @@ class _Reader:
                 self.lanes[lane] = "Main agent"
             elif lane == UNSEEN:
                 self.lanes[lane] = "Helpers with no recorded start"
+            elif lane == UNKNOWN:
+                self.lanes[lane] = "Agent not known"
             else:
                 self._helpers += 1
                 self.lanes[lane] = f"Helper {self._helpers}"
@@ -112,6 +118,24 @@ class _Reader:
         if event["kind"] == "subagent_started" and named not in (None, "custom") and event.get("agent_ref"):
             self.lanes[lane] = f"{self.lanes[lane].partition(' (')[0]} ({named})"
         return lane
+
+    def _unnamed_lane(self, event: dict[str, Any]) -> str:
+        """The lane of an event that names neither its agent nor its call."""
+        kind = event["kind"]
+        if set(self.lanes) <= {MAIN} or kind not in _FROM_A_COMMAND:
+            return MAIN
+        if kind == "fork_reported":
+            return UNKNOWN
+        # The recorder writes these with the end of their command, at the same moment.
+        for mark in reversed(self.marks):
+            if mark["at"] != event["at"]:
+                break
+            if mark["kind"] in _ENDINGS:
+                return mark["lane"]
+            if mark["kind"] not in _FROM_A_COMMAND:
+                break
+        self.gaps.append(_gap("step_without_agent", 1, event["seq"], event["seq"]))
+        return UNKNOWN
 
     def _reporting_call(self) -> Optional[dict]:
         """The running command that made a report, when only one agent could have made it."""

@@ -84,9 +84,10 @@ async def _record(request: Request, now: datetime) -> SessionRecord:
 @router.post("/inspect")
 async def inspect_session(request: Request) -> dict[str, Any]:
     tenant_id, person_id = _person(request, "write")
-    record = await _record(request, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    record = await _record(request, now)
     try:
-        would: str = await AgentSessionStore().compare(tenant_id, person_id, record)
+        would: str = await AgentSessionStore().compare(tenant_id, person_id, record, now=now)
     except tuple(_REFUSED) as error:
         would = _REFUSED[type(error)]
     return {"digest": record_digest(record), "summary": summarize(record), "record": record.as_dict(), "would": would}

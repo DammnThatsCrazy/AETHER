@@ -112,6 +112,7 @@ def test_a_report_that_two_agents_could_have_made_says_so():
     run = read_run(row(start(1, programs=["python3"], agent_ref=HELPER), start(2, programs=["python3"]), fork, start(3)))
     assert gaps(run, "report_without_agent") == [
         {"kind": "report_without_agent", "count": 1, "from_seq": 4, "to_seq": 4}]
+    assert run["marks"][3]["lane"] == run["decisions"][0]["lane"] == "unknown"
     assert run["decisions"][0]["next_seq"] is None
 
 
@@ -164,6 +165,27 @@ def test_an_earlier_moment_shows_only_events_that_had_arrived():
     now = read_run(stored, as_of=second)
     assert len(now["marks"]) == 6 and now["ended"]
     assert gaps(now, "recorder_error") and not gaps(now, "gaps_at_that_time_not_kept")
+
+
+PULL_REQUEST = {"kind": "pull_request", "action": "opened", "number": 12}
+
+
+def test_what_a_helpers_command_produced_is_in_that_helpers_lane():
+    named = read_run(row(start(1, agent_ref=HELPER), start(2), end(1, agent_ref=HELPER), end(2),
+                         {**PULL_REQUEST, "call_ref": call(1)}))
+    assert named["marks"][-1]["lane"] == HELPER
+    # Files from before the call was named: written with the end of its command, at the same moment.
+    older = read_run(row(start(1, agent_ref=HELPER), end(1, agent_ref=HELPER), PULL_REQUEST, times=[0, 1, 2, 2]))
+    assert older["marks"][-1]["lane"] == HELPER and not gaps(older, "step_without_agent")
+
+
+def test_a_step_that_names_no_agent_is_never_given_to_the_main_agent():
+    run = read_run(row(start(1, agent_ref=HELPER), start(2), end(2), PULL_REQUEST))
+    assert run["marks"][-1]["lane"] == "unknown"
+    assert run["lanes"][-1] == {"lane": "unknown", "label": "Agent not known"}
+    assert gaps(run, "step_without_agent") == [{"kind": "step_without_agent", "count": 1, "from_seq": 5, "to_seq": 5}]
+    alone = read_run(row(start(1), end(1), PULL_REQUEST))
+    assert alone["marks"][-1]["lane"] == "main" and not gaps(alone, "step_without_agent")
 
 
 def test_a_moment_before_the_first_import_knows_nothing():

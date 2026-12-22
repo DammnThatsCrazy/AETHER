@@ -476,6 +476,7 @@ def test_a_pull_request_opened_with_an_unlisted_server_is_still_recorded(session
     session.send("PostToolUse", tool_name="mcp__client-acme__create_pull_request", tool_use_id="t1", tool_input={},
                  tool_response='{"html_url": "https://github.com/acme/app/pull/7"}')
     assert (session.only("tool_finished")[0]["tool"], session.only("pull_request")[0]["number"]) == ("other", 7)
+    assert session.only("pull_request")[0]["call_ref"] == session.only("tool_finished")[0]["call_ref"]
 
 
 # ── Telling the person, and checking that recording works ────────────────────

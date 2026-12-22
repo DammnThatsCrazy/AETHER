@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:8bd1fd7ba245721ddcf4ab69c5b280ac667138790e1022848e8c51ae9cac30eb"
+  "services/api/actions/": "sha256:cecbd6536ee2addbbf270e82cfaa27dad4e37149b8fdd573df597963e14c9b2c"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:2764fda81a299a259b6b3205531e6945a3e07aaf29d5a626dcc82c0c10d82797"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:9e961d863320e09ead92e26ebf38aa1d15093c98158cc18c17ff837b56150659"
   "services/api/identity/": "sha256:fae7c2e02e3e3aaf3805ea391a76c29cefda9666408dd6e7b45cf7ae4995e1ff"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:49a80ebb2781eae20e671c334c7e6241dbaf9cb3e7993545d8295026dd5e995f"
+  "services/api/intelligence/": "sha256:c48bac5a7701e61a6556c3d3881bf77334b1d90fd7265538279492fa3d0ec271"
   "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -5525,7 +5525,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - When two files of a session hold the same events, the one that knows of more gaps is the newer one. If each knows of a gap the other lacks, the import is a `conflict`.
 - Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
 - A person can import a session again after deleting it. After a privacy erasure they cannot (`409 import_blocked`): `agent_session_erasures` keeps the hashed ID of each erased session, with no person, repository or content.
-- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
+- A person can have 500 saved sessions (`409 too_many_sessions`); replacing a saved one is always allowed. Expired sessions do not count. Removing someone from the organization deletes the sessions they imported, unless a legal hold covers them.
 - Recording keeps the name of a connected (MCP) tool only when `vocabulary.json` lists it; any other becomes `other`, because a private tool's name can identify a client. Files made before this rule still import with the names they hold.
 
 ### Agent correlation

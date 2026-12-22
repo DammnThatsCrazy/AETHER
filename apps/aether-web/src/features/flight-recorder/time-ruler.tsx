@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { Button, formatDateTime, useTimeContext } from '@aether/ui';
 import type { Run } from './api';
 import {
-  SMALLEST_SPAN, describe, layOut, layOutBars, layOutBreaks, padded, ticks,
+  SMALLEST_SPAN, describe, layOut, layOutBars, layOutBreaks, padded, plural, ticks,
   type Item, type RunSteps, type Span, type Step,
 } from './model';
 
@@ -67,6 +67,7 @@ interface TimeRulerProps {
 export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const time = useTimeContext();
   const hatch = useId();
+  const help = useId();
   const { steps } = read;
   const whole = useMemo(() => {
     const last = Math.max(...run.marks.slice(-1).map(mark => read.times.get(mark.seq)!));
@@ -153,12 +154,17 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
   const say = (step: Step) => describe(step, formatDateTime(step.at, time));
   const nameOf = (item: Item) => {
     if (item.steps.length === 1) return say(item.steps[0]!);
-    const failed = item.steps.filter(step => ['failed', 'not_permitted'].includes(lookOf(step))).length;
+    // A failed call has a step for its start and one for its end, so calls are counted.
+    const failed = new Set(item.steps.filter(step => ['failed', 'not_permitted'].includes(lookOf(step))).map(step => step.call ?? step.seq)).size;
+    const missing = item.steps.filter(step => step.missing.length).length;
+    const times = item.steps.map(step => step.at).sort();
     const decisions = item.steps.filter(step => step.decision).length;
     return [
       `${item.steps.length} steps`, item.steps[0]!.agent,
-      `${formatDateTime(item.steps[0]!.at, time)} to ${formatDateTime(item.steps.at(-1)!.at, time)}`,
-      failed ? `${failed} failed or not permitted` : '', decisions ? `${decisions} decisions` : '',
+      `${formatDateTime(times[0]!, time)} to ${formatDateTime(times.at(-1)!, time)}`,
+      failed ? `${plural(failed, 'call', 'calls')} failed or not permitted` : '',
+      decisions ? plural(decisions, 'decision', 'decisions') : '',
+      missing ? `${plural(missing, 'step has', 'steps have')} something not recorded` : '',
     ].filter(Boolean).join(', ');
   };
   const startOf = steps[0]!.t;
@@ -178,7 +184,7 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
       {/* The drawing takes its width from the page, so it must not widen the page. */}
       <div className="max-h-[32rem] overflow-y-auto rounded [contain:inline-size] border border-border-default bg-surface-raised">
         <div ref={ref}>
-          <svg width={width} height={height + 8} role="group" aria-label={`Time ruler, ${range}`} className="block">
+          <svg width={width} height={height + 8} role="group" aria-label={`Time ruler, ${range}`} aria-describedby={help} className="block">
             <defs>
               <pattern id={hatch} width={5} height={5} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <path d="M0 0V5" stroke={WARNING} strokeWidth={2} />
@@ -250,6 +256,12 @@ export function TimeRuler({ run, read, selected, onSelect }: TimeRulerProps) {
           <text key={tick.label} x={tick.x} y={13} fontSize={11} textAnchor="middle" fill={INK}>{tick.label}</text>
         ))}
       </svg></div>
+      {run.gaps.some(gap => gap.kind === 'clock_moved_back') && (
+        <p className="text-xs text-text-primary">
+          {"The computer's clock moved back during this run. In the hatched part, steps are in order but their distances are not real."}
+        </p>
+      )}
+      <p id={help} className="sr-only">Use the arrow keys to move between marks and Enter to open one.</p>
       <p className="min-h-8 text-xs text-text-primary" aria-hidden>
         {pointed ? nameOf(pointed) : 'Point at a mark to read it. With the keyboard, use the arrow keys, then Enter to open.'}
       </p>

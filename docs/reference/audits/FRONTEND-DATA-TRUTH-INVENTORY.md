@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:532a22e698395459cf8982c7ac440ce0cd911bc57ce20c742310cc51229fb0aa"
+  "apps/aether-web/": "sha256:d9675e7a1cba222ce0982ef74c8e5c4297cb4e60f423ebf52259343df06217d0"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:b41514e1b3f30ff20561d014e88bea1ca8f028cdb5db8bbd03df5c9dc21875da"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -116,7 +116,9 @@ import is turned off when the server does not mount the routes.
 The Flight Recorder (`features/flight-recorder/`, `/explore?view=flight`) reads
 `/v1/agent-sessions/{session_ref}/run`. Lanes, results, decisions and gaps are the
 server's. The client only places steps in time, folds a finished call into its
-start, and groups steps that are too close to draw, with an exact count.
+start, and groups steps that are too close to draw, with an exact count. Where the
+computer's clock was behind, it spreads the steps evenly in file order and says that
+distances there are not real.
 
 The execution explain page (`features/executions/`) reads
 `/v1/executions/{id}/explain?run=` and shows each value with the grade the

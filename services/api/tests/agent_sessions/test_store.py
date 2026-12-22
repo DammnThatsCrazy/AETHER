@@ -132,7 +132,7 @@ async def test_two_imports_at_once_keep_the_longer_record(store, parsed, monkeyp
 
 
 async def test_comparing_a_file_writes_nothing(store, parsed):
-    assert await store.compare(TENANT, PERSON, parsed()) == "imported"
+    assert await store.compare(TENANT, PERSON, parsed(), now=NOW) == "imported"
     assert rows() == []
 
 
@@ -241,7 +241,7 @@ async def test_an_erased_session_cannot_be_imported_again(store, parsed):
             with pytest.raises(ImportBlocked):
                 await store.save(TENANT, person, file, now=NOW)
             with pytest.raises(ImportBlocked):
-                await store.compare(TENANT, person, file)
+                await store.compare(TENANT, person, file, now=NOW)
     assert rows() == []
     assert await store.save(TENANT, PERSON, other, now=NOW) == "imported"
     assert await store.save("t-2", PERSON, record, now=NOW) == "imported"     # tenants never meet
@@ -291,7 +291,7 @@ async def test_a_session_past_the_limit_is_refused_and_replacing_one_is_not(stor
     await store.save(TENANT, PERSON, parsed(session_id="s-2"), now=NOW)
     third = parsed(session_id="s-3")
     with pytest.raises(TooManySessions):
-        await store.compare(TENANT, PERSON, third)
+        await store.compare(TENANT, PERSON, third, now=NOW)
     with pytest.raises(TooManySessions):
         await store.save(TENANT, PERSON, third, now=NOW)
     assert await store.save(TENANT, PERSON, longer, now=NOW) == "replaced"
@@ -313,3 +313,21 @@ async def test_a_legal_hold_keeps_a_leavers_sessions(store, parsed):
     await StorageLifecycle().place_hold(TENANT, reason="inquiry", resource_type=TABLE, subject_ref=PERSON)
     assert await store.delete_for_person(TENANT, PERSON) == 0
     assert len(rows()) == 1
+
+
+async def test_expired_sessions_do_not_count_toward_the_limit(store, parsed, monkeypatch):
+    monkeypatch.setattr("actions.agent_sessions.store.MAX_SESSIONS", 2)
+    monkeypatch.setattr("actions.agent_sessions.store._PAGE", 1)
+    await StorageLifecycle().place_hold(TENANT, reason="inquiry", resource_type=TABLE, subject_ref=PERSON)
+    old = parsed(session_id="old", start=NOW - timedelta(days=80))
+    await store.save(TENANT, PERSON, old, now=NOW)
+    await store.save(TENANT, PERSON, parsed(session_id="current"), now=NOW)
+    third, fourth = parsed(session_id="third"), parsed(session_id="fourth")
+    before, after = old.expires_at - timedelta(seconds=1), old.expires_at
+    with pytest.raises(TooManySessions):
+        await store.compare(TENANT, PERSON, third, now=before)
+    assert await store.compare(TENANT, PERSON, third, now=after) == "imported"
+    assert await store.save(TENANT, PERSON, third, now=after) == "imported"
+    assert len(rows()) == 3                       # the old one is still held
+    with pytest.raises(TooManySessions):
+        await store.save(TENANT, PERSON, fourth, now=after)

@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:bf831a6ac37219ca35af1ae8a3799b422e70cf79b9882efde93e883c76aa6db1"
-  "apps/kyber-web/src/": "sha256:2d135965079c57c916eddd6ca854b1494d7a5c8a1413dd32c892ad6b8b3e5503"
-  "packages/ui/core/src/": "sha256:1f6f511280564832599f64c74a836164dec3864312caefa74f126df942c95df8"
+  "apps/aether-web/src/": "sha256:428e27b8502dc3e521796820593ee0c6fa113b75503d6226d6dff85250bbd5de"
+  "apps/kyber-web/src/": "sha256:c7efeba90c79107f653cdfd08eca2fce692e42b7f7aad5bdeeb60f01f7642bc1"
+  "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
