@@ -14,7 +14,7 @@ source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:3100b30e5785f4fae81b6d614cb8ac0d84cfe9df4c5b5295140a79f1dfda1115"
   "services/api/identity/profile/intelligence.py": "sha256:3f03fa88f1950baa21e51dd46570d72ae41dd1051bb44fc83096b450ddd57e74"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:53ea4024bcfdf1c45f101aeff02ce6b7cb0f35330dc62171a08d4ff250f587af"
+  "services/api/identity/profile/routes.py": "sha256:f6f893b7bc4744bd0bcb4347338ec3100dfe7763ff99c881908cc1e39093ae66"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -228,6 +228,8 @@ When no Gold data exists for an entity they return an empty `items` list — nev
 | GET    | `/v1/profile/{id}/asset-composition`              | On-chain portfolio by asset category + USD values           |
 | GET    | `/v1/profile/{id}/pnl`                            | Realized + unrealized PNL, TVL delta (FIFO cost basis)      |
 | GET    | `/v1/profile/{id}/trading-profile`                | Favorite pairs, protocol loyalty, gas strategy, slippage    |
+| GET    | `/v1/profile/{id}/trading-activity`               | Reported trading observations (WO-18, flag-gated)           |
+| GET    | `/v1/profile/{id}/agent/trading`                  | Agent trading decisions, strategy, desk roles (WO-18)       |
 | GET    | `/v1/profile/{id}/location-history`               | City-level location history with classification             |
 | GET    | `/v1/profile/{id}/temporal-heatmap`               | 24×7 activity density matrix + streak data                  |
 | GET    | `/v1/profile/{id}/social-intelligence`            | Cross-platform social (Twitter/Farcaster/Lens/Discord/GH)   |

@@ -77,7 +77,7 @@ const cliFrameArgs = [
 ];
 
 test('operation list declares the bounded 360 frame read once, as a read-only closed-table entry', () => {
-  assert.equal(accessOperationIds.length, 46);
+  assert.equal(accessOperationIds.length, 51);
   assert.equal(accessOperationIds.filter((id) => id === OPERATION_ID).length, 1);
   const operation = getAccessOperation(OPERATION_ID);
   assert.deepEqual(
@@ -113,11 +113,19 @@ test('operation discovery is identical across Node client, CLI, and MCP', async 
   assert.deepEqual(JSON.parse(cliShow.stdout).operation, getAccessOperation(OPERATION_ID));
 
   const mcp = capturedMcpTools();
-  const listed = await mcp.get('access_operations_list').handler({});
-  assert.deepEqual(listed.structuredContent.operations, expected);
-  assert.equal(mcp.get('access_operations_list').config.outputSchema.safeParse(
-    listed.structuredContent,
-  ).success, true);
+  // The MCP list is paged (at most MAX_OPERATIONS_PAGE per page): follow the
+  // cursor so the comparison covers every operation, and check each page.
+  const pagedOperations = [];
+  let cursor;
+  do {
+    const listed = await mcp.get('access_operations_list').handler(cursor ? { cursor } : {});
+    assert.equal(mcp.get('access_operations_list').config.outputSchema.safeParse(
+      listed.structuredContent,
+    ).success, true);
+    pagedOperations.push(...listed.structuredContent.operations);
+    cursor = listed.structuredContent.next_cursor;
+  } while (cursor);
+  assert.deepEqual(pagedOperations, expected);
   assert.equal(mcp.get('access_invoke_read').config.inputSchema.safeParse({
     operation_id: OPERATION_ID, input: validInput(),
   }).success, true);

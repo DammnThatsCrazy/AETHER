@@ -36,10 +36,10 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:ce18348adf3b91341e38cfcac2de1db1675f4faeb1e9277d1cc10c56103995ee"
+  "config/storage_policies.yaml": "sha256:2dbd60f00fdc6bcffff6e64ba7bf2d3f88b5eeacb8b4e4a3b7f51674443b17a6"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
-  "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
-  "services/api/main.py": "sha256:b663a9451071ce3c4716cafcc133bbaf2a4c96265e9f081e5f5514f8bbb894ec"
+  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
+  "services/api/main.py": "sha256:38492766fcf0444c919b7ad170f9951334464832d9725753e076cb409edfbaf6"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
@@ -115,7 +115,7 @@ conservative relative to its code and tests (§4).
 | Wallet ownership evidence | main, staging, development | No dedicated readiness record | Staging validation | platform / identity |
 | Prediction markets and event contracts | main, staging, development (account links and propagation lens on development) | No readiness record | Tenant-linked live validation, owner | Unassigned |
 | Financial credential turnkey | main, staging, development | 100/100, `CREDENTIAL_TURNKEY`, achieved | `CREDENTIAL_WAITING` | financial-platform |
-| Provider certification | main, staging, development | 29 providers on development (28 on main and staging), all `credential_waiting` | Provider credentials | financial-platform |
+| Provider certification | main, staging, development | 32 providers on development (Bybit, Coinbase Futures and Kalshi derivatives adapters added; main and staging were 28 at the last check), all `credential_waiting` | Provider credentials | financial-platform |
 
 ### 2.1 Payment rail observability
 

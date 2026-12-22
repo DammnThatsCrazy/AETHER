@@ -220,7 +220,7 @@ class AgentProfile360Composer:
                 nodes.append({"id": grantee, "type": "Subagent"})
                 edges.append({"from": agent_id, "to": grantee, "type": "DELEGATES_TO"})
 
-        return {
+        profile = {
             "agent_id": agent_id,
             "tenant_id": tenant_id,
             "identity": {
@@ -313,3 +313,11 @@ class AgentProfile360Composer:
             },
             "computed_at": utc_now().isoformat(),
         }
+        from config.settings import settings as _settings
+
+        if _settings.trading_observability.enabled:
+            # WO-18: reported trading decisions, strategy, desk roles and platforms.
+            from identity.profile.trading import agent_trading
+
+            profile["trading"] = await agent_trading(tenant_id, agent_id)
+        return profile

@@ -16,6 +16,7 @@ import { registerAccessOperationTools } from '../src/access-operation-tools.mjs'
 import { registerDomainReadTools } from '../src/domain-read-tools.mjs';
 import { registerRuntimeReadTools } from '../src/runtime-read-tools.mjs';
 import { registerAttributionReadTools } from '../src/attribution-read-tools.mjs';
+import { registerTradingReadTools } from '../src/trading-read-tools.mjs';
 import { registerProfile360Tools } from '../src/profile360-tools.mjs';
 import { registerRecordTools } from '../src/records-tools.mjs';
 import { registerGovernedTools } from '../src/governed-tools.mjs';
@@ -139,6 +140,9 @@ export function createAccessMcpServer(
   registerDomainReadTools(server, accessEnv);
   registerRuntimeReadTools(server, accessEnv);
   registerAttributionReadTools(server, accessEnv);
+  // WO-18 trading observability reads: consent-gated financial activity, so
+  // each registers only for API key and session callers, never delegated OAuth.
+  registerTradingReadTools(server, accessEnv);
   // The delegated MCP OAuth token carries a read-only scope. Do not even
   // advertise continuation state tools to that caller; API key and human
   // session callers still receive server-side read/write permission checks.

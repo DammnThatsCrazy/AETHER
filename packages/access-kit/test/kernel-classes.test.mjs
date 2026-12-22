@@ -8,8 +8,11 @@ import { listAccessOperations } from '../src/access-operations.mjs';
 // operation (changing something in the world) until that is decided. The
 // backend kernel refuses anything else a CLI or MCP surface marks as its own.
 // The campaign graph is a POST because its limits travel in a body; it reads only.
+// Trading route classification is likewise a POST that reads only.
 const READ_SEMANTIC_POSTS = new Set([
   'POST /v1/experience360/frames', 'POST /v1/profile/resolve', 'POST /v1/campaigns/{campaign_id}/graph',
+  // WO-18: route classification sends its route in a body; it changes nothing.
+  'POST /v1/web3/classify/trading-platform',
 ]);
 
 test('every named Access Kit operation is a read', () => {

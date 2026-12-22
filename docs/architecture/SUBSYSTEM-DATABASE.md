@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:ce18348adf3b91341e38cfcac2de1db1675f4faeb1e9277d1cc10c56103995ee"
+  "config/storage_policies.yaml": "sha256:2dbd60f00fdc6bcffff6e64ba7bf2d3f88b5eeacb8b4e4a3b7f51674443b17a6"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -218,6 +218,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `propagation_runs` | `PropagationRunRepository` | Saved propagation runs: query, computed run, the grants of the fills used and a digest of the linked population (for staleness), and the subjects the run names; erased whole by the `propagation_runs` DSR plane when it names the subject |
 | `ai_visibility_question_sets`, `ai_visibility_brand_facts`, `ai_visibility_probe_runs`, `ai_visibility_answers`, `ai_visibility_site_checks`, `ai_visibility_source_snapshots`, `ai_visibility_fixes`, `ai_visibility_harness_runs`, `ai_visibility_budget_ledger` | `intelligence/ai_visibility/store.py` repositories | AI visibility (WO-16): question sets (consented, redacted mined questions), the tenant's facts, probe runs (scheduled runs admitted once per cadence period by an atomic insert), engine answers with their analysis, site checks, read-only source snapshots (no secrets; credentials live in the broker), drafted fixes, harness runs and the per-tenant monthly budget ledger (answers and spend reserved at run admission by compare-and-set, released when the run finishes). All erased by the `ai_visibility_records` DSR component; a mined question is removed from its set by a revision-checked write, re-read and retried if the set changed meanwhile, and the component fails (so the job retries) rather than report success if it keeps changing |
 | `work_evidence_cases`, `work_evidence_grants`, `work_evidence_attempts`, `work_evidence_verdicts`, `work_evidence_case_events`, `work_evidence_costs`, `work_evidence_disclosures`, `work_evidence_marketplace_tasks`, `work_evidence_case_meter` | `intelligence/work_evidence/store.py` repositories | Work evidence (WO-17, ADR-014): payment-exception cases and their revisions, grants observed in the tenant's identity system, agent attempts with their actions, verdicts from the case tool or Aether annotations, case-tool timestamps, reported costs, authorized disclosures, read-only marketplace task snapshots, and the once-per-revision case meter. Row ids are scoped to the tenant; person references are scrubbed by the `work_evidence_records` DSR component |
+| `trading_observations`, `trading_intake_stats`, `trading_platform_label_snapshots`, `trading_platform_label_grants`, `trading_platform_label_feeds`, `trading_platform_tenant_registry` | `connectors/external_account_observability/trading_service.py`, `connectors/dune_feeder/platform_labels.py` repositories | Trading observability (WO-18, ADR-015): reported trading observations keyed by a digest (duplicate or conflict on replay), per-source daily intake counters, and the tenant's Dune and Olympus label snapshots, grants, feed schedules and tenant registry rows. Observations naming a subject as actor, principal or owner are erased by the `agentic_observability_records` DSR component; the other tables hold no personal data |
 
 The risk evidence and intervention migrations index immutable tenant and subject
 expressions. Chronological repository reads cast the recorded JSON timestamp at
@@ -627,6 +628,13 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   `agent_lineage_calibration_labels` tables in the exact `BaseRepository`
   shape, so the storage-policy inventory sees them and runtime bootstrap
   changes nothing.
+- The storage-policy inventory (`scripts/release/check_storage_policies.py`)
+  finds runtime-created stores three ways: `super().__init__("<table>")`,
+  `BaseRepository(<table>)` constructed directly (positional or `table=` /
+  `table_name=`, on one line or several), and `super().__init__(<CONSTANT>)` in a
+  repository class, where `<table>` is a literal or a module-level string
+  constant. A table name computed at run time is not seen and must be declared
+  by its store or a migration.
 - `20261203_rights_projection_read_shadow` creates `rights_projection_read_shadow`
   (WO-01): one row per tenant, surface and source counting the resolver's shadow
   evaluations of governed 360 reads (evaluations, would-restrict count, last

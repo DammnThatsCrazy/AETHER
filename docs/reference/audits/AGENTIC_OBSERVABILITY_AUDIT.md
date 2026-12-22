@@ -33,7 +33,7 @@ source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:bbee7871d50dcd5df6f77a8a393c1e69a6a4ab315cec9e82aa3721c5aba970a6"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:0fec1d0f97bfcaa574ce91b5c4561347376b5f763d08cbf30227551007ff3ac1"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
   "services/api/actions/agent/": "sha256:772d81eaa09b19df4a84fe002b623277ce5a07cf505fcbba304617b58d7165a0"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
@@ -49,7 +49,7 @@ source_hashes:
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
-  "services/api/identity/profile/agent.py": "sha256:f7aa0168d674cfe5241d169f6516478ef24c882e848dc097af98706f0aee576c"
+  "services/api/identity/profile/agent.py": "sha256:2b61b764301b8767ea6ee7cd8ee99b3abaa53b336f644d0597401d32f5504982"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
@@ -64,7 +64,7 @@ source_hashes:
   "services/api/value/commerce/": "sha256:09241d1c43d2e09ca36d8190a78b032cd0d8d2b0ed841c455b67a2557ecb97de"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
-  "services/api/value/economic/economic360_provider.py": "sha256:7fc964f1a13ebefe1e1d71e8b328f0a61067f553c1b2c8ac72d31fdf0c1a1b64"
+  "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:4cd3b8c9b93865ae75dec21d750a8516b0a9e39b8908eb5bdd05ee82d6f7dcbc"
@@ -329,6 +329,15 @@ case tool ranked above Aether annotations. It needs a `work_evidence` read
 authorization (the caller's `analytics` permission); otherwise the view is
 `suppressed` and nothing is read. It adds no claim: acceptance is what the
 tenant's reviewers said, not an Aether assessment.
+
+Agent 360 adds `trading` (WO-18, ADR-015) behind `FEATURE_TRADING_OBSERVABILITY`:
+the agent's reported trading decisions, strategies, desk roles and the
+platforms they routed through, read from trading observations that brokers,
+exchanges and the tenant's own bots report. Aether records these; it never
+places orders, signs or moves funds (ADR-012). Revoked or unauthorized sources
+are suppressed, and platform names follow the label grant. Value 360 shows
+the same reported trading in its optional `reported_trading` slot, by mode,
+with no return computed.
 
 The frame runtime joins available provider output to communication, risk,
 economic, and outcome projections. Tenant policy runs before provider reads.
@@ -661,6 +670,7 @@ historical replay, or additional authority scopes.
 | `services/agents/workers/discovery/` | Web crawling, chain monitoring, social listening. All observational. |
 | `services/agents/workers/enrichment/` | Entity resolution, profile enrichment, semantic tagging. Data transformation only. |
 | `packages/shared/trading-profile.ts` | Aggregated trading/financial profile data model. Observational. |
+| `services/api/connectors/external_account_observability/trading.py`, `trading_service.py`, `trading_routes.py` (WO-18) | Reported trading observations (15 kinds, from control and strategy through intent, order, fill, rejection, position and performance) with platform classification. Observation-only: no order placement, signing or fund movement. |
 | `docs/reference/source-of-truth/REWARD_NO_CUSTODY_MODEL.md` | Explicit non-execution policy. Correctly defines AETHER as non-custodial. |
 
 ## Bucket 2 — Ambiguous: could imply AETHER executes

@@ -210,7 +210,7 @@ describe('Profile 360', () => {
     const expected: Array<[string, string]> = [
       ['Sessions & Devices', 'sessions'], ['Communications', 'communications'], ['Social', 'social'],
       ['Web3 Wallets', 'wallets'], ['Financials', 'financials'], ['Behavior', 'behavioral'],
-      ['Attribution', 'attribution'], ['Outcomes', 'outcomes'], ['DeFi', 'defi'], ['Funnel', 'funnel'],
+      ['Attribution', 'attribution'], ['Outcomes', 'outcomes'], ['Trading & DeFi', 'defi'], ['Funnel', 'funnel'],
       ['Protocols', 'protocols'], ['Insights', 'insights'],
     ];
     for (const [name, value] of expected) {

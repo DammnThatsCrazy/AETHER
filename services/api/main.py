@@ -1402,6 +1402,17 @@ def create_app() -> FastAPI:
     else:
         logger.info("AI visibility: disabled (set FEATURE_AI_VISIBILITY=true to enable)")
 
+    if settings.trading_observability.enabled:
+        from connectors.external_account_observability.trading_routes import (
+            admin_router as trading_platforms_admin_router,
+            router as trading_observability_router,
+        )
+        app.include_router(trading_observability_router)
+        app.include_router(trading_platforms_admin_router)
+        logger.info("Trading observability: routes mounted (trading observations, platform labels)")
+    else:
+        logger.info("Trading observability: disabled (set FEATURE_TRADING_OBSERVABILITY=true to enable)")
+
     if settings.work_evidence.enabled:
         from intelligence.work_evidence.routes import router as work_evidence_router
         app.include_router(work_evidence_router)

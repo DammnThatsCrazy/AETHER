@@ -126,6 +126,8 @@ export { Modal, ModalHeader, ModalBody, ModalFooter } from './components/modal';
 export { ScrollArea } from './components/scroll-area';
 export { Select } from './components/select';
 export { SeverityBadge } from './components/severity-badge';
+export { TradingActivity, TradingRoute, humanizeTradingKind } from './components/trading-activity';
+export type { TradingActivityProps, TradingActivityItem, TradingActivityRouteStep, TradingActivityState } from './components/trading-activity';
 export { Skeleton } from './components/skeleton';
 export { StatusIndicator } from './components/status-indicator';
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs';
