@@ -93,6 +93,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/deployments/:id` | deployment health and activity | yes | I | A | A | — | I | parameterized route-state family |
 | `/imports` | import sessions | yes | I | A | A | A | I | `imports-page.test.tsx` |
 | `/imports/:id` | schema, mapping, validation, commit | yes | I | A | A | — | I | parameterized route-state family |
+| `/imports/agent-sessions` | agent session inspect, import, list, delete (`AGENT_SESSION_IMPORT_ENABLED`, development only) | no | I | A | A | A | A | `agent-sessions-page.test.tsx` |
 | `/payment-rails` | providers, sessions, reconciliation | yes | I | A | A | A | A | `payment-rails-page.test.tsx`, `capability-state-surface.test.tsx` |
 | `/ai-efficiency` | invocations, cost, findings | yes | I | A | A | A | A | `ai-efficiency-page.test.tsx` |
 | `/stablecoins` | assets and observed health | no | I | A | A | — | I | parameterized route-state family |
@@ -205,15 +206,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 176 data-bearing route patterns above: 85 Aether and
+The denominator is the 177 data-bearing route patterns above: 86 Aether and
 91 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 176 (21.6%) | tracked for every route |
-| Empty-state assertions | 159 / 176 (90.3%) | at least 90% overall |
-| Error/unavailable assertions | 140 / 176 (79.5%) | 100% of critical routes |
-| Populated-state assertions | 72 / 176 (40.9%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 177 (21.5%) | tracked for every route |
+| Empty-state assertions | 160 / 177 (90.4%) | at least 90% overall |
+| Error/unavailable assertions | 141 / 177 (79.7%) | 100% of critical routes |
+| Populated-state assertions | 73 / 177 (41.2%) | tracked for every route |
 | Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
