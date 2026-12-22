@@ -116,7 +116,8 @@ import is turned off when the server does not mount the routes.
 The Flight Recorder (`features/flight-recorder/`, `/explore?view=flight`) reads
 `/v1/agent-sessions/{session_ref}/run`. Lanes, results, decisions and gaps are the
 server's. The client only places steps in time, folds a finished call into its
-start, and groups steps that are too close to draw, with an exact count. Where the
+start, and groups steps that are too close to draw, with an exact count of the
+steps and of the calls that failed or were not permitted. Where the
 computer's clock was behind, it spreads the steps evenly in file order and says that
 distances there are not real.
 
