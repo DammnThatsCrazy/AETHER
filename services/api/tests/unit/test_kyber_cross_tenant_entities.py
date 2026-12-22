@@ -45,6 +45,25 @@ async def test_search_spans_tenants_and_skips_platform_topology():
 
 
 @pytest.mark.asyncio
+async def test_entities_in_the_canonical_spelling_are_found_too():
+    from shared.graph.graph import tenant_of
+
+    class Graph(_Graph):
+        async def get_vertices_for_tenant(self, tenant_id, limit=1000):
+            return [v for v in self.vertices if tenant_of(v.properties) == tenant_id][:limit]
+
+        async def get_vertex_for_tenant(self, tenant_id, vertex_id):
+            return next((v for v in await self.get_vertices_for_tenant(tenant_id) if v.vertex_id == vertex_id), None)
+
+    graph = Graph([_v("c1", None, tenantId="tenant-a", name="Ada"), _v("c2", None, tenantId="tenant-a"),
+                   _v("c3", None, tenantId="tenant-b")])
+    found = await cross_tenant.search_entities(graph, "ada", tenant_ids=["tenant-a"])
+    assert [(r["tenant_id"], r["vertex_id"]) for r in found["results"]] == [("tenant-a", "c1")]
+    view = await cross_tenant.entity_view(graph, "tenant-a", "c1")
+    assert view["tenant_id"] == "tenant-a" and [n["vertex_id"] for n in view["neighbors"]] == ["c2"]
+
+
+@pytest.mark.asyncio
 async def test_a_cut_scan_is_reported_not_read_as_no_match():
     found = await cross_tenant.search_entities(GRAPH, "zzz", tenant_ids=["tenant-a", "tenant-b"], scan_limit=2)
     assert found["results"] == [] and found["truncated"] is True and found["scanned"] == 2

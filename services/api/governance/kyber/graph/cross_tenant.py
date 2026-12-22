@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.graph.graph import tenant_of
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.kyber.graph.cross_tenant")
@@ -47,7 +48,7 @@ def _display(vertex: Any) -> Optional[str]:
 def _view(vertex: Any, *, matched_on: Optional[str] = None) -> dict[str, Any]:
     props = _properties(vertex)
     return {
-        "tenant_id": props.get("tenant_id"),
+        "tenant_id": tenant_of(props),
         "vertex_id": getattr(vertex, "vertex_id", None),
         "vertex_type": getattr(vertex, "vertex_type", None),
         "display": _display(vertex),
@@ -85,7 +86,7 @@ async def search_entities(graph: Any, query: str, *, tenant_ids: list[str], limi
         scanned += len(vertices)
         for vertex in vertices:
             props = _properties(vertex)
-            if props.get("tenant_id") != tenant_id:
+            if tenant_of(props) != tenant_id:
                 continue
             matched = None
             if needle in str(getattr(vertex, "vertex_id", "")).lower():
@@ -120,7 +121,7 @@ async def entity_view(graph: Any, tenant_id: str, vertex_id: str) -> dict[str, A
     neighbors = []
     try:
         for neighbor in list(await graph.get_neighbors(vertex_id))[:50]:
-            if _properties(neighbor).get("tenant_id") == tenant_id:
+            if tenant_of(_properties(neighbor)) == tenant_id:
                 neighbors.append(_view(neighbor))
     except Exception as exc:  # noqa: BLE001 - neighbours are best-effort context
         logger.warning("kyber: neighbours unavailable for %s: %s", vertex_id, type(exc).__name__)

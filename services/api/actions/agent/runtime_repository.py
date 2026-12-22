@@ -1087,6 +1087,10 @@ class AgentRuntimeRepository:
             return {"tenant_id": tenant_id, "enabled": True, "scope": "fleet",
                     "reason": "Stopped for every tenant by a Kyber operator",
                     "updated_at": fleet.get("updated_at"), "updated_by": None}
+        return await self.get_own_kill_switch(tenant_id)
+
+    async def get_own_kill_switch(self, tenant_id: str) -> dict[str, Any]:
+        """The stop set for exactly this tenant, whatever the fleet's says."""
         return await self.control.get(f"kill_switch:{tenant_id}") or {"tenant_id": tenant_id, "enabled": False, "reason": "", "updated_at": None, "updated_by": None}
 
 

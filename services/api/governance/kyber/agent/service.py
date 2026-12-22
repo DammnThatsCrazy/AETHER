@@ -40,6 +40,7 @@ AGENT_KEY_PREFIX = "kagt_"
 PENDING_DAYS = 7
 APPROVED_HOURS = 24
 _TOUCH_SECONDS = 60
+_KEY_PAGE = 200
 
 
 def hash_key(raw: str) -> str:
@@ -133,8 +134,20 @@ class AgentService:
         return key, raw
 
     async def list_keys(self) -> list[AgentKey]:
-        rows = await self._keys.find_many({}, limit=200)
-        return sorted((AgentKey(**_strip(r, AgentKey)) for r in rows), key=lambda k: k.created_at, reverse=True)
+        """Every live key, and the most recent of the rest.
+
+        A key lasts until it is cut off, so a live one must never fall off the
+        list that the owner cuts it off from.
+        """
+        rows = await self._keys.find_many({}, limit=_KEY_PAGE)
+        live: list[dict[str, Any]] = []
+        while True:
+            page = await self._keys.find_many({"revoked_at": None}, limit=_KEY_PAGE, offset=len(live))
+            live += page
+            if len(page) < _KEY_PAGE:
+                break
+        keys = {row["key_id"]: AgentKey(**_strip(row, AgentKey)) for row in [*rows, *live]}
+        return sorted(keys.values(), key=lambda k: k.created_at, reverse=True)
 
     async def revoke_key(self, key_id: str, *, revoked_by: str) -> AgentKey:
         row = await self._keys.find_by_id(key_id)

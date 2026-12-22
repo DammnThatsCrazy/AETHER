@@ -1845,6 +1845,10 @@ def create_app() -> FastAPI:
 
 app = create_app()
 
+# A dependency raises Python's recursion limit when it is imported. The standard
+# limit is what makes the JSON parser refuse a deeply nested body.
+sys.setrecursionlimit(1000)
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # ENTRYPOINT
