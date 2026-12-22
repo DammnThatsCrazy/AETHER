@@ -5,6 +5,8 @@
 * ``POST   /v1/agent-sessions?confirmed_digest=``: import exactly the file that
   was inspected.
 * ``GET    /v1/agent-sessions`` and ``.../{session_ref}``: the person's own sessions.
+* ``GET    /v1/agent-sessions/{session_ref}/run?as_of=``: one as an ordered run, now
+  or as Aether knew it at an earlier moment. Shown by the Flight Recorder.
 * ``DELETE /v1/agent-sessions/{session_ref}``: delete one.
 
 Only a signed-in person may call these, never an API key or a connected agent.
@@ -17,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from pydantic import AwareDatetime
 
 from actions.agent_sessions.contract import (
     MAX_BYTES, RecordRefused, SessionRecord, parse_record, record_digest, summarize,
@@ -25,6 +28,7 @@ from actions.agent_sessions.store import (
     MAX_LISTED, AgentSessionStore, ImportBlocked, RecordConflict, RecordOnHold, SessionOwnedByAnother, TooManySessions,
 )
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from intelligence.agent_choice.runs import read_run
 from shared.auth.auth import signed_in_person
 
 router = APIRouter(prefix="/v1/agent-sessions", tags=["Agent Sessions"])
@@ -115,12 +119,25 @@ async def list_sessions(
         tenant_id, person_id, now=datetime.now(timezone.utc), limit=limit, cursor=cursor)
 
 
-@router.get("/{session_ref}")
-async def read_session(session_ref: SessionRef, request: Request) -> dict[str, Any]:
+async def _own_session(request: Request, session_ref: str) -> dict[str, Any]:
     tenant_id, person_id = _person(request, "read")
     row = await AgentSessionStore().get(tenant_id, person_id, session_ref, now=datetime.now(timezone.utc))
     if row is None:
         raise _refuse(404, "not_found")
+    return row
+
+
+@router.get("/{session_ref}/run")
+async def read_session_run(
+    session_ref: SessionRef, request: Request, as_of: Annotated[Optional[AwareDatetime], Query()] = None,
+) -> dict[str, Any]:
+    # Nothing in Aether confirms the file, so every run says that it is only reported.
+    return {"run": read_run(await _own_session(request, session_ref), as_of=as_of), "trust": "reported_not_verified"}
+
+
+@router.get("/{session_ref}")
+async def read_session(session_ref: SessionRef, request: Request) -> dict[str, Any]:
+    row = await _own_session(request, session_ref)
     return {field: row.get(field) for field in _STORED_FIELDS}
 
 

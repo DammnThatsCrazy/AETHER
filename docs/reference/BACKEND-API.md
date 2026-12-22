@@ -5514,6 +5514,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 | `POST /v1/agent-sessions?confirmed_digest=` | `write` | Imports the file whose `digest` was inspected. Returns `result` and `summary` |
 | `GET /v1/agent-sessions` | `read` | Lists the caller's sessions, newest import first, without events (`limit` at most 20, `cursor`) |
 | `GET /v1/agent-sessions/{session_ref}` | `read` | One session with its `record` and `arrivals` (when each part of the events reached Aether) |
+| `GET /v1/agent-sessions/{session_ref}/run?as_of=` | `read` | The session as one ordered run for the Flight Recorder: `lanes`, `marks`, `attempts`, `decisions` and `gaps`, with `trust: reported_not_verified`. `as_of` (a time with an offset) shows only the events that had reached Aether by then; `knowledge` says how many. Writes nothing |
 | `DELETE /v1/agent-sessions/{session_ref}` | `write` | Deletes one session (`204`) |
 
 - Only a signed-in person can call these. API keys, service credentials and connected agents get `403 person_required`. Another person's session looks missing (`404`).
