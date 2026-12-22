@@ -22,6 +22,7 @@ Used by: Analytics, Agent, Commerce, On-Chain services.
 from __future__ import annotations
 
 import os
+from collections.abc import Collection
 from enum import Enum
 
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType, tenant_of
@@ -81,7 +82,8 @@ _EDGE_LAYER_MAP: dict[str, RelationshipLayer] = {
     EdgeType.HAS_EMAIL: RelationshipLayer.H2H,
     EdgeType.HAS_PHONE: RelationshipLayer.H2H,
     EdgeType.OWNS_WALLET: RelationshipLayer.H2H,
-    EdgeType.MEMBER_OF_CLUSTER: RelationshipLayer.H2H,
+    # A calculated grouping, not contact between people; see SHOWN_WITH_LAYER.
+    EdgeType.MEMBER_OF_CLUSTER: RelationshipLayer.EXCLUDED,
     EdgeType.SIMILAR_TO: RelationshipLayer.H2H,
     EdgeType.IP_MAPS_TO: RelationshipLayer.H2H,
 
@@ -645,6 +647,18 @@ def classify_edge_type(edge_type: str) -> RelationshipLayer:
         logger.warning("Unknown edge type: %s", edge_type)
         return RelationshipLayer.H2H
     return layer
+
+
+# Links outside the four layers that a layer filter still shows, without
+# counting them. Mirrored in packages/shared/graph-contract.ts.
+SHOWN_WITH_LAYER: dict[str, RelationshipLayer] = {
+    EdgeType.MEMBER_OF_CLUSTER: RelationshipLayer.H2H,
+}
+
+
+def in_layers(edge_type: str, layers: Collection[str]) -> bool:
+    """Whether a view filtered to ``layers`` shows this edge type."""
+    return SHOWN_WITH_LAYER.get(edge_type, classify_edge_type(edge_type)) in layers
 
 
 # ═══════════════════════════════════════════════════════════════════════════

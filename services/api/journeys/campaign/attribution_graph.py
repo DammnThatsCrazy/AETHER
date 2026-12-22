@@ -30,7 +30,13 @@ from actions.agent_correlation.projection import action_record_id
 from journeys.campaign import attribution_cursor as cursors
 from journeys.campaign.attribution_reader import attribution_boundary
 from shared.graph.graph import tenant_of
-from shared.graph.relationship_layers import RelationshipLayer, UnknownEdgeTypeError, classify_edge_type
+from shared.graph.relationship_layers import (
+    SHOWN_WITH_LAYER,
+    RelationshipLayer,
+    UnknownEdgeTypeError,
+    classify_edge_type,
+    in_layers,
+)
 from shared.temporal.instant import coerce_utc_lenient
 
 MAX_DEPTH = 3
@@ -315,7 +321,8 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
             except UnknownEdgeTypeError:
                 unknown_types.add(edge.edge_type)
                 continue
-            if layer is not RelationshipLayer.EXCLUDED and layer.value not in q["layers"]:
+            always_shown = layer is RelationshipLayer.EXCLUDED and edge.edge_type not in SHOWN_WITH_LAYER
+            if not always_shown and not in_layers(edge.edge_type, q["layers"]):
                 continue
             valid_from_raw = edge.properties.get("valid_from") or edge.created_at
             valid_from = coerce_utc_lenient(valid_from_raw)

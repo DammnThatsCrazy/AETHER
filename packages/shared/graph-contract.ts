@@ -70,7 +70,8 @@ export const EDGE_LAYER_MAP: Record<string, GraphEdgeLayer> = {
   HAS_EMAIL: 'H2H',
   HAS_PHONE: 'H2H',
   OWNS_WALLET: 'H2H',
-  MEMBER_OF_CLUSTER: 'H2H',
+  // A calculated grouping, not contact between people; see SHOWN_WITH_LAYER.
+  MEMBER_OF_CLUSTER: 'EXCLUDED',
   SIMILAR_TO: 'H2H',
   IP_MAPS_TO: 'H2H',
 
@@ -249,6 +250,19 @@ export const EDGE_LAYER_MAP: Record<string, GraphEdgeLayer> = {
 export function classifyEdgeType(edgeType: string): RelationshipLayer | null {
   const layer = EDGE_LAYER_MAP[edgeType];
   return layer && layer !== 'EXCLUDED' ? layer : null;
+}
+
+/**
+ * Links outside the four layers that a layer filter still shows, without
+ * counting them. Mirrors SHOWN_WITH_LAYER in relationship_layers.py.
+ */
+export const SHOWN_WITH_LAYER: Record<string, RelationshipLayer> = {
+  MEMBER_OF_CLUSTER: 'H2H',
+};
+
+/** Whether a view filtered to `layer` shows this edge type. */
+export function isShownInLayer(edgeType: string, layer: RelationshipLayer): boolean {
+  return (classifyEdgeType(edgeType) ?? SHOWN_WITH_LAYER[edgeType]) === layer;
 }
 
 // ── Layer counts ──────────────────────────────────────────────────────────────

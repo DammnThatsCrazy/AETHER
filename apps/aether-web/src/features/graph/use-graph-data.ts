@@ -14,7 +14,7 @@ import {
 import { api } from '@aether-app/lib/api/endpoints';
 import { RestClientError } from '@aether-app/lib/api/rest/client';
 import type { GraphNode, GraphEdge } from '@aether-app/components/graph/graph-canvas';
-import { classifyEdgeType } from '@olympuslabs/aether-shared';
+import { classifyEdgeType, isShownInLayer, SHOWN_WITH_LAYER } from '@olympuslabs/aether-shared';
 import { assertCanonicalTruthState } from '@aether-app/features/profile360';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -34,6 +34,14 @@ export type GraphZoomLevel = 'macro' | 'cluster' | 'entity';
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+}
+
+/**
+ * The class a link is drawn with. A cluster link is a calculated group, not
+ * contact between people, so it has a class of its own. `null` is unknown.
+ */
+function linkClass(edgeType: string): string | null {
+  return classifyEdgeType(edgeType) ?? (edgeType in SHOWN_WITH_LAYER ? 'GROUP' : null);
 }
 
 // ── Mappers ────────────────────────────────────────────────────────────────────
@@ -60,7 +68,7 @@ function mapDelegationEdge(raw: unknown, idx: number): GraphEdge | null {
   const target = String(r.grantee_entity_id ?? r.grantee_id ?? r.target ?? '');
   if (!source || !target) return null;
   const edgeType = String(r.relation_type ?? r.type ?? '');
-  const layer = classifyEdgeType(edgeType);
+  const layer = linkClass(edgeType);
   if (!layer) {
     console.warn(`[graph] Unknown delegation edge type "${edgeType}" — filtered (fail closed)`);
     return null;
@@ -81,7 +89,7 @@ function mapLinkEdge(raw: unknown, entityId: string, idx: number): GraphEdge | n
   const otherId = String(r.entity_id ?? r.linked_entity_id ?? r.target_entity_id ?? '');
   if (!otherId || otherId === entityId) return null;
   const edgeType = String(r.relation_type ?? r.interaction_class ?? r.link_type ?? '');
-  const layer = classifyEdgeType(edgeType);
+  const layer = linkClass(edgeType);
   if (!layer) {
     console.warn(`[graph] Unknown link edge type "${edgeType}" — filtered (fail closed)`);
     return null;
@@ -106,7 +114,7 @@ function mapGraphEdge(raw: unknown, idx: number): GraphEdge | null {
   const edgeType = String(r.edge_type ?? r.type ?? r.relation_type ?? '');
   // This lineage edge is already emitted by the agent-run projector. Keep its
   // policy evidence visible while the shared relationship taxonomy catches up.
-  const layer = classifyEdgeType(edgeType) ?? (edgeType === 'EVALUATED_BY_POLICY' ? 'A2A' : null);
+  const layer = linkClass(edgeType) ?? (edgeType === 'EVALUATED_BY_POLICY' ? 'A2A' : null);
   if (!layer) {
     console.warn(`[graph] Unknown graph edge type "${edgeType}" — filtered (fail closed)`);
     return null;
@@ -281,7 +289,7 @@ export function useGraphData(options?: { asOf?: string | null; tenantId?: string
 
   const edges = useMemo(() => {
     if (activeLayer === 'all') return allEdges;
-    return allEdges.filter(e => e.interactionClass === activeLayer);
+    return allEdges.filter(e => e.interactionClass === activeLayer || isShownInLayer(e.relationType, activeLayer));
   }, [allEdges, activeLayer]);
 
   const getNeighbors = useCallback((nodeId: string): GraphNode[] => {
@@ -397,7 +405,7 @@ export function useGraphZoom(tenantId?: string) {
       rawEdges.forEach((raw, i) => {
         const r = asRecord(raw);
         const edgeType = String(r.type ?? r.edge_type ?? '');
-        const layer = classifyEdgeType(edgeType);
+        const layer = linkClass(edgeType);
         if (!layer) return;
         const e: GraphEdge = {
           id: String(r.id ?? `e-${i}`),
