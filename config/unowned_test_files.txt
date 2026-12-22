@@ -308,11 +308,6 @@ services/api/tests/oauth/test_broker.py
 services/api/tests/oauth/test_pkce.py
 services/api/tests/oauth/test_state.py
 services/api/tests/onboarding/test_onboarding.py
-services/api/tests/one_person_ops/test_briefings_alerts.py
-services/api/tests/one_person_ops/test_mutation_commit.py
-services/api/tests/one_person_ops/test_run_lifecycle.py
-services/api/tests/one_person_ops/test_supervised_mutation.py
-services/api/tests/one_person_ops/test_worker_bridge.py
 services/api/tests/operational_intelligence/test_graph_routes.py
 services/api/tests/operational_intelligence/test_models.py
 services/api/tests/pattern_discovery/test_detectors.py

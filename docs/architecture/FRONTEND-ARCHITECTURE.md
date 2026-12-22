@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:172fa097a2e86ae9d6822e6d0ea2f1efa74b6281b05ca50886d3086f34223b98"
-  "apps/kyber-web/src/": "sha256:71fcae49b2750eb4a73ea450c792b9e3f1d3ad03d1580f2dcb7d730bd494384f"
+  "apps/kyber-web/src/": "sha256:c7efeba90c79107f653cdfd08eca2fce692e42b7f7aad5bdeeb60f01f7642bc1"
   "packages/ui/core/src/": "sha256:a5d271f0b0775c7cc20490e8553b01f9aa1d1798a99ca122cc2367b0cfb4c81d"
 ---
 
@@ -1091,6 +1091,12 @@ the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
 last tenant viewed. Selecting a tenant is navigation, never a grant: the
 backend's purpose-bound access scope still decides what a tenant read returns.
 The selection is remembered per browser (storage failures fall back to memory).
+
+The **Platform agent** page (`/platform-agent`, under Waiting on you) is where the
+owner approves or declines each change the agent asks for, connects it and cuts
+it off. It shows what Aether recorded beside the agent's own words, sends the
+recorded digest with the decision, and offers a fresh Google sign-in when the
+backend asks for one. A new key is held in memory and shown once.
 
 The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
 search over every tenant's entities (`/v1/kyber/graph/entities/search`), with

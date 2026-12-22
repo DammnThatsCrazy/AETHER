@@ -376,6 +376,7 @@ from governance.kyber.access.routes import router as kyber_scopes_router
 from governance.kyber.access.routes import emergency_router as kyber_emergency_router
 from governance.kyber.graph.routes import router as kyber_graph_router
 from governance.kyber.mirror.routes import router as kyber_mirror_router
+from governance.kyber.agent.routes import router as kyber_agent_router
 from governance.kyber.ops.routes import router as kyber_ops_router
 from governance.kyber.ops.mobile_actions import mobile_actions_router
 from governance.kyber.devices.mobile_proof_routes import mobile_proof_router
@@ -946,6 +947,7 @@ def create_app() -> FastAPI:
     # services/api/governance/kyber/ops/routes.py: a command's capability and action class come
     # from its own spec, which is not known until the body has been read.
     app.include_router(kyber_ops_router)
+    app.include_router(kyber_agent_router)                   # /v1/kyber/agent (owner + platform agent)
     # M6 — Kyber mobile governed-action surfaces. READ-ONLY action-availability
     # digest (reuses the ops command plane — never a second plane) and mobile-bound
     # device proof-key attestation (reuses DeviceProofService/DeviceProofKey). Both

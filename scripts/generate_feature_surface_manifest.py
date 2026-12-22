@@ -86,6 +86,11 @@ NON_SURFACE: dict[str, str] = {
         "operator review runs through the admin identity review-queue API"
     ),
     "/me": "the caller's own account; an operator's own account is /v1/kyber/me",
+    "/imports/agent-sessions": (
+        "a person's own imported agent sessions; the API returns them only to the "
+        "signed-in person who imported them, not to the rest of the tenant, so "
+        "there is nothing an operator may mirror"
+    ),
     "/settings": "tenant self-configuration; operators must not mutate it from a mirror",
     "/settings/notifications": "tenant self-configuration",
     "/settings/data-exchange": "tenant self-configuration (Settings → Data Exchange)",

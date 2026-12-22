@@ -105,7 +105,7 @@ READ_ONLY_SERVICE_CALLS: frozenset[str] = frozenset({"require", "get"})
 
 #: Every command-service call that changes state. None may precede the gate.
 MUTATING_SERVICE_CALLS: frozenset[str] = frozenset(
-    {"request", "dry_run", "approve", "execute", "verify", "cancel"}
+    {"apply_owner_approval", "request", "dry_run", "approve", "execute", "verify", "cancel"}
 )
 
 

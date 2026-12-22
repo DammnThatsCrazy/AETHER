@@ -11,7 +11,7 @@ source_files:
   - services/api/value/derivatives/materializer.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/value/derivatives/admin_routes.py": "sha256:41419b80b418a95450c4635de38a907480c2404e052312bb43caaab5e48e8d22"
+  "services/api/value/derivatives/admin_routes.py": "sha256:a3123481cb079e5fb2947fec546d630068201b859410a77eaf10565e60a2c8fa"
   "services/api/value/derivatives/materializer.py": "sha256:06eb7520f79a89ba20de9ee7785da10b3e8ee70b49ee2022bbae0956f88c61ce"
 ---
 

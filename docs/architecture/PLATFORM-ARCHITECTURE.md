@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:e863b0a4ded0a7253df84c60423a273a1590f717252edd933cd9ffd5de926f7f"
-  "scripts/generate_feature_surface_manifest.py": "sha256:2127a9fa15ed398bfe8cffeca3c16c1f452ee93134c6dd8d3f19971a42d70f11"
+  "packages/shared/": "sha256:39539800111dfe3de14b3eeaa35c2f6d98bdac5d594bcc2352b10a0afcd53971"
+  "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
   "services/api/actions/agent/agent360_provider.py": "sha256:f3e61f327b34febe8f5ce6ce62fd8d8a5dfc4441ca44a1f4ffad22bc40d572bc"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -114,8 +114,8 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:cdde8cc6eda9f517c804aa275ede16fb5332d30dcc9f5316d2dbe9e6bcaaa483"
-  "services/api/middleware/middleware.py": "sha256:7f8af61c4c2de94348552fe018c3f8e8a0e211c647ff7957d2912f1bbee172a5"
+  "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"
+  "services/api/middleware/middleware.py": "sha256:0ef14149dff8d1ad2888d6c31b281c3d58e1391812a678cf0062eecfef59319a"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
@@ -501,6 +501,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis. Both Records are listed in `GET /v1/experience360/catalog` (`records`) and are named Access Kit reads (CLI, MCP, Node) |
 | `/v1/governed-reads/*` | GET | Governed reads (WO-09): source health, connection detail, coverage gaps, lineage traversal and graph changes, each rights-gated with its own state and limitations, and named Access Kit reads |
 | `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |
+| `/v1/kyber/agent/*` | GET/POST | Platform agent: its key (founder only) and the changes it asks the owner to approve |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |
 | `/v1/ml/predict` | POST | ML inference (single; 9 models: intent, bot, session, identity, journey, churn, LTV, anomaly, attribution) |
@@ -651,7 +652,10 @@ operator tenants (Olympus staff; see [Access Control](ACCESS-CONTROL.md#platform
 skip it, together with the burst limit and quota metering. The middleware
 resolves that operator status before the route policy, which admits only
 admins of platform operator tenants or Kyber operators to `/v1/admin/**` and
-`/v1/diagnostics/**`. See
+`/v1/diagnostics/**`. A Kyber session or the platform agent's key is checked before
+the API key, and an agent request that would change something is refused without
+the owner's approval of exactly that request
+([Kyber Access Control](../reference/source-of-truth/KYBER_ACCESS_CONTROL.md)). See
 [Model Extraction Defense](MODEL-EXTRACTION-DEFENSE.md) for full documentation.
 
 ## Multi-Model Intelligence Harness (0.1.0-alpha.0)
@@ -1613,6 +1617,8 @@ redirect landing (it completes the tenant's own venue link and renders no tenant
 data) are exempt, and so is `/derivatives/propagation`: its runs live in the
 saved propagation run store, not the tenant graph, and no tenant-mirror reader
 exists for that store (the same class as `/compare`).
+`/imports/agent-sessions` is exempt because the API returns imported sessions only
+to the signed-in person who imported them.
 
 Twelve surfaces read relational stores or one entity's neighbourhood rather than a
 tenant-wide vertex scan: `/relationships`, `/syndicates`, `/journeys`, `/episodes`,

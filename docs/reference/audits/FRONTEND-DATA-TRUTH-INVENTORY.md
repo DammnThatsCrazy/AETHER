@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:f939b3af6c90b17eb7a023531278265b307aed726e55aec3e403b922da41b978"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:b9322bc903a269ffe98a66f462f03deadeefe512b6b29f47a86e319ce80af83f"
+  "apps/kyber-web/": "sha256:7ad3328f8106299815f3a5b928f7696bea5e886082321d54cefd35522b129fd7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -133,6 +133,10 @@ Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-histo
 and the tenant read as returned: pass / fail, readiness and blocking reasons are
 the server's, a missing run shows "No run" (never a pass), and a checkpoint
 read failure is named in the table rather than shown as no checkpoints.
+
+Kyber's Platform agent page (`/platform-agent`) renders `GET /v1/kyber/agent/actions`
+and `/keys` as returned. The agent's own words are labelled as its words, and an
+unknown outcome is shown as unknown, never as done.
 
 Settings → AI Agents reads no tenant data. Its harness list, earned status and
 config shapes are the generated agent catalog, built from the live MCP server.

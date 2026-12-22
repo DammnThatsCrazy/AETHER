@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, security, ops]
 status: beta
 since_version: 0.1.0
-source_files: [services/api/governance/security/request_context.py, services/api/governance/security/route_registry.py, services/api/governance/security/policy_engine.py, services/api/governance/kyber/access/capabilities.py, services/api/governance/kyber/access/roles.py, config/route_registry.yaml]
+source_files: [services/api/governance/security/request_context.py, services/api/governance/security/route_registry.py, services/api/governance/security/policy_engine.py, services/api/governance/kyber/access/capabilities.py, services/api/governance/kyber/access/roles.py, services/api/governance/kyber/agent/gate.py, services/api/governance/kyber/agent/service.py, config/route_registry.yaml]
 ---
 
 # Kyber Access Control
@@ -15,7 +15,8 @@ Kyber is the internal Olympus operator console. Its callers are **workforce
 principals** — Google Workspace identities bound to a trusted device, carrying
 role templates, capability grants and purpose-bound tenant access scopes. They
 are not Aether tenants, and no Aether tenant may reach Kyber, including one
-holding `Role.ADMIN`.
+holding `Role.ADMIN`. The one caller that is not a person is the owner's
+**platform agent** (§9).
 
 This document is the authority for four things: the capability vocabulary, the
 role-template → `AccessRole` mapping, disclosure levels, and how a route
@@ -60,6 +61,7 @@ an unknown id fails at load (see §5).
 | Incidents | `kyber.incident.read`, `kyber.incident.manage`, `kyber.incident.close` |
 | Command plane | `kyber.command.retry`, `kyber.command.requeue`, `kyber.command.replay`, `kyber.command.recompute`, `kyber.command.rebuild`, `kyber.command.pause`, `kyber.command.rollback`, `kyber.command.kill_switch` |
 | Exports & governance | `kyber.export.create`, `kyber.audit.read`, `kyber.policy.read` |
+| Platform agent | `kyber.agent.approve`, `kyber.agent.manage` (owner only; the agent can hold neither) |
 | Workforce administration | `kyber.device.approve`, `kyber.workforce.manage`, `kyber.role.manage`, `kyber.workforce.self.read` |
 
 Workforce administration is separated from every read capability on purpose: an
@@ -181,6 +183,21 @@ Validated by `scripts/release/check_route_registry.py` and
 
 ## 6. Enforcement points
 
+### Admission
+
+An Aether route is opened by an API key. Kyber callers have none, so
+`governance/kyber/agent/gate.py::admit` runs first and admits:
+
+* a signed-in person on Kyber routes. Their session must hold the route's
+  declared capability; a changing route nobody has declared needs a role that
+  may make high-impact changes;
+* `founder_operator` on `/v1/admin/**`, where any change also needs a fresh
+  step-up. A Kyber session never opens a tenant route;
+* the platform agent (§9).
+
+Four routes create an identity and so run before one exists (`PREAUTH_ROUTES`):
+login, its callback, accepting an invitation, and the bootstrap.
+
 ### Middleware (the leverage point)
 
 `middleware/middleware.py::_evaluate_route_policy` classifies every request
@@ -190,7 +207,8 @@ check it enforces the declared capability:
 * no resolvable workforce context → deny;
 * capability not held → deny;
 * declared `action_class` above the principal's ceiling → deny;
-* tenant-scoped capability with no matching active scope → deny.
+* tenant-scoped capability with no matching active scope → deny. Opening a scope
+  (`POST /v1/kyber/scopes`) is the exception: it cannot require one.
 
 Denials use the distinct code `ROUTE_POLICY_KYBER_CAPABILITY_REQUIRED`
 (separate from `ROUTE_POLICY_KYBER_OPERATOR_REQUIRED`, so the two failure modes
@@ -301,7 +319,55 @@ re-authentication) guards the high-impact action classes.
 
 ---
 
-## 9. Related fixes
+## 9. The platform agent
+
+Olympus runs one agent for the owner. It can see the whole system and change
+nothing on its own. It has no Google account, session, passkey or step-up.
+
+**One key.** A founder with a fresh step-up connects it at `/platform-agent`
+(`POST /v1/kyber/agent/keys`). The key is shown once, stored as a hash and sent
+as `X-Kyber-Agent-Key`. It does not expire. It stops on the next request after
+it is revoked, or once the founder who created it is no longer an active
+founder.
+
+**Reading** needs nothing more, within the `platform_agent` template. A tenant
+still needs an open scope with a purpose and reason, and raw evidence (D5) needs
+an approval. `PREPARING_ROUTES` lists the few POSTs it may send unapproved:
+opening a scope, drafting, dry-running and verifying a command, and filing its
+own requests.
+
+**Changing** anything takes three steps:
+
+1. The agent files the exact change (`POST /v1/kyber/agent/actions`): a method,
+   path, tenant and body, or an operation outside Aether such as a merge or a
+   deployment.
+2. The owner approves it at `/platform-agent`. The page shows what Aether
+   recorded, apart from the agent's own words, and the decision names its
+   digest. Class 4 and above, any undeclared changing route, raw evidence and
+   every outside operation except a merge need a fresh step-up.
+3. The agent sends that request with `X-Kyber-Approval`. Any difference is
+   refused. An approval works once and lasts 24 hours; a request waits 7 days. A
+   command that changed after approval is refused. An answer of 500 or above, or
+   none, is recorded as `unknown` and is never retried on the same approval.
+
+Aether cannot carry out an outside operation. The agent's host claims the
+approval, does the work with its own credentials and reports the result, so
+those records are the host's word.
+
+**Never, even with an approval** (`never_allowed`): sign-in, workforce, devices,
+emergency access, the agent's own keys and approvals, API and proof keys, break-glass,
+credentials, webhooks, roles and members. Changes outside `/v1/kyber/**` and
+`/v1/admin/**` are refused too. An agent that could reach these could stop
+needing the owner.
+
+Keys and actions are kept in `kyber_agent_keys` and `kyber_agent_actions`
+(`retention_class: legal`), and every transition is written to the audit ledger.
+`KYBER_WORKFORCE_IDENTITY_ENABLED=false` turns the agent off with the rest of
+Kyber sign-in; the pilot lane deploys that way.
+
+---
+
+## 10. Related fixes
 
 Two authorization branches that predated this plane were corrected alongside it:
 

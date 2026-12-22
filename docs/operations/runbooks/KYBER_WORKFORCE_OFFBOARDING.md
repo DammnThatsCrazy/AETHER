@@ -13,7 +13,7 @@ source_files: [services/api/governance/kyber/identity/lifecycle.py, services/api
 source_hashes:
   "services/api/governance/kyber/identity/directory_sync.py": "sha256:3b19c32b5737dc981851ebd8492aed842ffe30264dd641b6d00e9de712959e63"
   "services/api/governance/kyber/identity/lifecycle.py": "sha256:e88a66c1d7699f88c3a3d8c24eae7a0c0a13c52ab8425e4b96eac326ba39a315"
-  "services/api/governance/kyber/identity/principals.py": "sha256:1ed58a6d915248f3c806186b47a7c600039356ce4768c0efeda2e52df80053a3"
+  "services/api/governance/kyber/identity/principals.py": "sha256:cfdbb385209075457b91636925f96f66347ee39c1c34b139dcbf08d31bee8e5e"
 ---
 
 # Runbook — Kyber Workforce Offboarding
@@ -66,6 +66,10 @@ directory Kyber can no longer query.
    - cancels pending step-up grants,
    - disables role bindings and capability grants,
    - writes an audit record for each of the above.
+
+   A platform agent key the person created stops working at once, because the
+   key is only good while its founder is active. Another founder must connect
+   the agent again at `/platform-agent`.
 
    The response carries a structured report of exactly what was revoked. Read
    it — do not assume.

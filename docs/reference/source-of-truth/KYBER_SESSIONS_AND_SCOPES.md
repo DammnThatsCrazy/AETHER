@@ -50,7 +50,7 @@ decides how long anything lasts.
 
 | Role template | Absolute | Idle | Step-up | Presence | Device reg. | Max disclosure | Max action class |
 |---|---|---|---|---|---|---|---|
-| `founder_operator` | 24 h | 4 h | 15 min | 7 d | 90 d | D5 | 5 |
+| `founder_operator` | 30 d | 7 d | 15 min | 7 d | 90 d | D5 | 5 |
 | `emergency_root` | 15 min | 15 min | 15 min | **0** | 30 d | D5 | 5 |
 | `cto_engineering_command` | 16 h | 2 h | 10 min | 7 d | 60 d | D4 | 4 |
 | `operations_command` | 16 h | 2 h | 10 min | 7 d | 60 d | D4 | 3 |
@@ -60,6 +60,13 @@ decides how long anything lasts.
 | `designer` | 12 h | 1 h | 10 min | 7 d | 30 d | D1 | 0 |
 | `security_auditor` | 8 h | 1 h | 10 min | 7 d | 30 d | D4 | 1 |
 | `observer` | 8 h | 1 h | 10 min | 7 d | 30 d | D1 | 0 |
+
+`platform_agent` is not listed: it has a key, never a session (see
+`KYBER_ACCESS_CONTROL.md` §9).
+
+The founder's month-long session is a convenience with a limit: high-impact
+changes, raw evidence and everything on `/v1/admin/**` that changes something
+still need a fresh step-up.
 
 `emergency_root` has a presence window of zero on purpose: break-glass is never
 a working session, cannot be left logged in, and expires automatically.
@@ -210,8 +217,10 @@ a property the dictionary lacked:
    `AccessScopePurpose` set: `incident_response`, `customer_support`,
    `compliance_audit`, `security_investigation`, `data_request`, `diagnostics`,
    `break_glass`, `product_validation`. TTL is clamped to 1–480 minutes. The
-   requested disclosure level is clamped to what the caller's role and
-   capability already allow — a scope can lower what is visible, never raise it.
+   requested disclosure level is clamped to what the caller's role allows — a
+   scope can lower what is visible, never raise it. It is not clamped to the
+   capability that opens scopes, which reads masked summaries: tenant commands
+   need D4, and each route still applies its own capability and level.
 2. **Supersede** — a session holds at most one active scope. Opening another
    closes the previous one with status `exited`, and the transition is audited.
 3. **Resolve** — `resolve_for_tenant(session_id, tenant_id)` returns

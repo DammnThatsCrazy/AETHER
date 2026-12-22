@@ -10,7 +10,7 @@ source_files:
   - services/api/value/stablecoin/admin_routes.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/value/stablecoin/admin_routes.py": "sha256:51e360e2ffb266ad66a8729a597ca29a9059bbef5ba19497f74fbaa512125228"
+  "services/api/value/stablecoin/admin_routes.py": "sha256:abfb707aff0ef5603be1c270e014779af42b21b46f1b77349f0d5632947be0f7"
 ---
 
 # Stablecoin Operations Runbook

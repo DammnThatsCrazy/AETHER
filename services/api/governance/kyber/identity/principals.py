@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Optional
+from uuid import uuid4
 
 from repositories.repos import BaseRepository
 from shared.temporal.instant import try_parse_instant
@@ -407,6 +408,45 @@ class PrincipalService:
             },
         )
         logger.info(f"kyber principal created operator_id={principal.operator_id}")
+        return principal
+
+    async def create_agent_principal(
+        self, *, name: str, created_by: str, environment: str
+    ) -> WorkforcePrincipal:
+        """Create the platform agent's own identity: no Google account, no mailbox.
+
+        It is active at once and nobody can sign in as it. ``agent.invalid`` can
+        never receive mail or belong to a Workspace, so no invitation or Google
+        identity can be matched to it. Suspending it stops the agent.
+        """
+        principal = WorkforcePrincipal(
+            email=f"agent-{uuid4().hex}@agent.invalid",
+            display_name=name,
+            employment_status="active",
+            created_by=created_by,
+            activated_at=now_iso(),
+            allowed_environments=[environment],
+            metadata={"kind": "agent"},
+        )
+        await self.principals.insert(principal.operator_id, principal.model_dump())
+        await self._insert_binding(
+            operator_id=principal.operator_id,
+            role_template_id="platform_agent",
+            granted_by=created_by,
+            environment=environment,
+            expires_at=None,
+            reason="platform agent connected",
+        )
+        await audit_ledger.record(
+            actor_id=created_by,
+            actor_type=AUDIT_ACTOR_TYPE,
+            event_type="kyber.principal.created",
+            resource_type="workforce_principal",
+            action="create",
+            outcome="allowed",
+            resource_id=principal.operator_id,
+            metadata={"kind": "agent", "name": name},
+        )
         return principal
 
     async def activate(self, operator_id: str, *, google_subject: str) -> WorkforcePrincipal:
