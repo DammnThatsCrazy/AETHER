@@ -51,7 +51,7 @@ extra:
              root-unit-identity-profile, root-unit-ingestion, root-unit-graph,
              root-unit-commerce-value, root-unit-security, root-unit-operations,
              root-unit-platform, root-unit-frontend-sdk,
-             backend-unit, agent-correlation-journeys, experience360-journeys, root-baseline-contracts]
+             backend-unit, agent-correlation-journeys, dsr-erasure, one-person-ops, experience360-journeys, root-baseline-contracts]
   - include: ["packages/sdk/**"]
     suites: [backend-ingestion, root-unit-ingestion, functionality-proof-ts]
   - include: ["infra/**", "amplify.yml", "docker-compose.yml"]

@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:39539800111dfe3de14b3eeaa35c2f6d98bdac5d594bcc2352b10a0afcd53971"
+  "packages/shared/": "sha256:923774ba129de0ebec63aed542bd70932b5119858df1b13427206a2781afbd1d"
   "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
   "services/api/actions/agent/agent360_provider.py": "sha256:f3e61f327b34febe8f5ce6ce62fd8d8a5dfc4441ca44a1f4ffad22bc40d572bc"
   "services/api/actions/agent/deployment_routes.py": "sha256:7c5bc5b2d604c577cae833441acb8c954ae8725abdd3bd4580a6fbb8a07a3a7f"
@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"
-  "services/api/middleware/middleware.py": "sha256:0ef14149dff8d1ad2888d6c31b281c3d58e1391812a678cf0062eecfef59319a"
+  "services/api/middleware/middleware.py": "sha256:3c03c538df57cad05d1c5cf3297115fecfef250b776a6252be5abdf7c5349e10"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
@@ -255,6 +255,13 @@ opt-in `attribution_v1` view of `POST /v1/campaigns/{id}/graph`, a query whose
 limits sit in the body and which the middleware treats as read-semantic, so a
 read-only key reaches it and it is audited as a read), drop tenant IDs from responses and add a deep link to
 the Campaign 360 drill-down or the graph overlay.
+For WO-18 trading observability it gets six reads that need `read` and are not
+offered to delegated MCP sessions: `trading.activity`, `trading.agent`,
+`trading.reconciliation` (reported orders reconciled with their fills, fees
+and protective stops over an optional window), `trading.coverage`,
+`trading.platforms` and `trading.classify` (read-semantic `POST`). Submitting
+observations and changing the tenant registry or Dune label feed are not
+named and are refused the same way; Aether observes trading and never trades.
 
 An agent worker's key, one holding only `agent:run_update`, is admitted to
 the run status and stop-check routes and refused on every other authenticated

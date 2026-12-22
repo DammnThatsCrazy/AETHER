@@ -25,6 +25,7 @@ source_files:
   - scripts/validate_financial_capability_registry.py
 reviewed_source_commits:
   - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
+  - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"

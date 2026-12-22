@@ -231,8 +231,12 @@ async def revoke_platform_feed(request: Request) -> dict[str, Any]:
     grant = await pl.get_grant(tenant_id, "tenant_dune")
     if grant is None:
         raise HTTPException(status_code=404, detail={"code": "no_grant"})
-    return {"grant": await pl.set_grant(tenant_id, "tenant_dune", state="revoked",
-                                        rights=grant.get("rights") or [], actor_id=_actor(request))}
+    revoked = await pl.set_grant(tenant_id, "tenant_dune", state="revoked",
+                                 rights=grant.get("rights") or [], actor_id=_actor(request))
+    # Stop the hourly pulls too; a later Save and sync does not re-approve.
+    if await pl.get_feed("tenant_dune", tenant_id) is not None:
+        await pl.set_schedule("tenant_dune", tenant_id, active=False)
+    return {"grant": revoked}
 
 
 # ── Profiles ───────────────────────────────────────────────────────────────
@@ -251,6 +255,30 @@ async def agent_trading_profile(entity_id: str, request: Request) -> dict[str, A
 
     require_permission(request, "read")
     return {"data": await agent_trading(active_tenant_id(request), entity_id)}
+
+
+@router.get("/v1/profile/{entity_id}/trading-reconciliation")
+async def profile_trading_reconciliation(
+    entity_id: str, request: Request,
+    portfolio_id: Optional[str] = Query(default=None, max_length=256),
+    from_: Optional[str] = Query(default=None, alias="from", max_length=40),
+    to: Optional[str] = Query(default=None, max_length=40),
+) -> dict[str, Any]:
+    """Reported orders reconciled with their fills, fees and protective stops over
+    a window (strictly after ``from``, strictly before ``to``; both optional)."""
+    from connectors.external_account_observability.trading import observed_instant
+    from identity.profile.trading import reconcile_orders
+
+    require_permission(request, "read")
+    after = observed_instant(from_) if from_ else None
+    before = observed_instant(to) if to else None
+    if (from_ and after is None) or (to and before is None):
+        raise HTTPException(status_code=422, detail={"code": "time_range_invalid",
+                                                     "hint": "from and to are ISO-8601 instants with a timezone"})
+    if after and before and after >= before:
+        raise HTTPException(status_code=422, detail={"code": "time_range_empty"})
+    return {"data": await reconcile_orders(active_tenant_id(request), entity_id, portfolio_id=portfolio_id,
+                                           after=after, before=before)}
 
 
 # ── Olympus Labs operator feed ─────────────────────────────────────────────

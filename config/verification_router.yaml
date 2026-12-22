@@ -162,11 +162,17 @@ domains:
     paths: [services/api/**, services/agents/**, services/compliance/**, docs/archive/legacy-architecture/backend/**, tests/**]
     # Component suites are the ordinary-PR authority. The aggregate backend
     # suite remains registered for regression/release lanes only.
-    checks: [backend-unit, experience360-journeys, agent-correlation-journeys, root-baseline-contracts, backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
+    checks: [backend-unit, experience360-journeys, agent-correlation-journeys, dsr-erasure, one-person-ops, root-baseline-contracts, backend-identity, backend-semantic, backend-ingestion, backend-campaigns, backend-profile360, backend-agent, backend-computation, backend-value, agent-layer, compliance, journey-service, backend-observability, root-unit-control, root-unit-identity-profile, root-unit-ingestion, root-unit-graph, root-unit-frontend-sdk, root-unit-commerce-value, root-unit-security, root-unit-operations, root-unit-platform]
     path_checks:
       services/api/tests/unit/**: [backend-unit]
       tests/unit/experience360/**: [experience360-journeys]
       services/api/tests/agent_correlation/**: [agent-correlation-journeys]
+      services/api/tests/dsr/**: [dsr-erasure]
+      services/api/tests/one_person_ops/**: [one-person-ops]
+      services/api/actions/agent/**: [one-person-ops]
+      services/api/governance/kyber/ops/**: [one-person-ops]
+      services/api/governance/consent/**: [dsr-erasure]
+      services/api/governance/dsr_propagation/**: [dsr-erasure]
       services/api/tests/agent_sessions/**: [agent-correlation-journeys]
       services/api/actions/agent_sessions/**: [agent-correlation-journeys]
       services/api/shared/agent_sessions/**: [agent-correlation-journeys, root-unit-operations]

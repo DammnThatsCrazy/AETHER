@@ -13,7 +13,7 @@ import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, Input, LoadingState,
 } from '@aether/ui';
 import {
-  useDuneFeed, useDuneFeedAction, useDuneFeedSchedule, useSaveDuneFeed, useTradingCoverage, useTradingEnabled,
+  useDuneFeed, useDuneFeedAction, useDuneFeedRollback, useDuneFeedSchedule, useSaveDuneFeed, useTradingCoverage, useTradingEnabled,
   useTradingLabelsEnabled, useTradingPlatforms, type CoverageRateView, type TradingCoverageView,
 } from '@aether-app/features/trading';
 
@@ -96,12 +96,15 @@ function DuneLabelSetup() {
   const save = useSaveDuneFeed();
   const action = useDuneFeedAction();
   const schedule = useDuneFeedSchedule();
+  const rollback = useDuneFeedRollback();
   const [queries, setQueries] = useState('');
   const [authorize, setAuthorize] = useState(false);
   const feedRecord = (feed.data?.feed ?? null) as Record<string, unknown> | null;
   const grant = (feed.data?.grant ?? null) as Record<string, unknown> | null;
   // The backend stores the persisted state as `schedule_active` (`schedule` is the configured mode).
   const hourly = Boolean(feedRecord?.['schedule_active']);
+  const savedIds = Array.isArray(feedRecord?.['query_ids'])
+    ? (feedRecord?.['query_ids'] as unknown[]).map(String) : [];
   const ids = queries.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean);
 
   const onSave = async () => {
@@ -151,8 +154,31 @@ function DuneLabelSetup() {
                   </>
                 )}
               </div>
-              {(save.error || action.error || schedule.error) && (
-                <p role="alert" className="text-xs text-danger">{save.error ?? action.error ?? schedule.error}</p>
+              {savedIds.length > 0 && (
+                <div className="space-y-1" data-testid="dune-feed-rollback">
+                  <p className="text-xs text-text-secondary">
+                    Restore a query&apos;s previous snapshot. Stop the hourly refresh first.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {savedIds.map((queryId) => (
+                      <Button
+                        key={queryId}
+                        size="sm"
+                        variant="secondary"
+                        disabled={hourly || rollback.busy}
+                        title={hourly ? 'Stop the hourly refresh before rolling back' : undefined}
+                        onClick={async () => { await rollback.call(queryId); feed.refetch(); }}
+                      >
+                        Roll back {queryId}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(save.error || action.error || schedule.error || rollback.error) && (
+                <p role="alert" className="text-xs text-danger">
+                  {save.error ?? action.error ?? schedule.error ?? rollback.error}
+                </p>
               )}
             </>
           )}

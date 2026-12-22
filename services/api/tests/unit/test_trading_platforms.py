@@ -460,3 +460,101 @@ def test_a_configured_query_stays_visible_behind_many_removed_ones():
 
     labels, state = _run(scenario())
     assert [lbl.platform_id for lbl in labels["tenant_dune"]] == ["pool-1"]
+
+
+def test_refresh_stops_pulling_private_queries_once_the_grant_is_revoked():
+    from connectors.dune_feeder import platform_labels as pl
+
+    pulls: list[str] = []
+
+    async def fetch(query_id, key):
+        pulls.append(query_id)
+        return _result([_pool_row()])
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=True)
+        await pl.set_grant("t-a", "tenant_dune", state="revoked", rights=sorted(pl.TENANT_RIGHTS), actor_id="u")
+        return await pl.refresh("tenant_dune", "t-a", fetch=fetch, api_key="tenant-key")
+
+    run = _run(scenario())
+    assert run["status"] == "grant_inactive" and pulls == []
+
+
+def test_toggling_the_schedule_keeps_a_query_change_saved_meanwhile(monkeypatch):
+    import copy
+
+    from connectors.dune_feeder import platform_labels as pl
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=True)
+        stale = copy.deepcopy(await pl.get_feed("tenant_dune", "t-a"))
+        await pl.configure_tenant_feed("t-a", ["456"], authorize_private_labels=True, hourly=True)
+
+        async def stale_get_feed(source, tenant_id):
+            return copy.deepcopy(stale)
+
+        monkeypatch.setattr(pl, "get_feed", stale_get_feed)
+        await pl.set_schedule("tenant_dune", "t-a", active=False)
+        monkeypatch.undo()
+        return await pl.get_feed("tenant_dune", "t-a")
+
+    feed = _run(scenario())
+    assert feed["query_ids"] == ["456"] and feed["schedule_active"] is False
+
+
+def test_a_full_tenant_registry_still_accepts_corrections(monkeypatch):
+    from connectors.dune_feeder import platform_labels as pl
+
+    monkeypatch.setattr(pl, "MAX_TENANT_REGISTRY_ROWS", 2)
+    row = {"platform_id": "desk-a", "display_name": "Desk A", "category": "broker", "hostnames": ["a.example"]}
+
+    async def scenario():
+        await pl.upsert_registry_rows("t-a", [row, {**row, "platform_id": "desk-b", "display_name": "Desk B",
+                                                    "hostnames": ["b.example"]}], "u")
+        fixed = await pl.upsert_registry_rows("t-a", [{**row, "display_name": "Desk A (fixed)"}], "u")
+        with pytest.raises(LabelError, match="tenant_registry_full"):
+            await pl.upsert_registry_rows("t-a", [{**row, "platform_id": "desk-c", "hostnames": ["c.example"]}], "u")
+        return fixed
+
+    assert _run(scenario()) == {"saved": 1}
+
+
+@pytest.mark.parametrize("trading_on,expected_calls", [(False, 0), (True, 1)])
+def test_the_label_scheduler_needs_the_trading_flag_as_well(monkeypatch, trading_on, expected_calls):
+    from config import settings as settings_mod
+    from connectors.dune_feeder import platform_labels as pl
+    from connectors.dune_feeder import scheduler
+
+    cfg = settings_mod.settings.trading_observability
+    monkeypatch.setattr(settings_mod.settings, "trading_observability",
+                        type(cfg)(enabled=trading_on, platform_labels_enabled=True, olympus_query_ids=()))
+    monkeypatch.setattr(scheduler, "_is_live", lambda: True)
+    calls: list[int] = []
+
+    async def due_feeds(**_):
+        calls.append(1)
+        return []
+
+    monkeypatch.setattr(pl, "due_feeds", due_feeds)
+    _run(scheduler.DunePollingWorker()._refresh_platform_labels())
+    assert len(calls) == expected_calls
+
+
+def test_revoking_labels_through_the_api_also_stops_the_hourly_refresh(monkeypatch):
+    from types import SimpleNamespace
+
+    from connectors.dune_feeder import platform_labels as pl
+    from connectors.external_account_observability import trading_routes as routes
+
+    monkeypatch.setattr(routes, "require_permission", lambda request, perm: None)
+    monkeypatch.setattr(routes, "active_tenant_id", lambda request: "t-a")
+    monkeypatch.setattr(routes, "_labels_enabled", lambda: None)
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(user_id="u", tenant_id="t-a")))
+
+    async def scenario():
+        await pl.configure_tenant_feed("t-a", ["123"], authorize_private_labels=True, hourly=True)
+        out = await routes.revoke_platform_feed(request)
+        return out, await pl.get_feed("tenant_dune", "t-a")
+
+    out, feed = _run(scenario())
+    assert out["grant"]["state"] == "revoked" and feed["schedule_active"] is False

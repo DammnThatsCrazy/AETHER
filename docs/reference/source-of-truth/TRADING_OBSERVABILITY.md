@@ -35,13 +35,43 @@ with 1 to 100 items and answers each one. Both need `write`, and intake needs
 | `mode` | `backtest`, `practice`, `paper`, `live` or `unknown`. |
 | `actor`, `principal`, `delegation_id` | The actor is required. A principal must differ from the actor, only an agent acts for a principal, and `delegation_id` is required exactly when there is a principal. |
 | `route` | Up to 16 steps, each with a role (`wallet_app`, `aggregator`, `venue`, `pool`, `protocol`, `bridge`, `broker`, `launchpad`, `reporting_source`, `other`) and exactly one of `platform_id`, `hostname` or `contract_address` (with `chain_id`). |
-| `details` | Kind-specific: a broker-held stop needs `stop_order_id`; a fill needs `order_id` or `transaction_hash`; wins plus losses never exceed trades; liquidity needs `pool_id` and `chain_id`; an outcome contract needs `market_id` and `outcome`; a review needs `policy_id` and at most 64 gates. Money is an exact decimal string, never a float. |
+| `details` | Kind-specific: a broker-held stop needs `stop_order_id`; a fill needs `order_id` or `transaction_hash`; wins plus losses never exceed trades; liquidity needs `pool_id` and `chain_id`; an outcome contract needs `market_id` and `outcome`; a review needs `policy_id` and at most 64 gates. Money is an exact decimal string, never a float, with at most 40 significant digits and a magnitude between 1E-40 and 1E+40, so window totals stay exact. |
 | `execution_by_aether` | Always `false`. Execution and secret fields are refused anywhere in the body. |
 
 Answers: `accepted` (201), `duplicate` (200, the same digest again),
 `conflict` (409, the same identity with a different body), `consent_denied`
 (403) and `invalid` (422). A review marked `approved` while a gate failed or
 was stale is stored with `consistency.status: inconsistent`.
+
+**Seven-gate checklist.** A review that names `checklist: "seven_gate"` must
+report `authority`, `sell_simulation`, `liquidity`, `concentration`,
+`creator_history`, `final_quote` and `freshness`; a gate left out counts as
+`missing` and is listed in `consistency.checklist.missing_gates`. Timeouts,
+errors, stale, unknown and missing gates never pass. A missing or unknown
+creator history is the one exception: an approval may stand on it only with
+explicit reduced sizing (`sizing: "reduced"`, optional `size_fraction` between
+0 and 1, null meaning omitted; `full` with a fraction below 1 is invalid), recorded in
+`reduced_sizing_for`. A gate that reports a pass with a `value` on the wrong
+side of its own `threshold`, per its `comparison` (`at_most`, such as a
+holder-concentration limit, or `at_least`, such as a liquidity floor), counts
+as failing. The thresholds are whatever the report states. A gate that sets
+`comparison` must give `value` and `threshold` as finite decimals; NaN,
+infinity or free text makes the report `invalid` without affecting the rest
+of a batch.
+
+**Broker safeguards.** An `order` reports its protection: a broker-held stop
+(`stop.kind: broker_held` with its `stop_order_id`), an intended stop only, or
+none, returned as `consistency.protection`. An order that reports
+`protection_required: true` while open, partly filled or filled without a
+broker-held stop is `inconsistent`. Aether runs no gate and protects no order;
+these compare only what the report says.
+
+**Erasure fence.** A report is refused (`consent_denied`, reason
+`subject_erased`) when an erasure submitted at or after its `observed_at`
+covers any human actor or principal, so a provider retrying an old report
+cannot write an erased subject back. A stored report whose projection is
+still pending is not published by a retry once the fence covers it, even if
+consent was renewed. Activity observed after the erasure is new data.
 
 **Consent.** Each human actor or principal needs a `financial_activity`
 receipt, and `web3` too when the market family is web3 or the route or
@@ -97,8 +127,13 @@ and `olympus_dune` (operator queries, visible to a tenant only with a grant).
   recently refreshed feeds cannot starve the rest; a pull that returns the same labels as the
   current snapshot is `unchanged` and does not replace the previous one, so a
   rollback still restores the last distinct snapshot. A rollback needs the
-  schedule stopped; revoking the grant stops label reads
-  at once. A grant's `expires_at` must be a timezone-aware instant and is
+  schedule stopped; revoking the grant stops label reads at once and stops
+  the hourly schedule, and a refresh pulls nothing (`grant_inactive`) unless
+  the grant holds. The scheduler runs label refreshes only while both
+  `FEATURE_TRADING_OBSERVABILITY` and `FEATURE_TRADING_PLATFORM_LABELS` are
+  on. Starting or stopping the schedule writes only the schedule fields, so a
+  query change saved meanwhile is kept. The tenant registry cap counts only
+  labels not already stored, so corrections still save at the cap. A grant's `expires_at` must be a timezone-aware instant and is
   compared as one. A refresh records only its run on the feed, so a schedule
   stop or query change made while it was pulling is kept. Each publish from a
   refresh is a compare-and-swap against the snapshot read before its pull: a
@@ -128,8 +163,28 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
 - `GET /v1/profile/{entity_id}/agent/trading`: the agent's decisions (`review`,
   `intent`, `rejection`, `strategy`, `follow_up`, `control`, `seat`),
   strategies, desk roles, principals, route platforms and counts by kind and
-  mode, with the number of inconsistent reviews. Agent 360 composes it as
-  `profile.trading`.
+  mode, with the number of inconsistent reviews and orders and reported order
+  protection per mode. Agent 360 composes it as `profile.trading`.
+- `GET /v1/profile/{entity_id}/trading-reconciliation?portfolio_id=&from=&to=`:
+  reported orders reconciled with their reported fills over an optional window
+  (instants with a timezone, both exclusive) and portfolio. Per order, keyed by
+  provider, portfolio, order id and mode with the newest report winning:
+  quantity, filled quantity from the fills in the same mode naming it, fees by
+  asset from those fills (summed exactly; an amount stored before intake bounded
+  amounts makes the order's `filled_quantity` null with issue
+  `amounts_indeterminate` and lists its mode in `fees_incomplete_modes`, never a
+  silent zero), the protective stop
+  and its order id (always a string), and named issues (`overfilled`,
+  `status_says_filled_but_fills_short`, `fills_complete_but_status_open`,
+  `fills_in_another_mode`, `protection_missing`). A fill naming the order in
+  a mode with no order of its own is `fills_in_another_mode` and never counts
+  toward the order. Fills naming no reported order are `orphan_fills`, shown
+  even when the window has no reported orders; on-chain fills with only a transaction hash are
+  counted per mode apart. Fees are totalled per mode and never across modes.
+  Every row is consent-rechecked; up to 2,000 rows per role are scanned and up
+  to 500 orders returned, those with issues first and then newest by reported
+  instant whatever the timezone offset (`truncated`, state `degraded`). The Profile Trading
+  & DeFi tab shows it with a 7/30/90-day or all-time window.
 - `GET /v1/profile/{id}/trading-profile` adds `activity` when the flag is on.
 - `GET .../trading-observations/coverage?days=1..90`: per provider, attempts,
   accepted, duplicates, conflicts, consent denials, invalid, missing actor
@@ -154,7 +209,8 @@ graph edges at their `entity:human:<ref>` and `agent:<ref>` vertices
 (`graph_edges`). Revoking consent instead suppresses the rows on later reads
 and blocks new projection; edges already written stay until erasure.
 
-The Access Kit names the five reads above (`trading.*`), keeps them off
+The Access Kit names the six reads above (`trading.*`; the reconciliation is
+`trading.reconciliation`, CLI `aether trading reconciliation`), keeps them off
 delegated OAuth sessions, and names no trading write. The same holds for
 frames: the frame policy denies any slot bound to the `reported_trading`
 section (Value 360 `reported_trading`) to an `mcp_oauth` credential before

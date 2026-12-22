@@ -100,7 +100,20 @@ export interface TradingObservationView {
   readonly policy_id?: string | null;
   readonly policy_version?: string | null;
   readonly details: Readonly<Record<string, unknown>>;
-  readonly consistency: { readonly status: 'consistent' | 'inconsistent' | 'not_applicable'; readonly reasons?: readonly string[] };
+  readonly consistency: {
+    readonly status: 'consistent' | 'inconsistent' | 'not_applicable';
+    readonly reasons?: readonly string[];
+    readonly non_passing_gates?: readonly string[];
+    /** Orders: what protected it, as reported (Aether never protects an order). */
+    readonly protection?: 'broker_held' | 'intended_only' | 'none';
+    /** Reviews naming a checklist (``seven_gate``): gates left out, gates waived by reduced sizing. */
+    readonly checklist?: {
+      readonly name: 'seven_gate';
+      readonly missing_gates: readonly string[];
+      readonly reduced_sizing_for: readonly string[];
+      readonly sizing?: 'full' | 'reduced' | 'none' | null;
+    };
+  };
 }
 
 export interface TradingActivity {
@@ -125,6 +138,9 @@ export interface AgentTradingProfile {
     readonly by_kind: Readonly<Record<string, number>>;
     readonly by_mode: Readonly<Record<string, number>>;
     readonly inconsistent_reviews: number;
+    readonly inconsistent_orders?: number;
+    /** Reported order protection counts, per mode (never summed across modes). */
+    readonly order_protection_by_mode?: Readonly<Record<string, Readonly<Record<string, number>>>>;
   };
   readonly shown?: number;
   readonly suppressed?: number;

@@ -169,6 +169,96 @@ def test_review_consistency_flags_approvals_over_failing_or_stale_gates():
     assert review_consistency(vetoed)["status"] == "consistent"
 
 
+def _seven(**outcomes):
+    gates = []
+    for name in ("authority", "sell_simulation", "liquidity", "concentration",
+                 "creator_history", "final_quote", "freshness"):
+        if outcomes.get(name) == "omit":
+            continue
+        gates.append({"name": name, "outcome": outcomes.get(name, "pass")})
+    return gates
+
+
+def _review(details):
+    return TradingObservation.model_validate(base("review", policy_id="seven-gate", policy_version="v3",
+                                                  details=details))
+
+
+def test_seven_gate_checklist_counts_a_gate_left_out_as_missing():
+    result = review_consistency(_review({"decision": "approved", "checklist": "seven_gate",
+                                         "gates": _seven(final_quote="omit")}))
+    assert result["status"] == "inconsistent"
+    assert result["checklist"]["missing_gates"] == ["final_quote"]
+    assert result["non_passing_gates"] == ["final_quote"]
+    complete = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "gates": _seven()}))
+    assert complete["status"] == "consistent" and complete["checklist"]["missing_gates"] == []
+
+
+def test_a_missing_creator_history_passes_only_with_explicit_reduced_sizing():
+    full = review_consistency(_review({"decision": "approved", "checklist": "seven_gate",
+                                       "gates": _seven(creator_history="missing"), "sizing": "full"}))
+    assert full["status"] == "inconsistent"
+    assert "approval with a missing creator history needs explicit reduced sizing" in full["reasons"]
+    reduced = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "sizing": "reduced",
+                                          "size_fraction": "0.25", "gates": _seven(creator_history="missing")}))
+    assert reduced["status"] == "consistent"
+    assert reduced["checklist"]["reduced_sizing_for"] == ["creator_history"]
+    # Reduced sizing waives only a missing history, never a failing or timed-out gate.
+    timeout = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "sizing": "reduced",
+                                          "gates": _seven(creator_history="timeout")}))
+    assert timeout["status"] == "inconsistent" and timeout["non_passing_gates"] == ["creator_history"]
+    with pytest.raises(ValueError, match="size_fraction"):
+        _review({"decision": "approved", "sizing": "full", "size_fraction": "0.5", "gates": _seven()})
+    with pytest.raises(ValueError, match="checklist"):
+        _review({"decision": "approved", "checklist": "eight_gate", "gates": _seven()})
+
+
+def test_a_gate_reported_as_passing_beyond_its_own_threshold_fails():
+    gates = _seven()
+    gates[3] = {"name": "concentration", "outcome": "pass", "value": "0.42", "threshold": "0.30",
+                "comparison": "at_most"}
+    gates[2] = {"name": "liquidity", "outcome": "pass", "value": "50000", "threshold": "25000",
+                "comparison": "at_least"}
+    result = review_consistency(_review({"decision": "approved", "checklist": "seven_gate", "gates": gates}))
+    assert result["non_passing_gates"] == ["concentration"]
+    assert "gate concentration reported pass beyond its own threshold" in result["reasons"]
+
+
+@pytest.mark.parametrize("value, threshold", [("NaN", "0.30"), ("0.42", "sNaN"), ("Infinity", "0.30"),
+                                              ("not-a-number", "0.30")])
+def test_a_compared_gate_needs_finite_decimal_value_and_threshold(value, threshold):
+    from connectors.external_account_observability import trading_service as svc
+
+    gates = _seven()
+    gates[3] = {"name": "concentration", "outcome": "pass", "value": value, "threshold": threshold,
+                "comparison": "at_most"}
+    bad = base("review", provider_event_id="evt-nan", policy_id="seven-gate", policy_version="v3",
+               details={"decision": "approved", "checklist": "seven_gate", "gates": gates})
+    with pytest.raises(ValueError):
+        TradingObservation.model_validate(bad)
+    # One unreadable gate rejects only its own report; the rest of the batch is stored.
+    out = _run(svc.ingest_batch(T, [bad, base(provider_event_id="evt-ok")]))
+    assert out["counts"] == {"invalid": 1, "accepted": 1}
+
+
+def test_orders_report_their_protection_and_a_required_stop_must_be_broker_held():
+    from connectors.external_account_observability.trading import order_protection
+
+    def order(**details):
+        d = {"order_id": "o-1", "status": "open", "side": "buy", "quantity": "10", **details}
+        return TradingObservation.model_validate(base("order", market_family="brokerage", details=d,
+                                                      route=[], instrument={"asset_class": "stock", "symbol": "AAPL"}))
+
+    held = order(stop={"kind": "broker_held", "stop_order_id": "s-1", "stop_price": "180"}, protection_required=True)
+    assert review_consistency(held) == {"status": "consistent", "reasons": [], "protection": "broker_held"}
+    intended = order(stop={"kind": "intended", "stop_price": "180"}, protection_required=True)
+    assert order_protection(intended)["status"] == "inconsistent"
+    assert order_protection(order())["protection"] == "none"
+    assert order_protection(order())["status"] == "consistent"  # reported, not judged
+    with pytest.raises(ValueError, match="protection_required"):
+        order(protection_required="yes")
+
+
 # ── Intake ─────────────────────────────────────────────────────────────────
 
 def test_intake_resolves_route_stores_once_and_projects():
@@ -675,3 +765,245 @@ def test_agent_reports_carry_the_agent_into_the_silver_projection_properties():
     assert len(bronze) == 1
     # The Silver projector reads properties.agentId; context.agentId alone is not enough.
     assert bronze[0]["payload"]["properties"]["agentId"] == "sniper-1"
+
+
+def test_a_report_an_erasure_covers_is_not_stored_again():
+    from connectors.external_account_observability import trading_service as svc
+    from governance.consent.erasure_fence import record_erasure_markers
+
+    # user-7 was erased after this activity; a provider replays the old report.
+    _run(record_erasure_markers(T, user_id="user-7", anonymous_id=None, submitted_at="2026-12-21T00:00:00Z"))
+    replay = _run(svc.ingest_one(T, base()))
+    assert (replay.status, replay.reason) == ("consent_denied", "subject_erased")
+    assert not _IN_MEMORY_STORES.get("trading_observations")
+    # Activity observed after the erasure is new data.
+    later = _run(svc.ingest_one(T, base(provider_event_id="evt-later", observed_at="2026-12-22T09:00:00Z")))
+    assert later.status == "accepted"
+
+
+# ── Reconciliation ─────────────────────────────────────────────────────────
+
+def _broker(kind, eid, at, details, **over):
+    return base(kind, provider="alpaca", provider_event_id=eid, observed_at=at, market_family="brokerage",
+                route=[], instrument={"asset_class": "stock", "symbol": "AAPL"}, quote_asset="USD",
+                details=details, **over)
+
+
+def test_reconciliation_matches_fills_to_orders_and_names_each_issue():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    held = {"kind": "broker_held", "stop_order_id": "s-1", "stop_price": "180"}
+    reports = [
+        _broker("order", "o1-new", "2026-12-20T14:00:00Z", {"order_id": "o-1", "status": "open", "side": "buy",
+                                                             "quantity": "10"}),
+        # The newer report of the same order wins.
+        _broker("order", "o1-filled", "2026-12-20T14:05:00Z", {"order_id": "o-1", "status": "filled", "side": "buy",
+                                                               "quantity": "10", "stop": held,
+                                                               "protection_required": True}),
+        _broker("fill", "f1", "2026-12-20T14:01:00Z", {"order_id": "o-1", "quantity": "4", "price": "190", "fee": "0.5"}),
+        _broker("fill", "f2", "2026-12-20T14:02:00Z", {"order_id": "o-1", "quantity": "6", "price": "190", "fee": "0.25"}),
+        _broker("order", "o2", "2026-12-20T15:00:00Z", {"order_id": "o-2", "status": "filled", "side": "buy",
+                                                        "quantity": "5", "protection_required": True}),
+        _broker("fill", "f3", "2026-12-20T15:01:00Z", {"order_id": "o-2", "quantity": "3", "price": "191"}),
+        _broker("order", "o3", "2026-12-20T16:00:00Z", {"order_id": "o-3", "status": "open", "side": "sell",
+                                                        "quantity": "2"}),
+        _broker("fill", "f4", "2026-12-20T16:01:00Z", {"order_id": "o-3", "quantity": "3", "price": "192"}),
+        _broker("fill", "f5", "2026-12-20T16:02:00Z", {"order_id": "o-9", "quantity": "1", "price": "192"}),
+        _broker("fill", "f6", "2026-12-20T16:03:00Z", {"order_id": "o-2", "quantity": "1", "price": "191"},
+                mode="paper"),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    assert view["state"] == "available"
+    by_id = {o["order_id"]: o for o in view["orders"]}
+    o1 = by_id["o-1"]
+    assert (o1["status"], o1["quantity"], o1["filled_quantity"], o1["fills"]) == ("filled", "10", "10", 2)
+    assert o1["fees"] == {"USD": "0.75"} and o1["issues"] == []
+    assert o1["protection"] == {"kind": "broker_held", "stop_order_id": "s-1", "required": True}
+    assert set(by_id["o-2"]["issues"]) == {"status_says_filled_but_fills_short", "protection_missing",
+                                           "fills_in_another_mode"}
+    assert set(by_id["o-3"]["issues"]) == {"overfilled", "fills_complete_but_status_open"}
+    assert view["orphan_fills"] == 1 and view["issues"]["orphan_fills"] == 1
+    # Fees are per mode, never summed across modes.
+    assert view["fees_by_mode"] == {"live": {"USD": "0.75"}}
+
+
+def test_reconciliation_keeps_quantities_and_fees_within_one_mode():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    reports = [
+        # A live order whose only fill was reported in paper mode.
+        _broker("order", "o4", "2026-12-20T14:00:00Z", {"order_id": "o-4", "status": "open", "side": "buy",
+                                                        "quantity": "10"}),
+        _broker("fill", "f7", "2026-12-20T14:01:00Z", {"order_id": "o-4", "quantity": "10", "price": "190",
+                                                       "fee": "1"}, mode="paper"),
+        # A live and a paper order that share an order ID stay two orders.
+        _broker("order", "o5-live", "2026-12-20T15:00:00Z", {"order_id": "o-5", "status": "filled", "side": "buy",
+                                                             "quantity": "2"}),
+        _broker("order", "o5-paper", "2026-12-20T15:00:30Z", {"order_id": "o-5", "status": "filled", "side": "buy",
+                                                              "quantity": "3"}, mode="paper"),
+        _broker("fill", "f8", "2026-12-20T15:01:00Z", {"order_id": "o-5", "quantity": "2", "price": "190",
+                                                       "fee": "0.5"}),
+        _broker("fill", "f9", "2026-12-20T15:02:00Z", {"order_id": "o-5", "quantity": "3", "price": "190",
+                                                       "fee": "0.25"}, mode="paper"),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    by = {(o["order_id"], o["mode"]): o for o in view["orders"]}
+    o4 = by[("o-4", "live")]
+    assert (o4["filled_quantity"], o4["fills"], o4["fees"]) == ("0", 0, {})
+    assert o4["issues"] == ["fills_in_another_mode"]
+    live5, paper5 = by[("o-5", "live")], by[("o-5", "paper")]
+    assert (live5["filled_quantity"], live5["fees"], live5["issues"]) == ("2", {"USD": "0.5"}, [])
+    assert (paper5["filled_quantity"], paper5["fees"], paper5["issues"]) == ("3", {"USD": "0.25"}, [])
+    # A fill naming an order in another mode is a cross-mode reference, not an orphan.
+    assert view.get("orphan_fills", 0) == 0
+    assert view["fees_by_mode"] == {"live": {"USD": "0.5"}, "paper": {"USD": "1.25"}}
+
+
+def test_reconciliation_window_portfolio_consent_and_unavailable(monkeypatch):
+    from datetime import datetime, timezone
+
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    order = {"order_id": "o-1", "status": "open", "side": "buy", "quantity": "1"}
+    _run(svc.ingest_batch(T, [
+        _broker("order", "early", "2026-12-01T10:00:00Z", {**order, "order_id": "o-early"}),
+        _broker("order", "late", "2026-12-20T10:00:00Z", order),
+        _broker("order", "other-pf", "2026-12-20T11:00:00Z", {**order, "order_id": "o-pf"}, portfolio_id="pf-2"),
+    ]))
+    window = _run(reconcile_orders(T, "user-7", after=datetime(2026, 12, 10, tzinfo=timezone.utc)))
+    assert sorted(o["order_id"] for o in window["orders"]) == ["o-1", "o-pf"]
+    assert window["window"]["from_exclusive"].startswith("2026-12-10")
+    one = _run(reconcile_orders(T, "user-7", portfolio_id="pf-2"))
+    assert [o["order_id"] for o in one["orders"]] == ["o-pf"]
+    # Consent revoked after intake: every row is suppressed, never shown.
+    REVOKED.add(("user-7", "financial_activity"))
+    hidden = _run(reconcile_orders(T, "user-7"))
+    assert hidden["state"] == "suppressed" and hidden["orders"] == [] and hidden["suppressed"] == 3
+    REVOKED.clear()
+    assert _run(reconcile_orders(T, "nobody"))["state"] == "empty"
+
+    async def broken(*_a, **_k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(svc.repo(), "newest_observed", broken)
+    assert _run(reconcile_orders(T, "user-7"))["state"] == "unavailable"
+
+
+def test_reconciliation_route_validates_its_window(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from connectors.external_account_observability import trading_routes as routes
+
+    monkeypatch.setattr(routes, "require_permission", lambda request, perm: None)
+    monkeypatch.setattr(routes, "active_tenant_id", lambda request: T)
+    request = SimpleNamespace()
+    for bad in ({"from_": "2026-12-01"}, {"to": "yesterday"},
+                {"from_": "2026-12-02T00:00:00Z", "to": "2026-12-01T00:00:00Z"}):
+        with pytest.raises(HTTPException) as err:
+            _run(routes.profile_trading_reconciliation("user-7", request, **{"portfolio_id": None, "from_": None,
+                                                                             "to": None, **bad}))
+        assert err.value.status_code == 422
+    ok = _run(routes.profile_trading_reconciliation("user-7", request, portfolio_id=None,
+                                                    from_="2026-12-01T00:00:00Z", to=None))
+    assert ok["data"]["state"] == "empty"
+
+
+def test_a_pending_projection_is_not_finished_after_an_erasure(monkeypatch):
+    from connectors.external_account_observability import trading_service as svc
+    from governance.consent.erasure_fence import record_erasure_markers
+
+    real_graph = svc._project_graph
+
+    async def failing_graph(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(svc, "_project_graph", failing_graph)
+    first = _run(svc.ingest_one(T, base()))
+    assert first.status == "accepted"
+    monkeypatch.setattr(svc, "_project_graph", real_graph)
+    # The subject is erased while the stored report's projection is pending.
+    _run(record_erasure_markers(T, user_id="user-7", anonymous_id=None, submitted_at="2026-12-21T00:00:00Z"))
+    retry = _run(svc.ingest_one(T, base()))
+    assert (retry.status, retry.reason) == ("consent_denied", "subject_erased")
+    assert _IN_MEMORY_STORES["trading_observations"][first.observation_id]["projection"] == {"spine": True}
+
+
+def test_reconciliation_orders_by_instant_and_keeps_exact_amounts():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    big = "1000000000000.000000000000000001"
+    held = {"kind": "broker_held", "stop_order_id": 123, "stop_price": "180"}
+    reports = [
+        # Three hours earlier than o-b despite sorting later as text.
+        _broker("order", "oa", "2026-12-20T20:00:00+14:00", {"order_id": "o-a", "status": "open", "side": "buy",
+                                                              "quantity": "1"}),
+        _broker("order", "ob", "2026-12-20T09:00:00Z", {"order_id": "o-b", "status": "filled", "side": "buy",
+                                                         "quantity": big, "stop": held}),
+        _broker("fill", "fb", "2026-12-20T09:01:00Z", {"order_id": "o-b", "quantity": big, "price": "1",
+                                                        "fee": big}),
+    ]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"accepted": len(reports)}
+    view = _run(reconcile_orders(T, "user-7"))
+    assert [o["order_id"] for o in view["orders"]] == ["o-b", "o-a"]
+    ob = view["orders"][0]
+    assert (ob["filled_quantity"], ob["fees"], ob["issues"]) == (big, {"USD": big}, [])
+    # A numeric broker stop ID is returned as a string, as the web client expects.
+    assert ob["protection"]["stop_order_id"] == "123"
+
+
+def test_a_decimal_beyond_the_supported_precision_is_invalid():
+    from connectors.external_account_observability import trading_service as svc
+
+    too_many_digits = "1" * 41
+    tiny = "1E-41"
+    huge = "1E+41"
+    reports = [_broker("order", f"o-{i}", "2026-12-20T09:00:00Z", {"order_id": f"o-{i}", "status": "open",
+                                                                   "side": "buy", "quantity": q})
+               for i, q in enumerate([too_many_digits, tiny, huge, "1" * 40])]
+    out = _run(svc.ingest_batch(T, reports))
+    assert out["counts"] == {"invalid": 3, "accepted": 1}
+
+
+def test_a_null_size_fraction_is_treated_as_omitted():
+    from connectors.external_account_observability import trading_service as svc
+
+    gate = {"name": "g1", "outcome": "pass"}
+    review = base("review", provider_event_id="rv-null", policy_id="seven-gate", policy_version="v3",
+                  details={"decision": "approved",
+                                                                  "gates": [gate], "sizing": "full",
+                                                                  "size_fraction": None})
+    out = _run(svc.ingest_batch(T, [review, base(provider_event_id="after-null")]))
+    assert out["counts"] == {"accepted": 2}
+
+
+def test_reconciliation_marks_amounts_stored_beyond_the_bound_indeterminate():
+    from connectors.external_account_observability import trading_service as svc
+    from identity.profile.trading import reconcile_orders
+
+    _run(svc.ingest_batch(T, [
+        _broker("order", "oi", "2026-12-20T09:00:00Z", {"order_id": "o-i", "status": "filled", "side": "buy",
+                                                         "quantity": "1"}),
+        _broker("fill", "fi", "2026-12-20T09:01:00Z", {"order_id": "o-i", "quantity": "1", "price": "1",
+                                                        "fee": "1"}),
+    ]))
+    # A row stored before intake bounded amounts.
+    long_amount = "1.00000000000000000000000000000000000000001"
+    for row in _IN_MEMORY_STORES["trading_observations"].values():
+        if row["kind"] == "fill":
+            row["details"] = {**row["details"], "quantity": long_amount, "fee": long_amount}
+    view = _run(reconcile_orders(T, "user-7"))
+    order = view["orders"][0]
+    assert order["filled_quantity"] is None and order["fees"] == {}
+    assert order["issues"] == ["amounts_indeterminate"]
+    assert view["fees_incomplete_modes"] == ["live"] and view["fees_by_mode"] == {}

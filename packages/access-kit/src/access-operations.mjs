@@ -41,11 +41,13 @@ import {
   getAgentTrading,
   getTradingActivity,
   getTradingCoverage,
+  getTradingReconciliation,
   searchTradingPlatforms,
   tradingClassifyInput,
   tradingCoverageInput,
   tradingEntityInput,
   tradingPlatformsInput,
+  tradingReconciliationInput,
 } from './trading-reads.mjs';
 import {
   getProfile360,
@@ -671,6 +673,17 @@ const definitions = [
     delegated: false,
     input: tradingEntityInput,
     call: (input, env) => getAgentTrading(input, env),
+  },
+  {
+    id: 'trading.reconciliation',
+    description: 'Reconcile an entity\'s reported orders with their reported fills over an optional window (from, to; optional portfolio): quantity against filled, fees by asset, the broker-held protective stop and its order ID, and named issues such as overfilled, fills short of a filled status, missing protection and fills naming no reported order. Modes are never summed; amounts are as reported.',
+    api: 'GET /v1/profile/{entity_id}/trading-reconciliation',
+    owner: 'trading_observability',
+    cli: 'aether trading reconciliation',
+    mcp: 'trading_reconciliation',
+    delegated: false,
+    input: tradingReconciliationInput,
+    call: (input, env) => getTradingReconciliation(input, env),
   },
   {
     id: 'trading.coverage',

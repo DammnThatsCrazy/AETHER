@@ -317,13 +317,15 @@ class DunePollingWorker:
     async def _refresh_platform_labels(self) -> list[dict]:
         """Hourly trading platform label refresh (WO-18).
 
-        Only with ``FEATURE_TRADING_PLATFORM_LABELS`` and a live ``DUNE_BACKEND``.
+        Only with ``FEATURE_TRADING_OBSERVABILITY``, ``FEATURE_TRADING_PLATFORM_LABELS``
+        and a live ``DUNE_BACKEND``.
         Each feed uses its own credential: a tenant feed the tenant's dune
         connector key, the Olympus feed the operator ``DUNE_API_KEY``.
         """
         from config.settings import settings
 
-        if not settings.trading_observability.platform_labels_enabled or not _is_live():
+        trading = settings.trading_observability
+        if not (trading.enabled and trading.platform_labels_enabled) or not _is_live():
             return []
         from connectors.dune_feeder import platform_labels
 

@@ -22,6 +22,17 @@ export const ROUTE_ROLES = Object.freeze([
 
 export const tradingEntityInput = z.object({ entity_id: id('Entity IDs') }).strict();
 
+// An ISO-8601 instant with a timezone; the server rejects anything else.
+const instant = z.string().min(10).max(40)
+  .regex(/^\d{4}-\d{2}-\d{2}T[^\s]+(Z|[+-]\d{2}:\d{2})$/, 'Use an ISO-8601 instant with a timezone.');
+
+export const tradingReconciliationInput = z.object({
+  entity_id: id('Entity IDs'),
+  portfolio_id: id('Portfolio IDs').optional(),
+  from: instant.optional(),
+  to: instant.optional(),
+}).strict();
+
 export const tradingCoverageInput = z.object({
   days: z.number().int().min(1).max(90).optional(),
 }).strict();
@@ -74,6 +85,12 @@ export async function getTradingActivity(input, env = process.env) {
 export async function getAgentTrading(input, env = process.env) {
   const result = await requestAether(`/v1/profile/${enc(input.entity_id)}/agent/trading`, undefined, env);
   return pass(result, `/agents/${enc(input.entity_id)}#trading`);
+}
+
+export async function getTradingReconciliation(input, env = process.env) {
+  const result = await requestAether(`/v1/profile/${enc(input.entity_id)}/trading-reconciliation`,
+    { portfolio_id: input.portfolio_id, from: input.from, to: input.to }, env);
+  return pass(result, `/users/${enc(input.entity_id)}?tab=trading`);
 }
 
 export async function getTradingCoverage(input, env = process.env) {

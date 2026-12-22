@@ -29,8 +29,25 @@ export interface TradingActivityItem {
   readonly principal?: { readonly kind: string; readonly id: string } | null | undefined;
   readonly instrument?: string | null | undefined;
   readonly route: readonly TradingActivityRouteStep[];
-  readonly consistency?: { readonly status: string } | null | undefined;
+  readonly consistency?: {
+    readonly status: string;
+    readonly reasons?: readonly string[] | undefined;
+    /** Orders: what protected it, as reported. */
+    readonly protection?: string | undefined;
+    /** Reviews that name a checklist: gates left out and gates waived by reduced sizing. */
+    readonly checklist?: {
+      readonly name: string;
+      readonly missing_gates?: readonly string[] | undefined;
+      readonly reduced_sizing_for?: readonly string[] | undefined;
+    } | undefined;
+  } | null | undefined;
 }
+
+const PROTECTION_LABEL: Readonly<Record<string, string>> = {
+  broker_held: 'Broker-held stop',
+  intended_only: 'Intended stop only',
+  none: 'No stop reported',
+};
 
 export interface TradingActivityProps {
   readonly state: TradingActivityState;
@@ -107,10 +124,28 @@ export function TradingActivity({
               <Badge size="sm" variant={MODE_VARIANT[item.mode] ?? 'default'}>{item.mode}</Badge>
               <Badge size="sm">{item.market_family.replace(/_/g, ' ')}</Badge>
               {item.instrument && <span className="font-mono text-xs text-text-secondary">{item.instrument}</span>}
+              {item.consistency?.protection && (
+                <Badge size="sm" variant={item.consistency.protection === 'broker_held' ? 'success' : 'warning'}>
+                  {PROTECTION_LABEL[item.consistency.protection] ?? item.consistency.protection}
+                </Badge>
+              )}
+              {item.consistency?.checklist?.reduced_sizing_for?.length ? (
+                <Badge size="sm" variant="warning">Reduced sizing</Badge>
+              ) : null}
               {item.consistency?.status === 'inconsistent' && (
-                <Badge size="sm" variant="danger">Approved with failing gate</Badge>
+                <Badge size="sm" variant="danger">
+                  {item.kind === 'order' ? 'Protection missing' : 'Approved with failing gate'}
+                </Badge>
               )}
             </div>
+            {item.consistency?.status === 'inconsistent' && item.consistency.reasons?.length ? (
+              <p className="text-xs text-danger">{item.consistency.reasons.join('; ')}</p>
+            ) : null}
+            {item.consistency?.checklist?.missing_gates?.length ? (
+              <p className="text-xs text-text-secondary">
+                Gates not reported: {item.consistency.checklist.missing_gates.map(humanizeTradingKind).join(', ')}
+              </p>
+            ) : null}
             <TradingRoute route={item.route} />
             <div className="text-xs text-text-muted">
               {item.provider} · {new Date(item.observed_at).toLocaleString()} · as {item.roles.join(', ')}
