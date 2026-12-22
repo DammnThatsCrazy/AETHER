@@ -13,7 +13,7 @@ source_hashes:
   "services/api/alembic/versions/20261010_economic_operation_journey_refs.py": "sha256:78479dca594fb9ac8f2ce19f317de933afae3ed1211d8c0c45120c9b023ea87a"
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:046332f64607ae9386920c84823ce166f1c180eacb369c0a79a66f337a56b97e"
   "services/api/journeys/measurement/routes/journeys.py": "sha256:4203ba52b7e4c5aabc7b475e4ab21161ae6d1fddefa58472f5cd333db56e4ed7"
-  "services/api/journeys/measurement/routes/kyber.py": "sha256:c5099fa9fda2a8158cb896ce583a0f56d7c1b12d03def1c780f5f046a50253a2"
+  "services/api/journeys/measurement/routes/kyber.py": "sha256:35ef72b9b776c31a6d8fbb1767e653310ef47d23a43b9a674f1c8324ca0269bd"
 ---
 
 # Release Readiness — Unified Canonical Journey

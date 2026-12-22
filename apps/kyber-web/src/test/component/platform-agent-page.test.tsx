@@ -57,4 +57,12 @@ describe('PlatformAgentPage', () => {
     expect(await screen.findByRole('button', { name: 'Connect the agent' })).toBeInTheDocument();
     expect(screen.getByText('Nothing is waiting for you')).toBeInTheDocument();
   });
+
+  it('says so when the changes cannot be loaded, never that nothing is waiting', async () => {
+    renderWithAuth(<PlatformAgentPage />, {
+      extraRoutes: { [`${BASE}/actions`]: { status: 503, body: { detail: 'Aether is unavailable' } }, [`${BASE}/keys`]: { body: { data: [] } } },
+    });
+    expect(await screen.findByText('Aether is unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing is waiting for you')).not.toBeInTheDocument();
+  });
 });

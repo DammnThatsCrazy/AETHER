@@ -11,7 +11,7 @@ source_files:
   - services/api/graph/interop/admin_routes.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/graph/interop/admin_routes.py": "sha256:78450d2b09b0966cfc8e5464a9c32578466a8fa9c31247f8a88b6b51291c6bc5"
+  "services/api/graph/interop/admin_routes.py": "sha256:90693ece6205f662c074f9ad08fd0649c9f93b6ba10ac5e790f2cf9bb6479448"
   "services/api/graph/interop/correlation.py": "sha256:cb3c51e9093df2475a788a6fa98544b54bd8b9b6524a8980b19c2211aac1364d"
 ---
 

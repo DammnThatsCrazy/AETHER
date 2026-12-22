@@ -142,6 +142,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/kyber-graph` | operator topology | yes | A | A | A | A | I | `kyber-graph-page.test.tsx` |
 | `/tenant-mirror` | tenant mirror | yes | I | A | A | A | A | `tenant-mirror-page.test.tsx` |
 | `/kyber-exceptions` | exception queue | yes | A | A | A | A | A | `kyber-exceptions-page.test.tsx` |
+| `/platform-agent` | platform agent approvals, history and key | yes | I | A | A | A | A | `platform-agent-page.test.tsx` |
 | `/kyber-commands` | governed commands | yes | A | A | A | A | A | `kyber-commands-page.test.tsx` |
 | `/reliability` | services, queues, incidents, SLOs | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/journey-health` | journey pipeline health | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
@@ -206,15 +207,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 177 data-bearing route patterns above: 86 Aether and
-91 Kyber routes.
+The denominator is the 178 data-bearing route patterns above: 86 Aether and
+92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 177 (21.5%) | tracked for every route |
-| Empty-state assertions | 160 / 177 (90.4%) | at least 90% overall |
-| Error/unavailable assertions | 141 / 177 (79.7%) | 100% of critical routes |
-| Populated-state assertions | 73 / 177 (41.2%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 178 (21.3%) | tracked for every route |
+| Empty-state assertions | 161 / 178 (90.4%) | at least 90% overall |
+| Error/unavailable assertions | 142 / 178 (79.8%) | 100% of critical routes |
+| Populated-state assertions | 74 / 178 (41.6%) | tracked for every route |
 | Critical routes with both empty and error assertions | 71 / 71 (100%) | 71 / 71 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
