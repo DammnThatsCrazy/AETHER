@@ -24,7 +24,8 @@ from intelligence.agent_behavior.responsibility import decompose
 from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_EVENTS, EXECUTION_EVENTS
 from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
-READ_MODEL_VERSION = "1"
+#: 2: actions that reuse an order ID are told apart; daily limits hold per currency.
+READ_MODEL_VERSION = "2"
 
 
 def _section(state: str, data: Any, reason: Optional[str] = None) -> dict[str, Any]:

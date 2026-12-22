@@ -744,6 +744,36 @@ tables — run Alembic migrations first in hosted modes). Disable by clearing
 the flags and restarting; registry data is preserved. See
 `docs/reference/source-of-truth/EXTERNAL_AGENT_TELEMETRY_PLANE.md` for the full runbook.
 
+### Recheck stored permission findings
+
+When the agent permission check changes, a finding stored by the earlier check
+stays in `risk_signals` and keeps counting in the agent's risk. Its
+`detector_version` differs from `AUTHORITY_VERSION` in
+`services/api/intelligence/risk360/agent_behavior_signals.py`. Run this once per
+tenant after deploying such a change, from `services/api`, with the environment's
+own settings:
+
+```bash
+python -m intelligence.agent_behavior.recompute --tenant <tenant>
+python -m intelligence.agent_behavior.recompute --tenant <tenant> --apply
+```
+
+1. Back up `risk_signals`: `--apply` deletes the earlier findings that the
+   current check no longer makes.
+2. The first command only counts. `superseded` is the number of earlier findings.
+3. The second runs each agent's normal behavior pass, removes those findings and
+   assesses the agent again. It reports `removed`, `confirmed` and
+   `not_rechecked`.
+4. `not_rechecked` findings stay, with their earlier version, because the read
+   could not reach their events or all of that day's earlier spends. A person has
+   to judge them.
+
+Earlier assessments stay as history. Both commands are safe to run again.
+Behavior snapshots and Value 360 activity need nothing: snapshots do not hold
+permission results, and Value 360 activity is computed on every read. A fund
+trace stored before transfers were followed by ID shows `partial: null`; run the
+trace again to replace it.
+
 The catalog observer is independent from tenant telemetry collection. It reads
 the public xAI Marketplace JSON-LD index every six hours by default (override
 with `AETHER_AGENT_MARKETPLACE_CATALOG_POLL_SECONDS`, bounded 900–86400

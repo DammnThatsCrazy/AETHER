@@ -133,7 +133,7 @@ async def test_a_reply_that_names_no_model_uses_the_requested_one(): ...
 
 ### Task 5: Recompute and evidence (WO-81)
 
-- [ ] List the stored results these repairs change: behavior snapshots, risk assessments, Value 360 activity. Raise their version numbers so old results are not read as new.
-- [ ] Recompute them on local synthetic data and record before and after. Write the steps for other environments; running them there needs a separate go-ahead.
-- [ ] Run the packaged checks. Expected: R05, R06, R09, the flow probe and the model probe pass; no check that passed before fails.
+- [x] List the stored results these repairs change: behavior snapshots, risk assessments, Value 360 activity. Raise their version numbers so old results are not read as new.
+- [x] Recompute them on local synthetic data and record before and after. Write the steps for other environments; running them there needs a separate go-ahead.
+- [x] Run the packaged checks. Expected: R05, R06, R09, the flow probe and the model probe pass; no check that passed before fails.
 - [ ] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.
