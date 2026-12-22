@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:7a90e1f7cb0ca2587a6625c604b48dbdd114dcd1ae3f4814ea66e821f3acde3d"
+  "apps/aether-web/src/": "sha256:c2a79be10a41e0afc373d7aca01b9d2baeb577bacee1ca9c1af010252cd3e896"
   "apps/kyber-web/src/": "sha256:3172c938ed1683e5092c13bd2a5c99b42d6453e8a084ccfb960045a65dbdcb62"
-  "packages/ui/core/src/": "sha256:a21e37882edc66f044b369913be0b05f3b04e2f527a2f27dfe531ddf8ced0dfb"
+  "packages/ui/core/src/": "sha256:9eb2e583c0bd7f6b88c09dc89c535933672ba17898d42afb487939b796260f86"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -177,7 +177,6 @@ the root.
 - **Execution explain** (Workstream E, `/executions/:actionId?run=`) — one action's runtime story from `GET /v1/executions/{id}/explain` (`features/executions/`): who asked and from which device, attempts in retry order with each value's grade (observed, declared, unavailable), the device a call ran on, the call it retried and any separate client account, a total that says "partial" instead of showing a number when an attempt or its cost may be missing, and the gaps. A missing `run` or a failed read shows a reason, never an empty page. Agent 360 links each recent execution that has a run.
 - **Case Evidence** (WO-17, `/work-evidence`, gated on the `work_evidence_enabled` capability) — agent work on payment exceptions checked against the tenant's own records: the pilot scorecard and its gates, the case list, and per case the evidence packet (graded facts, missing evidence, contradictions, digest), each agent attempt's evaluator and scope verdicts, case-tool and annotation reviews, handling time and costs. An admin can annotate a verdict or authorize a signed summary; JSON and CSV exports download with the caller's credentials. Aether never runs, approves or pays. `?case=<id>` opens one case. Agent 360 adds a "Work evidence" panel and run evidence a "Work evidence for this run" section (`features/work-evidence/work-attempts-panel.tsx`, reading `/v1/work-evidence/{agents/:ref,runs/:id}/attempts`): each attempt links to its case with the reviewer's verdict and a tally; both render nothing while the capability is off.
 - **Trading platforms** (WO-18, `/settings/integrations/trading-platforms`, gated on the `trading_observability_enabled` capability) — the coverage dashboard (7/30/90-day classification and attribution rates as returned by `/v1/observability/external-accounts/trading-observations/coverage`), platform search, and the Dune private-label setup (save, refresh now, hourly start/stop, revoke, and a per-query roll back enabled only while the hourly refresh is stopped). Profile "Trading & DeFi" (`?tab=trading` aliases `defi`) and the Agent 360 `#trading` card render reported trading activity through `TradingActivity` (`@aether/ui-core`), with each order's reported protection (broker-held stop, intended only, none), reduced sizing and gates a seven-gate checklist left out; the Profile tab adds an order reconciliation card (7/30/90-day or all-time window: filled against quantity, fees by asset, protective stop and named issues, from `GET /v1/profile/{id}/trading-reconciliation`), and the Agent 360 card counts unprotected orders and protection per mode; platform names show only with `trading_platform_labels_enabled`. Aether only observes trading here: nothing on these surfaces places, signs or moves anything (`features/trading/`, `pages/settings/integrations/trading-platforms.tsx`)
-- **Agent sessions import** (`/imports/agent-sessions`, linked from Imports; the server mounts `/v1/agent-sessions` only with `AGENT_SESSION_IMPORT_ENABLED`, development only) — a signed-in person checks a content-free agent session file (`POST /v1/agent-sessions/inspect`), sees what importing it would do, imports it with the inspected digest, and lists, opens or deletes their own sessions; the page shows the server's summary and gaps as returned and says so when import is turned off (`features/agent-sessions/`, `pages/imports/agent-sessions-page.tsx`)
 - **Continue-on-phone** — continuation creation, recent mobile activity, and resume surfaces backed by the `/v1/continuations` and `/v1/client-sync` planes (`features/continuation/`)
 
 **Kyber (internal operator console) contains:**
@@ -438,6 +437,12 @@ and graph stages the readiness checklist does not report show as not reported
 rather than in progress. The previous guided page remains at
 `/activation/guided`, and the operator implementation checklist at
 `/onboarding/implementation`.
+
+`/imports/agent-sessions` (development only) imports a content-free record of a
+coding-agent session. The page shows every field of the file and what importing
+it would do before it offers the import button, sends exactly the text that was
+inspected, and lists or deletes only the signed-in person's own sessions. Where
+`AGENT_SESSION_IMPORT_ENABLED` is off it says that import is turned off.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the

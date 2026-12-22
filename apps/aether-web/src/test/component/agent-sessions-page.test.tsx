@@ -25,7 +25,7 @@ const RECORD = {
 const SUMMARY = {
   session_ref: REF, agent_product: 'claude_code', agent_version: '2.1.0', environment: 'cloud', repository: 'acme/shop',
   started_at: RECORD.started_at, last_event_at: RECORD.last_event_at, ended: false, event_count: 3,
-  tools: [{ name: 'Bash', count: 7 }], programs: [{ name: 'pytest', count: 4 }], models: [], failures: 1,
+  tools: [{ name: 'Bash', count: 7 }], programs: [{ name: 'pytest', count: 4 }], models: ['claude-haiku-5-5'], failures: 1,
   after_failure: { same_tool: 1, other_tool: 0 }, permission_denied: 0, forks: { gave_up: 0, switched: 1 },
   test_results: { failed: 1, passed: 3, unknown: 0 }, pull_requests: [42], gaps: RECORD.gaps,
   expires_at: '2027-03-22T09:30:00.000Z',
@@ -107,6 +107,7 @@ describe('Agent sessions page', () => {
     expect(within(found).getByText(/Dec 22, 2026.*to.*Dec 22, 2026/)).toBeInTheDocument();
     expect(within(found).getByText(/2 tool calls have no recorded result/)).toBeInTheDocument();
     expect(within(found).getByText(/built-in tools were available is not recorded/i)).toBeInTheDocument();
+    expect(within(found).getByText('Models').nextSibling).toHaveTextContent('claude-haiku-5-5');
     expect(calls.map(call => call.method)).toEqual(['inspect']);
   });
 
@@ -116,6 +117,7 @@ describe('Agent sessions page', () => {
     await user.click(within(found).getByRole('button', { name: 'Show all 3 events' }));
     const events = within(found).getByRole('table', { name: 'Every event in the file' });
     expect(within(events).getAllByRole('row')).toHaveLength(4);
+    expect(within(found).getByRole('group', { name: 'Events, scrollable' })).toHaveAttribute('tabindex', '0');
     for (const text of [/programs: pytest, tail/, /duration_ms: 1200/, 'session_started']) {
       expect(within(events).getByText(text)).toBeInTheDocument();
     }
@@ -181,7 +183,7 @@ describe('Agent sessions page', () => {
   it.each([
     ['unchanged', 'This session is already imported. Importing it again changes nothing.', false],
     ['older_than_stored', 'You already imported a newer file for this session. This one will not replace it.', false],
-    ['conflict', 'This file does not match the session already imported, so it cannot be imported.', false],
+    ['conflict', 'This session conflicts with one already in Aether, so it cannot be imported.', false],
     ['replaced', 'This is a newer file for a session you already imported. It will replace the saved one.', true],
   ])('says when a file is %s', async (outcome, message, importable) => {
     would = outcome;
@@ -203,6 +205,45 @@ describe('Agent sessions page', () => {
     expect(screen.queryByRole('button', { name: 'Import this session' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the answer is lost', () => HttpResponse.error()],
+    ['the answer cannot be read', () => HttpResponse.json({ unexpected: true })],
+    ['the server fails', () => new HttpResponse(null, { status: 500 })],
+  ])('does not claim nothing changed when %s, and reloads the list', async (_, answer) => {
+    server.use(http.post(API, () => { saved = [SAVED]; return answer(); }));
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    expect(await screen.findByText(/not known whether this worked/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Imported sessions' })).toHaveTextContent('acme/shop');
+  });
+
+  it.each([
+    [401, /Sign in again/],
+    [403, /do not have permission/],
+  ])('explains a %i answer instead of calling it a lost connection', async (status, text) => {
+    server.use(http.post(`${API}/inspect`, () => HttpResponse.json({ detail: 'Permission required: write' }, { status })));
+    const user = open();
+    await user.upload(await screen.findByLabelText('Session file'), file());
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be reached/)).not.toBeInTheDocument();
+  });
+
+  it('keeps every fact about a saved session beside its repository on a phone', async () => {
+    saved = [SAVED];
+    open();
+    const table = await screen.findByRole('table', { name: 'Imported sessions' });
+    const [repository, ...others] = within(table).getAllByRole('columnheader');
+    expect(repository).toHaveTextContent('Repository');
+    // Wide screens give these their own column; a phone shows them in the first cell instead.
+    for (const name of ['Started', 'Events', 'Deleted automatically']) {
+      expect(others.find(header => header.textContent === name)).toHaveClass('hidden', 'md:table-cell');
+    }
+    const [first] = within(table).getAllByRole('cell');
+    expect(first).toHaveTextContent(/acme\/shop.*Started Dec 22, 2026.*3 events.*Deleted automatically Mar 22, 2027/);
+    expect(within(table).getAllByRole('button')).toHaveLength(1);
+  });
+
   it('confirms before deleting a session', async () => {
     saved = [SAVED];
     const user = open();
@@ -214,6 +255,49 @@ describe('Agent sessions page', () => {
     await user.click(screen.getByRole('button', { name: 'Delete session' }));
     expect(await screen.findByText('No sessions imported yet')).toBeInTheDocument();
     expect(calls).toEqual([{ method: 'delete' }]);
+  });
+
+  it('checks the open file again once its session is deleted, so it can be imported', async () => {
+    saved = [SAVED];
+    would = 'unchanged';
+    const user = open();
+    const found = await inspect(user);
+    expect(within(found).queryByRole('button', { name: 'Import this session' })).not.toBeInTheDocument();
+    would = 'imported';
+    await user.click(await screen.findByRole('button', { name: /^Delete the session/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete session' }));
+    expect(await screen.findByRole('button', { name: 'Import this session' })).toBeEnabled();
+    expect(screen.queryByText(/already imported/)).not.toBeInTheDocument();
+    expect(screen.getByText('Session deleted.')).toBeInTheDocument();
+    expect(calls.map(call => call.method)).toEqual(['inspect', 'delete', 'inspect']);
+  });
+
+  it('moves keyboard focus to the result when the button that was used disappears', async () => {
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    const imported = await screen.findByText('Session imported.');
+    await waitFor(() => expect(document.activeElement).toContainElement(imported));
+    expect(document.activeElement).not.toBe(document.body);
+    await user.click(await screen.findByRole('button', { name: /^Delete the session/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete session' }));
+    const deleted = await screen.findByText('Session deleted.');
+    await waitFor(() => expect(document.activeElement).toContainElement(deleted));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('moves keyboard focus to the reason when an import fails', async () => {
+    server.use(http.post(API, () => new HttpResponse(null, { status: 500 })));
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    const reason = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toContainElement(reason));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('gives the empty list a hint that is dark enough to read', async () => {
+    open();
+    const hint = await screen.findByText('Choose a session file above to check it and import it.');
+    expect(hint).toHaveClass('text-text-secondary');
   });
 
   it('says why a session cannot be deleted', async () => {
@@ -242,6 +326,13 @@ describe('Agent sessions page', () => {
     const levels = screen.getAllByRole('heading').map(heading => Number(heading.tagName[1]));
     expect(levels[0]).toBe(1);
     levels.forEach((level, i) => expect(level - (levels[i - 1] ?? 0)).toBeLessThanOrEqual(1));
+  });
+
+  it('says when saved sessions cannot be loaded, and never calls that empty', async () => {
+    server.use(http.get(API, () => HttpResponse.json({ message: 'down' }, { status: 503 })));
+    open();
+    expect(await screen.findByText('Sessions could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText('No sessions imported yet')).not.toBeInTheDocument();
   });
 
   it('explains that import is turned off when the routes are missing', async () => {

@@ -55,6 +55,9 @@ _PREFIXES = {"if", "then", "else", "elif", "while", "until", "do", "{", "!"}
 _UNREADABLE = {"[[", "case", "select", "function"}     # their contents are not commands
 _WRAPPERS = {"env", "eval", "exec", "nice", "nohup", "sudo", "time", "timeout", "xargs"}  # run another program
 _SHELLS = {"bash", "sh", "zsh"}
+# Tools that run another program only after one of these words.
+_RUNNERS = {**dict.fromkeys(("hatch", "pdm", "pipenv", "pipx", "poetry", "uv"), {"run"}),
+            **dict.fromkeys(("bun", "npm", "pnpm", "yarn"), {"exec", "dlx", "x"})}
 
 
 def _tokens(command: str) -> tuple[list[tuple[str, str]], bool]:
@@ -147,7 +150,8 @@ def _read_command(command: str) -> _Command:
         if current and current[0] not in _DROPPED:
             calls.append(current)
             name = _program(current[0])
-            if name in _WRAPPERS or (name in _SHELLS and any(re.fullmatch(r"-\w*c\w*", w) for w in current[1:])):
+            if name in _WRAPPERS or (name in _SHELLS and any(re.fullmatch(r"-\w*c\w*", w) for w in current[1:])) \
+                    or _RUNNERS.get(current[0].rsplit("/", 1)[-1], set()) & set(current[1:]):
                 complete = False
         current = []
         if kind == "operator":
@@ -169,11 +173,17 @@ def read_programs(command: str) -> tuple[list[str], bool]:
     return [_program(call[0]) for call in read.calls[:limit]], read.complete and len(read.calls) <= limit
 
 
+# Options that make a runner list, compile or describe tests instead of running them.
+_NO_RUN = {"--version", "--help", "-h", "--collect-only", "--co", "--list", "--listTests", "--fixtures",
+           "--fixtures-per-test", "--markers", "--setup-only", "--setup-plan", "--no-run", "--dry-run", "--showConfig"}
+_NO_RUN_FOR = {"go": {"-c", "-list", "--list", "-n"}, "make": {"-n", "--just-print", "--recon", "-q", "--question"}}
+
+
 def _test_program(call: list[str]) -> Optional[str]:
     """The test runner this call starts, or None when it runs no tests."""
-    if {"--version", "--help", "-h", "--collect-only", "--co", "--list"} & set(call):
-        return None
     name, rest = _program(call[0]), call[1:]
+    if (_NO_RUN | _NO_RUN_FOR.get(name, set())) & {word.split("=", 1)[0] for word in rest}:
+        return None
     if name in ("python", "python3") and "-m" in rest:
         rest = rest[rest.index("-m") + 1:]
         name, rest = (rest[0], rest[1:]) if rest else ("", [])
@@ -198,7 +208,9 @@ def _test_result(read: _Command, payload: dict, succeeded: bool) -> str:
     """The tests' own result, or ``unknown`` when the shell's result is not theirs."""
     response = payload.get("tool_response")
     in_background = _dict(payload.get("tool_input")).get("run_in_background") or _dict(response).get("backgroundTaskId")
-    if in_background or payload.get("is_interrupt") or not read.complete or read.negated:
+    interrupted = payload.get("is_interrupt") or _dict(response).get("interrupted")
+    left_early = any(call[0] in ("exit", "return") for call in read.calls)
+    if in_background or interrupted or left_early or not read.complete or read.negated:
         return "unknown"
     if succeeded:
         return "passed" if set(read.joins) <= {"&&"} else "unknown"
@@ -331,8 +343,11 @@ def repository_name(url: str) -> Optional[str]:
 def _repository(cwd: Any) -> Optional[str]:
     if not isinstance(cwd, str) or not os.path.isdir(cwd):
         return None
-    result = subprocess.run(["git", "-C", cwd, "config", "--get", "remote.origin.url"],
-                            capture_output=True, text=True, timeout=2, check=False)
+    try:
+        result = subprocess.run(["git", "-C", cwd, "config", "--get", "remote.origin.url"],
+                                capture_output=True, text=True, timeout=2, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None              # the session still counts without its repository's name
     return repository_name(result.stdout)
 
 
@@ -548,7 +563,7 @@ def _export_command(session_ref: Optional[str], out: Optional[str], home: Path) 
     path = Path(out) if out else _folder(home) / f"{session_ref}.json"
     handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(handle, "w", encoding="utf-8") as file:
-        json.dump(record, file, indent=1)
+        json.dump(record, file)  # no indentation: export_record measured these bytes
     return str(path)
 
 

@@ -63,6 +63,14 @@ def _compare(row: dict, record: SessionRecord) -> SaveResult:
     if {k: v for k, v in stored.items() if k not in changing} != {k: v for k, v in new.items() if k not in changing}:
         raise RecordConflict
     before, after = stored["events"], new["events"]
+    if before == after:
+        # The same events: gaps only ever become known, so the newer file has more.
+        old, now_known = ({gap["kind"]: gap["count"] for gap in r["gaps"]} for r in (stored, new))
+        if all(now_known.get(kind, 0) >= count for kind, count in old.items()):
+            return "replaced"
+        if all(old.get(kind, 0) >= count for kind, count in now_known.items()):
+            return "older_than_stored"
+        raise RecordConflict
     if after[:len(before)] == before:
         return "replaced"
     if before[:len(after)] == after:

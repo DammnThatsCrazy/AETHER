@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestone 1 built on `development`, waiting for the owner's review; nothing else built**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; milestone 2 is waiting for the owner's review; nothing else built**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -523,11 +523,26 @@ Each step is a gate for the next:
 | Repeat delegation | People issuing a new independent instruction | People with a qualifying first one and a full repeat window |
 | Correction reach | Affected tasks that later used the corrected version | Affected tasks with an observed follow-up |
 
+### Session import check, 22 December 2026
+
+The file from that cloud session went through the agent sessions page of a local
+Aether.
+
+| Check | Result |
+| --- | --- |
+| Import it, then read it back | Stored record identical to the file, 27 events |
+| Import it again | Changes nothing |
+| Import a longer file for the same session | Replaces the saved one |
+| Import the first file after the longer one | The longer one stays |
+| Import the file with a prompt added | Refused; the prompt is not repeated or logged |
+| Read or delete it as another person | Not found |
+| Time added per hook, 100 calls on one cloud machine | Median 61 ms, slowest 100 ms |
+
 ## Decisions still open
 
 | Decision | Needed before |
 | --- | --- |
-| Review the session import plan and its five decisions | Building milestone 2 |
+| Review the built session import | Planning milestone 3 |
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register

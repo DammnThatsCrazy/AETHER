@@ -87,6 +87,22 @@ async def test_a_file_with_the_same_length_but_other_events_is_refused(store, pa
     assert (await store.get(TENANT, PERSON, first.session_ref, now=NOW))["record"] == first.as_dict()
 
 
+async def test_with_the_same_events_the_file_that_knows_of_more_gaps_is_the_newer_one(store, make_record):
+    def with_gaps(**counts):
+        record = make_record()
+        gaps = {gap["kind"]: gap["count"] for gap in record["gaps"]} | counts
+        record["gaps"] = [{"kind": kind, "count": count} for kind, count in sorted(gaps.items())]
+        return parse_record(encode(record), now=NOW)
+
+    older, newer = with_gaps(), with_gaps(recorder_error=2)
+    assert await store.save(TENANT, PERSON, older, now=NOW) == "imported"
+    assert await store.save(TENANT, PERSON, newer, now=NOW) == "replaced"
+    assert await store.save(TENANT, PERSON, older, now=NOW) == "older_than_stored"
+    assert (await store.get(TENANT, PERSON, newer.session_ref, now=NOW))["record"] == newer.as_dict()
+    with pytest.raises(RecordConflict):       # each knows of a gap the other lacks
+        await store.save(TENANT, PERSON, with_gaps(recorder_error=1, events_not_exported=1), now=NOW)
+
+
 async def test_a_file_that_changes_where_the_session_ran_is_refused(store, make_record):
     record = make_record()
     await store.save(TENANT, PERSON, parse_record(encode(record), now=NOW), now=NOW)
