@@ -17,6 +17,7 @@ from .memory_authorities import (
     SemanticEmbeddingMetadata,
     SemanticEmbeddingMetadataRepository,
 )
+from .fences import feature_fence_reason
 from .memory_records import SemanticMemoryRecord, SemanticMemoryRecordRepository
 from .models import SubjectType
 
@@ -187,57 +188,14 @@ async def create_observation(body: ObservationCreate, request: Request):
     ).to_dict()
 
 
-#: Signal-use matrix data categories a memory-plane write about a subject of
-#: this type draws on. Tenant fence raises on these categories govern the
-#: ``feature_generation`` use. Types with no person-level category (products,
-#: creatives, services, offers, features) map to none.
-SUBJECT_TYPE_CATEGORIES: dict[str, tuple[str, ...]] = {
-    "person": ("deterministic_identity",),
-    "profile": ("deterministic_identity", "pseudonymous"),
-    "account": ("account",),
-    "wallet": ("wallet",),
-    "agent": ("agent",),
-    "organization": ("organization",),
-    "campaign": ("attribution",),
-}
-
-
-def _subject_categories(subject_types) -> set[str]:
-    cats: set[str] = set()
-    for subject_type in subject_types:
-        value = getattr(subject_type, "value", subject_type)
-        cats.update(SUBJECT_TYPE_CATEGORIES.get(str(value), ()))
-    return cats
-
 
 async def _enforce_feature_fences(tenant: str, subject_types) -> None:
-    """Refuse a memory-plane write the tenant fenced against feature generation.
-
-    ``subject_types`` is ``None`` when the write's source memories could not be
-    resolved; then any tenant raise refuses the write, since it might cover
-    the subject. An unreadable fence store refuses it too (fail closed).
-    """
-    from governance.policy.fences import fence_resolver
-
-    try:
-        if subject_types is None:
-            if await fence_resolver.has_raises(tenant):
-                raise HTTPException(status_code=403, detail="fence_categories_unknown")
-            return
-        blocks = await fence_resolver.raised_blocks(
-            tenant_id=tenant, use="feature_generation",
-            data_categories=_subject_categories(subject_types),
-        )
-    except HTTPException:
-        raise
-    except Exception:  # noqa: BLE001 - an unreadable fence store fails closed
-        raise HTTPException(status_code=503, detail="fence_unavailable") from None
-    if any(v.reason == "fence_unavailable" for v in blocks.values()):
-        raise HTTPException(status_code=503, detail="fence_unavailable")
-    if blocks:
-        cat, verdict = sorted(blocks.items())[0]
-        raise HTTPException(status_code=403, detail=f"{verdict.reason}:{cat}")
-
+    """Refuse a memory-plane write the tenant fenced against feature generation."""
+    reason = await feature_fence_reason(tenant, subject_types)
+    if reason == "fence_unavailable":
+        raise HTTPException(status_code=503, detail=reason)
+    if reason is not None:
+        raise HTTPException(status_code=403, detail=reason)
 
 async def _memory_subject_types(tenant: str, subject_ref: str, memory_ids) -> Optional[set]:
     """Subject types of the exact source memories, or ``None`` if unresolved."""
