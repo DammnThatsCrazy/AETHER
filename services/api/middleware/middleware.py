@@ -35,6 +35,7 @@ from shared.context.request_context import (
     LEGACY_REQUEST_ID_HEADER,
     context_from_request,
 )
+from shared.auth import agent_run_pass
 from shared.auth.auth import (
     APIKeyTier, APIKeyValidator, JWTHandler, PlanTier, Role, TenantContext,
     legacy_tier_to_plan,
@@ -973,8 +974,13 @@ def register_middleware(app: FastAPI) -> None:
             # They get every service and skip the customer controls below
             # (burst limit, monthly quota/overage metering, ML extraction
             # budget). External tenants are unaffected.
-            if platform_operator:
+            # The same goes for a worker's per-run pass: its stop checks and
+            # reports are Aether's own calls, and a limit reached there would
+            # halt the customer's job.
+            aether_call = platform_operator or context.credential_class == agent_run_pass.CREDENTIAL_CLASS
+            if aether_call:
                 plan_tier = PlanTier.OMEGA
+            if platform_operator:
                 context.plan_tier = PlanTier.OMEGA
                 metrics.increment("platform_operator_request_total")
             request.state.plan_tier = plan_tier
@@ -995,7 +1001,7 @@ def register_middleware(app: FastAPI) -> None:
 
             # --- Burst RPM (per-plan, per-tenant) ---
             rl_result = None
-            if not platform_operator:
+            if not aether_call:
                 try:
                     rl_result = await registry.rate_limiter.check(
                         context.tenant_id, plan_tier,
@@ -1103,7 +1109,7 @@ def register_middleware(app: FastAPI) -> None:
                 access_tier_header = gate_result.access_tier
 
             # --- Monthly Quota (meters only, never blocks) ---
-            quota_engine = None if platform_operator else getattr(registry, "quota_engine", None)
+            quota_engine = None if aether_call else getattr(registry, "quota_engine", None)
             if quota_engine is not None:
                 try:
                     quota_result = await quota_engine.check_and_increment(
@@ -1911,6 +1917,10 @@ async def _authenticate_async(
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         token = auth_header[7:]
+        if token.startswith(agent_run_pass.PREFIX):
+            ctx = _resolve_agent_run_pass(request, token)
+            _remember_credential(request, token)
+            return ctx
         if request.headers.get("x-aether-access-surface") == "mcp_http" and token.count(".") == 2:
             from shared.auth.mcp_service_assertion import verify_mcp_service_assertion
 
@@ -1947,6 +1957,22 @@ async def _authenticate_async(
         return ctx
 
     raise UnauthorizedError("Missing API key or Bearer token")
+
+
+def _resolve_agent_run_pass(request: Request, token: str) -> TenantContext:
+    """Admit an agent worker's per-run pass to that run's own worker routes."""
+    tenant_id, run_id = agent_run_pass.verify(token)
+    route = getattr(request.state, "access_route_template", "")
+    if (
+        (request.method.upper(), route) not in _AGENT_WORKER_ROUTES
+        or request.scope["path"] != route.replace("{run_id}", run_id)
+    ):
+        raise ForbiddenError("Agent run pass is not valid for this route")
+    return TenantContext(
+        tenant_id=tenant_id,
+        permissions=[_AGENT_WORKER_PERMISSION],
+        credential_class=agent_run_pass.CREDENTIAL_CLASS,
+    )
 
 
 async def _resolve_mcp_oauth_token(token: str) -> TenantContext:

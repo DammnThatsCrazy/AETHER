@@ -5,9 +5,10 @@ Worker-side httpx client for the backend execution-bridge callback path:
 
     POST {AETHER_BACKEND_URL}/v1/agent/runs/{run_id}/status
 
-Authenticates with the worker service credential (AETHER_WORKER_TOKEN), which
-must carry the ``agent:run_update`` permission — ordinary operator tokens are
-rejected by the backend so workers cannot be spoofed.
+Authenticates with the pass the backend puts in each job, which speaks for that
+run only, so one worker can serve every tenant. A job without a pass falls back
+to AETHER_WORKER_TOKEN, a key holding only ``agent:run_update``. Ordinary
+operator tokens are rejected by the backend so workers cannot be spoofed.
 
 Fail-safe by design: transient transport errors and 5xx responses are retried
 with backoff, and the client NEVER raises out of ``post_run_status`` — a
@@ -20,6 +21,7 @@ but a clear answer raises, so a step never runs on past a stop it cannot see.
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import time
@@ -178,9 +180,18 @@ class BackendRunClient:
 _client: BackendRunClient | None = None
 
 
-def get_backend_client() -> BackendRunClient:
-    """Process-wide client (reads env once; workers restart to reconfigure)."""
+def get_backend_client(run_pass: str = "") -> BackendRunClient:
+    """Client for one job (settings are read once; workers restart to reconfigure).
+
+    ``run_pass`` is the credential the backend put in the job. It speaks for that
+    run only, so each job gets its own client. ``AETHER_WORKER_TOKEN`` is used
+    only for a job that carries none.
+    """
     global _client
     if _client is None:
         _client = BackendRunClient()
-    return _client
+    if not run_pass:
+        return _client
+    client = copy.copy(_client)
+    client.token = run_pass
+    return client

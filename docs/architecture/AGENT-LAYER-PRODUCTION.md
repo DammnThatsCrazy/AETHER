@@ -59,13 +59,23 @@ First install the queue support, from the repository root:
 `pip install -e ".[agent-celery]"`. The API needs Celery too, because it sends
 jobs through the same Redis.
 
-Each worker needs `CELERY_BROKER_URL` (the same broker the API uses),
-`AETHER_BACKEND_URL`, and `AETHER_WORKER_TOKEN`. Issue that key
-with `agent:run_update` as its only permission, through the platform admin route
-`POST /v1/admin/tenants/{tenant_id}/api-keys`. It can then ask about a stop and
-report on its tenant's runs, and the API refuses it everywhere else. Do not add
-`read` or `write`: any other permission lifts that limit. A key belongs to one
-tenant, so a worker using it can only report on that tenant's runs.
+Each worker needs `CELERY_BROKER_URL` (the same broker the API uses) and
+`AETHER_BACKEND_URL`. It needs no key. The API puts a signed pass in every job,
+valid for six hours and only for asking about a stop and reporting on that one
+run, so one worker pool serves every tenant.
+
+- A pass travels inside the job, so anyone who can read the broker can use the
+  passes of the jobs in it. Keep the broker private to the API and the workers.
+- Passes are signed with a key derived from `JWT_SECRET`. During a rotation keep
+  the old value in `JWT_SECRET_PREVIOUS` for at least six hours.
+- A job that waits longer than six hours is refused. Its run shows as stuck;
+  replay it.
+- Calls made with a pass are Aether's own: they do not count towards the
+  tenant's request limit or monthly usage.
+- `AETHER_WORKER_TOKEN` is used only for a job without a pass, one queued by an
+  older API. Such a key belongs to one tenant and holds `agent:run_update` only.
+- Per-source call limits (`services/agents/guardrails`) are counted per worker
+  process and shared by all tenants, so a busy tenant can use them up.
 
 Hosted workers should run separate queue pools for `discovery`, `enrichment`, `verification`, `commit`, `recovery`, and `default`. Workers must heartbeat through `/v1/agent/controllers/heartbeat` with controller name, worker id, status, queue depth, and non-secret metadata. Catalyst cron/wake scheduling should persist triggers in `catalyst_wake_triggers` and replay missed fires after restart.
 

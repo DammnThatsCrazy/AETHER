@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:a2a4f5779b850e3e604dd956f31b07d0a405714aedd45ef92895bacdc6fd135a"
+  "services/api/actions/": "sha256:6f9346cfdeff25247b805916e21cb983c2ec146cef51d7422779f390bfc4b306"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:2e9df2d6059322425ad7779e05dff3b0365575bc3ea44ba2e028dd2c3d48c22e"
@@ -1683,7 +1683,7 @@ diagnostics and intelligence reads below and through Agent 360.
 | GET / PATCH | `/v1/agents/{agent_id}` | Read or update a declared agent |
 | GET | `/v1/agents/{agent_id}/executions` | Historical execution rows written before ADR-012; observed runs now arrive through `POST /v1/batch` |
 | GET | `/v1/agents/{agent_id}/executions/{execution_id}` | One historical execution row |
-| GET | `/v1/agent/runs/{run_id}/stop-check` | Worker credential only (`agent:run_update`). `{stop, reason}`: whether the worker executing this run must halt, because the agent is stopped or the run has ended |
+| GET | `/v1/agent/runs/{run_id}/stop-check` | The job's own run pass, or a worker key (`agent:run_update`). `{stop, reason}`: whether the worker executing this run must halt, because the agent is stopped or the run has ended |
 | POST | `/v1/agent/tasks/{id}/lifecycle` | Update task lifecycle state |
 | POST | `/v1/agent/tasks/{id}/decision` | Record an agent decision |
 | POST | `/v1/agent/tasks/{id}/feedback` | Submit feedback on task outcome |

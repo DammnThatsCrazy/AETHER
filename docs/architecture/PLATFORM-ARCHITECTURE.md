@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
   "services/api/main.py": "sha256:a04899fef544dfa061880666f00dd49d5b0aea3c42801e828b536ba2ed9f60b2"
-  "services/api/middleware/middleware.py": "sha256:ebb71ec1469b8dccd09bb0c21df080d062780679d6ca2ae7568d1844c5f25fd3"
+  "services/api/middleware/middleware.py": "sha256:0ef14149dff8d1ad2888d6c31b281c3d58e1391812a678cf0062eecfef59319a"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:4455b641e3b7a242a45b12759961e1f4dfa68c008b206447b336320b917a854d"
@@ -258,7 +258,9 @@ the Campaign 360 drill-down or the graph overlay.
 
 An agent worker's key, one holding only `agent:run_update`, is admitted to
 the run status and stop-check routes and refused on every other authenticated
-route.
+route. Each dispatched job also carries a signed run pass
+(`shared/auth/agent_run_pass.py`) admitted to those two routes for that one run.
+Calls made with a pass skip the tenant's burst limit and monthly usage.
 
 Calls to the named Access Kit routes are also capped per validated credential
 and per operation, whatever surface label the client sends (120 requests per minute by default, `ACCESS_KIT_CREDENTIAL_RPM`, a `rate_limit` setting,
