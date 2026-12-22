@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button, Card, DataTable, EmptyState, ErrorState, LoadingState, Modal, ModalBody, ModalFooter, ModalHeader,
@@ -151,6 +151,13 @@ export function AgentSessionsPage() {
   const [deleting, setDeleting] = useState<SessionSummary | null>(null);
   const [notDeleted, setNotDeleted] = useState<SessionRefused | null>(null);
 
+  // The button that was used disappears, so keyboard focus moves to what happened.
+  const messages = useRef<HTMLDivElement>(null);
+  const [finished, setFinished] = useState(0);
+  useEffect(() => {
+    if (finished > 0) messages.current?.focus();
+  }, [finished]);
+
   const reload = () => {
     setCursors([]);
     saved.refresh();
@@ -166,6 +173,7 @@ export function AgentSessionsPage() {
   const confirm = async () => {
     const outcome = await file.confirm();
     if (outcome) setDone(RESULTS[outcome.result]);
+    setFinished(count => count + 1);
     reload();
   };
 
@@ -175,6 +183,8 @@ export function AgentSessionsPage() {
     const refusal = await removeSession(session.session_ref);
     setNotDeleted(refusal);
     if (!refusal) setDone('Session deleted.');
+    setFinished(count => count + 1);
+    void file.recheck(session.session_ref);
     reload();
   };
 
@@ -249,10 +259,12 @@ export function AgentSessionsPage() {
               }}
               className="max-w-full text-sm text-text-secondary"
             />
-            <p role="status" className="text-sm text-text-secondary">
-              {file.busy ? (file.chosen ? 'Importing…' : 'Checking the file…') : done}
-            </p>
-            {problem && <p role="alert" className="text-sm text-danger">{explain(problem)}</p>}
+            <div ref={messages} tabIndex={-1} className="space-y-3">
+              <p role="status" className="text-sm text-text-secondary">
+                {file.busy ? (file.chosen ? 'Importing…' : 'Checking the file…') : done}
+              </p>
+              {problem && <p role="alert" className="text-sm text-danger">{explain(problem)}</p>}
+            </div>
           </Card>
 
           {file.chosen && inspection && (

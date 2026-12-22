@@ -257,6 +257,49 @@ describe('Agent sessions page', () => {
     expect(calls).toEqual([{ method: 'delete' }]);
   });
 
+  it('checks the open file again once its session is deleted, so it can be imported', async () => {
+    saved = [SAVED];
+    would = 'unchanged';
+    const user = open();
+    const found = await inspect(user);
+    expect(within(found).queryByRole('button', { name: 'Import this session' })).not.toBeInTheDocument();
+    would = 'imported';
+    await user.click(await screen.findByRole('button', { name: /^Delete the session/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete session' }));
+    expect(await screen.findByRole('button', { name: 'Import this session' })).toBeEnabled();
+    expect(screen.queryByText(/already imported/)).not.toBeInTheDocument();
+    expect(screen.getByText('Session deleted.')).toBeInTheDocument();
+    expect(calls.map(call => call.method)).toEqual(['inspect', 'delete', 'inspect']);
+  });
+
+  it('moves keyboard focus to the result when the button that was used disappears', async () => {
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    const imported = await screen.findByText('Session imported.');
+    await waitFor(() => expect(document.activeElement).toContainElement(imported));
+    expect(document.activeElement).not.toBe(document.body);
+    await user.click(await screen.findByRole('button', { name: /^Delete the session/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete session' }));
+    const deleted = await screen.findByText('Session deleted.');
+    await waitFor(() => expect(document.activeElement).toContainElement(deleted));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('moves keyboard focus to the reason when an import fails', async () => {
+    server.use(http.post(API, () => new HttpResponse(null, { status: 500 })));
+    const user = open();
+    await user.click(within(await inspect(user)).getByRole('button', { name: 'Import this session' }));
+    const reason = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toContainElement(reason));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('gives the empty list a hint that is dark enough to read', async () => {
+    open();
+    const hint = await screen.findByText('Choose a session file above to check it and import it.');
+    expect(hint).toHaveClass('text-text-secondary');
+  });
+
   it('says why a session cannot be deleted', async () => {
     saved = [SAVED];
     server.use(http.delete(`${API}/${REF}`, () => HttpResponse.json({ detail: { code: 'legal_hold', where: '' } }, { status: 409 })));

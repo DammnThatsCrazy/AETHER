@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:5438b3b8e3a4386090930bf368186726ab6f6a8ee0efe8327600c7701a641143"
+  "services/api/actions/": "sha256:0f0a8651ecde174b0327555dc0ba04da3c243a2e5fb1dc1a2452b05ffccfc24f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:2e9df2d6059322425ad7779e05dff3b0365575bc3ea44ba2e028dd2c3d48c22e"
@@ -5481,6 +5481,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - A later file replaces the stored one only when it starts with exactly the stored events. An earlier file changes nothing. Files that contradict each other get `409 conflict`; a file other than the inspected one gets `409 digest_changed`.
 - `summary.after_failure` counts whether the same or another tool was used right after a failed call. It does not claim a retry, because arguments are not recorded. `summary.forks` holds the agent's own reports, which are claims.
 - `gaps` lists what the record is missing. `built_in_tools_not_recorded` is always present: which built-in tools were available is not recorded.
+- When two files of a session hold the same events, the one that knows of more gaps is the newer one. If each knows of a gap the other lacks, the import is a `conflict`.
 - Rows live in `agent_session_records`. The daily retention worker deletes each one 90 days after the session's last event, whenever it was imported, and expired rows are never returned. The `agent_session_records` DSR component erases a person's rows. A legal hold blocks deletion (`409 legal_hold`).
 
 ### Agent correlation

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { queryCache, useQuery } from '@aether/ui';
 import {
   MAX_FILE_BYTES, SessionRefused, deleteSession, fetchSessions, importSession, inspectSession,
@@ -47,6 +47,8 @@ export function useSessionFile() {
   const [refused, setRefused] = useState<SessionRefused | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
+  const current = useRef<ChosenFile | null>(null);
+  useEffect(() => { current.current = chosen; }, [chosen]);
 
   const run = useCallback(async <T,>(work: () => Promise<T>): Promise<T | null> => {
     const mine = ++latest.current;
@@ -84,7 +86,22 @@ export function useSessionFile() {
     return result;
   }, [chosen, run]);
 
-  return { chosen, refused, busy, choose, confirm };
+  /** Asks again what importing the open file would do, after its saved session changed. */
+  const recheck = useCallback(async (sessionRef: string) => {
+    const open = current.current;
+    if (open?.inspection.summary.session_ref !== sessionRef) return;
+    const asked = latest.current;
+    try {
+      const inspection = await inspectSession(open.text);
+      if (asked === latest.current) setChosen({ ...open, inspection });
+    } catch (error) {
+      if (asked !== latest.current) return;
+      setChosen(null);
+      setRefused(asRefusal(error));
+    }
+  }, []);
+
+  return { chosen, refused, busy, choose, confirm, recheck };
 }
 
 /** Deletes one session and returns why it could not, if it could not. */
