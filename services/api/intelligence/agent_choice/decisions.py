@@ -12,12 +12,16 @@ for another.
 * A stated reason is ``contradicted`` only when nothing in that agent's run
   before the report could be what it meant.
 
-``evidence`` lists event numbers of the session.
+``tracked_decision`` maps the behavior engine's decision envelope into the same
+shape and recomputes nothing the envelope decided.
+
+``evidence`` lists event numbers of a session, or event ids of a tracked agent.
 """
 from __future__ import annotations
 
 from typing import Any, Optional
 
+from intelligence.agent_behavior.contracts import ABSENT_BASES, OBSERVED
 from intelligence.agent_choice.runs import MAIN, UNKNOWN
 
 FACTS = ("available", "permitted", "recommended", "selected", "attempted", "replaced", "fulfilled")
@@ -31,7 +35,7 @@ _ALWAYS_RELEVANT = frozenset({"built_in_tools_not_recorded", "acceptance_not_rec
                               "recorder_error", "gaps_at_that_time_not_kept"})
 
 
-def _fact(state: str, options: Optional[list[str]] = None, evidence: Optional[list[int]] = None) -> dict[str, Any]:
+def _fact(state: str, options: Optional[list[str]] = None, evidence: Optional[list[Any]] = None) -> dict[str, Any]:
     return {"state": state, "options": options or [], "evidence": sorted(set(evidence or ()))}
 
 
@@ -111,6 +115,12 @@ def _path(calls: list[dict[str, Any]], first: Optional[dict[str, Any]], followin
         tried = [*tried, following]
     return [{"option": _name(call), "state": call["state"], "seq": call["start_seq"],
              "repeat": n > 0 and _same(tried[n - 1], call)} for n, call in enumerate(tried)]
+
+
+def _evidence_count(facts: dict[str, Any], asked_by: list[dict[str, Any]]) -> dict[str, int]:
+    """How many of the nine things a full explanation needs were observed. A claim is not evidence."""
+    return {"present": sum(fact["state"] == "observed" for fact in facts.values())
+            + all(link["state"] == "known" for link in asked_by), "expected": _EXPECTED}
 
 
 def fingerprint(decision: dict[str, Any]) -> dict[str, int]:
@@ -211,6 +221,7 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         "decided_at": mark["at"], "trigger": found["trigger"],
         "asked_by": asked_by,
         "facts": facts,
+        "free_choice": "not_shown",         # the file does not list every tool the agent could see
         "options": _options(tried, _calls_before(run, lane, seq), replaced, report),
         "path": _path(calls, first, following),
         "reason": reason,
@@ -222,10 +233,106 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         },
         "gaps": [gap for gap in run["gaps"] if gap["kind"] in _ALWAYS_RELEVANT or (
             gap["from_seq"] is not None and gap["from_seq"] <= finish and (gap["to_seq"] or gap["from_seq"]) >= begin)],
-        "evidence_count": {
-            "present": sum(fact["state"] == "observed" for fact in facts.values())
-            + all(link["state"] == "known" for link in asked_by),
-            "expected": _EXPECTED,
-        },
+        "evidence_count": _evidence_count(facts, asked_by),
+    }
+    return {**decision, "fingerprint": fingerprint(decision)}
+
+
+# ── Tracked agents ───────────────────────────────────────────────────────────
+
+def _seen(claim: Optional[dict[str, Any]]) -> bool:
+    return bool(claim) and claim["basis"] not in ABSENT_BASES
+
+
+def _tracked_chain(envelope: dict[str, Any], roles: dict[str, Any]) -> list[dict[str, Any]]:
+    """The person the work was for, then each agent from the top down to the one that decided."""
+    person = roles.get("beneficiary_actor")
+    chain = [{"kind": "person", "ref": person["value"], "state": "known"} if _seen(person)
+             else {"kind": "person", "ref": None, "state": "unknown"}]
+    claims = (roles.get("initiating_actor"), roles.get("instruction_source"), envelope["decision_actor"])
+    agents = list(dict.fromkeys(claim["value"] for claim in claims if _seen(claim)))
+    if not _seen(envelope["decision_actor"]):
+        return [*chain, {"kind": "agent", "ref": None, "state": "unknown"}]
+    return chain + [{"kind": "child_agent" if n else "agent", "ref": ref, "state": "known"} for n, ref in enumerate(agents)]
+
+
+def _tracked_options(envelope: dict[str, Any], pick: Optional[str], result: str) -> list[dict[str, Any]]:
+    blocked = envelope["opportunity"]["blocked"]
+    options = []
+    for item in envelope["candidates"]["candidates"]:
+        name = item["candidate"]
+        claims = [item[key] for key in ("considered", "rejected", "selected", "discovered_by") if item[key]]
+        stopped = [*blocked.get(name, ()), *blocked.get("*", ())]
+        if name == pick:
+            outcome = result
+        elif stopped:
+            outcome = "not_permitted"
+        elif item["rejected"]:
+            outcome = "passed_over"
+        else:
+            outcome = "not_chosen" if pick else "unknown"
+        evidence = [ref for claim in claims for ref in claim["evidence"]] + stopped
+        options.append({"name": name, "known": "observed", "result": outcome, "evidence": sorted(set(evidence))})
+    if pick and pick not in [option["name"] for option in options]:
+        options.append({"name": pick, "known": "observed", "result": result,
+                        "evidence": list(envelope["selected_action"]["evidence"])})
+    return options
+
+
+def _cleared(envelope: dict[str, Any], passed: list[dict[str, Any]]) -> list[str]:
+    """Options a recorded check allowed: by name, or all that nothing blocked when the check named no option."""
+    named = {check["applies_to"] for check in passed}
+    everything = bool(named - set(envelope["opportunity"]["available"]))
+    return [name for name in envelope["opportunity"]["permitted"] if everything or name in named]
+
+
+def tracked_decision(detail: dict[str, Any]) -> dict[str, Any]:
+    """A tracked agent's decision, from ``agent_behavior.read_models.decision_detail``.
+
+    An id used by several runs, or a read that was cut short, explains nothing."""
+    envelope = detail["envelope"]
+    if envelope is None:
+        return {"decision_ref": detail["decision_id"], "source": "tracked_agent", "state": detail["state"],
+                "reason": detail.get("reason"), "candidates": detail.get("candidates", [])}
+    opportunity, selected, execution, outcome = (
+        envelope[key] for key in ("opportunity", "selected_action", "execution", "outcome"))
+    selection = selected["value"] if _seen(selected) else None
+    pick = (selection["candidate"] or selection["action"]) if selection else None
+    picked = [pick] if pick else []
+    result = str(outcome["value"]) if _seen(outcome) else "unknown"
+
+    # The envelope's "permitted" is what nothing blocked. Without a recorded check that is not a permission.
+    recorded = [item for item in envelope["constraints"] if item["basis"] == OBSERVED]
+    checks = [ref for item in recorded for ref in item["evidence"]]
+    cleared = _cleared(envelope, [item for item in recorded if item["status"] == "satisfied"])
+    seen = [ref for item in envelope["candidates"]["candidates"] for key in ("considered", "discovered_by")
+            if item[key] for ref in item[key]["evidence"]]
+    advice = [ref for factor in detail["attribution"]["factors"] if factor["factor"] == "recommendation"
+              for ref in factor["evidence"]]
+    facts = {
+        "available": _fact({"complete": "observed", "partial": "partial"}.get(opportunity["completeness"], "unknown"),
+                           list(opportunity["available"]), seen),
+        "permitted": _fact("partial", cleared, checks) if checks else _fact("unknown"),
+        "recommended": _fact("claimed", picked, advice) if advice else _fact("not_recorded"),
+        "selected": _fact("observed", picked, list(selected["evidence"])) if selection else _fact("unknown"),
+        "attempted": _fact("observed", picked, list(execution["evidence"])) if _seen(execution) else _fact("unknown"),
+        "replaced": _fact("not_recorded"),
+        # An execution that succeeded does not say that what was asked for was delivered.
+        "fulfilled": _fact("unknown"),
+    }
+    asked_by = _tracked_chain(envelope, detail["responsibility"] or {})
+    decision = {
+        "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
+        "decided_at": envelope["opened_at"], "trigger": envelope["disposition"]["disposition"],
+        "asked_by": asked_by,
+        "facts": facts,
+        "free_choice": "possible" if len(cleared) > 1 and opportunity["preference_inference"] == "allowed" else "not_shown",
+        "options": _tracked_options(envelope, pick, result),
+        "path": [{"option": pick, "state": result, "seq": None, "repeat": False}] if pick and _seen(execution) else [],
+        "reason": None,
+        "result": {"state": result, "tests": [], "pull_request": None, "held": "not_recorded"},
+        "gaps": [{"kind": f"{name}_not_recorded", "count": 1, "from_seq": None, "to_seq": None}
+                 for name in envelope["missing"]],
+        "evidence_count": _evidence_count(facts, asked_by),
     }
     return {**decision, "fingerprint": fingerprint(decision)}
