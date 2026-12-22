@@ -675,3 +675,17 @@ def test_agent_reports_carry_the_agent_into_the_silver_projection_properties():
     assert len(bronze) == 1
     # The Silver projector reads properties.agentId; context.agentId alone is not enough.
     assert bronze[0]["payload"]["properties"]["agentId"] == "sniper-1"
+
+
+def test_a_report_an_erasure_covers_is_not_stored_again():
+    from connectors.external_account_observability import trading_service as svc
+    from governance.consent.erasure_fence import record_erasure_markers
+
+    # user-7 was erased after this activity; a provider replays the old report.
+    _run(record_erasure_markers(T, user_id="user-7", anonymous_id=None, submitted_at="2026-12-21T00:00:00Z"))
+    replay = _run(svc.ingest_one(T, base()))
+    assert (replay.status, replay.reason) == ("consent_denied", "subject_erased")
+    assert not _IN_MEMORY_STORES.get("trading_observations")
+    # Activity observed after the erasure is new data.
+    later = _run(svc.ingest_one(T, base(provider_event_id="evt-later", observed_at="2026-12-22T09:00:00Z")))
+    assert later.status == "accepted"

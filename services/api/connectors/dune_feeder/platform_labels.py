@@ -149,6 +149,9 @@ async def configure_tenant_feed(
         "query_ids": query_ids, "schedule": "hourly" if hourly else "manual",
         "schedule_active": hourly, "updated_at": _now(), "updated_by": actor_id,
     }
+    previous = await stores().feeds.find_by_id(feed["feed_id"])
+    if previous and previous.get("last_run"):
+        feed["last_run"] = previous["last_run"]  # keep refresh diagnostics
     await stores().feeds.insert(feed["feed_id"], feed)
     grant = await get_grant(tenant_id, "tenant_dune")
     if authorize_private_labels:
@@ -174,6 +177,9 @@ async def configure_olympus_feed(query_ids: list[Any], *, hourly: bool, actor_id
         "source": "olympus_dune", "query_ids": ids, "schedule": "hourly" if hourly else "manual",
         "schedule_active": hourly, "updated_at": _now(), "updated_by": actor_id,
     }
+    previous = await stores().feeds.find_by_id(feed["feed_id"])
+    if previous and previous.get("last_run"):
+        feed["last_run"] = previous["last_run"]  # keep refresh diagnostics
     await stores().feeds.insert(feed["feed_id"], feed)
     return {"feed": feed}
 
@@ -186,9 +192,10 @@ async def set_schedule(source: DuneLabelSource, tenant_id: str, *, active: bool)
     feed = await get_feed(source, tenant_id)
     if feed is None:
         raise LabelError("feed_not_configured")
-    feed = {**feed, "schedule_active": active, "updated_at": _now()}
-    await stores().feeds.update(feed["feed_id"], feed)
-    return feed
+    # Only the schedule fields: writing the whole row read above back would
+    # undo a query change saved meanwhile. ``update`` re-reads and merges.
+    return await stores().feeds.update(feed["feed_id"], {
+        "tenant_id": feed["tenant_id"], "schedule_active": active, "updated_at": _now()})
 
 
 # ── Grants ─────────────────────────────────────────────────────────────────
@@ -472,13 +479,22 @@ async def catalog_for(tenant_id: str) -> tuple[TradingPlatformCatalog, dict[str,
 
 
 async def upsert_registry_rows(tenant_id: str, rows: list[dict[str, Any]], actor_id: str) -> dict[str, Any]:
-    existing = await stores().registry.count(filters={"tenant_id": tenant_id})
-    if existing + len(rows) > MAX_TENANT_REGISTRY_ROWS:
-        raise LabelError("tenant_registry_full")
-    saved = 0
+    parsed = []
     for row in rows:
         label = label_from_row(row, "tenant_registry")
         rid = _sid("reg", tenant_id, label.platform_id, *(f"{c}:{a}" for c, a in label.contracts))
+        parsed.append((row, label, rid))
+    # Only rows that add a label count toward the cap; correcting a stored one
+    # (or repeating a row in the same request) does not.
+    new_ids = {rid for _, _, rid in parsed}
+    for rid in list(new_ids):
+        if await stores().registry.find_by_id(rid) is not None:
+            new_ids.discard(rid)
+    existing = await stores().registry.count(filters={"tenant_id": tenant_id})
+    if existing + len(new_ids) > MAX_TENANT_REGISTRY_ROWS:
+        raise LabelError("tenant_registry_full")
+    saved = 0
+    for row, label, rid in parsed:
         record = {**row, "platform_id": label.platform_id, "tenant_id": tenant_id,
                   "label_id": rid, "updated_by": actor_id, "updated_at": _now()}
         if await stores().registry.find_by_id(rid) is None:
@@ -519,6 +535,12 @@ async def refresh(source: DuneLabelSource, tenant_id: str, *, fetch=None, api_ke
     feed = await get_feed(source, tenant_id)
     if feed is None:
         return {"source": source, "status": "not_configured", "queries": []}
+    if source == "tenant_dune":
+        # A workspace's private queries are pulled only while its grant holds:
+        # after a revoke (or expiry) nothing more is fetched with its key.
+        allowed, why = grant_allows(await get_grant(tenant_id, source), source, tenant_id)
+        if not allowed:
+            return {"source": source, "status": "grant_inactive", "reason": why, "queries": []}
     if source == "olympus_dune":
         key = api_key or os.getenv("DUNE_API_KEY")
     else:

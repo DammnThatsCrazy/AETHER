@@ -444,7 +444,10 @@ def stored_consent_purposes(row: dict[str, Any]) -> list[str]:
 
 
 def consent_subjects(obs: TradingObservation) -> list[tuple[str, list[str]]]:
-    """Humans whose receipts the intake must check, with the purposes needed."""
+    """Humans whose receipts the intake must check, with the purposes needed.
+
+    The owner is the principal, else the actor, so it is always one of these.
+    """
     purposes = consent_purposes(obs)
     out = []
     for party in (obs.actor, obs.principal):

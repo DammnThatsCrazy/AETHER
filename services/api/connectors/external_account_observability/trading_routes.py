@@ -231,8 +231,12 @@ async def revoke_platform_feed(request: Request) -> dict[str, Any]:
     grant = await pl.get_grant(tenant_id, "tenant_dune")
     if grant is None:
         raise HTTPException(status_code=404, detail={"code": "no_grant"})
-    return {"grant": await pl.set_grant(tenant_id, "tenant_dune", state="revoked",
-                                        rights=grant.get("rights") or [], actor_id=_actor(request))}
+    revoked = await pl.set_grant(tenant_id, "tenant_dune", state="revoked",
+                                 rights=grant.get("rights") or [], actor_id=_actor(request))
+    # Stop the hourly pulls too; a later Save and sync does not re-approve.
+    if await pl.get_feed("tenant_dune", tenant_id) is not None:
+        await pl.set_schedule("tenant_dune", tenant_id, active=False)
+    return {"grant": revoked}
 
 
 # ── Profiles ───────────────────────────────────────────────────────────────
