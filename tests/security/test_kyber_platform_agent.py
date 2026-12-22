@@ -303,6 +303,34 @@ async def test_an_outside_change_is_claimed_once_and_reported(world: World):
 
 
 @pytest.mark.asyncio
+async def test_newer_requests_never_push_a_waiting_one_out_of_reach(world: World, monkeypatch: pytest.MonkeyPatch):
+    from datetime import datetime, timedelta, timezone
+
+    from governance.kyber.agent.service import PENDING_DAYS, agent_service
+
+    now = datetime.now(timezone.utc)
+
+    async def titles(who: str) -> list[str]:
+        got = await world.call(who, "GET", "/v1/kyber/agent/actions", params={"status": "pending", "limit": 2})
+        assert got.status_code == 200, got.text
+        return [a["request"]["path"][-1] for a in got.json()["data"]]
+
+    asked = []
+    for n in range(5):
+        made = await world.ask("DELETE", f"/v1/admin/tenants/ten_{n}")
+        assert made.status_code == 200, made.text
+        asked.append(made.json()["data"])
+        row = await agent_service._actions.find_by_id(asked[n]["action_id"])
+        # The first two lapse a day from now, the rest later.
+        lapses = now + timedelta(days=1 if n < 2 else PENDING_DAYS + 5)
+        await agent_service._actions.update(asked[n]["action_id"], {
+            **row, "created_at": (now + timedelta(minutes=n)).isoformat(), "expires_at": lapses.isoformat()})
+    assert await titles("owner") == await titles("agent") == ["0", "1"]
+    monkeypatch.setattr(agent_service, "_now", lambda: now + timedelta(days=2))
+    assert [a.request["path"][-1] for a in await agent_service.list(status="pending", limit=2)] == ["2", "3"]
+
+
+@pytest.mark.asyncio
 async def test_measurement_pages_follow_the_open_scope_and_no_other_tenant(world: World):
     for who in ("owner", "agent"):
         await world.call(who, "POST", "/v1/kyber/scopes", json={

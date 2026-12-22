@@ -345,6 +345,8 @@ own requests.
    recorded, apart from the agent's own words, and the decision names its
    digest. Class 4 and above, any undeclared changing route, raw evidence and
    every outside operation except a merge need a fresh step-up.
+   Waiting requests are listed oldest first and apart from the history, so newer
+   ones cannot push one out of the owner's reach.
 3. The agent sends that request with `X-Kyber-Approval`. Any difference is
    refused. An approval works once and lasts 24 hours; a request waits 7 days. A
    command that changed after approval is refused. An answer of 500 or above, or

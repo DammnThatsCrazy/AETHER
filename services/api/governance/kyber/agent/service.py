@@ -212,11 +212,23 @@ class AgentService:
             raise NotFoundError("Agent action")
         return await self._expire(AgentAction(**_strip(row, AgentAction)))
 
-    async def list(self, *, status: Optional[str] = None, limit: int = 100) -> list[AgentAction]:
-        rows = await self._actions.find_many({"status": status} if status else {}, limit=limit)
-        actions = [await self._expire(AgentAction(**_strip(r, AgentAction))) for r in rows]
-        return sorted((a for a in actions if not status or a.status == status),
-                      key=lambda a: a.created_at, reverse=True)
+    async def list(self, *, status: Optional[str] = None, key_id: Optional[str] = None,
+                   limit: int = 100) -> list[AgentAction]:
+        """Newest first, except that pending requests come oldest first.
+
+        A full page then hides only the newest pending requests, and each
+        decision brings the next into view, so none can be pushed out of reach.
+        """
+        filters = {k: v for k, v in (("status", status), ("key_id", key_id)) if v}
+        order = "asc" if status == "pending" else "desc"
+        while True:
+            rows = await self._actions.find_many(filters, limit=limit, sort_by="created_at", sort_order=order)
+            actions = [await self._expire(AgentAction(**_strip(r, AgentAction))) for r in rows]
+            kept = [a for a in actions if not status or a.status == status]
+            # Rows that just lapsed have left this status, so a full page of
+            # them must not hide the live requests behind it.
+            if len(rows) < limit or len(kept) == len(rows):
+                return kept
 
     async def decide(self, action_id: str, *, owner_id: str, digest: str, approve: bool,
                      note: Optional[str] = None) -> AgentAction:

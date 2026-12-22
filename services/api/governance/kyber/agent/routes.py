@@ -168,9 +168,8 @@ async def list_actions(
     caller = getattr(request.state, "kyber_agent", None)
     if not isinstance(caller, AgentCaller):
         _owner(request, context)
-    actions = await agent_service.list(status=status, limit=limit)
-    if isinstance(caller, AgentCaller):
-        actions = [a for a in actions if a.key_id == caller.key.key_id]
+    key_id = caller.key.key_id if isinstance(caller, AgentCaller) else None
+    actions = await agent_service.list(status=status, key_id=key_id, limit=limit)
     return APIResponse(data=[a.model_dump(exclude={"tenant_id"}) for a in actions]).to_dict()
 
 
