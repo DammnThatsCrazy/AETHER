@@ -1,0 +1,87 @@
+import { z } from 'zod';
+import { restClient, RestClientError } from '@aether-app/lib/api/rest/client';
+
+const refs = z.array(z.union([z.string(), z.number()]));
+const factSchema = z.object({ state: z.string(), options: z.array(z.string()), evidence: refs });
+
+export const FACTS = ['available', 'permitted', 'recommended', 'selected', 'attempted', 'replaced', 'fulfilled'] as const;
+
+const base = { decision_ref: z.string(), source: z.enum(['session', 'tracked_agent']) };
+
+const explainedSchema = z.object({
+  ...base,
+  state: z.literal('available'),
+  decided_at: z.string().nullable(),
+  trigger: z.string(),
+  asked_by: z.array(z.object({
+    kind: z.enum(['person', 'agent', 'child_agent']), ref: z.string().nullable(), state: z.enum(['known', 'unknown', 'withheld']),
+  })),
+  facts: z.object({
+    available: factSchema, permitted: factSchema, recommended: factSchema, selected: factSchema,
+    attempted: factSchema, replaced: factSchema, fulfilled: factSchema,
+  }),
+  free_choice: z.enum(['possible', 'not_shown']),
+  options: z.array(z.object({
+    name: z.string(), known: z.enum(['observed', 'claimed']), result: z.string(), evidence: refs, replaced_by: z.string().optional(),
+  })),
+  path: z.array(z.object({ option: z.string(), state: z.string(), seq: z.number().nullable(), repeat: z.boolean() })),
+  reason: z.object({
+    category: z.string(), verdict: z.enum(['supported', 'contradicted', 'unproven']), evidence: refs,
+  }).nullable(),
+  result: z.object({ state: z.string(), tests: z.array(z.string()), pull_request: z.string().nullable(), held: z.string() }),
+  gaps: z.array(z.object({
+    kind: z.string(), count: z.number(), from_seq: z.number().nullable(), to_seq: z.number().nullable(),
+  })),
+  evidence_count: z.object({ present: z.number(), expected: z.number() }),
+  fingerprint: z.object({
+    version: z.number(), options: z.number(), retries: z.number(), switches: z.number(), reversals: z.number(),
+  }),
+});
+
+const unexplainedSchema = z.object({
+  ...base,
+  state: z.enum(['ambiguous', 'unknown']),
+  reason: z.string().nullable(),
+  candidates: z.array(z.object({ run_id: z.string().nullable(), opened_at: z.string().nullable() })),
+});
+
+const answerSchema = z.object({
+  decision: z.discriminatedUnion('state', [
+    explainedSchema,
+    unexplainedSchema.extend({ state: z.literal('ambiguous') }),
+    unexplainedSchema.extend({ state: z.literal('unknown') }),
+  ]),
+  arrivals: z.array(z.object({ at: z.string(), events: z.number() })),
+  source_truncated: z.boolean(),
+});
+
+export type ExplainedDecision = z.infer<typeof explainedSchema>;
+export type FactName = (typeof FACTS)[number];
+export type DecisionAnswer = z.infer<typeof answerSchema>;
+
+/** Which decision. A tracked agent's needs `agent`; without one it is from a session this person imported. */
+export interface DecisionAddress {
+  readonly decisionRef: string;
+  readonly agent?: string | null | undefined;
+  readonly run?: string | null | undefined;
+}
+
+const query = (values: Record<string, string | null | undefined>) => {
+  const given = Object.entries(values).filter((pair): pair is [string, string] => Boolean(pair[1]));
+  return given.length ? `?${new URLSearchParams(given)}` : '';
+};
+
+/** The decision's own page. */
+export const pageOf = ({ decisionRef, agent, run }: DecisionAddress) =>
+  `/choice360/${encodeURIComponent(decisionRef)}${query({ agent, run })}`;
+
+/** The decision, or `'gone'` when this person cannot read one there (deleted, expired, never theirs, or not permitted). */
+export async function fetchDecision({ decisionRef, agent, run }: DecisionAddress, asOf: string | null): Promise<DecisionAnswer | 'gone'> {
+  try {
+    return await restClient.get(
+      `/v1/choice360/decisions/${encodeURIComponent(decisionRef)}${query({ agent, run, as_of: asOf })}`, answerSchema);
+  } catch (error) {
+    if (error instanceof RestClientError && [401, 403, 404, 422].includes(error.status)) return 'gone';
+    throw error;
+  }
+}

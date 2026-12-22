@@ -72,7 +72,7 @@ afterAll(() => server.close());
 beforeEach(() => { run = RUN; status = 200; asked.length = 0; queryCache.clear(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 afterEach(() => { server.resetHandlers(); vi.restoreAllMocks(); });
 
-const open = async (props: { onOpenDecision?: (ref: string) => void } = {}) => {
+const open = async (props: { onOpenDecision?: (ref: string, asOf: string | null) => void } = {}) => {
   render(<MemoryRouter><FlightRecorder sessionRef={REF} {...props} /></MemoryRouter>);
   return screen.findByRole('group', { name: /^Time ruler/ });
 };
@@ -141,7 +141,7 @@ describe('FlightRecorder', () => {
     await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(document.activeElement).toHaveAttribute('aria-label', expect.stringContaining('Step 3, '));
     await user.keyboard('{Enter}');
-    expect(opened).toHaveBeenCalledWith(`${REF}-3`);
+    expect(opened).toHaveBeenCalledWith(`${REF}-3`, null);
     await user.keyboard('{ArrowLeft}');
     expect(document.activeElement).toHaveAttribute('aria-label', expect.stringContaining('Step 2, '));
     await user.keyboard('{End}');

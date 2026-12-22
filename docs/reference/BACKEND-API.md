@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
   "services/api/identity/": "sha256:84783732a3c172b97b85e69b46c84d5a521485efd445faa2cb7572d735665021"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:579333f06a10e0f368c8d90f948cdfedf765fb4f85dfd2de94805d0188eeeaf9"
+  "services/api/intelligence/": "sha256:3ad5195361e830a1fcea2a10a81612d8bae5d8e4427dc12ad3c7ee13ff2c8484"
   "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -5532,7 +5532,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 `CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision and stores nothing.
 
-`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `people: work_only` and `trust: reported_not_verified`.
+`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `arrivals` (when each part of an imported session reached Aether, to choose an `as_of` from; empty for a tracked agent), `people: work_only` and `trust: reported_not_verified`.
 
 | Call | Permission | What it reads |
 | --- | --- | --- |

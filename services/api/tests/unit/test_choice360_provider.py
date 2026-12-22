@@ -130,6 +130,8 @@ def test_a_person_reads_a_decision_from_their_own_session(client):
     body = answer.json()
     assert (body["decision"]["decision_ref"], body["decision"]["source"]) == (DECISION, "session")
     assert (body["trust"], body["people"]) == ("reported_not_verified", "work_only")
+    # The moments to compare come from when the person's file reached Aether.
+    assert body["arrivals"] and set(body["arrivals"][0]) == {"at", "events"}
 
 
 def test_another_person_gets_not_found_for_it(client):
@@ -210,7 +212,8 @@ def test_a_reused_id_asks_which_run_and_the_run_settles_it(client, facts):
 def test_a_cut_short_read_is_unknown_and_a_complete_one_is_not_found(client, facts):
     facts.truncated = True
     assert client.get(f"{BASE}/d-older", params={"agent": BOT}).json()["decision"]["state"] == "unknown"
-    assert client.get(f"{BASE}/d-1", params={"agent": BOT}).json()["source_truncated"] is True
+    found = client.get(f"{BASE}/d-1", params={"agent": BOT}).json()
+    assert (found["source_truncated"], found["arrivals"]) == (True, [])
     facts.truncated = False
     assert client.get(f"{BASE}/d-older", params={"agent": BOT}).status_code == 404
 

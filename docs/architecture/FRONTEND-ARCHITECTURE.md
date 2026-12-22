@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:bfc41711c846416b4e3291655a54b53d4cce7a8e49f85b3d9fd56057ee58f785"
+  "apps/aether-web/src/": "sha256:645a3a455bd5b42ab687d41e9592fada9037add44286db223106d6184f3b5f68"
   "apps/kyber-web/src/": "sha256:bb1c28c2ae3d9e7ce6da683ed68b28cf762bebb67b3760ee2e45c20691142161"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -367,6 +367,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=trace              → journey-scoped trace: flow, globe and replay
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
+/choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
@@ -452,6 +453,17 @@ It says that the run is reported and not verified, and marks what only the agent
 said. A person can read it as Aether knew it before each import. It checks the
 session again every five minutes and when the window gets focus, so a deleted
 session does not stay on screen.
+
+Opening a decision there shows Choice 360 (`features/choice-360`) beside the
+recorder, below it on a narrow screen. Escape or Close returns the keyboard to the
+same step. The same component has its own page, `/choice360/:decisionRef`: with
+`agent` (and `run`, when several runs used one decision ID) it shows a tracked
+agent's decision, and without `agent` a decision from the person's own imported
+session. It opens on a timeline with one lane per option, with the options table one
+step away, and always lists all seven facts, including those not recorded. For an
+imported session it can compare what Aether knew after an earlier import with what it
+knows now. Where `CHOICE360_ENABLED` is off, it says that the decision is not
+available.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the
