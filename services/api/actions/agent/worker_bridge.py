@@ -28,7 +28,7 @@ from shared.logger.logger import get_logger
 
 logger = get_logger("aether.service.agent.worker_bridge")
 
-# Task name registered by services/agents/queue/tasks.py. Dispatch is by name so
+# Task name registered by services/agents/task_queue/tasks.py. Dispatch is by name so
 # the backend never imports Agent Layer code.
 WORKER_TASK_NAME = "aether.agent.execute_objective_step"
 
@@ -70,7 +70,7 @@ def _broker_url() -> str:
     """Broker for the Agent Layer workers.
 
     AGENT_LAYER_BROKER_URL is the explicit override; CELERY_BROKER_URL matches
-    what services/agents/queue/celery_app.py itself reads; REDIS_URL is the shared
+    what services/agents/task_queue/celery_app.py itself reads; REDIS_URL is the shared
     platform default (same Redis instance, DB 0).
     """
     return (

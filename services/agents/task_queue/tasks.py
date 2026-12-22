@@ -72,14 +72,14 @@ def _result_to_dict(result: TaskResult) -> dict[str, Any]:
 # Celery tasks (registered only if Celery is available)
 # ---------------------------------------------------------------------------
 
-from queue.celery_app import get_celery_app, is_celery_available
+from task_queue.celery_app import get_celery_app, is_celery_available
 
 _app = get_celery_app()
 
 if _app is not None:
 
     @_app.task(
-        name="queue.tasks.execute_task",
+        name="task_queue.tasks.execute_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -95,7 +95,7 @@ if _app is not None:
         return _result_to_dict(result)
 
     @_app.task(
-        name="queue.tasks.execute_discovery_task",
+        name="task_queue.tasks.execute_discovery_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -108,7 +108,7 @@ if _app is not None:
         return _result_to_dict(result)
 
     @_app.task(
-        name="queue.tasks.execute_enrichment_task",
+        name="task_queue.tasks.execute_enrichment_task",
         bind=True,
         max_retries=3,
         default_retry_delay=30,
@@ -120,21 +120,21 @@ if _app is not None:
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_verification_task", bind=True, max_retries=3, default_retry_delay=30, queue="verification")
+    @_app.task(name="task_queue.tasks.execute_verification_task", bind=True, max_retries=3, default_retry_delay=30, queue="verification")
     def execute_verification_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the 'verification' queue."""
         task = _dict_to_task(task_data)
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_commit_task", bind=True, max_retries=3, default_retry_delay=30, queue="commit")
+    @_app.task(name="task_queue.tasks.execute_commit_task", bind=True, max_retries=3, default_retry_delay=30, queue="commit")
     def execute_commit_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the human-approved commit queue."""
         task = _dict_to_task(task_data)
         result = _run_with_worker(task)
         return _result_to_dict(result)
 
-    @_app.task(name="queue.tasks.execute_recovery_task", bind=True, max_retries=5, default_retry_delay=60, queue="recovery")
+    @_app.task(name="task_queue.tasks.execute_recovery_task", bind=True, max_retries=5, default_retry_delay=60, queue="recovery")
     def execute_recovery_task(self, task_data: dict[str, Any]) -> dict[str, Any]:
         """Celery task routed to the recovery queue."""
         task = _dict_to_task(task_data)

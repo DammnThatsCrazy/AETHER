@@ -566,7 +566,7 @@ Needed before any agent operates Aether or Kyber.
 
 | # | Decision | Today | Recommendation |
 | --- | --- | --- | --- |
-| B1 | What stop means | **Decided and built** for work the API dispatches: one stop, for a tenant or, from Kyber, for every tenant, checked before every step, outside call and graph write | Still open: the older in-process agent (`services/agents/main.py`) obeys only its own local switch. **Defect:** the documented worker command cannot start, because the `queue` package hides a Python module Celery needs. Rename it first |
+| B1 | What stop means | **Decided and built** for work the API dispatches: one stop, for a tenant or, from Kyber, for every tenant, checked before every step, outside call and graph write | Still open: the older in-process agent (`services/agents/main.py`) obeys only its own local switch. The worker key also needs the general `write` permission; a narrower one would limit what a stolen key can do |
 | B2 | Spending limit | Hourly and daily caps exist, but no code reports cost to them; an objective has no budget field | A cap per mission and per day. Stop when the cap is reached or the cost is unknown |
 | B3 | Model and fallback | Not chosen for this agent | A fixed model version, changed only after its tests pass. On a fallback it may only read |
 | B4 | What starts work | People, schedules, webhooks and automatic wake-ups are all designed in | People start work. Alerts and schedules may only propose it |

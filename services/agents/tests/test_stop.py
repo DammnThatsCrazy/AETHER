@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib
-import sys
 from pathlib import Path
 
 import httpx
@@ -15,20 +13,9 @@ from agent_controller.runtime.backend_client import BackendRunClient, StopUnconf
 from config.settings import AgentLayerSettings, WorkerType
 from guardrails.guardrails import Guardrails
 from models.core import TaskResult
+from task_queue import tasks
 from workers import outbound
 from workers.base import BaseWorker
-
-
-def _load_tasks():
-    """The worker's ``queue.tasks``, which pytest's already-loaded stdlib ``queue`` hides."""
-    stdlib = sys.modules.pop("queue")
-    try:
-        return importlib.import_module("queue.tasks")
-    finally:
-        sys.modules["queue"] = stdlib
-
-
-tasks = _load_tasks()
 
 ENVELOPE = {
     "run_id": "run_1", "tenant_id": "t1", "objective_id": "obj_1",
