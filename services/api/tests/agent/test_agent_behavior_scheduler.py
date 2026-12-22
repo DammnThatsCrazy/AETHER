@@ -195,7 +195,7 @@ async def test_a_restart_continues_after_the_last_finished_agent(monkeypatch, vi
     _registry(monkeypatch, _agents(5))
     monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 2)
     await _new_process_pass(monkeypatch)
-    assert await BehaviorRotationRepository().position() == (T, "a0001")  # kept in storage, not in the process
+    assert await BehaviorRotationRepository().position() == (T, "a0001", 1)  # kept in storage, not in the process
     await _new_process_pass(monkeypatch)
     assert visits == _agents(4)
 
@@ -234,21 +234,21 @@ async def test_a_second_job_cannot_move_the_position_back(monkeypatch, visits):
 
     _registry(monkeypatch, _agents(6))
     rotation = BehaviorRotationRepository()
-    assert await rotation.advance(None, (T, "a0000"))
-    assert not await rotation.advance(None, (T, "a0003"))
-    assert await rotation.advance((T, "a0000"), (T, "a0001"))
-    assert not await rotation.advance((T, "a0000"), (T, "a0000"))
-    assert await rotation.position() == (T, "a0001")
+    assert await rotation.advance(None, (T, "a0000", 0))
+    assert not await rotation.advance(None, (T, "a0003", 3))
+    assert await rotation.advance((T, "a0000", 0), (T, "a0001", 1))
+    assert not await rotation.advance((T, "a0000", 0), (T, "a0000", 0))
+    assert await rotation.position() == (T, "a0001", 1)
 
     visit = scheduler.run_agent
 
     async def overtaken(tenant, agent, window, report):
         await visit(tenant, agent, window, report)
-        await rotation.advance((T, "a0001"), (T, "a0004"))  # the other job, further along
+        await rotation.advance((T, "a0001", 1), (T, "a0004", 4))  # the other job, further along
 
     monkeypatch.setattr(scheduler, "run_agent", overtaken)
     report = await scheduler.run_once(NOW, tenants=[])
-    assert await rotation.position() == (T, "a0004")
+    assert await rotation.position() == (T, "a0004", 4)
     assert visits == [(T, "a0002")] and report.agents_not_reached == 5  # leaves the rest to the other job
 
 
@@ -263,6 +263,32 @@ async def test_a_removed_agent_does_not_restart_the_rotation(monkeypatch, visits
             row["status"] = "revoked"
     await scheduler.run_once(NOW, tenants=[])
     assert set(visits[4:]) == {(t, a) for t in (T, "tenant-b") for a in ("a0002", "a0003")}
+
+
+@pytest.mark.asyncio
+async def test_a_newly_registered_agent_makes_the_job_skip_none(monkeypatch, visits):
+    tenants = [f"t{i:03d}" for i in range(100)]
+    before = [(t, f"a{i}") for t in tenants for i in range(5)]
+    rows = _registry(monkeypatch, before)
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 150)
+    await scheduler.run_once(NOW, tenants=[])
+    # Sorts before the saved agent, in the saved agent's own tenant.
+    rows.append({"tenant_id": visits[-1][0], "agent_id": "a", "status": "active"})
+    for _ in range(3):
+        await scheduler.run_once(NOW, tenants=[])
+    assert set(before) <= set(visits) and len(visits) == 600
+
+
+@pytest.mark.asyncio
+async def test_a_tenant_that_disappears_does_not_restart_the_rotation(monkeypatch, visits):
+    rows = _registry(monkeypatch, [(t, f"a{i}") for t in ("t-a", "t-b", "t-c") for i in range(4)])
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 8)
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits[-1] == ("t-b", "a2")
+    rows[:] = [r for r in rows if r["tenant_id"] != "t-b"]
+    monkeypatch.setattr(scheduler, "MAX_AGENTS_PER_PASS", 3)
+    await scheduler.run_once(NOW, tenants=[])
+    assert visits[8:] == [("t-c", "a2"), ("t-a", "a3"), ("t-c", "a3")]
 
 
 @pytest.mark.asyncio
@@ -300,7 +326,7 @@ async def test_one_failing_agent_does_not_stop_the_position(monkeypatch, visits)
     monkeypatch.setattr(scheduler, "run_agent", flaky)
     report = await scheduler.run_once(NOW, tenants=[])
     assert report.errors == [f"{T}:a0001:RuntimeError"] and visits == [(T, "a0000"), (T, "a0002")]
-    assert await BehaviorRotationRepository().position() == (T, "a0002")
+    assert await BehaviorRotationRepository().position() == (T, "a0002", 2)
 
 
 @pytest.mark.asyncio

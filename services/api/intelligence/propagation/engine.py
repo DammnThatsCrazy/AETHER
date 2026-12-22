@@ -174,6 +174,7 @@ def _episode(
     exposures_from: dict[str, list[ExposureRef]],
     population: set[str],
     in_an_exposure: set[str],
+    in_an_untimed_exposure: set[str],
 ) -> DiffusionEpisode:
     adopters = sorted(adopters, key=_adoption_order)
     at = {a.subject_id: _parse(a.adopted_at) for a in adopters}
@@ -256,7 +257,9 @@ def _episode(
 
     adopter_ids = {a.subject_id for a in adopters}
     exposure_known = not adopter_ids.isdisjoint(in_an_exposure)
-    if not exposure_known:
+    if not adopter_ids.isdisjoint(in_an_untimed_exposure):
+        unknown.add("exposure_time_unknown")
+    elif not exposure_known:
         unknown.add("no_exposure_evidence")
     # ── baseline ─────────────────────────────────────────────────────────
     universe = set(population) | adopter_ids
@@ -368,7 +371,9 @@ def _episode(
             r for r in coordination.reason_codes if r != "funding_time_unknown"
         ]
     elif not exposure_known:
-        classification, reasons = EpisodeClassification.INSUFFICIENT_DATA, ["no_exposure_evidence"]
+        classification, reasons = EpisodeClassification.INSUFFICIENT_DATA, [
+            "exposure_time_unknown" if "exposure_time_unknown" in unknown else "no_exposure_evidence"
+        ]
     elif not sizes_ok:
         classification, reasons = EpisodeClassification.INSUFFICIENT_DATA, list(b_reasons)
     elif lift is not None and lift >= query.viral_lift_threshold and enough_exposed_adopters:
@@ -444,9 +449,18 @@ def compute_propagation(
         groups[(adoption.instrument_key, adoption.side)].append(adoption)
 
     population_set = set(population)
-    in_an_exposure = {subject for pair in by_pair for subject in pair}
+    # Only an exposure in force at some point of the run window can be measured.
+    in_an_exposure: set[str] = set()
+    in_an_untimed_exposure: set[str] = set()
+    for exposure in scoped:
+        observed, valid_to = _parse(exposure.observed_at), _parse(exposure.valid_to)
+        if observed is None:
+            in_an_untimed_exposure |= {exposure.from_subject, exposure.to_subject}
+        elif observed <= end and (valid_to is None or valid_to > start):
+            in_an_exposure |= {exposure.from_subject, exposure.to_subject}
     episodes = [
-        _episode(query, instrument, side, members, by_pair, by_from, population_set, in_an_exposure)
+        _episode(query, instrument, side, members, by_pair, by_from, population_set,
+                 in_an_exposure, in_an_untimed_exposure)
         for (instrument, side), members in sorted(groups.items())
     ]
     input_digest = _digest({

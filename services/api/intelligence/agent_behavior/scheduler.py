@@ -13,7 +13,6 @@ telemetry plane validates against. Agent refs stay source-reported.
 from __future__ import annotations
 
 import asyncio
-from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -54,27 +53,44 @@ def last_complete_day(now: Optional[datetime] = None) -> tuple[str, str]:
     return start.strftime(fmt), end.strftime(fmt)
 
 
+def turns(agents: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """Each agent's turn within its tenant: 0 for the first agent, and so on."""
+    by_tenant: dict[str, int] = defaultdict(int)
+    out: dict[tuple[str, str], int] = {}
+    for tenant_id, agent_id in sorted(set(agents)):
+        out[(tenant_id, agent_id)] = by_tenant[tenant_id]
+        by_tenant[tenant_id] += 1
+    return out
+
+
 def fair_batch(pairs: Iterable[tuple[str, str]], limit: int,
                after: Optional[tuple[str, str]] = None,
-               registered: Iterable[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+               registered: Iterable[tuple[str, str]] = (),
+               after_turn: Optional[int] = None) -> list[tuple[str, str]]:
     """Next bounded batch, resuming after ``after`` and interleaving tenants.
 
     Tenants are taken round-robin so one tenant cannot fill the batch, and the
     order is rotated to start after the last finished agent, so every active
-    agent is visited within ceil(n / limit) passes. Places come from every
+    agent is visited within ceil(n / limit) passes. Turns come from every
     ``registered`` agent, not only the active ones in ``pairs``, so an agent
-    that is switched off moves no other agent's place."""
+    that is switched off moves no other agent. ``after_turn`` is the turn
+    ``after`` had when it finished: if registrations have changed it since, the
+    earlier of the two is used, which can repeat an agent but skips none."""
     active = set(pairs)
-    by_tenant: dict[str, list[str]] = defaultdict(list)
-    for tenant_id, agent_id in sorted(active | set(registered)):
-        by_tenant[tenant_id].append(agent_id)
-    place = {(t, a): (turn, t) for t, agents in by_tenant.items() for turn, a in enumerate(agents)}
-    order = sorted(active, key=place.__getitem__)
+    turn = turns(active | set(registered))
+    order = sorted(active, key=lambda pair: (turn[pair], pair[0]))
     if after is not None:
-        # An agent no longer registered had the place its tenant's next one has now.
-        gone = (bisect_left(by_tenant.get(after[0], []), after[1]), after[0])
-        start = (bisect_right(order, place[after], key=place.__getitem__) if after in place
-                 else bisect_left(order, gone, key=place.__getitem__))
+        tenant_id, agent_id = after
+        starts = []
+        if after_turn is not None:
+            starts.append(sum((turn[p], p[0]) <= (after_turn, tenant_id) for p in order))
+        if after in turn:
+            starts.append(sum((turn[p], p[0]) <= (turn[after], tenant_id) for p in order))
+        elif any(t == tenant_id for t, _ in turn):
+            # No longer registered: its tenant's next agent now has its turn.
+            gone = sum(t == tenant_id and a < agent_id for t, a in turn)
+            starts.append(sum((turn[p], p[0]) < (gone, tenant_id) for p in order))
+        start = min(starts, default=0)
         order = order[start:] + order[:start]
     return order[:limit]
 
@@ -189,7 +205,9 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
     if rotation is not None:
         active, registered = await active_agents()
         position = await rotation.position()
-        agents = fair_batch(active, MAX_AGENTS_PER_PASS, position, registered)
+        turn = turns(active | registered)
+        after, after_turn = (position[:2], position[2]) if position else (None, None)
+        agents = fair_batch(active, MAX_AGENTS_PER_PASS, after, registered, after_turn)
         report.agents_total = len(active)
     else:
         report.agents_total = len(agents)
@@ -204,9 +222,10 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
             metrics.increment("agent_behavior_job_errors_total")
         if rotation is not None:
             try:
-                if not await rotation.advance(position, (tenant_id, agent_ref)):
+                finished = (tenant_id, agent_ref, turn[(tenant_id, agent_ref)])
+                if not await rotation.advance(position, finished):
                     break
-                position = (tenant_id, agent_ref)
+                position = finished
             except Exception as exc:  # noqa: BLE001 - an unsaved place only repeats work
                 if (error := f"rotation:{type(exc).__name__}") not in report.errors:
                     report.errors.append(error)

@@ -137,7 +137,8 @@ Scheduled behavior jobs (`AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`, interval
 windows and Risk360 assessments from agent behavior evidence, for agents of
 active registered deployments. A pass takes at most 500 agents, tenants in turn,
 and saves its place in `agent_behavior_rotation` after each finished agent, so
-the next pass, also after a restart, continues there. Of two jobs that run at
+the next pass, also after a restart, continues there. An agent registered or
+removed in between can make some agents run twice, but skips none. Of two jobs that run at
 once, the one that finds the place already moved leaves the rest to the other.
 The pass report gives `agents_total`, `agents_seen` and `agents_not_reached`
 (left for a later pass). At the default interval of six hours, four passes reach

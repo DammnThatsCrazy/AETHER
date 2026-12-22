@@ -379,6 +379,23 @@ def test_an_exposure_without_a_time_is_said_to_be_unknown_in_the_baseline():
     assert "exposure_time_unknown" in episode.metrics.unknown_reasons
 
 
+@pytest.mark.parametrize("exposure, reasons", [
+    (lambda: expose("u1", "u2", at(-900_000), valid_to=at(-800_000)), ("no_exposure_evidence",)),
+    (lambda: expose("u1", "u2", at(900_000)), ("no_exposure_evidence",)),
+    (lambda: expose("u1", "u2", None), ("exposure_time_unknown",)),
+    (lambda: expose("stranger", "u2", None), ("exposure_time_unknown",)),
+])
+def test_exposures_outside_the_window_or_without_a_time_leave_the_radius_unknown(exposure, reasons):
+    metrics = one_episode([adopt("u1", 0), adopt("u2", 60)], [exposure()], POP).metrics
+    assert (metrics.propagation_radius, metrics.certified_radius, metrics.max_breadth) == (None, None, None)
+    assert metrics.unknown_reasons == reasons
+
+
+def test_an_exposure_in_the_window_that_reached_nobody_is_a_measured_zero():      # control
+    metrics = one_episode([adopt("u1", 0), adopt("u2", 60)], [expose("u1", "u2", at(61))], POP).metrics
+    assert metrics.propagation_radius == 0 and metrics.unknown_reasons == ()
+
+
 def test_the_earliest_exposure_is_chosen_across_time_offsets():
     # 13:10+01:00 is 12:10 UTC, before 12:20 UTC, but its text sorts after it.
     earlier = expose("u1", "u2", "2026-11-01T13:10:00+01:00", exposure_id="earlier")
