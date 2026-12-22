@@ -1,0 +1,326 @@
+# =============================================================================
+# Aether — Universal Governance, Trust & Continuous Assurance (UGTA) registry
+#
+# WHY THIS FILE EXISTS
+# --------------------
+# This is the closed VOCABULARY of the governance program described in
+# docs/architecture/blueprints/universal-governance-assurance/README.md. It is
+# deliberately NOT a control inventory and NOT an asset inventory:
+#
+#   * Controls live in config/control_catalog.yaml (canonical). Each catalog
+#     control declares `governance_domains:` using the IDs below.
+#   * Assets are derived from the existing registries listed under
+#     `inventory_sources` (route registry, storage policies, service
+#     classification, impact graph, readiness features, contract registries).
+#     This file names those sources; it never copies their rows.
+#
+# Every ID, state, and level here is a proposed design decision under
+# accumulation. Nothing in this file asserts that a control is implemented,
+# enforced, verified, or externally assessed. Framework names are applicability
+# references, never claims of compliance or certification.
+#
+# CONSUMERS
+# ---------
+#   scripts/validate_governance_domains.py   fail-closed validator
+#   tests/unit/test_governance_domains.py    validator tests
+# =============================================================================
+
+schema_version: 1
+canonical_source: config/governance_domains.yaml
+program: universal-governance-trust-continuous-assurance
+blueprint: docs/architecture/blueprints/universal-governance-assurance/README.md
+control_registry: config/control_catalog.yaml
+attestation_disclaimer: >
+  Governance domains, assurance levels, baselines, and framework applicability
+  are internal design references. They do not assert SOC 2, ISO, NIST, FedRAMP,
+  CMMC, HIPAA, PCI DSS, GDPR, EU AI Act, or any other compliance, certification,
+  authorization, or completed external assessment.
+
+# ---------------------------------------------------------------------------
+# Twenty permanent control domains (logical control families, not services).
+# `existing_authorities` names repository paths that already own part of the
+# domain; the validator requires each path to exist so the map cannot rot.
+# ---------------------------------------------------------------------------
+domains:
+  - id: GOV-01
+    name: Governance and accountability
+    coverage: Policies, ownership, risk acceptance, separation of duties
+    existing_authorities: [docs/reference/source-of-truth/repo_consistency_ownership.json, .github/CODEOWNERS]
+  - id: GOV-02
+    name: Identity and access
+    coverage: Authentication, authorization, sessions, credentials, workforce identity
+    existing_authorities: [services/api/governance/security/access_control.py, services/api/governance/security/break_glass.py, config/credential_contracts.yaml]
+  - id: GOV-03
+    name: Tenant isolation
+    coverage: Databases, graph, caches, workers, APIs, cross-surface access
+    existing_authorities: [services/api/governance/security/isolation_verifier.py, packages/shared/contracts/tenant-surface-registry.json]
+  - id: GOV-04
+    name: Privacy and consent
+    coverage: Processing purposes, lawful basis, subject rights, consent lifecycle
+    existing_authorities: [packages/shared/contracts/consent-registry.json, services/api/governance/consent, services/api/governance/dsr_propagation]
+  - id: GOV-05
+    name: Data governance
+    coverage: Classification, minimization, provenance, quality, ownership
+    existing_authorities: [packages/shared/contracts/rights-vocabulary.json, packages/shared/contracts/signal-use-matrix.json, services/api/governance/data_quality]
+  - id: GOV-06
+    name: Data lifecycle
+    coverage: Retention, deletion, correction, legal holds, archival, restoration
+    existing_authorities: [config/storage_policies.yaml, services/api/governance/security/retention.py, services/api/governance/consent/erasure_fence.py]
+  - id: GOV-07
+    name: Graph integrity
+    coverage: Mutation authority, lineage, historical reconstruction, non-resurrection
+    existing_authorities: [services/api/shared/graph/mutation_gateway.py, packages/shared/contracts/graph-mutation-registry.json, docs/architecture/GRAPH-HISTORY.md]
+  - id: GOV-08
+    name: AI and ML governance
+    coverage: Training rights, evaluation, inference, drift, explainability
+    existing_authorities: [packages/shared/contracts/model-registry.json, services/api/governance/model_extraction_defense]
+  - id: GOV-09
+    name: Agent governance
+    coverage: Delegation, lineage, grants, machine identities, privileged agents
+    existing_authorities: [packages/shared/contracts/agent-operation-catalog.json, docs/architecture/HIGH-CARDINALITY-AGENT-LINEAGE.md]
+  - id: GOV-10
+    name: Intelligence integrity
+    coverage: Attribution, confidence, evidence, financial calculations, uncertainty
+    existing_authorities: [packages/shared/contracts/intelligence-projection-registry.json, docs/reference/source-of-truth/FINANCIAL_NORMALIZATION.md]
+  - id: GOV-11
+    name: Application security
+    coverage: Web, mobile, APIs, SDKs, MCP, CLI, public websites
+    existing_authorities: [config/route_registry.yaml, services/api/governance/security/integration_security.py, docs/architecture/THREAT-MODEL.md]
+  - id: GOV-12
+    name: Infrastructure security
+    coverage: Networking, encryption, IAM, secrets, cloud boundaries
+    existing_authorities: [config/terraform_resource_contracts.yaml, docs/operations/SECRETS-MANAGEMENT.md]
+  - id: GOV-13
+    name: Supply-chain security
+    coverage: Dependencies, build integrity, signatures, SBOMs, vulnerabilities
+    existing_authorities: [scripts/security/secret_scan.py, docs/operations/DEPENDENCY-AUDIT.md]
+  - id: GOV-14
+    name: Third-party governance
+    coverage: Connectors, subprocessors, model providers, licensing
+    existing_authorities: [packages/shared/contracts/integration-consent-registry.json, docs/reference/source-of-truth/BYOK_PROVIDER_GATEWAY.md]
+  - id: GOV-15
+    name: Egress and disclosure
+    coverage: Exports, external APIs, model calls, logs, notifications
+    existing_authorities: [services/api/governance/security/export_governance.py]
+  - id: GOV-16
+    name: Operational resilience
+    coverage: Availability, recovery, incidents, disaster recovery, capacity
+    existing_authorities: [services/api/governance/reliability, docs/operations/INCIDENT-RESPONSE-TABLETOP.md]
+  - id: GOV-17
+    name: Product responsibility
+    coverage: Accessibility, misuse prevention, transparency, contestability
+    existing_authorities: [docs/product/public/aether/security-and-trust.md]
+  - id: GOV-18
+    name: Commercial and corporate assurance
+    coverage: Contracts, billing, IP ownership, personnel, acquisition readiness
+    existing_authorities: [docs/product/acquisition/PRODUCTIZATION_DOSSIER.md, LICENSE]
+  - id: GOV-19
+    name: Regulatory applicability
+    coverage: Jurisdictions, industries, contractual and deployment requirements
+    existing_authorities: [config/deployment_profiles.yaml]
+  - id: GOV-20
+    name: Continuous control assurance
+    coverage: Evidence, assessments, exceptions, remediation, control drift
+    existing_authorities: [config/control_catalog.yaml, config/readiness_model.yaml, scripts/production_status.py, config/verification_router.yaml]
+
+# ---------------------------------------------------------------------------
+# Eight architectural layers. They govern the existing runtime spine; they do
+# not replace it.
+# ---------------------------------------------------------------------------
+layers:
+  - {id: L1, name: Inventory, responsibility: Discover everything that exists}
+  - {id: L2, name: Classification, responsibility: Understand what it does and what information it handles}
+  - {id: L3, name: Applicability, responsibility: Determine which obligations apply}
+  - {id: L4, name: Policy, responsibility: Determine what is permitted or prohibited}
+  - {id: L5, name: Enforcement, responsibility: Ensure the owning runtime applies the decision}
+  - {id: L6, name: Assurance, responsibility: Test whether the control actually works}
+  - {id: L7, name: Evidence, responsibility: Preserve independently verifiable results}
+  - {id: L8, name: Readiness, responsibility: Determine whether a capability or deployment can operate}
+
+# ---------------------------------------------------------------------------
+# Federated inventory: the L1 sources. Each source must exist. A gap is a
+# recorded gap, never a reason to start a hand-maintained list.
+# ---------------------------------------------------------------------------
+inventory_sources:
+  - {inventory: execution_surfaces, sources: [config/route_registry.yaml, services/api/governance/security/route_registry.py]}
+  - {inventory: data_assets, sources: [config/storage_policies.yaml]}
+  - {inventory: deployables_and_dependencies, sources: [config/impact_graph.json, config/service_classification.yaml]}
+  - {inventory: intelligence_assets, sources: [packages/shared/contracts/model-registry.json, packages/shared/contracts/intelligence-projection-registry.json, config/computation_inventory.yaml]}
+  - {inventory: product_surfaces, sources: [packages/shared/contracts/kyber-feature-surface-manifest.json, packages/shared/contracts/lens-registry.json, config/frontend_reachability.yaml]}
+  - {inventory: client_surfaces, sources: [packages/shared/contracts/sdk-certification-v1.json, packages/shared/contracts/agent-operation-catalog.json]}
+  - {inventory: identity_assets, sources: [config/credential_contracts.yaml]}
+  - {inventory: infrastructure_assets, sources: [config/terraform_resource_contracts.yaml, config/deployment_profiles.yaml]}
+  - {inventory: capability_readiness, sources: [config/readiness_model.yaml, config/readiness]}
+  - {inventory: external_dependencies, sources: [config/dependency_profiles.yaml, packages/shared/contracts/integration-consent-registry.json]}
+  # organizational_assets has no machine-readable source today (PC-12 gap).
+
+# ---------------------------------------------------------------------------
+# Canonical governance-context attributes carried across every transformation
+# (observation -> fact -> identity -> relationship -> graph -> intelligence ->
+# finding -> projection -> export -> external consumption). Represented by
+# reference (policy decision + lineage), never copied onto every edge.
+# ---------------------------------------------------------------------------
+governance_context_attributes:
+  - tenant_scope
+  - surface_scope
+  - subject_scope
+  - source_authority
+  - classification
+  - permitted_purpose
+  - processing_authority
+  - retention
+  - residency
+  - disclosure
+  - training_eligibility
+  - linkage_eligibility
+  - policy_version
+  - revocation_state
+
+# ---------------------------------------------------------------------------
+# Non-negotiable platform invariants (architectural acceptance criteria).
+# ---------------------------------------------------------------------------
+invariants:
+  - {id: INV-TENANT-ISOLATION, domains: [GOV-03], rule: No unauthorized cross-tenant access}
+  - {id: INV-LEAST-PRIVILEGE, domains: [GOV-02, GOV-09], rule: No implicit expansion of authority}
+  - {id: INV-PURPOSE-LIMITATION, domains: [GOV-04, GOV-05], rule: No processing beyond effective permissions}
+  - {id: INV-PROVENANCE, domains: [GOV-07, GOV-10], rule: No authoritative conclusion without supporting evidence}
+  - {id: INV-NON-RESURRECTION, domains: [GOV-06, GOV-07], rule: Erased information cannot reappear through restoration or replay}
+  - {id: INV-OBSERVATION-ONLY, domains: [GOV-09, GOV-17], rule: No unauthorized execution of customer activities}
+  - {id: INV-INTELLIGENCE-FIDELITY, domains: [GOV-10], rule: Unknown, inferred and verified information remain distinguishable}
+  - {id: INV-REVOCATION, domains: [GOV-02, GOV-04], rule: Revoked permissions cease authorizing affected operations}
+  - {id: INV-AUDITABILITY, domains: [GOV-01, GOV-20], rule: Sensitive operations produce durable receipts}
+  - {id: INV-DATA-MINIMIZATION, domains: [GOV-05], rule: Unnecessary sensitive information is not collected or retained}
+  - {id: INV-DEPLOYMENT-INTEGRITY, domains: [GOV-12, GOV-19], rule: Runtime configuration matches the approved deployment}
+  - {id: INV-EVIDENCE-INTEGRITY, domains: [GOV-20], rule: Missing or stale evidence cannot generate a passing verdict}
+  - {id: INV-POLICY-PRECEDENCE, domains: [GOV-01, GOV-04], rule: Feature flags and entitlements never override mandatory restrictions}
+  - {id: INV-SURFACE-ISOLATION, domains: [GOV-03, GOV-05], rule: Cross-surface joining requires applicable authority}
+
+# ---------------------------------------------------------------------------
+# Continuous control assurance: independent dimensions. A control never has a
+# single "implemented" status. The legacy control_catalog `status` enum stays
+# valid during migration; `legacy_status_projection` says which dimension each
+# legacy value speaks to so it is never read as a whole-control verdict.
+# ---------------------------------------------------------------------------
+assurance_dimensions:
+  design: [missing, defined, reviewed]
+  implementation: [missing, partial, implemented]
+  integration: [unwired, integrated]
+  enforcement: [disabled, shadow, enforced]
+  verification: [untested, local, ci, live]
+  evidence: [missing, current, stale, invalid]
+  assessment: [unassessed, internally_reviewed, externally_assessed]
+
+control_dispositions: [not_fully_proven, operating_with_exception, proven_in_scope, blocked]
+
+legacy_status_projection:
+  not_designed: {design: missing}
+  designed: {design: defined}
+  implemented: {implementation: implemented}
+  operating: {enforcement: enforced}
+  evidence_verified: {evidence: current}
+  externally_assessed: {assessment: externally_assessed}
+  not_applicable: {}
+  accepted_exception: {}
+
+# ---------------------------------------------------------------------------
+# Assurance levels. Target: A3 for supported capabilities, A4 for frameworks
+# deliberately pursued. A5 is outside the blueprint and can never be set from
+# inside the repository.
+# ---------------------------------------------------------------------------
+assurance_levels:
+  - {id: A0, name: Unassessed, definition: Requirements and controls have not been established}
+  - {id: A1, name: Architecturally positioned, definition: Authorities, contracts and control boundaries exist}
+  - {id: A2, name: Technically positioned, definition: Required technical controls are implemented}
+  - {id: A3, name: Operationally positioned, definition: Controls are enforced and validated in their intended environments}
+  - {id: A4, name: Assessment-ready, definition: Evidence, policies and organizational responsibilities are prepared}
+  - {id: A5, name: Formally assessed, definition: Applicable external assessment or authorization completed, repo_settable: false}
+
+aggregation_rule: >
+  No aggregate score may conceal a failed critical control. Any P0 control whose
+  disposition is blocked, or whose evidence is missing, stale, or invalid,
+  blocks the capability or deployment regardless of every other control.
+
+# ---------------------------------------------------------------------------
+# Composable governance baselines. Proposed targets, not verified capabilities.
+# Orthogonal to infrastructure profiles in config/deployment_profiles.yaml.
+# ---------------------------------------------------------------------------
+governance_baselines:
+  - {id: lean, status: proposed}
+  - {id: enterprise, status: proposed, extends: lean}
+  - {id: dedicated, status: proposed, extends: enterprise}
+  - {id: sovereign, status: proposed, extends: dedicated}
+  - {id: federal, status: proposed, extends: dedicated}
+
+assurance_overlays:
+  - {id: acquisition_readiness, domains: [GOV-13, GOV-14, GOV-18], status: proposed}
+
+# ---------------------------------------------------------------------------
+# Framework applicability registry. Applicability is decided per deployment
+# boundary, industry, jurisdiction, data classes, purposes, and contracts.
+# `pursued: false` means no assessment is planned; it is still possible for an
+# obligation to apply legally.
+# ---------------------------------------------------------------------------
+framework_categories:
+  - {id: commercial_assurance, frameworks: [SOC 2, ISO 27001, ISO 27701, NIST CSF]}
+  - {id: privacy, frameworks: [GDPR, UK GDPR, CCPA/CPRA, state and international privacy laws]}
+  - {id: ai_governance, frameworks: [NIST AI RMF, ISO 42001, EU AI Act]}
+  - {id: software_security, frameworks: [NIST SSDF, OWASP ASVS, OWASP MASVS]}
+  - {id: federal_civilian, frameworks: [FedRAMP, FISMA, NIST 800-53, Section 508]}
+  - {id: defense, frameworks: [NIST 800-171, CMMC, DFARS, export controls]}
+  - {id: financial, frameworks: [GLBA, FCRA, PCI DSS, financial recordkeeping]}
+  - {id: healthcare, frameworks: [HIPAA, HITECH]}
+  - {id: children_and_education, frameworks: [COPPA, FERPA]}
+  - {id: biometrics_and_location, frameworks: [biometric privacy laws, sensitive-location laws]}
+  - {id: corporate_acquisition, frameworks: [IP provenance, license obligations, operational and financial due diligence]}
+interoperability:
+  oscal: {direction: export_only, status: proposed}
+
+# ---------------------------------------------------------------------------
+# Work packages (bounded scopes, not necessarily separate PRs).
+# ---------------------------------------------------------------------------
+work_packages:
+  - {id: PC-00, priority: P0, domains: [GOV-13, GOV-20, GOV-09], deliverable: Existing CI, promotion and privileged-agent hardening}
+  - {id: PC-01, priority: P0, domains: [GOV-20], deliverable: Federated product and asset inventory}
+  - {id: PC-02, priority: P0, domains: [GOV-01, GOV-20], deliverable: Canonical control registry and platform invariants}
+  - {id: PC-03, priority: P0, domains: [GOV-03, GOV-20], deliverable: Durable audit integrity and isolation assurance}
+  - {id: PC-04, priority: P0, domains: [GOV-05, GOV-19, GOV-01], deliverable: Classification, applicability and policy precedence}
+  - {id: PC-05, priority: P0, domains: [GOV-04, GOV-02], deliverable: Effective rights enforcement and revocation}
+  - {id: PC-06, priority: P0, domains: [GOV-06, GOV-07], deliverable: Data lifecycle, retention and non-resurrection}
+  - {id: PC-07, priority: P1, domains: [GOV-10, GOV-07], deliverable: Derived-data and intelligence governance}
+  - {id: PC-08, priority: P1, domains: [GOV-08, GOV-09], deliverable: Agent, AI and ML assurance}
+  - {id: PC-09, priority: P1, domains: [GOV-14, GOV-15], deliverable: External providers, licensing and egress governance}
+  - {id: PC-10, priority: P1, domains: [GOV-12, GOV-19], deliverable: Infrastructure, deployment and sovereignty controls}
+  - {id: PC-11, priority: P1, domains: [GOV-13, GOV-16], deliverable: Supply chain, vulnerability and resilience assurance}
+  - {id: PC-12, priority: P1, domains: [GOV-18, GOV-01], deliverable: Organizational, commercial and acquisition readiness}
+  - {id: PC-13, priority: P1, domains: [GOV-20], deliverable: Continuous evidence and Verification Spine integration}
+  - {id: PC-14, priority: P1, domains: [GOV-19, GOV-20], deliverable: Framework mappings and assessment interoperability}
+  - {id: PC-15, priority: P1, domains: [GOV-17, GOV-20], deliverable: Kyber, tenant transparency and end-to-end assurance}
+
+# ---------------------------------------------------------------------------
+# Legacy control inventories still in the tree. Each must be folded into the
+# canonical control registry (PC-02). Until then every legacy control maps to
+# a domain here, so coverage is measurable and no second taxonomy grows.
+# ---------------------------------------------------------------------------
+legacy_inventories:
+  - path: scripts/compliance/readiness.py
+    fold_into: config/control_catalog.yaml
+    work_package: PC-02
+    control_domains:
+      AC-tenant-isolation: [GOV-03]
+      AC-rbac: [GOV-02]
+      AC-break-glass: [GOV-02, GOV-01]
+      AU-audit-ledger: [GOV-20, GOV-01]
+      AU-export-governance: [GOV-15]
+      SC-secrets: [GOV-12]
+      SC-webhook-signing: [GOV-11]
+      SC-rate-limit: [GOV-11, GOV-16]
+      DM-retention: [GOV-06]
+      DM-data-requests: [GOV-04, GOV-06]
+      RE-reliability: [GOV-16]
+      DQ-data-quality: [GOV-05]
+      VM-dependency-audit: [GOV-13]
+      VM-secret-scan: [GOV-13]
+      IR-incident-response: [GOV-16]
+      PR-privacy: [GOV-04]
+      PT-pentest: [GOV-11]
+      TM-threat-model: [GOV-11, GOV-01]

@@ -9,7 +9,9 @@
 # framework mappings (soc2/nist/owasp) are internal readiness references, NOT
 # assertions of certification or external assessment.
 #
-# Validated by scripts/release/check_foundation.py (schema presence).
+# Validated by scripts/release/check_foundation.py (schema presence) and
+# scripts/validate_governance_domains.py (every control declares at least one
+# `governance_domains` ID from config/governance_domains.yaml).
 # =============================================================================
 
 schema_version: 1
@@ -29,6 +31,7 @@ controls:
       API keys are never returned from human auth paths under the founding-tenant
       posture.
     control_family: identity-and-access
+    governance_domains: [GOV-02]
     owner: trust
     scope: backend-auth
     environments: [staging, production]
@@ -57,6 +60,7 @@ controls:
       tracked. Public ingest identifiers are non-secret, ingest-only, and cannot
       read analytics or call admin routes.
     control_family: identity-and-access
+    governance_domains: [GOV-02, GOV-11]
     owner: trust
     scope: backend-auth
     environments: [staging, production]
@@ -85,6 +89,7 @@ controls:
       reusable analytics API key under the founding-tenant posture; recovery
       never emails a new API key.
     control_family: identity-and-access
+    governance_domains: [GOV-02, GOV-03]
     owner: trust
     scope: backend-auth
     environments: [staging, production]
@@ -114,6 +119,7 @@ controls:
       enabled). The canonical policy is data-validated now; Terraform-plan
       enforcement lands in the deployment-profile PR (ledger FT-9).
     control_family: cost-governance
+    governance_domains: [GOV-12, GOV-19]
     owner: platform
     scope: infrastructure
     environments: [production]
@@ -142,6 +148,7 @@ controls:
       Baseline and evidence bundles are produced by scripts/release/ and the
       founding-tenant release gate, not asserted by hand.
     control_family: release-governance
+    governance_domains: [GOV-20, GOV-13]
     owner: platform
     scope: ci-cd
     environments: [staging, production]
@@ -173,6 +180,7 @@ controls:
       the never-set is_platform_admin flag. Every mounted route is classified in
       the route policy registry (default-deny at CI).
     control_family: identity-and-access
+    governance_domains: [GOV-02, GOV-09]
     owner: trust
     scope: backend-authz
     environments: [staging, production]
