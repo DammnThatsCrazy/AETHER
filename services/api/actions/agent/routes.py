@@ -247,13 +247,10 @@ async def submit_objective(body: ObjectiveSubmission, request: Request):
     # Exact retries return the existing objective; reusing a key for changed
     # objective content raises a conflict. Only stage a review batch the first
     # time so retries don't pile up duplicate pending approvals.
-    if isinstance(staged, list) and staged and not await _runtime_repo.review_batches_for_objective(
-        tenant.tenant_id, objective["objective_id"]
-    ):
-        await _runtime_repo.create_review_batch(tenant.tenant_id, objective["objective_id"], staged, _actor_id(request), _request_id(request))
-        objective["status"] = "awaiting_review"
-        objective["updated_at"] = utc_now()
-        await _runtime_repo.objectives.set(objective["objective_id"], objective)
+    if isinstance(staged, list) and staged:
+        objective = await _runtime_repo.stage_review_once(
+            tenant.tenant_id, objective, staged, _actor_id(request), _request_id(request),
+        )
     metrics.increment("agent_objectives_created", labels={"type": body.objective_type})
     return _envelope(objective, request)
 

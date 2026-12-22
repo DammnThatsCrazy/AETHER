@@ -12,7 +12,7 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "services/api/actions/agent/mutation_commit.py": "sha256:1d758678a93a767a64a1ec26b6998dc345fc9f9fe13e28387f726ad198fca9f8"
-  "services/api/actions/agent/runtime_repository.py": "sha256:9073b2cb5efcc7b92796345232eb81602fcb90bdabc8fb41117ce6b09f2d2dea"
+  "services/api/actions/agent/runtime_repository.py": "sha256:0daa28cacb6431dde1bd8e2bc8f70cc11cffa237fc229169641528e879a496a1"
 ---
 
 # Agent Runtime & Mutation Review Runbook
@@ -67,7 +67,10 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
    content is a conflict. The key is claimed with a conditional write, so
    simultaneous first submissions from different API instances also produce
    one objective. If a claim's owner stops before writing, a later request
-   finishes the write under an expiring, releasable lease.
+   finishes the write under an expiring, releasable lease. Overlapping
+   identical submissions also stage one review batch. If the first is still
+   writing after two seconds, the second gets a conflict
+   (`objective_in_progress`) and can simply be sent again.
 
 ## Rollback
 

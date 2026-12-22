@@ -9,6 +9,7 @@ an explicit AETHER_ALLOW_INMEMORY_STORE override).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -120,6 +121,8 @@ def objective_request_fingerprint(
 
 
 OBJECTIVE_CLAIM_STALE_SECONDS = 30
+# How long an identical request waits for the first one to finish writing.
+OBJECTIVE_WRITE_WAIT_SECONDS = 2.0
 
 
 def objective_claim_key(tenant_id: str, idempotency_key: str) -> str:
@@ -339,11 +342,10 @@ class AgentRuntimeRepository:
             if stored is not None:
                 return stored
             if not _claim_is_stale(claim):
-                # The owner is still writing; its objective is the answer.
-                return claimed
+                return await self._written_objective(str(claimed.get("objective_id", "")))
             # The owner stopped between claiming and writing. One caller at a
             # time takes over its write under an expiring lease; the others
-            # return the objective. A lease whose holder also stopped expires
+            # wait for it. A lease whose holder also stopped expires
             # after the same stale window, so the key always recovers.
             repair_token = new_id("repair")
             repair_at = utc_now()
@@ -357,7 +359,7 @@ class AgentRuntimeRepository:
 
             taken = await self.objective_claims.atomic_update(claim_key, _take_lease)
             if taken.get("repair_token") != repair_token:
-                return claimed
+                return await self._written_objective(str(claimed.get("objective_id", "")))
             try:
                 return await self._write_new_objective(claimed, opened_by, request_id)
             except Exception:
@@ -372,6 +374,22 @@ class AgentRuntimeRepository:
                 )
                 raise
         return await self._write_new_objective(objective, opened_by, request_id)
+
+    async def _written_objective(self, objective_id: str) -> dict[str, Any]:
+        """The objective another request is writing, once it is stored.
+
+        Handing it out sooner lets the caller stage its review, and the owner's
+        write would then put the status back to ``queued``.
+        """
+        deadline = asyncio.get_running_loop().time() + OBJECTIVE_WRITE_WAIT_SECONDS
+        while (stored := await self.objectives.get(objective_id)) is None:
+            if asyncio.get_running_loop().time() >= deadline:
+                raise ConflictError(
+                    "The same objective is still being created; try again",
+                    details={"kind": "objective_in_progress", "resource": "objective"},
+                )
+            await asyncio.sleep(0.02)
+        return stored
 
     async def _write_new_objective(
         self, objective: dict[str, Any], opened_by: str, request_id: str,
@@ -842,6 +860,62 @@ class AgentRuntimeRepository:
         await self.review_batches.set(batch["batch_id"], batch)
         await self.append_event(tenant_id, "batch.created", "review_queue", batch, objective_id, actor_id, request_id)
         return batch
+
+    async def stage_review_once(
+        self,
+        tenant_id: str,
+        objective: dict[str, Any],
+        mutations: list[dict[str, Any]],
+        actor_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Stage an objective's review batch exactly once and return the objective.
+
+        Overlapping identical submissions would otherwise each stage a batch,
+        leaving the same change to be approved twice. A lease whose holder
+        stopped goes stale, so a later request finishes the staging.
+        """
+        objective_id = objective["objective_id"]
+        if await self.review_batches_for_objective(tenant_id, objective_id):
+            return objective
+        lease_key = f"staging:{objective_id}"
+        lease = {"tenant_id": tenant_id, "token": new_id("staging"), "claimed_at": utc_now()}
+        held = await self.objective_claims.atomic_update(
+            lease_key,
+            lambda current: (
+                current if current and current.get("token") and not _claim_is_stale(current) else lease
+            ),
+        )
+        if held.get("token") != lease["token"]:
+            deadline = asyncio.get_running_loop().time() + OBJECTIVE_WRITE_WAIT_SECONDS
+            while not await self.review_batches_for_objective(tenant_id, objective_id):
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise ConflictError(
+                        "The same objective is still being created; try again",
+                        details={"kind": "objective_in_progress", "resource": "objective"},
+                    )
+                await asyncio.sleep(0.02)
+            return {**objective, "status": "awaiting_review"}
+        try:
+            # The previous holder may have finished since the first look.
+            if await self.review_batches_for_objective(tenant_id, objective_id):
+                return objective
+            await self.create_review_batch(tenant_id, objective_id, mutations, actor_id, request_id)
+        except Exception:
+            # Let the next request stage at once.
+            await self.objective_claims.atomic_update(
+                lease_key,
+                lambda current: (
+                    {**current, "token": None}
+                    if current and current.get("token") == lease["token"]
+                    else current or lease
+                ),
+            )
+            raise
+        objective["status"] = "awaiting_review"
+        objective["updated_at"] = utc_now()
+        await self.objectives.set(objective_id, objective)
+        return objective
 
     async def list_review_batches(self, tenant_id: str, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         filters: dict[str, Any] = {"tenant_id": tenant_id}

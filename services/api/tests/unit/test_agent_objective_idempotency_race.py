@@ -151,3 +151,89 @@ async def test_expired_lease_from_a_dead_repairer_is_taken_over():
     result = await _create(repo)
     assert result["objective_id"] == "obj_orphan3"
     assert await repo.objectives.get("obj_orphan3") is not None
+
+
+@pytest.mark.asyncio
+async def test_a_second_request_never_gets_an_objective_that_is_not_written_yet():
+    """Else it stages the review, and the first write puts the status back to queued."""
+    repo = _repo("unwritten")
+    release, original_set = asyncio.Event(), repo.objectives.set
+
+    async def slow_set(key, value, ttl_seconds=0):
+        await release.wait()
+        return await original_set(key, value, ttl_seconds)
+
+    repo.objectives.set = slow_set
+    first = asyncio.create_task(_create(repo, request_id="r1"))
+    second = asyncio.create_task(_create(repo, request_id="r2"))
+    await asyncio.sleep(0.05)
+    assert not first.done() and not second.done()
+    release.set()
+    a, b = await asyncio.gather(first, second)
+    assert a["objective_id"] == b["objective_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_takes_too_long_is_a_conflict_to_retry(monkeypatch):
+    monkeypatch.setattr(rr, "OBJECTIVE_WRITE_WAIT_SECONDS", 0.05)
+    repo = _repo("slow")
+    never = asyncio.Event()
+
+    async def stuck_set(key, value, ttl_seconds=0):
+        await never.wait()
+
+    repo.objectives.set = stuck_set
+    first = asyncio.create_task(_create(repo, request_id="r1"))
+    await asyncio.sleep(0.01)
+    with pytest.raises(ConflictError) as caught:
+        await _create(repo, request_id="r2")
+    assert caught.value.details["kind"] == "objective_in_progress"
+    first.cancel()
+
+
+class _SlowWriteStore(_YieldingStore):
+    async def set(self, key, value, ttl_seconds=0):
+        await asyncio.sleep(0.01)
+        return await super().set(key, value, ttl_seconds)
+
+
+def _review_repo(name: str) -> rr.AgentRuntimeRepository:
+    repo = _repo(name)
+    repo.review_batches = _SlowWriteStore(f"{name}_batches")
+    repo.staged_mutations = _SlowWriteStore(f"{name}_mutations")
+    return repo
+
+
+_STAGED = [{"mutation_class": 1, "target": {"id": "x"}, "diff": {"a": 1}}]
+
+
+@pytest.mark.asyncio
+async def test_overlapping_requests_stage_one_review():
+    repo = _review_repo("staging")
+
+    async def submit(i):
+        objective = await _create(repo, request_id=f"r{i}")
+        return await repo.stage_review_once("t1", objective, _STAGED, "u", f"r{i}")
+
+    results = await asyncio.gather(*[submit(i) for i in range(5)])
+    assert {r["status"] for r in results} == {"awaiting_review"}
+    assert len(await repo.review_batches.find(tenant_id="t1")) == 1
+    assert [o["status"] for o in await repo.objectives.find(tenant_id="t1")] == ["awaiting_review"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_staging_can_be_retried_at_once():
+    repo = _review_repo("staging_retry")
+    objective = await _create(repo)
+    original = repo.create_review_batch
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("store unavailable")
+
+    repo.create_review_batch = broken
+    with pytest.raises(RuntimeError):
+        await repo.stage_review_once("t1", objective, _STAGED, "u", "r1")
+    repo.create_review_batch = original
+    again = await repo.stage_review_once("t1", objective, _STAGED, "u", "r2")
+    assert again["status"] == "awaiting_review"
+    assert len(await repo.review_batches.find(tenant_id="t1")) == 1
