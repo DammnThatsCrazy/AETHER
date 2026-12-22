@@ -20,6 +20,7 @@ page carries at least one edge, even when one edge needs more nodes than
 
 from __future__ import annotations
 
+import ast
 import asyncio
 from collections import deque
 from datetime import datetime
@@ -344,10 +345,23 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
         gaps.append({"code": "unclassified_edge_types", "detail": ", ".join(sorted(unknown_types))})
 
 
+def _reference_list(value: Any) -> list[Any]:
+    """A list property as a list. The Neptune backend stores every value as text."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text in ("", "None"):
+            return []
+        try:
+            value = ast.literal_eval(text) if text.startswith(("[", "(")) else [text]
+        except (ValueError, SyntaxError):
+            value = [text]
+    return list(value or [])
+
+
 def _edge_evidence(properties: dict[str, Any]) -> list[str]:
     """Evidence behind an edge. ``evidence_refs`` is what the writer stores; edges
     written earlier may carry ``evidence_ids``."""
-    refs = [*(properties.get("evidence_refs") or []), *(properties.get("evidence_ids") or [])]
+    refs = [*_reference_list(properties.get("evidence_refs")), *_reference_list(properties.get("evidence_ids"))]
     return list(dict.fromkeys(str(ref) for ref in refs))[:10]
 
 

@@ -184,6 +184,8 @@ describe('Agent sessions page', () => {
     ['unchanged', 'This session is already imported. Importing it again changes nothing.', false],
     ['older_than_stored', 'You already imported a newer file for this session. This one will not replace it.', false],
     ['conflict', 'This session conflicts with one already in Aether, so it cannot be imported.', false],
+    ['import_blocked', 'This session was erased after a privacy request, so it cannot be imported again.', false],
+    ['too_many_sessions', 'You already have 500 saved sessions. Delete one, then choose this file again.', false],
     ['replaced', 'This is a newer file for a session you already imported. It will replace the saved one.', true],
   ])('says when a file is %s', async (outcome, message, importable) => {
     would = outcome;
@@ -298,6 +300,13 @@ describe('Agent sessions page', () => {
     open();
     const hint = await screen.findByText('Choose a session file above to check it and import it.');
     expect(hint).toHaveClass('text-text-secondary');
+  });
+
+  it('opens a saved session in the Flight Recorder', async () => {
+    saved = [SAVED];
+    open();
+    expect(await screen.findByRole('link', { name: /^Open the session from .* in acme\/shop$/ }))
+      .toHaveAttribute('href', `/explore?view=flight&session=${REF}`);
   });
 
   it('says why a session cannot be deleted', async () => {

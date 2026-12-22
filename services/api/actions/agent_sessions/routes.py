@@ -5,6 +5,8 @@
 * ``POST   /v1/agent-sessions?confirmed_digest=``: import exactly the file that
   was inspected.
 * ``GET    /v1/agent-sessions`` and ``.../{session_ref}``: the person's own sessions.
+* ``GET    /v1/agent-sessions/{session_ref}/run?as_of=``: one as an ordered run, now
+  or as Aether knew it at an earlier moment. Shown by the Flight Recorder.
 * ``DELETE /v1/agent-sessions/{session_ref}``: delete one.
 
 Only a signed-in person may call these, never an API key or a connected agent.
@@ -17,19 +19,28 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from pydantic import AwareDatetime
 
 from actions.agent_sessions.contract import (
     MAX_BYTES, RecordRefused, SessionRecord, parse_record, record_digest, summarize,
 )
 from actions.agent_sessions.store import (
-    MAX_LISTED, AgentSessionStore, RecordConflict, RecordOnHold, SessionOwnedByAnother,
+    MAX_LISTED, AgentSessionStore, ImportBlocked, RecordConflict, RecordOnHold, SessionOwnedByAnother, TooManySessions,
 )
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from intelligence.agent_choice.runs import read_run
 from shared.auth.auth import signed_in_person
 
 router = APIRouter(prefix="/v1/agent-sessions", tags=["Agent Sessions"])
 
 _STORED_FIELDS = ("digest", "imported_at", "replaced_at", "expires_at", "arrivals", "summary", "record")
+
+# Why a readable file still cannot be imported. The two conflicts look the same on
+# purpose: which one it is would say that someone else holds this session.
+_REFUSED = {
+    RecordConflict: "conflict", SessionOwnedByAnother: "conflict",
+    ImportBlocked: "import_blocked", TooManySessions: "too_many_sessions",
+}
 
 SessionRef = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
@@ -76,8 +87,8 @@ async def inspect_session(request: Request) -> dict[str, Any]:
     record = await _record(request, datetime.now(timezone.utc))
     try:
         would: str = await AgentSessionStore().compare(tenant_id, person_id, record)
-    except (RecordConflict, SessionOwnedByAnother):
-        would = "conflict"
+    except tuple(_REFUSED) as error:
+        would = _REFUSED[type(error)]
     return {"digest": record_digest(record), "summary": summarize(record), "record": record.as_dict(), "would": would}
 
 
@@ -92,8 +103,8 @@ async def import_session(
         raise _refuse(409, "digest_changed")
     try:
         result = await AgentSessionStore().save(tenant_id, person_id, record, now=now)
-    except (RecordConflict, SessionOwnedByAnother):
-        raise _refuse(409, "conflict") from None
+    except tuple(_REFUSED) as error:
+        raise _refuse(409, _REFUSED[type(error)]) from None
     return {"result": result, "summary": summarize(record)}
 
 
@@ -108,12 +119,25 @@ async def list_sessions(
         tenant_id, person_id, now=datetime.now(timezone.utc), limit=limit, cursor=cursor)
 
 
-@router.get("/{session_ref}")
-async def read_session(session_ref: SessionRef, request: Request) -> dict[str, Any]:
+async def _own_session(request: Request, session_ref: str) -> dict[str, Any]:
     tenant_id, person_id = _person(request, "read")
     row = await AgentSessionStore().get(tenant_id, person_id, session_ref, now=datetime.now(timezone.utc))
     if row is None:
         raise _refuse(404, "not_found")
+    return row
+
+
+@router.get("/{session_ref}/run")
+async def read_session_run(
+    session_ref: SessionRef, request: Request, as_of: Annotated[Optional[AwareDatetime], Query()] = None,
+) -> dict[str, Any]:
+    # Nothing in Aether confirms the file, so every run says that it is only reported.
+    return {"run": read_run(await _own_session(request, session_ref), as_of=as_of), "trust": "reported_not_verified"}
+
+
+@router.get("/{session_ref}")
+async def read_session(session_ref: SessionRef, request: Request) -> dict[str, Any]:
+    row = await _own_session(request, session_ref)
     return {field: row.get(field) for field in _STORED_FIELDS}
 
 

@@ -390,6 +390,10 @@ async def remove_organization_member(request: Request, member_id: str) -> dict:
     # Revoke the session grant before the membership row, so a failure
     # part-way never leaves a removed member with working access.
     await sync_user_grants(tenant.tenant_id, member.get("user_id"), None)
+    if member.get("user_id"):
+        from actions.agent_sessions.store import AgentSessionStore
+
+        await AgentSessionStore().delete_for_person(tenant.tenant_id, member["user_id"])
     removed = await repo.remove_member(tenant.tenant_id, member_id)
     return APIResponse(data={"member_id": removed["member_id"], "removed": True}).to_dict()
 

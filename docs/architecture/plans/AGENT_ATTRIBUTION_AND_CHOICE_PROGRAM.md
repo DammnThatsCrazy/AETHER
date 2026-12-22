@@ -19,7 +19,7 @@ This program merges two inputs into one order of work:
   (S01–S15) and eight measures, for the question *where did we lose the task,
   what replaced us, and did the replacement solve it?*
 
-Status: **design approved 21 December 2026; milestones 1 and 2 built on `development`; session import and the five later plans approved 22 December 2026; repair 1b built; milestone 3 is being built**. The master plan's release hold stands. Nothing here
+Status: **design approved 21 December 2026; milestones 1, 2 and 3 and repair 1b built on `development`; session import and the five later plans approved 22 December 2026; milestone 3 waits for the owner's review**. The master plan's release hold stands. Nothing here
 certifies a host, provider or environment. Aether stays observation-only under
 ADR-012 (Path A): no routing, enforcement, payment or hosting is added.
 
@@ -134,7 +134,8 @@ snapshot delete to an operator path or correct the storage policy's claim.
 
 **1b is built.** Its eight checks pass. The snapshot delete is now a route for a
 signed-in admin. The packaged cluster check needed a by-id read added to its
-graph stand-in, which the real graph client already has.
+graph stand-in, which the real graph client already has. One agent's risk
+assessment from complete facts is the same before and after.
 
 **Exit:** each repair ships a test that fails before the fix and a positive
 control; all 23 checks pass; stored results that change are recomputed (WO-81).
@@ -228,6 +229,12 @@ latest known result, with nothing singled out. The options table is one step awa
 
 **An agent's stated reason** is recorded as a short category, never its text. It
 appears as the agent's claim, marked supported, contradicted or unproven.
+
+**Flight Recorder is built** at `/explore?view=flight&session=`, for one imported
+session of the signed-in person. It is registered as the `flight_recorder` lens.
+Still missing: whether work was accepted or reopened (nothing records it, so the
+screen says so), sessions from sources other than the file import, and the panel
+that opens from a decision, which is milestone 4.
 
 **Placement.** Flight Recorder is a layer on the graph. Opening a decision slides
 Choice 360 out beside it, and the same view has its own linkable page. The first
@@ -370,7 +377,7 @@ At the owner's request the next plans were written together:
 
 | Plan | Builds | Starts after |
 | --- | --- | --- |
-| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | In progress |
+| [Flight Recorder](AGENT_ATTRIBUTION_MILESTONE_3_PLAN.md) | Milestone 3 | Built 22 December 2026; waits for the owner's review |
 | [Choice 360](AGENT_ATTRIBUTION_MILESTONE_4_PLAN.md) | Milestone 4 | Milestone 3 is reviewed |
 | [Repair 1b](AGENT_ATTRIBUTION_REPAIR_1B_PLAN.md) | Deletion and silent caps | Built 22 December 2026 |
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Its plan is approved; 1b first, because both change `read_models.py` |

@@ -279,6 +279,19 @@ async def test_role_change_and_removal_update_the_session_grant(organization):
 
 
 @pytest.mark.asyncio
+async def test_removing_a_member_deletes_the_agent_sessions_they_imported(organization):
+    from actions.agent_sessions.store import AgentSessionStore
+
+    repo, _ = organization
+    sessions = AgentSessionStore().repo
+    for row, tenant, person in (("a", "tenant-a", "leaver"), ("b", "tenant-a", "owner-a"), ("c", "tenant-z", "leaver")):
+        await sessions.insert(row, {"tenant_id": tenant, "person_id": person, "digest": row})
+    member = await repo.add_member("tenant-a", user_id="leaver", role="member")
+    await remove_organization_member(request_for("owner-a"), member["id"])
+    assert [await sessions.find_by_id(row) is not None for row in "abc"] == [False, True, True]
+
+
+@pytest.mark.asyncio
 async def test_ownership_transfer_grants_the_new_owner_admin(organization):
     from repositories.repos import UserRepository
 

@@ -6,7 +6,11 @@ it continues it: it starts with exactly the stored events.
 
 Rows are deleted 90 days after the session's last event, whenever they were
 imported. Expired rows are never returned, even before the daily purge runs.
-The ``agent_session_records`` DSR component erases a person's rows.
+A person's rows are also deleted when they lose access to the workspace.
+
+The ``agent_session_records`` DSR component erases a person's rows and keeps the
+hashed row ID of each in ``agent_session_erasures``, so the same file cannot
+bring an erased session back. A person's own delete keeps nothing.
 """
 from __future__ import annotations
 
@@ -18,7 +22,9 @@ from actions.agent_sessions.contract import SessionRecord, record_digest, summar
 from repositories.repos import BaseRepository
 
 TABLE = "agent_session_records"
+ERASURES = "agent_session_erasures"
 MAX_LISTED = 20
+MAX_SESSIONS = 500      # saved sessions per person
 _PAGE = 20              # rows can hold thousands of events, so pages stay small
 _ATTEMPTS = 5
 
@@ -35,6 +41,14 @@ class RecordConflict(Exception):
 
 class RecordOnHold(Exception):
     """A legal hold covers this session, so it cannot be deleted."""
+
+
+class ImportBlocked(Exception):
+    """This session was erased on request, so it cannot be imported again."""
+
+
+class TooManySessions(Exception):
+    """This person has as many saved sessions as Aether keeps."""
 
 
 class AgentSessionRepository(BaseRepository):
@@ -87,6 +101,7 @@ async def _held(tenant_id: str, person_id: str) -> bool:
 class AgentSessionStore:
     def __init__(self, repo: Optional[BaseRepository] = None) -> None:
         self.repo = repo or AgentSessionRepository()
+        self.blocks = BaseRepository(ERASURES)
 
     async def _row(self, tenant_id: str, session_ref: str) -> Optional[dict]:
         row = await self.repo.find_by_id(_row_id(tenant_id, session_ref))
@@ -96,10 +111,20 @@ class AgentSessionStore:
         row = await self._row(tenant_id, session_ref)
         return row if row and row.get("person_id") == person_id else None
 
+    async def _refuse_if_blocked(self, tenant_id: str, session_ref: str) -> None:
+        if await self.blocks.find_by_id(_row_id(tenant_id, session_ref)) is not None:
+            raise ImportBlocked
+
+    async def _refuse_over_limit(self, tenant_id: str, person_id: str) -> None:
+        if await self.repo.count({"tenant_id": tenant_id, "person_id": person_id}) >= MAX_SESSIONS:
+            raise TooManySessions
+
     async def compare(self, tenant_id: str, person_id: str, record: SessionRecord) -> SaveResult:
         """What ``save`` would do. Writes nothing."""
+        await self._refuse_if_blocked(tenant_id, record.session_ref)
         row = await self._row(tenant_id, record.session_ref)
         if row is None:
+            await self._refuse_over_limit(tenant_id, person_id)
             return "imported"
         if row.get("person_id") != person_id:
             raise SessionOwnedByAnother
@@ -109,6 +134,7 @@ class AgentSessionStore:
         row_id = _row_id(tenant_id, record.session_ref)
         # Written only if nothing changed since the read; otherwise compare again.
         for _ in range(_ATTEMPTS):
+            await self._refuse_if_blocked(tenant_id, record.session_ref)
             row = await self._row(tenant_id, record.session_ref)
             if row is not None and row.get("person_id") != person_id:
                 raise SessionOwnedByAnother
@@ -129,11 +155,18 @@ class AgentSessionStore:
                 "record": record.as_dict(),
             }
             if row is None:
+                await self._refuse_over_limit(tenant_id, person_id)
                 written = await self.repo.insert_if_absent(row_id, new, tenant_id)
             else:
                 new["created_at"] = row.get("created_at")
                 written = await self.repo.replace_if_matches(row_id, new, tenant_id, {"digest": row["digest"]})
             if written:
+                try:
+                    # An erasure that ran during this import could not see the new row.
+                    await self._refuse_if_blocked(tenant_id, record.session_ref)
+                except ImportBlocked:
+                    await self.repo.delete_for_tenant_where(tenant_id, "id", [row_id])
+                    raise
                 return result
         raise RecordConflict
 
@@ -165,6 +198,29 @@ class AgentSessionStore:
         if await _held(tenant_id, person_id):
             raise RecordOnHold
         return await self.repo.delete_for_tenant_where(tenant_id, "id", [row["id"]]) > 0
+
+    async def _ids_of(self, tenant_id: str, person_id: str) -> list[str]:
+        found: list[str] = []
+        before = None
+        while True:
+            page = await self.repo.find_page_desc(
+                {"tenant_id": tenant_id, "person_id": person_id}, before=before, limit=_PAGE)
+            found += [row["id"] for row in page]
+            if len(page) < _PAGE:
+                return found
+            before = (page[-1]["created_at"], page[-1]["id"])
+
+    async def delete_for_person(self, tenant_id: str, person_id: str) -> int:
+        """Delete every session of a person who lost access. A legal hold keeps them all."""
+        ids = await self._ids_of(tenant_id, person_id)
+        if not ids or await _held(tenant_id, person_id):
+            return 0
+        return await self.repo.delete_for_tenant_where(tenant_id, "id", ids)
+
+    async def block_reimport(self, tenant_id: str, person_id: str) -> None:
+        """Before an erasure: stop this person's saved sessions from being imported again."""
+        for row_id in await self._ids_of(tenant_id, person_id):
+            await self.blocks.insert_if_absent(row_id, {"tenant_id": tenant_id}, tenant_id)
 
     async def purge_expired(self, *, now: datetime) -> int:
         """Delete every expired row that no legal hold covers."""

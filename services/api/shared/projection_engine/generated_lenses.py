@@ -23,6 +23,7 @@ LENS_IDS: tuple[str, ...] = (
     "episode",
     "evidence",
     "execution",
+    "flight_recorder",
     "fraud",
     "geographic",
     "infrastructure",
@@ -177,6 +178,17 @@ LENS_DEFINITIONS: dict[str, dict] = {
         "domain": "execution",
         "applicableSubjectKinds": ("agent", "entity", "episode"),
         "temporalModes": ("as_of", "relative", "window"),
+        "default": False
+    },
+    "flight_recorder": {
+        "id": "flight_recorder",
+        "displayName": "Flight Recorder",
+        "kind": "overlay",
+        "baseLens": "standard",
+        "description": "Views an agent run as an ordered record: each step at its time in its own agent's lane, how each call ended, each point where the agent failed, was refused, switched or gave up, and every part that was not recorded as a named gap. Reads the caller's own imported agent sessions through /v1/agent-sessions; writes nothing, is reported and not verified, and marks what only the agent said as claimed.",
+        "domain": "execution",
+        "applicableSubjectKinds": ("agent", "episode"),
+        "temporalModes": ("as_of", "window"),
         "default": False
     },
     "fraud": {

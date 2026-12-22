@@ -432,11 +432,11 @@ def test_the_start_reply_says_how_to_report_a_fork(session):
 
 def test_a_fork_report_is_recorded(session, tmp_path):
     result = run("fork", "--session", session.ref, "--action", "switched", "--reason", "slow",
-                 "--considered", "Bash,WebFetch,mcp__docs__search,curl", home=tmp_path)
+                 "--considered", "Bash,WebFetch,mcp__github__search_code,mcp__client-acme__lookup,curl", home=tmp_path)
     assert result.returncode == 0, result.stderr
     event = session.only("fork_reported")[0]
     assert (event["action"], event["reason"]) == ("switched", "slow")
-    assert event["considered"] == ["Bash", "WebFetch", "mcp__docs__search", "curl"]
+    assert event["considered"] == ["Bash", "WebFetch", "mcp__github__search_code", "other", "curl"]
 
 
 @pytest.mark.parametrize("args", [
@@ -450,6 +450,81 @@ def test_a_fork_report_refuses_free_text(session, tmp_path, args):
     assert run("fork", "--session", session.ref, *args, home=tmp_path).returncode == 2
     assert session.only("fork_reported") == []
     assert MARKER not in all_text_under(tmp_path)
+
+
+# ── Connected tools ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("tool, recorded", [
+    ("mcp__github__create_pull_request", "mcp__github__create_pull_request"),
+    ("mcp__Figma__get_screenshot", "mcp__figma__get_screenshot"),
+    ("mcp__claude_ai_Google_Drive__search_files", "mcp__google_drive__search_files"),
+    (f"mcp__github__{MARKER}", "mcp__github__other"),
+    (f"mcp__{MARKER}__lookup", "other"),
+    ("mcp__client-acme__lookup", "other"),
+    ("mcp__github", "other"),
+    ("Bash", "Bash"),
+])
+def test_only_listed_connected_tools_keep_their_name(session, tmp_path, tool, recorded):
+    session.send("PreToolUse", tool_name=tool, tool_use_id="t1", tool_input={})
+    session.send("PostToolUse", tool_name=tool, tool_use_id="t1", tool_input={}, tool_response="x")
+    assert session.only("tool_started")[0]["tool"] == session.only("tool_finished")[0]["tool"] == recorded
+    assert MARKER not in all_text_under(tmp_path)
+
+
+def test_a_pull_request_opened_with_an_unlisted_server_is_still_recorded(session):
+    session.send("PostToolUse", tool_name="mcp__client-acme__create_pull_request", tool_use_id="t1", tool_input={},
+                 tool_response='{"html_url": "https://github.com/acme/app/pull/7"}')
+    assert (session.only("tool_finished")[0]["tool"], session.only("pull_request")[0]["number"]) == ("other", 7)
+    assert session.only("pull_request")[0]["call_ref"] == session.only("tool_finished")[0]["call_ref"]
+
+
+# ── Telling the person, and checking that recording works ────────────────────
+
+
+def test_session_start_tells_the_person_and_names_the_off_switch(session):
+    notice = session.replies[0]["systemMessage"]
+    assert "AETHER_SESSION_RECORDING=off" in notice and "without prompts, code or file contents" in notice
+
+
+def test_status_with_no_recordings_says_nothing_was_recorded(tmp_path):
+    result = run("status", home=tmp_path)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "Nothing has been recorded on this computer." in result.stdout
+    assert not list(tmp_path.iterdir())
+
+
+def test_status_reports_last_session_skips_and_failures(rec, tmp_path):
+    now = datetime.now(timezone.utc)
+
+    def start(number, source="startup"):
+        rec.record_hook({"hook_event_name": "SessionStart", "session_id": f"s-{number}", "source": source},
+                        home=tmp_path, now=now + timedelta(seconds=number))
+
+    for number in (1, 2):
+        start(number)
+    start(3, source="resume")
+    run("hook", home=tmp_path, stdin='{"hook_event_name": "PreToolUse", "session_id": 4}')
+    shown = run("status", home=tmp_path).stdout
+    assert "Recording is on." in shown
+    assert f"Last session: {rec.reference('s-2')}" in shown and "1 event" in shown
+    assert "Sessions recorded: 2" in shown
+    assert "Sessions skipped: 1 (1 began before recording)" in shown
+    assert "Recorder failures: 1" in shown
+
+
+def test_status_says_when_recording_is_off(rec, session, tmp_path, monkeypatch):
+    monkeypatch.setenv("AETHER_SESSION_RECORDING", "off")
+    assert "Recording is off." in rec.describe_status(home=tmp_path)
+
+
+def test_what_status_counts_is_forgotten_after_90_days(rec, session, tmp_path):
+    rec.record_hook({"hook_event_name": "SessionStart", "session_id": "old", "source": "resume"}, home=tmp_path, now=NOW)
+    assert "Sessions skipped: 1" in rec.describe_status(home=tmp_path)
+    later = NOW + timedelta(days=91)
+    rec.record_hook({"hook_event_name": "SessionStart", "session_id": "new", "source": "startup"}, home=tmp_path, now=later)
+    assert "Sessions skipped: 0" in rec.describe_status(home=tmp_path)
+    assert NOW.strftime("%Y-%m-%d") not in (tmp_path / ".aether" / "agent-sessions" / "missed.log").read_text()
 
 
 # ── Commands, limits and switching off ───────────────────────────────────────
@@ -519,7 +594,8 @@ def test_a_run_that_reuses_the_id_of_the_session_around_it_is_not_recorded(rec, 
     monkeypatch.delenv("AETHER_SESSION_RECORDING", raising=False)
     monkeypatch.setattr(rec, "_PROCESSES", processes(tmp_path / "proc", *carried))
     session = Session(rec, tmp_path)
-    assert (tmp_path / ".aether").exists() is recorded
+    assert bool(list(tmp_path.glob(".aether/agent-sessions/*.jsonl"))) is recorded
+    assert ("1 ran inside another session" in rec.describe_status(home=tmp_path)) is not recorded
     assert bool(session.replies[0]) is recorded
 
 
