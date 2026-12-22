@@ -102,6 +102,7 @@ controls are enforced or verified in any environment.
 | Catalog controls tagged with domains | `config/control_catalog.yaml` |
 | Legacy evidence paths corrected; `implemented_without_evidence` reported | `scripts/compliance/readiness.py` |
 | Data-boundary fences: category floors checked against the signal-use matrix; compliance posture limited to honest states | `config/governance_domains.yaml` (`data_boundaries`, `compliance_posture`), [data-boundaries.md](data-boundaries.md) |
+| Tenant fence override, enforced in the consent policy engine (which also gives the matrix's use flags their first runtime reader) | `services/api/governance/policy/fences.py`, `engine.py`, `routes.py` (`/v1/policy/fences`), `tests/unit/test_tenant_fence_overrides.py` |
 
 ## 6. Next reconciliation steps
 

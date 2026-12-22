@@ -49,9 +49,9 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:199845bc6cdc1d62d4e0226e55cf7f141c4f87d8cecf8fe533a5d2793a7a54fb"
+  "services/api/governance/": "sha256:33407382758d0d06581f6cb6ef3c8c644e6a646d6755196e660374557ec4a94c"
   "services/api/graph/": "sha256:857a5b2bfe0259040d17ce79fb448be980bf4fb9e98e0d14b484e3819fc08fd1"
-  "services/api/identity/": "sha256:84783732a3c172b97b85e69b46c84d5a521485efd445faa2cb7572d735665021"
+  "services/api/identity/": "sha256:7bce69e7555b2c52acb1375f20fd09753f7e07147224c7b0bca6845212e9f38c"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
   "services/api/intelligence/": "sha256:579333f06a10e0f368c8d90f948cdfedf765fb4f85dfd2de94805d0188eeeaf9"
   "services/api/journeys/": "sha256:84cc31850b65f19e14a8ccd343e58b6099cc1a1a1e2924bfc1a75dfd6d6eaab7"
@@ -901,6 +901,49 @@ worker (supervised, **gated off by default** via
   the scheduled worker is the alerting authority).
 
 **Response 200**: `{ "verified": <int>, "verification_failures": <int>, "failing_tenants": [...] }` (aggregate) or a single-tenant `ChainVerifierResult` (`verified`, `rows_scanned`, `chains_verified`, `broken_record_ids`, `break_location`).
+
+---
+
+## Consent Policy Decisions and Data-Boundary Fences
+
+Tenant-scoped surface over the consent policy engine
+(`services/api/governance/policy/`). Every data category in
+`packages/shared/contracts/signal-use-matrix.json` sits behind a fence derived
+from its flags: `vault`, `electric`, `wrought_iron`, or `picket`, from most to
+least protective. A tenant may raise a category's fence, for all its surfaces
+or for one `tenant_surface_id`. It can never lower one below that floor. The
+engine applies the effective fence on every decision that names a fenced use
+(`view`, `identity_link`, `graph_projection`, `model_training`). Model:
+[Data boundaries](../architecture/blueprints/universal-governance-assurance/data-boundaries.md).
+
+### GET /v1/policy/decisions
+
+**Permission**: authenticated tenant. Lists the tenant's consent policy
+decisions, including `use`, `fence`, `fence_floor`, and `denied_reason`
+(`missing_consent:*`, `signal_use_denied:<use>`, `fence_blocked:<fence>:<use>`,
+or `fence_unavailable`).
+
+### GET /v1/policy/fences
+
+**Permission**: `read`. Returns one row per data category:
+`{data_category, floor, effective_fence, permitted_uses, overrides[]}`.
+`effective_fence` shows tenant-wide raises. Raises for a single surface are
+listed in `overrides`.
+
+### PUT /v1/policy/fences/{data_category}
+
+**Permission**: `consent:manage` (admins hold every permission). Body:
+`{ "fence": "vault"|"electric"|"wrought_iron"|"picket", "tenant_surface_id"?: str, "reason"?: str }`.
+Raises the category's fence. **400** for an unknown category or fence, or for a
+fence looser than the floor. Every attempt, allowed or refused, writes a
+`data_boundary.fence_raise` audit-ledger event.
+
+### DELETE /v1/policy/fences/{data_category}
+
+**Permission**: `consent:manage`. Optional `?tenant_surface_id=`. Removes the
+tenant's raise. The category returns to its floor, never below. Writes a
+`data_boundary.fence_clear` audit-ledger event. **Response 200**:
+`{ "cleared": <bool>, "floor": <fence> }`.
 
 ---
 

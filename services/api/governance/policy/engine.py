@@ -20,6 +20,7 @@ from typing import Iterable, Optional
 
 from governance.policy import signal_use_matrix as matrix
 from governance.policy.contracts import ConsentPolicyDecision
+from governance.policy.fences import ACTION_USES, FenceResolver, fence_resolver, purpose_category
 from governance.policy.repositories import ConsentPolicyDecisionRepository
 from governance.security.audit_ledger import audit_ledger
 from governance.security.contracts import ActorType, sanitize_metadata
@@ -55,8 +56,13 @@ _EXPLICIT_OPT_IN = _explicit_opt_in_purposes()
 
 
 class ConsentPolicyEngine:
-    def __init__(self, repo: Optional[ConsentPolicyDecisionRepository] = None) -> None:
+    def __init__(
+        self,
+        repo: Optional[ConsentPolicyDecisionRepository] = None,
+        fences: Optional[FenceResolver] = None,
+    ) -> None:
         self._repo = repo or ConsentPolicyDecisionRepository()
+        self._fences = fences or fence_resolver
 
     async def decide(
         self,
@@ -76,11 +82,33 @@ class ConsentPolicyEngine:
         redactable_fields: Optional[Iterable[str]] = None,
         ip_address: Optional[str] = None,
         user_agent: Optional[str] = None,
+        use: Optional[str] = None,
+        tenant_surface_id: Optional[str] = None,
     ) -> ConsentPolicyDecision:
         granted = set(granted_purposes or [])
         required = self._required_purposes(signal_type, purpose)
         missing = [p for p in required if p not in granted]
         allowed = not missing
+        denied_reason = None if allowed else f"missing_consent:{','.join(missing)}"
+
+        # Data-boundary fence: consent says the purpose is granted; the fence
+        # says whether this use of this category is still allowed for this
+        # tenant (floor from the matrix, raised by the tenant, never lowered).
+        fenced_use = use or ACTION_USES.get(action)
+        fence = fence_floor = None
+        if fenced_use:
+            verdict = await self._fences.check(
+                tenant_id=tenant_id,
+                use=fenced_use,
+                signal_type=signal_type,
+                data_category=None if signal_type else purpose_category(purpose),
+                tenant_surface_id=tenant_surface_id,
+            )
+            if verdict is not None:
+                fence, fence_floor = verdict.fence, verdict.floor
+                if allowed and not verdict.allowed:
+                    allowed = False
+                    denied_reason = verdict.reason
         decision = ConsentPolicyDecision(
             tenant_id=tenant_id,
             actor_id=actor_id,
@@ -97,8 +125,12 @@ class ConsentPolicyEngine:
             missing_purposes=missing,
             granted_purposes=sorted(granted),
             allowed=allowed,
-            denied_reason=None if allowed else f"missing_consent:{','.join(missing)}",
+            denied_reason=denied_reason,
             redacted_fields=[] if allowed else sorted(set(redactable_fields or [])),
+            use=fenced_use,
+            tenant_surface_id=tenant_surface_id,
+            fence=fence,
+            fence_floor=fence_floor,
         )
         return await self._finalize(decision, ip_address=ip_address, user_agent=user_agent)
 
@@ -141,6 +173,9 @@ class ConsentPolicyEngine:
                     "signal_type": decision.signal_type,
                     "required_purposes": decision.required_purposes,
                     "missing_purposes": decision.missing_purposes,
+                    "use": decision.use,
+                    "fence": decision.fence,
+                    "denied_reason": decision.denied_reason,
                 }),
             )
         return decision

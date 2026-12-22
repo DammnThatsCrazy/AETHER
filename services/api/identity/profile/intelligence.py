@@ -63,6 +63,12 @@ def _filter(rows: list[dict], tenant_id: str, cutoff: Optional[str]) -> list[dic
     return [r for r in rows if _tenant_ok(r, tenant_id) and _in_window(r, cutoff)]
 
 
+def _fence_blocked(decision: Any) -> bool:
+    """True when a tenant data-boundary fence, not missing consent, denied access."""
+    reason = getattr(decision, "denied_reason", None) or ""
+    return reason.startswith(("fence_", "signal_use_denied"))
+
+
 def _envelope(
     entity_id: str,
     tenant_id: str,
@@ -544,8 +550,10 @@ class IntelligenceAggregator:
         if not has_consent:
             return _envelope(
                 entity_id, tenant_id, "web2", window, [],
-                {"consent_required": True, "granted": False,
+                {"consent_required": not _fence_blocked(decision), "granted": False,
                  "policy_decision_id": policy_decision_id,
+                 "denied_reason": getattr(decision, "denied_reason", None),
+                 "fence": getattr(decision, "fence", None),
                  "redacted_fields": getattr(decision, "redacted_fields", [])},
                 ["plaid", "gold_credit_signals", "gold_tradfi_portfolio"],
             )

@@ -1325,6 +1325,7 @@ suites:
       "tests/unit/test_privacy_manifests.py",
       "tests/unit/test_security_governance_domain_twin.py",
       "tests/unit/test_social360_guardrails.py",
+      "tests/unit/test_tenant_fence_overrides.py",
       "tests/unit/test_trust_containment.py",
       "tests/unit/test_web3_crossdomain_privacy.py",
       "--workers",
