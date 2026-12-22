@@ -1,34 +1,132 @@
 """Flow-of-Funds Trace — BFS traversal engine.
 
-Iteratively explores the transfer graph from an anchor entity, collecting
-upstream and downstream paths, identifying source/sink/aggregation nodes,
-detecting cycles, and tagging flow patterns.
+Follows every transfer from an anchor entity by its own ID and asset. Totals
+count each transfer once and never add assets together. Paths are the routes
+the transfers form, listed in the direction the money moved. A transfer's time
+is when Aether recorded it, so a path never claims the order of payment.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections import deque
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
 from typing import Any, Optional
 
 from repositories.repos import TransferRepository
-from value.flow_trace.models import FlowNodeKind, FlowTracePath, FlowTraceNode, PatternTag
 from shared.logger.logger import get_logger
+from value.flow_trace.models import (
+    UNKNOWN,
+    FlowTraceNode,
+    FlowTracePath,
+    FlowTraceStep,
+    PatternTag,
+)
 
 logger = get_logger("aether.service.flow_trace")
+
+#: Transfers read for one entity in one direction; more make the trace partial.
+MAX_TRANSFERS_PER_ENTITY = 200
+#: Paths kept for one trace; more make the trace partial.
+MAX_PATHS = 500
+
+#: Amounts beyond this many digits either side of the point are not readable.
+_MAX_DIGITS = 100
+_EXACT = Context(prec=3 * _MAX_DIGITS)
+_USD = "USD"
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _to_usd(amount_str: str) -> float:
+def _amount(value: Any) -> Optional[Decimal]:
+    """The exact amount, or ``None`` when it is not a readable, non-negative number."""
+    if isinstance(value, bool) or value is None or len(str(value)) > _MAX_DIGITS:
+        return None
     try:
-        return float(Decimal(str(amount_str)))
+        amount = Decimal(str(value).strip())
     except InvalidOperation:
-        return 0.0
+        return None
+    if not amount.is_finite() or amount < 0 or abs(amount.adjusted()) > _MAX_DIGITS:
+        return None
+    return amount
+
+
+def _asset(value: Any) -> str:
+    """The asset's own ID; short currency codes match in any letter case."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        return UNKNOWN
+    return text.upper() if text.isalpha() and len(text) <= 5 else text
+
+
+def _text(amount: Optional[Decimal]) -> str:
+    if amount is None:
+        return UNKNOWN
+    text = format(amount, "f")
+    return (text.rstrip("0").rstrip(".") or "0") if "." in text else text
+
+
+@dataclass(frozen=True)
+class _Transfer:
+    id: str
+    src: str
+    dst: str
+    asset: str
+    amount: Optional[Decimal]
+
+
+@dataclass
+class _Flow:
+    """What one entity received or sent, per asset; ``None`` is unknown."""
+
+    by_asset: dict[str, Optional[Decimal]] = field(default_factory=dict)
+
+    def add(self, transfer: _Transfer) -> None:
+        known = self.by_asset.get(transfer.asset, Decimal(0))
+        self.by_asset[transfer.asset] = (
+            None if known is None or transfer.amount is None else _EXACT.add(known, transfer.amount)
+        )
+
+    @property
+    def moved(self) -> bool:
+        return any(total is None or total > 0 for total in self.by_asset.values())
+
+    @property
+    def usd(self) -> Optional[float]:
+        """USD only. Unknown while an amount or the asset it is in is unknown."""
+        if UNKNOWN in self.by_asset:
+            return None
+        total = self.by_asset.get(_USD, Decimal(0))
+        return None if total is None else float(total)
+
+    def as_text(self) -> dict[str, str]:
+        return {asset: _text(total) for asset, total in sorted(self.by_asset.items())}
+
+
+def _dominates(larger: _Flow, smaller: _Flow) -> bool:
+    """``larger`` is more than twice ``smaller`` in every asset either one holds."""
+    if not larger.moved:
+        return False
+    if not smaller.moved:
+        return True
+    for asset in {**larger.by_asset, **smaller.by_asset}:
+        big, small = larger.by_asset.get(asset, Decimal(0)), smaller.by_asset.get(asset, Decimal(0))
+        if big is None or small is None or not big > small * 2:
+            return False
+    return True
+
+
+def _ratios(received: _Flow, sent: _Flow) -> Iterable[Decimal]:
+    """Received over sent, for each asset the entity both received and sent."""
+    for asset, got in received.by_asset.items():
+        gave = sent.by_asset.get(asset)
+        if got and gave:
+            yield got / gave
 
 
 class FlowTraceEngine:
@@ -49,232 +147,196 @@ class FlowTraceEngine:
 
         Returns a dict with:
             nodes, paths, source_nodes, sink_nodes, aggregation_points,
-            cycle_detected, cycle_nodes, pattern_tags
+            cycle_detected, cycle_nodes, pattern_tags, partial, partial_reasons
         """
-        nodes: dict[str, FlowTraceNode] = {}
-        paths: list[FlowTracePath] = []
-        visited_edges: set[tuple[str, str]] = set()
-        cycle_nodes: list[str] = []
-        cycle_detected = False
         trace_id = str(uuid.uuid4())
+        reasons: set[str] = set()
+        minimum = None if min_amount_usd is None else Decimal(str(min_amount_usd))
+        sides = [side for side in ("downstream", "upstream") if direction in (side, "both")]
 
-        # BFS state: (entity_id, hop, current_path_nodes, current_path_amt)
-        queue: deque[tuple[str, int, list[str], float]] = deque()
-        queue.append((anchor_entity_id, 0, [anchor_entity_id], 0.0))
-        visited_bfs: dict[str, int] = {anchor_entity_id: 0}  # entity_id → min hop reached
-
-        # Register anchor node
-        nodes[anchor_entity_id] = FlowTraceNode(
-            id=str(uuid.uuid4()),
-            entity_id=anchor_entity_id,
-            entity_type="user",
-            hop=0,
-            total_received_usd=0.0,
-            total_sent_usd=0.0,
-        )
-
-        while queue:
-            current_id, hop, path_nodes, path_amt = queue.popleft()
-
-            if hop >= max_hops:
+        # Discover the entities, reading each one's transfers once per side.
+        hops = {anchor_entity_id: 0}
+        steps: dict[tuple[str, str], list[_Transfer]] = {}
+        seen: dict[str, _Transfer] = {}
+        frontier = deque([anchor_entity_id])
+        while frontier:
+            entity_id = frontier.popleft()
+            if hops[entity_id] >= max_hops:
                 continue
+            for side in sides:
+                found = await self._read(tenant_id, entity_id, side, minimum, reasons)
+                steps[(side, entity_id)] = found
+                for transfer in found:
+                    seen[transfer.id] = transfer
+                    other = transfer.dst if side == "downstream" else transfer.src
+                    if other not in hops:
+                        hops[other] = hops[entity_id] + 1
+                        frontier.append(other)
 
-            # Fetch outbound transfers if going downstream or both
-            if direction in ("downstream", "both"):
-                outbound = await self._transfers.find_many(
-                    filters={"from_entity_id": current_id, "tenant_id": tenant_id},
-                    limit=200,
-                )
-                for t in outbound:
-                    dst = t.get("to_entity_id", "")
-                    if not dst:
-                        continue
-                    amt = _to_usd(t.get("amount", "0"))
-                    if min_amount_usd is not None and amt < min_amount_usd:
-                        continue
+        received = {entity_id: _Flow() for entity_id in hops}
+        sent = {entity_id: _Flow() for entity_id in hops}
+        for transfer in seen.values():
+            received[transfer.dst].add(transfer)
+            sent[transfer.src].add(transfer)
+            if transfer.amount is None:
+                reasons.add("amount_unreadable")
+            if transfer.asset == UNKNOWN:
+                reasons.add("asset_not_stated")
 
-                    edge_key = (current_id, dst)
-                    if edge_key in visited_edges:
-                        continue
-                    visited_edges.add(edge_key)
+        others = [entity_id for entity_id in hops if entity_id != anchor_entity_id]
+        # Source: sends far more than it receives. Sink: receives far more than it sends.
+        source_nodes = [e for e in others if _dominates(sent[e], received[e])]
+        sink_nodes = [e for e in others if _dominates(received[e], sent[e])]
+        # Aggregation point: about as much of an asset leaves as arrives.
+        aggregation_points = [
+            e for e in hops if any(Decimal("0.5") < r < 2 for r in _ratios(received[e], sent[e]))
+        ]
+        layered = {
+            e for e in others if any(abs(1 - 1 / r) < Decimal("0.05") for r in _ratios(received[e], sent[e]))
+        }
 
-                    # Update destination node stats
-                    if dst not in nodes:
-                        nodes[dst] = FlowTraceNode(
-                            id=str(uuid.uuid4()),
-                            entity_id=dst,
-                            entity_type="user",
-                            hop=hop + 1,
-                            total_received_usd=0.0,
-                            total_sent_usd=0.0,
-                        )
-                    nodes[dst].total_received_usd += amt
-                    if current_id in nodes:
-                        nodes[current_id].total_sent_usd += amt
-
-                    new_path = path_nodes + [dst]
-                    new_amt = path_amt + amt
-
-                    if dst in path_nodes:
-                        # Cycle detected
-                        cycle_detected = True
-                        cycle_start = path_nodes.index(dst)
-                        cycle_nodes = list(dict.fromkeys(path_nodes[cycle_start:] + [dst]))
-                        paths.append(FlowTracePath(
-                            id=str(uuid.uuid4()),
-                            trace_id=trace_id,
-                            path_nodes=new_path,
-                            path_edges=[],
-                            hop_count=len(new_path) - 1,
-                            total_amount_usd=new_amt,
-                            risk_score=0.0,
-                            pattern_tags=["round_trip"],
-                            contains_cycle=True,
-                            passes_through_sink=False,
-                            passes_through_source=False,
-                            discovered_at=_utc_now(),
-                        ))
-                        continue
-
-                    if hop + 1 <= visited_bfs.get(dst, 9999):
-                        visited_bfs[dst] = hop + 1
-                        queue.append((dst, hop + 1, new_path, new_amt))
-
-            # Fetch inbound transfers if going upstream or both
-            if direction in ("upstream", "both"):
-                inbound = await self._transfers.find_many(
-                    filters={"to_entity_id": current_id, "tenant_id": tenant_id},
-                    limit=200,
-                )
-                for t in inbound:
-                    src = t.get("from_entity_id", "")
-                    if not src:
-                        continue
-                    amt = _to_usd(t.get("amount", "0"))
-                    if min_amount_usd is not None and amt < min_amount_usd:
-                        continue
-
-                    edge_key = (src, current_id)
-                    if edge_key in visited_edges:
-                        continue
-                    visited_edges.add(edge_key)
-
-                    if src not in nodes:
-                        nodes[src] = FlowTraceNode(
-                            id=str(uuid.uuid4()),
-                            entity_id=src,
-                            entity_type="user",
-                            hop=hop + 1,
-                            total_received_usd=0.0,
-                            total_sent_usd=0.0,
-                        )
-                    nodes[src].total_sent_usd += amt
-                    if current_id in nodes:
-                        nodes[current_id].total_received_usd += amt
-
-                    new_path = [src] + path_nodes
-                    new_amt = path_amt + amt
-
-                    if src in path_nodes:
-                        cycle_detected = True
-                        cycle_nodes = list(dict.fromkeys([src] + path_nodes))
-                        continue
-
-                    if hop + 1 <= visited_bfs.get(src, 9999):
-                        visited_bfs[src] = hop + 1
-                        queue.append((src, hop + 1, new_path, new_amt))
-
-        # Identify structural nodes
-        source_nodes = self._identify_sources(nodes, anchor_entity_id)
-        sink_nodes = self._identify_sinks(nodes, anchor_entity_id)
-        aggregation_points = self._identify_aggregation_points(nodes)
-
-        # Build terminal paths (leaf-to-anchor or anchor-to-leaf)
-        if not paths:
-            for node_id, node in nodes.items():
-                if node_id == anchor_entity_id:
-                    continue
-                path_data = [anchor_entity_id, node_id] if direction == "downstream" else [node_id, anchor_entity_id]
-                paths.append(FlowTracePath(
-                    id=str(uuid.uuid4()),
-                    trace_id=trace_id,
-                    path_nodes=path_data,
-                    path_edges=[],
-                    hop_count=node.hop,
-                    total_amount_usd=node.total_received_usd + node.total_sent_usd,
-                    risk_score=0.0,
-                    pattern_tags=self._tag_patterns(node, sink_nodes, source_nodes, cycle_detected),
-                    contains_cycle=False,
-                    passes_through_sink=node_id in sink_nodes,
-                    passes_through_source=node_id in source_nodes,
-                    discovered_at=_utc_now(),
-                ))
-
-        pattern_tags = list({tag for p in paths for tag in p.pattern_tags})
+        routes = self._routes(anchor_entity_id, sides, steps, max_hops, reasons)
+        paths: list[FlowTracePath] = []
+        cycle_nodes: dict[str, None] = {}
+        for route, cycle in routes:
+            path_nodes = [route[0].src, *(t.dst for t in route)]
+            cycle_nodes.update(dict.fromkeys(cycle))
+            inner = [e for e in dict.fromkeys(path_nodes) if e != anchor_entity_id]
+            through_sink = any(e in sink_nodes for e in inner)
+            tags: list[PatternTag] = []
+            if cycle:
+                tags.append("round_trip")
+            if through_sink:
+                tags.append("mule_chain")
+            if any(e in source_nodes and (sent[e].usd or 0) > 10_000 for e in inner):
+                tags.append("dispersion")
+            if any(e in layered for e in inner):
+                tags.append("layering")
+            paths.append(FlowTracePath(
+                id=str(uuid.uuid4()),
+                trace_id=trace_id,
+                path_nodes=path_nodes,
+                path_edges=[t.id for t in route],
+                amounts=[
+                    FlowTraceStep(transfer_id=t.id, asset_id=t.asset, amount=_text(t.amount))
+                    for t in route
+                ],
+                hop_count=len(route),
+                total_amount_usd=_usd_total(route),
+                pattern_tags=tags,
+                contains_cycle=bool(cycle),
+                passes_through_sink=through_sink,
+                passes_through_source=any(e in source_nodes for e in inner),
+                discovered_at=_utc_now(),
+            ))
 
         return {
             "trace_id": trace_id,
-            "nodes": list(nodes.values()),
+            "nodes": [
+                FlowTraceNode(
+                    id=str(uuid.uuid4()),
+                    entity_id=entity_id,
+                    entity_type="user",
+                    hop=hop,
+                    is_source=entity_id in source_nodes,
+                    is_sink=entity_id in sink_nodes,
+                    is_aggregation_point=entity_id in aggregation_points,
+                    received_by_asset=received[entity_id].as_text(),
+                    sent_by_asset=sent[entity_id].as_text(),
+                    total_received_usd=received[entity_id].usd,
+                    total_sent_usd=sent[entity_id].usd,
+                )
+                for entity_id, hop in hops.items()
+            ],
             "paths": paths,
             "source_nodes": source_nodes,
             "sink_nodes": sink_nodes,
             "aggregation_points": aggregation_points,
-            "cycle_detected": cycle_detected,
-            "cycle_nodes": cycle_nodes,
-            "pattern_tags": pattern_tags,
+            "cycle_detected": bool(cycle_nodes),
+            "cycle_nodes": list(cycle_nodes),
+            "pattern_tags": sorted({tag for p in paths for tag in p.pattern_tags}),
+            "partial": bool(reasons),
+            "partial_reasons": sorted(reasons),
         }
 
-    def _identify_sources(self, nodes: dict[str, FlowTraceNode], anchor_id: str) -> list[str]:
-        """Source nodes: high out-flow, low in-flow (injection points)."""
-        sources = []
-        for eid, node in nodes.items():
-            if eid == anchor_id:
-                continue
-            if node.total_sent_usd > 0 and node.total_received_usd == 0:
-                sources.append(eid)
-            elif node.total_sent_usd > 0 and node.total_sent_usd > node.total_received_usd * 2:
-                sources.append(eid)
-        return sources
-
-    def _identify_sinks(self, nodes: dict[str, FlowTraceNode], anchor_id: str) -> list[str]:
-        """Sink nodes: high in-flow, zero or minimal out-flow (final recipients)."""
-        sinks = []
-        for eid, node in nodes.items():
-            if eid == anchor_id:
-                continue
-            if node.total_received_usd > 0 and node.total_sent_usd == 0:
-                sinks.append(eid)
-            elif node.total_received_usd > 0 and node.total_received_usd > node.total_sent_usd * 2:
-                sinks.append(eid)
-        return sinks
-
-    def _identify_aggregation_points(self, nodes: dict[str, FlowTraceNode]) -> list[str]:
-        """Aggregation points: receive from many, send to few (converging flows)."""
-        # Proxy: nodes with high total received and total sent (both non-zero)
-        aggregation = []
-        for eid, node in nodes.items():
-            if node.total_received_usd > 0 and node.total_sent_usd > 0:
-                ratio = node.total_received_usd / max(node.total_sent_usd, 1.0)
-                if 0.5 < ratio < 2.0 and (node.total_received_usd + node.total_sent_usd) > 0:
-                    aggregation.append(eid)
-        return aggregation
-
-    def _tag_patterns(
+    async def _read(
         self,
-        node: FlowTraceNode,
-        sink_nodes: list[str],
-        source_nodes: list[str],
-        cycle_detected: bool,
-    ) -> list[PatternTag]:
-        """Tag a single path node with applicable pattern labels."""
-        tags: list[PatternTag] = []
-        if cycle_detected:
-            tags.append("round_trip")
-        if node.entity_id in sink_nodes:
-            tags.append("mule_chain")
-        if node.entity_id in source_nodes and node.total_sent_usd > 10_000:
-            tags.append("dispersion")
-        if node.total_received_usd > 0 and node.total_sent_usd > 0:
-            if abs(node.total_received_usd - node.total_sent_usd) / max(node.total_received_usd, 1) < 0.05:
-                tags.append("layering")
-        return tags
+        tenant_id: str,
+        entity_id: str,
+        side: str,
+        minimum: Optional[Decimal],
+        reasons: set[str],
+    ) -> list[_Transfer]:
+        """One entity's outgoing (downstream) or incoming (upstream) transfers."""
+        own = "from_entity_id" if side == "downstream" else "to_entity_id"
+        rows = await self._transfers.find_many(
+            filters={own: entity_id, "tenant_id": tenant_id},
+            limit=MAX_TRANSFERS_PER_ENTITY + 1,
+        )
+        if len(rows) > MAX_TRANSFERS_PER_ENTITY:
+            reasons.add("transfers_per_entity_limit")
+        found: dict[str, _Transfer] = {}
+        for row in rows[:MAX_TRANSFERS_PER_ENTITY]:
+            transfer_id = row.get("transfer_id") or row.get("id")
+            src, dst = row.get("from_entity_id"), row.get("to_entity_id")
+            if not (transfer_id and src and dst):
+                reasons.add("transfer_incomplete")
+                continue
+            transfer = _Transfer(
+                str(transfer_id), src, dst, _asset(row.get("asset_id")), _amount(row.get("amount")))
+            # Only a readable USD amount can be compared with a USD minimum.
+            if (
+                minimum is not None and transfer.asset == _USD
+                and transfer.amount is not None and transfer.amount < minimum
+            ):
+                continue
+            found[transfer.id] = transfer
+        return sorted(found.values(), key=lambda t: t.id)
+
+    def _routes(
+        self,
+        anchor_id: str,
+        sides: list[str],
+        steps: dict[tuple[str, str], list[_Transfer]],
+        max_hops: int,
+        reasons: set[str],
+    ) -> list[tuple[list[_Transfer], list[str]]]:
+        """Every route from (or to) the anchor, with the cycle it closes, if any.
+
+        A route ends where no further transfer was found, at ``max_hops``, or on
+        the transfer that returns to an entity already on it. Money in and money
+        out are followed apart, so no route joins two payers of one entity.
+        """
+        done: dict[tuple[str, ...], tuple[list[_Transfer], list[str]]] = {}
+        # A route, its entities from the anchor outwards, and the cycle it closed.
+        pending: deque[tuple[str, list[_Transfer], list[str], list[str]]] = deque(
+            (side, [], [anchor_id], []) for side in sides
+        )
+        while pending:
+            side, route, entities, cycle = pending.popleft()
+            onward = [] if cycle or len(route) >= max_hops else steps.get((side, entities[-1]), [])
+            if not onward:
+                if route:
+                    ordered = route if side == "downstream" else route[::-1]
+                    done.setdefault(tuple(t.id for t in ordered), (ordered, cycle))
+                continue
+            # Every pending route becomes at least one finished route, so this
+            # bounds the work as well as the result.
+            room = MAX_PATHS - len(done) - len(pending)
+            if len(onward) > room:
+                reasons.add("path_limit")
+            for transfer in onward[:room]:
+                other = transfer.dst if side == "downstream" else transfer.src
+                closed = entities[entities.index(other):] if other in entities else []
+                pending.append((side, [*route, transfer], [*entities, other], closed))
+        return list(done.values())
+
+
+def _usd_total(route: list[_Transfer]) -> Optional[float]:
+    """The route's step amounts added together, only when every step is known USD."""
+    total = Decimal(0)
+    for transfer in route:
+        if transfer.asset != _USD or transfer.amount is None:
+            return None
+        total = _EXACT.add(total, transfer.amount)
+    return float(total)

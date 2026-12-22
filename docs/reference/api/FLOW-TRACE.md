@@ -64,7 +64,8 @@ does not fail the trace.
 - `direction`: `"upstream"` | `"downstream"` | `"both"` (default `"downstream"`)
 - `max_hops`: 1–20, default 6; effective value is capped at the platform limit
   `FLOW_TRACE_MAX_HOPS` (default 10)
-- `min_amount_usd`: optional (≥ 0); transfers below this threshold are excluded
+- `min_amount_usd`: optional (≥ 0); USD transfers below this threshold are
+  excluded. Transfers in other assets, or with an unreadable amount, are kept
 - `label`, `metadata`: optional
 
 **Response 200** — the persisted trace record (returned directly, not wrapped
@@ -87,12 +88,20 @@ in an envelope):
   "cycle_nodes": ["e-mule-7"],
   "risk_score": 81.2,
   "pattern_tags": ["layering", "mule_chain"],
+  "partial": false,
+  "partial_reasons": [],
   "evidence_refs": [],
   "created_at": "2026-06-21T10:30:00Z",
   "completed_at": "2026-06-21T10:30:01Z",
   "metadata": {}
 }
 ```
+
+`partial` is true when the trace does not cover everything, and
+`partial_reasons` says why: `transfers_per_entity_limit` (more than 200 for one
+entity and direction), `path_limit` (more than 500 paths), `amount_unreadable`,
+`asset_not_stated` or `transfer_incomplete`. It is `null` on a trace stored
+before this was recorded.
 
 Node/path details are not inlined on the trace record; fetch them via the
 `/paths`, `/sources`, `/sinks`, and `/cycles` sub-resources.
@@ -157,8 +166,11 @@ risk scores.
       "id": "path-001",
       "trace_id": "ft-xyz789",
       "path_nodes": ["e1", "e2"],
-      "path_edges": ["edge-1"],
-      "hop_count": 2,
+      "path_edges": ["transfer-1"],
+      "amounts": [
+        { "transfer_id": "transfer-1", "asset_id": "USD", "amount": "50000" }
+      ],
+      "hop_count": 1,
       "total_amount_usd": 50000.0,
       "risk_score": 71.5,
       "pattern_tags": ["layering", "dispersion"],
@@ -173,6 +185,10 @@ risk scores.
   "meta": { "count": 4 }
 }
 ```
+
+`path_edges` lists the transfers followed, in path order, and `amounts` each
+one's own asset and exact amount (`"unknown"` when unreadable).
+`total_amount_usd` is `null` unless every step is a known USD amount.
 
 ---
 

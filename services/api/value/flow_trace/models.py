@@ -38,6 +38,10 @@ PatternTag = Literal[
 ]
 
 
+#: Stands for an amount or an asset that was not readable.
+UNKNOWN = "unknown"
+
+
 class FlowTraceRequest(BaseModel):
     tenant_id: str
     anchor_entity_id: str
@@ -58,18 +62,33 @@ class FlowTraceNode(BaseModel):
     is_sink: bool = False
     is_aggregation_point: bool = False
     risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
-    total_received_usd: float = Field(ge=0.0)
-    total_sent_usd: float = Field(ge=0.0)
+    #: Exact decimals per asset; "unknown" when an amount in it is unreadable.
+    received_by_asset: dict[str, str] = Field(default_factory=dict)
+    sent_by_asset: dict[str, str] = Field(default_factory=dict)
+    #: USD only; None while an amount or the asset it is in is unknown.
+    total_received_usd: Optional[float] = Field(default=None, ge=0.0)
+    total_sent_usd: Optional[float] = Field(default=None, ge=0.0)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FlowTraceStep(BaseModel):
+    """One transfer on a path, in its own asset."""
+
+    transfer_id: str
+    asset_id: str
+    amount: str
 
 
 class FlowTracePath(BaseModel):
     id: str
     trace_id: str
     path_nodes: list[str]
+    #: The transfers followed, in path order.
     path_edges: list[str]
+    amounts: list[FlowTraceStep] = Field(default_factory=list)
     hop_count: int = Field(ge=0)
-    total_amount_usd: float = Field(ge=0.0)
+    #: None unless every step is a known USD amount.
+    total_amount_usd: Optional[float] = Field(default=None, ge=0.0)
     risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
     pattern_tags: list[PatternTag] = Field(default_factory=list)
     contains_cycle: bool = False
@@ -95,6 +114,9 @@ class FlowTraceResponse(BaseModel):
     cycle_nodes: list[str] = Field(default_factory=list)
     risk_score: float = Field(default=0.0, ge=0.0, le=100.0)
     pattern_tags: list[PatternTag] = Field(default_factory=list)
+    #: None on a trace stored before this was recorded.
+    partial: Optional[bool] = None
+    partial_reasons: list[str] = Field(default_factory=list)
     evidence_refs: list[EvidenceRef] = Field(default_factory=list)
     created_at: str
     completed_at: Optional[str] = None

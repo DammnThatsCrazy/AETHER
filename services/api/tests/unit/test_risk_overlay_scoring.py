@@ -165,3 +165,13 @@ def test_route_stores_the_score_state_with_the_snapshot(monkeypatch) -> None:
     assert snapshots.created[0]["overlay_risk_score"] is None
     assert snapshots.created[0]["score_state"] == "unscored"
     assert len(producer.events) == 1
+
+
+def test_flow_overlay_counts_each_transfer_once(monkeypatch) -> None:
+    """Two paths that share a transfer do not turn it into two transfers."""
+    _flow(monkeypatch, {"tenant_id": T, "risk_score": 55}, paths=[
+        {"path_nodes": ["a", "b", "c"], "path_edges": ["t1", "t2"], "risk_score": 40},
+        {"path_nodes": ["a", "b", "c"], "path_edges": ["t1", "t3"], "risk_score": 40},
+    ])
+    overlay = asyncio.run(build_flow_overlay(T, "t1"))
+    assert {(e.source, e.target): e.transfer_count for e in overlay.edges} == {("a", "b"): 1, ("b", "c"): 2}
