@@ -23,6 +23,10 @@ and a limit or grant time that cannot be read is ``unknown``, never "no limit":
       "asset_allowlist": ["USDC"],
       "human_approval_threshold": "50.00"
     }
+
+A daily limit applies to each currency on its own: Aether never converts, because
+a limit records no exchange rate. A limit states its currency only when the asset
+allowlist holds exactly one asset; otherwise the result notes that it does not.
 """
 from __future__ import annotations
 
@@ -50,6 +54,12 @@ def _dec(value: Any) -> Optional[Decimal]:
     except (InvalidOperation, ValueError):
         return None
     return number if number.is_finite() else None
+
+
+def _currency(value: Any) -> Optional[str]:
+    """A currency code in one letter case. An address keeps its own, which can matter."""
+    text = str(value or "").strip()
+    return (text.upper() if text.isalpha() and len(text) <= 5 else text) or None
 
 
 def _resource_matches(pattern: str, resource: str) -> bool:
@@ -160,8 +170,10 @@ def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: D
     if amount is not None and daily is not None and spent_today + amount > daily:
         reasons.append("daily_limit_exceeded")
     for key, value in (("merchant_allowlist", act.merchant), ("protocol_allowlist", act.protocol),
-                       ("asset_allowlist", act.asset)):
+                       ("asset_allowlist", _currency(act.asset))):
         allow = scope.get(key)
+        if allow and key == "asset_allowlist":
+            allow = [_currency(asset) for asset in allow]
         if allow and value and value not in allow:
             reasons.append(f"{key.replace('_allowlist', '')}_not_allowlisted")
     return reasons
@@ -192,7 +204,9 @@ def check_action(
 
     ``prior_actions`` are the actor's earlier observed spends, used only for
     the daily limit; spends Aether did not observe make the daily check a
-    lower bound, which the result says.
+    lower bound, which the result says. Only spends in the action's own currency
+    add up. One whose currency is not known is never added, but when it could have
+    broken the limit the result is unknown.
     """
     grants = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
     if act.grant_ref:
@@ -200,7 +214,8 @@ def check_action(
     if not grants:
         return BoundaryResult(UNKNOWN, None,
                               ["cited_grant_not_found" if act.grant_ref else "no_recorded_grant"], evidence=[act.event_id])
-    spent = Decimal(0)
+    spent, unsure = Decimal(0), Decimal(0)
+    currency, unknown_currency = _currency(act.asset), False
     key = _spend_order(act)
     if key is not None:
         day = key[0].date()  # UTC calendar day of the normalized instant
@@ -209,7 +224,12 @@ def check_action(
                 continue
             prior_key = _spend_order(p)
             if prior_key is not None and prior_key[0].date() == day and prior_key < key:
-                spent += _dec(p.amount) or Decimal(0)
+                amount, theirs = _dec(p.amount) or Decimal(0), _currency(p.asset)
+                if currency and theirs == currency:
+                    spent += amount
+                elif not (currency and theirs):
+                    unsure += amount
+                    unknown_currency = unknown_currency or theirs is None
     best: Optional[BoundaryResult] = None
     for grant in sorted(grants, key=lambda g: str(g.get("delegation_id") or "")):
         active = grant_active_at(grant, act.occurred_at)
@@ -223,6 +243,10 @@ def check_action(
         if needs_human and not act.human_approval_ref:
             reasons.append("human_approval_required_not_observed")
         missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
+        daily = _dec(scope.get("daily_limit"))
+        if (daily is not None and amount is not None and unsure and "daily_limit_exceeded" not in reasons
+                and spent + unsure + amount > daily):
+            missing.append("prior_spend_currency_unknown" if currency else "spend_currency_unknown")
         if active is None:
             missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")
         status = OUTSIDE if reasons else UNKNOWN if missing else INSIDE
@@ -232,7 +256,11 @@ def check_action(
             human_approval_observed=bool(act.human_approval_ref),
             evidence=[act.event_id],
         )
-        if _dec(scope.get("daily_limit")) is not None and "daily_limit_exceeded" not in reasons:
+        if any(_dec(scope.get(k)) is not None for k in AMOUNT_LIMITS) and len(scope.get("asset_allowlist") or ()) != 1:
+            result.notes.append("limit_currency_not_stated")
+        if daily is not None and unknown_currency:
+            result.notes.append("prior_spend_currency_unknown")
+        if daily is not None and "daily_limit_exceeded" not in reasons:
             # Spend Aether did not observe could still breach the limit.
             result.notes.append("daily_limit_checked_against_observed_spend_only")
         if status == INSIDE:
