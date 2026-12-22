@@ -187,6 +187,81 @@ async def create_observation(body: ObservationCreate, request: Request):
     ).to_dict()
 
 
+#: Signal-use matrix data categories a memory-plane write about a subject of
+#: this type draws on. Tenant fence raises on these categories govern the
+#: ``feature_generation`` use. Types with no person-level category (products,
+#: creatives, services, offers, features) map to none.
+SUBJECT_TYPE_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "person": ("deterministic_identity",),
+    "profile": ("deterministic_identity", "pseudonymous"),
+    "account": ("account",),
+    "wallet": ("wallet",),
+    "agent": ("agent",),
+    "organization": ("organization",),
+    "campaign": ("attribution",),
+}
+
+
+def _subject_categories(subject_types) -> set[str]:
+    cats: set[str] = set()
+    for subject_type in subject_types:
+        value = getattr(subject_type, "value", subject_type)
+        cats.update(SUBJECT_TYPE_CATEGORIES.get(str(value), ()))
+    return cats
+
+
+async def _enforce_feature_fences(tenant: str, subject_types) -> None:
+    """Refuse a memory-plane write the tenant fenced against feature generation.
+
+    ``subject_types`` is ``None`` when the write's source memories could not be
+    resolved; then any tenant raise refuses the write, since it might cover
+    the subject. An unreadable fence store refuses it too (fail closed).
+    """
+    from governance.policy.fences import fence_resolver
+
+    try:
+        if subject_types is None:
+            if await fence_resolver.has_raises(tenant):
+                raise HTTPException(status_code=403, detail="fence_categories_unknown")
+            return
+        blocks = await fence_resolver.raised_blocks(
+            tenant_id=tenant, use="feature_generation",
+            data_categories=_subject_categories(subject_types),
+        )
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - an unreadable fence store fails closed
+        raise HTTPException(status_code=503, detail="fence_unavailable") from None
+    if any(v.reason == "fence_unavailable" for v in blocks.values()):
+        raise HTTPException(status_code=503, detail="fence_unavailable")
+    if blocks:
+        cat, verdict = sorted(blocks.items())[0]
+        raise HTTPException(status_code=403, detail=f"{verdict.reason}:{cat}")
+
+
+async def _memory_subject_types(tenant: str, subject_ref: str, memory_ids) -> Optional[set]:
+    """Subject types of the exact source memories, or ``None`` if unresolved."""
+    try:
+        page = await SemanticMemoryRecordRepository().read_for_ids(
+            tenant, subject_ref, list(memory_ids)
+        )
+        types = {item.record.subject_type for item in page.records}
+        found = {item.record.memory_id for item in page.records}
+    except Exception:  # noqa: BLE001 - unresolved sources are handled by the caller
+        return None
+    return types if found == set(memory_ids) else None
+
+
+async def _card_subject_types(tenant: str, subject_ref: str, card_ids) -> Optional[set]:
+    cards = await SemanticContextCardRepository().read_by_ids(tenant, subject_ref, list(card_ids))
+    if not cards:
+        return None
+    memory_ids = list(dict.fromkeys(
+        memory_id for item in cards for memory_id in item.card.source_memory_ids
+    ))
+    return await _memory_subject_types(tenant, subject_ref, memory_ids)
+
+
 async def _write_time_policy_decision(
     actor: Any, *, subject_ref: str, resource_type: str, resource_id: str, purpose: str,
 ) -> str:
@@ -230,6 +305,7 @@ async def create_memory_record(body: MemoryRecordCreate, request: Request):
     if not actor.tenant_id:
         raise UnauthorizedError("authenticated tenant required")
     fields = body.model_dump(exclude={"purpose"})
+    await _enforce_feature_fences(actor.tenant_id, {body.subject_type})
     decision_id = await _write_time_policy_decision(
         actor, subject_ref=body.subject_ref, resource_type="semantic_memory",
         resource_id=body.memory_id, purpose=body.purpose,
@@ -255,6 +331,10 @@ async def create_context_card(body: ContextCardCreate, request: Request):
     if not actor.tenant_id:
         raise UnauthorizedError("authenticated tenant required")
     fields = body.model_dump(exclude={"purpose"})
+    await _enforce_feature_fences(
+        actor.tenant_id,
+        await _memory_subject_types(actor.tenant_id, body.subject_ref, body.source_memory_ids),
+    )
     if body.purpose is not None:
         fields["policy_decision_ref"] = await _write_time_policy_decision(
             actor, subject_ref=body.subject_ref, resource_type="semantic_context_card",
@@ -281,6 +361,10 @@ async def create_embedding_metadata(body: EmbeddingMetadataCreate, request: Requ
     if not actor.tenant_id:
         raise UnauthorizedError("authenticated tenant required")
     fields = body.model_dump(exclude={"purpose"})
+    await _enforce_feature_fences(
+        actor.tenant_id,
+        await _card_subject_types(actor.tenant_id, body.subject_ref, body.card_ids),
+    )
     if body.purpose is not None:
         fields["policy_decision_ref"] = await _write_time_policy_decision(
             actor, subject_ref=body.subject_ref, resource_type="semantic_embedding",

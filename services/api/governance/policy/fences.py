@@ -32,13 +32,24 @@ from governance.security.contracts import now_iso
 
 FENCE_RANK: dict[str, int] = {"picket": 10, "wrought_iron": 20, "electric": 30, "vault": 40}
 
-USES = ("view", "identity_link", "graph_projection", "model_training")
+USES = (
+    "view", "identity_link", "graph_projection", "model_training",
+    "model_inference", "feature_generation",
+)
 
-# Uses each fence can ever allow. The matrix flag must allow the use too.
+# Uses each fence can ever allow. Where the matrix has a flag for the use, it
+# must allow the use too. ``model_inference`` (a model computing a prediction
+# from the category's data) and ``feature_generation`` (deriving features,
+# memories, context cards or embeddings from it) are "touching" the data: an
+# electric fence, which lets the tenant see but not touch, forbids them;
+# wrought iron lets them through because the result is derived, not the raw
+# data.
 FENCE_PERMITS: dict[str, frozenset[str]] = {
     "vault": frozenset(),
     "electric": frozenset({"view"}),
-    "wrought_iron": frozenset({"view", "identity_link", "graph_projection"}),
+    "wrought_iron": frozenset({
+        "view", "identity_link", "graph_projection", "model_inference", "feature_generation",
+    }),
     "picket": frozenset(USES),
 }
 
@@ -48,6 +59,12 @@ _USE_FLAG = {
     "graph_projection": "allow_graph_projection",
     "model_training": "allow_model_training",
 }
+
+def _flag_allows(row: dict, use: str) -> bool:
+    """The matrix flag for ``use``; a use the matrix has no flag for is left to the fence."""
+    flag = _USE_FLAG.get(use)
+    return True if flag is None else bool(row.get(flag, False))
+
 
 # Policy actions that are themselves a fenced use.
 ACTION_USES: dict[str, str] = {
@@ -256,16 +273,22 @@ class FenceResolver:
                                  "fence_unavailable")
         flag_ok = True
         if row is not None:
-            flag_ok = bool(row.get(_USE_FLAG[use], False))
+            flag_ok = _flag_allows(row, use)
         else:
             # Category-level check: the use must be allowed for every signal in it.
-            flag_ok = all(bool(r.get(_USE_FLAG[use], False)) for r in category_signals(category))
+            flag_ok = all(_flag_allows(r, use) for r in category_signals(category))
         if not flag_ok:
             return FenceDecision(False, fence, floor, use, f"signal_use_denied:{use}")
         if use not in FENCE_PERMITS[fence]:
             return FenceDecision(False, fence, floor, use, f"fence_blocked:{fence}:{use}")
         return FenceDecision(True, fence, floor, use)
 
+
+    async def has_raises(self, tenant_id: Optional[str]) -> bool:
+        """True when the tenant has raised any fence. Raises if unreadable."""
+        if not tenant_id:
+            return False
+        return bool(await self._raises(tenant_id))
 
     async def raised_block(
         self,

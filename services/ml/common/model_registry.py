@@ -133,6 +133,16 @@ class ModelEntry:
     # inference purposes is denied serving (fail closed).
     allowed_training_purposes: list[str] = field(default_factory=list)
     required_inference_purposes: list[str] = field(default_factory=list)
+    #   - inference_data_categories: data categories of
+    #     packages/shared/contracts/signal-use-matrix.json that this model's
+    #     serving inputs are derived from (its feature contract). The backend
+    #     InferencePolicyGate refuses to serve a prediction when the tenant has
+    #     raised one of these categories to a fence that forbids
+    #     model_inference. ``[]`` declares that the model reads no
+    #     person-level category (tenant aggregates, public contract code);
+    #     ``None`` is undeclared and is denied serving (fail closed).
+    #     Validated by scripts/validate_model_consent_purposes.py.
+    inference_data_categories: Optional[list[str]] = None
     forbidden_feature_tags: list[str] = field(default_factory=list)
     # Governance gates that must be satisfied before promotion.
     requires_privacy_review: bool = False
@@ -191,6 +201,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=False,
         allowed_training_purposes=["analytics", "personalization"],
         required_inference_purposes=["analytics", "personalization"],
+        inference_data_categories=["session"],
         requires_privacy_review=True,
     ),
 
@@ -228,6 +239,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["fraud_prevention"],
         required_inference_purposes=["fraud_prevention"],
+        inference_data_categories=["session"],
         requires_privacy_review=True,
         requires_bias_audit=True,
     ),
@@ -263,6 +275,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=False,
         allowed_training_purposes=["analytics"],
         required_inference_purposes=["analytics"],
+        inference_data_categories=["session"],
     ),
 
     # ── SERVER TIER — Trainable ML ────────────────────────────────────── #
@@ -304,6 +317,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=False,
         allowed_training_purposes=["personalization", "fraud_prevention"],
         required_inference_purposes=["personalization", "fraud_prevention"],
+        inference_data_categories=["fingerprint", "device", "wallet", "precise_location", "session"],
         forbidden_feature_tags=["raw_pii"],
         requires_privacy_review=True,
         requires_bias_audit=True,
@@ -346,6 +360,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=False,
         allowed_training_purposes=["analytics"],
         required_inference_purposes=["analytics"],
+        inference_data_categories=["journey", "session", "device"],
         requires_privacy_review=True,
     ),
 
@@ -382,6 +397,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["analytics"],
         required_inference_purposes=["analytics"],
+        inference_data_categories=["account", "session"],
         requires_privacy_review=True,
         requires_dsr_invalidation=True,
     ),
@@ -419,6 +435,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["commerce"],
         required_inference_purposes=["commerce"],
+        inference_data_categories=["commerce", "onchain", "session"],
         requires_privacy_review=True,
         requires_dsr_invalidation=True,
     ),
@@ -456,6 +473,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["analytics", "fraud_prevention"],
         required_inference_purposes=["analytics", "fraud_prevention"],
+        inference_data_categories=[],
         requires_privacy_review=True,
         requires_bias_audit=True,
     ),
@@ -494,6 +512,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=False,
         allowed_training_purposes=["marketing"],
         required_inference_purposes=["marketing"],
+        inference_data_categories=["attribution", "journey", "device"],
         requires_privacy_review=True,
     ),
 
@@ -526,6 +545,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["web3"],
         required_inference_purposes=["web3"],
+        inference_data_categories=[],
         requires_model_card=False,
         requires_dataset_card=False,
         requires_training_manifest=False,
@@ -565,6 +585,7 @@ _REGISTRY: dict[str, ModelEntry] = {
         fail_closed_required=True,
         allowed_training_purposes=["analytics", "fraud_prevention"],
         required_inference_purposes=["analytics", "fraud_prevention"],
+        inference_data_categories=["account", "session"],
         requires_model_card=False,
         requires_dataset_card=False,
         requires_training_manifest=False,

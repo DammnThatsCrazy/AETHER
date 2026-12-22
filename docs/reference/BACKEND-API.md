@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:0a906853d36db0132e01a811e30ccfded987675ad4f2f0e0933c3d0175c9d0f1"
+  "services/api/governance/": "sha256:8ea4b1e6b1d5bc6f0376756626e4ce5a72c63db423f16315a9ba86e69fdbc471"
   "services/api/graph/": "sha256:4368908b17ef68982e353d91088bbed8ded53354dea89c914f1936978f8255cf"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:e14050c2d7c0fcc6535e5ea268d691b8b7af288e864ebcd28bf2e51a2c20d2af"
+  "services/api/intelligence/": "sha256:8369f0dcdef6515f4b6db0294371a315fd98de42cdcb80dbe35de34a93fddea4"
   "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -913,7 +913,9 @@ from its flags: `vault`, `electric`, `wrought_iron`, or `picket`, from most to
 least protective. A tenant may raise a category's fence, for all its surfaces
 or for one `tenant_surface_id`. It can never lower one below that floor. The
 engine applies the effective fence on every decision that names a fenced use
-(`view`, `identity_link`, `graph_projection`, `model_training`). Model:
+(`view`, `identity_link`, `graph_projection`, `model_training`; `model_inference`
+is enforced by the ML inference gate and `feature_generation` by the memory-plane
+writes and the ML feature store). Model:
 [Data boundaries](../architecture/blueprints/universal-governance-assurance/data-boundaries.md).
 
 ### GET /v1/policy/decisions
@@ -947,7 +949,16 @@ tenant's raise. The category returns to its floor, never below. Writes a
 
 **Where fences are enforced.** Consent policy decisions that name a fenced use.
 Identity resolution: identifiers in a category raised against `identity_link`
-are never linked. Profile360 sections: withheld with `summary.withheld`. The
+are never linked. ML inference: `POST /v1/ml/predict` and `/v1/ml/predict/batch`
+answer **403** (`inference_denied:fence_blocked:<fence>:model_inference:<category>`)
+when the tenant raised a category the model reads (its registry
+`inference_data_categories`) to `electric` or `vault`, even when consent
+enforcement is evidence-only. Feature generation: semantic memory, context-card
+and embedding writes answer **403** `fence_blocked:<fence>:feature_generation:<category>`
+for a subject whose category is fenced. Categories come from the subject type;
+cards and embeddings inherit it from their source memories.
+`GET /v1/ml/features/{entity_id}` answers **403** `features_denied:...`. It uses
+the requested model's categories, or every model's when no `model_id` is given. Profile360 sections: withheld with `summary.withheld`. The
 model-training data gate: records in a raised category are quarantined. A
 raise takes effect at once in the API process that set it, and in other
 processes within 5 seconds.

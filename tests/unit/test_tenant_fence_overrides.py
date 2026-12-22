@@ -335,3 +335,173 @@ async def test_profile_location_section_shown_until_tenant_raises_it():
 
     other = await agg.location_history("e1", "t2")
     assert not other["summary"].get("withheld")
+
+
+# --- model inference ---------------------------------------------------------
+
+@pytest.fixture
+def churn_reads(monkeypatch):
+    """Pin churn_prediction's declared categories without importing services/ml."""
+    from intelligence.model_governance import policy
+
+    declared = {"churn_prediction": ("account", "session")}
+    monkeypatch.setattr(policy, "inference_data_categories", lambda mid: declared.get(mid))
+    return declared
+
+
+async def _serve(tenant="t1", enforce=False):
+    from intelligence.model_governance.inference_gate import InferencePolicyGate
+
+    return await InferencePolicyGate().evaluate(
+        tenant_id=tenant, actor_id="svc", model_id="churn_prediction",
+        granted_purposes=["analytics"], subject_ref="entity-1",
+        required_purposes=["analytics"], enforce=enforce,
+    )
+
+
+def test_model_inference_is_touching_the_data():
+    assert "model_inference" not in fences.FENCE_PERMITS["electric"]
+    assert "model_inference" in fences.FENCE_PERMITS["wrought_iron"]
+    assert "model_inference" in fences.FENCE_PERMITS["picket"]
+    assert not fences.FENCE_PERMITS["vault"]
+
+
+async def test_inference_served_when_nothing_is_raised(churn_reads):
+    res = await _serve()
+    assert res.allowed and not res.blocked
+    assert res.data_categories == ["account", "session"]
+    assert res.fence_denials == {}
+
+
+async def test_electric_raise_blocks_inference_even_without_enforcement(churn_reads):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="session", fence="electric", actor_id="a")
+    res = await _serve(enforce=False)
+    assert res.blocked and not res.allowed
+    assert res.enforced is False  # consent enforcement is off; the fence still holds
+    assert res.fence_denials == {"session": "fence_blocked:electric:model_inference"}
+    assert res.reason == "inference_denied:fence_blocked:electric:model_inference:session"
+
+
+async def test_wrought_iron_raise_lets_inference_through(churn_reads):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="session", fence="wrought_iron", actor_id="a")
+    res = await _serve()
+    assert res.allowed and not res.blocked
+
+
+async def test_inference_fence_is_per_tenant(churn_reads):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="account", fence="vault", actor_id="a")
+    assert (await _serve(tenant="t2")).allowed
+
+
+async def test_raise_on_a_category_the_model_does_not_read_is_ignored(churn_reads):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="wallet", fence="vault", actor_id="a")
+    assert (await _serve()).allowed
+
+
+async def test_unknown_categories_block_only_when_the_tenant_raised_something(monkeypatch):
+    from intelligence.model_governance import policy
+
+    monkeypatch.setattr(policy, "inference_data_categories", lambda mid: None)
+    assert (await _serve()).allowed
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="wallet", fence="electric", actor_id="a")
+    res = await _serve()
+    assert res.blocked
+    assert res.fence_denials == {"*": "fence_categories_unknown"}
+
+
+async def test_unreadable_fence_store_blocks_inference(churn_reads, monkeypatch):
+    async def _broken(*_a, **_k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(fences.fence_resolver, "list_overrides", _broken)
+    res = await _serve()
+    assert res.blocked
+    assert res.fence_denials == {"*": "fence_unavailable"}
+
+
+async def test_batch_prediction_refused_when_a_read_category_is_fenced(churn_reads, monkeypatch):
+    from intelligence.ml_serving import routes as ml_routes
+
+    monkeypatch.setattr(ml_routes, "_resolve_canonical", lambda name: (name, False))
+    monkeypatch.setattr(ml_routes, "_batch_requires_privileged", lambda mid: False)
+
+    def _no_client():
+        raise AssertionError("the model must not be called")
+
+    monkeypatch.setattr(ml_routes, "_get_client", _no_client)
+    monkeypatch.setattr(ml_routes, "_get_defense_layer", lambda: None)
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="session", fence="vault", actor_id="a")
+    request = SimpleNamespace(
+        state=SimpleNamespace(tenant=TenantContext(
+            tenant_id="t1", user_id="u1", role=Role.ADMIN, permissions=[])),
+        headers={}, client=None,
+    )
+    body = ml_routes.BatchPredictionRequest(
+        model_name="churn_prediction", entities=[{"features": {}}])
+    with pytest.raises(ForbiddenError) as err:
+        await ml_routes.predict_batch(body, request, cache=None, producer=None)
+    assert "fence_blocked:vault:model_inference:session" in str(err.value)
+
+
+# --- feature generation: the ML feature store -------------------------------
+
+class _EmptyCache:
+    async def get_json(self, _key):
+        return None
+
+
+def _feature_request(tenant="t1"):
+    return SimpleNamespace(state=SimpleNamespace(tenant=TenantContext(
+        tenant_id=tenant, user_id="u1", role=Role.ADMIN, permissions=[])))
+
+
+@pytest.fixture
+def ml_features(monkeypatch, churn_reads):
+    from intelligence.ml_serving import routes as ml_routes
+    from intelligence.model_governance import policy
+
+    monkeypatch.setattr(ml_routes, "_resolve_canonical", lambda name: (name, False))
+    monkeypatch.setattr(policy, "all_inference_data_categories", lambda: ("account", "session", "wallet"))
+    return ml_routes
+
+
+def test_feature_generation_is_touching_the_data():
+    assert "feature_generation" not in fences.FENCE_PERMITS["electric"]
+    assert "feature_generation" in fences.FENCE_PERMITS["wrought_iron"]
+
+
+async def test_features_served_when_nothing_is_raised(ml_features):
+    out = await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                         model_id="churn_prediction")
+    assert out["data"]["features"] == {}
+
+
+async def test_features_for_a_model_refused_when_a_read_category_is_fenced(ml_features):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="session", fence="electric", actor_id="a")
+    with pytest.raises(ForbiddenError) as err:
+        await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                       model_id="churn_prediction")
+    assert "features_denied:fence_blocked:electric:feature_generation:session" in str(err.value)
+
+
+async def test_features_without_a_model_use_every_models_categories(ml_features):
+    await fences.fence_resolver.set_override(
+        tenant_id="t1", data_category="wallet", fence="vault", actor_id="a")
+    # churn_prediction does not read wallet data, so its features are served ...
+    out = await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache(),
+                                         model_id="churn_prediction")
+    assert out["data"]["entity_id"] == "e1"
+    # ... but the whole feature set may hold wallet features for another model.
+    with pytest.raises(ForbiddenError) as err:
+        await ml_features.get_features("e1", _feature_request(), cache=_EmptyCache())
+    assert "feature_generation:wallet" in str(err.value)
+    # Another tenant is unaffected.
+    out = await ml_features.get_features("e1", _feature_request("t2"), cache=_EmptyCache())
+    assert out["data"]["tenant_id"] == "t2"
