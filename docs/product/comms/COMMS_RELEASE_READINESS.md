@@ -8,7 +8,7 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/config/settings.py, tests/integration/test_comms_golden_scenario.py]
 source_hashes:
-  "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
+  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
   "tests/integration/test_comms_golden_scenario.py": "sha256:d24e527260d0b19a433190ba4c0b492a505942a9f54443448b7543a6a4fc92ba"
 ---
 

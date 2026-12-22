@@ -1644,7 +1644,8 @@
         "revenue_events",
         "ltv",
         "attribution_credits",
-        "value_reconciliation"
+        "value_reconciliation",
+        "reported_trading"
       ],
       "supportedTemporalModes": [
         "window",
@@ -8618,6 +8619,33 @@
               ],
               "subjectKinds": []
             }
+          ]
+        },
+        {
+          "id": "reported_trading",
+          "requirement": "optional",
+          "description": "Trading reported for a person or agent by brokers, exchanges and the tenant's own bots (WO-18): counts by kind and by mode, reported positions, fills and results. Backtest, practice, paper, live and unknown modes stay apart; nothing is summed across them and no return is computed.",
+          "canonicalAuthorityRefs": [
+            "ai_execution_facts",
+            "canonical_activity",
+            "evidence"
+          ],
+          "projectionBindings": [
+            {
+              "projectionId": "economic360",
+              "role": "primary",
+              "sectionIds": [
+                "reported_trading"
+              ],
+              "subjectKinds": [
+                "agent",
+                "entity",
+                "profile"
+              ]
+            }
+          ],
+          "disclosedLimitations": [
+            "Amounts, prices and results are as reported and are not independently verified or reconciled against the source account. The history is bounded (at most 51 rows per role scanned, 50 shown) and says when it is truncated. Shown only with FEATURE_TRADING_OBSERVABILITY; revoked or unauthorized sources are suppressed. Aether never trades, signs or moves funds."
           ]
         }
       ],

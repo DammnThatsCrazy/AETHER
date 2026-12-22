@@ -13,7 +13,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 5
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/routes.py": "sha256:53ea4024bcfdf1c45f101aeff02ce6b7cb0f35330dc62171a08d4ff250f587af"
+  "services/api/identity/profile/routes.py": "sha256:f6f893b7bc4744bd0bcb4347338ec3100dfe7763ff99c881908cc1e39093ae66"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
 ---

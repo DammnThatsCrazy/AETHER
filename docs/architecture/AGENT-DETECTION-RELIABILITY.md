@@ -16,7 +16,7 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector for ai_invocation_client_observed only (client model-call reports into ai_client_observations); agent detection, its signals and reliability rules are unchanged.'}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:8fe3b6ad0b4c5382393b501402345441a97ddf2105314e40fd3761a8ac6c658a"
-  "config/release/feature_flags/staging.yaml": "sha256:dff9377b52d3d162a3761262cfbaf69b1b0f24f5f0aaf29a6ac3ab2f3455d988"
+  "config/release/feature_flags/staging.yaml": "sha256:8c05f9d37393432164154c4b2e9ea77b4d122c8a79a96b415b88ba6afd3c696f"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:a770fc945f79d7d494d2880a8ae9ea2812217d1284c340ad1549cb6240849b11"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -34,7 +34,7 @@ source_hashes:
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:1259d9e14c1872d705c07f75faa4ee64cab226a909788c6a2911839b8a406ee4"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
-  "services/api/config/settings.py": "sha256:911240321083ab95422853dcaf1756c139d57a0dc0b73e5ece07c4cedfde9dbb"
+  "services/api/config/settings.py": "sha256:48b228e2ce26ea1cadd39504db2212a10b7ad33224500d42bfb92bff6821a930"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"

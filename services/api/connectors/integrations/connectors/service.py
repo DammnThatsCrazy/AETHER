@@ -152,6 +152,17 @@ class ConnectorService:
     async def get(self, tenant_id: str, connector_type: str) -> dict[str, Any] | None:
         return await self.repo.find_by_id(_key(tenant_id, connector_type))
 
+    async def reveal_secret(self, tenant_id: str, connector_type: str) -> Optional[str]:
+        """The tenant's own stored credential for a connector, or ``None``.
+
+        Resolves only the tenant's connector record; it never falls back to an
+        operator or platform credential.
+        """
+        record = await self.get(tenant_id, connector_type)
+        if not record or record.get("tenant_id") not in (None, "", tenant_id):
+            return None
+        return await self._resolve_secret(ConnectorConfig(**record))
+
     async def configure(self, tenant_id: str, connector_type: str, *, name: str = "",
                          config: dict[str, Any] | None = None, enabled: bool | None = None,
                          secret_configured: bool | None = None, credential: str | None = None,

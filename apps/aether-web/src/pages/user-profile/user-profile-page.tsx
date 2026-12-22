@@ -48,6 +48,7 @@ import {
 } from './profile-model';
 import { ProfileNetworkMap, neighbourHref } from './profile-network-map';
 import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
+import { ProfileTradingActivityPanel } from '@aether-app/features/trading';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -1639,6 +1640,7 @@ function DeFiTab({ userId, window }: { userId: string; window: string }) {
 
   return (
     <div className="space-y-6">
+      <ProfileTradingActivityPanel entityId={userId} />
       <Section title="DeFi tier" loading={tl} error={te}>
         <div className="flex items-center gap-4">
           {tierSummary.tier
@@ -2051,7 +2053,7 @@ const MORE_TABS: ReadonlyArray<readonly [ProfileTab, string]> = [
   ['behavioral', 'Behavior'],
   ['attribution', 'Attribution'],
   ['outcomes', 'Outcomes'],
-  ['defi', 'DeFi'],
+  ['defi', 'Trading & DeFi'],
   ['funnel', 'Funnel'],
   ['protocols', 'Protocols'],
   ['insights', 'Insights'],
@@ -2059,7 +2061,7 @@ const MORE_TABS: ReadonlyArray<readonly [ProfileTab, string]> = [
 ];
 
 /** Older links used the legacy tab values; they land on the v2 equivalent. */
-const TAB_ALIASES: Record<string, ProfileTab> = { relationships: 'network', graph: 'network' };
+const TAB_ALIASES: Record<string, ProfileTab> = { relationships: 'network', graph: 'network', trading: 'defi' };
 
 const ALL_TABS = new Set<string>([...PRIMARY_TABS, ...MORE_TABS].map(([k]) => k));
 

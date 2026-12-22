@@ -843,6 +843,14 @@ class EdgeType:
     FUNDS_AGENT                 = "FUNDS_AGENT"                  # Human → Agent (H2A)
     OVERRIDES_AGENT             = "OVERRIDES_AGENT"              # Human → Agent (H2A)
     REVOKES_TRADING_AUTHORITY   = "REVOKES_TRADING_AUTHORITY"    # Human → Agent (H2A)
+    # ── Trading observability (WO-18) — reported relationships, outside actor
+    # layers. Keyed per relationship, never per order: they show that a role
+    # existed, not how many trades it covered.
+    ACTED_ON_PORTFOLIO          = "ACTED_ON_PORTFOLIO"           # Human/Agent → TradingAccount (reported actor)
+    OWNS_REPORTED_PORTFOLIO     = "OWNS_REPORTED_PORTFOLIO"      # Human/Agent → TradingAccount (reported owner)
+    PORTFOLIO_ROUTED_VIA        = "PORTFOLIO_ROUTED_VIA"         # TradingAccount → App/Protocol/MarketVenue/Venue
+    PORTFOLIO_REFERENCES_INSTRUMENT = "PORTFOLIO_REFERENCES_INSTRUMENT"  # TradingAccount → Instrument
+    PORTFOLIO_USES_WALLET       = "PORTFOLIO_USES_WALLET"        # TradingAccount → Wallet
     RECOMMENDS_TRADE_TO         = "RECOMMENDS_TRADE_TO"          # Agent → Human (A2H)
     WARNS                       = "WARNS"                        # Agent → Human (A2H)
     REQUESTS_MARGIN_FROM        = "REQUESTS_MARGIN_FROM"         # Agent → Human (A2H)

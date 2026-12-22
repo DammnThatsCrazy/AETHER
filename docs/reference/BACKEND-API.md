@@ -48,16 +48,16 @@ source_hashes:
   "services/api/actions/": "sha256:c28e4cc14c28b71e6a2e6fd0cc71d8d50e129a576ff4c2413b503dbbf9e36a50"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
-  "services/api/connectors/": "sha256:4f3954c27eb5e6a0050977427bd6f864b6ad0cc875a604a60ad0c2a709f1e7cd"
-  "services/api/governance/": "sha256:b6946a4f32e0c556128337de1e9f1754eda403b985165d75acb29275d95b90bc"
-  "services/api/graph/": "sha256:feaf7e1ce03c86117d600ec0a2aec814d65402fd5f975947ad6d498f5cfa8fe3"
-  "services/api/identity/": "sha256:51c2c1c449527282624da820092adb0b8e743e5b0cbcad576eb236bcfd371552"
+  "services/api/connectors/": "sha256:2e9df2d6059322425ad7779e05dff3b0365575bc3ea44ba2e028dd2c3d48c22e"
+  "services/api/governance/": "sha256:e0672b70324d73b5a319ce73a53311e912bdbd0e767162a42166ba91cb00aa98"
+  "services/api/graph/": "sha256:a0cf9395dc9f6c4beb7d959a3a99533e266b7d37572b3e8480235f519487d9a3"
+  "services/api/identity/": "sha256:f38467f58467644892dd1bf1ea8f65a8f99f21c35bfeb09c4b6033a23d597a57"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
   "services/api/intelligence/": "sha256:42caacc2216349424e4a50dc1f637b1bbfd3663f08bbad11b0ae9e4181a79f72"
   "services/api/journeys/": "sha256:92f980cb38c9bd0deb0944b890260558021bb23cfa52e81d4b0d735dbaba1929"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:2f69053db99225cde5f3fdcf0f7218951f7f711a6d96e0723afb6ffe2623aa3b"
-  "services/api/value/": "sha256:9b6dc5acc895a6ffe4bc0514694d03e61e9f4a3d3bbfca3e3e4f00bb617f1c5a"
+  "services/api/tenancy/": "sha256:5caa4d4ccff390e0f0573aaf3b69ba60e60e42f0e57095f61d3e30b6949ba5d3"
+  "services/api/value/": "sha256:171697c674170877a810574a0ee9c3a55041a4819965c61a742792faeea2b1f7"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -5063,6 +5063,42 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | POST | `/v1/work-evidence/interfaces/{interface}/map` | `analytics`. Body `{record, include_content}`. Maps one external record into work-evidence shape and stores nothing: `otel_genai` (OpenTelemetry GenAI spans → attempt with its `trace_id`, tool actions, token cost; prompt, response and tool-argument content dropped and counted unless `include_content`, which returns it with structured OTLP `arrayValue` / `kvlistValue` attributes decoded to JSON; one batch is one attempt, so spans from more than one trace or invoking more than one agent are `unreadable_record`), `x402_v2` (V2 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` and legacy `X-PAYMENT` headers → a payment observation and a settlement cost `claimed`, `provider_reported` or `failed`; signatures never returned), `a2a_agent_card` (Agent Card → `declared` identity claim; task → attempt fields with `a2a:task` / `a2a:context` transport refs and digested artifacts), `erc8004` (registration → `erc8004:eip155:<chain>:<registry>:<agentId>` external reference; feedback → a source-qualified signal with `aether_score: null`, whose `agent_ref` is the identity registration's reference and whose `source` is the reputation registry). `unknown_interface` 404, `unreadable_record` 422 |
 | POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them, stamped with the server's time (a caller `at` or `verdict_id` is ignored) |
 | POST | `/v1/work-evidence/cases/{case_id}/disclosures` | `admin` and a named user. Authorize and sign a minimal summary for one audience and purpose |
+
+## Trading observability (WO-18)
+
+Reported trading done elsewhere, by people and the agents acting for them
+(plan: [TRADING_OBSERVABILITY_PHASES](../architecture/plans/TRADING_OBSERVABILITY_PHASES.md);
+contract: [TRADING_OBSERVABILITY](source-of-truth/TRADING_OBSERVABILITY.md);
+decision: [ADR-015](../architecture/decisions/ADR-015-trading-observability.md)).
+Aether never trades, signs, protects orders or moves funds; every observation
+carries `execution_by_aether: false` and intake refuses execution and secret
+fields. Amounts and results are as reported.
+
+Mounted when `FEATURE_TRADING_OBSERVABILITY` is on; intake also needs
+`AGENTIC_OBSERVABILITY_ENABLED` and `AGENTIC_EXTERNAL_ACCOUNTS_ENABLED`. Label
+routes need `FEATURE_TRADING_PLATFORM_LABELS`. Both flags are on in staging and
+off in production. `GET /v1/capabilities` reports
+`trading_observability_enabled` and `trading_platform_labels_enabled`. Each
+human actor or principal needs a `financial_activity` consent receipt (plus
+`web3` for web3 activity); agents need none.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1/observability/external-accounts/trading-observations` | `write`. One observation (15 kinds). 201 accepted, 200 duplicate (same digest), 409 conflict, 403 consent denied, 422 invalid |
+| POST | `/v1/observability/external-accounts/trading-observations/batch` | `write`. `{observations}` with 1–100 items; per-item results and counts |
+| GET | `/v1/observability/external-accounts/trading-observations/coverage?days=1..90` | `read`. Per provider: outcome rates and unknown/ambiguous route steps, each with numerator and denominator; data age; label feed states and failed pulls |
+| GET | `/v1/profile/{entity_id}/trading-activity` | `read`. Up to 50 reports as actor, owner or principal; state `available`, `empty`, `suppressed` or `unavailable` |
+| GET | `/v1/profile/{entity_id}/agent/trading` | `read`. An agent's decisions, strategies, desk roles, principals, route platforms and counts; Agent 360 composes it as `profile.trading` |
+| GET | `/v1/web3/trading-platforms?q=&limit=` | `read`, labels flag. Visible labels and each source's state |
+| POST | `/v1/web3/classify/trading-platform` | `read` (read-semantic POST), labels flag. `{step}` or `{route}` of up to 16 steps; `known`, `unknown` or `ambiguous` |
+| PUT | `/v1/web3/trading-platforms/registry` | `write`, labels flag. Tenant registry rows (1–1,000 per call, 10,000 in all) |
+| GET, PUT | `/v1/integrations/connectors/dune/platform-feed` | `read` / `write`, labels flag. The tenant's private Dune label queries (up to 10; saving needs `authorize_private_labels`) |
+| POST | `/v1/integrations/connectors/dune/platform-feed/{refresh,schedule,rollback,revoke}` | `write`, labels flag. Pull now; start or stop the hourly schedule; restore a query's previous snapshot (schedule stopped); revoke the grant |
+| PUT, POST | `/v1/admin/trading-platforms/olympus-feed`, `.../olympus-feed/refresh`, `.../olympus-feed/grants/{tenant_id}` | Kyber operator. The shared Olympus Labs label feed (allowlisted query ids) and per-tenant grants |
+
+`GET /v1/profile/{id}/trading-profile` adds `activity` (the trading activity
+read) when the flag is on. The Access Kit names the five reads (`trading.*`)
+and no trading write.
 
 ## Kyber cross-tenant entities (`/v1/kyber/graph/entities/*`)
 

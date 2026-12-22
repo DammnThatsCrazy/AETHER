@@ -519,7 +519,13 @@ async def erase_identity_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     from shared.graph.graph import user_vertex_id
 
     subject_vertices = set(subject.refs) | {user_vertex_id(tenant, subject.user_id)}
-    graph_revoked = await _revoke_graph_edges(tenant, subject_vertices)
+    # Reported-party vertices (trading observability, derivatives accounts) name a
+    # person ``entity:human:<ref>`` and an agent ``agent:<ref>``. Those ids are not
+    # tenant-scoped, so only their incident edges are revoked here (the revocation
+    # binds the tenant); the shared vertices themselves are not tombstoned.
+    party_vertices = {f"{prefix}{ref}" for ref in subject.refs
+                      for prefix in ("entity:human:", "agent:")}
+    graph_revoked = await _revoke_graph_edges(tenant, subject_vertices | party_vertices)
     graph_tombstoned = await _tombstone_subject_vertices(tenant, subject_vertices)
     history_checkpoints = await _purge_history_checkpoints(tenant)
     # The DSR subject index maps the subject's refs to record ids; once every

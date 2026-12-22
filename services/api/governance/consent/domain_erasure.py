@@ -159,7 +159,8 @@ async def held_by(tenant_id: str, tables: Iterable[str], refs: Iterable[str]) ->
 
 # Agentic observability: an agent's inboxes, messages, attachments and extracted
 # entities; its external and brokerage accounts with their budgets and
-# portfolio snapshots; and its x402 interactions with every lifecycle record.
+# portfolio snapshots; its x402 interactions with every lifecycle record; and
+# trading observations naming it (WO-18).
 _EXTRACTED = TableSpec("obs_extracted_entities", ("entity_obs_id",), ("value_ref",))
 _ATTACHMENTS = TableSpec("obs_agent_attachments", ("attachment_obs_id",),
                          children=((_EXTRACTED, "attachment_obs_id"),))
@@ -183,6 +184,8 @@ AGENTIC_OBSERVABILITY_SPECS: tuple[TableSpec, ...] = (
     TableSpec("obs_external_brokerages", ("brokerage_obs_id",), ("agent_id",),
               children=((TableSpec("obs_portfolio_snapshots", ("portfolio_obs_id",)), "brokerage_obs_id"),)),
     TableSpec("obs_x402_interactions", ("interaction_id",), ("agent_id",), children=_X402_CHILDREN),
+    # WO-18 reported trading: the subject as actor, principal or owner.
+    TableSpec("trading_observations", ("observation_id",), ("actor_id", "principal_id", "owner_id")),
     *(child for child, _ in _X402_CHILDREN if child.match_fields),
 )
 

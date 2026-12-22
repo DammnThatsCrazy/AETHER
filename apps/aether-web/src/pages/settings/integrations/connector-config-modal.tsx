@@ -161,6 +161,13 @@ export function ConnectorConfigModal({ connector, onClose, onSaved }: Props) {
       <ModalBody className="space-y-4">
         {step === 'configure' && (
           <>
+            {connector.connector_type === 'dune' && (
+              <p className="rounded border border-border-subtle p-2 text-xs text-text-secondary" data-testid="dune-platform-labels-hint">
+                Private platform labels (WO-18) use this Dune key. Set up label queries under{' '}
+                <a className="underline" href="/settings/integrations/trading-platforms">Trading platforms</a>:
+                labels only, refreshed hourly, never trades or people.
+              </p>
+            )}
             <Input
               label="Display name"
               value={name}

@@ -178,6 +178,7 @@ export const EXPERIENCE360_SURFACES = Object.freeze({
       'campaign_and_attribution_context',
       'measured_outcomes',
       'temporal_context',
+      'reported_trading',
     ]),
   }),
   social360: Object.freeze({

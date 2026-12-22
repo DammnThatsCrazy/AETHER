@@ -37,6 +37,17 @@ import {
 } from './attribution-reads.mjs';
 import { experience360FrameInput } from './experience360.mjs';
 import {
+  classifyTradingRoute,
+  getAgentTrading,
+  getTradingActivity,
+  getTradingCoverage,
+  searchTradingPlatforms,
+  tradingClassifyInput,
+  tradingCoverageInput,
+  tradingEntityInput,
+  tradingPlatformsInput,
+} from './trading-reads.mjs';
+import {
   getProfile360,
   getProfile360Evidence,
   getProfile360Slots,
@@ -633,6 +644,66 @@ const definitions = [
     delegated: false,
     input: attributionCoverageInput,
     call: (input, env) => getAttributionCoverage(input, env),
+  },
+  // WO-18 trading observability reads. Aether observes trading done
+  // elsewhere and never trades, signs or moves funds. Reported trading is
+  // consent-gated financial activity, so these are offered to key and session
+  // callers only until a delegated audit exists. Submitting observations,
+  // registry and Dune feed changes are not named.
+  {
+    id: 'trading.activity',
+    description: 'Read a person\'s or agent\'s recent reported trading activity (up to 50 observations as actor, owner or principal): kind, mode, market family, route platforms and outcome. Rows whose consent no longer holds are suppressed; state unavailable is not empty.',
+    api: 'GET /v1/profile/{entity_id}/trading-activity',
+    owner: 'trading_observability',
+    cli: 'aether trading activity',
+    mcp: 'trading_activity',
+    delegated: false,
+    input: tradingEntityInput,
+    call: (input, env) => getTradingActivity(input, env),
+  },
+  {
+    id: 'trading.agent',
+    description: 'Read an agent\'s trading profile: reported decisions with their gates and review state, strategies, desk roles, the principals it acts for and the platforms its routes touched. Observation only; Aether never executes.',
+    api: 'GET /v1/profile/{entity_id}/agent/trading',
+    owner: 'trading_observability',
+    cli: 'aether trading agent',
+    mcp: 'trading_agent',
+    delegated: false,
+    input: tradingEntityInput,
+    call: (input, env) => getAgentTrading(input, env),
+  },
+  {
+    id: 'trading.coverage',
+    description: 'Read trading observation coverage per provider over a window of 1 to 90 days: accepted, duplicate, conflict, consent-denied and invalid counts, missing actor evidence, unknown and ambiguous route steps, each rate with its numerator and denominator, data age and platform label feed states.',
+    api: 'GET /v1/observability/external-accounts/trading-observations/coverage',
+    owner: 'trading_observability',
+    cli: 'aether trading coverage',
+    mcp: 'trading_coverage',
+    delegated: false,
+    input: tradingCoverageInput,
+    call: (input, env) => getTradingCoverage(input, env),
+  },
+  {
+    id: 'trading.platforms',
+    description: 'Search the trading platform labels visible to this tenant (the built-in registry, the tenant registry, granted Dune labels) by name, alias or hostname, with each label source\'s state. A label identifies a platform; it creates no trade, integration or ownership claim.',
+    api: 'GET /v1/web3/trading-platforms',
+    owner: 'trading_observability',
+    cli: 'aether trading platforms',
+    mcp: 'trading_platforms',
+    delegated: false,
+    input: tradingPlatformsInput,
+    call: (input, env) => searchTradingPlatforms(input, env),
+  },
+  {
+    id: 'trading.classify',
+    description: 'Classify one route step or a route of up to 16 steps against the visible platform labels. Each step is named by exactly one of platform_id, hostname or chain_id plus contract_address, and comes back known, unknown or ambiguous with its sources. Changes nothing.',
+    api: 'POST /v1/web3/classify/trading-platform',
+    owner: 'trading_observability',
+    cli: 'aether trading classify',
+    mcp: 'trading_classify',
+    delegated: false,
+    input: tradingClassifyInput,
+    call: (input, env) => classifyTradingRoute(input, env),
   },
 ];
 

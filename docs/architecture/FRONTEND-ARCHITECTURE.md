@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:31b3f3a636098ab0950aba06f91c9e2d6820c8600fa55c728d59b2575da630a2"
+  "apps/aether-web/src/": "sha256:bd2748d7196b13c6ef258692870e4e01f33d7fa323e6a62fc1cca73fca221188"
   "apps/kyber-web/src/": "sha256:3172c938ed1683e5092c13bd2a5c99b42d6453e8a084ccfb960045a65dbdcb62"
-  "packages/ui/core/src/": "sha256:fc8aca633ab6ac00f6e699bd36b3ab8d89e70970c2b1ca7ecb1c1519f838c7e5"
+  "packages/ui/core/src/": "sha256:3c9341fbb20dc9fdc094b5c0e015cf851bcaab66e97f84ac7ddfc8f504ce433d"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -176,6 +176,7 @@ the root.
 - **Visibility 360** (WO-16, `/ai-visibility`, gated on the `ai_visibility_enabled` capability) — how answer engines see the tenant: discovery score, mention / recommendation / citation rates and share of voice per question set with changes since the last run, the domains engines cite, wrong claims traced to their pages, site and crawler findings, AI referrals, coding-agent harness results, gaps priced by impact and drafted fixes for review. "Estimate a run" prices a run against the monthly caps without sending anything; "Start run" appears only when `ai_visibility_probes_enabled` is on; the page then polls the run every 5 seconds, keeps the button disabled while it is in flight (the last overview stays on screen during a refresh, so the run keeps being followed), and refreshes the overview when it ends (completed, partial, failed or refused). Agent results show "docs check passed" for docs-only runs, which never certify. Fixes move draft → approved → shipped by hand; verified and regressed come from the next run (`features/ai-visibility/`, `/v1/ai-visibility/*`)
 - **Execution explain** (Workstream E, `/executions/:actionId?run=`) — one action's runtime story from `GET /v1/executions/{id}/explain` (`features/executions/`): who asked and from which device, attempts in retry order with each value's grade (observed, declared, unavailable), the device a call ran on, the call it retried and any separate client account, a total that says "partial" instead of showing a number when an attempt or its cost may be missing, and the gaps. A missing `run` or a failed read shows a reason, never an empty page. Agent 360 links each recent execution that has a run.
 - **Case Evidence** (WO-17, `/work-evidence`, gated on the `work_evidence_enabled` capability) — agent work on payment exceptions checked against the tenant's own records: the pilot scorecard and its gates, the case list, and per case the evidence packet (graded facts, missing evidence, contradictions, digest), each agent attempt's evaluator and scope verdicts, case-tool and annotation reviews, handling time and costs. An admin can annotate a verdict or authorize a signed summary; JSON and CSV exports download with the caller's credentials. Aether never runs, approves or pays. `?case=<id>` opens one case. Agent 360 adds a "Work evidence" panel and run evidence a "Work evidence for this run" section (`features/work-evidence/work-attempts-panel.tsx`, reading `/v1/work-evidence/{agents/:ref,runs/:id}/attempts`): each attempt links to its case with the reviewer's verdict and a tally; both render nothing while the capability is off.
+- **Trading platforms** (WO-18, `/settings/integrations/trading-platforms`, gated on the `trading_observability_enabled` capability) — the coverage dashboard (7/30/90-day classification and attribution rates as returned by `/v1/observability/external-accounts/trading-observations/coverage`), platform search, and the Dune private-label setup. Profile "Trading & DeFi" (`?tab=trading` aliases `defi`) and the Agent 360 `#trading` card render reported trading activity through `TradingActivity` (`@aether/ui-core`); platform names show only with `trading_platform_labels_enabled`. Aether only observes trading here: nothing on these surfaces places, signs or moves anything (`features/trading/`, `pages/settings/integrations/trading-platforms.tsx`)
 - **Continue-on-phone** — continuation creation, recent mobile activity, and resume surfaces backed by the `/v1/continuations` and `/v1/client-sync` planes (`features/continuation/`)
 
 **Kyber (internal operator console) contains:**
@@ -929,6 +930,8 @@ Every Profile360 panel maps to a backend sub-resource endpoint. The frontend bin
 | Asset composition | `GET /v1/profile/{id}/asset-composition` | Yes |
 | PNL | `GET /v1/profile/{id}/pnl` | Yes |
 | Trading profile | `GET /v1/profile/{id}/trading-profile` | Yes |
+| Trading activity (WO-18) | `GET /v1/profile/{id}/trading-activity` | No |
+| Agent trading (WO-18) | `GET /v1/profile/{id}/agent/trading` | No |
 | Location history | `GET /v1/profile/{id}/location-history` | Yes |
 | Temporal heatmap | `GET /v1/profile/{id}/temporal-heatmap` | Yes |
 | Journey economics | `GET /v1/profile/{id}/journey-economics` | Yes |

@@ -68,11 +68,15 @@ def test_read_semantic_set_is_exact_and_mcp_allowlisted():
         ("POST", "/v1/profile/resolve"),
         # Bounded campaign graph query (legacy and the attribution_v1 view).
         ("POST", "/v1/campaigns/{campaign_id}/graph"),
+        # WO-18 trading route classification: labels resolved, nothing written.
+        ("POST", "/v1/web3/classify/trading-platform"),
     }
     assert "/v1/experience360/frames" in mw._MCP_OAUTH_READ_ROUTES
     # campaign:read reads are kept off delegated sessions even when read-semantic.
     assert "/v1/campaigns/{campaign_id}/graph" not in mw._MCP_OAUTH_READ_ROUTES
     assert "/v1/profile/resolve" in mw._MCP_OAUTH_READ_ROUTES
+    # Trading classification is read-semantic but kept off delegated sessions.
+    assert "/v1/web3/classify/trading-platform" not in mw._MCP_OAUTH_READ_ROUTES
     # write-capable POSTs must never join the delegated-MCP read allowlist
     assert "/v1/continuations" not in mw._MCP_OAUTH_READ_ROUTES
 

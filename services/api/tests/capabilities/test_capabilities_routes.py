@@ -125,3 +125,18 @@ def test_capabilities_work_evidence_flags_mirror_settings(client, monkeypatch, e
     flags = _get_feature_flags(client)
     assert flags["work_evidence_enabled"] is enabled
     assert flags["work_evidence_marketplace_enabled"] is expect_marketplace
+
+
+@pytest.mark.parametrize(
+    ("enabled", "labels", "expect_labels"),
+    [(False, True, False), (True, False, False), (True, True, True)],
+)
+def test_capabilities_trading_flags_mirror_settings(client, monkeypatch, enabled, labels, expect_labels):
+    from dataclasses import replace
+    from config.settings import settings
+
+    monkeypatch.setattr(settings, "trading_observability",
+                        replace(settings.trading_observability, enabled=enabled, platform_labels_enabled=labels))
+    flags = _get_feature_flags(client)
+    assert flags["trading_observability_enabled"] is enabled
+    assert flags["trading_platform_labels_enabled"] is expect_labels

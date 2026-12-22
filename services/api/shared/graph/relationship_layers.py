@@ -480,6 +480,12 @@ _EDGE_LAYER_MAP: dict[str, RelationshipLayer] = {
 
     # ── Derivatives Intelligence — domain edges (outside actor layers) ────
     EdgeType.AUTHENTICATES:         RelationshipLayer.EXCLUDED,
+    # Trading observability (WO-18): reported portfolio relationships.
+    EdgeType.ACTED_ON_PORTFOLIO:              RelationshipLayer.EXCLUDED,
+    EdgeType.OWNS_REPORTED_PORTFOLIO:         RelationshipLayer.EXCLUDED,
+    EdgeType.PORTFOLIO_ROUTED_VIA:            RelationshipLayer.EXCLUDED,
+    EdgeType.PORTFOLIO_REFERENCES_INSTRUMENT: RelationshipLayer.EXCLUDED,
+    EdgeType.PORTFOLIO_USES_WALLET:           RelationshipLayer.EXCLUDED,
     # Card-linked payment rails — behavioral/economic evidence, never
     # identity-merge evidence (identity rule: card-linked activity alone
     # may not merge humans).

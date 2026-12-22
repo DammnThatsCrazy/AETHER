@@ -34,8 +34,8 @@ source_hashes:
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:be437e5aa36a97cd28f332d3b9cfe841d5b1f9dbafc044120a2c27e0846911e1"
-  "services/api/shared/graph/graph.py": "sha256:95e06f238c2803ec4cb78e18b4a6ad534701bfaa157c66c35c04310723520f0a"
-  "services/api/shared/graph/relationship_layers.py": "sha256:7943caa787a4f455e97b0070d14e962086e2da44815dd9276503b343f5177b21"
+  "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
+  "services/api/shared/graph/relationship_layers.py": "sha256:3db9ed899d7ab3fd8f315d86a614ddcc4ad117179fae2ffdcd1961630a5cf32a"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
   "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
@@ -142,6 +142,13 @@ and 9 edge types (`CAME_FROM`, `PARTICIPATED_IN`, `USED_PROVIDER`,
 never usable as deterministic identity-merge evidence. PaymentScan
 benchmark rows are never projected to the graph at all
 (`services/api/value/card_linked_payments/graph_projector.py`).
+
+Trading observability (WO-18, ADR-015) adds five `EXCLUDED` topology edges,
+keyed once per relationship, never per order: `ACTED_ON_PORTFOLIO`,
+`OWNS_REPORTED_PORTFOLIO`, `PORTFOLIO_ROUTED_VIA`,
+`PORTFOLIO_REFERENCES_INSTRUMENT` and `PORTFOLIO_USES_WALLET`
+(`services/api/connectors/external_account_observability/trading_graph.py`).
+Orders, fills and positions stay observations.
 
 The semantic-intelligence relationship Gold follows the same projection
 rules: `SEMANTIC_RELATES_TO` (directed entity → entity, a derived analytics
