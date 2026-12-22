@@ -826,6 +826,25 @@ variable "lead_notification_email" {
   }
 }
 
+variable "feature_secrets_enabled" {
+  type        = list(string)
+  description = "Optional feature key secrets the backend tasks mount: work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password, dune-api-key. List one only after aether/<name> holds a value and is imported into state."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for name in var.feature_secrets_enabled : contains([
+        "work-evidence-signing-key",
+        "serpapi-api-key",
+        "dataforseo-login",
+        "dataforseo-password",
+        "dune-api-key",
+      ], name)
+    ]) && length(distinct(var.feature_secrets_enabled)) == length(var.feature_secrets_enabled)
+    error_message = "feature_secrets_enabled may list each of work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password and dune-api-key at most once."
+  }
+}
+
 variable "stripe_annual_prices_enabled" {
   type        = bool
   description = "Offer yearly billing for Beta, Gamma and Delta: tasks mount aether/stripe-price-{beta,gamma,delta}-annual. Turn on only after those secrets hold Price IDs."

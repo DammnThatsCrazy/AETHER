@@ -34,17 +34,17 @@ reviewed_source_commits:
   - {'commit': 'd8f94809', 'reason': 'Pilot and remote CI staging plans now carry the declared MCP state; MCP docs updated to name every planner, other docs describe the workflows generally and are unchanged.'}
 source_hashes:
   ".github/workflows/infrastructure.yml": "sha256:92f140fd0db133d881197c15f370cb89f97f2eee9a42d2b8b9574fafc1c055fc"
-  ".github/workflows/terraform-promote.yml": "sha256:eed14e52df12f98aded0087d09c9d84e3ac0a795b3869d1255f4a6f787541618"
+  ".github/workflows/terraform-promote.yml": "sha256:e0877d6c1f31a6aa95d9dfe9dd180a8270e3fdbfdc60434098ba48f6f19efbd2"
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/terraform_resource_contracts.yaml": "sha256:b1414be3c53b0309d484b8029aadf336618bd88d94d31de72ed0f54865493d59"
   "infra/aws/terraform/DECOMMISSION.md": "sha256:7d1aa3e9fd042bbb27d8173ea690f41747eee0ea91c5ddcab6c85a5edd688ea6"
-  "infra/aws/terraform/main.tf": "sha256:e9ce45eb5208199acec958db8b1b71a96d3cc5769ec887c5be56bcc177f9fa8a"
+  "infra/aws/terraform/main.tf": "sha256:457d472e55eeb5cf45c72d76a1f627541cdae019b9f094fe36c3315ddd39a213"
   "infra/aws/terraform/moved.tf": "sha256:3a816e2a5b402a98a89d949b1801bd6c3cd99242a26cc17039c6d140faa3a342"
   "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
   "infra/aws/terraform/profiles/production.tfvars": "sha256:b4751af2d3cff4e49c8be3985ba9d9d6490048e397793f8da12c92fa6803545f"
-  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:345f1a263b5ef679d39a4e9da46ab6297be15b0a262604c68884f2fe8c2a1109"
-  "infra/aws/terraform/variables.tf": "sha256:527efae165b4514ca9d5cd922e89d40ec1d00f099a47b17cb553d189af0d7de5"
+  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:5f86fbf246ee0a7cf887dfa3f1ae0c8db4d79d09818d054af2d4a3a1c3adb1dd"
+  "infra/aws/terraform/variables.tf": "sha256:2998c1fa0e770f4f79c5a3b1ef5c5578f8d850c98978a1e23b632e49eff3e3ac"
 ---
 
 # AWS Lean Production
@@ -419,6 +419,11 @@ Secrets Manager entries to have `AWSCURRENT` versions before planning or
 applying that revision. For an initial deployment, set it false for the first
 plan and apply, populate both values with the secure bootstrap, then generate a
 fresh reviewed plan with it true.
+
+`feature_secrets_enabled` lists the optional feature keys the tasks mount
+(Work Evidence signing, SerpAPI, DataForSEO, Dune). It defaults to an empty
+list, the production profile sets none, and an unknown or repeated name fails
+plan validation.
 
 The reviewed plan supplies the API and Kyber application origins separately to
 the ECS module. Kyber's Google workforce client ID and secret remain mounted

@@ -73,6 +73,7 @@ output "backend_secret_environment_names" {
       "STRIPE_PRICE_GAMMA_ANNUAL",
       "STRIPE_PRICE_DELTA_ANNUAL",
     ] : [],
+    [for name in var.feature_secrets_enabled : local.feature_secret_env_names[name]],
     var.enable_elasticache ? ["REDIS_PASSWORD"] : [],
   ))
 }

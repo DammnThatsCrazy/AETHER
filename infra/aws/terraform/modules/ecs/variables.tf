@@ -301,6 +301,25 @@ variable "identity_verification_secrets_enabled" {
   default     = false
 }
 
+variable "feature_secrets_enabled" {
+  type        = list(string)
+  description = "Optional feature key secrets (aether/<name>) to mount into every backend task. List one only after its secret holds a current value."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for name in var.feature_secrets_enabled : contains([
+        "work-evidence-signing-key",
+        "serpapi-api-key",
+        "dataforseo-login",
+        "dataforseo-password",
+        "dune-api-key",
+      ], name)
+    ]) && length(distinct(var.feature_secrets_enabled)) == length(var.feature_secrets_enabled)
+    error_message = "feature_secrets_enabled may list each of work-evidence-signing-key, serpapi-api-key, dataforseo-login, dataforseo-password and dune-api-key at most once."
+  }
+}
+
 variable "stripe_billing_enabled" {
   type        = bool
   description = "Whether the task receives the complete self-service Stripe billing contract."

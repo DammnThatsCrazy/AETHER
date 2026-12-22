@@ -509,6 +509,7 @@ module "ecs" {
   lead_notification_email               = var.lead_notification_email
   stripe_billing_enabled                = var.deployment_lane == "pilot"
   stripe_annual_prices_enabled          = var.stripe_annual_prices_enabled
+  feature_secrets_enabled               = var.feature_secrets_enabled
   stripe_checkout_success_url           = "${local.aether_app_base_url}/billing/success?session_id={CHECKOUT_SESSION_ID}"
   stripe_checkout_cancel_url            = "${local.aether_app_base_url}/billing/cancel"
   stripe_portal_return_url              = "${local.aether_app_base_url}/billing"

@@ -59,6 +59,13 @@ SECRET_ENV_TO_CANONICAL_NAME = {
     "KYBER_GOOGLE_CLIENT_ID": "kyber-google-client-id",
     "KYBER_GOOGLE_CLIENT_SECRET": "kyber-google-client-secret",
     "REDIS_PASSWORD": "redis-auth-token",
+    # Optional feature keys, mounted only when feature_secrets_enabled lists
+    # them; they are reviewed mounts but not required ones.
+    "WORK_EVIDENCE_SIGNING_KEY": "work-evidence-signing-key",
+    "SERPAPI_API_KEY": "serpapi-api-key",
+    "DATAFORSEO_LOGIN": "dataforseo-login",
+    "DATAFORSEO_PASSWORD": "dataforseo-password",
+    "DUNE_API_KEY": "dune-api-key",
 }
 SECRET_ARN_RE = re.compile(
     r"^arn:aws:secretsmanager:(?P<region>[^:]+):(?P<account>\d{12}):secret:(?P<resource>[^:]+)(?::.*)?$"

@@ -648,6 +648,16 @@ jobs:
             required_staging_secret_names+=("${required_pilot_secret_names[@]}")
           fi
           if [ "$PROFILE" = staging ]; then
+            # Both lanes mount the optional feature keys that
+            # profiles/staging.tfvars lists in feature_secrets_enabled. They
+            # need the same canonical owner, or the plan would create an empty
+            # stub that the tasks then fail to read at start.
+            staging_feature_secret_names="$(python "${GITHUB_WORKSPACE}/scripts/release/check_staging_lane_contract.py" --print-feature-secrets)"
+            for name in $staging_feature_secret_names; do
+              required_staging_secret_names+=("$name")
+            done
+          fi
+          if [ "$PROFILE" = staging ]; then
             legacy_aurora_address='module.aurora[0].aws_rds_cluster.legacy_staging[0]'
             grep -Fxq "$legacy_aurora_address" "$state_list_file" || {
               echo "::error::staging requires the existing aether-staging cluster at ${legacy_aurora_address}; run the isolated legacy Aurora import reconciliation and generate a fresh plan"
@@ -1291,6 +1301,12 @@ jobs:
               stripe-price-delta
             )
           fi
+          # Optional feature keys listed in profiles/staging.tfvars
+          # feature_secrets_enabled are mounted by both lanes.
+          staging_feature_secret_names="$(python "${GITHUB_WORKSPACE}/scripts/release/check_staging_lane_contract.py" --print-feature-secrets)"
+          for name in $staging_feature_secret_names; do
+            required_secrets+=("$name")
+          done
           for name in "${required_secrets[@]}"; do
             describe_file="$(mktemp)"
             if ! aws secretsmanager describe-secret \
