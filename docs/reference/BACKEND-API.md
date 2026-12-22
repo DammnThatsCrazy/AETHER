@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:26371327c0ac9974c83818589231beb4e9e00f558946acc6c53ce04778805267"
+  "services/api/actions/": "sha256:a46ed3d1f579251ff9cf62b34411cf574b3c3d56b45cd02a5039e5d20568dec5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
@@ -53,11 +53,11 @@ source_hashes:
   "services/api/graph/": "sha256:4368908b17ef68982e353d91088bbed8ded53354dea89c914f1936978f8255cf"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:1915f9326eddfbdaa2c0bf42e98c41c6ad8c79e0daab01615e443ee860f10dcd"
+  "services/api/intelligence/": "sha256:c4d434b20588f3985f71a8a77c7ecf789d19a698349f5969cd53e43835969824"
   "services/api/journeys/": "sha256:db3e9c77a9ddc7fb1f50b1c7866dd4f3a008b43151889ca641de48ab828b28bd"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
-  "services/api/value/": "sha256:36998cebebb1f732f5d25e774a3eb8a7649527e2bceacf3d56f33028c2f6e213"
+  "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification

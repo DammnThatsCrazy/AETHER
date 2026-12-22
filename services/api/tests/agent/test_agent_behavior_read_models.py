@@ -745,3 +745,12 @@ def test_a_phase_without_a_deployment_is_not_added_to_the_reports_it_may_repeat(
         ("a", "initiated", "08:30", "60", "o1", "d1", "USD"),
         ("s", "settled", "09:00", "60", "o1", None, "USD"))
     assert checks["s"] == ("unknown", ["prior_spend_action_unclear"])
+
+
+@pytest.mark.parametrize("amount", ["NaN", "1,000"])
+def test_an_unreadable_earlier_payment_makes_the_daily_check_unknown(amount):
+    checks = _daily_checks(
+        ("n", "settled", "08:00", amount, "o1", None, "USD"),
+        ("s", "settled", "09:00", "60", "o2", None, "USD"))
+    assert checks["s"] == ("unknown", ["prior_spend_amount_unreadable"])
+    assert checks["n"][0] == "unknown"

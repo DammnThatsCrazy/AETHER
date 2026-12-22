@@ -208,6 +208,7 @@ def check_action(
     lower bound, which the result says. Only spends in the action's own currency
     add up. One whose currency is not known, or that may repeat another report, is
     never added, but when it could have broken the limit the result is unknown.
+    So it is when an earlier spend's amount cannot be read.
     """
     grants = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
     if act.grant_ref:
@@ -218,6 +219,7 @@ def check_action(
     spent, unsure = Decimal(0), Decimal(0)
     currency, unknown_currency = _currency(act.asset), False
     causes: set[str] = set()  # why ``unsure`` spends were not added
+    unreadable = False  # an earlier spend of an unknown amount
     key = _spend_order(act)
     if key is not None:
         day = key[0].date()  # UTC calendar day of the normalized instant
@@ -226,10 +228,13 @@ def check_action(
                 continue
             prior_key = _spend_order(p)
             if prior_key is not None and prior_key[0].date() == day and prior_key < key:
-                amount, theirs = _dec(p.amount) or Decimal(0), _currency(p.asset)
+                amount, theirs = _dec(p.amount), _currency(p.asset)
                 if currency and theirs and theirs != currency:
                     continue
-                if p.unclear:
+                if amount is None:
+                    unreadable = True
+                    causes.add("prior_spend_amount_unreadable")
+                elif p.unclear:
                     unsure += amount
                     causes.add("prior_spend_action_unclear")
                 elif currency and theirs:
@@ -252,8 +257,8 @@ def check_action(
             reasons.append("human_approval_required_not_observed")
         missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
         daily = _dec(scope.get("daily_limit"))
-        if (daily is not None and amount is not None and unsure and "daily_limit_exceeded" not in reasons
-                and spent + unsure + amount > daily):
+        if (daily is not None and amount is not None and "daily_limit_exceeded" not in reasons
+                and (unreadable or unsure and spent + unsure + amount > daily)):
             missing.extend(sorted(causes))
         if active is None:
             missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")

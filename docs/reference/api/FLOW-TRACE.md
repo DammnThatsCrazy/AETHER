@@ -8,8 +8,8 @@ status: stable
 since_version: "0.1.0"
 source_files: [services/api/value/flow_trace/routes.py, services/api/value/flow_trace/traversal.py]
 source_hashes:
-  "services/api/value/flow_trace/routes.py": "sha256:d38f29f75060a2c98b18ec8866d0ebb236ca6357b81bca211e8637f58bb7f0df"
-  "services/api/value/flow_trace/traversal.py": "sha256:a0def04a50376d38324038ed61bcc8f7a7203d439a8f5dcc57cd13ee4d324faa"
+  "services/api/value/flow_trace/routes.py": "sha256:2f15567d218fdb9bb75be2fe8c3ff22527a7f18dbbd030fc586e58fd5eef3ce4"
+  "services/api/value/flow_trace/traversal.py": "sha256:aea1626f3e8b74ff9beb61ce77627cd5869fbe75bd9433b664bca6d9f33062a4"
 ---
 
 # Flow Trace API Reference
@@ -189,7 +189,9 @@ risk scores.
 
 `path_edges` lists the transfers followed, in path order, and `amounts` each
 one's own asset and exact amount (`"unknown"` when unreadable).
-`total_amount_usd` is `null` unless every step is a known USD amount.
+`total_amount_usd` is `null` unless every step is a known USD amount. An asset
+registered as `fiat` with the symbol `USD` and no chain is shown and counted as
+`USD`.
 
 ---
 

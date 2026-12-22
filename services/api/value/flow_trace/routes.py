@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from config.settings import settings
 from dependencies.providers import get_graph, get_producer
 from repositories.repos import (
+    AssetRepository,
     FlowTracePathRepository,
     FlowTraceRepository,
     InvestigationRepository,
@@ -113,7 +114,7 @@ async def create_trace(
     _require(request, body.tenant_id, "fraud:evaluate")
     now = _utc_now()
 
-    engine = FlowTraceEngine(TransferRepository())
+    engine = FlowTraceEngine(TransferRepository(), AssetRepository())
     result = await engine.trace(
         tenant_id=body.tenant_id,
         anchor_entity_id=body.anchor_entity_id,

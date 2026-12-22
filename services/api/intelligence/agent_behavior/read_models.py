@@ -200,7 +200,8 @@ def authority_checks(facts: list[AgentFact], agent_ref: str, grants: list[dict[s
 
 
 def _value_actions(mine: Iterable[AgentFact]) -> list[AgentFact]:
-    return [f for f in mine if f.amount is not None and (
+    """What moved value, also when the reported amount cannot be read."""
+    return [f for f in mine if (f.amount is not None or f.attr("amount") is not None) and (
         f.event_type.startswith("agent_transaction_") or f.event_type.startswith("agent_execution_"))]
 
 
@@ -226,7 +227,7 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
     actions, keys = _value_actions(mine), action_keys(mine)
     checks = authority_checks(facts, agent_ref, grants)
     value = attribute(
-        [{"event_id": f.event_id, "amount": str(f.amount), "currency": f.currency,
+        [{"event_id": f.event_id, "amount": str(f.amount) if f.amount is not None else None, "currency": f.currency,
           "roles": decompose(f, facts, grants=grants)} for f in distinct_actions(actions, keys)],
         agent_refs={f.agent_ref for f in facts if f.agent_ref},
     )

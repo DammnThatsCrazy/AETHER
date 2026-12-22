@@ -10,9 +10,11 @@ tool argument/result content is dropped unless the tenant opts in
 * ``execute_tool`` spans → actions; the resource is ``aether.resource`` when the
   tenant stamped it, else ``tool:<name>``.
 * Token usage → a ``model`` cost in tokens, graded ``provider_reported``. Usage
-  on an agent span summarizes the calls beneath it, so it counts only when none
-  of them reports usage; where the two differ, ``summary_differs`` says so. A
-  span or a response sent twice counts once.
+  on an agent or workflow span summarizes the calls beneath it, so it counts
+  only when none of them reports usage; where the two differ,
+  ``summary_differs`` says so. A model call directly around another call is that
+  call reported again, unless a tool ran between them or each names a response of
+  its own. A span or a response sent twice counts once.
 
 One batch is one attempt: spans from more than one trace, or invoking more
 than one agent, are refused rather than attributed to whichever came first.
@@ -36,6 +38,7 @@ CONTENT = frozenset({
 })
 MAX_SPANS = 2000
 _AGENT_OPS = ("invoke_agent", "create_agent")
+_SUMMARY_OPS = (*_AGENT_OPS, "invoke_workflow")
 _USAGE = ("input_tokens", "output_tokens")
 
 
@@ -102,39 +105,44 @@ class _Reporter:
     summary: bool
     models: tuple[str, ...]
     usage: dict[str, Optional[int]]
-    #: The agent spans above it; ``placed`` is false when its place is not known.
+    response_id: Optional[str] = None
+    #: The spans above it that report its usage again; ``placed`` is false when
+    #: its place is not known.
     above: set[str] = field(default_factory=set)
     placed: bool = True
 
 
-def _place(reporters: list[_Reporter], parents: Mapping[str, str], agents: set[str]) -> None:
-    """Find the agent spans above each reporter from the parent links."""
+def _place(reporters: list[_Reporter], parents: Mapping[str, str], agents: set[str], tools: set[str]) -> None:
+    """Find the spans that summarize or repeat each reporter from the parent links."""
+    by_id = {r.span_id: r for r in reporters}
     for reporter in reporters:
-        walked, parent = {reporter.span_id}, parents.get(reporter.span_id, "")
+        walked, parent, tool_between = {reporter.span_id}, parents.get(reporter.span_id, ""), False
         reporter.placed = bool(parent)
         while parent and parent not in walked:
-            if parent in agents:
+            outer = by_id.get(parent)
+            if outer and (outer.summary or not tool_between and not (outer.response_id and reporter.response_id)):
                 reporter.above.add(parent)
+            tool_between = tool_between or parent in tools
             if parent not in parents:
                 reporter.placed = False  # its parent is outside this batch
                 break
             walked.add(parent)
             parent = parents[parent]
-    # A batch is one attempt: a call with no known place belongs to its agent.
-    top = {r.span_id for r in reporters if r.summary and not r.above}
+    # A batch is one attempt: a call or workflow with no known place belongs to its agent.
+    top = {r.span_id for r in reporters if r.span_id in agents and not r.above}
     for reporter in reporters:
-        if not reporter.summary and not reporter.placed and not reporter.above:
-            reporter.above = set(top)
+        if reporter.span_id not in agents and not reporter.placed and not reporter.above & agents:
+            reporter.above |= top
 
 
 def _count(reporters: list[_Reporter], name: str) -> tuple[Optional[int], list[dict[str, Any]]]:
     """The tokens of one kind, counted once, and the summaries that disagree."""
     having = [r for r in reporters if r.usage[name] is not None]
-    covered = {agent for r in having for agent in r.above}
-    counted = [r for r in having if not (r.summary and r.span_id in covered)]
+    covered = {outer for r in having for outer in r.above}
+    counted = [r for r in having if r.span_id not in covered]
     differs = []
     for summary in having:
-        if summary.summary and summary.span_id in covered:
+        if summary.span_id in covered:
             calls = sum(r.usage[name] or 0 for r in counted if summary.span_id in r.above)
             if calls != summary.usage[name]:
                 differs.append({"field": name, "summary": summary.usage[name], "calls": calls})
@@ -163,6 +171,8 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
     actions: list[dict[str, Any]] = []
     reporters: list[_Reporter] = []
     responses: dict[str, _Reporter] = {}
+    agents: set[str] = set()
+    tools: set[str] = set()
     content: list[dict[str, Any]] = []
     for span in spans:
         attrs = _attributes(span.get("attributes"))
@@ -180,14 +190,17 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
         usage = {name: None if kept.get(f"gen_ai.usage.{name}") is None else int(kept[f"gen_ai.usage.{name}"])
                  for name in _USAGE}
         model = kept.get("gen_ai.response.model") or kept.get("gen_ai.request.model")
-        reporter = _Reporter(_span_id(span), op in _AGENT_OPS, (str(model),) if model else (), usage)
+        reporter = _Reporter(_span_id(span), op in _SUMMARY_OPS, (str(model),) if model else (), usage)
         response_id = None if reporter.summary else kept.get("gen_ai.response.id")
+        reporter.response_id = str(response_id) if response_id else None
         first = responses.setdefault(str(response_id), reporter) if response_id else reporter
         if first is reporter:
             reporters.append(reporter)
         else:  # The same response reported by another span: fill in what the first one lacked.
             first.models = first.models or reporter.models
             first.usage = {name: usage[name] if have is None else have for name, have in first.usage.items()}
+        if op in _AGENT_OPS:
+            agents.add(_span_id(span))
         if op in _AGENT_OPS and agent is None:
             agent_id = kept.get("gen_ai.agent.id") or kept.get("gen_ai.agent.name")
             agent = {
@@ -203,6 +216,7 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
                 "transport_refs": [f"otel:trace:{span.get('traceId') or span.get('trace_id')}"],
             }
         elif op == "execute_tool":
+            tools.add(_span_id(span))
             tool = kept.get("gen_ai.tool.name") or "unknown"
             actions.append({"action": kept.get("aether.action") or f"tool:{tool}",
                             "resource": kept.get("aether.resource") or f"tool:{tool}",
@@ -210,12 +224,13 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
                             "failed": bool(kept.get("error.type"))})
     actions.sort(key=lambda a: str(a.get("at")))
     parents = {_span_id(span): str(span.get("parentSpanId") or span.get("parent_span_id") or "") for span in spans}
-    _place(reporters, parents, {r.span_id for r in reporters if r.summary})
+    _place(reporters, parents, agents, tools)
+    again = {outer for r in reporters if any(v is not None for v in r.usage.values()) for outer in r.above}
     costs = []
     totals = {name: _count(reporters, name) for name in _USAGE}
     if any(total for total, _ in totals.values()):
-        # An agent span names the model it asked for; its calls name the ones that answered.
-        models = ({m for r in reporters if not r.summary for m in r.models}
+        # A summary names the model it asked for; its calls name the ones that answered.
+        models = ({m for r in reporters if not r.summary and r.span_id not in again for m in r.models}
                   or {m for r in reporters for m in r.models})
         differs = [item for _, found in totals.values() for item in found]
         costs.append({"kind": "model", "asset": "TOKENS",

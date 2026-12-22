@@ -23,7 +23,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "services/api/repositories/repos.py": "sha256:88400538b62219851635978bd98803bd5040e75b7c5de42a18c4c2ccd169058a"
-  "services/api/value/flow_trace/": "sha256:13d789699b8fefb6856f44bb1392537466a009c479acec41ed45dd73fd96ac85"
+  "services/api/value/flow_trace/": "sha256:bb471b2e13c7732d46405320bf337cd143d604904c83b6fab5cbd4aebda7f059"
 ---
 
 # Flow of Funds Trace
@@ -89,7 +89,10 @@ changes them. Then the paths, from the same transfers:
 `total_received_usd`, `total_sent_usd` and a path's `total_amount_usd` hold
 only USD. A path's total is empty unless every step is a known USD amount. An
 entity's total is empty while a USD amount, or the asset of a transfer, is
-unknown. Aether does not convert currencies here. `min_amount_usd` leaves out
+unknown. A transfer is in USD when its asset ID is
+`USD`, or names an asset the tenant registered with type `fiat`, no chain and
+the symbol `USD`. A token named USD does not count. Aether does not convert
+currencies here. `min_amount_usd` leaves out
 only readable USD amounts below it, because no other amount can be compared
 with it.
 

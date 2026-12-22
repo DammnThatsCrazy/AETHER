@@ -512,3 +512,18 @@ def test_currency_codes_match_in_any_letter_case():
     assert r.reasons == ["daily_limit_exceeded"]
     # An address is not a code: its letter case can matter.
     assert check_action(act(asset="0xAb"), [_daily(asset_allowlist=["0xab"])]).reasons == ["asset_not_allowlisted"]
+
+
+@pytest.mark.parametrize("amount", ["NaN", "1,000", None])
+def test_an_earlier_spend_with_an_unreadable_amount_is_unknown_not_zero(amount):
+    r = check_action(act(), [_daily()], [_earlier(amount, "USD")])
+    assert r.status == UNKNOWN and r.reasons == ["prior_spend_amount_unreadable"]
+    # It cannot excuse a limit that the readable spends already break.
+    sure = check_action(act(), [_daily()], [_earlier(amount, "USD"), _earlier("90", "USD", 1)])
+    assert sure.status == OUTSIDE and sure.reasons == ["daily_limit_exceeded"]
+
+
+def test_an_unreadable_amount_in_another_currency_or_without_a_limit_changes_nothing():
+    assert check_action(act(), [_daily()], [_earlier("NaN", "JPY")]).status == INSIDE
+    no_limit = {**GRANT, "scope": {"actions": ["purchase"]}}
+    assert check_action(act(), [no_limit], [_earlier("NaN", "USD")]).status == INSIDE
