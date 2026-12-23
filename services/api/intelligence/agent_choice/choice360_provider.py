@@ -26,6 +26,7 @@ from urllib.parse import quote, unquote
 from config.settings import settings
 from graph.operational_intelligence.models import EvidenceRef
 from intelligence.agent_choice.decisions import FACTS, tracked_decision
+from intelligence.agent_choice.people import people_rules, settle
 from shared.contracts_models.epistemic import EpistemicStatus
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope, ProjectionContext, ProjectionRequest, ProjectionResult, ProjectionSection,
@@ -72,7 +73,8 @@ class Choice360Provider:
         wanted = [slot for slot in SLOTS
                   if request.includeSections is None or SECTIONS[slot] in request.includeSections]
         # A frame asks only for sections its caller may read, so asking for ``request`` is permission to see it.
-        state, reason, decision, event_ids = await self._read(request, context, show_people="request" in wanted)
+        # The tenant's people rule can still withhold the person. A frame never carries what a person did.
+        state, reason, decision, event_ids = await self._read(request, context, may_read_people="request" in wanted)
         claims: list[ClaimEnvelope] = []
         sections = []
         for slot in wanted:
@@ -97,7 +99,7 @@ class Choice360Provider:
             degradedReasons=[reason] if state == "degraded" and reason else [])
 
     async def _read(
-        self, request: ProjectionRequest, context: ProjectionContext, *, show_people: bool,
+        self, request: ProjectionRequest, context: ProjectionContext, *, may_read_people: bool,
     ) -> tuple[str, Optional[str], Optional[dict[str, Any]], list[str]]:
         """``(section state, reason, decision, evidence ids)``; the decision is None when it cannot be shown."""
         if not settings.choice360.enabled:
@@ -116,13 +118,14 @@ class Choice360Provider:
 
         agent_ref, decision_id, run_id = named
         try:
+            people = settle(None, await people_rules(request.tenantId))
             detail, truncated = await load_decision_detail(request.tenantId, agent_ref, decision_id, run_id=run_id)
         except Exception as error:  # noqa: BLE001 - an unread source is degraded, not absent
             logger.warning("choice360 source unavailable (%s)", type(error).__name__)
             return "degraded", "choice360_source_unavailable", None, []
         if detail is None:
             return "unknown", "choice360_decision_not_found", None, []
-        decision = tracked_decision(detail, show_people=show_people)
+        decision = tracked_decision(detail, show_people=may_read_people and people != "groups")
         if decision["state"] != "available":
             return "unknown", f"choice360_{decision['state']}", None, []
         if truncated:

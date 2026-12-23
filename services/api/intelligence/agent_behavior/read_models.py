@@ -368,6 +368,18 @@ def _permission(facts: list[AgentFact], actor: str, grants: list[dict[str, Any]]
     return None
 
 
+def _own_grant(person: Optional[dict[str, Any]], group: list[AgentFact], grants: list[dict[str, Any]]) -> bool:
+    """Whether the decision cites a grant that the person gave themselves and that applied then.
+
+    An agent can name anybody as the person it works for. Only this shows that the person chose the agent."""
+    from actions.delegation.authority_boundary import grant_active_at
+
+    ref = (person or {}).get("value")
+    own = {str(grant["delegation_id"]): grant for grant in grants
+           if ref and grant.get("grantor_entity_id") == ref and grant.get("asserted_by_entity_id") in (None, "", ref)}
+    return any(f.delegation_id in own and grant_active_at(own[f.delegation_id], f.occurred_at) is True for f in group)
+
+
 def decision_detail(facts: list[AgentFact], decision_id: str, *,
                     grants: Iterable[dict[str, Any]] = (), agent_ref: Optional[str] = None,
                     run_id: Optional[str] = None, deployment_id: Optional[str] = None) -> Optional[dict[str, Any]]:
@@ -390,9 +402,11 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
     of_decision = set(env["evidence"])
     group = [f for f in facts if f.event_id in of_decision]
     grants = list(grants)
+    responsibility = decompose(action_fact, facts, grants=grants) if action_fact else None
     return {
         "state": "available",
         "envelope": env,
+        "own_grant": _own_grant((responsibility or {}).get("beneficiary_actor"), group, grants),
         # What each fact names, so that a run or a check is never credited to another option.
         "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
                           for f in group},
@@ -403,7 +417,7 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
         "later": [{"outcome": f.outcome, "at": f.occurred_at, **_refund(f), "evidence": [f.event_id]}
                   for f in sorted(group, key=fact_order) if f.event_type == "agent_outcome_recorded" and f.outcome in _LATER],
         "attribution": decision_attribution(env, facts),
-        "responsibility": decompose(action_fact, facts, grants=grants) if action_fact else None,
+        "responsibility": responsibility,
         "counterfactual": counterfactual_without_constraint(env, facts, model["preferences"] if model else []),
     }
 

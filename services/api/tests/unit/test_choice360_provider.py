@@ -196,7 +196,7 @@ def test_work_only_is_applied_before_anything_is_counted(client, facts, monkeypa
 
 
 def test_a_viewer_cannot_choose_a_wider_people_setting(client, facts):
-    assert client.get(f"{BASE}/d-1", params={"agent": BOT, "people": "full"}).json()["people"] == "work_only"
+    assert client.get(f"{BASE}/d-1", params={"agent": BOT, "people": "full"}).status_code == 403
 
 
 def test_a_reused_id_asks_which_run_and_the_run_settles_it(client, facts):
