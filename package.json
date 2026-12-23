@@ -51,6 +51,7 @@
     "security:audit": "npm run security:secrets && npm run security:deps",
     "compliance:readiness": "python scripts/compliance/readiness.py",
     "compliance:evidence": "python scripts/compliance/readiness.py --json",
+    "compliance:trust-pack": "python scripts/compliance/trust_pack.py",
     "api:openapi": "python scripts/export_openapi.py",
     "load:gen": "python tests/load/generate_synthetic.py",
     "load:smoke": "python tests/load/generate_synthetic.py --tenants 3 --events 100 >/dev/null && echo 'load smoke ok (synthetic generation)'",

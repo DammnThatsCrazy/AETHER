@@ -96,3 +96,8 @@ def test_sdk_module_claimed_twice_fails(sandbox: Path) -> None:
 def test_register_may_not_claim_compliance(sandbox: Path) -> None:
     _edit(sandbox, lambda d: d.update(disclaimer="Aether is GDPR-compliant."))
     assert any("claims 'GDPR-compliant'" in e for e in vpp.validate(sandbox))
+
+
+def test_open_item_parsed_as_a_mapping_fails(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d["open_items"].append({"Breach runbook": "designed"}))
+    assert any("open item is not plain text" in e for e in vpp.validate(sandbox))

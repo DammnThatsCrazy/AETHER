@@ -482,13 +482,13 @@ posture_states:
   - pre_positioning                   # architecture and controls built toward it; not ready to be assessed
   - mechanisms_in_place_not_assessed  # the required mechanisms exist in the product; no legal or external assessment
 compliance_posture:
-  - {framework: SOC 2, state: pre_positioning, note: Not compliant and not ready for an audit. Controls are being built so a later audit needs evidence collection, not re-architecture.}
+  - {framework: SOC 2, state: pre_positioning, note: "Not compliant and not ready for an audit. Controls are being built so a later audit needs evidence collection, not re-architecture."}
   - {framework: ISO 27001, state: pre_positioning}
-  - {framework: GDPR, state: mechanisms_in_place_not_assessed, note: Processor role, purpose-bound consent, data subject requests, erasure and retention exist. No legal review or DPA program assessment yet.}
+  - {framework: GDPR, state: mechanisms_in_place_not_assessed, note: "Processor role, purpose-bound consent, data subject requests, erasure and retention exist. No legal review or DPA program assessment yet."}
   - {framework: UK GDPR, state: mechanisms_in_place_not_assessed}
   - {framework: CCPA/CPRA, state: mechanisms_in_place_not_assessed}
   - {framework: NIST AI RMF, state: pre_positioning}
-  - {framework: HIPAA, state: not_pursued, note: No health data category exists in the signal-use matrix; accepting health data would need new controls first.}
-  - {framework: PCI DSS, state: not_pursued, note: Aether observes payment identifiers, not card numbers, and holds no funds (observation-only, no custody).}
+  - {framework: HIPAA, state: not_pursued, note: "No health data category exists in the signal-use matrix; accepting health data would need new controls first."}
+  - {framework: PCI DSS, state: not_pursued, note: "Aether observes payment identifiers, not card numbers, and holds no funds (observation-only, no custody)."}
   - {framework: FedRAMP, state: not_pursued}
   - {framework: CMMC, state: not_pursued}

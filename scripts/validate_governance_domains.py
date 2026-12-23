@@ -134,6 +134,10 @@ def _validate_posture(reg: dict[str, Any], errors: list[str]) -> None:
     for row in reg.get("compliance_posture") or []:
         if row.get("state") not in states:
             errors.append(f"posture {row.get('framework')}: unknown state {row.get('state')!r}")
+        extra = set(row) - {"framework", "state", "note"}
+        if extra:
+            # A comma inside an unquoted flow-mapping note splits it into keys.
+            errors.append(f"posture {row.get('framework')}: unexpected keys {sorted(extra)} (quote the note)")
 
 
 def validate(root: Path = ROOT, *, now: Optional[datetime] = None) -> list[str]:

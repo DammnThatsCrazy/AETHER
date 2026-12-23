@@ -140,6 +140,10 @@ def validate(root: Path = ROOT) -> list[str]:
         if not p.get("dsrDeleteScope"):
             errors.append(f"processor activity {key}: no erasure scope")
 
+    for item in reg.get("open_items") or []:
+        if not isinstance(item, str):
+            errors.append(f"{REGISTER}: open item is not plain text (quote it): {item!r}")
+
     watched = set(reg.get("watched_sdk_modules") or [])
     for module, files in sorted(backend_imports(root).items()):
         if module in watched and module not in claimed:

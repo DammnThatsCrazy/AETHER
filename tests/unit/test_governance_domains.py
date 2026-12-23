@@ -201,6 +201,7 @@ def _assurance():
     ({"enforcement": "shadow"}, "A2"),
     ({"verification": "local"}, "A2"),
     ({}, "A3"),
+    ({"evidence": "invalid"}, "A2"),
     ({"design": "reviewed", "evidence": "current", "assessment": "internally_reviewed"}, "A4"),
     # A5 is never derived, whatever the dimensions say.
     ({"design": "reviewed", "evidence": "current", "assessment": "externally_assessed"}, "A3"),
@@ -389,3 +390,10 @@ def test_recorder_marks_a_failing_control_invalid(sandbox: Path, monkeypatch) ->
 def test_recorder_refuses_a_control_without_a_validator(sandbox: Path) -> None:
     with pytest.raises(SystemExit, match="no validator"):
         _recorder().record(sandbox, "PT-pentest")
+
+
+def test_posture_note_split_by_a_comma_fails(sandbox: Path) -> None:
+    def _f(d):
+        d["compliance_posture"][0]["purpose-bound consent"] = None
+    _edit(sandbox, vgd.REGISTRY, _f)
+    assert any("unexpected keys ['purpose-bound consent']" in e for e in vgd.validate(sandbox))

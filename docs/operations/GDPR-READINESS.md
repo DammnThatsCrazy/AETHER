@@ -27,6 +27,8 @@ estimated_read_minutes: 5
 | Integrity / confidentiality | Tenant isolation, secrets vault, audit ledger | implemented |
 | Records of processing (Art. 30) | `config/privacy_processing.yaml`: controller activities and subprocessors; processor activities come from the consent registry's purposes | documented: regions, transfer mechanisms and controller retention are unconfirmed |
 | Data minimization | Secret sanitization; no raw secrets in exports | implemented |
+| Revocation reaches in-flight work (Art. 7(3), 17) | Per-tenant revocation epoch: an export or egress built before a fence raise or erasure is refused (`services/api/governance/policy/revocation_epoch.py`) | implemented: withdrawing consent alone does not advance the epoch |
+| Transparency to the tenant (Art. 13, 28(3)(h)) | `GET /v1/policy/posture` shows a tenant its boundaries, purposes, retention, subprocessors and framework states; `npm run compliance:trust-pack` renders the same for procurement | implemented: generated from the registries, never claims certification |
 
 ## External work required
 

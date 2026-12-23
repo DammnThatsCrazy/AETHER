@@ -155,4 +155,4 @@ open_items:
   - Set controller-activity retention periods.
   - Appoint a privacy contact; decide whether a DPO is required.
   - Have counsel review the DPA template (packages/ui/marketing/content/shared/dpa.md) before any customer signs it.
-  - Breach notification runbook: the incident response control (IR-incident-response) is designed, not exercised.
+  - "Breach notification runbook: the incident response control (IR-incident-response) is designed, not exercised."

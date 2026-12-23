@@ -8,7 +8,7 @@ nothing stores a level by hand.
   A0  design missing
   A1  designed, but not implemented and wired
   A2  implemented and integrated
-  A3  A2, enforced, and verified in CI or live
+  A3  A2, enforced, and verified in CI or live (invalid evidence caps it at A2)
   A4  A3, design reviewed, evidence current, internally reviewed
   A5  formal external assessment: never derivable from inside the repository
 """
@@ -29,6 +29,9 @@ def assurance_level(control: dict[str, Any]) -> str:
     if a.get("implementation") != "implemented" or a.get("integration") != "integrated":
         return "A1"
     if a.get("enforcement") != "enforced" or a.get("verification") not in ("ci", "live"):
+        return "A2"
+    if a.get("evidence") == "invalid":
+        # The verification ran and failed: the control is not verified.
         return "A2"
     if (
         a.get("design") == "reviewed"

@@ -49,7 +49,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:f58bf180084c9a2409f3578ff0e55910d5661280ce5e55bd98812cd298fe474e"
+  "services/api/governance/": "sha256:f1f46cfdd3bbe85e9d3b3ab81670316ec67e4e2c66d89d08af97d86e717a92d8"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
@@ -931,6 +931,26 @@ or `fence_unavailable`).
 `{data_category, floor, effective_fence, permitted_uses, overrides[]}`.
 `effective_fence` shows tenant-wide raises. Raises for a single surface are
 listed in `overrides`.
+
+### GET /v1/policy/posture
+
+**Permission**: `read`. The calling tenant's privacy posture, built from the
+governing registries:
+
+- `data_boundaries`: the same rows as `GET /v1/policy/fences`;
+- `revocation`: `{readable, any_revocation}`. This says whether any fence
+  raise or erasure has advanced the tenant's revocation epoch.
+  `readable: false` means the state could not be read; it is never guessed;
+- `purposes`: purpose, data categories, opt-in, retention days, erasure scope
+  and behavior on revocation, from the consent registry;
+- `subprocessors`: from `config/privacy_processing.yaml`. Region and transfer
+  mechanism read `unconfirmed` until the owner confirms them;
+- `frameworks`: each framework's state from `compliance_posture`
+  (`not_pursued`, `pre_positioning`, `mechanisms_in_place_not_assessed`);
+- `policy_precedence`, `roles`, `open_items`, and the disclaimers.
+
+It never states a certification. The same tenant-independent content renders
+as the trust pack (`npm run compliance:trust-pack`).
 
 ### PUT /v1/policy/fences/{data_category}
 
