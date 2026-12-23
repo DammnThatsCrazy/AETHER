@@ -56,11 +56,11 @@ L2 is three independent parts. The Groups and Full settings (L2b) and sealed cas
 
 **Interfaces:** Produces `COMPANIES: tuple[Company, ...]` (`key, name, tenant_id`), `city_events(key) -> list[dict]` in the projector's event shape, `city_grants(key) -> list[dict]`, `STORIES: tuple[Story, ...]` (`key, title, question, answer, company, agent_ref, decision_id, run_id, lens`), and `WEEK_ONE`, `WEEK_TWO`, `END`.
 
-- [ ] **Step 1: Write the failing tests:** the counts above; the same output twice; registered event types only; no task starts in week two; every event names its own tenant; the provider update reaches exactly 40 agents; the seller's facts never name the operator's choice.
-- [ ] **Step 2:** Run. Expected: import error.
-- [ ] **Step 3:** Implement with `random.Random(seed)`.
-- [ ] **Step 4:** Run. Expected: pass.
-- [ ] **Step 5:** Commit: `feat: generate the agent city`
+- [x] **Step 1: Write the failing tests:** the counts above; the same output twice; registered event types only; no task starts in week two; every event names its own tenant; the provider update reaches exactly 40 agents; the seller's facts never name the operator's choice.
+- [x] **Step 2:** Run. Expected: import error.
+- [x] **Step 3:** Implement with `random.Random(seed)`.
+- [x] **Step 4:** Run. Expected: pass.
+- [x] **Step 5:** Commit: `feat: generate the agent city`
 
 ### Task 2: Choice 360 explains three more facts
 
@@ -68,11 +68,11 @@ L2 is three independent parts. The Groups and Full settings (L2b) and sealed cas
 
 **Interfaces:** `decision_detail` adds `stated_reason`, `permission` and `reopened`. `tracked_decision` fills `reason`, adds `permission: {status, reasons, evidence} | null`, and sets `result.held` to `reopened` or `not_recorded`.
 
-- [ ] **Step 1: Write the failing tests:** a claim of cheapest with one option in a complete list is `contradicted`; with two options, or an incomplete list, `unproven`; spending after revocation is `outside` with its reason; no value moved gives null; a later reopening gives `held: reopened` and leaves the result; the session reader returns the same fields.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement. Reuse `authority_checks`; never judge permission twice.
-- [ ] **Step 4:** Run with the agent tests. Expected: pass.
-- [ ] **Step 5:** Commit: `feat: show stated reasons, permission and reopening for tracked decisions`
+- [x] **Step 1: Write the failing tests:** a claim of cheapest with one option in a complete list is `contradicted`; with two options, or an incomplete list, `unproven`; spending after revocation is `outside` with its reason; no value moved gives null; a later reopening gives `held: reopened` and leaves the result; the session reader returns the same fields.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement. Reuse `authority_checks`; never judge permission twice.
+- [x] **Step 4:** Run with the agent tests. Expected: pass.
+- [x] **Step 5:** Commit: `feat: show stated reasons, permission and reopening for tracked decisions`
 
 ### Task 3: Seed, check and remove it
 
@@ -80,11 +80,11 @@ L2 is three independent parts. The Groups and Full settings (L2b) and sealed cas
 
 **Interfaces:** `AgentCitySeeder(environment).seed(password) -> dict`, `.status() -> dict`, `.reset(confirmation) -> dict`. CLI: `seed-city`, `city-status`, `reset-city --confirm "RESET agent-city"`; the password comes from `AGENT_CITY_PASSWORD`.
 
-- [ ] **Step 1: Write the failing tests:** each storyline's answer matches the normal reader; seeding twice adds nothing; a stopped seed completes; a foreign tenant is refused; reset removes only city rows; production and a remote database are refused; each company's viewer can sign in to that company only.
-- [ ] **Step 2:** Run. Expected: import error.
-- [ ] **Step 3:** Implement through `AgentExecutionProjector`, `SilverFactWriter` and the existing repositories.
-- [ ] **Step 4:** Run. Expected: pass. Repeat against a local Postgres.
-- [ ] **Step 5:** Commit: `feat: seed and remove the agent city`
+- [x] **Step 1: Write the failing tests:** each storyline's answer matches the normal reader; seeding twice adds nothing; a stopped seed completes; a foreign tenant is refused; reset removes only city rows; production and a remote database are refused; each company's viewer can sign in to that company only.
+- [x] **Step 2:** Run. Expected: import error.
+- [x] **Step 3:** Implement through `AgentExecutionProjector`, `SilverFactWriter` and the existing repositories.
+- [x] **Step 4:** Run. Expected: pass. Repeat against a local Postgres.
+- [x] **Step 5:** Commit: `feat: seed and remove the agent city`
 
 ### Task 4: Read one company
 
@@ -92,22 +92,22 @@ L2 is three independent parts. The Groups and Full settings (L2b) and sealed cas
 
 **Interfaces:** `GET /v1/agent-city` returns `{synthetic, company, companies, window, agents, tasks, stories}` from the caller's own facts. A task is `{ref, agent, started_at, ended_at, state}`.
 
-- [ ] **Step 1: Write the failing tests:** 400 tasks and 12 agents for a city company; `not_found` for any other tenant; the route is absent with the flag off; three stories in all, each for its own company; no answer from another tenant's facts.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement as paged reads of the caller's facts.
-- [ ] **Step 4:** Run with the route and contract checks. Expected: pass.
-- [ ] **Step 5:** Commit: `feat: read one agent city company`
+- [x] **Step 1: Write the failing tests:** 400 tasks and 12 agents for a city company; `not_found` for any other tenant; the route is absent with the flag off; three stories in all, each for its own company; no answer from another tenant's facts.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement as paged reads of the caller's facts.
+- [x] **Step 4:** Run with the route and contract checks. Expected: pass.
+- [x] **Step 5:** Commit: `feat: read one agent city company`
 
 ### Task 5: Draw it
 
 **Files:** Create `apps/aether-web/src/features/agent-city/` and `apps/aether-web/src/pages/agent-city/`. Modify the router.
 
-- [ ] **Step 1: Write the failing tests:** labeled synthetic; the company is named and the others say to sign in; dragging and playing show the same moment; the first and last moments; the counts match the table; a story asks its question before showing its answer and links to Choice 360; nothing for a normal tenant; works by keyboard and stops playing for reduced motion.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement: one lane per agent over 14 days, a range control and a play button.
-- [ ] **Step 4:** Run tests, type check and lint. Expected: pass.
-- [ ] **Step 5:** Walk through it live against a seeded Postgres, in light and dark and at phone width. Save screenshots.
-- [ ] **Step 6:** Commit: `feat(web): add the agent city`
+- [x] **Step 1: Write the failing tests:** labeled synthetic; the company is named and the others say to sign in; dragging and playing show the same moment; the first and last moments; the counts match the table; a story asks its question before showing its answer and links to Choice 360; nothing for a normal tenant; works by keyboard and stops playing for reduced motion.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement: one lane per agent over 14 days, a range control and a play button.
+- [x] **Step 4:** Run tests, type check and lint. Expected: pass.
+- [x] **Step 5:** Walk through it live against a seeded Postgres, in light and dark and at phone width. Save screenshots.
+- [x] **Step 6:** Commit: `feat(web): add the agent city`
 
 ### Task 6: Evidence and review
 
