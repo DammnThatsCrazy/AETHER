@@ -96,6 +96,60 @@ async def test_epochs_are_per_tenant():
     assert await epochs.current(TENANT) == 0
 
 
+async def test_a_delayed_advance_never_rolls_the_epoch_back():
+    """Codex review: a writer whose read went stale must not overwrite a later epoch."""
+    epochs = rev.RevocationEpochs()
+    await epochs.advance(TENANT, reason="fence_raised")
+    stale = dict(await epochs._row(TENANT))
+    later = await epochs.advance(TENANT, reason="erasure_requested")
+    # Make the next advance start from the stale read, as if it paused before
+    # writing while the later advance committed.
+    real_row = epochs._row
+    calls = {"n": 0}
+
+    async def first_read_is_stale(tenant_id):
+        calls["n"] += 1
+        return stale if calls["n"] == 1 else await real_row(tenant_id)
+
+    epochs._row = first_read_is_stale
+    delayed = await epochs.advance(TENANT, reason="consent_withdrawn")
+    assert calls["n"] >= 2, "the stale write must lose and re-read"
+    assert delayed > later
+    assert await epochs.current(TENANT) == delayed
+
+
+async def test_the_raise_is_published_before_the_epoch_advances(monkeypatch):
+    """Codex review: work that sees the new epoch must also see the new fence."""
+    resolver = FenceResolver()
+    seen = {}
+    real_advance = rev.revocation_epochs.advance
+
+    async def observing_advance(tenant_id, **kwargs):
+        seen["overrides"] = await resolver.list_overrides(tenant_id)
+        return await real_advance(tenant_id, **kwargs)
+
+    monkeypatch.setattr(rev.revocation_epochs, "advance", observing_advance)
+    await resolver.set_override(tenant_id=TENANT, data_category="credit", fence="vault", actor_id="u1")
+    assert [r["fence"] for r in seen["overrides"]] == ["vault"]
+
+
+async def test_a_revoked_export_can_be_requested_again_within_the_hour():
+    """Codex review: the revocation epoch is part of the export idempotency key."""
+    kwargs = dict(export_type="audit_log", params={"format": "json"},
+                  requested_by="u1", correlation_id="c")
+    first = await export_service.request_export(TENANT, **kwargs)
+    assert (await export_service.request_export(TENANT, **kwargs))["job_id"] == first["job_id"]
+    await rev.revocation_epochs.advance(TENANT, reason="fence_raised")
+    again = await export_service.request_export(TENANT, **kwargs)
+    assert again["job_id"] != first["job_id"]
+
+
+def test_export_jobs_reread_fences_after_noting_their_epoch():
+    src = (BACKEND_ROOT / "ingestion/export/service.py").read_text()
+    noted = src.index("built_under = await revocation_epochs.current")
+    assert noted < src.index("fence_resolver.clear_cache(ctx.tenant_id)") < src.index("await exporter(")
+
+
 async def test_a_fence_raise_advances_the_epoch():
     await FenceResolver().set_override(
         tenant_id=TENANT, data_category="credit", fence="vault", actor_id="u1")

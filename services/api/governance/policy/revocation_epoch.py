@@ -67,6 +67,9 @@ class RevocationEpochRepository(_ScopedRepo):
         super().__init__("governance_revocation_epochs")
 
 
+_MAX_ADVANCE_ATTEMPTS = 8
+
+
 def _row_id(tenant_id: str) -> str:
     return f"rev:{tenant_id}"
 
@@ -91,19 +94,36 @@ class RevocationEpochs:
             raise ValueError("tenant_id is required")
         if reason not in REASONS:
             raise ValueError(f"unknown revocation reason {reason!r}; expected one of {sorted(REASONS)}")
-        row = await self._row(tenant_id)
-        # A clock value, not a bare counter: two advances racing on separate
-        # workers each write a value later than any work started before them,
-        # so neither can be lost to the other's read-then-write.
-        epoch = max((int(row.get("epoch", 0)) if row else 0) + 1, time.time_ns())
-        await self._repo.insert(_row_id(tenant_id), {
-            "tenant_id": tenant_id,
-            "epoch": epoch,
-            "last_reason": reason,
-            "last_actor_id": actor_id,
-            "advanced_at": now_iso(),
-        })
-        return epoch
+        # A clock value, never lower than the stored one, written by
+        # compare-and-swap: a writer whose read went stale re-reads and writes a
+        # later value, so a delayed advance can never roll the epoch back.
+        for _ in range(_MAX_ADVANCE_ATTEMPTS):
+            row = await self._row(tenant_id)
+            stored = int(row.get("epoch", 0)) if row else 0
+            epoch = max(stored + 1, time.time_ns())
+            record = {
+                "tenant_id": tenant_id,
+                "epoch": epoch,
+                "last_reason": reason,
+                "last_actor_id": actor_id,
+                "advanced_at": now_iso(),
+            }
+            try:
+                if row is None:
+                    won = await self._repo.insert_if_absent(_row_id(tenant_id), record, tenant_id)
+                else:
+                    record["created_at"] = row.get("created_at")
+                    won = await self._repo.replace_if_matches(
+                        _row_id(tenant_id), record, tenant_id, {"epoch": stored},
+                    )
+            except Exception as exc:  # noqa: BLE001 - a failed write is not an advance
+                raise RevocationEpochError(f"revocation epoch not advanced for {tenant_id}") from exc
+            if won:
+                return epoch
+        raise RevocationEpochError(
+            f"revocation epoch for {tenant_id} kept changing; not advanced after "
+            f"{_MAX_ADVANCE_ATTEMPTS} attempts"
+        )
 
     async def assert_fresh(self, tenant_id: str, built_under: Optional[int]) -> None:
         """Refuse work built under an older epoch. Unrecorded work counts as epoch 0."""

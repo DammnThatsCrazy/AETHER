@@ -166,9 +166,21 @@ async def request_export(
         )
     from workers.jobs.service import get_jobs_service
 
-    # Same tenant+type+params within the hour replays the same job.
+    # Same tenant+type+params within the hour replays the same job, unless a
+    # revocation happened since: the epoch is part of the key, so "generate it
+    # again" after a refused download builds a new artifact.
+    from governance.policy.revocation_epoch import RevocationEpochError, revocation_epochs
+    from shared.common.common import ServiceUnavailableError
+
+    try:
+        epoch = await revocation_epochs.current(tenant_id)
+    except RevocationEpochError as exc:
+        raise ServiceUnavailableError("export freshness cannot be checked right now") from exc
     hour_bucket = datetime.now(timezone.utc).strftime("%Y%m%d%H")
-    idem_raw = f"{tenant_id}:{export_type}:{json.dumps(params, sort_keys=True, default=str)}:{hour_bucket}"
+    idem_raw = (
+        f"{tenant_id}:{export_type}:{json.dumps(params, sort_keys=True, default=str)}"
+        f":{hour_bucket}:{epoch}"
+    )
     idempotency_key = hashlib.sha256(idem_raw.encode()).hexdigest()[:40]
 
     job = await get_jobs_service().enqueue(
@@ -220,6 +232,12 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
         built_under = await revocation_epochs.current(ctx.tenant_id)
     except RevocationEpochError as exc:
         return JobOutcome(status="failed", result={}, error=f"revocation_epoch_unreadable: {exc}")
+    # A fence raise is published before its epoch advance, so dropping this
+    # worker's cached fences here means the exporter reads fences at least as
+    # new as the epoch just noted, never an older boundary under a newer epoch.
+    from governance.policy.fences import fence_resolver
+
+    fence_resolver.clear_cache(ctx.tenant_id)
 
     result = await exporter(ctx.tenant_id, params)
     await ctx.heartbeat()
