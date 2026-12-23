@@ -244,6 +244,32 @@ aggregation_rule: >
 # Composable governance baselines. Proposed targets, not verified capabilities.
 # Orthogonal to infrastructure profiles in config/deployment_profiles.yaml.
 # ---------------------------------------------------------------------------
+# PC-04: the order in which restrictions apply. Any step can deny; no later
+# step can turn a denial back into an allow. Two engines exist on purpose:
+# one decides who may act, the other whether data may be used. Both must
+# allow. They are not merged.
+policy_precedence:
+  engines:
+    access:
+      module: services/api/governance/security/policy_engine.py
+      decides: whether this actor may perform this action (roles, operator access, cross-tenant, egress safety)
+    data_use:
+      module: services/api/governance/policy/engine.py
+      decides: whether this data may be used for this purpose (consent per purpose, then the tenant's fences)
+  order:
+    - id: fence
+      rule: A tenant raise or a matrix floor denies in every mode. No flag, plan, entitlement or caller argument relaxes it.
+    - id: consent
+      rule: >-
+        A missing consent is always recorded as a denied decision. A fail-closed
+        model always blocks on it. For other models, a rollout switch that can only
+        raise enforcement decides whether it also blocks.
+    - id: access
+      rule: The access engine and the data-use engine must both allow.
+    - id: entitlement
+      rule: Plans, entitlements and feature flags can only narrow what the steps above allowed, never widen it.
+  evidence: tests/unit/test_policy_precedence.py
+
 governance_baselines:
   - {id: lean, status: proposed}
   - {id: enterprise, status: proposed, extends: lean}

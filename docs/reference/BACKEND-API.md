@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:10512db3ba42e4cd754436841e6601acfe95c66ecd86fdcc0d41400732e77f34"
+  "services/api/intelligence/": "sha256:767c7696803eda67701c15127e1f2c52b3f0408309fe4854c9dda88b41b62bb5"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -953,7 +953,9 @@ are never linked. ML inference: `POST /v1/ml/predict` and `/v1/ml/predict/batch`
 answer **403** (`inference_denied:fence_blocked:<fence>:model_inference:<category>`)
 when the tenant raised a category the model reads (its registry
 `inference_data_categories`) to `electric` or `vault`, even when consent
-enforcement is evidence-only. Feature generation: `POST /v1/semantic/observations`
+enforcement is evidence-only. A model the registry marks `fail_closed_required`
+answers **403** on missing consent whatever the caller or a flag says
+(`policy_precedence` in `config/governance_domains.yaml`). Feature generation: `POST /v1/semantic/observations`
 (and the event worker and replay) records a fenced event as a content-free
 `abstained` observation whose `abstention_reason` names the fence. Semantic memory, context-card
 and embedding writes answer **403** `fence_blocked:<fence>:feature_generation:<category>`

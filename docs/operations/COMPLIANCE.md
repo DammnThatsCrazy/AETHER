@@ -11,7 +11,7 @@ canonical_owner: compliance@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "services/compliance/README.md": "sha256:f8d2825c8bebfca6174d7876e2dd43962dbed8dfd55ae3885783e80d1fbaed02"
+  "services/compliance/README.md": "sha256:539ff325c63e7b7ca24fd7df279cb926e432caa643bb4b062d2986540a2d49ae"
   "services/compliance/gdpr/": "sha256:defe055e3f41644c22b4730345f1d4b37125a25ed16a25a9858a7da34f7d629e"
   "services/compliance/main.py": "sha256:2b8ddf37aca8aa4b645e40abb4a80be50828046b41afa9e97ddb1d29bf8ee2b8"
   "services/compliance/policies/": "sha256:68c0713cd6d1b4ab6f25cab6d2874d9fb25c00804335367ce9dc897c150aed8a"
@@ -24,6 +24,23 @@ This page describes Aether's compliance posture, data-protection controls, and
 the automated framework (`services/compliance/`) that operationalises
 those obligations. It is intended for customers evaluating Aether and for
 internal compliance and security teams.
+
+> **Read this first.** Aether is **not** SOC 2 compliant, has no SOC 2 report,
+> and makes no claim of GDPR compliance. It is preparing for those reviews.
+> This page describes `services/compliance/`, a standalone package that is
+> **not deployed** and is scheduled for removal
+> (`repository-standalone-compliance-package` in
+> `config/debt_retirement_ledger.yaml`). The live sources of control and
+> privacy state are:
+>
+> - `config/control_catalog.yaml`, with assurance levels from
+>   `npm run compliance:readiness`
+> - `config/privacy_processing.yaml`
+> - [GDPR Readiness](GDPR-READINESS.md)
+>
+> Figures below that come from the standalone package, including its readiness
+> percentage, are the package's self-assessment. They are not an audit result
+> and must not be quoted to customers.
 
 ## GDPR
 
@@ -146,8 +163,10 @@ or ROPA changes.
 
 ### Readiness status
 
-As of the current implementation, Aether has achieved **97.1% SOC 2 readiness**
-(32 of 34 controls fully implemented). Two controls are partially implemented:
+The standalone package's own self-assessment lists 32 of its 34 controls as
+implemented. That is not an audit result, the package is not deployed, and it
+is not a SOC 2 readiness figure. The current control state is in
+`config/control_catalog.yaml`. The package listed two controls as partial:
 
 | Control ID | Description | Status |
 |------------|-------------|--------|
