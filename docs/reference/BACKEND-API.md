@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:f6db92f310a13dbacfadee41c9615d683f542538b0a3f1f19d17063bba5c75ca"
+  "services/api/actions/": "sha256:0fc5cba904d1de8d8c8a985b5d645cb35131d8bc8400e08ee35c94818d7f6353"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:152a2d57e9022974778c40f49d1ee877116da74aa774983ddf86f7a8ffbb411c"
+  "services/api/governance/": "sha256:4d71e39acfa28f6f67dbc8dde5c971f9fece7fdc19dbd06305202ca43ef0882b"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:d3a19b7ebd10bc240b14fb24af465abe80a81b8ac651a8ea87110125d2946d16"
+  "services/api/intelligence/": "sha256:9eee5f93448d51f71b2f7cfa70715008cf722f7906ecb8962679290273de2488"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
