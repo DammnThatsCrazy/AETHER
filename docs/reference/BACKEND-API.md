@@ -5678,11 +5678,26 @@ Behind the same `CHOICE360_ENABLED`. Both routes only read, and their answers ar
 | `GET /v1/choice360/ghosts` | What the workspace's tracked agents could see and did not use. `option`, `kind` (`passed_over`, `blocked`, `tried`), `agent`, `from`, `to` and `limit` (default 50, at most 500) narrow it | `agent:manage` |
 | `GET /v1/choice360/ghosts/sessions` | The same for the caller's own imported sessions | `read`, signed-in person |
 
-- A ghost is an option on a decision's recorded list that was not used in the end: `passed_over`, `blocked` (a rule stopped it; `rule` names it) or `tried` (it failed, or the agent left it for another). It stands beside `winner`, the option that was used last, or null. `reason` is a known category, `other` for an agent's own words, which are never repeated, or null when none is recorded. While the agent has not decided, nothing is a ghost; `decisions.not_settled` counts these.
-- `options` counts each option's decisions as used and by kind of ghost. `empty_ground` holds the tasks that no recorded option completed, `failed` or without a recorded end (`no_result`), grouped by `missing_capability` where it was recorded and null where it was not.
-- `window` is what was read: 30 days up to the newest recorded fact unless `from` and `to` say otherwise. At most 20,000 facts are read; past that `source_truncated` is true. `from` that is not before `to` is `422 window_invalid`. If the facts cannot be read the answer is `503 facts_unavailable`.
-- With `option`, `asked.state` is `observed`, `not_observed` or, when not everything was read, `unknown`. Another workspace's agents are never read, so `not_observed` does not show that nobody dropped the option.
+- A ghost is an option on a decision's recorded list that was not used in the end: `passed_over`, `blocked` (a rule stopped it; `rule` names it) or `tried` (it failed, or the agent left it for another). It stands beside `winner`, the option that was used last, or null. `reason` is a known category, `other` for an agent's own words, which are never repeated, or null when none is recorded. The order of events decides: a switch counts as choosing the option it went to, and leaving the option it came from. While the agent has not decided, nothing is a ghost; `decisions.not_settled` counts these.
+- `options` counts each option's decisions as used and by kind of ghost. `empty_ground` holds the tasks that no recorded option completed, `failed` or without a recorded end (`no_result`), grouped by `missing_capability` where it was recorded and null where it was not. A group names at most five options; `options_total` counts them all.
+- `window` is what was read: 30 days up to the newest recorded fact unless `from` and `to` say otherwise. At most 20,000 facts are read; past that `source_truncated` is true and `window.start` moves to where reading was complete. A decision or task with a fact older than the window is left out. `from` that is not before `to` is `422 window_invalid`. If the facts cannot be read the answer is `503 facts_unavailable`.
+- With `option`, `asked` repeats the option and `agent`, and `asked.state` is `observed`, `not_observed` or, when not everything was read, `unknown`. Another workspace's agents are never read, so `not_observed` does not show that nobody dropped the option.
 - In own sessions each ghost is `observed` or `claimed` (only the agent says that it considered the tool), counted apart as `recorded` and `claimed`, with the sessions' `gaps`. The newest sessions are read first, at most 50 and within a fixed amount of work; `more` says that some were left out.
+- No answer names a person or an amount. Everything is reported by agents and not verified.
+
+#### Agent Weather
+
+Behind the same `CHOICE360_ENABLED`. Both routes only read, and their answers are never added up. No answer says why a task ended as it did.
+
+| Route | What it answers | Needs |
+| --- | --- | --- |
+| `GET /v1/choice360/weather` | The providers, models and rules that the workspace's tracked agents used, and when each version was first used. `kind` (`provider`, `model`, `rule`), `name` and `version` ask for one change; `from` and `to` set the period | `agent:manage` |
+| `GET /v1/choice360/weather/sessions` | The program version and models of the caller's own imported sessions, with the sessions' `gaps`. At most 200 sessions; `more` says that some were left out | `read`, signed-in person |
+
+- `changes` lists each version first used in the period, newest first, with the version before it or null. Null means that none is on record in the period, not that there was none. A model's name is its version. `now` is what each agent used last; `newest` is false when another agent here used a newer version, and null when versions cannot be compared.
+- With one change asked for, `front.state` is `observed`, `not_observed` or, when not everything was read, `unknown`. `exposed` holds the tasks that used it, `not_exposed` the tasks at work in the same time that used something else, and `unknown` the tasks that used it without a recorded version or name nothing that they used.
+- A task ended as `finished`, `recovered` (it had any problem and still finished), `failed`, `stalled` (no recorded end, and nothing for a day) or `open`. The same rule counts for exposed and other tasks. In `exposed.list`, `problem_with_it` says whether the problem was with this change.
+- The period, the limit on facts and the errors are those of Ghost Market. `kind` and `name` go together, and `version` needs both: otherwise `422 change_incomplete`. Without `version` the answer is about the use of that name with no version recorded.
 - No answer names a person or an amount. Everything is reported by agents and not verified.
 
 Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.

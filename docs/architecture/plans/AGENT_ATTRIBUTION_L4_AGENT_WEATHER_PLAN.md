@@ -33,8 +33,8 @@ canonical_owner: backend@aether
 
 ## Decisions for the owner to check
 
-1. **A change is the first recorded use of a version.** When no earlier version is on record, the screen says so and does not claim that something changed.
-2. **Four ends:** finished after a problem ("recovered"), finished without one, failed, and no recorded end. A task without an end is called "stalled" only when a day or more has passed since its last recorded step; until then it is "still open".
+1. **A change is the first recorded use of a version in the period shown.** When no earlier version is on record, the screen says so and does not claim that something changed.
+2. **Four ends:** finished after a problem ("recovered"), finished without one, failed, and no recorded end. Any problem counts, for exposed and other tasks alike, and each exposed task says whether the problem was with this. A task without an end is called "stalled" only when a day or more has passed since its last recorded step; until then it is "still open".
 3. **The comparison is over the same time:** tasks that were active between the first use of the version and the first use of the next one.
 4. **A task is "unknown" when it used the same provider without a recorded version, or names no provider, model or rule at all.**
 5. **A model is its own version**, because its ID is all that is recorded.
@@ -60,10 +60,10 @@ canonical_owner: backend@aether
 - `weather(facts, start, end, *, front=None, truncated=False) -> dict` with `front: Optional[tuple[str, str, Optional[str]]]` (kind, name, version)
 - `session_weather(rows) -> dict`
 
-- [ ] **Step 1: Write the failing tests:** first use and the version before it; recovered, finished, failed, stalled and still open; exposed once; not exposed and unknown over the same time; a roll-back; what depends on what now and which agents are behind; an unknown front; own sessions.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: group agents' tasks by what they depend on`
+- [x] **Step 1: Write the failing tests:** first use and the version before it; recovered, finished, failed, stalled and still open; exposed once; not exposed and unknown over the same time; a roll-back; what depends on what now and which agents are behind; an unknown front; own sessions.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: group agents' tasks by what they depend on`
 
 ### Task 2: The routes and the lens
 
@@ -71,22 +71,22 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** `GET /v1/choice360/weather?from=&to=&kind=&name=&version=` (`agent:manage`) and `GET /v1/choice360/weather/sessions` (a signed-in person's own); lens `agent_weather`; a story's `weather: {kind, name, version}`.
 
-- [ ] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, the city's answer for all five companies (three recovered, three finished, two stalled in each).
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve Agent Weather`
+- [x] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, the city's answer for all five companies (three recovered, three finished, two stalled in each).
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve Agent Weather`
 
 ### Task 3: The screen
 
 **Files:** Create `apps/aether-web/src/features/agent-weather/`; modify `pages/explore/explore-page.tsx`, `features/agent-city/`.
 
-- [ ] **Step 1: Write the failing tests:** the list of changes; one change drawn as a line that crosses the tasks that met it, with the same in a table; exposed beside not exposed and unknown; no word of cause; what depends on what now; own sessions apart; loading, failure, nothing recorded and no permission; the city story.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement: light, dark, phone, keyboard.
-- [ ] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Agent Weather`
+- [x] **Step 1: Write the failing tests:** the list of changes; one change drawn as a line that crosses the tasks that met it, with the same in a table; exposed beside not exposed and unknown; no word of cause; what depends on what now; own sessions apart; loading, failure, nothing recorded and no permission; the city story.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement: light, dark, phone, keyboard.
+- [x] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Agent Weather`
 
 ### Task 4: Evidence
 
-- [ ] Walk the city as Meridian in a browser; screenshots at desktop and phone width, light and dark.
-- [ ] Docs as in L3; `make docs-check`.
+- [x] Walk the city as Meridian in a browser; screenshots at desktop and phone width, light and dark.
+- [x] Docs as in L3; `make docs-check`.
 - [ ] One fresh review, one round of fixes, full verification.

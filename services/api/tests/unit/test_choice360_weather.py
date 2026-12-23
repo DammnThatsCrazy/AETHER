@@ -98,12 +98,16 @@ def test_a_task_without_an_end_is_open_until_a_day_has_passed():
 
 
 def test_a_failure_of_something_else_is_not_a_problem_with_this():
-    facts = [use("a", 1), use("a", 2, None, tool="mail", status="failed"), done("a", 3)]
-    assert ends(look(facts)) == {"finished": 1}
+    front = look([use("a", 1), use("a", 2, None, tool="mail", status="failed"), done("a", 3),
+                  use("b", 1), use("b", 2, status="failed"), done("b", 3)])
+    # Both sides of the comparison count any problem. Whether it was with this is said for each task.
+    assert ends(front) == {"recovered": 2}
+    assert {t["task"]: t["problem_with_it"] for t in front["exposed"]["list"]} == {"t-a": False, "t-b": True}
 
 
 def test_a_problem_before_it_met_the_version_does_not_count():
-    assert ends(look([use("a", 1, "1", status="failed"), use("a", 2, "2"), done("a", 3)])) == {"finished": 1}
+    front = look([use("a", 1, "1", status="failed"), use("a", 2, "2"), done("a", 3)])
+    assert [t["problem_with_it"] for t in front["exposed"]["list"]] == [False]
 
 
 def test_a_task_that_used_both_versions_met_it_once():

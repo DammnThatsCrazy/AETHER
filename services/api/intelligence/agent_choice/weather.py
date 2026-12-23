@@ -90,16 +90,16 @@ def _troubled(fact: AgentFact, name: str) -> bool:
         fact.status in _PROBLEMS or fact.policy_decision in _BLOCKS or fact.event_type.endswith("_failed"))
 
 
-def _end(task: _Task, newest: Any, name: Optional[str] = None, since: Optional[str] = None) -> tuple[str, Optional[AgentFact]]:
-    """How the task ended. With ``name``: ``recovered`` when it had a problem with that after ``since`` and still finished."""
+def _end(task: _Task, newest: Any) -> tuple[str, Optional[AgentFact]]:
+    """How the task ended. ``recovered``: it had a problem with anything that it used, and still finished.
+
+    One rule for exposed and not exposed tasks, or the two could not be compared."""
     end = task.ended()
     if end is None:
         return ("stalled" if newest - _at(task.last) >= _QUIET else "open"), None
     if end.event_type == "agent_task_failed":
         return "failed", end
-    after = [f for f in task.facts if since is None or _at(f.occurred_at) >= _at(since)]
-    troubled = any(_troubled(f, name) for f in after) if name else any(
-        _troubled(f, called) for f in after for _, called, _ in task.met)
+    troubled = any(_troubled(f, called) for f in task.facts for _, called, _ in task.met)
     return ("recovered" if troubled else "finished"), end
 
 
@@ -141,11 +141,12 @@ def _front(tasks: list[_Task], wanted: Dependency, seen: dict[Dependency, list[s
             beside.append(task)
     listed = []
     for task in exposed:
-        how, last = _end(task, newest, name, task.met[wanted])
+        how, last = _end(task, newest)
         switch = next((f for f in task.facts if f.event_type == "agent_tool_switched" and f.previous_tool_name == name), None)
         listed.append({"task": task.ref, "agent": task.agent, "run": task.run, "started_at": task.facts[0].occurred_at,
                        "met_at": task.met[wanted], "ended_at": last.occurred_at if last else None, "last_at": task.last,
-                       "end": how, "switched_to": switch.tool_name if switch else None,
+                       "end": how, "problem_with_it": any(_troubled(f, name) for f in task.facts if _at(f.occurred_at) >= _at(task.met[wanted])),
+                       "switched_to": switch.tool_name if switch else None,
                        "decision_ref": next((f.decision_ref for f in task.facts if f.decision_ref), None)})
     listed.sort(key=lambda task: (_at(task["met_at"]), task["agent"], task["task"] or ""))
     return {

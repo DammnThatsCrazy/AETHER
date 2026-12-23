@@ -368,6 +368,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /explore?view=ghosts[&option=…]        → Ghost Market: what agents could use and did not
+/explore?view=weather[&kind=&name=&version=] → Agent Weather: what agents' tasks shared
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -483,6 +484,14 @@ the numbers stand beside them. The filters are in the address, so a view can be 
 to. Asking for one option answers observed, not observed or unknown. The person's own
 imported sessions stand in a section of their own and are never added to the
 workspace's numbers. It is reached from Choice 360 and from the agent city.
+
+Agent Weather (`features/agent-weather`, `/explore?view=weather`) lists each provider,
+model or rule version when it was first used, and what each agent depends on. One change
+is drawn as a line that crosses the tasks that used it, each with its own mark for how it
+ended, with a table of the same. Exposed tasks stand beside others at work in the same
+time, and unknown ones are counted apart. The page says `exposed` and never names a
+cause. Own imported sessions have a section of their own. It is reached from Choice 360
+and from the agent city.
 
 A person who may write can seal a tracked agent's decision from there. `/case-files`
 (development only, `features/case-files`) lists the workspace's sealed files, and

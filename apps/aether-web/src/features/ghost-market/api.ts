@@ -48,7 +48,7 @@ export type SessionGhosts = z.infer<typeof sessionsSchema>;
 /** Ghost Market, for one option when one is given. */
 export const ghostsOf = (option?: string) => `/explore?${new URLSearchParams({ view: 'ghosts', ...(option ? { option } : {}) })}`;
 
-async function allowed<T>(read: Promise<T>): Promise<T | 'not_allowed'> {
+export async function allowed<T>(read: Promise<T>): Promise<T | 'not_allowed'> {
   try {
     return await read;
   } catch (error) {

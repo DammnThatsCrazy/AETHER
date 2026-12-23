@@ -286,6 +286,11 @@ its first page takes under two seconds without a summary store. Still missing: a
 missing capability, which no tracked agent reports yet, so empty ground there says
 `reason unknown`.
 
+**Agent Weather is built** at `/explore?view=weather`, as the `agent_weather` lens, with
+the person's own sessions beside it. It knows a version only where an agent reports one,
+because the dependency records of P8 are not built. A version is called first used in the
+period, never new, when no earlier one is on record.
+
 **The trust check** is `scripts/agent_sessions/trust_check.py`: it prints decisions
 as pairs, what Choice 360 says beside the raw events. The first real session held
 only 11 decisions, so 19 labelled made-up ones complete the first 30.
@@ -441,8 +446,9 @@ At the owner's request the next plans were written together:
 | [People settings](AGENT_ATTRIBUTION_L2B_PEOPLE_SETTINGS_PLAN.md) | Second part of L2 | Built 23 December 2026 |
 | [Sealed case files](AGENT_ATTRIBUTION_L2C_CASE_FILES_PLAN.md) | Last part of L2 | Built 23 December 2026 |
 | [Ghost Market](AGENT_ATTRIBUTION_L3_GHOST_MARKET_PLAN.md) | L3 | Built 23 December 2026 |
+| [Agent Weather](AGENT_ATTRIBUTION_L4_AGENT_WEATHER_PLAN.md) | L4 | Built 23 December 2026 |
 
-L4 to L6 have no plan yet. The trust check passed and changed none of them.
+L5 and L6 have no plan yet. The trust check passed and changed none of them.
 
 All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.

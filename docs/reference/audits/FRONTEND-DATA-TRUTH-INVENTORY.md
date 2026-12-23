@@ -139,6 +139,12 @@ or blocked, the reason, the counts and whether an option was observed are the se
 The client puts them in words, sizes the bars from the counts and says when not everything
 was read. It never adds a person's own sessions to the workspace's numbers.
 
+Agent Weather (`features/agent-weather/`, `/explore?view=weather`) reads
+`/v1/choice360/weather` and `/v1/choice360/weather/sessions`. Which tasks used a version,
+how each ended and what is unknown are the server's. The client places the tasks on a
+time line, turns the counts into shares of their own group and says that a difference is
+no proof of a reason.
+
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The
 client counts the tasks that had started by the chosen moment and how each stood then.
