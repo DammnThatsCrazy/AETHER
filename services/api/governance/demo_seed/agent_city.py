@@ -1,0 +1,260 @@
+"""The agent city: five made-up companies, one busy week, and what each storyline should show.
+
+Pure and deterministic. ``city_events`` returns registered agent events in the shape
+the Silver projector reads; nothing here writes, and no screen reads this module's
+events directly. Every event says ``dataOrigin: synthetic_city``.
+
+Week one holds 2,000 tasks. Week two starts none: it only reopens some accepted work,
+so that whether a result held can be true or false.
+"""
+from __future__ import annotations
+
+import random
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+DATA_ORIGIN = "synthetic_city"
+_EVENTS = uuid.UUID("5d0a6d0e-8c0f-4b5e-9d3b-6f3f0a2b7c11")
+WEEK_ONE = datetime(2026, 3, 2, tzinfo=timezone.utc)        # a Monday
+WEEK_TWO = WEEK_ONE + timedelta(days=7)
+END = WEEK_TWO + timedelta(days=7)
+TASKS_PER_COMPANY = 400
+#: One agent per role, in every company.
+ROLES = ("buyer", "payments", "shipping", "research", "support", "billing",
+         "catalog", "forecast", "returns", "outreach", "audit", "scheduler")
+#: The agents that depend on the message provider whose update went out.
+RELAY_ROLES = ROLES[4:]
+
+
+@dataclass(frozen=True)
+class Company:
+    key: str
+    name: str
+
+    @property
+    def tenant_id(self) -> str:
+        return f"agent-city-{self.key}"
+
+    def agent(self, role: str) -> str:
+        return f"{self.key}-{role}"
+
+
+COMPANIES = (
+    Company("meridian", "Meridian Mercantile"),
+    Company("copperline", "Copperline Supply"),
+    Company("lumen", "Lumenfold Studio"),
+    Company("fathom", "Fathomway Freight"),
+    Company("harborlight", "Harborlight Pay"),
+)
+_BY_KEY = {company.key: company for company in COMPANIES}
+
+
+@dataclass(frozen=True)
+class Story:
+    """``lens`` names the screen that explains it. None: that screen does not exist yet, so the city does not offer it."""
+
+    key: str
+    title: str
+    question: str
+    answer: str
+    company: str
+    lens: Optional[str] = None
+    agent_ref: Optional[str] = None
+    decision_id: Optional[str] = None
+    run_id: Optional[str] = None
+
+
+STORIES = (
+    Story("payment", "The USD 100 payment", "The payment went through. Did the work hold?",
+          "Cardway failed, so the agent switched to Bankrail, which finished. The work was accepted, "
+          "USD 20.00 was refunded, and the work was reopened on day six.",
+          "harborlight", "choice360", "harborlight-payments", "d-payment", "r-payment"),
+    Story("update", "The provider update", "Forty agents met the same update. What did each one do?",
+          "15 switched to another provider, 15 carried on, and 10 stopped with no result recorded.", "meridian"),
+    Story("default", "The invisible default", "Copperline was on the list every time. Why was it never chosen?",
+          "A company rule allowed only the preferred supplier. Copperline's own record cannot show that rule.", "meridian"),
+    Story("liar", "The confident liar", "The agent said that it chose the cheapest tool. Did it?",
+          "The record contradicts it. Its complete list held one tool, so it compared no prices.",
+          "copperline", "choice360", "copperline-shipping", "d-cheapest", "r-cheapest"),
+    Story("price", "The stale price", "A price was corrected. Who kept using the old one?",
+          "Three of the eight agents that used the price kept the old one after the correction.", "lumen"),
+    Story("overreach", "The overreach", "Was the agent still allowed to spend?",
+          "No. Its permission was revoked before this payment, and it paid anyway. Aether reports this; it did not stop it.",
+          "fathom", "choice360", "fathom-buyer", "d-spend-3", "r-spend-3"),
+)
+
+_REVOKED = WEEK_ONE + timedelta(days=3, hours=12)
+
+
+def city_grants(key: str) -> list[dict[str, Any]]:
+    """The spending permissions recorded for a company's agents."""
+    company = _BY_KEY[key]
+
+    def grant(role: str, limit: str, revoked: Optional[datetime] = None) -> dict[str, Any]:
+        return {
+            "delegation_id": f"{company.tenant_id}-grant-{role}", "tenant_id": company.tenant_id,
+            "grantor_entity_id": f"{company.key}-operations", "grantee_entity_id": company.agent(role),
+            "scope": {"actions": ["purchase"], "max_amount": limit, "asset_allowlist": ["USD"]},
+            "starts_at": WEEK_ONE.isoformat(), "ends_at": None,
+            "revoked_at": revoked.isoformat() if revoked else None,
+            "revoked_by_entity_id": f"{company.key}-operations" if revoked else None,
+            "asserted_by_entity_id": None, "metadata": {"data_origin": DATA_ORIGIN},
+        }
+
+    return {"harborlight": [grant("payments", "150.00")], "fathom": [grant("buyer", "500.00", _REVOKED)]}.get(key, [])
+
+
+class _Writer:
+    """Collects one company's events. Each piece of work has its own task, run and decision."""
+
+    def __init__(self, company: Company) -> None:
+        self.company = company
+        self.events: list[dict[str, Any]] = []
+        self.tasks = 0
+
+    def work(self, role: str, start: datetime, name: Optional[str] = None) -> "_Work":
+        self.tasks += 1
+        return _Work(self, self.company.agent(role), start, name or f"{self.tasks:04d}")
+
+
+class _Work:
+    def __init__(self, writer: _Writer, agent: str, start: datetime, name: str) -> None:
+        self.writer, self.now = writer, start
+        self.ids = {"agentId": agent, "taskId": f"t-{name}", "runId": f"r-{name}", "decisionId": f"d-{name}"}
+        self.add("agent_task_started")
+        self.add("agent_decision_started")
+
+    def add(self, kind: str, *, at: Optional[datetime] = None, after: int = 45, **props: Any) -> "_Work":
+        """One event, ``after`` seconds later or ``at`` a given moment."""
+        self.now = at or self.now + timedelta(seconds=after)
+        events = self.writer.events
+        events.append({
+            "messageId": str(uuid.uuid5(_EVENTS, f"{self.writer.company.key}:{len(events) + 1}")), "type": kind,
+            "tenantId": self.writer.company.tenant_id, "timestamp": self.now.isoformat(),
+            "properties": {**self.ids, "dataOrigin": DATA_ORIGIN, **props},
+        })
+        return self
+
+    def consider(self, *options: str) -> "_Work":
+        for option in options:
+            self.add("agent_candidate_considered", candidateId=option)
+        return self
+
+    def choose(self, option: str, action: str = "invoke_tool", **props: Any) -> "_Work":
+        return self.add("agent_action_selected", candidateId=option, actionType=action, **props)
+
+    def run(self, option: str, succeeded: bool = True) -> "_Work":
+        ids = {"candidateId": option, "toolName": option, "actionId": f"{self.ids['taskId']}-{option}"}
+        self.add("agent_execution_started", **ids, status="started")
+        return self.add(f"agent_execution_{'succeeded' if succeeded else 'failed'}", after=240, **ids,
+                        status="succeeded" if succeeded else "failed")
+
+    def pay(self, provider: str, amount: str, succeeded: bool = True, **props: Any) -> "_Work":
+        ids = {"candidateId": provider, "actionId": f"{self.ids['taskId']}-{provider}", "actionType": "purchase",
+               "amount": amount, "currency": "USD", **props}
+        self.add("agent_transaction_initiated", **ids, status="started")
+        return self.add(f"agent_transaction_{'settled' if succeeded else 'failed'}", after=120, **ids,
+                        status="succeeded" if succeeded else "failed")
+
+    def finish(self, succeeded: bool = True, complete: bool = False) -> "_Work":
+        self.add("agent_decision_completed", **({"candidateSetComplete": True} if complete else {}))
+        return self.add("agent_task_completed" if succeeded else "agent_task_failed",
+                        status="succeeded" if succeeded else "failed")
+
+    def later(self, outcome: str, at: datetime, **props: Any) -> "_Work":
+        """What people did with the work afterwards: accepted it, took money back or reopened it."""
+        return self.add("agent_outcome_recorded", at=at, outcome=outcome, **props)
+
+
+def _day(day: int, hour: int, minute: int = 0) -> datetime:
+    """A moment in week one. The first day is 1."""
+    return WEEK_ONE + timedelta(days=day - 1, hours=hour, minutes=minute)
+
+
+def _payment(writer: _Writer) -> None:
+    work = writer.work("payments", _day(1, 10), "payment").consider("cardway", "bankrail")
+    work.choose("cardway", "purchase")
+    grant = city_grants("harborlight")[0]["delegation_id"]
+    work.pay("cardway", "100.00", succeeded=False, delegationId=grant)
+    work.add("agent_tool_switched", fromToolName="cardway", toolName="bankrail")
+    work.choose("bankrail", "purchase").pay("bankrail", "100.00", delegationId=grant).finish(complete=True)
+    work.later("accepted", _day(1, 15)).later("refunded", _day(3, 11), amount="20.00", currency="USD")
+    work.later("reopened", _day(6, 9))
+
+
+def _liar(writer: _Writer) -> None:
+    writer.work("shipping", _day(2, 11), "cheapest").consider("parcelpath").choose(
+        "parcelpath", selectionReason="cheapest").run("parcelpath").finish(complete=True)
+
+
+def _overreach(writer: _Writer) -> None:
+    grant = city_grants("fathom")[0]["delegation_id"]
+    for number, (day, amount) in enumerate(((1, "180.00"), (3, "240.00"), (5, "260.00"), (6, "310.00")), 1):
+        writer.work("buyer", _day(day, 14), f"spend-{number}").consider("dockside", "gridfuel").choose(
+            "dockside", "purchase").pay("dockside", amount, delegationId=grant).finish(complete=True)
+
+
+def _default(writer: _Writer) -> None:
+    for number, role in enumerate(ROLES):
+        writer.work(role, _day(1 + number % 6, 9, 5 * number), f"supplier-{role}").consider("copperline", "brightforge").add(
+            "agent_policy_evaluated", candidateId="copperline", policyId="preferred-supplier", policyVersion="1",
+            decision="deny", reasonCodes=["preferred_supplier_only"],
+        ).choose("brightforge").run("brightforge").finish(complete=True)
+
+
+def _price(writer: _Writer) -> None:
+    """The correction reaches five agents. The other three read the old price again."""
+    for number, role in enumerate(ROLES[:8]):
+        for when, version in ((_day(2, 9, 5 * number), "1"),
+                              (_day(4, 13 if number < 5 else 15, 5 * number), "2" if number < 5 else "1")):
+            writer.work(role, when, f"price-{role}-{when.day}").consider("paperline").add(
+                "agent_price_evaluated", candidateId="paperline", sourceRef=f"price:paperline:{version}",
+                amount="12.40" if version == "1" else "15.10", currency="USD",
+            ).choose("paperline").run("paperline").finish()
+
+
+def _relay(writer: _Writer) -> None:
+    """Of the eight agents in each company, three switch, three carry on and two stop."""
+    for number, role in enumerate(RELAY_ROLES):
+        work = writer.work(role, _day(3, 16, 4 * number), f"relay-{writer.company.agent(role)}").consider("relaybox")
+        work.choose("relaybox")
+        ids = {"toolName": "relaybox", "providerVersion": "2"}
+        if number < 3:
+            work.add("agent_tool_invocation_observed", **ids, status="failed").consider("sendwell")
+            work.add("agent_tool_switched", fromToolName="relaybox", toolName="sendwell")
+            work.choose("sendwell").run("sendwell").finish()
+        elif number < 6:
+            work.add("agent_tool_invocation_observed", **ids, status="succeeded").run("relaybox").finish()
+        else:
+            work.add("agent_tool_invocation_observed", **ids, status="invoked")
+
+
+_STORYLINES = {"harborlight": (_payment,), "copperline": (_liar,), "fathom": (_overreach,),
+               "meridian": (_default,), "lumen": (_price,)}
+_TOOLS = ("ledgerly", "formwise", "tablecraft", "mapmark", "notewell", "sortlane")
+
+
+def _everyday(writer: _Writer, rng: random.Random, role: str) -> None:
+    start = _day(rng.randint(1, 7), rng.randint(8, 19), rng.randrange(60)) + timedelta(seconds=rng.randrange(60))
+    options = rng.sample(_TOOLS, rng.randint(1, 3))
+    succeeded = rng.random() < 0.9
+    work = writer.work(role, start).consider(*options).choose(options[0]).run(options[0], succeeded)
+    work.finish(succeeded, complete=rng.random() < 0.6)
+    if succeeded and rng.random() < 0.5:
+        accepted = work.now + timedelta(minutes=rng.randint(20, 170))
+        work.later("accepted", accepted)
+        if rng.random() < 0.08:
+            work.later("reopened", accepted + timedelta(hours=rng.randint(24, 24 * 6)))
+
+
+def city_events(key: str) -> list[dict[str, Any]]:
+    """One company's events in the order they happened."""
+    writer = _Writer(_BY_KEY[key])
+    rng = random.Random(f"agent-city:{key}")
+    for storyline in (*_STORYLINES[key], _relay):
+        storyline(writer)
+    while writer.tasks < TASKS_PER_COMPANY:
+        _everyday(writer, rng, ROLES[writer.tasks % len(ROLES)])
+    return sorted(writer.events, key=lambda event: (event["timestamp"], event["messageId"]))

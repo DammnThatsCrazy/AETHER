@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:3589065cc6b7da09e8b913620f30026a7513f88ecfbd74592af4218385c76b5e"
+  "apps/aether-web/src/": "sha256:9dd46352be2fdcda7f82741fb1f2bee03d6b2bc07582b93abd6330793b0845da"
   "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -368,6 +368,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
+/agent-city                      → one made-up company of the agent city, for its own visitor
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
@@ -465,6 +466,14 @@ step away, and always lists all seven facts, including those not recorded. For a
 imported session it can compare what Aether knew after an earlier import with what it
 knows now. Where `CHOICE360_ENABLED` is off, it says that the decision is not
 available.
+
+`/agent-city` (development only, `features/agent-city`) shows a made-up company to its
+own visitor, always labeled as made-up. One lane per agent covers two weeks. A slider
+chooses the moment and Play moves the same slider, so both show the same thing; the
+drawing and the table are worked out from that one value. Where the device asks for
+less motion there is no Play button. Each story asks its question first, shows the
+answer on request and links to its decision in Choice 360. To see another company a
+person signs in as its visitor. Any other account is told that there is nothing here.
 
 Home (`pages/home/home-page.tsx`) follows the Aether Home frame's section
 order: a Lens / Time / Perspective / Scope bar (only Time is live; it sets the

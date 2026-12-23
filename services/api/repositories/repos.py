@@ -22,7 +22,7 @@ import uuid
 from abc import ABC
 from collections import Counter
 from datetime import datetime, time, timedelta, timezone
-from typing import Any, Optional, TypeVar
+from typing import Any, Iterable, Optional, TypeVar
 
 from shared.cache.cache import TTL, CacheClient, CacheKey
 from shared.common.common import ConflictError, NotFoundError, utc_now
@@ -1479,6 +1479,17 @@ class _QueryFlight:
 _SILVER_TABLE_RE = re.compile(r"silver_[a-z0-9_]+")
 
 
+def _decoded_silver_rows(records: Iterable[Any], columns: dict[str, str]) -> list[dict]:
+    """Silver rows with their JSON columns as objects. The driver returns them as text."""
+    names = [name for name, kind in columns.items() if kind in ("json", "jsonb")]
+    rows = [dict(record) for record in records]
+    for row in rows:
+        for name in names:
+            if isinstance(row.get(name), str):
+                row[name] = json.loads(row[name])
+    return rows
+
+
 class AnalyticsRepository:
     """Query engine for dashboards — uses TimescaleDB with Redis query caching."""
 
@@ -1768,7 +1779,7 @@ class AnalyticsRepository:
             f"SELECT * FROM {table} WHERE {where}{order} LIMIT {limit}",
             *[str(equals[key]) for key in keys],
         )
-        return [dict(record) for record in records]
+        return _decoded_silver_rows(records, columns)
 
     async def query_silver_page(
         self, table: str, filters: dict[str, Any], *, limit: int = 50,
@@ -1856,7 +1867,7 @@ class AnalyticsRepository:
                 f"ORDER BY occurred_at DESC, fact_id DESC LIMIT ${len(params)}",
                 *params,
             )
-            fetched = [dict(record) for record in records]
+            fetched = _decoded_silver_rows(records, columns)
             truncated = len(fetched) > page_limit
             page = fetched[:page_limit]
 

@@ -35,6 +35,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx` |
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
 | `/choice360/:decisionRef` | one agent decision over time, then and now, from the agent-session timeline | no | I | A | A | A | I | `choice-360.test.tsx` (own page, decision no longer available, read cut short) |
+| `/agent-city` | one made-up company's agents over two weeks, for its own visitor | no | I | A | A | A | I | `agent-city.test.tsx` (own page, nothing for a normal account) |
 | `/noesis` | Noesis conversations and answers | no | I | A | A | A | I | `noesis-page.test.tsx`, `noesis-workspace.test.tsx` |
 | `/agents/:agentId` | Agent 360 profile and evidence-linked operations | no | I | — | I | — | — | gap |
 | `/executions/:actionId` | `/v1/executions/{id}/explain` (Workstream E) | no | A | A | A | A | — | `execution-explain-page.test.tsx` |

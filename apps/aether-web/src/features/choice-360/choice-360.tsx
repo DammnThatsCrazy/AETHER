@@ -8,7 +8,7 @@ import { useRechecked } from '../flight-recorder/use-run';
 import { fetchDecision, pageOf, type DecisionAddress, type DecisionAnswer, type ExplainedDecision } from './api';
 import { Fingerprint, Timeline } from './timeline';
 import {
-  askedBy, choiceWords, differences, evidenceWords, factRows, gapWords, headline, known, outcome, reasonWords, resultWords, shapeWords,
+  askedBy, choiceWords, differences, evidenceWords, factRows, gapWords, headline, known, laterWords, outcome, permissionWords, reasonWords, resultWords, shapeWords,
 } from './words';
 
 interface Choice360Props extends DecisionAddress {
@@ -91,6 +91,7 @@ export function Choice360({ asOf, ...address }: Choice360Props) {
 
 function Explained({ decision, cut }: { readonly decision: ExplainedDecision; readonly cut: boolean }) {
   const time = useTimeContext();
+  const gaps = gapWords(decision);
   const [asTable, setAsTable] = useState(false);
   return (
     <>
@@ -136,16 +137,31 @@ function Explained({ decision, cut }: { readonly decision: ExplainedDecision; re
         <h3 className="font-medium text-text-primary">Why</h3>
         <p className="text-text-secondary">{reasonWords(decision)}</p>
       </section>
+      {decision.permission && (
+        <section>
+          <h3 className="font-medium text-text-primary">Permission to spend</h3>
+          <p className="text-text-secondary">{permissionWords(decision.permission)}</p>
+        </section>
+      )}
       <section>
         <h3 className="font-medium text-text-primary">Latest known result</h3>
         <p className="break-words text-text-secondary">{resultWords(decision)}</p>
+        {decision.result.later.length > 0 && (
+          <ul aria-label="What happened later" className="list-disc pl-5 text-text-secondary">
+            {decision.result.later.map(item => (
+              <li key={`${item.outcome}:${item.at}`}>{laterWords(item)}, {formatDateTime(item.at, time)}</li>
+            ))}
+          </ul>
+        )}
       </section>
-      <section>
-        <h3 className="font-medium text-text-primary">Not recorded</h3>
-        <ul aria-label="Not recorded" className="list-disc pl-5 text-xs text-text-secondary">
-          {gapWords(decision).map(text => <li key={text}>{text}</li>)}
-        </ul>
-      </section>
+      {gaps.length > 0 && (
+        <section>
+          <h3 className="font-medium text-text-primary">Not recorded</h3>
+          <ul aria-label="Not recorded" className="list-disc pl-5 text-xs text-text-secondary">
+            {gaps.map(text => <li key={text}>{text}</li>)}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

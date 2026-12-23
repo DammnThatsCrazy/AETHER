@@ -20,7 +20,7 @@ canonical_owner: platform@aether
 reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "config/environments/.env.example": "sha256:81a4c92e3443f484cc2935504957a138cd407263b6d9db384beb9dd37ed429a6"
+  "config/environments/.env.example": "sha256:f4f89f7e4ab1039be9a03e917a8b189f6b19deec1c5a9cc6a87c59c975f35e3e"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:4fe45766d02b96e3ea2b5887f35f1d1d790265f33b0647b38e6904e435cbd4e4"
   "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
   "infra/aws/terraform/modules/secrets/outputs.tf": "sha256:5c5a051e56e3e00f811c86663f6a2e8a9f8fd34df133723fef76e7ea1338f816"
@@ -28,7 +28,7 @@ source_hashes:
   "scripts/bootstrap_aws_secrets.py": "sha256:5b2de4996ccda59fbc90921033829d4432ae37dc59f08d61215be75621e074ee"
   "scripts/lib/preflight_env.py": "sha256:e465c85941e68d7e0375827096a51a2783a03e99606d137090a4bec9582fbc94"
   "scripts/release/check_staging_task_definition_contract.py": "sha256:bacb7137644328be95c7ddc027d197449413e9beb7bd7ff4451761a9f61985c6"
-  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/config/settings.py": "sha256:bb0208d1ec439d6b145c07cdf67f2cf3a71fb4124f824081a3c8936f53dfc91b"
 ---
 
 # Deployment Profile Matrix

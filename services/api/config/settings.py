@@ -1631,6 +1631,18 @@ class Choice360Config:
 
 
 @dataclass(frozen=True)
+class AgentCityConfig:
+    """The agent city page: five made-up companies (``/v1/agent-city``).
+
+    Needs ``HUMAN_SESSIONS_ENABLED``: without it sign-in hands out one fixed key that
+    cannot read agents, so a visitor would find nothing. Its stories also need
+    ``CHOICE360_ENABLED`` and ``AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED``.
+    Default OFF, and off in staging and production: development only.
+    """
+    enabled: bool = _env_bool("AGENT_CITY_ENABLED", False)
+
+
+@dataclass(frozen=True)
 class AgenticObservabilityIngestionConfig:
     """Routes agentic observations through the canonical durable ingestion spine
     (typed Bronze + event_outbox → relay → SilverDispatcher → projectors) instead
@@ -2396,6 +2408,7 @@ class Settings:
     # Import of content-free agent session files (default OFF)
     agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)
     choice360: Choice360Config = field(default_factory=Choice360Config)
+    agent_city: AgentCityConfig = field(default_factory=AgentCityConfig)
 
     # Agentic observation ingestion through the canonical durable spine (default OFF)
     agentic_observability_ingestion: AgenticObservabilityIngestionConfig = field(

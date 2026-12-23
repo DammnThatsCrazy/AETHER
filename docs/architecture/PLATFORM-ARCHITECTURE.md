@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:f7351cf085d07fe2dba8ff07c275df2e16e1d5fbe30bb681db8ff175b5f5e22f"
-  "scripts/generate_feature_surface_manifest.py": "sha256:958115a9271ada289c6bf516b86e60eda57ee806ab24f1963ba9d46ba64c9011"
+  "packages/shared/": "sha256:64818f61dd533110db19a126d54a8926835322597395a0f18abf7ef6d46054ff"
+  "scripts/generate_feature_surface_manifest.py": "sha256:df2057ba6c60c3b19442010c729963cae467c399cc8bf3aa19fe825339bfa47f"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -101,7 +101,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:9bbce897662f7ac701c450106cfa7beeac86a4ebdb18fa2d901b2a646ee7b4a3"
+  "services/api/config/settings.py": "sha256:bb0208d1ec439d6b145c07cdf67f2cf3a71fb4124f824081a3c8936f53dfc91b"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
@@ -114,9 +114,9 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:4476b01a24840b893b4f58497f1ca8c6b37eea0957f78a98afbbf685ca19c9ba"
+  "services/api/main.py": "sha256:14a8f4f0158b5c0eb949304497e124d79cdb0fa61f5f960be68c25a6a1c0eb11"
   "services/api/middleware/middleware.py": "sha256:36e3c56d407ba460eefc9f090fc9d6008b7bff8367ae09e6641bf59fb48143cc"
-  "services/api/repositories/repos.py": "sha256:37dbf1f8d17f7aa2cd1a916c6069d695d31c404c0edbc42c708f979734500140"
+  "services/api/repositories/repos.py": "sha256:a345ddb4c486ecb3dfb2befd798cb4be99547dec6fd908c0e8aca6248da74725"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
@@ -1631,7 +1631,9 @@ data) are exempt, and so is `/derivatives/propagation`: its runs live in the
 saved propagation run store, not the tenant graph, and no tenant-mirror reader
 exists for that store (the same class as `/compare`).
 `/imports/agent-sessions` is exempt because the API returns imported sessions only
-to the signed-in person who imported them.
+to the signed-in person who imported them. `/choice360/:decisionRef` is exempt for
+the same reason, and because a tracked agent's facts are not projected into the
+tenant graph. `/agent-city` is exempt because it holds only made-up demo data.
 
 Twelve surfaces read relational stores or one entity's neighbourhood rather than a
 tenant-wide vertex scan: `/relationships`, `/syndicates`, `/journeys`, `/episodes`,

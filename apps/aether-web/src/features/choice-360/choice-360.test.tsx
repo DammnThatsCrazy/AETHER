@@ -39,7 +39,8 @@ const DECISION = {
     { option: 'WebFetch', state: 'finished', seq: 6, repeat: false },
   ],
   reason: { category: 'slow', verdict: 'unproven', evidence: [3] },
-  result: { state: 'finished', tests: ['pytest passed'], pull_request: null, held: 'not_recorded' },
+  result: { state: 'finished', tests: ['pytest passed'], pull_request: null, held: 'not_recorded', later: [] },
+  permission: null,
   gaps: [{ kind: 'acceptance_not_recorded', count: 1, from_seq: null, to_seq: null }],
   evidence_count: { present: 2, expected: 9 },
   fingerprint: { version: 1, options: 3, retries: 1, switches: 1, reversals: 0 },
@@ -95,6 +96,11 @@ describe('Choice360', () => {
     expect(timeline.querySelectorAll('[data-try]')).toHaveLength(3);
     expect(timeline.querySelector('[aria-pressed], [aria-current], [data-selected]')).toBeNull();
     expect(screen.queryByRole('table', { name: 'Options' })).not.toBeInTheDocument();
+  });
+
+  it('has no heading for missing facts when none is missing', async () => {
+    await open({ gaps: [], result: { ...DECISION.result, held: 'reopened', later: [{ outcome: 'reopened', at: SECOND, amount: null, currency: null, evidence: [] }] } });
+    expect(screen.queryByRole('heading', { name: 'Not recorded' })).not.toBeInTheDocument();
   });
 
   it('shows the options table one step away', async () => {
@@ -200,6 +206,39 @@ describe('Choice360', () => {
     await open({ asked_by: [{ kind: 'person', ref: null, state: 'withheld' }, { kind: 'agent', ref: 'bot', state: 'known' }] });
     expect(screen.getByText(/A person you may not see/)).toBeInTheDocument();
     expect(screen.queryByText(/Person not recorded/)).not.toBeInTheDocument();
+  });
+
+  it('says what people did later without changing the result', async () => {
+    await open({ result: { ...DECISION.result, held: 'reopened', later: [
+      { outcome: 'accepted', at: FIRST, amount: null, currency: null, evidence: ['a'] },
+      { outcome: 'refunded', at: SECOND, amount: '20.00', currency: 'USD', evidence: ['b'] },
+      { outcome: 'reopened', at: SECOND, amount: null, currency: null, evidence: ['c'] },
+    ] } });
+    const later = screen.getByRole('list', { name: 'What happened later' });
+    expect(within(later).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      expect.stringMatching(/^Accepted, /), expect.stringMatching(/^USD 20\.00 refunded, /), expect.stringMatching(/^Reopened, /),
+    ]);
+    expect(screen.getByText('WebFetch finished, pytest passed')).toBeInTheDocument();
+    expect(screen.queryByText('Whether the result held later is not recorded.')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['outside', ['grant_not_active_at_action_time'], 'Outside the recorded permission: the permission was not in force at that time. Aether reports this and did not stop it.'],
+    ['inside', [], 'Within the recorded permission.'],
+    ['unknown', ['no_recorded_grant'], 'Aether cannot tell whether this was within a permission.'],
+  ])('says whether a payment was %s its permission', async (status, reasons, words) => {
+    await open({ permission: { status, reasons, evidence: ['e'] } });
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
+  it('says nothing about permission when no payment was made', async () => {
+    await open();
+    expect(screen.queryByRole('heading', { name: 'Permission to spend' })).not.toBeInTheDocument();
+  });
+
+  it('says when the record contradicts the cheapest option', async () => {
+    await open({ reason: { category: 'cheapest', verdict: 'contradicted', evidence: ['e'] } });
+    expect(screen.getByText('The agent said: it was the cheapest. The record contradicts this.')).toBeInTheDocument();
   });
 
   it('says that an unknown person is not recorded', async () => {

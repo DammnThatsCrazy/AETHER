@@ -59,6 +59,25 @@ audit event, and verifies tenant isolation. Production always refuses seed and
 reset. Staging refuses them unless an explicit staging-demo policy and tenant
 allowlist are configured.
 
+## Agent city
+
+The agent city is a separate made-up dataset: five companies, 60 agents and 2,000
+tasks over two fixed weeks, always labeled synthetic. Each company is its own tenant
+with one visitor, who may only read when `HUMAN_SESSIONS_ENABLED` is on; the older
+sign-in gives every person the same key, which can also write.
+
+```bash
+AGENT_CITY_PASSWORD=<at least 12 characters> make agent-city-seed
+make agent-city-status
+make agent-city-reset AGENT_CITY_RESET_CONFIRMATION="RESET agent-city"
+```
+
+Seeding again adds only what is missing. It stops before writing anything when a
+tenant, address or fact that it did not make is in the way, and reset removes only
+what the seed made. Records that Aether worked out from the city, and keys from the
+older sign-in, stay. The password is never stored in the repository. To open
+`/agent-city`, see the flags in `config/environments/.env.example`.
+
 ## Local in-memory limitation
 
 A separate CLI process cannot change repositories held in another backend

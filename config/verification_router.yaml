@@ -196,6 +196,8 @@ domains:
       services/api/governance/dsr_propagation/**: [dsr-erasure]
       services/api/tests/agent_sessions/**: [agent-correlation-journeys]
       services/api/actions/agent_sessions/**: [agent-correlation-journeys]
+      services/api/tests/demo_seed/**: [agent-correlation-journeys]
+      services/api/governance/demo_seed/**: [agent-correlation-journeys]
       services/api/shared/agent_sessions/**: [agent-correlation-journeys, root-unit-operations]
       services/api/intelligence/agent_choice/**: [agent-correlation-journeys, experience360-journeys]
       services/api/identity/identity/**: [backend-identity]

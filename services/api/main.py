@@ -1456,6 +1456,10 @@ def create_app() -> FastAPI:
         from intelligence.agent_choice.routes import router as choice360_router
         app.include_router(choice360_router)
 
+    if settings.agent_city.enabled:
+        from governance.demo_seed.agent_city_routes import router as agent_city_router
+        app.include_router(agent_city_router)
+
     # Agentic Observability Layer — observation-only; AETHER never executes.
     agentic_flags = settings.agentic_observability
     if agentic_flags.enabled:

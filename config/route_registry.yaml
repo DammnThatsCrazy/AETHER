@@ -167,6 +167,9 @@ known_prefixes:
   # Choice 360 (CHOICE360_ENABLED): one agent decision explained. Read only. A
   # decision from an imported session is read only by the person who imported it.
   - /v1/choice360
+  # Agent city (AGENT_CITY_ENABLED): a made-up company read by its own visitor.
+  # Read only, development only; any other tenant finds nothing.
+  - /v1/agent-city
   - /v1/agents
   # WO-16 AI visibility (FEATURE_AI_VISIBILITY): reads need analytics, edits
   # write, source credentials admin; probe runs also FEATURE_AI_VISIBILITY_PROBES.

@@ -22,13 +22,21 @@ const TRIGGERS: Record<string, string> = {
   abstained: 'The agent decided to do nothing', deferred: 'The agent put it off', unknown: 'What the agent decided is unknown',
 };
 const REASONS: Record<string, string> = {
-  cost: 'too costly', failed: 'it failed', instructed: 'it was told to', missing_capability: 'it could not do the job',
+  cheapest: 'it was the cheapest', cost: 'too costly', failed: 'it failed', instructed: 'it was told to', missing_capability: 'it could not do the job',
   not_permitted: 'it was not permitted', other: 'another reason', quality: 'the quality was not good enough', slow: 'too slow',
 };
 const VERDICTS = {
   supported: 'The record supports this.', contradicted: 'The record contradicts this.',
   unproven: 'Unproven: the record does not show whether this is true.',
 } as const;
+const BROKEN: Record<string, string> = {
+  grant_not_active_at_action_time: 'the permission was not in force at that time',
+  action_not_in_scope: 'it does not cover this kind of action', resource_not_in_scope: 'it does not cover what was acted on',
+  max_transaction_exceeded: 'the amount was over the limit for one transaction', daily_limit_exceeded: 'the daily limit was passed',
+  merchant_not_allowlisted: 'the merchant is not on its list', protocol_not_allowlisted: 'the protocol is not on its list',
+  asset_not_allowlisted: 'the currency or asset is not on its list',
+  human_approval_required_not_observed: "a person's approval was needed, and none is recorded",
+};
 const TRACKED_GAPS: Record<string, string> = {
   decision_actor_not_recorded: 'Which agent decided is not recorded.',
   objective_not_recorded: 'What the agent was trying to do is not recorded.',
@@ -75,6 +83,19 @@ export const factRows = (decision: ExplainedDecision) => FACTS.map(name => ({ na
 export const reasonWords = ({ reason }: ExplainedDecision) =>
   (reason ? `The agent said: ${say(REASONS, reason.category)}. ${VERDICTS[reason.verdict]}` : 'The agent gave no reason.');
 
+export function permissionWords({ status, reasons }: NonNullable<ExplainedDecision['permission']>): string {
+  if (status === 'inside') return 'Within the recorded permission.';
+  if (status === 'unknown') return 'Aether cannot tell whether this was within a permission.';
+  const broken = reasons.flatMap(reason => BROKEN[reason] ?? []);
+  return `Outside the recorded permission${broken.length ? `: ${broken.join('; ')}` : ''}. Aether reports this and did not stop it.`;
+}
+
+export function laterWords({ outcome: what, amount, currency }: ExplainedDecision['result']['later'][number]): string {
+  if (what === 'accepted') return 'Accepted';
+  if (what === 'reopened') return 'Reopened';
+  return amount ? `${currency ? `${currency} ` : ''}${amount} refunded` : 'Refunded, amount not recorded';
+}
+
 export const choiceWords = (decision: ExplainedDecision) => (decision.free_choice === 'possible'
   ? 'More than one option was recorded as allowed, so the agent may have had a choice.'
   : 'The record does not show that the agent had a free choice.');
@@ -99,7 +120,7 @@ export function shapeWords({ fingerprint: shape }: ExplainedDecision): string {
 export function gapWords(decision: ExplainedDecision): readonly string[] {
   const own = decision.gaps.flatMap(gap => TRACKED_GAPS[gap.kind] ?? []);
   const shared = listGaps(decision.gaps.filter(gap => !TRACKED_GAPS[gap.kind]), seq => seq).map(gap => gap.text);
-  return [...own, ...shared, 'Whether the result held later is not recorded.'];
+  return [...own, ...shared, ...(decision.result.held === 'reopened' ? [] : ['Whether the result held later is not recorded.'])];
 }
 
 export function timelineWords(decision: ExplainedDecision): string {

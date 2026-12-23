@@ -8,6 +8,7 @@ stands -- ``available``, ``partial`` or ``unavailable`` -- and why.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
@@ -323,6 +324,50 @@ def agent360_behavior(facts: list[AgentFact], agent_ref: str, *, identity: Optio
     }
 
 
+#: What people did with finished work. None of it changes what the agent's own work ended as.
+_LATER = ("accepted", "refunded", "reopened")
+
+
+_PRICE_EVENTS = frozenset({"agent_quote_received", "agent_price_evaluated"})
+
+
+def _stated_reason(env: dict[str, Any], group: list[AgentFact]) -> Optional[dict[str, Any]]:
+    """Why the agent said it chose its last option, and whether its own list can bear that out.
+
+    Only "cheapest" is recognized. Any other text is not repeated, as an agent can write anything there."""
+    said = [f for f in group if f.event_type == "agent_action_selected" and f.attr("selectionReason")]
+    if not said:
+        return None
+    claim = said[-1]
+    if claim.attr("selectionReason") != "cheapest":
+        return {"category": "other", "verdict": "unproven", "evidence": [claim.event_id]}
+    prices = [f for f in group if f.event_type in _PRICE_EVENTS]
+    if env["opportunity"]["completeness"] != "complete" or len(env["opportunity"]["available"]) != 1 or len(prices) > 1:
+        return {"category": "cheapest", "verdict": "unproven", "evidence": [claim.event_id]}
+    shown = [f.event_id for f in group if f.event_type == "agent_candidate_considered"
+             or f.attr("candidateSetComplete", "candidate_set_complete") is True]
+    return {"category": "cheapest", "verdict": "contradicted", "evidence": sorted({claim.event_id, *shown})}
+
+
+def _refund(fact: AgentFact) -> dict[str, Optional[str]]:
+    """The amount, only when both parts can be one. An agent can write anything into either."""
+    amount, currency = fact.amount, fact.currency or ""
+    if amount is None or not amount.is_finite() or not 0 < amount < 10**15 or not re.fullmatch("[A-Z]{3,5}", currency):
+        return {"amount": None, "currency": None}
+    return {"amount": f"{amount:f}", "currency": currency}
+
+
+def _permission(facts: list[AgentFact], actor: str, grants: list[dict[str, Any]], of_decision: set[str]) -> Optional[dict[str, Any]]:
+    """The worst answer among the decision's payments, or None when it moved no value."""
+    checks = authority_checks(facts, actor, grants, only=of_decision)
+    for status in ("outside", "unknown", "inside"):
+        found = [check for check in checks if check["status"] == status]
+        if found:
+            return {"status": status, "reasons": sorted({reason for check in found for reason in check["reasons"]}),
+                    "evidence": sorted(check["event_id"] for check in found)}
+    return None
+
+
 def decision_detail(facts: list[AgentFact], decision_id: str, *,
                     grants: Iterable[dict[str, Any]] = (), agent_ref: Optional[str] = None,
                     run_id: Optional[str] = None, deployment_id: Optional[str] = None) -> Optional[dict[str, Any]]:
@@ -343,12 +388,20 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
     action_fact = next((f for f in reversed(facts) if f.event_id in set(env["evidence"])
                         and (f.amount is not None or f.event_type == "agent_action_selected")), None)
     of_decision = set(env["evidence"])
+    group = [f for f in facts if f.event_id in of_decision]
+    grants = list(grants)
     return {
         "state": "available",
         "envelope": env,
         # What each fact names, so that a run or a check is never credited to another option.
         "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
-                          for f in facts if f.event_id in of_decision},
+                          for f in group},
+        "stated_reason": _stated_reason(env, group),
+        "permission": _permission(facts, actor, grants, of_decision) if actor else None,
+        "switches": [{"from": f.previous_tool_name, "to": f.tool_name, "evidence": f.event_id}
+                     for f in group if f.event_type == "agent_tool_switched" and f.previous_tool_name and f.tool_name],
+        "later": [{"outcome": f.outcome, "at": f.occurred_at, **_refund(f), "evidence": [f.event_id]}
+                  for f in sorted(group, key=fact_order) if f.event_type == "agent_outcome_recorded" and f.outcome in _LATER],
         "attribution": decision_attribution(env, facts),
         "responsibility": decompose(action_fact, facts, grants=grants) if action_fact else None,
         "counterfactual": counterfactual_without_constraint(env, facts, model["preferences"] if model else []),
@@ -357,7 +410,7 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
 
 # --- Profile360 human-agent reconciliation (WO-113) -----------------------------------
 
-_ACT_EVENTS = EXECUTION_EVENTS | (ECONOMIC_EVENTS - {"agent_quote_received", "agent_price_evaluated"})
+_ACT_EVENTS = EXECUTION_EVENTS | (ECONOMIC_EVENTS - _PRICE_EVENTS)
 
 
 def _distinct_acts(facts: list[AgentFact], links: WorkLinks) -> int:
