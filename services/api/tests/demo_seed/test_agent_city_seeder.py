@@ -190,6 +190,20 @@ async def test_the_people_are_added_once_finished_after_a_stop_and_removed_with_
     assert await population_repo.find_by_id(theirs["id"])
 
 
+async def test_a_city_from_before_it_had_people_can_be_removed(monkeypatch):
+    """A PostgreSQL store has no table until something is first read from or written to it, and deleting there fails."""
+    async def no_table(self, record_id):
+        raise RuntimeError("relation does not exist")
+
+    await seeder().seed(PASSWORD)
+    for repo in PEOPLE_STORES:
+        for row in await repo.find_many(filters={"tenant_id": PAYMENT_TENANT}, limit=100):
+            await repo.delete(row["id"])
+        monkeypatch.setattr(type(repo), "delete", no_table)
+    await seeder().reset(CONFIRMATION)
+    assert not await DelegationRepository().find_many(filters={"tenant_id": PAYMENT_TENANT})
+
+
 async def test_each_visitor_signs_in_to_their_own_company_only():
     await seeder().seed(PASSWORD)
     for company in COMPANIES[:2]:

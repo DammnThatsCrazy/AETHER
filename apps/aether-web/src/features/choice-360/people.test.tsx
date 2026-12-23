@@ -108,6 +108,7 @@ describe('How people are shown in Choice 360', () => {
     await choose('Full');
     const table = await screen.findByRole('table', { name: 'What the person did around that time' });
     expect(within(table).getByRole('row', { name: /order opened/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'What the person did around that time' })).toBeVisible();
     expect(screen.getByText(/One day before the decision to one day after/)).toBeInTheDocument();
   });
 

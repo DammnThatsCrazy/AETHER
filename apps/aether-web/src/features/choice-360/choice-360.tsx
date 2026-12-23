@@ -145,12 +145,8 @@ function PersonJourney({ journey }: { readonly journey: Journey }) {
   const none = noJourneyWords(journey);
   return (
     <section className="flex min-w-0 flex-col gap-1">
-      {none ? (
-        <>
-          <h3 className="font-medium text-text-primary">What the person did around that time</h3>
-          <p className="text-text-secondary">{none}</p>
-        </>
-      ) : (
+      <h3 className="font-medium text-text-primary">What the person did around that time</h3>
+      {none ? <p className="text-text-secondary">{none}</p> : (
         <>
           <DataTable
             caption="What the person did around that time"

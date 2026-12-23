@@ -91,7 +91,8 @@ class AgentCitySeeder:
             removed += await self._remove_facts(company)
             for kind, people in city_people(company.key).items():
                 for row in people:
-                    await self.people[kind].delete(row["id"])
+                    if await self.people[kind].find_by_id(row["id"]) is not None:
+                        await self.people[kind].delete(row["id"])
             for grant in city_grants(company.key):
                 await self.grants.delete(grant["delegation_id"])
             await self.users.delete(visitor_id(company.key))

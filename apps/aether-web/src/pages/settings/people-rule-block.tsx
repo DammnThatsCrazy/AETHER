@@ -15,7 +15,7 @@ export function PeopleRuleBlock() {
   const { data, error } = useQuery<PeopleRule | 'absent'>({ key: KEY, fetcher: fetchPeopleRule, staleTime: 0 });
   if (data === 'absent' || (!data && !error)) return null;
   return (
-    <SettingsBlock title="People in Choice 360" sub="The most that anyone here can see about the person an agent worked for." testId="settings-people-rule">
+    <SettingsBlock title="People in Choice 360" sub="The most that Choice 360 shows about the person an agent worked for." testId="settings-people-rule">
       {data ? <Rule key={`${data.ceiling}:${data.group_floor}`} rule={data} /> : <InlineNotice>This rule could not be read right now.</InlineNotice>}
     </SettingsBlock>
   );
