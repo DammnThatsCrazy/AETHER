@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:82b4c9871f791aa1300c22c4d78ddf7f779fe6e637ca6636d5739c8c4d3dcb9c"
+  "apps/aether-web/src/": "sha256:41ce0984a6e869b8ead107aff46a066e64351ab7688d32d5b60b7e54f29592ec"
   "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -368,6 +368,8 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
+/case-files[/{file_ref}]               → sealed case files of the workspace
+/shared-case/{release_ref}             → one case file that another workspace shows to this person
 /agent-city                      → one made-up company of the agent city, for its own visitor
 /graph[?query]                   → legacy redirect to /explore, preserving query and hash
 /profile/{entity_id}             → full-screen Profile360 for selected entity
@@ -471,6 +473,14 @@ the person did is taken off the page until it can be checked again. The admin se
 ceiling and the smallest group that can be named under Settings, Security & Governance
 (`pages/settings/people-rule-block.tsx`). Where `CHOICE360_ENABLED` is off, the page
 says that the decision is not available and the setting is absent.
+
+A person who may write can seal a tracked agent's decision from there. `/case-files`
+(development only, `features/case-files`) lists the workspace's sealed files, and
+`/case-files/:fileRef` shows one: whether its seal checks, what a seal does not show, and
+the decision as it was explained. An admin can show it to one named person outside for up
+to 90 days, see how often it was opened, end that or delete the file. That person opens
+`/shared-case/:releaseRef`, signed in; for anybody else the page says there is nothing
+to show.
 
 `/agent-city` (development only, `features/agent-city`) shows a made-up company to its
 own visitor, always labeled as made-up. One lane per agent covers two weeks. A slider

@@ -57,10 +57,10 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** `POST /v1/choice360/case-files` `{agent, decision, run?}` (201); `GET /v1/choice360/case-files` (newest 50); `GET` and `DELETE /v1/choice360/case-files/{file_ref}`. A file answers `{file_ref, sealed_at, digest, seal: intact|changed|unchecked, content: {schema, sealed_at, scope, decision}, person: {state, ref}, releases}`. `seal_of(row) -> Literal["intact", "changed", "unchecked"]`.
 
-- [ ] **Step 1: Write the failing tests:** a file holds the decision's timeline, evidence, gaps and scope and says who may read it; it never holds the person, only a commitment; changing the content, the digest or both is `changed`; a missing audit entry is `unchecked`; the person is shown only where the ceiling and the reader's role allow it; an ambiguous, unknown or session decision cannot be sealed; each permission is needed; another workspace gets `404`; sealing that cannot be logged keeps no file; the file stays the same when the decision changes later.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: seal one agent decision as a case file`
+- [x] **Step 1: Write the failing tests:** a file holds the decision's timeline, evidence, gaps and scope and says who may read it; it never holds the person, only a commitment; changing the content, the digest or both is `changed`; a missing audit entry is `unchecked`; the person is shown only where the ceiling and the reader's role allow it; an ambiguous, unknown or session decision cannot be sealed; each permission is needed; another workspace gets `404`; sealing that cannot be logged keeps no file; the file stays the same when the decision changes later.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: seal one agent decision as a case file`
 
 ### Task 2: Release it to one person
 
@@ -68,10 +68,10 @@ canonical_owner: backend@aether
 
 **Interfaces — Consumes:** Task 1. **Produces:** `POST /v1/choice360/case-files/{file_ref}/releases` `{email, days = 14, show_person = false}`; `DELETE …/releases/{release_ref}`; `GET /v1/choice360/shared/{release_ref}`. A release answers `{release_ref, email, show_person, released_at, expires_at, state: open|expired|withdrawn, openings, last_opened_at}`.
 
-- [ ] **Step 1: Write the failing tests:** only an admin releases; the named person of another workspace opens it and the opening is in the owner's audit log; anybody else, an unverified address, an API key and a connected agent get the same refusal and are told nothing; expired, withdrawn and unsealed files are not shown; people are hidden unless asked for and allowed at that moment; an opening that cannot be logged shows nothing; the answer names neither the owner's admins nor other releases; more than 20 open releases of one file are refused; deleting the file ends every release.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: let an admin show a case file to one named person`
+- [x] **Step 1: Write the failing tests:** only an admin releases; the named person of another workspace opens it and the opening is in the owner's audit log; anybody else, an unverified address, an API key and a connected agent get the same refusal and are told nothing; expired, withdrawn and unsealed files are not shown; people are hidden unless asked for and allowed at that moment; an opening that cannot be logged shows nothing; the answer names neither the owner's admins nor other releases; more than 20 open releases of one file are refused; deleting the file ends every release.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: let an admin show a case file to one named person`
 
 ### Task 3: Erasure
 
@@ -79,10 +79,10 @@ canonical_owner: backend@aether
 
 **Interfaces — Consumes:** Tasks 1 and 2. **Produces:** the `agent_case_files` component; `erase_subject(tenant_id, refs) -> int`.
 
-- [ ] **Step 1: Write the failing tests:** erasing the person removes who they were, marks the file and ends its releases, and the seal still checks; the sealer's and releaser's names are replaced; a release to the erased address is removed; another workspace and another person's files are untouched; a legal hold skips the component; running twice changes nothing more; a file sealed during the erasure keeps no person.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run with `tests/dsr`. Expected: pass. Commit: `feat: erase a person from case files`
+- [x] **Step 1: Write the failing tests:** erasing the person removes who they were, marks the file and ends its releases, and the seal still checks; the sealer's and releaser's names are replaced; a release to the erased address is removed; another workspace and another person's files are untouched; a legal hold skips the component; running twice changes nothing more; a file sealed during the erasure keeps no person.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run with `tests/dsr`. Expected: pass. Commit: `feat: erase a person from case files`
 
 ### Task 4: The screens
 
@@ -90,12 +90,12 @@ canonical_owner: backend@aether
 
 **Interfaces — Consumes:** Tasks 1 and 2. **Produces:** `/case-files`, `/case-files/:fileRef` and `/shared-case/:releaseRef`; "Seal a case file" in Choice 360 for a person who may.
 
-- [ ] **Step 1: Write the failing tests:** the button appears only for a tracked decision and a person who may seal; the file says whether its seal checks, in words, and what the seal does not show; an admin can release, copy the address of the page, see openings and withdraw; the shared page shows no control, no name of the owner's people and says until when it can be read; each refusal reads the same; deleting asks first.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run tests and type check. Then walk through it live on Postgres with two workspaces, light, dark and phone, and change one stored file by hand to see it caught. Commit: `feat(web): show, release and open case files`
+- [x] **Step 1: Write the failing tests:** the button appears only for a tracked decision and a person who may seal; the file says whether its seal checks, in words, and what the seal does not show; an admin can release, copy the address of the page, see openings and withdraw; the shared page shows no control, no name of the owner's people and says until when it can be read; each refusal reads the same; deleting asks first.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run tests and type check. Then walk through it live on Postgres with two workspaces, light, dark and phone, and change one stored file by hand to see it caught. Commit: `feat(web): show, release and open case files`
 
 ### Task 5: Evidence and review
 
-- [ ] Update the docs and the program. Run `make docs-check` and the full verification.
-- [ ] Review the whole change once, fix what matters, push.
+- [x] Update the docs and the program. Run `make docs-check` and the full verification.
+- [x] Review the whole change once, fix what matters, push.

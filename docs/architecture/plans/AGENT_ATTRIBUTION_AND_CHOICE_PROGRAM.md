@@ -433,8 +433,9 @@ At the owner's request the next plans were written together:
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Built 22 December 2026 |
 | [Agent city](AGENT_ATTRIBUTION_L2A_AGENT_CITY_PLAN.md) | First part of L2 | Built 23 December 2026 |
 | [People settings](AGENT_ATTRIBUTION_L2B_PEOPLE_SETTINGS_PLAN.md) | Second part of L2 | Built 23 December 2026 |
+| [Sealed case files](AGENT_ATTRIBUTION_L2C_CASE_FILES_PLAN.md) | Last part of L2 | Built 23 December 2026 |
 
-The rest of L2 (sealed case files) and L3 to L6 have no plan yet. The trust check passed and changed none of them.
+L3 to L6 have no plan yet. The trust check passed and changed none of them.
 
 All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.

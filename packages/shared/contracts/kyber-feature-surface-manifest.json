@@ -299,6 +299,30 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "case-files",
+      "aether_route": "/case-files",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "sealed agent decisions, development only; each opening is logged for the workspace that owns the file, and there is no tenant-mirror reader",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "case-files-fileRef",
+      "aether_route": "/case-files/:fileRef",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "one sealed agent decision, development only; only the workspace's admin may show it to anybody outside, so operators get no mirror of it",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "shared-case-releaseRef",
+      "aether_route": "/shared-case/:releaseRef",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "a sealed agent decision that another workspace shows to one named person; nobody else may open it, operators included",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "agent-city",
       "aether_route": "/agent-city",
       "tenant_parity_required": false,

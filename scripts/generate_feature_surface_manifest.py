@@ -96,6 +96,18 @@ NON_SURFACE: dict[str, str] = {
         "projected into the tenant graph and have no tenant-mirror reader (same "
         "class as /agents/:agentId)"
     ),
+    "/case-files": (
+        "sealed agent decisions, development only; each opening is logged for the "
+        "workspace that owns the file, and there is no tenant-mirror reader"
+    ),
+    "/case-files/:fileRef": (
+        "one sealed agent decision, development only; only the workspace's admin may "
+        "show it to anybody outside, so operators get no mirror of it"
+    ),
+    "/shared-case/:releaseRef": (
+        "a sealed agent decision that another workspace shows to one named person; "
+        "nobody else may open it, operators included"
+    ),
     "/imports/agent-sessions": (
         "a person's own imported agent sessions; the API returns them only to the "
         "signed-in person who imported them, not to the rest of the tenant, so "

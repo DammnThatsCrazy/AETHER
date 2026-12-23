@@ -99,6 +99,23 @@ describe('A case file in its workspace', () => {
     expect(await screen.findByRole('link', { name: 'd-1' })).toHaveAttribute('href', `/case-files/${FILE}`);
   });
 
+  it('says so when there is none yet, and when the list cannot be read', async () => {
+    server.use(http.get(`${API}/case-files`, () => HttpResponse.json({ files: [] })));
+    const { unmount } = visit('/case-files');
+    expect(await screen.findByText(/^No case file yet/)).toBeInTheDocument();
+    unmount();
+    queryCache.clear();
+    server.use(http.get(`${API}/case-files`, () => HttpResponse.json({}, { status: 500 })));
+    visit('/case-files');
+    expect(await screen.findByText('The case files could not be loaded')).toBeInTheDocument();
+  });
+
+  it.each([[404, 'There is nothing to show here'], [500, 'The case file could not be loaded']])('says so when the file cannot be opened (%i)', async (status, words) => {
+    server.use(http.get(`${API}/case-files/${FILE}`, () => HttpResponse.json({}, { status })));
+    visit(`/case-files/${FILE}`);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it('says that its seal checks, and what a seal does not show', async () => {
     visit(`/case-files/${FILE}`);
     expect(await screen.findByText(/The seal checks/)).toBeInTheDocument();

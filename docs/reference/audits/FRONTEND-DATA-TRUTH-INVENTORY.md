@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:7c5a22723f05abb973a6e80b7de2f6e0d83a1c4353c13004bdd072f6f93848bc"
+  "apps/aether-web/": "sha256:48599685b004db83fd25e65296e452d07cabb614c1ce487a3c273e8b911b407e"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:a05717785a728015cb8160d5f045ac3acdd1036591c0f686932f6c40d779b504"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -127,6 +127,11 @@ evidence count and the gaps are the server's; the client puts them in words and 
 which of them differ between two moments. Its timeline shows order, not time, and says so.
 How far the person is shown, the group's name and why an activity list is missing are
 the server's too. The setting's rule in Settings reads and writes `/v1/choice360/people`.
+
+Case files (`features/case-files/`) read `/v1/choice360/case-files` and
+`/v1/choice360/shared/{release_ref}`. Whether the seal checks, who the person is and how
+often a file was opened are the server's; the client only puts them in words. A file whose
+seal could not be checked says so and is not called unchanged.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The

@@ -51,7 +51,7 @@ source_hashes:
   "services/api/connectors/managed_integrations/": "sha256:ce5f319f27faa25eced6bedd896c1f40d4b99581383c0e7b5ea30602e7dde195"
   "services/api/governance/kyber/access/": "sha256:ad645a4c16e07b61ea3b3beb28942a908c5ef93646df027325c2700ab0993e6b"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:14a8f4f0158b5c0eb949304497e124d79cdb0fa61f5f960be68c25a6a1c0eb11"
+  "services/api/main.py": "sha256:f04190171aebc568db1848e8c9a9eaa3acc57d7132add8345e9fa2b59384255d"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)

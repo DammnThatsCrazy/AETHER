@@ -35,6 +35,9 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx` |
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
 | `/choice360/:decisionRef` | one agent decision over time, then and now, from the agent-session timeline | no | I | A | A | A | I | `choice-360.test.tsx` (own page, decision no longer available, read cut short) |
+| `/case-files` | the workspace's sealed agent decisions | no | I | A | A | A | I | `case-files.test.tsx` (list, none yet, not readable) |
+| `/case-files/:fileRef` | one sealed decision, its seal and its releases | no | I | A | A | A | A | `case-files.test.tsx` (seal broken or not checked, damaged content, no controls without admin) |
+| `/shared-case/:releaseRef` | one sealed decision that another workspace shows to a named person | no | I | A | A | A | A | `case-files.test.tsx` (refused, seal broken, opening not recorded) |
 | `/agent-city` | one made-up company's agents over two weeks, for its own visitor | no | I | A | A | A | I | `agent-city.test.tsx` (own page, nothing for a normal account) |
 | `/noesis` | Noesis conversations and answers | no | I | A | A | A | I | `noesis-page.test.tsx`, `noesis-workspace.test.tsx` |
 | `/agents/:agentId` | Agent 360 profile and evidence-linked operations | no | I | — | I | — | — | gap |
@@ -209,15 +212,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 180 data-bearing route patterns above: 88 Aether and
+The denominator is the 183 data-bearing route patterns above: 91 Aether and
 92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 180 (21.1%) | tracked for every route |
-| Empty-state assertions | 163 / 180 (90.6%) | at least 90% overall |
-| Error/unavailable assertions | 144 / 180 (80.0%) | 100% of critical routes |
-| Populated-state assertions | 76 / 180 (42.2%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 183 (20.8%) | tracked for every route |
+| Empty-state assertions | 166 / 183 (90.7%) | at least 90% overall |
+| Error/unavailable assertions | 147 / 183 (80.3%) | 100% of critical routes |
+| Populated-state assertions | 79 / 183 (43.2%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:4cbff5854a5a28bae8289a85938b7a0d3a2528c386e32def6220b0187ffe8601"
+  "services/api/governance/": "sha256:166ad10b81a43ccbfabff89525a4b0e6dc40aaf551e8774b66a244425c120808"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:39c4b83caf801b38e04947063d4ae39f6529e8263e931ac1003c996aa0c8d401"
+  "services/api/intelligence/": "sha256:e5497b375616da5d70fdfdaa3d49c8ae5588bbfc9a957d9c1db1ecd38bb48731"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
@@ -5649,6 +5649,25 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 `journey.state` is `shown` only when the caller may read identities (otherwise `withheld`), the decision cites a grant that this person is known to have made for the agent themselves and that applied then (otherwise `not_linked`), and the person's `agent` and `analytics` consents both hold (otherwise `not_shared`, which never says whether consent was refused, withdrawn or never given).
 
 `GET /v1/choice360/people` returns the tenant's `ceiling` (default `work_only`), `group_floor` (default 5) and `can_change`. `PUT` with `ceiling` and `group_floor` changes them. It needs a signed-in person with `consent:manage`, refuses a floor under 5 and is written to the audit log first (`choice360.people_rule_changed`). If the rule cannot be read, decisions of tracked agents answer `503 people_rule_unavailable` and frames are `degraded`. A frame follows a `groups` ceiling and never carries a `group` or a `journey`. These settings cover Choice 360 only: other agent and profile routes keep their own permissions.
+
+#### Sealed case files
+
+A case file keeps one tracked decision as it was explained at one moment. The seal shows whether the file was changed later. It does not show that what the agent reported is true.
+
+| Route | What it does | Needs |
+| --- | --- | --- |
+| `POST /v1/choice360/case-files` | Seals the decision named by `agent`, `decision` and optional `run`. `409 decision_not_settled` when several runs used the ID or not every fact was read. At most 1,000 files per tenant (`409 too_many_case_files`) | `agent:manage` and `write`, signed-in person |
+| `GET /v1/choice360/case-files` | The newest 50 | `agent:manage` |
+| `GET /v1/choice360/case-files/{file_ref}` | One file: `content`, `digest`, `seal`, `person`, and for an admin `releases` with how often each was opened | `agent:manage` |
+| `DELETE /v1/choice360/case-files/{file_ref}` | Deletes the file and its releases. `409 legal_hold` when a hold covers it | `admin`, signed-in person |
+| `POST /v1/choice360/case-files/{file_ref}/releases` | Lets the person with one `email` address open it for `days` (default 14, at most 90). `show_person` is off by default and refused above the tenant's ceiling (`403 people_above_ceiling`). At most 20 open releases per file. Aether sends no email | `admin`, signed-in person |
+| `DELETE /v1/choice360/case-files/{file_ref}/releases/{release_ref}` | Ends a release | `admin`, signed-in person |
+| `GET /v1/choice360/shared/{release_ref}` | The named person reads the file | A signed-in person whose verified address is the named one |
+
+- `content` is the exact sealed JSON. `digest` is its SHA-256, also written to the audit log when the file is sealed. `seal` is `intact`, `changed` (the text, its digest, the person or the audit entry differ) or `unchecked` (the audit entry is missing or cannot be read). Somebody who can change both the file and the audit log can defeat it.
+- The sealed text never names the person the agent worked for. It holds only a commitment: a hash of a random salt and the person's ID. The ID and salt are beside the text, so an erasure removes them and the seal still checks. An erasure also ends every earlier release of the file.
+- Each opening is written to the owner's audit log before anything is shown (`choice360.case_file_read` inside the tenant, `choice360.case_file_opened` outside). If that fails, the answer is `503 case_file_log_unavailable`. The entry for an outside opening names the release, not the reader's user ID or network address.
+- To anybody but the named person, a release does not exist: every such answer is the same `404 not_found`, as it is once the release or its workspace has ended. Outside, a changed file is `409 seal_broken` and an unchecked one `503 seal_unchecked`; neither shows content. There is no download.
 
 Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
 

@@ -84,8 +84,8 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:64818f61dd533110db19a126d54a8926835322597395a0f18abf7ef6d46054ff"
-  "scripts/generate_feature_surface_manifest.py": "sha256:df2057ba6c60c3b19442010c729963cae467c399cc8bf3aa19fe825339bfa47f"
+  "packages/shared/": "sha256:96c9de203dce87ac4efedb1f723882c8ec4bd593b3b185a9e1d296b961f9c3b1"
+  "scripts/generate_feature_surface_manifest.py": "sha256:67c6e83ff685a4e38f41cb4849fef645ca9e9cb6de7b03e7d492a0ffa6dcc4c1"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -114,7 +114,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:14a8f4f0158b5c0eb949304497e124d79cdb0fa61f5f960be68c25a6a1c0eb11"
+  "services/api/main.py": "sha256:f04190171aebc568db1848e8c9a9eaa3acc57d7132add8345e9fa2b59384255d"
   "services/api/middleware/middleware.py": "sha256:36e3c56d407ba460eefc9f090fc9d6008b7bff8367ae09e6641bf59fb48143cc"
   "services/api/repositories/repos.py": "sha256:a345ddb4c486ecb3dfb2befd798cb4be99547dec6fd908c0e8aca6248da74725"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -1071,7 +1071,11 @@ read is withheld before anything is counted. `intelligence/agent_choice/people.p
 settles how far a tracked decision shows its person: a named group, the person (the
 default) or also what they did around that time. The tenant's admin sets the ceiling;
 the last needs the person's own grant and consent. Reading a decision writes nothing
-except the audit entry for that last setting.
+except the audit entry for that last setting. `intelligence/agent_choice/case_files.py`
+keeps a tracked decision as a sealed case file: the exact text, its digest beside it
+and in the audit log, and the person apart from it as a salted commitment, so an
+erasure removes them and the seal still checks. An admin may release a file for a
+limited time to one named person of another workspace, who reads it signed in.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with
@@ -1637,7 +1641,10 @@ exists for that store (the same class as `/compare`).
 `/imports/agent-sessions` is exempt because the API returns imported sessions only
 to the signed-in person who imported them. `/choice360/:decisionRef` is exempt for
 the same reason, and because a tracked agent's facts are not projected into the
-tenant graph. `/agent-city` is exempt because it holds only made-up demo data.
+tenant graph. `/case-files`, `/case-files/:fileRef` and `/shared-case/:releaseRef` are
+exempt because each opening is logged for the workspace that owns the file and only an
+admin of it may show a file to anybody outside.
+`/agent-city` is exempt because it holds only made-up demo data.
 
 Twelve surfaces read relational stores or one entity's neighbourhood rather than a
 tenant-wide vertex scan: `/relationships`, `/syndicates`, `/journeys`, `/episodes`,
