@@ -46,8 +46,8 @@ const open = async () => {
 const moveTo = (slider: HTMLElement, day: string) =>
   fireEvent.change(slider, { target: { value: String((Date.parse(`2026-03-${day}:00:00Z`) - START) / HOUR) } });
 const table = () => within(screen.getByRole('table', { name: 'Tasks by agent at this moment' })).getAllByRole('row').slice(1)
-  .map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
-const drawn = () => [...document.querySelectorAll('[data-task]')].map(mark => `${mark.getAttribute('data-task')} ${mark.getAttribute('data-look')}`);
+  .map(row => within(row).getAllByRole('cell').filter(cell => !cell.querySelector('dl')).map(cell => cell.textContent));
+const drawn = () => [...document.querySelectorAll('[data-task]')].map(mark => `${mark.getAttribute('data-task')} ${mark.getAttribute('data-look')}`).sort();
 
 describe('Agent city', () => {
   it('says that it is made up, whose view this is and how to see another', async () => {
@@ -65,6 +65,17 @@ describe('Agent city', () => {
     expect(drawn()).toEqual(['t-1 reopened', 't-2 failed', 't-3 no_result', 't-4 succeeded']);
     // agent, started, succeeded, reopened, failed, no result yet
     expect(table()).toEqual([['buyer', '2', '0', '0', '1', '1'], ['payer', '2', '1', '1', '0', '0'], ['All agents', '4', '1', '1', '1', '1']]);
+  });
+
+  it('draws the few that did not simply succeed over the many that did', async () => {
+    await open();
+    expect([...document.querySelectorAll('[data-task]')].map(mark => mark.getAttribute('data-look'))).toEqual(['succeeded', 'no_result', 'reopened', 'failed']);
+  });
+
+  it('gives a phone the same numbers in one column', async () => {
+    await open();
+    const all = within(screen.getByRole('table')).getByRole('row', { name: /^All agents/ });
+    expect(all.querySelector('dl')).toHaveTextContent('Started4Succeeded1Reopened1Failed1No result yet1');
   });
 
   it('shows nothing at the first moment', async () => {

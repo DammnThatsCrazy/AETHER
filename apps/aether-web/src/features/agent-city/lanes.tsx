@@ -9,6 +9,7 @@ const LINE = 26;
 const EDGE = 10;            // room for a whole mark at each end
 const REACH = 16;
 const DAY = 24 * HOUR;
+const DRAWN: readonly Look[] = ['succeeded', 'no_result', 'reopened', 'failed'];
 
 export const WORDS: Record<Look, string> = {
   succeeded: 'Succeeded', reopened: 'Succeeded, later reopened', failed: 'Failed', no_result: 'No result yet',
@@ -39,6 +40,8 @@ export function Lanes({ city, marks, moment }: LanesProps) {
   const height = city.agents.length * ROW + 6;
   const days = Array.from({ length: Math.round((end - start) / DAY) }, (_, index) => ({ day: index + 1, x: xOf(start + index * DAY) }));
   const every = width < 480 ? 7 : width < 760 ? 2 : 1;
+  // The few that did not simply succeed are drawn last, so no success hides them.
+  const drawn = DRAWN.flatMap(look => marks.filter(mark => mark.look === look));
   const read = marks.find(mark => mark.task.ref === pointed);
 
   const point = (event: PointerEvent<SVGSVGElement>) => {
@@ -69,7 +72,7 @@ export function Lanes({ city, marks, moment }: LanesProps) {
             </g>
           ))}
           <line x1={xOf(moment)} x2={xOf(moment)} y1={0} y2={height} stroke="var(--color-text-primary)" strokeWidth={1.5} />
-          {marks.map(({ task, look, from, to }) => (
+          {drawn.map(({ task, look, from, to }) => (
             <g key={task.ref} data-task={task.ref} data-look={look}>
               <line
                 x1={xOf(from)} x2={xOf(to)} y1={yOf(task.agent)} y2={yOf(task.agent)} strokeWidth={3} opacity={0.6}

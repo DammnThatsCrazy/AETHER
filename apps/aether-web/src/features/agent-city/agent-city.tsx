@@ -7,13 +7,19 @@ import { Lanes, WORDS } from './lanes';
 import { HOUR, countsAt, hoursIn, marksAt, type Row } from './model';
 import { usePlay } from './use-play';
 
+const COUNTS = [
+  ['started', 'Started'], ['succeeded', WORDS.succeeded], ['reopened', 'Reopened'], ['failed', WORDS.failed], ['no_result', WORDS.no_result],
+] as const;
+
 const COLUMNS = [
   { key: 'name', header: 'Agent', render: (row: Row) => <span className="break-words">{row.name}</span> },
-  { key: 'started', header: 'Started', render: (row: Row) => row.started },
-  { key: 'succeeded', header: WORDS.succeeded, render: (row: Row) => row.succeeded },
-  { key: 'reopened', header: 'Reopened', render: (row: Row) => row.reopened },
-  { key: 'failed', header: WORDS.failed, render: (row: Row) => row.failed },
-  { key: 'no_result', header: WORDS.no_result, render: (row: Row) => row.no_result },
+  ...COUNTS.map(([key, header]) => ({ key, header, className: 'max-sm:hidden', render: (row: Row) => row[key] })),
+  // A phone has no room for five columns of numbers, so they stand in one.
+  { key: 'all', header: 'Tasks', className: 'sm:hidden', render: (row: Row) => (
+    <dl className="grid grid-cols-[1fr_auto] gap-x-3">
+      {COUNTS.map(([key, header]) => [<dt key={header} className="text-text-secondary">{header}</dt>, <dd key={key} className="text-right">{row[key]}</dd>])}
+    </dl>
+  ) },
 ];
 
 /** One made-up company of the agent city, as its own visitor sees it. */
@@ -59,7 +65,7 @@ function Company({ city }: { readonly city: City }) {
             onChange={event => move(Number(event.target.value))}
             className="h-6 min-w-0 flex-1 basis-40 cursor-pointer accent-[var(--color-text-primary)]"
           />
-          <span className="w-full tabular-nums sm:w-60">{now}</span>
+          <span className="w-full whitespace-nowrap tabular-nums sm:w-auto sm:min-w-64">{now}</span>
         </div>
         {still && <p className="text-text-secondary">Playing is off because this device asks for less motion. The slider shows the same moments.</p>}
         <Lanes city={city} marks={marks} moment={moment} />

@@ -91,6 +91,7 @@ export function Choice360({ asOf, ...address }: Choice360Props) {
 
 function Explained({ decision, cut }: { readonly decision: ExplainedDecision; readonly cut: boolean }) {
   const time = useTimeContext();
+  const gaps = gapWords(decision);
   const [asTable, setAsTable] = useState(false);
   return (
     <>
@@ -153,12 +154,14 @@ function Explained({ decision, cut }: { readonly decision: ExplainedDecision; re
           </ul>
         )}
       </section>
-      <section>
-        <h3 className="font-medium text-text-primary">Not recorded</h3>
-        <ul aria-label="Not recorded" className="list-disc pl-5 text-xs text-text-secondary">
-          {gapWords(decision).map(text => <li key={text}>{text}</li>)}
-        </ul>
-      </section>
+      {gaps.length > 0 && (
+        <section>
+          <h3 className="font-medium text-text-primary">Not recorded</h3>
+          <ul aria-label="Not recorded" className="list-disc pl-5 text-xs text-text-secondary">
+            {gaps.map(text => <li key={text}>{text}</li>)}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

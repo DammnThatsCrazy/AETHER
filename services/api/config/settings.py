@@ -1634,6 +1634,9 @@ class Choice360Config:
 class AgentCityConfig:
     """The agent city page: five made-up companies (``/v1/agent-city``).
 
+    Needs ``HUMAN_SESSIONS_ENABLED``: without it sign-in hands out one fixed key that
+    cannot read agents, so a visitor would find nothing. Its stories also need
+    ``CHOICE360_ENABLED`` and ``AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED``.
     Default OFF, and off in staging and production: development only.
     """
     enabled: bool = _env_bool("AGENT_CITY_ENABLED", False)

@@ -98,6 +98,11 @@ describe('Choice360', () => {
     expect(screen.queryByRole('table', { name: 'Options' })).not.toBeInTheDocument();
   });
 
+  it('has no heading for missing facts when none is missing', async () => {
+    await open({ gaps: [], result: { ...DECISION.result, held: 'reopened', later: [{ outcome: 'reopened', at: SECOND, amount: null, currency: null, evidence: [] }] } });
+    expect(screen.queryByRole('heading', { name: 'Not recorded' })).not.toBeInTheDocument();
+  });
+
   it('shows the options table one step away', async () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: 'Options table' }));
