@@ -291,6 +291,11 @@ the person's own sessions beside it. It knows a version only where an agent repo
 because the dependency records of P8 are not built. A version is called first used in the
 period, never new, when no earlier one is on record.
 
+**Parallel Worlds is built** at `/explore?view=worlds`, as the `parallel_worlds` lens. On
+the agent city, taking Meridian's rule away opens Copperline in twelve decisions; the
+estimate stays locked there, because Copperline was never open before. A saved question
+keeps the change and the period, and its answer is worked out again.
+
 **The trust check** is `scripts/agent_sessions/trust_check.py`: it prints decisions
 as pairs, what Choice 360 says beside the raw events. The first real session held
 only 11 decisions, so 19 labelled made-up ones complete the first 30.
@@ -447,8 +452,9 @@ At the owner's request the next plans were written together:
 | [Sealed case files](AGENT_ATTRIBUTION_L2C_CASE_FILES_PLAN.md) | Last part of L2 | Built 23 December 2026 |
 | [Ghost Market](AGENT_ATTRIBUTION_L3_GHOST_MARKET_PLAN.md) | L3 | Built 23 December 2026 |
 | [Agent Weather](AGENT_ATTRIBUTION_L4_AGENT_WEATHER_PLAN.md) | L4 | Built 23 December 2026 |
+| [Parallel Worlds](AGENT_ATTRIBUTION_L5_PARALLEL_WORLDS_PLAN.md) | L5 | Built 23 December 2026 |
 
-L5 and L6 have no plan yet. The trust check passed and changed none of them.
+L6 has no plan yet. The trust check passed and did not change it.
 
 All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.

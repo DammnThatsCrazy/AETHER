@@ -255,3 +255,12 @@ def test_the_estimate_learns_from_what_was_open_and_used():
     assert answer["counts"]["contestable"] == 20
     assert answer["estimate"]["state"] == "unlocked"
     assert answer["estimate"]["shares"] == [{"option": "b", "share": 1.0}]
+
+
+def test_the_fork_counts_what_each_option_was_and_would_have_been():
+    facts = [*KEPT_OUT, *saw("a", "b", "c", run="run-2"), refused("no-b", "b", run="run-2"), chose("c", run="run-2"), ran("c", run="run-2")]
+    answer = world(facts, NO_RULE)
+    assert answer["fork"] == [{"option": "b", "used": 0, "opened": 2, "shut": 0, "stayed": 0}, {"option": "a", "used": 1, "opened": 0, "shut": 0, "stayed": 1},
+                              {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]
+    gone = world(facts, Change("option", option="a"))["fork"]
+    assert gone == [{"option": "a", "used": 1, "opened": 0, "shut": 2, "stayed": 0}, {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]

@@ -134,3 +134,9 @@ def test_a_legal_hold_keeps_it(app, monkeypatch):
     assert erase("sam").status == "skipped_legal_hold"
     assert code(app.delete(f"{RECIPES}/{ref}")) == (409, "legal_hold")
     assert app.get(f"{RECIPES}/{ref}").status_code == 200
+
+
+async def test_the_list_says_whether_this_account_may_change_it(app: TestClient) -> None:
+    assert app.get(RECIPES).json()["can_change"] is True
+    act_as(app, tenant_id="t-1", permissions=["read", "agent:manage"])
+    assert app.get(RECIPES).json()["can_change"] is False

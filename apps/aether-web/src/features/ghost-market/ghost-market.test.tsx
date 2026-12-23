@@ -73,6 +73,7 @@ describe('Ghost Market', () => {
     open();
     const rows = await rowsOf('Options that were not used');
     expect(rows[0]).toHaveTextContent('Blocked by the rule preferred-supplier: preferred supplier only');
+    expect(within(rows[0]!).getAllByRole('link', { name: 'Replay without this rule' })[0]).toHaveAttribute('href', '/explore?view=worlds&change=rule&rule=preferred-supplier');
     expect(rows[1]).toHaveTextContent('Passed over: too costly');
     expect(rows[2]).toHaveTextContent('Tried: it failed');
     expect(rows[2]).toHaveTextContent('None');

@@ -124,7 +124,8 @@ async def list_recipes(request: Request) -> dict[str, Any]:
     tenant_id = active_tenant_id(request)
     require_permission(request, "agent:manage")
     rows = await world_recipes.newest(tenant_id)
-    return {"recipes": [_summary(row) for row in rows], "room": max(0, world_recipes.MAX_RECIPES - len(rows))}
+    return {"recipes": [_summary(row) for row in rows], "room": max(0, world_recipes.MAX_RECIPES - len(rows)),
+            "can_change": request.state.tenant.has_permission("write")}
 
 
 def _moment(at: str) -> Optional[datetime]:

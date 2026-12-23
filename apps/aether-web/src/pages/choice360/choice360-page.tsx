@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Choice360 } from '@aether-app/features/choice-360';
+import { worldsOf } from '@aether-app/features/parallel-worlds';
 import { weatherOf } from '@aether-app/features/agent-weather';
 import { ghostsOf } from '@aether-app/features/ghost-market';
 
@@ -28,6 +29,7 @@ export function Choice360Page() {
           <p className="flex flex-wrap gap-x-4 text-sm text-text-primary">
             <Link to={ghostsOf()} className="underline hover:no-underline">See what agents did not use</Link>
             <Link to={weatherOf()} className="underline hover:no-underline">See what agents depend on</Link>
+            <Link to={worldsOf()} className="underline hover:no-underline">Replay decisions with one rule changed</Link>
           </p>
         )}
       </header>

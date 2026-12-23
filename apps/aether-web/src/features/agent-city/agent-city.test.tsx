@@ -191,10 +191,11 @@ describe('Agent city', () => {
   });
 
   it('opens a story about a dropped option in Ghost Market', async () => {
-    body = { ...CITY, stories: [{ key: 'default', title: 'The invisible default', question: 'Why?', answer: 'A rule.', decision: null, ghosts: { option: 'copperline' } },
+    body = { ...CITY, stories: [{ key: 'default', title: 'The invisible default', question: 'Why?', answer: 'A rule.', decision: null, ghosts: { option: 'copperline' }, worlds: { change: 'rule', rule: 'preferred', version: '1' } },
       { key: 'update', title: 'The provider update', question: 'What?', answer: 'Three.', decision: null, weather: { kind: 'provider', name: 'relaybox', version: '2' } }] };
     await open();
     expect(screen.getAllByRole('link', { name: 'Look at the evidence' }).map(link => link.getAttribute('href'))).toEqual([
       '/explore?view=ghosts&option=copperline', '/explore?view=weather&kind=provider&name=relaybox&version=2']);
+    expect(screen.getByRole('link', { name: 'Replay it without the rule' })).toHaveAttribute('href', '/explore?view=worlds&change=rule&rule=preferred&version=1');
   });
 });

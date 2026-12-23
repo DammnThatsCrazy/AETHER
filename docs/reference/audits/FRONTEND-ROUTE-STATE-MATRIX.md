@@ -32,7 +32,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/campaign-intelligence/quality` | campaign quality | no | I | A | A | — | I | parameterized route-state family |
 | `/campaign-intelligence/campaigns/new` | campaign create and validation | no | I | n/a | — | — | I | gap |
 | `/graph` | graph summary, paths, clusters | yes | I | A | A | — | I | parameterized route-state family |
-| `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx`, `ghost-market.test.tsx`, `agent-weather.test.tsx` |
+| `/explore` | primary graph workspace, maturity, lenses, and inspector | yes | A | A | A | A | I | `explore-workspace.test.tsx`, `graph-page.test.tsx`, `flight-recorder.test.tsx`, `ghost-market.test.tsx`, `agent-weather.test.tsx`, `parallel-worlds.test.tsx` |
 | `/compare` | comparison definitions, runs, preflight, findings | no | I | A | I | A | I | `comparison-page.test.tsx` |
 | `/choice360/:decisionRef` | one agent decision over time, then and now, from the agent-session timeline | no | I | A | A | A | I | `choice-360.test.tsx` (own page, decision no longer available, read cut short) |
 | `/case-files` | the workspace's sealed agent decisions | no | I | A | A | A | I | `case-files.test.tsx` (list, none yet, not readable) |

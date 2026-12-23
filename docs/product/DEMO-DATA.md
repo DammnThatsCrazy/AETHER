@@ -79,7 +79,7 @@ reset it before you seed again, because a row that is already there is not repla
 
 Each company's page asks questions about its own record. Six can be opened: three in
 Choice 360, two in Ghost Market and one in Agent Weather. "The invisible default" shows Meridian the rule that
-kept Copperline out twelve times; "The sale you never saw" shows Copperline that its own
+kept Copperline out twelve times, and can replay those decisions without the rule in Parallel Worlds; "The sale you never saw" shows Copperline that its own
 record cannot say so. "The provider update" shows Meridian its own eight agents that met
 the update, and how each task ended.
 

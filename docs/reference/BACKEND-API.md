@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:98a1f5711e9e4f8f1fb3fd065888ef5fb91fc3b90f958b32e672444136855d65"
+  "services/api/governance/": "sha256:5775097c720d4bbda7ff982e9f35c4995e567773f0eff8918d23ab51d423d39f"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:3422aeb6ea4412e8bebe2299e5c5406b11f5e76e596d990294c25e3180eab458"
+  "services/api/intelligence/": "sha256:d82b87746e5e47929744a0de2c31c8cfa03a90effc7ccd2ecb45b5c92ca1abd5"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:7a3bde8a3602127433ff191f9c5122ff23a07ff53d54f482e67a4e66a008330f"
@@ -5738,6 +5738,24 @@ Behind the same `CHOICE360_ENABLED`. Both routes only read, and their answers ar
 - A step that leaves out its run or its task belongs to the only one that it can. If it could belong to several, it is left out.
 - The period, the limit on facts and the errors are those of Ghost Market. `kind` and `name` go together, and `version` needs both: otherwise `422 change_incomplete`. Without `version` the answer is about the use of that name with no version recorded.
 - No answer names a person or an amount. Everything is reported by agents and not verified.
+
+#### Parallel Worlds
+
+Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked agents, replayed with one recorded rule changed. No real rule changes. An answer says what would have been open, never what the agent would have done.
+
+| Route | What it answers | Needs |
+| --- | --- | --- |
+| `GET /v1/choice360/worlds` | One replay. `change=rule` takes a rule away (`rule`, and `version` for one version); `permission` allows or refuses an option (`option`, `allowed`); `limit` sets the most that one purchase may cost (`amount`, `currency`); `option` takes an option off every list (`option`). `agent`, `from`, `to` and `limit` (default 50, at most 500) narrow it | `agent:manage` |
+| `GET /v1/choice360/worlds/choices` | The rules, options, currencies and agents on record that can be named above | `agent:manage` |
+| `POST /v1/choice360/worlds/recipes` | Saves the question and the period, not the answer. `201`; `409 nothing_to_replay` without any fact, `409 too_many_recipes` past 200 | `agent:manage` and `write` |
+| `GET /v1/choice360/worlds/recipes`, `GET …/recipes/{recipe_ref}` | The saved questions (`room` is how many more fit, `can_change` whether the caller may save and delete), or one with its answer worked out again; `evidence_changed` is true when the facts are no longer the same | `agent:manage` |
+| `DELETE /v1/choice360/worlds/recipes/{recipe_ref}` | Deletes one. `409 legal_hold` under a hold | `agent:manage` and `write` |
+
+- Each decision is replayed on its own. It is `unchanged`, `contestable` (an option would also have been open, or the used one closed while another stayed open), `narrowed` (an unused option closed), `closed` (nothing left open) or `not_replayable`. `not_about_spending` counts decisions that a limit cannot touch. `counts` holds them all, and `not_replayable` says why: `options_not_recorded`, `rule_not_recorded` (a refusal names no rule) or `price_not_recorded`. An unknown never counts as unchanged.
+- `fork` counts, for each option in the changed decisions, how often it was `used`, would have been `opened` or `shut`, or `stayed` open unused. `decisions` lists the newest changed ones; `list_complete` is false when the agent did not say that its list was whole.
+- `estimate` is `locked` unless it may be shown. It guesses past choices from earlier ones only and must be clearly better than always guessing the option used most, on at least `needed` choices (`score` against `baseline`). `reason` is `too_few`, `not_better` or `few_contestable`. Unlocked, it gives `shares` over at least 10 decisions together, never a pick for one. An option that was never open before is not estimated.
+- `causal_claim` is always `counterfactual_estimate`. The period, the limit on facts and the errors are those of Ghost Market. A change without what it needs, or with something it does not take, is `422 change_incomplete`. Imported sessions are not replayed: their files hold no rules.
+- A saved question holds no user ID. No answer names a person. Everything is reported by agents and not verified.
 
 Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
 
