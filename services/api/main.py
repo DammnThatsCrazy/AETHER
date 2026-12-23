@@ -1461,6 +1461,8 @@ def create_app() -> FastAPI:
         app.include_router(ghost_router)
         from intelligence.agent_choice.weather_routes import router as weather_router
         app.include_router(weather_router)
+        from intelligence.agent_choice.world_routes import router as world_router
+        app.include_router(world_router)
 
     if settings.agent_city.enabled:
         from governance.demo_seed.agent_city_routes import router as agent_city_router

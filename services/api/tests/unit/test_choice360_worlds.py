@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import random
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -231,3 +232,35 @@ def test_what_can_be_asked_comes_from_the_record():
     assert found["rules"] == [{"rule": "preferred", "version": "1", "decisions": 1}]
     assert {o["name"]: (o["decisions"], o["refused"]) for o in found["options"]} == {"a": (1, 0), "b": (1, 1), "c": (1, 1)}
     assert found["currencies"] == ["USD"]
+
+
+# ── The estimate that stands beside it ───────────────────────────────────────
+
+def test_the_estimate_is_locked_until_there_is_enough_and_names_no_single_decision():
+    answer = world(KEPT_OUT, NO_RULE)
+    assert (answer["estimate"]["state"], answer["estimate"]["reason"]) == ("locked", "too_few")
+    assert "share" not in json.dumps(answer["decisions"])
+
+
+def test_the_estimate_learns_from_what_was_open_and_used():
+    facts = []
+    for n in range(160):
+        bot, best = (("ann", "a"), ("bob", "b"))[n % 2]
+        run, when = f"r{n:03d}", {"agent": bot, "run": f"r{n:03d}"}
+        rows = [*saw("a", "b", **when), chose(best, **when), ran(best, **when)]
+        if n % 8 == 1:
+            rows.append(fact(f"{run}-no-a", "agent_policy_evaluated", 2, decision_ref="d-1", candidate_ref="a", policy_id="preferred", policy_decision="deny", **when))
+        facts += [replace(f, occurred_at=f.occurred_at.replace("12-10T10", f"12-{1 + n // 24:02d}T{n % 24:02d}")) for f in rows]
+    answer = world(facts, NO_RULE)
+    assert answer["counts"]["contestable"] == 20
+    assert answer["estimate"]["state"] == "unlocked"
+    assert answer["estimate"]["shares"] == [{"option": "b", "share": 1.0}]
+
+
+def test_the_fork_counts_what_each_option_was_and_would_have_been():
+    facts = [*KEPT_OUT, *saw("a", "b", "c", run="run-2"), refused("no-b", "b", run="run-2"), chose("c", run="run-2"), ran("c", run="run-2")]
+    answer = world(facts, NO_RULE)
+    assert answer["fork"] == [{"option": "b", "used": 0, "opened": 2, "shut": 0, "stayed": 0}, {"option": "a", "used": 1, "opened": 0, "shut": 0, "stayed": 1},
+                              {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]
+    gone = world(facts, Change("option", option="a"))["fork"]
+    assert gone == [{"option": "a", "used": 1, "opened": 0, "shut": 2, "stayed": 0}, {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]

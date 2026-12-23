@@ -33,6 +33,7 @@ export const lensIds = [
   'narrative',
   'operational',
   'outcome',
+  'parallel_worlds',
   'payment',
   'policy',
   'population',
@@ -303,6 +304,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     domain: 'outcome',
     applicableSubjectKinds: ['campaign', 'entity', 'episode', 'population'],
     temporalModes: ['compare', 'relative', 'window'],
+    default: false
+  },
+  parallel_worlds: {
+    id: 'parallel_worlds',
+    displayName: 'Parallel Worlds',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views past agent decisions as they would have stood had one recorded rule differed: a rule removed, a permission or a spending limit changed, or an option taken away. Each is replayed on its own up to the fork, with the options that would have been open, and those that cannot be replayed are counted. Reads the workspace\'s own tracked agents through /v1/choice360/worlds; changes no real rule, is a counterfactual estimate, and never names a likely pick or a result.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent'],
+    temporalModes: ['window'],
     default: false
   },
   payment: {

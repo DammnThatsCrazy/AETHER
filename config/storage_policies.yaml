@@ -3107,6 +3107,24 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # Saved what-ifs of Parallel Worlds (/v1/choice360/worlds/recipes): the question, never the answer. Kept until deleted.
+  - resource_type: agent_world_recipes
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   # Sealed case files (/v1/choice360/case-files) and their releases to a named outside person. Kept until an admin deletes them.
   # The agent_case_files DSR component removes the person from both.
   - resource_type: agent_case_files

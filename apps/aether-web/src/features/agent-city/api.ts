@@ -20,6 +20,8 @@ const citySchema = z.object({
     ghosts: z.object({ option: z.string() }).nullish(),
     /** Set for a story that Agent Weather explains. */
     weather: z.object({ kind: z.enum(['provider', 'model', 'rule']), name: z.string(), version: z.string() }).nullish(),
+    /** A rule to replay the company's decisions without, in Parallel Worlds. */
+    worlds: z.object({ change: z.literal('rule'), rule: z.string(), version: z.string() }).nullish(),
   })),
 });
 

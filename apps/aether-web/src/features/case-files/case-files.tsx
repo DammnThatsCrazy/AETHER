@@ -191,7 +191,7 @@ function NewRelease({ file, onDone }: { readonly file: CaseFile; readonly onDone
   );
 }
 
-function AskFirst({ label, name, question, act, failed, onDone }: {
+export function AskFirst({ label, name, question, act, failed, onDone }: {
   readonly label: string; readonly name?: string; readonly question: string; readonly act: () => Promise<unknown>;
   readonly failed: string; readonly onDone: () => void;
 }) {

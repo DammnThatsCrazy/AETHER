@@ -86,6 +86,7 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
                            captured bodies (hard delete)
   agent_session_records    agent sessions the subject imported (hard delete)
   agent_case_files         who a sealed case file was about, and releases to the subject's address
+  agent_world_recipes      saved what-ifs that name the subject (hard delete)
   ai_visibility_records    buyer questions mined from a source the subject is named by
                            (``source_ref`` is a subject ref), removed from every
                            question set; answers and scores hold no subject data
@@ -163,6 +164,7 @@ AGENT_CORRELATION_COMPONENT = "agent_correlation_records"
 AGENT_COMMUNICATION_COMPONENT = "agent_communication_records"
 AGENT_SESSION_COMPONENT = "agent_session_records"
 AGENT_CASE_FILE_COMPONENT = "agent_case_files"
+AGENT_WORLD_RECIPE_COMPONENT = "agent_world_recipes"
 AI_VISIBILITY_COMPONENT = "ai_visibility_records"
 WORK_EVIDENCE_COMPONENT = "work_evidence_records"
 INTELLIGENCE_FINDINGS_COMPONENT = "intelligence_subject_findings"
@@ -2148,6 +2150,21 @@ async def erase_agent_case_file_plane(subject: ErasureSubject) -> dict[str, Rece
     return {AGENT_CASE_FILE_COMPONENT: Receipt(records_impacted=changed, policy_decision_id="agent_case_file_subject_refs")}
 
 
+async def erase_agent_world_recipe_plane(subject: ErasureSubject) -> dict[str, Receipt]:
+    """Delete saved what-ifs that name the subject. An active legal hold for any subject ref skips the plane."""
+    from intelligence.agent_choice.world_recipes import TABLE, erase_subject
+    from shared.storage.lifecycle import StorageLifecycle
+
+    for ref in sorted(subject.refs):
+        hold = await StorageLifecycle().active_hold(subject.tenant_id, TABLE, ref)
+        if hold is not None:
+            return {AGENT_WORLD_RECIPE_COMPONENT: Receipt(
+                status="skipped_legal_hold", policy_decision_id=f"storage_legal_hold:{hold.get('hold_id')}",
+                blocked_reason=str(hold.get("reason") or "legal hold"))}
+    deleted = await erase_subject(subject.tenant_id, subject.refs)
+    return {AGENT_WORLD_RECIPE_COMPONENT: Receipt(records_impacted=deleted, policy_decision_id="agent_world_recipe_subject_refs")}
+
+
 async def erase_ai_visibility_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """Remove mined buyer questions whose source (a call, a ticket) names the subject.
 
@@ -2445,6 +2462,7 @@ ENTITY_PLANES: tuple[tuple[str, tuple[str, ...], PlaneFn], ...] = (
     ("agent_communication", (AGENT_COMMUNICATION_COMPONENT,), erase_agent_communication_plane),
     ("agent_sessions", (AGENT_SESSION_COMPONENT,), erase_agent_session_plane),
     ("agent_case_files", (AGENT_CASE_FILE_COMPONENT,), erase_agent_case_file_plane),
+    ("agent_world_recipes", (AGENT_WORLD_RECIPE_COMPONENT,), erase_agent_world_recipe_plane),
     ("ai_visibility", (AI_VISIBILITY_COMPONENT,), erase_ai_visibility_plane),
     ("work_evidence", (WORK_EVIDENCE_COMPONENT,), erase_work_evidence_plane),
     ("intelligence_findings", (INTELLIGENCE_FINDINGS_COMPONENT,), erase_intelligence_findings_plane),

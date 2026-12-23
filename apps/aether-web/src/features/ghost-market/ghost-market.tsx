@@ -4,6 +4,7 @@ import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, Select,
 import { pageOf } from '../choice-360/api';
 import { reasonFor } from '../choice-360/words';
 import { useLastAnswer } from '@aether-app/lib/use-last-answer';
+import { worldsOf } from '../parallel-worlds';
 import { useWidth } from '../flight-recorder/drawing';
 import { listGaps, plural } from '../flight-recorder/model';
 import { KINDS, fetchMarket, fetchSessionGhosts, ghostsOf, type Ghost, type Ground, type Kind, type Market, type OptionRow, type SessionGhosts } from './api';
@@ -189,6 +190,17 @@ function Options({ data }: { readonly data: Market }) {
   );
 }
 
+/** Why it was not used and, for a named rule, a way to see what is open without it. */
+function Why({ ghost }: { readonly ghost: Ghost }) {
+  const rule = ghost.kind === 'blocked' && ghost.rule?.policy;
+  return (
+    <span className="flex flex-col">
+      <span>{whyWords(ghost)}</span>
+      {rule && <Link className={link} to={worldsOf({ change: 'rule', rule })}>Replay without this rule</Link>}
+    </span>
+  );
+}
+
 function When({ at, children }: { readonly at: string | null; readonly children?: ReactNode }) {
   const time = useTimeContext();
   return <span className="flex flex-col"><span>{at ? formatDateTime(at, time) : 'Time not recorded'}</span>{children}</span>;
@@ -205,10 +217,10 @@ function Ghosts({ data, onMore }: { readonly data: Market; readonly onMore: (() 
           { key: 'option', header: 'Not used', render: ghost => (
             <>
               <Link className={`${link} break-all`} to={page(ghost)}>{ghost.option}</Link>
-              <span className="mt-1 flex flex-col text-text-secondary sm:hidden"><span>{whyWords(ghost)}</span><When at={ghost.at} /></span>
+              <span className="mt-1 flex flex-col text-text-secondary sm:hidden"><Why ghost={ghost} /><When at={ghost.at} /></span>
             </>
           ) },
-          { key: 'why', header: 'What happened', className: 'max-sm:hidden', render: whyWords },
+          { key: 'why', header: 'What happened', className: 'max-sm:hidden', render: ghost => <Why ghost={ghost} /> },
           { key: 'winner', header: 'Used instead', render: ghost => <span className="break-all">{ghost.winner ?? 'None'}</span> },
           { key: 'agent', header: 'Agent', className: 'max-sm:hidden', render: ghost => <span className="break-all">{ghost.agent ?? 'Not recorded'}</span> },
           { key: 'at', header: 'When', className: 'max-sm:hidden', render: ghost => <When at={ghost.at} /> },

@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:3e8f20e17f0145cce3a9ae0af991604489419022e92fa2354c0c6a413c90abc1"
+  "apps/aether-web/src/": "sha256:9b033e0ae8e8e1b1d5cbd135b8a04778c98746b6b1d2dfa160116b99c55c494e"
   "apps/kyber-web/src/": "sha256:3a17b44bed0713502380cbd2fb2a74716eeef21e8e65c7d6f7803a88aaab4858"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -369,6 +369,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
 /explore?view=ghosts[&option=…]        → Ghost Market: what agents could use and did not
 /explore?view=weather[&kind=&name=&version=] → Agent Weather: what agents' tasks shared
+/explore?view=worlds[&change=…|&recipe=…] → Parallel Worlds: past decisions with one rule changed
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -492,6 +493,15 @@ ended, with a table of the same. Exposed tasks stand beside others at work in th
 time, and unknown ones are counted apart. Links keep the period of the address. The page says `exposed` and never names a
 cause. Own imported sessions have a section of their own. It is reached from Choice 360
 and from the agent city.
+
+Parallel Worlds (`features/parallel-worlds`, `/explore?view=worlds`) replays past
+decisions with one recorded rule changed; the change stands in the address. The drawing
+stops at the fork: a solid line and mark for what was used, a dashed hollow one for what
+would also have been open, a cross for what would have closed, and a table of the same. It
+says that the choice between them is unknown. What could not be replayed is always
+counted. An estimate stays locked, with both scores, until it beats the simple guess.
+An account that may write can save the question and delete it. It is reached from Choice
+360, from a rule in Ghost Market and from the agent city.
 
 A person who may write can seal a tracked agent's decision from there. `/case-files`
 (development only, `features/case-files`) lists the workspace's sealed files, and

@@ -19,7 +19,7 @@ from governance.demo_seed import agent_city_routes as routes
 from governance.demo_seed import agent_city_seeder
 from governance.demo_seed.agent_city import COMPANIES, city_events
 from ingestion.silver import writer as silver
-from intelligence.agent_choice import ghost_routes, weather_routes
+from intelligence.agent_choice import ghost_routes, weather_routes, world_routes
 from repositories.repos import AdminRepository, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 from shared.common.common import ForbiddenError
@@ -61,6 +61,7 @@ def client(city, monkeypatch):
     app.include_router(routes.router)
     app.include_router(ghost_routes.router)
     app.include_router(weather_routes.router)
+    app.include_router(world_routes.router)
     return TestClient(app)
 
 
@@ -97,6 +98,7 @@ def test_only_open_storylines_are_offered_each_in_its_own_company(client, monkey
         "meridian": ["update", "default"], "copperline": ["liar", "unseen"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
     assert offered["fathom"][0]["decision"] == {"ref": "d-spend-3", "agent": "fathom-buyer", "run": "r-spend-3"}
     assert (offered["meridian"][1]["decision"], offered["meridian"][1]["ghosts"]) == (None, {"option": "copperline"})
+    assert [story["worlds"] for story in offered["meridian"]] == [None, {"change": "rule", "rule": "preferred-supplier", "version": "1"}]
     assert offered["meridian"][0]["weather"] == {"kind": "provider", "name": "relaybox", "version": "2"}
     assert offered["copperline"][1]["ghosts"] == {"option": "copperline"}
     monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=False))
@@ -237,3 +239,57 @@ def test_weather_needs_the_permission_the_switch_and_a_possible_question(client,
     monkeypatch.setattr(settings, "external_agent_telemetry",
                         dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
     assert forecast(client, "agent-city-meridian").status_code == 404
+
+
+def worlds(client, tenant, permissions=("read", "agent:manage"), path="", **ask):
+    as_visitor(client, tenant, permissions)
+    return client.get(f"/v1/choice360/worlds{path}", params=ask)
+
+
+NO_DEFAULT = {"change": "rule", "rule": "preferred-supplier"}
+
+
+def test_without_the_default_copperline_is_open_twelve_times(client):
+    answer = worlds(client, "agent-city-meridian", **NO_DEFAULT).json()
+    assert (answer["counts"]["contestable"], answer["opened"]) == (12, [{"option": "copperline", "decisions": 12}])
+    assert {(d["used"], *d["opened"]) for d in answer["decisions"]} == {("brightforge", "copperline")}
+    assert (answer["estimate"]["state"], answer["causal_claim"], answer["trust"]) == ("locked", "counterfactual_estimate", "reported_not_verified")
+    assert answer["estimate"]["not_estimated"] == 12            # it was never open here, so nothing was learned about it
+    assert answer["asked"] == {"change": "rule", "rule": "preferred-supplier", "version": None, "option": None, "allowed": None,
+                               "amount": None, "currency": None, "agent": None}
+    counts = dict(answer["counts"])
+    assert counts.pop("decisions") == sum(counts.values())
+
+
+def test_the_seller_cannot_replay_what_only_the_buyer_recorded(client):
+    answer = worlds(client, "agent-city-copperline", **NO_DEFAULT).json()
+    assert answer["counts"]["contestable"] == 0
+    assert "preferred-supplier" not in worlds(client, "agent-city-copperline", path="/choices").text
+
+
+def test_what_can_be_changed_is_what_is_on_record(client):
+    found = worlds(client, "agent-city-meridian", path="/choices").json()
+    assert {"rule": "preferred-supplier", "version": "1", "decisions": 12} in found["rules"]
+    assert {o["name"]: o["refused"] for o in found["options"]}["copperline"] == 12
+
+
+def test_worlds_need_the_permission_the_switch_and_a_whole_question(client, monkeypatch):
+    for path in ("", "/choices", "/recipes"):
+        assert worlds(client, "agent-city-meridian", ("read",), path=path, **NO_DEFAULT).status_code == 403
+    for ask in ({}, {"change": "other"}, {**NO_DEFAULT, "rule": ""}, {"change": "limit", "amount": "NaN", "currency": "USD"},
+                {"change": "limit", "amount": "-1", "currency": "USD"}, {**NO_DEFAULT, "limit": "0"}):
+        assert worlds(client, "agent-city-meridian", **ask).status_code == 422, ask
+    for ask in ({"change": "rule"}, {"change": "permission", "option": "a"}, {"change": "limit", "amount": "5"}, {"change": "limit", "currency": "USD"},
+                {"change": "option"}, {**NO_DEFAULT, "option": "a"}, {"change": "option", "option": "a", "allowed": "true"}):
+        wrong = worlds(client, "agent-city-meridian", **ask)
+        assert (wrong.status_code, wrong.json()["detail"]) == (422, {"code": "change_incomplete"}), ask
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ghost_routes, "load_tenant_facts", broken)
+        assert worlds(client, "agent-city-meridian", **NO_DEFAULT).status_code == 503
+    monkeypatch.setattr(settings, "external_agent_telemetry",
+                        dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
+    assert worlds(client, "agent-city-meridian", **NO_DEFAULT).status_code == 404

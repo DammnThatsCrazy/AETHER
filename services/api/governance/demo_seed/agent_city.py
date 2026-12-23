@@ -66,6 +66,7 @@ class Story:
     run_id: Optional[str] = None
     option: Optional[str] = None        # for Ghost Market: the option to ask about
     change: Optional[tuple[str, str, str]] = None       # for Agent Weather: kind, name, version
+    without: Optional[tuple[str, str]] = None           # for Parallel Worlds: the rule to replay without, and its version
 
 
 STORIES = (
@@ -79,7 +80,7 @@ STORIES = (
           "meridian", "agent_weather", change=("provider", "relaybox", "2")),
     Story("default", "The invisible default", "Copperline was on the list every time. Why was it never chosen?",
           "A company rule allowed only the preferred supplier. Copperline's own record cannot show that rule.",
-          "meridian", "ghost_market", option="copperline"),
+          "meridian", "ghost_market", option="copperline", without=("preferred-supplier", "1")),
     Story("liar", "The confident liar", "The agent said that it chose the cheapest tool. Did it?",
           "The record contradicts it. Its complete list held one tool, so it compared no prices.",
           "copperline", "choice360", "copperline-shipping", "d-cheapest", "r-cheapest"),

@@ -2,7 +2,7 @@
 
 Each decision is replayed on its own, with one change. The replay stops at the fork: it
 says which options would have been open, never which one an agent would have used or how
-that would have ended. Which options were open, and which was used, comes from
+that would have ended. ``estimates`` may add shares over many decisions, where it earned that. Which options were open, and which was used, comes from
 ``ghosts.read_decision``, so the screens cannot disagree. A decision whose rule, price or
 options were not recorded is not replayed and is counted. Nothing here names a person,
 and nothing is stored.
@@ -10,7 +10,7 @@ and nothing is stored.
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Iterator, Literal, Optional
@@ -18,6 +18,7 @@ from typing import Any, Iterator, Literal, Optional
 from intelligence.agent_behavior.decisions import project_decisions
 from intelligence.agent_behavior.facts import AgentFact
 from intelligence.agent_behavior.taxonomy import ECONOMIC_EVENTS
+from intelligence.agent_choice.estimates import estimate
 from intelligence.agent_choice.ghosts import CODE, moment, read_decision
 
 CAUSAL_CLAIM = "counterfactual_estimate"
@@ -26,6 +27,7 @@ MAX_CHOICES = 200
 LIMIT_CODES = frozenset({"amount_limit_exceeded", "amount_over_limit", "budget_exceeded", "max_amount_exceeded", "over_budget",
                          "over_limit", "spend_limit_exceeded", "spending_limit_exceeded"})
 _STATES = ("unchanged", "contestable", "narrowed", "closed", "not_replayable", "not_about_spending")
+_ROLES = ("used", "opened", "shut", "stayed")
 _UNRECORDED = ("options_not_recorded", "rule_not_recorded", "price_not_recorded")
 
 
@@ -117,6 +119,8 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
     """Every decision of the window with one change to its rules. ``counts`` adds up to the decisions."""
     counts, unrecorded, opened = Counter(), Counter(), Counter()
     changed, evidence, seen = [], [], 0
+    past, contested = [], []
+    fork: dict[str, Counter] = defaultdict(Counter)
     for envelope, group, read in _decisions(facts, start, end, agent, earlier):
         seen += 1
         evidence += envelope["evidence"]
@@ -127,6 +131,7 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
         options, used = read["options"], read["winner"]
         blocked = {ghost["option"] for ghost in read["dropped"] if ghost["kind"] == "blocked"}
         before = [name for name in options if name not in blocked]
+        past.append({"at": read["at"], "agent": read["agent"], "open": before, "used": used})
         by_id = {f.event_id: f for f in group}
         stops = {target: [by_id[ref] for ref in refs] for target, refs in envelope["opportunity"]["blocked"].items()}
         try:
@@ -144,6 +149,11 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
             continue
         new = [name for name in after if name not in before]
         opened.update(new)
+        for name in {*before, *after}:
+            fork[name].update({"used": name == used, "opened": name in new, "shut": name not in after,
+                               "stayed": name != used and name in before and name in after})
+        if state == "contestable":
+            contested.append({"agent": read["agent"], "open": after})
         changed.append({
             "decision_ref": read["decision_ref"], "agent": read["agent"], "run": read["run"], "at": read["at"], "state": state, "used": used,
             "open_before": before, "open_after": after, "opened": new, "shut": [name for name in before if name not in after],
@@ -153,8 +163,12 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
         "causal_claim": CAUSAL_CLAIM, "state": "observed" if seen else "unknown" if truncated else "not_observed",
         "counts": {"decisions": seen, **{state: counts[state] for state in _STATES}},
         "not_replayable": {reason: unrecorded[reason] for reason in _UNRECORDED},
+        # What each option was in the decisions that the change touches, and would have been.
         "opened": [{"option": name, "decisions": count} for name, count in sorted(opened.items(), key=lambda item: (-item[1], item[0]))][:MAX_CHOICES],
+        "fork": [{"option": name, **{role: count[role] for role in _ROLES}} for name, count in sorted(
+            fork.items(), key=lambda item: (-item[1]["opened"], -item[1]["shut"], -item[1]["used"], -item[1]["stayed"], item[0]))][:MAX_CHOICES],
         "decisions": changed[:limit], "decisions_total": len(changed),
+        "estimate": estimate(past, contested),
         "evidence": {"facts": len(evidence), "digest": hashlib.sha256("\n".join(sorted(evidence)).encode()).hexdigest()},
     }
 

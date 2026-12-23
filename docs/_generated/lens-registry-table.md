@@ -31,6 +31,7 @@ Composable viewing frames a projection applies over canonical Aether truth — o
 | `narrative` | overlay | standard | narrative | `agent`, `entity`, `episode`, `population`, `relationship`, `source` | `relative`, `window` |  |
 | `operational` | overlay | standard | operational | `cluster`, `connection`, `source` | `as_of`, `relative`, `window` |  |
 | `outcome` | overlay | standard | outcome | `campaign`, `entity`, `episode`, `population` | `compare`, `relative`, `window` |  |
+| `parallel_worlds` | overlay | standard | execution | `agent` | `window` |  |
 | `payment` | overlay | standard | payment | `entity`, `source` | `compare`, `relative`, `window` |  |
 | `policy` | overlay | standard | policy | `campaign`, `entity`, `population`, `source` | `as_of`, `relative`, `window` |  |
 | `population` | overlay | standard | population | `cluster`, `entity`, `population` | `relative`, `window` |  |

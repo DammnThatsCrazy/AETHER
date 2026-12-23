@@ -8,13 +8,14 @@ import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
 import { AgentWeather } from '@aether-app/features/agent-weather';
 import { GhostMarket } from '@aether-app/features/ghost-market';
+import { ParallelWorlds } from '@aether-app/features/parallel-worlds';
 import { FlightWorkspace } from './flight-workspace';
 import { useExploreGraphRead } from './explore-read';
 import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
 /**
  * Graph (`/explore`; Claude Design handoff: Aether Explore → Graph, Aether
- * Graph Trace). One route, six views chosen by `?view=`:
+ * Graph Trace). One route, seven views chosen by `?view=`:
  *
  * - default: the network view — toolbar, principal cards, inspector, path strip;
  * - `view=trace`: the flow, globe, lenses and replay, scoped to `entity` when
@@ -27,7 +28,10 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
  * - `view=ghosts`: Ghost Market, the options that agents could see and did not
  *   use (`option`, `kind` and `agent` narrow it). It never reads the graph;
  * - `view=weather`: Agent Weather, what agents' tasks shared (`kind`, `name` and
- *   `version` open one change). It never reads the graph.
+ *   `version` open one change). It never reads the graph;
+ * - `view=worlds`: Parallel Worlds, past decisions replayed with one recorded rule
+ *   changed (`change` and what it names, or a saved `recipe`). It never reads the
+ *   graph and changes no real rule.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -79,6 +83,7 @@ export function ExplorePage() {
   }
   if (view === 'ghosts') return <GhostMarket />;
   if (view === 'weather') return <AgentWeather />;
+  if (view === 'worlds') return <ParallelWorlds />;
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }
 

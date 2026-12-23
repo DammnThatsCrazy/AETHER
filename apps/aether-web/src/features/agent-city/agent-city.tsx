@@ -4,6 +4,7 @@ import { Button, DataTable, EmptyState, ErrorState, LoadingState, formatDateTime
 import { pageOf } from '../choice-360/api';
 import { weatherOf } from '../agent-weather';
 import { ghostsOf } from '../ghost-market';
+import { worldsOf } from '../parallel-worlds';
 import { fetchCity, type City, type Story } from './api';
 import { Lanes, WORDS } from './lanes';
 import { HOUR, countsAt, hoursIn, marksAt, type Row } from './model';
@@ -101,7 +102,7 @@ function Company({ city }: { readonly city: City }) {
 /** Asks first, so the visitor can look at the evidence before reading the answer. */
 function StoryCard({ story }: { readonly story: Story }) {
   const [shown, setShown] = useState(false);
-  const { decision, ghosts, weather } = story;
+  const { decision, ghosts, weather, worlds } = story;
   const evidence = decision ? pageOf({ decisionRef: decision.ref, agent: decision.agent, run: decision.run })
     : ghosts ? ghostsOf(ghosts.option) : weather ? weatherOf(weather) : null;
   return (
@@ -112,6 +113,7 @@ function StoryCard({ story }: { readonly story: Story }) {
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <Button variant="secondary" size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide the answer' : 'Show the answer'}</Button>
         {evidence && <Link className="underline hover:no-underline" to={evidence}>Look at the evidence</Link>}
+        {worlds && <Link className="underline hover:no-underline" to={worldsOf(worlds)}>Replay it without the rule</Link>}
       </div>
     </article>
   );
