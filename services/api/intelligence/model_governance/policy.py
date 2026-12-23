@@ -123,17 +123,20 @@ def is_fail_closed(model_id: str) -> bool:
 def inference_enforcement(model_id: str, *, override: Optional[bool] = None) -> bool:
     """Resolve whether the inference gate blocks (vs. records evidence only).
 
-    Precedence:
-      1. explicit ``override`` argument (tests / callers),
-      2. ``ML_INFERENCE_POLICY_ENFORCE=true`` process env (operator switch),
-      3. the model's registry ``fail_closed_required`` flag.
+    Precedence (config/governance_domains.yaml ``policy_precedence``):
+      1. a fail-closed model (registry ``fail_closed_required``) always
+         enforces: no argument, flag or entitlement lowers it,
+      2. explicit ``override`` argument (tests / callers),
+      3. ``ML_INFERENCE_POLICY_ENFORCE=true`` process env (operator switch;
+         it can only raise enforcement).
 
-    Default is evidence-only so enabling the gate never breaks live inference
-    before consent plumbing is wired end-to-end; sensitive models still fail
-    closed via (3).
+    Default is evidence-only for other models so enabling the gate never breaks
+    live inference before consent plumbing is wired end-to-end. A missing
+    consent is still recorded as a denied decision in that mode. Fences block
+    in every mode (see the inference gate).
     """
+    if is_fail_closed(model_id):
+        return True
     if override is not None:
         return override
-    if os.getenv("ML_INFERENCE_POLICY_ENFORCE", "false").lower() in ("true", "1"):
-        return True
-    return is_fail_closed(model_id)
+    return os.getenv("ML_INFERENCE_POLICY_ENFORCE", "false").lower() in ("true", "1")

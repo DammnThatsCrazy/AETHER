@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:34a976d62f948b7ba724b6e03ed34edce3a3a8441255649d6299801373c51b2b"
+  "scripts/production_status.py": "sha256:9e31f4ff58619dd34d44de9c9feb739baf979cf6411deb46556d6852dfdf37fa"
 ---
 
 # Before / After Productization Report

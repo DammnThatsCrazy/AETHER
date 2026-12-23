@@ -12,8 +12,8 @@ toc_depth: 2
 source_files: [services/api/ingestion/export/service.py, services/api/ingestion/export/routes.py, services/api/repositories/artifacts.py, services/api/governance/security/export_governance.py]
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
-  "services/api/ingestion/export/routes.py": "sha256:a8aab800e0dc0e9af0d6e9a6e31671faf76e9696379f0427427039b3a242e049"
-  "services/api/ingestion/export/service.py": "sha256:f9c6424034f1afc4f1d53e2b806c426a8b74e081bc87c41c443d50d746c8132f"
+  "services/api/ingestion/export/routes.py": "sha256:64d67884ee3d0bad75f1c54a51e7145bf8012e1303b0313c3de48fa18fc0d9a7"
+  "services/api/ingestion/export/service.py": "sha256:98cfcc44e32d344de81a14eaa1a693b2c5b92fee31d8cd0aef97e8ed2dbd84fd"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
@@ -74,6 +74,12 @@ a dead worker's lease is swept and the job requeues (at-least-once). A terminal
   the job stays `failed` and no download is offered. Do NOT hand-serve the row;
   re-request the export, and if it recurs escalate — the artifact store is
   suspect.
+- `revoked_during_generation: ...` — the tenant raised a fence or an erasure
+  was requested while the export ran. Nothing was written. Re-request: the new
+  job runs under the new fences and after the erasure.
+- `revocation_epoch_unreadable: ...` — the job could not tell whether a
+  revocation happened, so it refused to start. Check the
+  `governance_revocation_epochs` store, then re-request.
 
 ### `POST /v1/exports` returns 403
 `authorize_create` denied it. Causes: the caller lacks `export`/`admin`
@@ -92,6 +98,13 @@ not isolation being bypassed.
   expiry sweep. Re-request.
 - **404 `export artifact`** — no artifact with that id for this tenant. Confirm
   the id and that the generating job actually succeeded.
+
+### Download returns 409 "Generate it again"
+The artifact was built before the tenant raised a fence or before an erasure
+request, so it may hold data that can no longer leave. This is expected and must
+not be worked around. Re-request the export. A **503 "export freshness cannot be
+checked"** means the revocation epoch store is unreadable; the download stays
+refused until it is readable again.
 
 ### Tenant reports an artifact "disappeared"
 Artifacts have a 7-day TTL. The `export.expire_sweep` job (and the supervised

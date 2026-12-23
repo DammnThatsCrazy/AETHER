@@ -29,6 +29,21 @@ in-memory (no backup needed); staging/production back the managed services.
 2. Validate tenant isolation + audit-ledger integrity post-restore.
 3. Reconcile billing/usage windows; re-run data-quality checks.
 4. Confirm retention + legal-hold metadata survived the restore.
+5. **Re-apply erasures made after the restore point.** A restore brings back
+   rows of subjects whose erasure was requested after the snapshot. Their
+   erasure markers (`dsr_erasure_markers`) and the revocation epoch live in
+   the same database, so they are rolled back too. Before reopening ingestion
+   or exports, resubmit every erasure request made after the restore point,
+   taking them from the `DATA_SUBJECT_REQUEST` event stream or from audit
+   exports in object storage. Each resubmission writes its markers and
+   advances the tenant's revocation epoch again, which refuses exports built
+   before it. Account deletions completed after the restore point must be
+   re-run the same way; their receipts (`account_deletion.receipt` in the
+   audit ledger) list the tenants.
+
+   **Open gap:** no erasure log is kept outside the primary database, so this
+   step depends on the event stream's retention and on manual work. It is
+   tracked as PC-06 in the governance reconciliation.
 
 ## Retention coupling
 

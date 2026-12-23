@@ -197,8 +197,28 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
             error=f"no exporter registered for {export_type!r}",
         )
 
+    # PC-05: note the revocation epoch this export is built under. A fence
+    # raise or erasure request during generation fails the job (below), and one
+    # after it makes the artifact refuse download.
+    from governance.policy.revocation_epoch import (
+        RevocationEpochError,
+        StaleAfterRevocation,
+        revocation_epochs,
+    )
+
+    try:
+        built_under = await revocation_epochs.current(ctx.tenant_id)
+    except RevocationEpochError as exc:
+        return JobOutcome(status="failed", result={}, error=f"revocation_epoch_unreadable: {exc}")
+
     result = await exporter(ctx.tenant_id, params)
     await ctx.heartbeat()
+
+    try:
+        await revocation_epochs.assert_fresh(ctx.tenant_id, built_under)
+    except (StaleAfterRevocation, RevocationEpochError) as exc:
+        metrics.increment("export_revoked_during_generation_total", labels={"export_type": export_type})
+        return JobOutcome(status="failed", result={}, error=f"revoked_during_generation: {exc}")
 
     # WO-01: with RIGHTS_EXPORT_ROLLOUT=enforce, a source denied the export use
     # (or undecidable) stops the export before any artifact is written.
@@ -223,6 +243,7 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
         columns=columns or None,
         per_source=result.per_source or None,
     )
+    manifest["revocation_epoch"] = built_under
     expires_at = (
         datetime.now(timezone.utc) + timedelta(days=DEFAULT_ARTIFACT_TTL_DAYS)
     ).isoformat()

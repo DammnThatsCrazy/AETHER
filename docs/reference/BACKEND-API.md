@@ -49,14 +49,14 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:dfe10311f96c7a6aa56cf31ba8c55a44a3699f5698076bb3c4a4979f770645a5"
+  "services/api/governance/": "sha256:c82adc5b9c972c627f7f836e6bbf45581ce54dd282b468f1a59db0c79fd822f8"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
-  "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:ad0ffe885fed06cc3a254c1ae13957bbebe38e1a5437fea3b1c998718f8c0f30"
+  "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
+  "services/api/intelligence/": "sha256:eeb0ec7c777f36add5d5972c5fffbe4090e7b33c5393974c0e23aa0d701f4a50"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
+  "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
   "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -932,6 +932,26 @@ or `fence_unavailable`).
 `effective_fence` shows tenant-wide raises. Raises for a single surface are
 listed in `overrides`.
 
+### GET /v1/policy/posture
+
+**Permission**: `read`. The calling tenant's privacy posture, built from the
+governing registries:
+
+- `data_boundaries`: the same rows as `GET /v1/policy/fences`;
+- `revocation`: `{readable, any_revocation}`. This says whether any fence
+  raise or erasure has advanced the tenant's revocation epoch.
+  `readable: false` means the state could not be read; it is never guessed;
+- `purposes`: purpose, data categories, opt-in, retention days, erasure scope
+  and behavior on revocation, from the consent registry;
+- `subprocessors`: from `config/privacy_processing.yaml`. Region and transfer
+  mechanism read `unconfirmed` until the owner confirms them;
+- `frameworks`: each framework's state from `compliance_posture`
+  (`not_pursued`, `pre_positioning`, `mechanisms_in_place_not_assessed`);
+- `policy_precedence`, `roles`, `open_items`, and the disclaimers.
+
+It never states a certification. The same tenant-independent content renders
+as the trust pack (`npm run compliance:trust-pack`).
+
 ### PUT /v1/policy/fences/{data_category}
 
 **Permission**: `consent:manage` (admins hold every permission). Body:
@@ -953,7 +973,9 @@ are never linked. ML inference: `POST /v1/ml/predict` and `/v1/ml/predict/batch`
 answer **403** (`inference_denied:fence_blocked:<fence>:model_inference:<category>`)
 when the tenant raised a category the model reads (its registry
 `inference_data_categories`) to `electric` or `vault`, even when consent
-enforcement is evidence-only. Feature generation: `POST /v1/semantic/observations`
+enforcement is evidence-only. A model the registry marks `fail_closed_required`
+answers **403** on missing consent whatever the caller or a flag says
+(`policy_precedence` in `config/governance_domains.yaml`). Feature generation: `POST /v1/semantic/observations`
 (and the event worker and replay) records a fenced event as a content-free
 `abstained` observation whose `abstention_reason` names the fence. Semantic memory, context-card
 and embedding writes answer **403** `fence_blocked:<fence>:feature_generation:<category>`
@@ -3807,7 +3829,7 @@ the tenant-facing `/v1/events/replay` service above. The router is mounted in
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped with zero publishes. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`; even with the flag on, publishing is limited to an explicitly local, in-memory backend and fails closed as unavailable on hosted or durable backends. Per-row publish errors mark the run `partial`; reusing the same tenant and run ID with the same filters returns that cached result instead of silently publishing earlier rows again. This journal is process-local, not durable across restarts, and does not provide exactly-once delivery. |
+| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`; even with the flag on, publishing is limited to an explicitly local, in-memory backend and fails closed as unavailable on hosted or durable backends. Per-row publish errors mark the run `partial`; reusing the same tenant and run ID with the same filters returns that cached result instead of silently publishing earlier rows again. This journal is process-local, not durable across restarts, and does not provide exactly-once delivery. |
 | GET | `/v1/kyber/ingest/replay/status` | Gate state: `enabled` (the `AETHER_INGESTION_REPLAY_ENABLED` kill switch), the `source_service` label replayed events carry (`ingestion.replay`), and `dry_run_default`. |
 
 ### Operator ingestion observability & SDK version tiers (WS-E, v8.12.0)
@@ -6973,7 +6995,16 @@ repairs an already projected same-commit edge without adding a duplicate.
 |---|---|---|---|
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-url` | Short-TTL presigned PUT URL | `write`; requires `signed_transfers_enabled`. |
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-complete` | Server-side size/hash/prefix verification | `write`. |
-| GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. |
+| GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. An egress artifact made before a fence raise or an erasure request answers **409**; generate it again. |
+
+**Exports after a revocation.** A tenant fence raise or an erasure request
+advances the tenant's revocation epoch. An export artifact built under an older
+epoch is refused: `GET /v1/exports/{artifact_id}/download` and the egress
+download URL answer **409** ("Generate it again"), and **503** when the epoch
+cannot be read. An export job whose epoch moves while it runs fails with
+`revoked_during_generation` and writes no artifact. Withdrawing consent does not
+advance the epoch: it stops later processing, which every new consent decision
+already enforces.
 
 ### Artifact history (read)
 

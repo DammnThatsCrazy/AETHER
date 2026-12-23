@@ -409,7 +409,9 @@ async def analytics_event_recorder(event: Event) -> None:
         tenant_id,
         user_id=record.get("user_id"),
         anonymous_id=record.get("anonymous_id"),
-        received_at=record.get("received_at") or record.get("occurred_at"),
+        # A replayed event is judged by its original receipt time (PC-06).
+        received_at=(payload.get("original_received_at")
+                     or record.get("received_at") or record.get("occurred_at")),
     ):
         metrics.increment("analytics_events_skipped_total", labels={"reason": "erased_subject"})
         return

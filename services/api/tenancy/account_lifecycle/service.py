@@ -48,6 +48,15 @@ def _parse_time(value: Any) -> datetime:
     return ensure_aware_utc(parsed)
 
 
+def receipt_digest(manifest: dict) -> str:
+    """sha256 of the erasure manifest, canonical JSON, without its own receipt."""
+    import json
+
+    body = {k: v for k, v in manifest.items() if k != "receipt"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class AccountLifecycleService:
     """Durable account-deletion workflow.
 
@@ -312,6 +321,9 @@ class AccountLifecycleService:
             "completed_with_unavailable_or_deferred_domains"
             if not manifest["fully_erased"] else "completed"
         )
+        manifest["receipt"] = await self._issue_receipt(
+            workflow, manifest, outcome=next_status, at=current,
+        )
         changes = {
             "status": next_status,
             "storage_results": {"domains": domains, "registry_version": 1},
@@ -323,6 +335,50 @@ class AccountLifecycleService:
             changes["failed_at"] = _iso(current)
         await self._workflow_repo.update_request(workflow_id, changes)
         return await self._get_required(workflow_id, tenant_id=tenant_id)
+
+    async def _issue_receipt(
+        self, workflow: dict, manifest: dict, *, outcome: str, at: datetime,
+    ) -> dict:
+        """Offboarding receipt (PC-06): a digest of the final erasure manifest,
+        recorded in the security audit ledger, which is retained after the
+        tenant's own rows are gone. The receipt says what was erased, retained,
+        unavailable or deferred; it never claims more than the manifest does.
+        """
+        digest = receipt_digest(manifest)
+        receipt = {
+            "sha256": digest,
+            "issued_at": _iso(at),
+            "outcome": outcome,
+            "completion": manifest.get("completion"),
+            "fully_erased": manifest.get("fully_erased"),
+            "ledger_recorded": False,
+        }
+        try:
+            from governance.security.audit_ledger import audit_ledger
+
+            await audit_ledger.record(
+                actor_id="account_lifecycle",
+                actor_type="system",
+                event_type="account_deletion.receipt",
+                resource_type="account_deletion",
+                action="offboard",
+                outcome="allowed" if outcome == DeletionStatus.COMPLETED.value else "failed",
+                tenant_id=workflow.get("tenant_id"),
+                resource_id=workflow.get("id"),
+                metadata={
+                    "receipt_sha256": digest,
+                    "completion": manifest.get("completion"),
+                    "fully_erased": manifest.get("fully_erased"),
+                    "domain_status": {
+                        name: item.get("status")
+                        for name, item in (manifest.get("domains") or {}).items()
+                    },
+                },
+            )
+            receipt["ledger_recorded"] = True
+        except Exception as exc:  # noqa: BLE001 - never block an erasure on audit plumbing
+            logger.error("offboarding receipt not written to the audit ledger: %s", exc)
+        return receipt
 
     async def _revoke_credentials(self, tenant_id: str, domains: dict[str, dict]) -> None:
         from tenancy.auth.sessions import (

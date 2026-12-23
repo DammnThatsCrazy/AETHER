@@ -12,7 +12,8 @@ since_version: 0.1.0
 
 This page reconciles the
 [Universal Governance, Trust & Continuous Assurance Blueprint](README.md)
-against the repository as of 2026-12-22, on the `development` branch. It covers
+against the repository as of 2026-12-22, on the `development` branch, and was
+updated on 2026-12-23 with the status of every work package (section 6). It covers
 the registries and governance paths named below. It is not an exhaustive audit.
 Each finding says whether it was **fixed in this change**, is **recorded for a
 work package**, or is **a deliberate decision**.
@@ -21,8 +22,8 @@ work package**, or is **a deliberate decision**.
 
 | Inventory | Shape | Runtime-wired | Disposition |
 | --- | --- | --- | --- |
-| `config/control_catalog.yaml` | 6 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum | Validated by `scripts/release/check_foundation.py` | **Canonical control registry.** Every control now declares `governance_domains`. Moves to multidimensional assurance in PC-02. |
-| `scripts/compliance/readiness.py` | 18 controls as Python tuples (`AC-*`, `AU-*`, `SC-*`, `DM-*`, …), a single readiness value, evidence path | Read by `npm run compliance:*` and cited by `scripts/production_status.py` | **Legacy inventory.** Every control is mapped to a domain in `legacy_inventories` and scheduled to fold into the catalog (PC-02). The validator fails if a control loses its mapping or its evidence path. |
+| `config/control_catalog.yaml` | 24 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum, and an `assurance` block on the seven dimensions | Validated by `scripts/release/check_foundation.py` and `scripts/validate_governance_domains.py` | **Canonical control registry.** Every control declares `governance_domains` and its assurance per dimension. The level (A0 to A4) is derived by `scripts/compliance/assurance.py`, never stored. |
+| `scripts/compliance/readiness.py` | A view over the catalog: status, derived assurance level, evidence presence and the P0 controls that block any aggregate | Read by `npm run compliance:*` and cited by `scripts/production_status.py` | **Folded (PC-02).** Its 18 controls moved into the catalog with the same IDs and `legacy_source` set. The validator fails if a folded control leaves the catalog, changes its domains, or the script holds its own list again. |
 | `services/compliance/` | A standalone package split by framework (`gdpr/`, `soc2/`), with its own consent, DSR, breach, RoPA, trust criteria, gap analysis, and continuous monitor | Not imported by `services/api`. Not a classified runtime service. | **Recorded for PC-02 / PC-14.** This is the "separate system per framework" pattern the blueprint avoids. Its GDPR consent and DSR logic overlaps `services/api/governance/consent/` and `dsr_propagation/`. Its SOC 2 control modules overlap the catalog. Keep any useful mappings as framework mappings on catalog controls, then retire the parallel engine through the debt retirement ledger. No code was removed in this change. |
 
 ### Defect fixed: implemented claims without evidence
@@ -66,15 +67,15 @@ controls are enforced or verified in any environment.
 | INV-LEAST-PRIVILEGE | RBAC, scoped service credentials (TRUST-CRED-02), Kyber operator gate | Unit tests | Agent grants not yet tied to a control |
 | INV-PURPOSE-LIMITATION | Consent registry, signal-use matrix | Unit tests | Purpose does not yet survive past projection and export (PC-07) |
 | INV-PROVENANCE | Truth levels, projection registry, evidence manifests | Partial | No rule that "authoritative needs evidence" across all 360s |
-| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation | Unit tests | Backup restore and replay reconciliation not proven (PC-06) |
+| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation; replay checks the fence at the event's original time (PC-06) | Unit tests | Replay closed. A restore can still bring back erased rows: the erasure log lives only in the primary database (see `docs/operations/BACKUP-RESTORE.md`, step 5) |
 | INV-OBSERVATION-ONLY | ADR-012; commerce control plane retired | Authority tests | None recorded |
 | INV-INTELLIGENCE-FIDELITY | Root architecture truth levels L0+ | Partial | Not checked on every projection |
-| INV-REVOCATION | Session revocation (TRUST-SESSION-01), consent withdrawal | Unit tests | Long-running jobs and pending exports are not reauthorized (PC-05) |
-| INV-AUDITABILITY | Audit event ledger, chain verifier | Unit tests | Sensitive operations not enumerated |
+| INV-REVOCATION | Session revocation (TRUST-SESSION-01); per-tenant revocation epoch advanced by fence raises and erasure (PC-05) | Unit tests | Exports and egress built before a revocation are refused. Withdrawing consent and tenant offboarding do not advance the epoch yet |
+| INV-AUDITABILITY | Audit event ledger, chain verifier; `sensitive_operations` in `config/governance_domains.yaml` (PC-13) | Unit tests; CI check that the list matches both engines' code sets | The ledger's hash chain lives in the primary database; no write-once copy (PC-03) |
 | INV-DATA-MINIMIZATION | Privacy manifests, SDK scope | Partial | No collection-time check against classification |
 | INV-DEPLOYMENT-INTEGRITY | Deployment profiles, Terraform resource contracts, staging reconcile | CI and staging workflows | No comparison of declared and effective policy (PC-10) |
-| INV-EVIDENCE-INTEGRITY | `check_foundation.py` (no `externally_assessed`); `validate_governance_domains.py` (legacy evidence paths) | **CI lane check, added in this change** | Catalog evidence freshness not enforced (PC-13) |
-| INV-POLICY-PRECEDENCE | Entitlements, capability overlays | Not proven | Need a test that a flag or entitlement cannot override a restriction (PC-04) |
+| INV-EVIDENCE-INTEGRITY | `check_foundation.py` (no `externally_assessed`); `validate_governance_domains.py` (assurance, freshness); `scripts/compliance/record_evidence.py` | CI lane check | Freshness is enforced (PC-13), but no control has current evidence recorded yet |
+| INV-POLICY-PRECEDENCE | `policy_precedence` in `config/governance_domains.yaml`: fence, consent, access, entitlement (PC-04) | `tests/unit/test_policy_precedence.py` | Proven for fences and fail-closed models. Fixed a path where `enforce=False` could relax a fail-closed model |
 | INV-SURFACE-ISOLATION | Tenant surface registry, cross-surface policy (`FEATURE_TENANT_SURFACES`) | Unit tests | Joins across surfaces in derived intelligence (PC-07) |
 
 ## 4. Vocabulary alignment decisions
@@ -103,17 +104,49 @@ controls are enforced or verified in any environment.
 | Legacy evidence paths corrected; `implemented_without_evidence` reported | `scripts/compliance/readiness.py` |
 | Data-boundary fences: category floors checked against the signal-use matrix; compliance posture limited to honest states | `config/governance_domains.yaml` (`data_boundaries`, `compliance_posture`), [data-boundaries.md](data-boundaries.md) |
 | Tenant fence override, enforced in the consent policy engine (which also gives the matrix's use flags their first runtime reader) | `services/api/governance/policy/fences.py`, `engine.py`, `routes.py` (`/v1/policy/fences`), `tests/unit/test_tenant_fence_overrides.py` |
+| One control registry with derived assurance levels (PC-02) | `config/control_catalog.yaml` (`assurance`), `scripts/compliance/assurance.py`, `scripts/compliance/readiness.py` (view) |
+| GDPR article mapping on every control; records of processing and subprocessors (PC-14, PC-12, PC-09) | `config/control_catalog.yaml` (`gdpr_article_mapping`), `config/privacy_processing.yaml`, `scripts/validate_privacy_processing.py` |
+| Policy precedence proven by test (PC-04) | `config/governance_domains.yaml` (`policy_precedence`), `tests/unit/test_policy_precedence.py` |
+| Revocation reaches exports and egress (PC-05) | `services/api/governance/policy/revocation_epoch.py`, export and data-exchange download checks |
+| Replay honors erasure; offboarding receipts (PC-06) | `ingestion/ingestion/replay.py`, `tenancy/account_lifecycle/service.py` (`receipt`) |
+| Evidence freshness, recorder, sensitive operations (PC-13) | `config/governance_domains.yaml` (`evidence_freshness`, `sensitive_operations`), `scripts/compliance/record_evidence.py` |
+| Tenant privacy posture and trust pack (PC-15) | `GET /v1/policy/posture`, `services/api/governance/policy/posture.py`, `scripts/compliance/trust_pack.py` |
 
-## 6. Next reconciliation steps
+## 6. Work-package status (2026-12-23)
 
-1. **PC-02:** fold the 18 legacy controls into `config/control_catalog.yaml`
-   with multidimensional assurance fields. Then retire
-   `scripts/compliance/readiness.py`, or turn it into a view over the catalog.
-2. **PC-02 / PC-14:** decide what happens to `services/compliance/`. Keep its
-   framework mappings as catalog references and record the retirement in
-   `config/debt_retirement_ledger.yaml`.
-3. **PC-01:** add owner, classification, and lifecycle fields to each
-   `inventory_sources` entry that lacks them, and propose a machine-readable
-   source for organizational assets.
-4. **PC-04:** decide between the two policy engines, and add the
-   policy-precedence test.
+"Done" means the package's lean slice is built and tested. It does not mean
+any framework is met: nothing here is audited, and no control has current
+evidence recorded yet.
+
+| Package | State | What exists | What is still open |
+| --- | --- | --- | --- |
+| PC-00 CI, promotion, privileged agents | **Partial** | All 28 workflows declare `permissions:`; `.github/CODEOWNERS`; deploy workflows use GitHub environments | Every action is pinned by tag (`@v4`), not by commit SHA. No Dependabot or Renovate config. Branch protection cannot be read from the repo |
+| PC-01 Inventory | **First pass** | This page; `inventory_sources` in the registry | Owner, classification and lifecycle on every source; an organizational-asset source |
+| PC-02 One control registry | **Done** | 24 controls with seven-dimension assurance; `readiness.py` is a view | Evidence on every control |
+| PC-03 Audit integrity and isolation | **Partial** | Hash-chained audit ledger and chain verifier; `isolation_verifier.py` | No write-once copy of the ledger (no object-lock storage anywhere in the repo); no live isolation evidence per environment |
+| PC-04 Policy precedence | **Done** | Ordered precedence, proven by test | The two engines stay separate by decision; both must allow |
+| PC-05 Revocation | **Done (exports, egress)** | Revocation epoch | Consent withdrawal and offboarding do not advance it; long-running ML jobs are not checked |
+| PC-06 Non-resurrection | **Partial** | Replay honors erasure; offboarding receipts | Restore from backup: the erasure log is only in the primary DB |
+| PC-07 Derived data | **Not started** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality` | Export manifests do not carry purpose; no per-viewer redacted views |
+| PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference | Agent credential expiry and MCP operation review are not tied to a control |
+| PC-09 Processing records | **Drafted** | `config/privacy_processing.yaml` | Regions and transfer mechanisms unconfirmed; controller retention unset |
+| PC-10 Deployment and sovereignty | **Not started** | `config/deployment_profiles.yaml` (regions declared) | No comparison of declared and effective policy |
+| PC-11 Supply chain and resilience | **Partial** | `npm audit` and `pip-audit` in `make` targets; CycloneDX SBOM in the release hardening gate | `npm run security:deps` ignores its own failures; SBOM only on release; secret scan reports fixture findings on main and runs only on main and nightly |
+| PC-12 Subprocessors | **Drafted** | Register with a CI check that SDK imports are declared | Owner and counsel confirmation |
+| PC-13 Evidence | **Done (mechanism)** | Freshness rule, recorder, sensitive operations | Record evidence through reviewed PRs |
+| PC-14 Framework mapping | **Done (GDPR)** | `gdpr_article_mapping` on every control | SOC 2 criteria mapping; `services/compliance/` retirement by 2027-06-30 |
+| PC-15 Posture and trust pack | **Done** | Tenant posture route and generated trust pack | Legal review of the DPA template before sharing externally |
+
+## 7. Next reconciliation steps
+
+1. **Evidence.** Fix the secret-scan fixture findings, then record evidence for
+   the P0 controls with `scripts/compliance/record_evidence.py` through reviewed
+   PRs. Until then, every P0 control blocks any aggregate claim.
+2. **PC-00.** Pin actions by commit SHA and add a dependency update config.
+3. **PC-03 and PC-06.** Keep a write-once copy of the audit ledger and of the
+   erasure log outside the primary database, so a restore cannot bring back
+   erased data or lose the audit trail.
+4. **PC-05.** Advance the revocation epoch on consent withdrawal and offboarding.
+5. **PC-07.** Carry purpose into export manifests.
+6. **PC-10.** Compare declared deployment profiles with the deployed state.
+7. **PC-09 and PC-12.** Owner and counsel confirm regions and transfer mechanisms.

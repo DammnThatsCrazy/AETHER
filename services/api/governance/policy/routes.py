@@ -48,7 +48,24 @@ async def list_fences(request: Request) -> dict:
     """Each data category's floor, the tenant's raises, and the effective fence."""
     actor = tenant_actor(request)
     request.state.tenant.require_permission("read")
-    overrides = await fence_resolver.list_overrides(actor.tenant_id)
+    rows = await _fence_rows(actor.tenant_id)
+    return {"fences": rows, "count": len(rows)}
+
+
+@router.get("/posture")
+async def privacy_posture(request: Request) -> dict:
+    """The calling tenant's privacy posture (PC-15): its data boundaries, the
+    purposes and retention governing its data, whether a revocation has touched
+    its exports, Aether's subprocessors and the honest framework states."""
+    from governance.policy.posture import tenant_posture
+
+    actor = tenant_actor(request)
+    request.state.tenant.require_permission("read")
+    return await tenant_posture(actor.tenant_id, fence_rows=await _fence_rows(actor.tenant_id))
+
+
+async def _fence_rows(tenant_id: str) -> list[dict]:
+    overrides = await fence_resolver.list_overrides(tenant_id)
     categories = sorted({s.get("data_category") for s in matrix._index().values()})
     rows = []
     for cat in categories:
@@ -66,7 +83,7 @@ async def list_fences(request: Request) -> dict:
                 for o in raises
             ],
         })
-    return {"fences": rows, "count": len(rows)}
+    return rows
 
 
 @router.put("/fences/{data_category}")

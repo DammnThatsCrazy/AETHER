@@ -336,8 +336,11 @@ AREAS: list[Area] = [
         4,
         "API-key + JWT auth (RS256 in production), role + permission RBAC, column- and "
         "query-level tenant isolation with dedicated tests, consent + DSR with audit "
-        "export. 14/18 controls implemented + VM-dep-audit and VM-secret-scan now CI-gated; "
-        "4 controls documented-only (IR, PR, PT, TM); no external certification.",
+        "export. One control catalog (config/control_catalog.yaml): 24 controls, 19 "
+        "implemented, 5 designed only (IR, PR, PT, TM, COST-LEAN-01), assurance levels "
+        "derived per control; no control has current evidence yet, and VM-secret-scan's "
+        "evidence is invalid (the scanner reports test-fixture false positives on main); "
+        "no external certification.",
         [
             "services/api/shared/auth/auth.py",
             "services/api/governance/security/retention.py",
@@ -345,6 +348,7 @@ AREAS: list[Area] = [
             "services/api/ingestion/ingestion/batch.py",
             "tests/unit/test_tenant_isolation.py",
             "scripts/compliance/readiness.py",
+            "config/control_catalog.yaml",
             "services/api/tests/security/",
             "scripts/security/secret_scan.py",
         ],

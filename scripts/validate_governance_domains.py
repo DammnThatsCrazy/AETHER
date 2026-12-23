@@ -31,10 +31,12 @@ Usage:
 from __future__ import annotations
 
 import importlib.util
+from datetime import datetime, timezone
 import json
+import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
@@ -132,10 +134,15 @@ def _validate_posture(reg: dict[str, Any], errors: list[str]) -> None:
     for row in reg.get("compliance_posture") or []:
         if row.get("state") not in states:
             errors.append(f"posture {row.get('framework')}: unknown state {row.get('state')!r}")
+        extra = set(row) - {"framework", "state", "note"}
+        if extra:
+            # A comma inside an unquoted flow-mapping note splits it into keys.
+            errors.append(f"posture {row.get('framework')}: unexpected keys {sorted(extra)} (quote the note)")
 
 
-def validate(root: Path = ROOT) -> list[str]:
+def validate(root: Path = ROOT, *, now: Optional[datetime] = None) -> list[str]:
     errors: list[str] = []
+    now = now or datetime.now(timezone.utc)
     reg = _load_yaml(root, REGISTRY) or {}
 
     domains = _ids(reg.get("domains", []), errors, "domains")
@@ -195,9 +202,32 @@ def validate(root: Path = ROOT) -> list[str]:
         if status not in projection:
             errors.append(f"{catalog_path}:{cid}: status {status!r} has no legacy_status_projection")
 
+    catalog_controls = {c.get("control_id"): c for c in catalog.get("controls", []) or []}
+    _validate_assurance(root, reg, catalog_controls, catalog_path, errors)
+    _validate_freshness(root, reg, catalog_controls, catalog_path, now, errors)
+    _validate_sensitive_operations(root, reg, errors)
+
     for legacy in reg.get("legacy_inventories", []):
         rel = legacy.get("path", "")
         mapping = legacy.get("control_domains") or {}
+        if legacy.get("status") == "folded":
+            # Folded into the catalog: the controls must live there now, with the
+            # same domains, and the legacy file must not hold its own copy again.
+            for cid, domains in mapping.items():
+                control = catalog_controls.get(cid)
+                if control is None:
+                    errors.append(f"legacy inventory {rel}: folded control {cid} is not in {catalog_path}")
+                    continue
+                if control.get("legacy_source") != rel:
+                    errors.append(f"{catalog_path}:{cid}: legacy_source must be {rel}")
+                if sorted(control.get("governance_domains") or []) != sorted(domains):
+                    errors.append(f"{catalog_path}:{cid}: governance_domains differ from the folded mapping")
+            try:
+                if _legacy_controls(root, rel):
+                    errors.append(f"legacy inventory {rel}: folded, but still defines CONTROLS")
+            except Exception:  # noqa: BLE001 - a view that cannot be imported holds no copy
+                pass
+            continue
         try:
             controls = _legacy_controls(root, rel)
         except Exception as exc:  # noqa: BLE001 - report any import failure
@@ -217,6 +247,139 @@ def validate(root: Path = ROOT) -> list[str]:
     _validate_boundaries(root, reg, errors)
     _validate_posture(reg, errors)
     return errors
+
+
+_GDPR_ARTICLE = re.compile(r"Art\. \d{1,2}(\(\d\)(\([a-f]\))?)?")
+
+
+def _validate_freshness(
+    root: Path, reg: dict[str, Any], controls: dict[str, dict], catalog_path: str,
+    now: datetime, errors: list[str],
+) -> None:
+    """PC-13: evidence marked current must be younger than its frequency allows."""
+    rule = reg.get("evidence_freshness") or {}
+    limits = rule.get("max_age_days") or {}
+    if not limits:
+        errors.append(f"{REGISTRY}: evidence_freshness.max_age_days is required")
+        return
+    recorder = rule.get("recorder")
+    if not recorder or not (root / recorder).exists():
+        errors.append(f"{REGISTRY}: evidence_freshness.recorder missing: {recorder}")
+    for cid, control in controls.items():
+        where = f"{catalog_path}:{cid}"
+        frequency = control.get("frequency")
+        if frequency not in limits:
+            errors.append(f"{where}: frequency {frequency!r} has no evidence max age in {REGISTRY}")
+            continue
+        if (control.get("assurance") or {}).get("evidence") != "current":
+            continue
+        raw = control.get("last_evidence_at")
+        try:
+            at = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                raise ValueError("no timezone")
+        except ValueError:
+            errors.append(f"{where}: last_evidence_at {raw!r} is not a timezone-qualified ISO time")
+            continue
+        if at > now:
+            errors.append(f"{where}: last_evidence_at is in the future")
+        elif (now - at).days > int(limits[frequency]):
+            errors.append(
+                f"{where}: evidence is {(now - at).days} days old (limit {limits[frequency]} for "
+                f"{frequency}); record it again or set assurance.evidence to stale"
+            )
+
+
+def _code_set(root: Path, rel: str, name: str) -> Optional[set[str]]:
+    """The string members of a module-level frozenset/set literal, read with ast."""
+    import ast
+
+    try:
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return None
+    for node in tree.body:
+        targets = [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target.id]
+        if name not in targets or node.value is None:
+            continue
+        value = node.value
+        if isinstance(value, ast.Call) and value.args:
+            value = value.args[0]
+        if isinstance(value, (ast.Set, ast.List, ast.Tuple)):
+            return {e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+    return None
+
+
+def _validate_sensitive_operations(root: Path, reg: dict[str, Any], errors: list[str]) -> None:
+    """PC-13: the enumerated sensitive operations match each engine's code set."""
+    ops = reg.get("sensitive_operations") or {}
+    for engine in ("data_use", "access"):
+        entry = ops.get(engine) or {}
+        where = f"{REGISTRY}: sensitive_operations.{engine}"
+        found = _code_set(root, str(entry.get("source", "")), str(entry.get("code_set", "")))
+        if found is None:
+            errors.append(f"{where}: cannot read {entry.get('code_set')} from {entry.get('source')}")
+            continue
+        listed = set(entry.get("operations") or [])
+        for op in sorted(found - listed):
+            errors.append(f"{where}: {op} is sensitive in code but not listed")
+        for op in sorted(listed - found):
+            errors.append(f"{where}: {op} is listed but no longer sensitive in code")
+
+
+def _validate_assurance(
+    root: Path, reg: dict[str, Any], controls: dict[str, dict], catalog_path: str, errors: list[str]
+) -> None:
+    """Every control states its assurance honestly, consistent with its status."""
+    dims = reg.get("assurance_dimensions") or {}
+    for cid, control in controls.items():
+        where = f"{catalog_path}:{cid}"
+        a = control.get("assurance")
+        if not isinstance(a, dict):
+            errors.append(f"{where}: no assurance block")
+            continue
+        if set(a) != set(dims):
+            errors.append(f"{where}: assurance must state exactly {sorted(dims)}")
+            continue
+        for dim, value in a.items():
+            if value not in (dims.get(dim) or []):
+                errors.append(f"{where}: assurance.{dim} {value!r} is not one of {dims.get(dim)}")
+        if a.get("assessment") == "externally_assessed":
+            errors.append(f"{where}: externally_assessed can never be set from inside the repository")
+        status = control.get("status")
+        for dim, value in ((reg.get("legacy_status_projection") or {}).get(status) or {}).items():
+            if dim == "design":
+                ok = (a.get(dim) == "missing") == (value == "missing")
+            else:
+                ok = a.get(dim) == value
+            if not ok:
+                errors.append(f"{where}: status {status} needs assurance.{dim} {value}")
+        if status == "designed" and a.get("implementation") == "implemented":
+            errors.append(f"{where}: status designed cannot claim implementation implemented")
+        if a.get("verification") in ("ci", "live"):
+            validator = control.get("validator")
+            if not validator:
+                errors.append(f"{where}: verification {a['verification']} needs a validator")
+            else:
+                for token in str(validator).split():
+                    if "/" in token and not (root / token).exists():
+                        errors.append(f"{where}: validator path missing: {token}")
+        gdpr = control.get("gdpr_article_mapping")
+        if not isinstance(gdpr, list):
+            errors.append(f"{where}: gdpr_article_mapping must be a list (empty when none applies)")
+        else:
+            for article in gdpr:
+                if not _GDPR_ARTICLE.fullmatch(str(article)):
+                    errors.append(f"{where}: gdpr_article_mapping entry {article!r} is not 'Art. N' form")
+        if a.get("evidence") == "current":
+            refs = control.get("evidence_refs") or []
+            if not refs or not control.get("last_evidence_at"):
+                errors.append(f"{where}: evidence current needs evidence_refs and last_evidence_at")
+            for ref in refs:
+                if not (root / str(ref)).exists():
+                    errors.append(f"{where}: evidence_ref missing: {ref}")
 
 
 def main() -> int:

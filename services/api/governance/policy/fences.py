@@ -215,6 +215,12 @@ class FenceResolver:
             "reason": reason,
             "set_at": now_iso(),
         }
+        # Advance the revocation epoch first: exports built before this raise
+        # are refused at download (PC-05). If the advance fails, the raise is
+        # refused too, so nothing built before it slips through.
+        from governance.policy.revocation_epoch import revocation_epochs
+
+        await revocation_epochs.advance(tenant_id, reason="fence_raised", actor_id=actor_id)
         saved = await self._repo.insert(
             _override_id(tenant_id, data_category, tenant_surface_id), record
         )

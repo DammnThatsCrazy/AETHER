@@ -50,13 +50,18 @@ persists these unconditionally), and returns an `InferenceGateResult`.
 
 Enforcement precedence (`policy.inference_enforcement`):
 
-1. explicit caller `enforce=` override;
-2. `ML_INFERENCE_POLICY_ENFORCE=true` process env (operator switch);
-3. the model registry's `fail_closed_required` flag.
+1. the model registry's `fail_closed_required` flag: such a model always
+   enforces, and no caller argument, flag or entitlement lowers it;
+2. explicit caller `enforce=` override;
+3. `ML_INFERENCE_POLICY_ENFORCE=true` process env (operator switch; it can only
+   raise enforcement).
 
-Default is **evidence-only** so enabling the gate never breaks live inference
-before subject-consent plumbing is complete end-to-end; models flagged
-`fail_closed_required` in the ML registry still fail closed. When enforced and the
+Default for other models is **evidence-only**, so enabling the gate never breaks
+live inference before subject-consent plumbing is complete end-to-end. In that
+mode a missing consent is still recorded as a denied decision, and the result's
+`allowed` is false. A tenant fence blocks in every mode. The whole order is in
+`policy_precedence` in `config/governance_domains.yaml` and is tested by
+`tests/unit/test_policy_precedence.py`. When enforced and the
 subject is missing a required purpose, the route returns `403` and increments
 `ml_inference_consent_denied`. The `policy_decision_id` is echoed on the
 prediction response for traceability.

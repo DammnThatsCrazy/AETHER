@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Compliance-readiness inventory generator (readiness-only; not certification).
+"""Compliance-readiness view over the control catalog (readiness only; not certification).
 
-Maps existing platform controls to a readiness status + evidence pointers and
-prints a Markdown report. This is **pre-positioning / evidence mapping** — it
-does NOT assert SOC 2 / GDPR / FedRAMP compliance and is not legal advice. Any
-certification requires an external audit / authorized assessment.
+Reads ``config/control_catalog.yaml``, the one control registry, and prints each
+control's status, derived assurance level (A0..A4) and evidence pointers. This is
+**pre-positioning / evidence mapping**: it does NOT assert SOC 2, GDPR or
+FedRAMP compliance and is not legal advice. Any certification requires an
+external audit or authorized assessment.
 
-Legacy inventory: governed by config/governance_domains.yaml (each control maps
-to a GOV-xx domain) and scheduled to fold into config/control_catalog.yaml under
-work package PC-02. scripts/validate_governance_domains.py fails if a control
-here loses its domain mapping or its evidence path.
+The 18 controls this script used to hold in Python were folded into the catalog
+under work package PC-02 and keep their IDs (``legacy_source`` marks them).
 
 Usage:
   python scripts/compliance/readiness.py            # print report
@@ -22,34 +21,12 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent.parent
-
-# Backend source lives under this subtree; evidence paths are repo-root-relative
-# so (ROOT / evidence).exists() resolves correctly from `npm run compliance:*`.
-_BK = "services/api"
-_GOV = f"{_BK}/governance"
-
-# control_id -> (description, evidence path/doc, readiness)
-CONTROLS: list[tuple[str, str, str, str]] = [
-    ("AC-tenant-isolation", "Tenant isolation enforced + verifier", f"{_GOV}/security/isolation_verifier.py", "implemented"),
-    ("AC-rbac", "Role/permission access control", f"{_GOV}/security/access_control.py", "implemented"),
-    ("AC-break-glass", "Time-boxed operator break-glass + approval", f"{_GOV}/security/break_glass.py", "implemented"),
-    ("AU-audit-ledger", "Tamper-evident audit event ledger", f"{_GOV}/security/audit_ledger.py", "implemented"),
-    ("AU-export-governance", "Governed, integrity-hashed audit exports", f"{_GOV}/security/export_governance.py", "implemented"),
-    ("SC-secrets", "No secrets in logs/UI/exports; vault + sanitization", "docs/operations/SECRETS-MANAGEMENT.md", "implemented"),
-    ("SC-webhook-signing", "HMAC-signed webhooks + verification", f"{_GOV}/security/integration_security.py", "implemented"),
-    ("SC-rate-limit", "Per-plan rate limits + quota", f"{_BK}/shared/rate_limit", "implemented"),
-    ("DM-retention", "Data retention policies + audit-preserving deletion", f"{_GOV}/security/retention.py", "implemented"),
-    ("DM-data-requests", "DSR / data-request handling", f"{_GOV}/consent", "implemented"),
-    ("RE-reliability", "Service/pipeline/queue health, incidents, SLOs", f"{_GOV}/reliability", "implemented"),
-    ("DQ-data-quality", "Data quality + drift + contamination escalation", f"{_GOV}/data_quality", "implemented"),
-    ("VM-dependency-audit", "Dependency audit tooling — npm run security:deps gated in CI (advisory — reports vulns, never blocks)", "docs/operations/DEPENDENCY-AUDIT.md", "implemented"),
-    ("VM-secret-scan", "Secret scanning tooling — npm run security:secrets gated in CI (fail-closed — exits 1 on high-confidence secret)", "scripts/security/secret_scan.py", "implemented"),
-    ("IR-incident-response", "Incident response + tabletop", "docs/operations/INCIDENT-RESPONSE-TABLETOP.md", "documented"),
-    ("PR-privacy", "Privacy review + consent", "docs/operations/PRIVACY-REVIEW.md", "documented"),
-    ("PT-pentest", "Penetration-test readiness", "docs/operations/PENETRATION-TEST-READINESS.md", "documented"),
-    ("TM-threat-model", "Threat model review", "docs/architecture/THREAT-MODEL.md", "documented"),
-]
+CATALOG = ROOT / "config" / "control_catalog.yaml"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from assurance import assurance_level, blocks_aggregate  # noqa: E402
 
 DISCLAIMER = (
     "Readiness / pre-positioning only. Not certified, not legal advice. "
@@ -58,25 +35,50 @@ DISCLAIMER = (
 )
 
 
-def build() -> dict:
-    items = [
-        {"control_id": c, "description": d, "evidence": e, "readiness": r,
-         "evidence_present": (ROOT / e).exists()}
-        for (c, d, e, r) in CONTROLS
-    ]
+def load_controls(root: Path = ROOT) -> list[dict]:
+    catalog = yaml.safe_load((root / "config" / "control_catalog.yaml").read_text(encoding="utf-8")) or {}
+    return list(catalog.get("controls") or [])
+
+
+def build(root: Path = ROOT) -> dict:
+    items = []
+    for c in load_controls(root):
+        evidence = list(c.get("required_evidence") or [])
+        items.append({
+            "control_id": c["control_id"],
+            "description": c.get("name", ""),
+            "status": c.get("status"),
+            # Kept for readers of the old JSON shape.
+            "readiness": c.get("status"),
+            "assurance_level": assurance_level(c),
+            "assurance": c.get("assurance") or {},
+            "failure_severity": c.get("failure_severity"),
+            "governance_domains": c.get("governance_domains") or [],
+            "evidence": evidence[0] if evidence else None,
+            "required_evidence": evidence,
+            "evidence_present": bool(evidence) and all((root / e).exists() for e in evidence),
+            "blocks_aggregate": blocks_aggregate(c),
+        })
+    levels: dict[str, int] = {}
+    for i in items:
+        levels[i["assurance_level"]] = levels.get(i["assurance_level"], 0) + 1
     return {
         "disclaimer": DISCLAIMER,
+        "source": "config/control_catalog.yaml",
         "controls": items,
         "summary": {
             "total": len(items),
-            "implemented": sum(1 for i in items if i["readiness"] == "implemented"),
+            "implemented": sum(1 for i in items if i["status"] == "implemented"),
+            "designed_only": sum(1 for i in items if i["status"] == "designed"),
             "evidence_present": sum(1 for i in items if i["evidence_present"]),
             # INV-EVIDENCE-INTEGRITY: a claim whose evidence path is gone must
             # surface, never hide inside the implemented count.
             "implemented_without_evidence": sum(
-                1 for i in items
-                if i["readiness"] == "implemented" and not i["evidence_present"]
+                1 for i in items if i["status"] == "implemented" and not i["evidence_present"]
             ),
+            "assurance_levels": dict(sorted(levels.items())),
+            # The aggregation rule: no aggregate may hide these.
+            "aggregate_blockers": [i["control_id"] for i in items if i["blocks_aggregate"]],
         },
     }
 
@@ -93,13 +95,18 @@ def main() -> int:
     print(f"> {report['disclaimer']}\n")
     s = report["summary"]
     print(
-        f"Controls: {s['total']} · implemented: {s['implemented']} · "
-        f"evidence present: {s['evidence_present']} · "
-        f"implemented without evidence: {s['implemented_without_evidence']}\n"
+        f"Controls: {s['total']} · implemented: {s['implemented']} · designed only: "
+        f"{s['designed_only']} · evidence present: {s['evidence_present']} · "
+        f"implemented without evidence: {s['implemented_without_evidence']}"
     )
+    print(f"Assurance levels: {s['assurance_levels']}")
+    print(f"P0 controls without current evidence (block any aggregate): {len(s['aggregate_blockers'])}\n")
     for i in report["controls"]:
         mark = "✓" if i["evidence_present"] else "·"
-        print(f"- [{mark}] {i['control_id']} — {i['description']} ({i['readiness']}) → {i['evidence']}")
+        print(
+            f"- [{mark}] {i['control_id']} — {i['description']} "
+            f"({i['status']}, {i['assurance_level']}) → {i['evidence']}"
+        )
     return 0
 
 

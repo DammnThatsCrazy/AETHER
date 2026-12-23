@@ -50,13 +50,15 @@ def sandbox(tmp_path: Path) -> Path:
         paths.update(src["sources"])
     for legacy in reg["legacy_inventories"]:
         paths.add(legacy["path"])
-    paths.update({"scripts/compliance/readiness.py"})
-    # Evidence paths referenced by the legacy inventory.
-    spec = importlib.util.spec_from_file_location("_r", ROOT / "scripts/compliance/readiness.py")
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    paths.update(c[2] for c in mod.CONTROLS)
+    paths.update({"scripts/compliance/readiness.py", "scripts/compliance/assurance.py",
+                  "scripts/compliance/record_evidence.py"})
+    for engine in (reg.get("sensitive_operations") or {}).values():
+        paths.add(engine["source"])
+    # Evidence and validator paths referenced by catalog controls.
+    catalog = yaml.safe_load((ROOT / "config/control_catalog.yaml").read_text())
+    for control in catalog["controls"]:
+        paths.update(control.get("required_evidence") or [])
+        paths.update(t for t in str(control.get("validator") or "").split() if "/" in t)
     for rel in paths:
         src, dst = ROOT / rel, tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -106,15 +108,116 @@ def test_untagged_catalog_control_fails(sandbox: Path) -> None:
     assert any("no domains" in e for e in vgd.validate(sandbox))
 
 
-def test_unmapped_legacy_control_fails(sandbox: Path) -> None:
-    _edit(sandbox, vgd.REGISTRY,
-          lambda d: d["legacy_inventories"][0]["control_domains"].pop("AC-rbac"))
-    assert any("AC-rbac has no domain mapping" in e for e in vgd.validate(sandbox))
+def _control(data: dict, cid: str) -> dict:
+    return next(c for c in data["controls"] if c["control_id"] == cid)
 
 
-def test_missing_legacy_evidence_fails(sandbox: Path) -> None:
-    (sandbox / "services/api/governance/security/retention.py").unlink()
-    assert any("DM-retention evidence path missing" in e for e in vgd.validate(sandbox))
+def test_folded_legacy_control_must_stay_in_the_catalog(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: d["controls"].remove(_control(d, "AC-rbac")))
+    assert any("folded control AC-rbac is not in" in e for e in vgd.validate(sandbox))
+
+
+def test_folded_legacy_control_keeps_its_domains(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").update(governance_domains=["GOV-01"]))
+    assert any("DM-retention: governance_domains differ" in e for e in vgd.validate(sandbox))
+
+
+def test_folded_legacy_file_may_not_hold_controls_again(sandbox: Path) -> None:
+    path = sandbox / "scripts/compliance/readiness.py"
+    path.write_text(path.read_text() + '\nCONTROLS = [("AC-rbac", "x", "y", "implemented")]\n')
+    assert any("still defines CONTROLS" in e for e in vgd.validate(sandbox))
+
+
+# --- assurance dimensions ---------------------------------------------------
+
+def test_control_without_assurance_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac").pop("assurance"))
+    assert any("AC-rbac: no assurance block" in e for e in vgd.validate(sandbox))
+
+
+def test_assurance_value_outside_the_vocabulary_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(enforcement="mostly"))
+    assert any("assurance.enforcement 'mostly'" in e for e in vgd.validate(sandbox))
+
+
+def test_external_assessment_cannot_be_claimed(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(assessment="externally_assessed"))
+    assert any("externally_assessed can never be set" in e for e in vgd.validate(sandbox))
+
+
+def test_implemented_status_needs_implemented_assurance(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(implementation="partial"))
+    assert any("status implemented needs assurance.implementation implemented" in e
+               for e in vgd.validate(sandbox))
+
+
+def test_designed_control_cannot_claim_implementation(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "PT-pentest")["assurance"].update(implementation="implemented"))
+    assert any("PT-pentest: status designed cannot claim" in e for e in vgd.validate(sandbox))
+
+
+def test_ci_verification_needs_an_existing_validator(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "PT-pentest")["assurance"].update(verification="ci"))
+    assert any("PT-pentest: verification ci needs a validator" in e for e in vgd.validate(sandbox))
+    (sandbox / "services/api/tests/test_secret_scan.py").unlink()
+    assert any("VM-secret-scan: validator path missing" in e for e in vgd.validate(sandbox))
+
+
+def test_current_evidence_needs_references(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(evidence="current"))
+    assert any("AC-rbac: evidence current needs evidence_refs" in e for e in vgd.validate(sandbox))
+
+
+def test_gdpr_article_mapping_is_required_and_well_formed(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").update(gdpr_article_mapping=["Article seventeen"]))
+    assert any("'Article seventeen' is not 'Art. N' form" in e for e in vgd.validate(sandbox))
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").pop("gdpr_article_mapping"))
+    assert any("DM-retention: gdpr_article_mapping must be a list" in e for e in vgd.validate(sandbox))
+
+
+def _assurance():
+    spec = importlib.util.spec_from_file_location("_assurance", ROOT / "scripts/compliance/assurance.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(("overrides", "level"), [
+    ({"design": "missing"}, "A0"),
+    ({"implementation": "partial"}, "A1"),
+    ({"integration": "unwired"}, "A1"),
+    ({"enforcement": "shadow"}, "A2"),
+    ({"verification": "local"}, "A2"),
+    ({}, "A3"),
+    ({"evidence": "invalid"}, "A2"),
+    ({"design": "reviewed", "evidence": "current", "assessment": "internally_reviewed"}, "A4"),
+    # A5 is never derived, whatever the dimensions say.
+    ({"design": "reviewed", "evidence": "current", "assessment": "externally_assessed"}, "A3"),
+])
+def test_assurance_level_derivation(overrides: dict, level: str) -> None:
+    base = {"design": "defined", "implementation": "implemented", "integration": "integrated",
+            "enforcement": "enforced", "verification": "ci", "evidence": "missing",
+            "assessment": "unassessed"}
+    assert _assurance().assurance_level({"assurance": {**base, **overrides}}) == level
+
+
+def test_p0_without_current_evidence_blocks_any_aggregate() -> None:
+    mod = _assurance()
+    assert mod.blocks_aggregate({"failure_severity": "P0", "assurance": {"evidence": "missing"}})
+    assert not mod.blocks_aggregate({"failure_severity": "P0", "assurance": {"evidence": "current"}})
+    assert not mod.blocks_aggregate({"failure_severity": "P1", "assurance": {"evidence": "missing"}})
 
 
 # --- data boundaries ("fences") and posture ------------------------------
@@ -178,3 +281,119 @@ def test_posture_may_not_claim_compliance(sandbox: Path) -> None:
         d["compliance_posture"][0]["state"] = "soc2_compliant"
     _edit(sandbox, vgd.REGISTRY, _f)
     assert any("may not claim compliance" in e for e in vgd.validate(sandbox))
+
+
+# --- evidence freshness (PC-13) -------------------------------------------------
+
+def _record_current(d: dict, cid: str, at: str, ref: str = "config/control_catalog.yaml") -> None:
+    c = _control(d, cid)
+    c["assurance"]["evidence"] = "current"
+    c["evidence_refs"] = [ref]
+    c["last_evidence_at"] = at
+
+
+def test_fresh_current_evidence_passes(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00+00:00"))
+    assert vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc)) == []
+
+
+def test_old_current_evidence_fails_as_stale(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-10-01T00:00:00+00:00"))
+    errors = vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc))
+    assert any("AC-rbac: evidence is 80 days old (limit 30" in e for e in errors)
+
+
+def test_future_or_naive_evidence_time_fails(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2027-01-01T00:00:00+00:00"))
+    assert any("in the future" in e
+               for e in vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc)))
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00"))
+    assert any("not a timezone-qualified" in e for e in vgd.validate(sandbox))
+
+
+def test_missing_evidence_ref_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00+00:00", ref="nope.json"))
+    assert any("evidence_ref missing: nope.json" in e for e in vgd.validate(sandbox))
+
+
+def test_frequency_without_a_max_age_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac").update(frequency="yearly"))
+    assert any("frequency 'yearly' has no evidence max age" in e for e in vgd.validate(sandbox))
+
+
+# --- sensitive operations (PC-13) ----------------------------------------------
+
+def test_sensitive_operations_match_the_engines() -> None:
+    reg = yaml.safe_load((ROOT / vgd.REGISTRY).read_text())
+    for engine in reg["sensitive_operations"].values():
+        assert vgd._code_set(ROOT, engine["source"], engine["code_set"]) == set(engine["operations"])
+
+
+def test_a_sensitive_operation_added_in_code_must_be_listed(sandbox: Path) -> None:
+    src = sandbox / "services/api/governance/policy/engine.py"
+    src.write_text(src.read_text().replace('"generate_feature",', '"generate_feature", "sell_data",'))
+    assert any("sell_data is sensitive in code but not listed" in e for e in vgd.validate(sandbox))
+
+
+def test_a_listed_operation_dropped_from_code_fails(sandbox: Path) -> None:
+    def _f(d):
+        d["sensitive_operations"]["access"]["operations"].append("ghost.op")
+    _edit(sandbox, vgd.REGISTRY, _f)
+    assert any("ghost.op is listed but no longer sensitive" in e for e in vgd.validate(sandbox))
+
+
+# --- evidence recorder (PC-13) -------------------------------------------------
+
+def _recorder():
+    spec = importlib.util.spec_from_file_location("_record_evidence", ROOT / "scripts/compliance/record_evidence.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_recorder_marks_a_passing_control_current(sandbox: Path, monkeypatch) -> None:
+    rec = _recorder()
+    monkeypatch.setattr(rec, "run_validator", lambda root, cmd, timeout=1800: (0, "1 passed"))
+    ev = rec.record(sandbox, "AC-rbac")
+    assert ev["passed"] and ev["environment"] in {"local", "ci"}
+    control = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "AC-rbac")
+    assert control["assurance"]["evidence"] == "current"
+    assert control["evidence_refs"] == ["config/release/evidence/controls/AC-rbac.json"]
+    assert vgd.validate(sandbox) == []
+    # Other controls are untouched.
+    other = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "DM-retention")
+    assert other["assurance"]["evidence"] == "missing"
+
+
+def test_recorder_marks_a_failing_control_invalid(sandbox: Path, monkeypatch) -> None:
+    rec = _recorder()
+    monkeypatch.setattr(rec, "run_validator", lambda root, cmd, timeout=1800: (1, "1 failed"))
+    assert rec.record(sandbox, "AC-rbac")["passed"] is False
+    control = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "AC-rbac")
+    assert control["assurance"]["evidence"] == "invalid"
+    assert (sandbox / "config/release/evidence/controls/AC-rbac.json").exists()
+
+
+def test_recorder_refuses_a_control_without_a_validator(sandbox: Path) -> None:
+    with pytest.raises(SystemExit, match="no validator"):
+        _recorder().record(sandbox, "PT-pentest")
+
+
+def test_posture_note_split_by_a_comma_fails(sandbox: Path) -> None:
+    def _f(d):
+        d["compliance_posture"][0]["purpose-bound consent"] = None
+    _edit(sandbox, vgd.REGISTRY, _f)
+    assert any("unexpected keys ['purpose-bound consent']" in e for e in vgd.validate(sandbox))

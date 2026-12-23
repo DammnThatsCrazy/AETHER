@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 13
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:34a976d62f948b7ba724b6e03ed34edce3a3a8441255649d6299801373c51b2b"
+  "scripts/production_status.py": "sha256:9e31f4ff58619dd34d44de9c9feb739baf979cf6411deb46556d6852dfdf37fa"
 ---
 
 # Acquisition Productization Dossier
@@ -129,8 +129,10 @@ wave — presented honestly as scaffolding, not a landed feature.
   (`npm run security:deps`, advisory) are CI-gated.
 - Tenant isolation enforced at the repository level with dedicated tests.
 - Consent fail-closed; DSR erase/restrict paths exist.
-- 14/18 security controls implemented; the remaining four (IR/PR/PT/TM) are
-  documented-only and need no code change.
+- One control catalog (`config/control_catalog.yaml`) with 24 controls: 19
+  implemented and 5 designed only (IR, PR, PT, TM and COST-LEAN-01). Each
+  control's assurance level is derived from its stated dimensions. No control
+  has current evidence recorded yet, and none is externally assessed.
 - **Caveat:** smart contracts are tested but **unaudited** — an external audit is
   a hard gate before any real-funds deployment.
 
