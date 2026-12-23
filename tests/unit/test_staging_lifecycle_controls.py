@@ -808,7 +808,7 @@ def test_rehearsal_bootstraps_run_scoped_credentials_and_cleans_only_marked_tena
                 "Collect and validate identity continuity staging proof pack",
                 "Delete run-scoped provider credential",
                 "Delete or expire the rehearsal tenant",
-            } or step.get("uses") == "actions/upload-artifact@v4", name
+            } or str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact", name
         else:
             assert "failure()" not in condition, name
 
@@ -861,7 +861,7 @@ def test_identity_scenarios_use_real_run_scoped_prerequisites_and_upload_before_
     assert "foreign_entity_id" in bootstrap["run"]
     scenario_upload_index = next(
         index for index, step in enumerate(steps)
-        if step.get("uses") == "actions/upload-artifact@v4"
+        if str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact"
         and "identity-continuity-scenarios-${{ github.run_id }}" in str(step.get("with", {}).get("name", ""))
     )
     assert names.index("Run live identity continuity scenarios") < names.index(

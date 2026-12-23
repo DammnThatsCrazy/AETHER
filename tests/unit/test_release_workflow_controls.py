@@ -853,7 +853,7 @@ def test_staging_delivery_can_acquire_only_the_exact_main_release_without_rebuil
     staging_evidence_download = next(
         step
         for step in acquire["steps"]
-        if step.get("uses") == "actions/download-artifact@v4"
+        if str(step.get("uses", "")).split("@")[0] == "actions/download-artifact"
         and step.get("name") is None
         and step.get("if") == "inputs.environment == 'production'"
     )
