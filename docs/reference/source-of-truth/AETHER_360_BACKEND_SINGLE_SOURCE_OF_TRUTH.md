@@ -2604,6 +2604,8 @@ percent-encoded. A decision id used by several runs is `unknown` until the run
 is named. The frame reads decisions of tracked agents only, and needs
 `agent:manage`. It never reads an imported agent session: those belong to one
 signed-in person, who reads them at `/v1/choice360/decisions/{decision_ref}`.
+It names no person where the tenant's people rule allows only groups, and it never
+carries what a person did. If that rule cannot be read, the frame is `degraded`.
 It does not answer for an earlier moment, because an agent's facts do not say
 when Aether learned them. The surface has its own flag, `CHOICE360_ENABLED`, off
 by default and for development only. When it is off, the surface is not listed

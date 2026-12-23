@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:9dd46352be2fdcda7f82741fb1f2bee03d6b2bc07582b93abd6330793b0845da"
+  "apps/aether-web/src/": "sha256:1dadd29b97d48d68208926572a39ad27e67c6480befbbade7ef71544bee9a372"
   "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -464,8 +464,12 @@ agent's decision, and without `agent` a decision from the person's own imported
 session. It opens on a timeline with one lane per option, with the options table one
 step away, and always lists all seven facts, including those not recorded. For an
 imported session it can compare what Aether knew after an earlier import with what it
-knows now. Where `CHOICE360_ENABLED` is off, it says that the decision is not
-available.
+knows now. For a tracked agent's decision, "How people are shown" offers Groups only,
+Work only and Full, up to the admin's ceiling. When the admin lowers the ceiling while
+the page is open, the page returns to what is allowed and says so. The admin sets the
+ceiling and the smallest group that can be named under Settings, Security & Governance
+(`pages/settings/people-rule-block.tsx`). Where `CHOICE360_ENABLED` is off, the page
+says that the decision is not available and the setting is absent.
 
 `/agent-city` (development only, `features/agent-city`) shows a made-up company to its
 own visitor, always labeled as made-up. One lane per agent covers two weeks. A slider

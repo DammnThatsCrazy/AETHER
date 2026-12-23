@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:c82adc5b9c972c627f7f836e6bbf45581ce54dd282b468f1a59db0c79fd822f8"
+  "services/api/governance/": "sha256:6c10cd77a53d71ba17b5e635f01486a2522ea5f51a099f33a812a08443fa0095"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:eeb0ec7c777f36add5d5972c5fffbe4090e7b33c5393974c0e23aa0d701f4a50"
+  "services/api/intelligence/": "sha256:236f85b4ed95aa2039b7a653b8bf97ad679662b160e1397a855a3ef284a939de"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
@@ -5619,7 +5619,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 
 `CHOICE360_ENABLED` (default false; off in staging and production) mounts `/v1/choice360` and offers the `choice360` product surface. It explains one agent decision, and that read stores nothing. The same flag turns on three in-app alerts (below).
 
-`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `arrivals` (when each part of an imported session reached Aether, to choose an `as_of` from; empty for a tracked agent), `people: work_only` and `trust: reported_not_verified`.
+`GET /v1/choice360/decisions/{decision_ref}?agent=&run=&as_of=` returns `decision`, `source_truncated`, `arrivals` (when each part of an imported session reached Aether, to choose an `as_of` from; empty for a tracked agent), `trust: reported_not_verified` and how the person is shown: `people`, `people_ceiling`, `group` and `journey`.
 
 | Call | Permission | What it reads |
 | --- | --- | --- |
@@ -5632,11 +5632,23 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - A report never says what the agent switched to. An option has `replaced_by` only when the agent's next call used a tool that the report names. `replaced` names no option when the switch may already have happened before the report. A considered tool is `not_attempted` only when no step of that agent can be missing; otherwise it is `unknown`.
 - A stated reason is `contradicted` only when nothing recorded before the report, by any agent of the session, could be what it meant and no steps were lost. Otherwise it is `unproven`.
 - A tracked agent's run belongs to the option that it names. One that names none belongs to the chosen option only when just one was chosen; otherwise the gap `executed_option_not_recorded` says so. A completed decision is not evidence that its option ran.
-- `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
+- `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No setting widens this.
 - For a tracked agent, `reason` gives a verdict on a claim to have chosen the cheapest: `contradicted` only when its complete option list held a single option and at most one price was recorded, so there was nothing to compare; otherwise `unproven`. Any other stated reason is `other` and `unproven`; its words are never repeated.
 - For a tracked agent, `permission` compares each payment with the recorded grant (`inside`, `outside` with `reasons`, or `unknown`). `result.later` lists acceptance, refunds and reopening (a refund's `amount` and `currency` are null unless both are well formed), and `result.held` is `reopened` when accepted work was reopened. For an imported session `permission` is null and `later` is empty.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
+
+`people=groups|work_only|full` chooses how a tracked agent's decision shows the person it was for. It is settled before anything is joined or counted. Without it the answer uses `work_only`, or `groups` when the ceiling is `groups`. More than the tenant allows is `403 people_above_ceiling`. A decision in an imported session takes no setting (`422 people_not_supported`), because only the person it is about can read it.
+
+| Setting | What the answer adds |
+| --- | --- |
+| `groups` | The person is `withheld`. `group` names the largest segment or cohort that they are in, when it has at least `group_floor` active people. `none_large_enough` covers both a group that is too small and no group; `unknown` means that no person is recorded. Risk, anomaly and other worked-out groups are never named |
+| `work_only` | Nothing: what people did around agent work, as before |
+| `full` | `journey`: the kinds and times (never the content) of at most 50 events of that person, from one day before the decision to one day after. Needs a signed-in person (`403 person_required`). Each read is written to the audit log first (`choice360.people_full_read`); if that fails the answer is `503 people_log_unavailable` |
+
+`journey.state` is `shown` only when the caller may read identities (otherwise `withheld`), the decision cites a grant that this person gave the agent themselves and that applied then (otherwise `not_linked`), and the person's `agent` and `analytics` consents both hold (otherwise `not_shared`, which never says whether consent was refused, withdrawn or never given).
+
+`GET /v1/choice360/people` returns the tenant's `ceiling` (default `work_only`), `group_floor` (default 5) and `can_change`. `PUT` with `ceiling` and `group_floor` changes them. It needs a signed-in person with `consent:manage`, refuses a floor under 5 and is written to the audit log first (`choice360.people_rule_changed`). If the rule cannot be read, decisions of tracked agents answer `503 people_rule_unavailable` and frames are `degraded`. A frame follows a `groups` ceiling and never carries a `group` or a `journey`. These settings cover Choice 360 only: other agent and profile routes keep their own permissions.
 
 Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
 

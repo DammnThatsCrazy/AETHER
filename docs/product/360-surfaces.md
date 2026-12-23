@@ -29,7 +29,8 @@ providers that supply their reads.
 Choice 360 is the newest surface. It explains one decision of a tracked agent and
 is for development only: `CHOICE360_ENABLED` is off by default and stays off in
 staging and production. When it is off, the catalog leaves it out and its
-frames are not found.
+frames are not found. It shows the person a decision was for at one of three
+settings (Groups only, Work only or Full), up to a ceiling that an admin sets.
 
 ## Architecture
 

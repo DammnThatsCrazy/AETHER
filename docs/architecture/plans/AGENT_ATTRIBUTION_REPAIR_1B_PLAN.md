@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 
 # Repair 1b — Deletion and Silent Caps
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Delete everything a delete promises to delete, read past fixed limits, and say so when a result is still partial.
 
@@ -54,7 +54,7 @@ canonical_owner: backend@aether
 
 **Interfaces:** Produces `DELETE /v1/agent/agents/{agent_ref}/behavior/snapshots?before=` on the existing lineage router → `{deleted}`. `delete_by_agent` and `purge_before` keep their signatures.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 async def test_deleting_an_agents_snapshots_leaves_none():        # 250 stored → 250 deleted, 0 left
@@ -65,8 +65,8 @@ def test_only_a_signed_in_admin_may_delete(): ...
 def test_a_legal_hold_refuses_the_delete(): ...
 ```
 
-- [ ] Fix: collect every ID first, then delete. The read limit of `windows()` stays for screens.
-- [ ] Commit: `fix: delete every stored behavior snapshot`
+- [x] Fix: collect every ID first, then delete. The read limit of `windows()` stays for screens.
+- [x] Commit: `fix: delete every stored behavior snapshot`
 
 ### Task 2: Read every grant (R03, R04)
 
@@ -74,7 +74,7 @@ def test_a_legal_hold_refuses_the_delete(): ...
 
 **Interfaces:** `history_for` and `active_for` keep their signatures.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 async def test_all_201_grants_are_in_the_history(): ...
@@ -86,8 +86,8 @@ async def test_an_unreadable_end_time_is_not_active(): ...
 async def test_revoked_and_expired_grants_stay_inactive():   # control
 ```
 
-- [ ] Fix: page with `find_many(limit=200, offset=…)` until a short page, dropping repeated IDs. Compare times with `coerce_utc_lenient`.
-- [ ] Commit: `fix: read every recorded grant before judging an action`
+- [x] Fix: page with `find_many(limit=200, offset=…)` until a short page, dropping repeated IDs. Compare times with `coerce_utc_lenient`.
+- [x] Commit: `fix: read every recorded grant before judging an action`
 
 ### Task 3: Say when a result is partial (R16, R17)
 
@@ -95,7 +95,7 @@ async def test_revoked_and_expired_grants_stay_inactive():   # control
 
 **Interfaces:** `build_principal_agents` adds `agents_total: int`; `source_truncated` is true when some were not loaded.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 def test_authority_risk_trust_and_value_are_partial_when_facts_were_cut(): ...
@@ -106,8 +106,8 @@ async def test_more_than_100_grants_are_read_for_a_person(): ...
 async def test_a_partial_authority_section_still_reaches_the_risk_job(): ...
 ```
 
-- [ ] Fix: one shared `partial` label for every section built from facts. The first grant read passes no `offset`, because the packaged check's stand-in accepts none. Search the API and web for other readers that expect only `available`.
-- [ ] Commit: `fix: label results built from cut-short reads as partial`
+- [x] Fix: one shared `partial` label for every section built from facts. The first grant read passes no `offset`, because the packaged check's stand-in accepts none. Search the API and web for other readers that expect only `available`.
+- [x] Commit: `fix: label results built from cut-short reads as partial`
 
 ### Task 4: Keep the evidence behind a linked edge (WO-16)
 
@@ -115,8 +115,8 @@ async def test_a_partial_authority_section_still_reaches_the_risk_job(): ...
 
 The writer stores `evidence_refs`; the reader looks for `evidence_ids`.
 
-- [ ] Tests: an edge written by the real projector keeps its references; an older edge with `evidence_ids` still shows them (control); references are not repeated when both exist.
-- [ ] Commit: `fix: show the evidence behind linked graph edges`
+- [x] Tests: an edge written by the real projector keeps its references; an older edge with `evidence_ids` still shows them (control); references are not repeated when both exist.
+- [x] Commit: `fix: show the evidence behind linked graph edges`
 
 ### Task 5: Find every cluster member (G05)
 
@@ -124,7 +124,7 @@ The writer stores `evidence_refs`; the reader looks for `evidence_ids`.
 
 **Interfaces:** Responses add `partial: bool`.
 
-- [ ] Tests:
+- [x] Tests:
 
 ```python
 async def test_a_member_past_vertex_5000_is_returned(): ...
@@ -134,11 +134,11 @@ async def test_a_member_of_another_tenant_is_never_returned(): ...
 async def test_a_cluster_past_vertex_5000_is_listed(): ...
 ```
 
-- [ ] Fix: take member IDs from the cluster's own edges in both directions, then load only those, checking the tenant of each. List clusters by vertex type instead of filtering a tenant-wide page. First confirm that both graph backends return incoming edges for a cluster.
-- [ ] Commit: `fix: find every cluster member without scanning the tenant`
+- [x] Fix: take member IDs from the cluster's own edges in both directions, then load only those, checking the tenant of each. List clusters by vertex type instead of filtering a tenant-wide page. First confirm that both graph backends return incoming edges for a cluster.
+- [x] Commit: `fix: find every cluster member without scanning the tenant`
 
 ### Task 6: Evidence
 
-- [ ] Run the packaged checks. Expected: R01 to R04, R16, R17, G05 and the graph probe pass; no check that passed before fails.
-- [ ] No stored result changes, because these repairs change reads and deletes only. Confirm this for the risk job by comparing one agent's assessment before and after.
-- [ ] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.
+- [x] Run the packaged checks. Expected: R01 to R04, R16, R17, G05 and the graph probe pass; no check that passed before fails.
+- [x] No stored result changes, because these repairs change reads and deletes only. Confirm this for the risk job by comparing one agent's assessment before and after.
+- [x] Update the program document, run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`, get one fresh review, push.

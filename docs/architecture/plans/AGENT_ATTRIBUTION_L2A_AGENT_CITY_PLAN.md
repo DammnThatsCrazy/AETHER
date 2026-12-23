@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 
 # Agent City — Slice L2a Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Five made-up companies whose agents a visitor can explore in the real product, with a written answer for each storyline.
 
@@ -111,5 +111,5 @@ L2 is three independent parts. The Groups and Full settings (L2b) and sealed cas
 
 ### Task 6: Evidence and review
 
-- [ ] Compare every answer with the live product. Update the program and the affected docs. Run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`; report every check that could not run.
-- [ ] Review the whole change, fix what matters, push, and stop for the owner.
+- [x] Compare every answer with the live product. Update the program and the affected docs. Run `make docs-check` and `make verification-disposition BASE=<base> EXECUTE=1`; report every check that could not run.
+- [x] Review the whole change, fix what matters, push, and stop for the owner.

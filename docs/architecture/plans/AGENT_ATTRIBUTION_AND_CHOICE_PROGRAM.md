@@ -300,7 +300,8 @@ exact numbers. Every view has an equivalent table and works by keyboard.
 | Full | Human choices and journeys beside agent ones | Tenant admin allows it, the person has consented, and each use is logged |
 
 The admin sets the ceiling. A viewer can go lower, never higher. The setting is
-applied on the server before anything is joined or counted.
+applied on the server before anything is joined or counted. It covers Choice 360;
+the other agent and profile pages keep their own permissions.
 
 **Ghost Market rules.** A ghost is an option the record shows the agent could
 see and did not end up using. There are three kinds: passed over, blocked by a
@@ -431,9 +432,9 @@ At the owner's request the next plans were written together:
 | [Repair 1c](AGENT_ATTRIBUTION_REPAIR_1C_PLAN.md) | Money and counts | Built 22 December 2026 |
 | [Repair 1d](AGENT_ATTRIBUTION_REPAIR_1D_PLAN.md) | Measurement | Built 22 December 2026 |
 | [Agent city](AGENT_ATTRIBUTION_L2A_AGENT_CITY_PLAN.md) | First part of L2 | Built 23 December 2026 |
+| [People settings](AGENT_ATTRIBUTION_L2B_PEOPLE_SETTINGS_PLAN.md) | Second part of L2 | Built 23 December 2026 |
 
-The rest of L2 (the Groups and Full settings, and sealed case files) and L3 to L6
-have no plan yet. The trust check passed and changed none of them.
+The rest of L2 (sealed case files) and L3 to L6 have no plan yet. The trust check passed and changed none of them.
 
 All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.

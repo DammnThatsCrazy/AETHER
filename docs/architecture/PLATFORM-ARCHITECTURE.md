@@ -1067,7 +1067,11 @@ the `flight_recorder` lens, and explains one decision for Choice 360
 not known. A tracked agent's decision comes from the behavior engine and needs
 `agent:manage`; a decision in an imported session is read only by the person who
 imported it, never by a frame or a connected agent. A person the caller may not
-read is withheld before anything is counted. It writes nothing.
+read is withheld before anything is counted. `intelligence/agent_choice/people.py`
+settles how far a tracked decision shows its person: a named group, the person (the
+default) or also what they did around that time. The tenant's admin sets the ceiling;
+the last needs the person's own grant and consent. Reading a decision writes nothing
+except the audit entry for that last setting.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with

@@ -72,6 +72,11 @@ make agent-city-status
 make agent-city-reset AGENT_CITY_RESET_CONFIRMATION="RESET agent-city"
 ```
 
+One payment, at Harborlight, was for a made-up person, so that Choice 360 can show its
+three settings for people there: a group of eight, the person, and what they did that
+day. A group of three is never named. After an update that changes what a city holds,
+reset it before you seed again, because a row that is already there is not replaced.
+
 Seeding again adds only what is missing. It stops before writing anything when a
 tenant, address or fact that it did not make is in the way, and reset removes only
 what the seed made. Records that Aether worked out from the city, and keys from the

@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:a99e22121a26aae71ca82e1308f391a14be6b0fba556d28af17f8f8d066a3762"
+  "apps/aether-web/": "sha256:5c08324045f21db74346b1c0753ce640c709326050449c2d5e69b0187f2e8e24"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:a05717785a728015cb8160d5f045ac3acdd1036591c0f686932f6c40d779b504"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -125,6 +125,8 @@ Choice 360 (`features/choice-360/`, `/choice360/:decisionRef`) reads
 `/v1/choice360/decisions/{decision_ref}`. Options, results, the reason's verdict, the
 evidence count and the gaps are the server's; the client puts them in words and finds
 which of them differ between two moments. Its timeline shows order, not time, and says so.
+How far the person is shown, the group's name and why an activity list is missing are
+the server's too. The setting's rule in Settings reads and writes `/v1/choice360/people`.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The

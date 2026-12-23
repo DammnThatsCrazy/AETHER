@@ -2556,6 +2556,19 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_L2B_PEOPLE_SETTINGS_PLAN.md",
+      "title": "People Settings — Slice L2b Implementation Plan",
+      "slug": "plans/agent-attribution-l2b-people-settings-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md",
       "title": "Whose Work Is It — Milestone 1 Implementation Plan",
       "slug": "plans/agent-attribution-milestone-1-plan",
