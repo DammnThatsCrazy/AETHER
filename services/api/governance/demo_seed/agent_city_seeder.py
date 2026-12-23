@@ -11,13 +11,16 @@ import os
 import uuid
 from typing import Any
 
-from governance.demo_seed.agent_city import COMPANIES, DATA_ORIGIN, Company, city_events, city_grants
+from governance.consent.authority import ConsentReceiptRepository
+from governance.demo_seed.agent_city import COMPANIES, DATA_ORIGIN, Company, city_events, city_grants, city_people
 from governance.demo_seed.errors import SeedSafetyError
 from governance.demo_seed.policy import assert_seed_allowed
+from identity.population.registry import MembershipRepository, PopulationRepository
 from ingestion.silver import writer as silver
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
 from ingestion.silver.projectors.base import ProjectionResult
-from repositories.repos import AdminRepository, DelegationRepository, UserRepository, get_pool
+from intelligence.agent_choice.people import PeopleRuleRepository
+from repositories.repos import AdminRepository, DelegationRepository, UserRepository, _EventStore, get_pool
 from shared.auth.password import hash_password, verify_password
 
 CONFIRMATION = "RESET agent-city"
@@ -41,6 +44,8 @@ class AgentCitySeeder:
     def __init__(self, *, environment: str) -> None:
         self.environment = environment
         self.tenants, self.users, self.grants = AdminRepository(), UserRepository(), DelegationRepository()
+        self.people = {"populations": PopulationRepository(), "memberships": MembershipRepository(),
+                       "consents": ConsentReceiptRepository(), "events": _EventStore(), "rules": PeopleRuleRepository()}
 
     async def seed(self, password: str) -> dict[str, Any]:
         self._allowed()
@@ -53,6 +58,8 @@ class AgentCitySeeder:
             # The tenant comes first: its mark lets a stopped run be finished or removed.
             await self._tenant_and_visitor(company, password)
             await self._permissions(company)
+            for store, row in await self._missing_people(company):
+                await store.insert(row["id"], row)
             added += await self._facts(company)
         return {**await self.status(), "events_added": added}
 
@@ -65,6 +72,7 @@ class AgentCitySeeder:
             rows.append({
                 "company": company.name, "tenant_id": company.tenant_id, "email": email_for(company), "events": stored,
                 "complete": stored == len(city_events(company.key)) and visitor is not None
+                            and not await self._missing_people(company)
                             and await self.tenants.find_by_id(company.tenant_id) is not None,
             })
         return {"data_origin": DATA_ORIGIN, "complete": all(row["complete"] for row in rows), "companies": rows}
@@ -81,6 +89,9 @@ class AgentCitySeeder:
 
             await session_service.revoke_all_for_tenant(company.tenant_id)
             removed += await self._remove_facts(company)
+            for kind, people in city_people(company.key).items():
+                for row in people:
+                    await self.people[kind].delete(row["id"])
             for grant in city_grants(company.key):
                 await self.grants.delete(grant["delegation_id"])
             await self.users.delete(visitor_id(company.key))
@@ -137,6 +148,11 @@ class AgentCitySeeder:
                 # ``revoke`` stamps the current time. This one ended at a fixed moment in the city's week.
                 await self.grants.update(grant["delegation_id"], {
                     "revoked_at": grant["revoked_at"], "revoked_by_entity_id": grant["revoked_by_entity_id"]})
+
+    async def _missing_people(self, company: Company) -> list[tuple[Any, dict[str, Any]]]:
+        """What is not stored yet. A row that is there stays as it is, also when somebody changed it."""
+        return [(self.people[kind], row) for kind, people in city_people(company.key).items() for row in people
+                if await self.people[kind].find_by_id(row["id"]) is None]
 
     async def _facts(self, company: Company) -> int:
         have = await self._stored(company, ours=True)

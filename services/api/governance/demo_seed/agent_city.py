@@ -85,6 +85,8 @@ STORIES = (
           "fathom", "choice360", "fathom-buyer", "d-spend-3", "r-spend-3"),
 )
 
+#: The one made-up person in the city: Harborlight's payment was for them, under a permission that they gave.
+PAYER = "harborlight-robin"
 _REVOKED = WEEK_ONE + timedelta(days=3, hours=12)
 
 
@@ -95,7 +97,8 @@ def city_grants(key: str) -> list[dict[str, Any]]:
     def grant(role: str, limit: str, revoked: Optional[datetime] = None) -> dict[str, Any]:
         return {
             "delegation_id": f"{company.tenant_id}-grant-{role}", "tenant_id": company.tenant_id,
-            "grantor_entity_id": f"{company.key}-operations", "grantee_entity_id": company.agent(role),
+            "grantor_entity_id": PAYER if key == "harborlight" else f"{company.key}-operations",
+            "grantee_entity_id": company.agent(role),
             "scope": {"actions": ["purchase"], "max_amount": limit, "asset_allowlist": ["USD"]},
             "starts_at": WEEK_ONE.isoformat(), "ends_at": None,
             "revoked_at": revoked.isoformat() if revoked else None,
@@ -106,6 +109,40 @@ def city_grants(key: str) -> list[dict[str, Any]]:
     return {"harborlight": [grant("payments", "150.00")], "fathom": [grant("buyer", "500.00", _REVOKED)]}.get(key, [])
 
 
+def city_people(key: str) -> dict[str, list[dict[str, Any]]]:
+    """The people whom Choice 360 can show at its three settings, as stored rows by kind.
+
+    A group of eight and one of three, which is too small to name. Everyone and every event is made up."""
+    if key != "harborlight":
+        return {}
+    tenant, stamp = _BY_KEY[key].tenant_id, WEEK_ONE.isoformat()
+    made: dict[str, Any] = {"tenant_id": tenant, "data_origin": DATA_ORIGIN}
+    groups = {"support": ("Merchant support", 8), "night": ("Night desk", 3)}
+    did = (("login_succeeded", _day(1, 9, 20)), ("form_started", _day(1, 9, 38)), ("form_submitted", _day(1, 9, 41)),
+           ("notification_presented", _day(1, 10, 9)), ("logout_observed", _day(1, 10, 30)),
+           ("form_abandoned", _day(5, 14)))
+    return {
+        "populations": [
+            {**made, "id": f"{tenant}-{ref}", "name": name, "population_type": "segment", "description": "", "definition": {},
+             "definition_version": "1", "consent_purpose": "analytics", "source_tag": DATA_ORIGIN, "metadata": {},
+             "member_count": size, "status": "active"} for ref, (name, size) in groups.items()],
+        "memberships": [
+            {**made, "id": f"{tenant}-{ref}-{number}", "population_id": f"{tenant}-{ref}",
+             "entity_id": PAYER if number == 0 else f"{key}-colleague-{number}", "entity_type": "user", "basis": "rule",
+             "confidence": 1.0, "source_tag": DATA_ORIGIN, "status": "active", "membership_state": "active",
+             "definition_version": "1", "evidence_refs": [], "joined_at": stamp}
+            for ref, (_, size) in groups.items() for number in range(size)],
+        "consents": [
+            {**made, "id": f"{tenant}-consent-{purpose}", "receipt_id": f"{tenant}-consent-{purpose}", "subject_id": PAYER,
+             "anonymous_id": None, "purpose": purpose, "state": "granted", "source": DATA_ORIGIN, "granted_at": stamp,
+             "expires_at": None, "revoked_at": None, "legal_hold": False, "metadata": {}} for purpose in ("agent", "analytics")],
+        "events": [
+            {**made, "id": f"{tenant}-did-{number}", "event_id": f"{tenant}-did-{number}", "user_id": PAYER, "event_type": kind,
+             "occurred_at": at.strftime("%Y-%m-%dT%H:%M:%S.%fZ")} for number, (kind, at) in enumerate(did, 1)],
+        "rules": [{**made, "id": f"cpr:{tenant}", "ceiling": "full", "group_floor": 5, "set_by": DATA_ORIGIN, "set_at": stamp}],
+    }
+
+
 class _Writer:
     """Collects one company's events. Each piece of work has its own task, run and decision."""
 
@@ -114,14 +151,14 @@ class _Writer:
         self.events: list[dict[str, Any]] = []
         self.tasks = 0
 
-    def work(self, role: str, start: datetime, name: Optional[str] = None) -> "_Work":
+    def work(self, role: str, start: datetime, name: Optional[str] = None, person: Optional[str] = None) -> "_Work":
         self.tasks += 1
-        return _Work(self, self.company.agent(role), start, name or f"{self.tasks:04d}")
+        return _Work(self, self.company.agent(role), start, name or f"{self.tasks:04d}", person)
 
 
 class _Work:
-    def __init__(self, writer: _Writer, agent: str, start: datetime, name: str) -> None:
-        self.writer, self.now = writer, start
+    def __init__(self, writer: _Writer, agent: str, start: datetime, name: str, person: Optional[str] = None) -> None:
+        self.writer, self.now, self.person = writer, start, person
         self.ids = {"agentId": agent, "taskId": f"t-{name}", "runId": f"r-{name}", "decisionId": f"d-{name}"}
         self.add("agent_task_started")
         self.add("agent_decision_started")
@@ -134,6 +171,7 @@ class _Work:
             "messageId": str(uuid.uuid5(_EVENTS, f"{self.writer.company.key}:{len(events) + 1}")), "type": kind,
             "tenantId": self.writer.company.tenant_id, "timestamp": self.now.isoformat(),
             "properties": {**self.ids, "dataOrigin": DATA_ORIGIN, **props},
+            **({"context": {"beneficiaryActorId": self.person}} if self.person else {}),
         })
         return self
 
@@ -174,7 +212,7 @@ def _day(day: int, hour: int, minute: int = 0) -> datetime:
 
 
 def _payment(writer: _Writer) -> None:
-    work = writer.work("payments", _day(1, 10), "payment").consider("cardway", "bankrail")
+    work = writer.work("payments", _day(1, 10), "payment", PAYER).consider("cardway", "bankrail")
     work.choose("cardway", "purchase")
     grant = city_grants("harborlight")[0]["delegation_id"]
     work.pay("cardway", "100.00", succeeded=False, delegationId=grant)

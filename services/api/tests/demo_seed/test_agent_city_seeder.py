@@ -1,22 +1,31 @@
 """Seeding the agent city: the product must show each storyline's written answer, and reset must take only the city."""
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from starlette.responses import Response
 
 from actions.agent.behavior_read_model import load_decision_detail
+from config.settings import settings
+from governance.consent.authority import ConsentReceiptRepository
 from governance.demo_seed import agent_city_seeder as module
 from governance.demo_seed.agent_city import COMPANIES, STORIES, city_events
 from governance.demo_seed.agent_city_seeder import CONFIRMATION, AgentCitySeeder, email_for
 from governance.demo_seed.errors import SeedPolicyError, SeedSafetyError
+from identity.population.models import PopulationType, make_population_record
+from identity.population.registry import membership_repo, population_repo
 from ingestion.silver import writer as silver
 from intelligence.agent_choice.decisions import tracked_decision
-from repositories.repos import AdminRepository, DelegationRepository, UserRepository, reset_in_memory_stores
+from intelligence.agent_choice.people import PeopleRuleRepository, people_rules
+from repositories.repos import AdminRepository, DelegationRepository, UserRepository, _EventStore, reset_in_memory_stores
 from shared.common.common import BadRequestError
 from tenancy.auth.routes import LoginRequest, login
 
 pytestmark = pytest.mark.asyncio
 PASSWORD = "a-long-made-up-password"
+PAYMENT_TENANT = "agent-city-harborlight"
+PEOPLE_STORES = (population_repo, membership_repo, ConsentReceiptRepository(), _EventStore(), PeopleRuleRepository())
 FACTS = "silver_agent_execution_facts"
 EVENTS = {company.key: city_events(company.key) for company in COMPANIES}
 TOTAL = sum(map(len, EVENTS.values()))
@@ -127,6 +136,58 @@ async def test_reset_takes_the_city_and_nothing_else():
         assert await UserRepository().find_by_email(email_for(company)) is None
         assert not await DelegationRepository().find_many(filters={"tenant_id": company.tenant_id})
     assert (await seeder().reset(CONFIRMATION))["events_removed"] == 0
+
+
+async def test_a_visitor_can_see_one_person_at_all_three_settings(monkeypatch):
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+
+    from intelligence.agent_choice import routes
+    from shared.auth.auth import Role, TenantContext
+
+    monkeypatch.setattr(settings, "external_agent_telemetry",
+                        dataclasses.replace(settings.external_agent_telemetry, registry_enabled=True))
+    await seeder().seed(PASSWORD)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def _who(request: Request, call_next):
+        request.state.tenant = TenantContext(PAYMENT_TENANT, user_id="v", role=Role.VIEWER, permissions=["read", "agent:manage"])
+        return await call_next(request)
+
+    app.include_router(routes.router)
+
+    def read(people):
+        answer = TestClient(app).get("/v1/choice360/decisions/d-payment", params={"agent": "harborlight-payments", "people": people})
+        assert answer.status_code == 200, answer.text
+        return answer
+
+    groups, work, full = read("groups"), read("work_only"), read("full")
+    assert groups.json()["group"] == {"state": "known", "name": "Merchant support"}
+    assert "robin" not in groups.text and "Night desk" not in groups.text
+    assert work.json()["decision"]["asked_by"][0]["ref"] == "harborlight-robin" and work.json()["journey"] is None
+    journey = full.json()["journey"]
+    assert (journey["state"], [event["kind"] for event in journey["events"]]) == ("shown", [
+        "login_succeeded", "form_started", "form_submitted", "notification_presented", "logout_observed"])
+    assert "form_abandoned" not in full.text        # four days later
+
+
+async def test_the_people_are_added_once_finished_after_a_stop_and_removed_with_the_city():
+    theirs = make_population_record("Theirs", PopulationType.SEGMENT, tenant_id="real")
+    await population_repo.insert(theirs["id"], theirs)
+    await seeder().seed(PASSWORD)
+    await PeopleRuleRepository().update("cpr:" + PAYMENT_TENANT, {"ceiling": "groups"})
+    await seeder().seed(PASSWORD)
+    assert (await people_rules(PAYMENT_TENANT)).ceiling == "groups"     # what somebody set is theirs
+    counts = [len(await repo.find_many(filters={"tenant_id": PAYMENT_TENANT}, limit=100)) for repo in PEOPLE_STORES]
+    assert counts == [2, 11, 2, 6, 1]
+    await membership_repo.delete((await membership_repo.find_many(filters={"tenant_id": PAYMENT_TENANT}))[0]["id"])
+    assert not (await seeder().status())["complete"]
+    assert (await seeder().seed(PASSWORD))["complete"]
+    await seeder().reset(CONFIRMATION)
+    for repo in PEOPLE_STORES:
+        assert not await repo.find_many(filters={"tenant_id": PAYMENT_TENANT})
+    assert await population_repo.find_by_id(theirs["id"])
 
 
 async def test_each_visitor_signs_in_to_their_own_company_only():
