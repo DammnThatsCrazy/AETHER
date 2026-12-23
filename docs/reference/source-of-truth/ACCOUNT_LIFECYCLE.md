@@ -41,6 +41,13 @@ are preserved as detached retention stubs with a pseudonymous tenant reference
 and a legal-obligation reason; they are not treated as ordinary application
 data.
 
+When the `dsr_erasure_markers` domain is processed, a tenant-level erasure
+fence is written first (it holds no subject data and outlives the tenant), the
+deletion is copied to the erasure journal in object storage
+(`governance/consent/erasure_journal.py`, so a database restore can replay it),
+and the tenant's revocation epoch advances with reason `tenant_offboarded`, so
+any export built before the deletion is refused at download.
+
 This deployment does not expose tenant-scoped graph, object-store, or search
 erasure providers. The manifest records those domains as `unavailable` or
 `deferred`, with an explicit reason and `fully_erased: false`; no route or

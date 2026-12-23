@@ -126,6 +126,15 @@ reasons) to the run's job summary. Deployment-candidate artifacts are built by
 `deploy.yml`, not by pull-request runs; `ci.yml` builds the selected workspaces
 and backend image only to prove they build and does not archive them.
 
+## Action pinning and dependency updates
+
+Every third-party action in `.github/` is pinned to a full commit SHA, with the
+tag kept in a trailing comment (`uses: actions/checkout@<sha> # v4`). The
+`action_pins` check (`scripts/security/check_action_pins.py`) runs in every
+fast and PR plan and fails on a tag or branch reference. Dependabot
+(`.github/dependabot.yml`) proposes action, npm, pip and Docker updates as
+pull requests, which go through `ci / verdict` like any other change.
+
 ## Related documents
 
 - `docs/reference/source-of-truth/REPO_CONSISTENCY_OWNERSHIP.md` — canonical statement

@@ -188,6 +188,7 @@ domains:
       config/control_catalog.yaml: [governance_domains]
       scripts/compliance/**: [governance_domains]
       scripts/validate_governance_domains.py: [governance_domains]
+      docs/operations/policies/**: [governance_domains]
       config/privacy_processing.yaml: [privacy_processing]
       scripts/validate_privacy_processing.py: [privacy_processing]
       packages/shared/contracts/consent-registry.json: [privacy_processing]

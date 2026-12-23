@@ -65,16 +65,16 @@ controls are enforced or verified in any environment.
 | --- | --- | --- | --- |
 | INV-TENANT-ISOLATION | Column and query tenant isolation, `isolation_verifier.py` | Unit and security tests | No live evidence recorded per environment |
 | INV-LEAST-PRIVILEGE | RBAC, scoped service credentials (TRUST-CRED-02), Kyber operator gate | Unit tests | Agent grants not yet tied to a control |
-| INV-PURPOSE-LIMITATION | Consent registry, signal-use matrix | Unit tests | Purpose does not yet survive past projection and export (PC-07) |
+| INV-PURPOSE-LIMITATION | Consent registry, signal-use matrix; every exporter declares a purpose carried in its manifest (PC-07) | Unit tests | Purpose does not yet survive past projection into derived intelligence |
 | INV-PROVENANCE | Truth levels, projection registry, evidence manifests | Partial | No rule that "authoritative needs evidence" across all 360s |
-| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation; replay checks the fence at the event's original time (PC-06) | Unit tests | Replay closed. A restore can still bring back erased rows: the erasure log lives only in the primary database (see `docs/operations/BACKUP-RESTORE.md`, step 5) |
+| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation; replay checks the fence at the event's original time (PC-06) | Unit tests | Replay closed. Erasures and tenant deletions are journaled to object storage with a replay for restores (`erasure_journal.py`), but no deployment sets `STORAGE_OBJECT_BUCKET` yet, so the journal is not kept until a bucket is provisioned |
 | INV-OBSERVATION-ONLY | ADR-012; commerce control plane retired | Authority tests | None recorded |
 | INV-INTELLIGENCE-FIDELITY | Root architecture truth levels L0+ | Partial | Not checked on every projection |
-| INV-REVOCATION | Session revocation (TRUST-SESSION-01); per-tenant revocation epoch advanced by fence raises and erasure (PC-05) | Unit tests | Exports and egress built before a revocation are refused. Withdrawing consent and tenant offboarding do not advance the epoch yet |
+| INV-REVOCATION | Session revocation (TRUST-SESSION-01); per-tenant revocation epoch advanced by fence raises and erasure (PC-05) | Unit tests | Exports and egress built before a revocation are refused. Fence raises, erasure, consent withdrawal and tenant deletion all advance the epoch |
 | INV-AUDITABILITY | Audit event ledger, chain verifier; `sensitive_operations` in `config/governance_domains.yaml` (PC-13) | Unit tests; CI check that the list matches both engines' code sets | The ledger's hash chain lives in the primary database; no write-once copy (PC-03) |
 | INV-DATA-MINIMIZATION | Privacy manifests, SDK scope | Partial | No collection-time check against classification |
-| INV-DEPLOYMENT-INTEGRITY | Deployment profiles, Terraform resource contracts, staging reconcile | CI and staging workflows | No comparison of declared and effective policy (PC-10) |
-| INV-EVIDENCE-INTEGRITY | `check_foundation.py` (no `externally_assessed`); `validate_governance_domains.py` (assurance, freshness); `scripts/compliance/record_evidence.py` | CI lane check | Freshness is enforced (PC-13), but no control has current evidence recorded yet |
+| INV-DEPLOYMENT-INTEGRITY | Deployment profiles, Terraform resource contracts, staging reconcile | CI and staging workflows | The posture compares the declared region with the process's effective data and email regions, and a test pins Terraform's region to the declared one (PC-10). Not compared against the live AWS account |
+| INV-EVIDENCE-INTEGRITY | `check_foundation.py` (no `externally_assessed`); `validate_governance_domains.py` (assurance, freshness); `scripts/compliance/record_evidence.py` | CI lane check | Freshness is enforced (PC-13). 18 controls with validators have internal evidence recorded 2026-12-23; it expires after 30 days and must be recorded again |
 | INV-POLICY-PRECEDENCE | `policy_precedence` in `config/governance_domains.yaml`: fence, consent, access, entitlement (PC-04) | `tests/unit/test_policy_precedence.py` | Proven for fences and fail-closed models. Fixed a path where `enforce=False` could relax a fail-closed model |
 | INV-SURFACE-ISOLATION | Tenant surface registry, cross-surface policy (`FEATURE_TENANT_SURFACES`) | Unit tests | Joins across surfaces in derived intelligence (PC-07) |
 
@@ -115,38 +115,51 @@ controls are enforced or verified in any environment.
 ## 6. Work-package status (2026-12-23)
 
 "Done" means the package's lean slice is built and tested. It does not mean
-any framework is met: nothing here is audited, and no control has current
-evidence recorded yet.
+any framework is met: nothing here is audited. Evidence recorded here is
+internal (validators run in this repository), not an external assessment.
 
 | Package | State | What exists | What is still open |
 | --- | --- | --- | --- |
-| PC-00 CI, promotion, privileged agents | **Partial** | All 28 workflows declare `permissions:`; `.github/CODEOWNERS`; deploy workflows use GitHub environments | Every action is pinned by tag (`@v4`), not by commit SHA. No Dependabot or Renovate config. Branch protection cannot be read from the repo |
+| PC-00 CI, promotion, privileged agents | **Done (repo side)** | All 28 workflows declare `permissions:`; `.github/CODEOWNERS`; deploy workflows use GitHub environments; every third-party action pinned by commit SHA, kept so by `check_action_pins.py`; `.github/dependabot.yml` | Branch protection cannot be read from the repo |
 | PC-01 Inventory | **First pass** | This page; `inventory_sources` in the registry | Owner, classification and lifecycle on every source; an organizational-asset source |
-| PC-02 One control registry | **Done** | 24 controls with seven-dimension assurance; `readiness.py` is a view | Evidence on every control |
+| PC-02 One control registry | **Done** | 24 controls with seven-dimension assurance; `readiness.py` is a view; internal evidence on the 18 controls that have validators | Validators for IR, PR, PT, TM and VM-dependency-audit |
 | PC-03 Audit integrity and isolation | **Partial** | Hash-chained audit ledger and chain verifier; `isolation_verifier.py` | No write-once copy of the ledger (no object-lock storage anywhere in the repo); no live isolation evidence per environment |
 | PC-04 Policy precedence | **Done** | Ordered precedence, proven by test | The two engines stay separate by decision; both must allow |
-| PC-05 Revocation | **Done (exports, egress)** | Revocation epoch | Consent withdrawal and offboarding do not advance it; long-running ML jobs are not checked |
-| PC-06 Non-resurrection | **Partial** | Replay honors erasure; offboarding receipts | Restore from backup: the erasure log is only in the primary DB |
-| PC-07 Derived data | **Not started** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality` | Export manifests do not carry purpose; no per-viewer redacted views |
+| PC-05 Revocation | **Done** | Revocation epoch advanced by fence raises, erasure, consent withdrawal and tenant deletion | Long-running ML jobs are not checked |
+| PC-06 Non-resurrection | **Done (code)** | Replay honors erasure; offboarding receipts; erasure journal in object storage with an idempotent replay | Needs a versioned `STORAGE_OBJECT_BUCKET` in staging and production |
+| PC-07 Derived data | **Partial** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality`; export manifests carry purpose and data use | No per-viewer redacted views |
 | PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference | Agent credential expiry and MCP operation review are not tied to a control |
 | PC-09 Processing records | **Drafted** | `config/privacy_processing.yaml` | Regions and transfer mechanisms unconfirmed; controller retention unset |
-| PC-10 Deployment and sovereignty | **Not started** | `config/deployment_profiles.yaml` (regions declared) | No comparison of declared and effective policy |
-| PC-11 Supply chain and resilience | **Partial** | `npm audit` and `pip-audit` in `make` targets; CycloneDX SBOM in the release hardening gate | `npm run security:deps` ignores its own failures; SBOM only on release. The secret scan passes and runs in every fast and PR plan (fixed 2026-12-23) |
+| PC-10 Deployment and sovereignty | **Partial** | Declared vs effective region in the tenant posture; Terraform region pinned to the profile by test | No check against the live AWS account |
+| PC-11 Supply chain and resilience | **Partial** | `npm run security:deps` fails on uncovered critical advisories (`check_npm_audit.py`, expiring exceptions); Dependabot; CycloneDX SBOM in the release gate; the secret scan runs in every fast and PR plan | One accepted advisory (cross-spawn, build tooling, expires 2027-03-31); SBOM only on release |
 | PC-12 Subprocessors | **Drafted** | Register with a CI check that SDK imports are declared | Owner and counsel confirmation |
-| PC-13 Evidence | **Done (mechanism)** | Freshness rule, recorder, sensitive operations | Record evidence through reviewed PRs |
+| PC-13 Evidence | **Done** | Freshness rule, recorder, sensitive operations; evidence recorded for 18 controls | Re-record every 30 days (`operational_records`: `control-evidence-refresh`) |
 | PC-14 Framework mapping | **Done (GDPR)** | `gdpr_article_mapping` on every control | SOC 2 criteria mapping; `services/compliance/` retirement by 2027-06-30 |
 | PC-15 Posture and trust pack | **Done** | Tenant posture route and generated trust pack | Legal review of the DPA template before sharing externally |
 
-## 7. Next reconciliation steps
+## 7. Pre-compliance additions (2026-12-23)
 
-1. **Evidence.** Record evidence for
-   the P0 controls with `scripts/compliance/record_evidence.py` through reviewed
-   PRs. Until then, every P0 control blocks any aggregate claim.
-2. **PC-00.** Pin actions by commit SHA and add a dependency update config.
-3. **PC-03 and PC-06.** Keep a write-once copy of the audit ledger and of the
-   erasure log outside the primary database, so a restore cannot bring back
-   erased data or lose the audit trail.
-4. **PC-05.** Advance the revocation epoch on consent withdrawal and offboarding.
-5. **PC-07.** Carry purpose into export manifests.
-6. **PC-10.** Compare declared deployment profiles with the deployed state.
-7. **PC-09 and PC-12.** Owner and counsel confirm regions and transfer mechanisms.
+| Gap | What exists now | Path |
+| --- | --- | --- |
+| Data subject request deadlines | Legal deadline per jurisdiction, one extension, close, overdue view | `services/api/governance/consent/dsr_deadlines.py` |
+| Subprocessor change notice | Dated change log replayed by the validator; generated page; proposed 30-day notice | `config/privacy_processing.yaml`, `scripts/compliance/subprocessor_page.py` |
+| Vulnerability disclosure | Disclosure policy and RFC 9116 `security.txt`, checked against one contact | `SECURITY.md`, `packages/ui/brand/src/identity/marks/.well-known/security.txt` |
+| Automated decisions (Art. 22) | A record per purpose whose data can feed a decision; fraud reviews attributed to the signed-in reviewer | `automated_decisions` in `config/privacy_processing.yaml` |
+| Impact assessments (Art. 35) | A draft per explicit opt-in purpose | `impact_assessments` in `config/privacy_processing.yaml` |
+| Breach notification (Art. 33/34) | Runbook, linked from IR-incident-response | `docs/operations/runbooks/BREACH-NOTIFICATION.md` |
+| Policies | Six drafts, validated as drafts until adopted | `docs/operations/policies/`, `policies` in `config/governance_domains.yaml` |
+| Operational records | Access review, training, policy and vendor review, restore drill, tabletop, evidence refresh | `operational_records` in `config/governance_domains.yaml` |
+| Security questionnaire | Answers generated from the registries | `npm run compliance:questionnaire` |
+
+## 8. Next steps (owner and infrastructure)
+
+1. **PC-09 and PC-12.** Owner and counsel confirm subprocessor regions and
+   transfer mechanisms, adopt the change notice in the DPA, and review the DPA.
+2. **Privacy contact.** Appoint one; decide whether a DPO is required.
+3. **Policies and records.** Adopt (or edit) the six policies; perform and
+   record the access review, training, restore drill and breach tabletop.
+4. **PC-06 and PC-03.** Provision a versioned (ideally object-locked) bucket
+   and set `STORAGE_OBJECT_BUCKET`, so the erasure journal and audit exports
+   are kept outside the primary database.
+5. **Impact assessments.** Review and sign off each draft.
+6. **Evidence.** Re-record control evidence every 30 days.

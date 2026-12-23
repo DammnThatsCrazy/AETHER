@@ -1,0 +1,15 @@
+{
+  "control_id": "AC-tenant-isolation",
+  "validator": "python scripts/run_pytest_files.py services/api/tests/security/test_security_governance.py tests/unit/test_tenant_isolation.py",
+  "exit_code": 0,
+  "passed": true,
+  "commit": "844eebf868b5066c21d34451054c7c056f576c84",
+  "environment": "local",
+  "recorded_at": "2026-12-23T04:24:27+00:00",
+  "output_sha256": "05ff4e2aa8e79c1ae63f6ecadaaee54a0e68479669952fe9867eeb7a316edd59",
+  "output_tail": [
+    ".. 2/2",
+    "isolated pytest files: 2 passed, 0 failed"
+  ],
+  "note": "Internal evidence from running the control's validator. Not an audit result."
+}

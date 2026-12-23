@@ -185,3 +185,28 @@ def test_terraform_deploys_where_the_profiles_declare():
         tfvars = ROOT / f"infra/aws/terraform/profiles/{name}.tfvars"
         override = re.search(r'^\s*aws_region\s*=\s*"([^"]+)"', tfvars.read_text(), re.M) if tfvars.exists() else None
         assert (override.group(1) if override else default) == profile["budget"]["region"], name
+
+
+# --- G14: questionnaire -----------------------------------------------------------
+
+def test_questionnaire_answers_every_question_honestly():
+    tp = _trust_pack()
+    pack = tp.build(ROOT)
+    rows = tp.questionnaire(pack)
+    assert len({r["id"] for r in rows}) == len(rows) >= 20
+    assert all(r["answer"].strip() for r in rows)
+    assert tp.check_honest(tp.render_questionnaire(pack)) == []
+    by_id = {r["id"]: r["answer"] for r in rows}
+    assert by_id["GOV-01"].startswith("No.")
+    assert "Not yet performed" in by_id["IAM-02"]  # no access review recorded yet
+    assert "draft, not yet adopted" in by_id["GOV-02"]
+
+
+def test_questionnaire_reflects_a_recorded_review(monkeypatch):
+    tp = _trust_pack()
+    pack = tp.build(ROOT)
+    for r in pack["operational_records"]:
+        if r["id"] == "access-review":
+            r.update(state="current", last_performed="2026-12-01")
+    answer = {r["id"]: r["answer"] for r in tp.questionnaire(pack)}["IAM-02"]
+    assert answer.startswith("Last performed 2026-12-01 (current)")

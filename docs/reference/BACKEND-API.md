@@ -939,7 +939,8 @@ governing registries:
 
 - `data_boundaries`: the same rows as `GET /v1/policy/fences`;
 - `revocation`: `{readable, any_revocation}`. This says whether any fence
-  raise or erasure has advanced the tenant's revocation epoch.
+  raise, erasure, consent withdrawal or deletion has advanced the tenant's
+  revocation epoch.
   `readable: false` means the state could not be read; it is never guessed;
 - `purposes`: purpose, data categories, opt-in, retention days, erasure scope
   and behavior on revocation, from the consent registry;
@@ -947,6 +948,13 @@ governing registries:
   mechanism read `unconfirmed` until the owner confirms them;
 - `frameworks`: each framework's state from `compliance_posture`
   (`not_pursued`, `pre_positioning`, `mechanisms_in_place_not_assessed`);
+- `deployment`: the running profile's declared region beside the process's
+  effective data and email regions, with any `drift`;
+- `erasure_journal`: `configured`, or `not_configured` when no object store
+  holds the offsite erasure journal;
+- `subprocessor_changes`, `change_notice`, `security_contact`,
+  `automated_decisions`, `impact_assessments` and `breach_notification`, from
+  `config/privacy_processing.yaml`;
 - `policy_precedence`, `roles`, `open_items`, and the disclaimers.
 
 It never states a certification. The same tenant-independent content renders
@@ -1973,6 +1981,12 @@ Two routes need `consent:manage`:
   once, before it passes, where the law allows. It answers **400** otherwise.
 
 Another tenant's request answers **404**.
+
+An erasure request is also written to the erasure journal in object storage
+before it is stored, so a database restore can replay it
+(`python -m governance.consent.erasure_journal --since <time>`). Where an object
+store is configured, a failed journal write fails the request; where none is,
+the request proceeds and the posture reports `erasure_journal: not_configured`.
 
 A `POST /v1/consent/dsr` erasure (`request_type: "erasure"`, `user_id`, and
 optionally the subject's SDK `anonymous_id`) removes the subject's events and
@@ -5939,6 +5953,14 @@ Anti-distillation enforcement on intelligence query endpoints is activated by `A
 
 These endpoints are gated by feature flags (`FEATURE_FRAUD_NETWORKS`, `FEATURE_FLOW_TRACE`, `FEATURE_RISK_OVERLAYS`). Disabled flags return 404.
 
+### Fraud decision review
+
+`POST /v1/fraud/decisions/{decision_id}/review` (`{review_state}`) and
+`POST /v1/fraud/decisions/{decision_id}/suppress` (`{suppression_reason}`) need
+`fraud:review`. The reviewer recorded is the authenticated caller; a
+`reviewed_by` in the body is accepted from older clients and ignored. The review
+is the human-review evidence for an automated decision (GDPR Art. 22).
+
 ### Fraud Networks (`/v1/fraud/networks/*`)
 
 | Method | Path | Permission | Description |
@@ -7052,14 +7074,16 @@ repairs an already projected same-commit edge without adding a duplicate.
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-complete` | Server-side size/hash/prefix verification | `write`. |
 | GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. An egress artifact made before a fence raise or an erasure request answers **409**; generate it again. |
 
-**Exports after a revocation.** A tenant fence raise or an erasure request
-advances the tenant's revocation epoch. An export artifact built under an older
+**Exports after a revocation.** A tenant fence raise, an erasure request, a
+consent denial or withdrawal, or a tenant deletion advances the tenant's
+revocation epoch. An export artifact built under an older
 epoch is refused: `GET /v1/exports/{artifact_id}/download` and the egress
 download URL answer **409** ("Generate it again"), and **503** when the epoch
 cannot be read. An export job whose epoch moves while it runs fails with
-`revoked_during_generation` and writes no artifact. Withdrawing consent does not
-advance the epoch: it stops later processing, which every new consent decision
-already enforces.
+`revoked_during_generation` and writes no artifact. Every export manifest also
+records the exporter's declared `purpose` (a consent-registry purpose, an
+Aether controller activity, or `tenant-instruction`) and its `data_use`
+(`{use: "export", rights_rollout}`).
 
 ### Artifact history (read)
 

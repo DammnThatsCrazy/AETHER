@@ -57,6 +57,7 @@ gates — not that every target runs on every PR.
 
 | Command | What it checks | When it runs | Blocking? |
 |---|---|---|---|
+| `npm run security:deps` | Fails on a critical production npm advisory not covered by an unexpired entry in `config/dependency_audit_exceptions.yaml` (`scripts/security/check_npm_audit.py`); high advisories are reported. | Local and supply-chain review. | No — `make supply-chain-check` stays the strict release gate. |
 | `make test-fast` | Change-aware fast lane via `scripts/check_router.py --lane fast`. | Local, quick feedback. | No — a subset the router may select, not a standalone gate. |
 | `make test-pr` | Change-aware PR lane via `scripts/check_router.py --lane pr`. | Local approximation of what a PR-scoped disposition would run. | No — same caveat; the real authority is `verification-disposition`. |
 | `make test-integration` | Selected integration lane. | Local; conceptually behind `main-integration`. | No, standalone. |

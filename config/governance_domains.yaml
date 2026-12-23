@@ -477,6 +477,29 @@ data_boundaries:
 # "certified" are deliberately absent and may not be added without an external
 # artifact. Used for sales, onboarding, and trust materials.
 # ---------------------------------------------------------------------------
+# Written policies (draft until the owner adopts them). Adopting one needs
+# adopted_by and adopted_at; the validator enforces it and that each file
+# exists and still says DRAFT while it is a draft.
+policies:
+  - {id: information-security, path: docs/operations/policies/INFORMATION-SECURITY.md, status: draft}
+  - {id: access-control, path: docs/operations/policies/ACCESS-CONTROL.md, status: draft}
+  - {id: acceptable-use-internal, path: docs/operations/policies/ACCEPTABLE-USE-INTERNAL.md, status: draft}
+  - {id: vendor-management, path: docs/operations/policies/VENDOR-MANAGEMENT.md, status: draft}
+  - {id: change-management, path: docs/operations/policies/CHANGE-MANAGEMENT.md, status: draft}
+  - {id: business-continuity, path: docs/operations/policies/BUSINESS-CONTINUITY.md, status: draft}
+
+# Recurring operational activities an auditor or buyer asks for. Each has a
+# cadence; once performed it needs the date and where the evidence is.
+# Never performed is reported as such, never as done.
+operational_records:
+  - {id: access-review, activity: Review access to production, the cloud account, GitHub and the identity provider, cadence_days: 90, last_performed: null, evidence: null}
+  - {id: security-training, activity: Security and privacy training for everyone with access, cadence_days: 365, last_performed: null, evidence: null}
+  - {id: policy-review, activity: Review and re-adopt the written policies, cadence_days: 365, last_performed: null, evidence: null}
+  - {id: vendor-review, activity: Review each subprocessor's security terms, region and transfer mechanism, cadence_days: 365, last_performed: null, evidence: null}
+  - {id: restore-drill, activity: Restore drill per docs/operations/BACKUP-RESTORE.md, including the erasure journal replay, cadence_days: 180, last_performed: null, evidence: null}
+  - {id: control-evidence-refresh, activity: Re-record control evidence (python scripts/compliance/record_evidence.py --all-with-validator); continuous evidence older than 30 days fails the governance check, cadence_days: 30, last_performed: "2026-12-23", evidence: config/release/evidence/controls}
+  - {id: breach-tabletop, activity: Tabletop of docs/operations/runbooks/BREACH-NOTIFICATION.md, cadence_days: 365, last_performed: null, evidence: null}
+
 posture_states:
   - not_pursued                       # no work planned
   - pre_positioning                   # architecture and controls built toward it; not ready to be assessed

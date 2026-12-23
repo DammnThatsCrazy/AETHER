@@ -206,6 +206,7 @@ def validate(root: Path = ROOT, *, now: Optional[datetime] = None) -> list[str]:
     _validate_assurance(root, reg, catalog_controls, catalog_path, errors)
     _validate_freshness(root, reg, catalog_controls, catalog_path, now, errors)
     _validate_sensitive_operations(root, reg, errors)
+    _validate_policies_and_records(root, reg, now, errors)
 
     for legacy in reg.get("legacy_inventories", []):
         rel = legacy.get("path", "")
@@ -288,6 +289,54 @@ def _validate_freshness(
                 f"{where}: evidence is {(now - at).days} days old (limit {limits[frequency]} for "
                 f"{frequency}); record it again or set assurance.evidence to stale"
             )
+
+
+def operational_record_state(record: dict[str, Any], now: datetime) -> str:
+    """never | current | overdue, from last_performed and cadence_days."""
+    raw = record.get("last_performed")
+    if not raw:
+        return "never"
+    at = datetime.fromisoformat(str(raw)).replace(tzinfo=timezone.utc)
+    return "overdue" if (now - at).days > int(record["cadence_days"]) else "current"
+
+
+def _validate_policies_and_records(root: Path, reg: dict[str, Any], now: datetime, errors: list[str]) -> None:
+    for policy in reg.get("policies") or []:
+        where = f"{REGISTRY}: policy {policy.get('id')}"
+        path = root / str(policy.get("path", ""))
+        if not path.exists():
+            errors.append(f"{where}: file missing: {policy.get('path')}")
+            continue
+        status = policy.get("status")
+        if status not in ("draft", "adopted"):
+            errors.append(f"{where}: status must be draft or adopted")
+        draft_banner = "**DRAFT. Not adopted.**" in path.read_text(encoding="utf-8")
+        if status == "draft" and not draft_banner:
+            errors.append(f"{where}: a draft policy must keep its DRAFT banner")
+        if status == "adopted":
+            if not (policy.get("adopted_by") and policy.get("adopted_at")):
+                errors.append(f"{where}: an adopted policy needs adopted_by and adopted_at")
+            if draft_banner:
+                errors.append(f"{where}: adopted, but the file still says DRAFT")
+    for record in reg.get("operational_records") or []:
+        where = f"{REGISTRY}: operational record {record.get('id')}"
+        if not isinstance(record.get("cadence_days"), int) or record["cadence_days"] < 1:
+            errors.append(f"{where}: cadence_days must be a positive number")
+            continue
+        raw = record.get("last_performed")
+        if raw is None:
+            if record.get("evidence"):
+                errors.append(f"{where}: evidence without last_performed")
+            continue
+        try:
+            at = datetime.fromisoformat(str(raw)).replace(tzinfo=timezone.utc)
+        except ValueError:
+            errors.append(f"{where}: last_performed must be YYYY-MM-DD")
+            continue
+        if at > now:
+            errors.append(f"{where}: last_performed is in the future")
+        if not record.get("evidence"):
+            errors.append(f"{where}: performed, but no evidence location")
 
 
 def _code_set(root: Path, rel: str, name: str) -> Optional[set[str]]:

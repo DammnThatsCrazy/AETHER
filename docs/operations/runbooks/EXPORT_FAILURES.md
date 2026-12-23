@@ -30,14 +30,17 @@ responses (the legacy audit mode) still work on their original routes, but every
 
 `POST /v1/exports` → governance check (`authorize_create`) → durable
 `export.generate` job → exporter produces rows → serialize (CSV formula-injection
-safe) → `build_manifest` (sha256 + size + params-with-secrets-redacted) →
+safe) → `build_manifest` (sha256 + size + params-with-secrets-redacted, plus
+the revocation epoch, the exporter's declared `purpose` and the `data_use`) →
 `ArtifactRepository.put` (Postgres BYTEA, 32 MB cap, 7-day TTL) →
 **`repo.verify` re-checksums the stored bytes; a mismatch FAILS the job** →
 `export.ready` event + inbox notification. Download re-authorizes
 (`authorize_download`) every time and refuses expired/deleted artifacts.
 
 Registered export domains (`GET /v1/exports/types`): `audit_log` (reference),
-`targeting_package`, `governance_evidence_pack`. All exporters are read-only and
+`targeting_package`, `governance_evidence_pack`. Every exporter declares a
+purpose when it registers (`register_exporter(..., purpose=...)`); one without a
+purpose is refused at import. All exporters are read-only and
 tenant-scoped.
 
 Supported serialization formats on the canonical engine are `json`, `csv`,
