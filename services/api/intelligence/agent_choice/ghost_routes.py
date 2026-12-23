@@ -29,7 +29,7 @@ router = APIRouter(prefix="/v1/choice360/ghosts", tags=["Choice 360"])
 
 MAX_SESSIONS = 50
 #: Steps read for all decisions together: explaining one decision reads its whole session. About three seconds.
-MAX_WORK = 3_000_000
+MAX_WORK = 2_000_000
 Name = Annotated[Optional[str], Query(min_length=1, max_length=256)]
 
 

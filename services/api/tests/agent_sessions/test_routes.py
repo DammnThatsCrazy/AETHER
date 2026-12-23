@@ -345,7 +345,7 @@ def test_only_the_newest_sessions_are_read_and_it_says_so(client, raw, monkeypat
 
 def test_a_long_session_is_read_from_its_end_and_it_says_so(client, raw, monkeypatch, imports_on):
     upload(client, raw(["FAIL pytest", "ls", "FAIL mypy", "ls"]))
-    assert [g["option"] for g in client.get(GHOSTS).json()["ghosts"]] == ["Bash (mypy)", "Bash (pytest)"]
+    assert [g["option"] for g in client.get(GHOSTS).json()["ghosts"]] == ["Bash: mypy", "Bash: pytest"]
     monkeypatch.setattr(ghost_routes, "MAX_WORK", 1)
     seen = client.get(GHOSTS).json()
-    assert ([g["option"] for g in seen["ghosts"]], seen["more"]) == (["Bash (mypy)"], True)
+    assert ([g["option"] for g in seen["ghosts"]], seen["more"]) == (["Bash: mypy"], True)
