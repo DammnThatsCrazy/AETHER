@@ -31,11 +31,12 @@ Usage:
 from __future__ import annotations
 
 import importlib.util
+from datetime import datetime, timezone
 import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
@@ -135,8 +136,9 @@ def _validate_posture(reg: dict[str, Any], errors: list[str]) -> None:
             errors.append(f"posture {row.get('framework')}: unknown state {row.get('state')!r}")
 
 
-def validate(root: Path = ROOT) -> list[str]:
+def validate(root: Path = ROOT, *, now: Optional[datetime] = None) -> list[str]:
     errors: list[str] = []
+    now = now or datetime.now(timezone.utc)
     reg = _load_yaml(root, REGISTRY) or {}
 
     domains = _ids(reg.get("domains", []), errors, "domains")
@@ -198,6 +200,8 @@ def validate(root: Path = ROOT) -> list[str]:
 
     catalog_controls = {c.get("control_id"): c for c in catalog.get("controls", []) or []}
     _validate_assurance(root, reg, catalog_controls, catalog_path, errors)
+    _validate_freshness(root, reg, catalog_controls, catalog_path, now, errors)
+    _validate_sensitive_operations(root, reg, errors)
 
     for legacy in reg.get("legacy_inventories", []):
         rel = legacy.get("path", "")
@@ -242,6 +246,83 @@ def validate(root: Path = ROOT) -> list[str]:
 
 
 _GDPR_ARTICLE = re.compile(r"Art\. \d{1,2}(\(\d\)(\([a-f]\))?)?")
+
+
+def _validate_freshness(
+    root: Path, reg: dict[str, Any], controls: dict[str, dict], catalog_path: str,
+    now: datetime, errors: list[str],
+) -> None:
+    """PC-13: evidence marked current must be younger than its frequency allows."""
+    rule = reg.get("evidence_freshness") or {}
+    limits = rule.get("max_age_days") or {}
+    if not limits:
+        errors.append(f"{REGISTRY}: evidence_freshness.max_age_days is required")
+        return
+    recorder = rule.get("recorder")
+    if not recorder or not (root / recorder).exists():
+        errors.append(f"{REGISTRY}: evidence_freshness.recorder missing: {recorder}")
+    for cid, control in controls.items():
+        where = f"{catalog_path}:{cid}"
+        frequency = control.get("frequency")
+        if frequency not in limits:
+            errors.append(f"{where}: frequency {frequency!r} has no evidence max age in {REGISTRY}")
+            continue
+        if (control.get("assurance") or {}).get("evidence") != "current":
+            continue
+        raw = control.get("last_evidence_at")
+        try:
+            at = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                raise ValueError("no timezone")
+        except ValueError:
+            errors.append(f"{where}: last_evidence_at {raw!r} is not a timezone-qualified ISO time")
+            continue
+        if at > now:
+            errors.append(f"{where}: last_evidence_at is in the future")
+        elif (now - at).days > int(limits[frequency]):
+            errors.append(
+                f"{where}: evidence is {(now - at).days} days old (limit {limits[frequency]} for "
+                f"{frequency}); record it again or set assurance.evidence to stale"
+            )
+
+
+def _code_set(root: Path, rel: str, name: str) -> Optional[set[str]]:
+    """The string members of a module-level frozenset/set literal, read with ast."""
+    import ast
+
+    try:
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return None
+    for node in tree.body:
+        targets = [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target.id]
+        if name not in targets or node.value is None:
+            continue
+        value = node.value
+        if isinstance(value, ast.Call) and value.args:
+            value = value.args[0]
+        if isinstance(value, (ast.Set, ast.List, ast.Tuple)):
+            return {e.value for e in value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+    return None
+
+
+def _validate_sensitive_operations(root: Path, reg: dict[str, Any], errors: list[str]) -> None:
+    """PC-13: the enumerated sensitive operations match each engine's code set."""
+    ops = reg.get("sensitive_operations") or {}
+    for engine in ("data_use", "access"):
+        entry = ops.get(engine) or {}
+        where = f"{REGISTRY}: sensitive_operations.{engine}"
+        found = _code_set(root, str(entry.get("source", "")), str(entry.get("code_set", "")))
+        if found is None:
+            errors.append(f"{where}: cannot read {entry.get('code_set')} from {entry.get('source')}")
+            continue
+        listed = set(entry.get("operations") or [])
+        for op in sorted(found - listed):
+            errors.append(f"{where}: {op} is sensitive in code but not listed")
+        for op in sorted(listed - found):
+            errors.append(f"{where}: {op} is listed but no longer sensitive in code")
 
 
 def _validate_assurance(
@@ -292,6 +373,9 @@ def _validate_assurance(
             refs = control.get("evidence_refs") or []
             if not refs or not control.get("last_evidence_at"):
                 errors.append(f"{where}: evidence current needs evidence_refs and last_evidence_at")
+            for ref in refs:
+                if not (root / str(ref)).exists():
+                    errors.append(f"{where}: evidence_ref missing: {ref}")
 
 
 def main() -> int:

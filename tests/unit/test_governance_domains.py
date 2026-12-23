@@ -50,7 +50,10 @@ def sandbox(tmp_path: Path) -> Path:
         paths.update(src["sources"])
     for legacy in reg["legacy_inventories"]:
         paths.add(legacy["path"])
-    paths.update({"scripts/compliance/readiness.py", "scripts/compliance/assurance.py"})
+    paths.update({"scripts/compliance/readiness.py", "scripts/compliance/assurance.py",
+                  "scripts/compliance/record_evidence.py"})
+    for engine in (reg.get("sensitive_operations") or {}).values():
+        paths.add(engine["source"])
     # Evidence and validator paths referenced by catalog controls.
     catalog = yaml.safe_load((ROOT / "config/control_catalog.yaml").read_text())
     for control in catalog["controls"]:
@@ -277,3 +280,112 @@ def test_posture_may_not_claim_compliance(sandbox: Path) -> None:
         d["compliance_posture"][0]["state"] = "soc2_compliant"
     _edit(sandbox, vgd.REGISTRY, _f)
     assert any("may not claim compliance" in e for e in vgd.validate(sandbox))
+
+
+# --- evidence freshness (PC-13) -------------------------------------------------
+
+def _record_current(d: dict, cid: str, at: str, ref: str = "config/control_catalog.yaml") -> None:
+    c = _control(d, cid)
+    c["assurance"]["evidence"] = "current"
+    c["evidence_refs"] = [ref]
+    c["last_evidence_at"] = at
+
+
+def test_fresh_current_evidence_passes(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00+00:00"))
+    assert vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc)) == []
+
+
+def test_old_current_evidence_fails_as_stale(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-10-01T00:00:00+00:00"))
+    errors = vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc))
+    assert any("AC-rbac: evidence is 80 days old (limit 30" in e for e in errors)
+
+
+def test_future_or_naive_evidence_time_fails(sandbox: Path) -> None:
+    from datetime import datetime, timezone
+
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2027-01-01T00:00:00+00:00"))
+    assert any("in the future" in e
+               for e in vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc)))
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00"))
+    assert any("not a timezone-qualified" in e for e in vgd.validate(sandbox))
+
+
+def test_missing_evidence_ref_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00+00:00", ref="nope.json"))
+    assert any("evidence_ref missing: nope.json" in e for e in vgd.validate(sandbox))
+
+
+def test_frequency_without_a_max_age_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac").update(frequency="yearly"))
+    assert any("frequency 'yearly' has no evidence max age" in e for e in vgd.validate(sandbox))
+
+
+# --- sensitive operations (PC-13) ----------------------------------------------
+
+def test_sensitive_operations_match_the_engines() -> None:
+    reg = yaml.safe_load((ROOT / vgd.REGISTRY).read_text())
+    for engine in reg["sensitive_operations"].values():
+        assert vgd._code_set(ROOT, engine["source"], engine["code_set"]) == set(engine["operations"])
+
+
+def test_a_sensitive_operation_added_in_code_must_be_listed(sandbox: Path) -> None:
+    src = sandbox / "services/api/governance/policy/engine.py"
+    src.write_text(src.read_text().replace('"generate_feature",', '"generate_feature", "sell_data",'))
+    assert any("sell_data is sensitive in code but not listed" in e for e in vgd.validate(sandbox))
+
+
+def test_a_listed_operation_dropped_from_code_fails(sandbox: Path) -> None:
+    def _f(d):
+        d["sensitive_operations"]["access"]["operations"].append("ghost.op")
+    _edit(sandbox, vgd.REGISTRY, _f)
+    assert any("ghost.op is listed but no longer sensitive" in e for e in vgd.validate(sandbox))
+
+
+# --- evidence recorder (PC-13) -------------------------------------------------
+
+def _recorder():
+    spec = importlib.util.spec_from_file_location("_record_evidence", ROOT / "scripts/compliance/record_evidence.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_recorder_marks_a_passing_control_current(sandbox: Path, monkeypatch) -> None:
+    rec = _recorder()
+    monkeypatch.setattr(rec, "run_validator", lambda root, cmd, timeout=1800: (0, "1 passed"))
+    ev = rec.record(sandbox, "AC-rbac")
+    assert ev["passed"] and ev["environment"] in {"local", "ci"}
+    control = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "AC-rbac")
+    assert control["assurance"]["evidence"] == "current"
+    assert control["evidence_refs"] == ["config/release/evidence/controls/AC-rbac.json"]
+    assert vgd.validate(sandbox) == []
+    # Other controls are untouched.
+    other = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "DM-retention")
+    assert other["assurance"]["evidence"] == "missing"
+
+
+def test_recorder_marks_a_failing_control_invalid(sandbox: Path, monkeypatch) -> None:
+    rec = _recorder()
+    monkeypatch.setattr(rec, "run_validator", lambda root, cmd, timeout=1800: (1, "1 failed"))
+    assert rec.record(sandbox, "AC-rbac")["passed"] is False
+    control = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "AC-rbac")
+    assert control["assurance"]["evidence"] == "invalid"
+    assert (sandbox / "config/release/evidence/controls/AC-rbac.json").exists()
+
+
+def test_recorder_refuses_a_control_without_a_validator(sandbox: Path) -> None:
+    with pytest.raises(SystemExit, match="no validator"):
+        _recorder().record(sandbox, "PT-pentest")

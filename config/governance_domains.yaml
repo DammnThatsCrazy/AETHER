@@ -270,6 +270,35 @@ policy_precedence:
       rule: Plans, entitlements and feature flags can only narrow what the steps above allowed, never widen it.
   evidence: tests/unit/test_policy_precedence.py
 
+# PC-13: evidence goes stale. A control may say evidence: current only while
+# its last_evidence_at is younger than the limit for its frequency; after
+# that the validator fails until the evidence is recorded again
+# (scripts/compliance/record_evidence.py) or the control says stale.
+evidence_freshness:
+  max_age_days:
+    continuous: 30
+    per-release: 120
+  recorder: scripts/compliance/record_evidence.py
+  evidence_dir: config/release/evidence/controls
+
+# PC-13: operations that always leave a durable decision and an audit-ledger
+# entry, whatever their outcome. Each list mirrors the set its engine uses in
+# code; the validator fails when either side changes without the other.
+sensitive_operations:
+  data_use:
+    source: services/api/governance/policy/engine.py
+    code_set: _ALWAYS_PERSIST_ACTIONS
+    operations: [train_model, serve_inference, export_data, process_dsr,
+                 operator_remediate, render_profile360, generate_feature]
+  access:
+    source: services/api/governance/security/policy_engine.py
+    code_set: _SENSITIVE_KEYS
+    operations: [decision.approve, action.dispatch, action.elevated_dispatch,
+                 audit_export.create, audit_export.download, kyber.operator_access,
+                 cross_tenant.access, integration.configure, webhook.dispatch_safety,
+                 billing.admin_access, data.deletion_request, capability.invoke,
+                 kyber.access]
+
 governance_baselines:
   - {id: lean, status: proposed}
   - {id: enterprise, status: proposed, extends: lean}
