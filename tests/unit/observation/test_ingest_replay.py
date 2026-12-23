@@ -464,3 +464,72 @@ async def test_route_refuses_a_real_run_while_replay_disabled(monkeypatch) -> No
     body = rr.ReplayRequest(tenant_id=TENANT, dry_run=False)
     with pytest.raises(ForbiddenError):
         await rr.replay_endpoint(body, producer=FakeProducer())
+
+
+# ── non-resurrection (PC-06) ──────────────────────────────────────────────────
+
+async def _erase(user_id: str, submitted_at: str) -> None:
+    from governance.consent.erasure_fence import record_erasure_markers, reset_backfill_state
+
+    reset_backfill_state()
+    await record_erasure_markers(TENANT, user_id=user_id, anonymous_id=None,
+                                 submitted_at=submitted_at)
+
+
+async def test_replay_never_republishes_a_subject_erased_after_arrival() -> None:
+    _seed("e0")  # u-e0, received 2026-09-05
+    _seed("e1")
+    await _erase("u-e0", "2026-10-01T00:00:00Z")
+    producer = FakeProducer()
+    result = await replay_events(TENANT, dry_run=False, producer=producer, replay_run_id="erased1")
+    assert result["erased"] == 1
+    assert [e.payload["user_id"] for e in producer.events] == ["u-e1"]
+
+
+async def test_dry_run_reports_erased_rows_without_publishing() -> None:
+    _seed("e0")
+    await _erase("u-e0", "2026-10-01T00:00:00Z")
+    producer = FakeProducer()
+    result = await replay_events(TENANT, dry_run=True, producer=producer, replay_run_id="erased-dry")
+    assert result["erased"] == 1 and result["replayed"] == 0
+    assert producer.events == []
+
+
+async def test_activity_after_the_erasure_is_new_data_and_replays() -> None:
+    _seed("e0", occurred="2026-11-05T00:00:00.000Z", received="2026-11-05T00:00:00.100Z")
+    await _erase("u-e0", "2026-10-01T00:00:00Z")
+    producer = FakeProducer()
+    result = await replay_events(TENANT, dry_run=False, producer=producer, replay_run_id="after")
+    assert result["erased"] == 0 and result["published"] == 1
+
+
+async def test_replayed_payload_keeps_its_original_receipt_time() -> None:
+    _seed("e0", received="2026-09-05T00:00:00.100Z")
+    producer = FakeProducer()
+    await replay_events(TENANT, dry_run=False, producer=producer, replay_run_id="orig")
+    payload = producer.events[0].payload
+    assert payload["original_received_at"] == "2026-09-05T00:00:00.100Z"
+    assert payload["received_at"] != payload["original_received_at"]
+
+
+async def test_the_worker_judges_a_replayed_event_by_its_original_receipt(monkeypatch) -> None:
+    """Even if a replayed event reaches the projection worker, the erasure
+    check uses original_received_at, not the replay stamp."""
+    from ingestion.ingestion import workers
+
+    _seed("e0", received="2026-09-05T00:00:00.100Z")
+    producer = FakeProducer()
+    await replay_events(TENANT, dry_run=False, producer=producer, replay_run_id="w")
+    event = producer.events[0]
+    await _erase("u-e0", "2026-10-01T00:00:00Z")  # erased after arrival, before projection
+
+    written = []
+
+    class _Repo:
+        async def record_processed_event(self, record):
+            written.append(record)
+            return True
+
+    monkeypatch.setattr(workers, "_analytics_repo", lambda: _Repo())
+    await workers.analytics_event_recorder(event)
+    assert written == []

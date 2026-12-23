@@ -52,11 +52,11 @@ source_hashes:
   "services/api/governance/": "sha256:f58bf180084c9a2409f3578ff0e55910d5661280ce5e55bd98812cd298fe474e"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
-  "services/api/ingestion/": "sha256:4ce8cb9d41332880fd118382ddc02983e508873da69f7cdca59b44fcc1cd3ddd"
+  "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
   "services/api/intelligence/": "sha256:767c7696803eda67701c15127e1f2c52b3f0408309fe4854c9dda88b41b62bb5"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
+  "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
   "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -3809,7 +3809,7 @@ the tenant-facing `/v1/events/replay` service above. The router is mounted in
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped with zero publishes. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`; even with the flag on, publishing is limited to an explicitly local, in-memory backend and fails closed as unavailable on hosted or durable backends. Per-row publish errors mark the run `partial`; reusing the same tenant and run ID with the same filters returns that cached result instead of silently publishing earlier rows again. This journal is process-local, not durable across restarts, and does not provide exactly-once delivery. |
+| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`; even with the flag on, publishing is limited to an explicitly local, in-memory backend and fails closed as unavailable on hosted or durable backends. Per-row publish errors mark the run `partial`; reusing the same tenant and run ID with the same filters returns that cached result instead of silently publishing earlier rows again. This journal is process-local, not durable across restarts, and does not provide exactly-once delivery. |
 | GET | `/v1/kyber/ingest/replay/status` | Gate state: `enabled` (the `AETHER_INGESTION_REPLAY_ENABLED` kill switch), the `source_service` label replayed events carry (`ingestion.replay`), and `dry_run_default`. |
 
 ### Operator ingestion observability & SDK version tiers (WS-E, v8.12.0)

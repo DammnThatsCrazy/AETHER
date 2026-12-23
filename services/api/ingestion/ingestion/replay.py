@@ -384,6 +384,8 @@ async def _run_replay(
         "replayed": 0,
         "rejected": 0,
         "skipped": 0,
+        # Rows of a subject whose erasure covers them: never replayed (PC-06).
+        "erased": 0,
         "published": 0,
         # A publish failure can occur after earlier rows were delivered. Do
         # not describe that outcome as complete; the process-local journal
@@ -416,6 +418,24 @@ async def _run_replay(
         try:
             flat = dict(proj["flat"])
             flat.pop(REPLAY_CONTEXT_KEY, None)  # never trust a stored context
+            # Non-resurrection (PC-06): Bronze still holds rows of a subject
+            # whose erasure was requested after they arrived. Judge them by
+            # their ORIGINAL receipt time, before the replay restamps it; a
+            # lookup failure raises and the row is reported as an error.
+            original_received_at = flat.get("received_at") or flat.get("timestamp")
+            from governance.consent.erasure_fence import erasure_fences_event
+
+            if await erasure_fences_event(
+                tenant_id,
+                user_id=flat.get("user_id") or flat.get("userId"),
+                anonymous_id=flat.get("anonymous_id") or flat.get("anonymousId"),
+                received_at=original_received_at,
+            ):
+                summary["erased"] += 1
+                metrics.increment(
+                    "ingestion_replay_skipped_total", labels={"tenant_id": tenant_id}
+                )
+                continue
             flat[REPLAY_CONTEXT_KEY] = {
                 "original_event_id": event_id,
                 "replay_received_at": run_stamp,
@@ -459,6 +479,9 @@ async def _run_replay(
             # Replay receipt stamps on the flat surface; timestamp stays ORIGINAL.
             out_payload["received_at"] = run_stamp
             out_payload["ingested_at"] = run_stamp
+            # Kept so a downstream erasure check judges the row by when it first
+            # arrived, not by when it was replayed.
+            out_payload["original_received_at"] = original_received_at
             out_payload["observation_envelope"] = stamped
             out_payload["replayed_from_event_id"] = event_id
 

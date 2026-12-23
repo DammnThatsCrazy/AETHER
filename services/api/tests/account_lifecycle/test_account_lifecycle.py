@@ -178,3 +178,34 @@ def test_new_tenant_scoped_repository_without_domain_coverage_fails_closed():
     repositories["new_tenant_repository"] = "missing_domain"
     with pytest.raises(AssertionError, match="missing account-erasure coverage"):
         validate_storage_domain_coverage(repositories, STORAGE_DOMAIN_REGISTRY)
+
+
+@pytest.mark.asyncio
+async def test_completed_offboarding_issues_a_ledgered_receipt():
+    """PC-06: the final manifest carries a digest that the retained security
+    audit ledger also holds, so the receipt outlives the tenant's rows."""
+    from governance.security.audit_ledger import audit_ledger
+    from tenancy.account_lifecycle.service import receipt_digest
+
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    await principal()
+    service = AccountLifecycleService(now_factory=lambda: start)
+    workflow = await service.request_deletion(
+        tenant_id="tenant-a", actor_id="user-a", idempotency_key="delete-receipt",
+        reauth_evidence=evidence(start),
+    )
+    done = await service.process_retry(
+        workflow["id"], tenant_id="tenant-a", now=start + timedelta(days=30, seconds=1)
+    )
+    manifest = done["erasure_manifest"]
+    receipt = manifest["receipt"]
+    assert receipt["sha256"] == receipt_digest(manifest)
+    assert receipt["ledger_recorded"] is True
+    assert receipt["fully_erased"] is False  # never claims more than the manifest
+
+    events = await audit_ledger._repo.list_for_tenant("tenant-a", limit=200)
+    ledgered = [e for e in events if e.get("event_type") == "account_deletion.receipt"]
+    assert ledgered and ledgered[-1]["metadata"]["receipt_sha256"] == receipt["sha256"]
+
+    tampered = dict(manifest, fully_erased=True)
+    assert receipt_digest(tampered) != receipt["sha256"]
