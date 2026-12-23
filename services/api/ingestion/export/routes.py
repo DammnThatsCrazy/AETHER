@@ -22,6 +22,7 @@ from ingestion.export.service import (
     request_export,
 )
 from governance.security.export_governance import audit_export_governance
+from shared.common.common import ConflictError, ServiceUnavailableError
 from shared.logger.logger import get_logger, metrics
 from shared.privacy.ip_hmac import audit_ip_token
 
@@ -108,6 +109,29 @@ async def download_artifact(artifact_id: str, request: Request):
         expires_at=meta.get("expires_at"),
         ip_address=audit_ip_token(request.client.host if request.client else None, tenant.tenant_id),
     )
+    # PC-05: refuse an artifact built before a fence raise or erasure request.
+    from governance.policy.revocation_epoch import (
+        RevocationEpochError,
+        StaleAfterRevocation,
+        revocation_epochs,
+    )
+
+    try:
+        manifest = meta.get("manifest") or {}
+        if isinstance(manifest, str):
+            import json
+
+            manifest = json.loads(manifest or "{}")
+        await revocation_epochs.assert_fresh(tenant.tenant_id, manifest.get("revocation_epoch"))
+    except StaleAfterRevocation as exc:
+        metrics.increment("export_download_stale_total",
+                          labels={"export_type": meta.get("export_type", "unknown")})
+        raise ConflictError(
+            "This export was built before a data-boundary raise or an erasure request. "
+            "Generate it again."
+        ) from exc
+    except RevocationEpochError as exc:
+        raise ServiceUnavailableError("export freshness cannot be checked right now") from exc
     meta, content = await repo.get_content(tenant.tenant_id, artifact_id)
     metrics.increment(
         "export_downloaded_total", labels={"export_type": meta.get("export_type", "unknown")}

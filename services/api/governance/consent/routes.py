@@ -372,6 +372,14 @@ async def submit_dsr(
             anonymous_id=body.anonymous_id,
             submitted_at=submitted_at,
         )
+        # Exports built before this request may hold the subject: advance the
+        # revocation epoch so they are refused at download (PC-05).
+        from governance.policy.revocation_epoch import revocation_epochs
+
+        await revocation_epochs.advance(
+            tenant.tenant_id, reason="erasure_requested",
+            actor_id=getattr(tenant, "user_id", None),
+        )
 
     dsr = await _repo.insert(f"dsr_{dsr_id}", {
         "tenant_id": tenant.tenant_id,

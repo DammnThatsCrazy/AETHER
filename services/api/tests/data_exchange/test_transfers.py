@@ -427,6 +427,30 @@ async def test_download_url_only_for_available_and_committed() -> None:
 
 
 @pytest.mark.asyncio
+async def test_download_url_refuses_an_export_built_before_a_revocation() -> None:
+    """PC-05: a fence raise or erasure request after an egress artifact was made
+    refuses its download; one for another tenant does not."""
+    from governance.policy.revocation_epoch import revocation_epochs
+    from shared.common.common import ConflictError
+
+    store = InMemoryObjectStore()
+    repo = DataArtifactRepository()
+    svc = ObjectTransferService(object_store=store, artifact_repo=repo)
+    await _available_egress(store, repo, "exp-old", status="available")
+    assert (await svc.issue_download_url(TENANT_A, "exp-old"))["download_url"]
+
+    await revocation_epochs.advance(TENANT_B, reason="erasure_requested")
+    assert (await svc.issue_download_url(TENANT_A, "exp-old"))["download_url"]
+
+    await revocation_epochs.advance(TENANT_A, reason="erasure_requested")
+    with pytest.raises(ConflictError, match="Generate it again"):
+        await svc.issue_download_url(TENANT_A, "exp-old")
+
+    await _available_egress(store, repo, "exp-new", status="available")
+    assert (await svc.issue_download_url(TENANT_A, "exp-new"))["download_url"]
+
+
+@pytest.mark.asyncio
 async def test_download_url_refuses_revoked_expired_deleted() -> None:
     store = InMemoryObjectStore()
     repo = DataArtifactRepository()

@@ -49,10 +49,10 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:8ea4b1e6b1d5bc6f0376756626e4ce5a72c63db423f16315a9ba86e69fdbc471"
+  "services/api/governance/": "sha256:f58bf180084c9a2409f3578ff0e55910d5661280ce5e55bd98812cd298fe474e"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
-  "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
+  "services/api/ingestion/": "sha256:4ce8cb9d41332880fd118382ddc02983e508873da69f7cdca59b44fcc1cd3ddd"
   "services/api/intelligence/": "sha256:767c7696803eda67701c15127e1f2c52b3f0408309fe4854c9dda88b41b62bb5"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -6967,7 +6967,16 @@ repairs an already projected same-commit edge without adding a duplicate.
 |---|---|---|---|
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-url` | Short-TTL presigned PUT URL | `write`; requires `signed_transfers_enabled`. |
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-complete` | Server-side size/hash/prefix verification | `write`. |
-| GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. |
+| GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. An egress artifact made before a fence raise or an erasure request answers **409**; generate it again. |
+
+**Exports after a revocation.** A tenant fence raise or an erasure request
+advances the tenant's revocation epoch. An export artifact built under an older
+epoch is refused: `GET /v1/exports/{artifact_id}/download` and the egress
+download URL answer **409** ("Generate it again"), and **503** when the epoch
+cannot be read. An export job whose epoch moves while it runs fails with
+`revoked_during_generation` and writes no artifact. Withdrawing consent does not
+advance the epoch: it stops later processing, which every new consent decision
+already enforces.
 
 ### Artifact history (read)
 

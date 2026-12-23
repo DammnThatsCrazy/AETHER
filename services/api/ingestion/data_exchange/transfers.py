@@ -382,6 +382,26 @@ class ObjectTransferService:
 
             if _now() >= parse_iso(expires_at):
                 raise NotFoundError("data exchange artifact (expired)")
+        if row.get("direction") == "egress":
+            # PC-05: an outbound artifact made before a fence raise or an
+            # erasure request is refused; regenerate it instead.
+            from governance.policy.revocation_epoch import (
+                RevocationEpochError,
+                StaleAfterRevocation,
+                epoch_at,
+                revocation_epochs,
+            )
+            from shared.common.common import ConflictError, ServiceUnavailableError
+
+            try:
+                await revocation_epochs.assert_fresh(tenant_id, epoch_at(row.get("created_at")))
+            except StaleAfterRevocation as exc:
+                raise ConflictError(
+                    "This export was built before a data-boundary raise or an erasure "
+                    "request. Generate it again."
+                ) from exc
+            except RevocationEpochError as exc:
+                raise ServiceUnavailableError("export freshness cannot be checked right now") from exc
         object_key = _assert_tenant_object_key(row, tenant_id)
         presignable = _require_presignable(self._object_store)
         transfer = presignable.create_presigned_get_url(

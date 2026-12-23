@@ -1324,6 +1324,7 @@ suites:
       "tests/unit/test_governance_domains.py",
       "tests/unit/test_privacy_processing.py",
       "tests/unit/test_policy_precedence.py",
+      "tests/unit/test_revocation_epoch.py",
       "tests/unit/test_ml_security_fixes.py",
       "tests/unit/test_model_governance.py",
       "tests/unit/test_privacy_manifests.py",
