@@ -5,10 +5,13 @@ import {
 } from '@aether/ui';
 import { moments } from '../flight-recorder/model';
 import { useRechecked } from '../flight-recorder/use-run';
-import { fetchDecision, pageOf, type DecisionAddress, type DecisionAnswer, type ExplainedDecision } from './api';
+import {
+  PEOPLE, fetchDecision, pageOf, type DecisionAddress, type DecisionAnswer, type ExplainedDecision, type Group, type Journey, type People,
+} from './api';
 import { Fingerprint, Timeline } from './timeline';
 import {
-  askedBy, choiceWords, differences, evidenceWords, factRows, gapWords, headline, known, laterWords, outcome, permissionWords, reasonWords, resultWords, shapeWords,
+  PEOPLE_NAMES, askedBy, choiceWords, differences, evidenceWords, factRows, gapWords, headline, kindWords, known, laterWords, noJourneyWords, outcome,
+  permissionWords, reasonWords, resultWords, shapeWords,
 } from './words';
 
 interface Choice360Props extends DecisionAddress {
@@ -19,17 +22,32 @@ interface Choice360Props extends DecisionAddress {
 /** The chosen view has a strong outline and an underline, so it does not depend on color. */
 const PRESSED = 'aria-pressed:border-text-primary aria-pressed:underline aria-pressed:underline-offset-4';
 
-const useDecision = (address: DecisionAddress, asOf: string | null) => useRechecked<DecisionAnswer | 'gone'>(
-  `choice-360:${pageOf(address)}:${asOf ?? 'now'}`, () => fetchDecision(address, asOf));
+const useDecision = (address: DecisionAddress, asOf: string | null, people: People | null = null) =>
+  useRechecked<DecisionAnswer | 'gone' | 'not_allowed'>(
+    `choice-360:${pageOf(address)}:${asOf ?? 'now'}:${people ?? 'default'}`, () => fetchDecision(address, asOf, people));
 
 const cannotLoad = (retry: () => void) =>
   <ErrorState title="The decision could not be loaded" message="Try again in a moment." onRetry={retry} />;
 
 /** One agent decision, explained: used beside the Flight Recorder and on its own page. */
-export function Choice360({ asOf, ...address }: Choice360Props) {
+export function Choice360(props: Choice360Props) {
+  return <Decision key={pageOf(props)} {...props} />;
+}
+
+function Decision({ asOf, ...address }: Choice360Props) {
   const time = useTimeContext();
-  const { answer, error, refetch } = useDecision(address, null);
+  const [people, setPeople] = useState<People | null>(null);
+  const [lowered, setLowered] = useState(false);
+  const { answer: found, last, error, refetch } = useDecision(address, null, people);
   const [moment, setMoment] = useState(asOf ?? '');
+  useEffect(() => {
+    if (found !== 'not_allowed') return;
+    setLowered(true);
+    setPeople(null);
+  }, [found]);
+  // The page stays while another setting loads. If that fails, what was asked for is not on screen.
+  const current = found ?? (error ? null : last);
+  const answer = current === 'not_allowed' ? null : current;
 
   if (!answer) return error ? cannotLoad(refetch) : <LoadingState lines={5} />;
   if (answer === 'gone') {
@@ -71,7 +89,16 @@ export function Choice360({ asOf, ...address }: Choice360Props) {
   return (
     <div className="flex min-w-0 flex-col gap-4 text-sm">
       {error && <p role="alert" className="text-text-primary">This decision could not be checked again. What you see may be out of date.</p>}
-      <Explained decision={decision} cut={answer.source_truncated} />
+      {answer.people_ceiling && (
+        <PeopleDial
+          ceiling={answer.people_ceiling}
+          value={people ?? answer.people}
+          lowered={lowered}
+          onChange={next => { setLowered(false); setPeople(next); }}
+        />
+      )}
+      <Explained decision={decision} cut={answer.source_truncated} group={answer.group} />
+      {answer.journey && <PersonJourney journey={answer.journey} />}
       {options.length > 0 && (
         <section className="flex min-w-0 flex-col gap-2">
           <div>
@@ -89,7 +116,62 @@ export function Choice360({ asOf, ...address }: Choice360Props) {
   );
 }
 
-function Explained({ decision, cut }: { readonly decision: ExplainedDecision; readonly cut: boolean }) {
+function PeopleDial({ ceiling, value, lowered, onChange }: {
+  readonly ceiling: People; readonly value: People; readonly lowered: boolean; readonly onChange: (people: People) => void;
+}) {
+  const allowed = PEOPLE.slice(0, PEOPLE.indexOf(ceiling) + 1);
+  return (
+    <div className="flex flex-col gap-1">
+      {allowed.length > 1 ? (
+        <div>
+          <Select
+            label="How people are shown"
+            options={allowed.map(name => ({ value: name, label: PEOPLE_NAMES[name] }))}
+            value={value}
+            onChange={next => onChange(next as People)}
+          />
+        </div>
+      ) : <p className="text-text-secondary">Your admin allows {PEOPLE_NAMES[ceiling]}.</p>}
+      {ceiling === 'full' && (
+        <p className="text-xs text-text-secondary">Full also shows what the person did around that time. Each view of it is written to the audit log.</p>
+      )}
+      {lowered && <p role="status" className="text-text-primary">Your admin now allows less, so this is back to {PEOPLE_NAMES[value]}.</p>}
+    </div>
+  );
+}
+
+function PersonJourney({ journey }: { readonly journey: Journey }) {
+  const time = useTimeContext();
+  const none = noJourneyWords(journey);
+  return (
+    <section className="flex min-w-0 flex-col gap-1">
+      {none ? (
+        <>
+          <h3 className="font-medium text-text-primary">What the person did around that time</h3>
+          <p className="text-text-secondary">{none}</p>
+        </>
+      ) : (
+        <>
+          <DataTable
+            caption="What the person did around that time"
+            columns={[
+              { key: 'at', header: 'Time', render: event => formatDateTime(event.at, time) },
+              { key: 'kind', header: 'What', render: event => <span className="break-words">{kindWords(event.kind)}</span> },
+            ]}
+            data={journey.events}
+            keyExtractor={event => `${event.at}:${event.kind}`}
+          />
+          <p className="text-xs text-text-secondary">
+            One day before the decision to one day after. Kinds and times only. That they are close in time does not show that one led to the other.
+          </p>
+          {journey.truncated && <p className="text-text-primary">There is more than is shown here.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Explained({ decision, cut, group }: { readonly decision: ExplainedDecision; readonly cut: boolean; readonly group: Group }) {
   const time = useTimeContext();
   const gaps = gapWords(decision);
   const [asTable, setAsTable] = useState(false);
@@ -98,7 +180,7 @@ function Explained({ decision, cut }: { readonly decision: ExplainedDecision; re
       <div className="flex flex-col gap-1">
         <h2 className="font-medium text-text-primary">{headline(decision)}</h2>
         {decision.decided_at && <p className="text-text-secondary">{formatDateTime(decision.decided_at, time)}</p>}
-        <p className="text-text-secondary">Asked by: {askedBy(decision)}</p>
+        <p className="text-text-secondary">Asked by: {askedBy(decision, group)}</p>
         <p className="text-text-primary">
           Reported by {decision.source === 'session' ? 'your file' : 'the agent'}, not verified by Aether.
         </p>
@@ -189,7 +271,7 @@ function ThenAndNow({ address, asOf, now }: { readonly address: DecisionAddress;
   const { answer, error, refetch } = useDecision(address, asOf);
   if (!answer) return error ? cannotLoad(refetch) : <LoadingState lines={2} />;
   const when = `At ${formatDateTime(asOf, time)}, Aether`;
-  if (answer === 'gone' || answer.decision.state !== 'available') {
+  if (answer === 'gone' || answer === 'not_allowed' || answer.decision.state !== 'available') {
     return <p role="status" className="text-text-primary">Aether has no record of this decision at {formatDateTime(asOf, time)}.</p>;
   }
   const rows = differences(answer.decision, now);

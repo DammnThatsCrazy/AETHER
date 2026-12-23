@@ -18,6 +18,7 @@ import {
   useUpdateOrganizationProfile,
 } from '@aether-app/features/onboarding/use-workspace-setup';
 import { TIMEZONE_CHOICES } from '@aether-app/pages/onboarding/onboarding-model';
+import { PeopleRuleBlock } from './people-rule-block';
 import { TwoStepVerificationBlock } from './two-step-section';
 import { api } from '@aether-app/lib/api/endpoints';
 import { env } from '@aether-app/lib/env';
@@ -714,6 +715,7 @@ export function SecurityHub() {
         <LinkRow label="Policy decisions" description="Recent policy decisions and their outcomes." to="/security" />
         <LinkRow label="Audit exports" description="Export recommendation and decision audit trails." to="/audit-exports" />
       </SettingsBlock>
+      <PeopleRuleBlock />
       <SettingsBlock title="Your sign-in" sub="Each person manages their own, whatever their role." testId="settings-security-sign-in">
         <LinkRow label="Two-step verification" description="Require an authenticator code when you sign in." to="/settings?section=personal" />
         <LinkRow label="Sessions" description="Where you are signed in, and signing out other devices." to="/settings?section=sessions" />

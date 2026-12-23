@@ -50,6 +50,11 @@ const unexplainedSchema = z.object({
   candidates: z.array(z.object({ run_id: z.string().nullable(), opened_at: z.string().nullable() })),
 });
 
+/** From the least shown to the most. */
+export const PEOPLE = ['groups', 'work_only', 'full'] as const;
+const peopleSchema = z.enum(PEOPLE);
+export type People = (typeof PEOPLE)[number];
+
 const answerSchema = z.object({
   decision: z.discriminatedUnion('state', [
     explainedSchema,
@@ -58,11 +63,21 @@ const answerSchema = z.object({
   ]),
   arrivals: z.array(z.object({ at: z.string(), events: z.number() })),
   source_truncated: z.boolean(),
+  people: peopleSchema,
+  /** The most the tenant allows, or null where there is nothing to choose. */
+  people_ceiling: peopleSchema.nullable(),
+  group: z.object({ state: z.enum(['known', 'none_large_enough', 'unknown']), name: z.string().nullable() }).nullable(),
+  journey: z.object({
+    state: z.enum(['shown', 'withheld', 'not_linked', 'not_shared']), truncated: z.boolean(),
+    events: z.array(z.object({ kind: z.string(), at: z.string() })),
+  }).nullable(),
 });
 
 export type ExplainedDecision = z.infer<typeof explainedSchema>;
 export type FactName = (typeof FACTS)[number];
 export type DecisionAnswer = z.infer<typeof answerSchema>;
+export type Group = DecisionAnswer['group'];
+export type Journey = NonNullable<DecisionAnswer['journey']>;
 
 /** Which decision. A tracked agent's needs `agent`; without one it is from a session this person imported. */
 export interface DecisionAddress {
@@ -80,13 +95,35 @@ const query = (values: Record<string, string | null | undefined>) => {
 export const pageOf = ({ decisionRef, agent, run }: DecisionAddress) =>
   `/choice360/${encodeURIComponent(decisionRef)}${query({ agent, run })}`;
 
-/** The decision, or `'gone'` when this person cannot read one there (deleted, expired, never theirs, or not permitted). */
-export async function fetchDecision({ decisionRef, agent, run }: DecisionAddress, asOf: string | null): Promise<DecisionAnswer | 'gone'> {
+/**
+ * The decision, or `'gone'` when this person cannot read one there (deleted, expired, never theirs, or not permitted),
+ * or `'not_allowed'` when the chosen people setting was refused. The default setting then says what is allowed.
+ */
+export async function fetchDecision(
+  { decisionRef, agent, run }: DecisionAddress, asOf: string | null, people: People | null = null,
+): Promise<DecisionAnswer | 'gone' | 'not_allowed'> {
   try {
     return await restClient.get(
-      `/v1/choice360/decisions/${encodeURIComponent(decisionRef)}${query({ agent, run, as_of: asOf })}`, answerSchema);
+      `/v1/choice360/decisions/${encodeURIComponent(decisionRef)}${query({ agent, run, as_of: asOf, people })}`, answerSchema);
   } catch (error) {
+    if (people && error instanceof RestClientError && error.status === 403) return 'not_allowed';
     if (error instanceof RestClientError && [401, 403, 404, 422].includes(error.status)) return 'gone';
     throw error;
   }
 }
+
+const ruleSchema = z.object({ ceiling: peopleSchema, group_floor: z.number(), can_change: z.boolean() });
+export type PeopleRule = z.infer<typeof ruleSchema>;
+
+/** How far the tenant lets Choice 360 show people, or `'absent'` where it is switched off or not readable. */
+export async function fetchPeopleRule(): Promise<PeopleRule | 'absent'> {
+  try {
+    return await restClient.get('/v1/choice360/people', ruleSchema);
+  } catch (error) {
+    if (error instanceof RestClientError && [401, 403, 404].includes(error.status)) return 'absent';
+    throw error;
+  }
+}
+
+export const savePeopleRule = (rule: Pick<PeopleRule, 'ceiling' | 'group_floor'>) =>
+  restClient.put('/v1/choice360/people', ruleSchema, rule);

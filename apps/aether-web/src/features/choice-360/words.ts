@@ -1,6 +1,6 @@
 import { listGaps, plural, productName } from '../flight-recorder/model';
 import type { Look } from '../flight-recorder/drawing';
-import { FACTS, type ExplainedDecision, type FactName } from './api';
+import { FACTS, type ExplainedDecision, type FactName, type Group, type Journey, type People } from './api';
 
 const FACT_NAMES: Record<FactName, string> = {
   available: 'Available', permitted: 'Allowed', recommended: 'Recommended', selected: 'Chosen',
@@ -59,8 +59,24 @@ export function lookOf(state: string): Look {
   return state === 'finished' || state === 'failed' || state === 'not_permitted' || state === 'no_result' ? state : 'event';
 }
 
-export function askedBy(decision: ExplainedDecision): string {
+export const PEOPLE_NAMES: Record<People, string> = { groups: 'Groups only', work_only: 'Work only', full: 'Full' };
+
+const JOURNEYS: Record<Exclude<Journey['state'], 'shown'>, string> = {
+  withheld: 'Not shown: you may not see this person.',
+  not_linked: 'Not shown: the record does not show that this person gave the agent its permission.',
+  not_shared: "Not shown: this person's consent does not cover it.",
+};
+/** Why there is no list of what the person did, or null when there is one. */
+export function noJourneyWords({ state, events }: Journey): string | null {
+  if (state !== 'shown') return JOURNEYS[state];
+  return events.length ? null : 'Nothing is recorded for that time.';
+}
+export const kindWords = (kind: string) => kind.replace(/_/g, ' ');
+
+export function askedBy(decision: ExplainedDecision, group: Group = null): string {
   return decision.asked_by.map(({ kind, ref, state }) => {
+    if (kind === 'person' && group?.state === 'known') return `Someone in ${group.name}`;
+    if (kind === 'person' && group?.state === 'none_large_enough') return 'Someone, in no group large enough to name';
     if (kind === 'person') return state === 'withheld' ? 'A person you may not see' : ref ?? 'Person not recorded';
     return ref ? productName(ref) : 'Agent not recorded';
   }).join(' → ');

@@ -51,7 +51,7 @@ let now: Body | null;
 let then: Body | null;
 const asked: URL[] = [];
 const answer = (decision: Body | null, arrivals: Body[] = [{ at: FIRST, events: 4 }, { at: SECOND, events: 7 }]) => (decision
-  ? HttpResponse.json({ decision, arrivals, source_truncated: false, people: 'work_only', trust: 'reported_not_verified' })
+  ? HttpResponse.json({ decision, arrivals, source_truncated: false, people: 'work_only', people_ceiling: null, group: null, journey: null, trust: 'reported_not_verified' })
   : HttpResponse.json({ detail: { code: 'not_found' } }, { status: 404 }));
 
 const run = {
