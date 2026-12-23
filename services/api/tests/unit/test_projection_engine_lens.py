@@ -41,9 +41,10 @@ def test_registry_is_generated_and_sorted() -> None:
     the Flight Recorder overlay)."""
     ids = lens_registry.ids()
     assert "standard" in ids
-    assert len(lens_registry.list()) == 34
-    # The M9 social overlays (28 -> 31), propagation (-> 32), the Flight Recorder (-> 33) and Ghost Market (-> 34).
-    assert {"socialfi", "engagementfi", "narrative", "propagation", "flight_recorder", "ghost_market"}.issubset(set(ids))
+    assert len(lens_registry.list()) == 35
+    # The M9 social overlays (28 -> 31), propagation (-> 32), the Flight Recorder (-> 33), Ghost Market (-> 34)
+    # and Agent Weather (-> 35).
+    assert {"socialfi", "engagementfi", "narrative", "propagation", "flight_recorder", "ghost_market", "agent_weather"}.issubset(set(ids))
     assert ids == tuple(sorted(ids))
 
 
@@ -71,6 +72,12 @@ def test_the_flight_recorder_describes_agent_runs() -> None:
 
 def test_ghost_market_describes_what_agents_did_not_use() -> None:
     lens = lens_registry.get("ghost_market")
+    assert (lens.kind, lens.base_lens, lens.domain) == ("overlay", "standard", "execution")
+    assert (lens.applicable_subject_kinds, lens.temporal_modes) == (("agent",), ("window",))
+
+
+def test_agent_weather_describes_what_tasks_shared() -> None:
+    lens = lens_registry.get("agent_weather")
     assert (lens.kind, lens.base_lens, lens.domain) == ("overlay", "standard", "execution")
     assert (lens.applicable_subject_kinds, lens.temporal_modes) == (("agent",), ("window",))
 

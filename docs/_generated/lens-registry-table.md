@@ -10,6 +10,7 @@ Composable viewing frames a projection applies over canonical Aether truth — o
 | Lens | Kind | Base | Domain | Subjects | Temporal modes | Default |
 |---|---|---|---|---|---|---|
 | `agent` | overlay | standard | agentic | `agent`, `entity` | `as_of`, `relative`, `window` |  |
+| `agent_weather` | overlay | standard | execution | `agent` | `window` |  |
 | `attribution` | overlay | standard | attribution | `campaign`, `episode` | `compare`, `relative`, `window` |  |
 | `campaign` | overlay | standard | campaign | `campaign`, `episode`, `population`, `source` | `compare`, `relative`, `window` |  |
 | `communication` | overlay | standard | communication | `campaign`, `episode`, `source` | `as_of`, `relative`, `window` |  |

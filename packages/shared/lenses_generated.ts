@@ -12,6 +12,7 @@ export type LensRegistryKind = typeof lensRegistryKinds[number];
 /** Registered projection-engine lenses (sorted). */
 export const lensIds = [
   'agent',
+  'agent_weather',
   'attribution',
   'campaign',
   'communication',
@@ -71,6 +72,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     domain: 'agentic',
     applicableSubjectKinds: ['agent', 'entity'],
     temporalModes: ['as_of', 'relative', 'window'],
+    default: false
+  },
+  agent_weather: {
+    id: 'agent_weather',
+    displayName: 'Agent Weather',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views agent tasks by what they shared: the first recorded use of a provider version, a model or a rule version, the tasks exposed to it and how each ended, beside the tasks at the same time that were not exposed and the number for which that is unknown, and which agents depend on what now. Reads the workspace\'s own tracked agents through /v1/choice360/weather; writes nothing, is reported and not verified, never says that a change caused an end, and does not predict.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent'],
+    temporalModes: ['window'],
     default: false
   },
   attribution: {

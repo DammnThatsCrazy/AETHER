@@ -65,6 +65,7 @@ class Story:
     decision_id: Optional[str] = None
     run_id: Optional[str] = None
     option: Optional[str] = None        # for Ghost Market: the option to ask about
+    change: Optional[tuple[str, str, str]] = None       # for Agent Weather: kind, name, version
 
 
 STORIES = (
@@ -72,8 +73,10 @@ STORIES = (
           "Cardway failed, so the agent switched to Bankrail, which finished. The work was accepted, "
           "USD 20.00 was refunded, and the work was reopened on day six.",
           "harborlight", "choice360", "harborlight-payments", "d-payment", "r-payment"),
-    Story("update", "The provider update", "Forty agents met the same update. What did each one do?",
-          "15 switched to another provider, 15 carried on, and 10 stopped with no result recorded.", "meridian"),
+    Story("update", "The provider update", "Eight of Meridian's agents met the same update. What did each one do?",
+          "3 switched to another provider and finished, 3 carried on, and 2 stopped with no result recorded. The other four "
+          "companies had eight each, 40 in all, and none of them can see the others'.",
+          "meridian", "agent_weather", change=("provider", "relaybox", "2")),
     Story("default", "The invisible default", "Copperline was on the list every time. Why was it never chosen?",
           "A company rule allowed only the preferred supplier. Copperline's own record cannot show that rule.",
           "meridian", "ghost_market", option="copperline"),
