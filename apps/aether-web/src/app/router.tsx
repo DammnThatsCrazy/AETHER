@@ -21,6 +21,9 @@ const MappingReviewPage = lazy(() => import('@aether-app/pages/campaigns/mapping
 const CampaignQualityPage = lazy(() => import('@aether-app/pages/campaigns/campaign-quality-page').then(m => ({ default: m.CampaignQualityPage })));
 const CustomCampaignPage = lazy(() => import('@aether-app/pages/campaigns/custom-campaign-page').then(m => ({ default: m.CustomCampaignPage })));
 const Choice360Page = lazy(() => import('@aether-app/pages/choice360').then(m => ({ default: m.Choice360Page })));
+const CaseFilesPage = lazy(() => import('@aether-app/pages/case-files').then(m => ({ default: m.CaseFilesPage })));
+const CaseFilePage = lazy(() => import('@aether-app/pages/case-files').then(m => ({ default: m.CaseFilePage })));
+const SharedCasePage = lazy(() => import('@aether-app/pages/case-files').then(m => ({ default: m.SharedCasePage })));
 const AgentCityPage = lazy(() => import('@aether-app/pages/agent-city').then(m => ({ default: m.AgentCityPage })));
 const ExplorePage = lazy(() => import('@aether-app/pages/explore').then(m => ({ default: m.ExplorePage })));
 const ComparisonPage = lazy(() => import('@aether-app/pages/comparison').then(m => ({ default: m.ComparisonPage })));
@@ -179,6 +182,9 @@ export function AppRouter() {
                 <Route path="/campaign-intelligence/campaigns/new" element={<PageSuspense><CustomCampaignPage /></PageSuspense>} />
                 <Route path="/explore" element={<PageSuspense><ExplorePage /></PageSuspense>} />
                 <Route path="/choice360/:decisionRef" element={<PageSuspense><Choice360Page /></PageSuspense>} />
+                <Route path="/case-files" element={<PageSuspense><CaseFilesPage /></PageSuspense>} />
+                <Route path="/case-files/:fileRef" element={<PageSuspense><CaseFilePage /></PageSuspense>} />
+                <Route path="/shared-case/:releaseRef" element={<PageSuspense><SharedCasePage /></PageSuspense>} />
                 <Route path="/agent-city" element={<PageSuspense><AgentCityPage /></PageSuspense>} />
                 {/* Legacy graph URLs remain shareable, but Explore owns the workspace. */}
                 <Route path="/graph" element={<RedirectPreservingQuery to="/explore" />} />

@@ -4,6 +4,7 @@ import {
   Button, DataTable, EmptyState, ErrorState, LoadingState, Select, formatDateTime, useTimeContext,
 } from '@aether/ui';
 import { moments } from '../flight-recorder/model';
+import { SealCaseFile } from '../case-files/seal';
 import { useRechecked } from '../flight-recorder/use-run';
 import {
   PEOPLE, fetchDecision, pageOf, type DecisionAddress, type DecisionAnswer, type ExplainedDecision, type Group, type Journey, type People,
@@ -99,6 +100,7 @@ function Decision({ asOf, ...address }: Choice360Props) {
       )}
       <Explained decision={decision} cut={answer.source_truncated} group={answer.group} />
       {answer.journey && <PersonJourney journey={answer.journey} stale={Boolean(error)} />}
+      {answer.can_seal && address.agent && <SealCaseFile agent={address.agent} decision={address.decisionRef} run={address.run} />}
       {options.length > 0 && (
         <section className="flex min-w-0 flex-col gap-2">
           <div>
@@ -168,7 +170,7 @@ function PersonJourney({ journey, stale }: { readonly journey: Journey; readonly
   );
 }
 
-function Explained({ decision, cut, group }: { readonly decision: ExplainedDecision; readonly cut: boolean; readonly group: Group }) {
+export function Explained({ decision, cut, group }: { readonly decision: ExplainedDecision; readonly cut: boolean; readonly group: Group }) {
   const time = useTimeContext();
   const gaps = gapWords(decision);
   const [asTable, setAsTable] = useState(false);

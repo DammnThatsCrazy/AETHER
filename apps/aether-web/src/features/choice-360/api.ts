@@ -8,7 +8,7 @@ export const FACTS = ['available', 'permitted', 'recommended', 'selected', 'atte
 
 const base = { decision_ref: z.string(), source: z.enum(['session', 'tracked_agent']) };
 
-const explainedSchema = z.object({
+export const explainedSchema = z.object({
   ...base,
   state: z.literal('available'),
   decided_at: z.string().nullable(),
@@ -71,6 +71,8 @@ const answerSchema = z.object({
     state: z.enum(['shown', 'withheld', 'not_linked', 'not_shared']), truncated: z.boolean(),
     events: z.array(z.object({ kind: z.string(), at: z.string() })),
   }).nullable(),
+  /** Whether this person may keep the decision as a sealed case file. */
+  can_seal: z.boolean().optional(),
 });
 
 export type ExplainedDecision = z.infer<typeof explainedSchema>;
