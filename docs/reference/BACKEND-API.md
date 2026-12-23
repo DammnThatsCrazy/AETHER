@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:8ea4b1e6b1d5bc6f0376756626e4ce5a72c63db423f16315a9ba86e69fdbc471"
+  "services/api/governance/": "sha256:dfe10311f96c7a6aa56cf31ba8c55a44a3699f5698076bb3c4a4979f770645a5"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:10512db3ba42e4cd754436841e6601acfe95c66ecd86fdcc0d41400732e77f34"
+  "services/api/intelligence/": "sha256:28381019c49a0df7062d0fa6bc72bfec5876e0c8e1952de20bcf91a70ae1965e"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -5611,6 +5611,8 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - A stated reason is `contradicted` only when nothing recorded before the report, by any agent of the session, could be what it meant and no steps were lost. Otherwise it is `unproven`.
 - A tracked agent's run belongs to the option that it names. One that names none belongs to the chosen option only when just one was chosen; otherwise the gap `executed_option_not_recorded` says so. A completed decision is not evidence that its option ran.
 - `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
+- For a tracked agent, `reason` gives a verdict on a claim to have chosen the cheapest: `contradicted` only when its complete option list held a single option, so there was nothing to compare; otherwise `unproven`. Any other stated reason is `other` and `unproven`; its words are never repeated.
+- For a tracked agent, `permission` compares each payment with the recorded grant (`inside`, `outside` with `reasons`, or `unknown`). `result.later` lists what followed acceptance, refunds and reopening included, and `result.held` is `reopened` when accepted work was reopened. For an imported session `permission` is null and `later` is empty.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
 
@@ -5623,6 +5625,12 @@ Three alerts appear in the in-app inbox (`category: agent-choice`). They report 
 | Same switch again | A person's imported sessions report the same switch (same first tool, same second tool) at least 3 times within 7 days. Only a switch whose report names both tools is counted, and one already named by an alert is not counted again | Only the person who imported the sessions |
 
 An alert appears once, even after it is read or archived. An alert drawn from a session is deleted with that session, whether the person deletes it, it expires, the person leaves the organization or a privacy erasure removes it. If an alert cannot be written, the import, case write or job still succeeds.
+
+### Agent city
+
+`AGENT_CITY_ENABLED` (default false; off in staging and production) mounts `GET /v1/agent-city`, which needs `agent:manage`. It serves the visitor of one made-up company (`make agent-city-seed`) that company's two weeks: `synthetic: true`, `company`, `companies` (each name and the address that signs in to it), `window`, `agents`, `tasks` (`ref`, `agent`, `started_at`, `ended_at`, `state` and `reopened_at`) and `stories`. A task without a recorded end is `no_result`. A story is listed only for its own company, and only where Choice 360 can open its decision.
+
+It reads only the caller's own tenant. Any other tenant gets `404 not_found`, including one whose id matches a city company that the seed did not make. Visitors need `HUMAN_SESSIONS_ENABLED`: the older sign-in hands out a fixed key that cannot read agents.
 
 ### Agent correlation
 

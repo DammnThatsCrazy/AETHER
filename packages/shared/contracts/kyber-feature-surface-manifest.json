@@ -291,6 +291,22 @@
       ]
     },
     {
+      "feature_id": "choice360-decisionRef",
+      "aether_route": "/choice360/:decisionRef",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "one agent decision, development only: either from a session that only the person who imported it may read, or from stored agent facts that are not projected into the tenant graph and have no tenant-mirror reader (same class as /agents/:agentId)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
+      "feature_id": "agent-city",
+      "aether_route": "/agent-city",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "a made-up company of the demo data, development only; it holds no tenant's records, so there is nothing for an operator to mirror",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "graph",
       "aether_route": "/graph",
       "tenant_parity_required": true,

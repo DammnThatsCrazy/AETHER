@@ -86,6 +86,16 @@ NON_SURFACE: dict[str, str] = {
         "operator review runs through the admin identity review-queue API"
     ),
     "/me": "the caller's own account; an operator's own account is /v1/kyber/me",
+    "/agent-city": (
+        "a made-up company of the demo data, development only; it holds no "
+        "tenant's records, so there is nothing for an operator to mirror"
+    ),
+    "/choice360/:decisionRef": (
+        "one agent decision, development only: either from a session that only the "
+        "person who imported it may read, or from stored agent facts that are not "
+        "projected into the tenant graph and have no tenant-mirror reader (same "
+        "class as /agents/:agentId)"
+    ),
     "/imports/agent-sessions": (
         "a person's own imported agent sessions; the API returns them only to the "
         "signed-in person who imported them, not to the rest of the tenant, so "

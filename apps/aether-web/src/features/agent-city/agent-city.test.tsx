@@ -161,6 +161,16 @@ describe('Agent city', () => {
     expect(screen.getByText(/No story/)).toBeVisible();
   });
 
+  it('offers another try when the city could not be loaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.use(http.get('http://localhost:8000/v1/agent-city', () => new HttpResponse(null, { status: 503 }), { once: true }));
+    render(<MemoryRouter><AgentCityPage /></MemoryRouter>);
+    expect(await screen.findByText('The city could not be loaded')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByRole('slider')).toBeVisible();
+    vi.restoreAllMocks();
+  });
+
   it('has nothing for a normal account', async () => {
     body = null;
     render(<MemoryRouter><AgentCityPage /></MemoryRouter>);
