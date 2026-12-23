@@ -4,7 +4,7 @@ slug: policies/change-management
 section: operations
 visibility: I
 audience: [security, ops, compliance, buyer]
-status: draft
+status: experimental
 since_version: 0.1.0
 canonical_owner: security@aether
 estimated_read_minutes: 4

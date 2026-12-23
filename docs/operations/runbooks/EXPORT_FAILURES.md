@@ -13,7 +13,7 @@ source_files: [services/api/ingestion/export/service.py, services/api/ingestion/
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
   "services/api/ingestion/export/routes.py": "sha256:64d67884ee3d0bad75f1c54a51e7145bf8012e1303b0313c3de48fa18fc0d9a7"
-  "services/api/ingestion/export/service.py": "sha256:98cfcc44e32d344de81a14eaa1a693b2c5b92fee31d8cd0aef97e8ed2dbd84fd"
+  "services/api/ingestion/export/service.py": "sha256:28ef36f1240eb243684c3bed3569dcbf09ebfcab04ca02d07b9cb2c07fd9f71e"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
