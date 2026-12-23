@@ -269,7 +269,7 @@ def test_a_user_record_of_another_workspace_does_not_count(app):
 def test_a_release_ends(app):
     ref, shared = released(app)
     owner(app)
-    assert app.delete(f"{FILES}/{ref}/releases/{shared}").status_code == 204
+    assert app.delete(f"{FILES}/{ref}/releases/{shared}").status_code == 200
     assert app.get(f"{FILES}/{ref}").json()["releases"][0]["state"] == "withdrawn"
     outsider(app)
     assert code(app.get(f"{SHARED}/{shared}")) == (404, "not_found")
@@ -356,12 +356,20 @@ def test_a_file_has_a_limited_number_of_open_releases(app, monkeypatch):
 def test_deleting_a_file_ends_its_releases(app):
     ref, shared = released(app)
     owner(app)
-    assert app.delete(f"{FILES}/{ref}").status_code == 204
+    assert app.delete(f"{FILES}/{ref}").status_code == 200
     assert code(app.get(f"{FILES}/{ref}")) == (404, "not_found")
     assert run(RELEASE().find_many()) == []
     outsider(app)
     assert code(app.get(f"{SHARED}/{shared}")) == (404, "not_found")
     assert [e["resource_id"] for e in events("choice360.case_file_deleted")] == [ref]
+
+
+@pytest.mark.parametrize("gone", ["deleted", "inactive"])
+def test_a_workspace_that_is_gone_shows_nothing_more(app, gone):
+    _, shared = released(app)
+    run(AdminRepository().delete("t-1") if gone == "deleted" else AdminRepository().update("t-1", {"status": gone}))
+    outsider(app)
+    assert code(app.get(f"{SHARED}/{shared}")) == (404, "not_found")
 
 
 def hold(monkeypatch, *subjects):

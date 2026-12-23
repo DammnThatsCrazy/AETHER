@@ -13,7 +13,7 @@ from __future__ import annotations
 import secrets
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Path, Request, Response
+from fastapi import APIRouter, Path, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
@@ -135,8 +135,8 @@ async def read_case_file(request: Request, file_ref: Ref) -> dict[str, Any]:
             "releases": releases, "can_release": can_release, "trust": "reported_not_verified"}
 
 
-@router.delete("/case-files/{file_ref}", status_code=204)
-async def delete_case_file(request: Request, file_ref: Ref) -> Response:
+@router.delete("/case-files/{file_ref}")
+async def delete_case_file(request: Request, file_ref: Ref) -> dict[str, Any]:
     require_permission(request, "admin")
     person_id = _person(request)
     row = await _file(request, file_ref)
@@ -145,7 +145,7 @@ async def delete_case_file(request: Request, file_ref: Ref) -> Response:
         await case_files.remove(row)
     except case_files.OnHold as error:
         raise refuse(409, "legal_hold") from error
-    return Response(status_code=204)
+    return {"file_ref": row["id"], "deleted": True}
 
 
 @router.post("/case-files/{file_ref}/releases", status_code=201)
@@ -169,8 +169,8 @@ async def release_case_file(request: Request, file_ref: Ref, body: ReleaseBody) 
         await case_files.release(row, release_ref, email=body.email, days=body.days, show_person=body.show_person), row)
 
 
-@router.delete("/case-files/{file_ref}/releases/{release_ref}", status_code=204)
-async def withdraw_release(request: Request, file_ref: Ref, release_ref: Ref) -> Response:
+@router.delete("/case-files/{file_ref}/releases/{release_ref}")
+async def withdraw_release(request: Request, file_ref: Ref, release_ref: Ref) -> dict[str, Any]:
     require_permission(request, "admin")
     person_id = _person(request)
     row = await _file(request, file_ref)
@@ -181,7 +181,7 @@ async def withdraw_release(request: Request, file_ref: Ref, release_ref: Ref) ->
     await case_files.withdraw(found)
     await _log("choice360.case_file_withdrawn", tenant_id=row["tenant_id"], actor_id=person_id, resource_id=release_ref,
                action="withdraw", file_ref=row["id"])
-    return Response(status_code=204)
+    return {"release_ref": release_ref, "state": "withdrawn"}
 
 
 async def _needs_a_whole_seal(row: dict[str, Any]) -> None:
@@ -200,12 +200,12 @@ async def read_shared_case_file(request: Request, release_ref: Ref) -> dict[str,
     tenant_id = active_tenant_id(request)
     require_permission(request, "read")
     found = await case_files.for_outside_person(release_ref, user_id=_person(request), tenant_id=tenant_id)
-    if found is None:
-        raise refuse(404, "not_found")
+    owner = await AdminRepository().find_by_id(found[1]["tenant_id"]) if found else None
+    if found is None or owner is None or owner.get("status", "active") != "active":
+        raise refuse(404, "not_found")      # a workspace that is gone shows nothing more
     release, row = found
     await _needs_a_whole_seal(row)
     show = release["show_person"] and (await people_rules_or_refuse(row["tenant_id"])).ceiling != "groups"
-    owner = await AdminRepository().find_by_id(row["tenant_id"]) or {}
     # The release already names the person. The owner's log gets no user ID or network address of another workspace.
     await _log(case_files.OPENED, tenant_id=row["tenant_id"], actor_id=f"release:{release_ref}", resource_id=release_ref,
                action="read", file_ref=row["id"], show_person=show)
