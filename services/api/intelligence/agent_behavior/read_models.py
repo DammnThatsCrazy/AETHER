@@ -381,6 +381,19 @@ def _own_grant(person: Optional[dict[str, Any]], group: list[AgentFact], grants:
     return any(f.delegation_id in own and grant_active_at(own[f.delegation_id], f.occurred_at) is True for f in group)
 
 
+def decision_parts(group: list[AgentFact]) -> dict[str, Any]:
+    """What the facts of one decision say beyond its envelope."""
+    return {
+        # What each fact names, so that a run or a check is never credited to another option.
+        "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
+                          for f in group},
+        "switches": [{"from": f.previous_tool_name, "to": f.tool_name, "evidence": f.event_id}
+                     for f in group if f.event_type == "agent_tool_switched" and f.previous_tool_name and f.tool_name],
+        "later": [{"outcome": f.outcome, "at": f.occurred_at, **_refund(f), "evidence": [f.event_id]}
+                  for f in sorted(group, key=fact_order) if f.event_type == "agent_outcome_recorded" and f.outcome in _LATER],
+    }
+
+
 def decision_detail(facts: list[AgentFact], decision_id: str, *,
                     grants: Iterable[dict[str, Any]] = (), agent_ref: Optional[str] = None,
                     run_id: Optional[str] = None, deployment_id: Optional[str] = None) -> Optional[dict[str, Any]]:
@@ -408,15 +421,9 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
         "state": "available",
         "envelope": env,
         "own_grant": _own_grant((responsibility or {}).get("beneficiary_actor"), group, grants),
-        # What each fact names, so that a run or a check is never credited to another option.
-        "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
-                          for f in group},
+        **decision_parts(group),
         "stated_reason": _stated_reason(env, group),
         "permission": _permission(facts, actor, grants, of_decision) if actor else None,
-        "switches": [{"from": f.previous_tool_name, "to": f.tool_name, "evidence": f.event_id}
-                     for f in group if f.event_type == "agent_tool_switched" and f.previous_tool_name and f.tool_name],
-        "later": [{"outcome": f.outcome, "at": f.occurred_at, **_refund(f), "evidence": [f.event_id]}
-                  for f in sorted(group, key=fact_order) if f.event_type == "agent_outcome_recorded" and f.outcome in _LATER],
         "attribution": decision_attribution(env, facts),
         "responsibility": responsibility,
         "counterfactual": counterfactual_without_constraint(env, facts, model["preferences"] if model else []),

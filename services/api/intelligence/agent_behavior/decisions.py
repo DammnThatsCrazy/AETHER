@@ -206,7 +206,9 @@ def _hash(payload: dict[str, Any]) -> str:
 
 
 def build_envelope(decision_id: str, group: list[AgentFact], all_facts: list[AgentFact], *,
-                   now: Optional[str] = None, timeout: timedelta = DEFAULT_TIMEOUT) -> DecisionEnvelope:
+                   now: Optional[str] = None, timeout: timedelta = DEFAULT_TIMEOUT,
+                   objectives: Optional[dict[str, Any]] = None) -> DecisionEnvelope:
+    """``objectives``: those of ``all_facts`` when the caller already worked them out."""
     group = sorted(group, key=fact_order)
     tenant = group[0].tenant_id
     actors = [f.agent_ref for f in group if f.event_type == "agent_action_selected" and f.agent_ref] or \
@@ -216,7 +218,8 @@ def build_envelope(decision_id: str, group: list[AgentFact], all_facts: list[Age
                       if actors else c.unknown("no actor on decision facts"))
     obj_ref = next((f.objective_ref for f in group if f.objective_ref), None)
     task_ref = next((f.task_ref for f in group if f.task_ref), None)
-    objectives = reconstruct_objectives(all_facts)
+    if objectives is None:
+        objectives = reconstruct_objectives(all_facts)
     obj = objectives.get(obj_ref) if obj_ref else objectives.get(f"task:{task_ref}") if task_ref else None
     objective = (c.Claim(obj.objective_id, obj.basis if obj.basis != c.RESOLVED else c.DECLARED,
                          tuple(obj.evidence[:10])).to_dict() if obj else
@@ -292,8 +295,9 @@ def project_decisions(facts: Iterable[AgentFact], *, now: Optional[str] = None) 
     facts = sorted(facts, key=fact_order)
     groups = sorted(decision_groups(facts), key=lambda item: (
         item[0], tuple(v or "" for v in scope_dict(item[1]).values()), item[1][0].event_id))
+    objectives = reconstruct_objectives(facts)      # once: it reads every fact
     return {
         "model": c.ModelVersion(MODEL, VERSION, watermark(facts), len(facts)).to_dict(),
-        "decisions": [build_envelope(did, group, facts, now=now).to_dict() | {"scope": scope_dict(group)}
+        "decisions": [build_envelope(did, group, facts, now=now, objectives=objectives).to_dict() | {"scope": scope_dict(group)}
                       for did, group in groups],
     }

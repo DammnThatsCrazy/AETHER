@@ -12,6 +12,7 @@ The model is a rebuildable projection over tenant-scoped Silver facts
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger
@@ -186,6 +187,60 @@ async def load_window_facts(
         limit=BEHAVIOR_FACT_LIMIT,
     )
     return normalize_rows(inside + spawns, tenant_id), False
+
+
+@dataclass(frozen=True)
+class TenantFacts:
+    facts: list[Any]
+    start: Optional[str]
+    end: Optional[str]
+    truncated: bool
+
+
+TENANT_WINDOW = timedelta(days=30)
+#: Read this much before the window, so that a decision which began just before it is not taken for a new one.
+_MARGIN = timedelta(days=1)
+
+
+async def load_tenant_facts(
+    tenant_id: str, start: Optional[str] = None, end: Optional[str] = None, *, analytics: Any = None,
+) -> TenantFacts:
+    """Facts of every agent of one tenant, newest first until the window is passed.
+
+    Without ``end`` the window ends at the newest recorded fact, and without ``start`` it is 30 days long.
+    Facts after ``end`` are kept: a decision that began inside may have finished later. ``truncated`` when
+    the page cap was reached before the window was."""
+    from intelligence.agent_behavior.facts import normalize_rows
+    from repositories.repos import canonical_utc_timestamp
+    from shared.temporal.instant import coerce_utc_lenient
+
+    if analytics is None:
+        from dependencies.providers import get_cache
+        from repositories.repos import AnalyticsRepository
+
+        analytics = AnalyticsRepository(get_cache())
+    first, last = coerce_utc_lenient(start), coerce_utc_lenient(end)
+    found: list[dict[str, Any]] = []
+    cursor: Optional[str] = None
+    truncated = True
+    for _ in range(WINDOW_FACT_MAX_PAGES):
+        rows, cursor, more = await analytics.query_silver_page(
+            SILVER_TABLE, {"tenant_id": tenant_id}, limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor)
+        for row in rows:
+            at = coerce_utc_lenient(row.get("occurred_at"))
+            if at is None:
+                continue
+            last = last or at
+            first = first or last - TENANT_WINDOW
+            if at >= first - _MARGIN:
+                found.append(row)
+            else:
+                more = False
+        if not more or not cursor:
+            truncated = False
+            break
+    return TenantFacts(normalize_rows(found, tenant_id), canonical_utc_timestamp(first) if first else None,
+                       canonical_utc_timestamp(last) if last else None, truncated)
 
 
 async def load_own_history(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:

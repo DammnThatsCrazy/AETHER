@@ -22,6 +22,7 @@ it names, and never to another.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from intelligence.agent_behavior.contracts import ABSENT_BASES, OBSERVED
@@ -367,6 +368,47 @@ def _cleared(envelope: dict[str, Any], passed: list[str], named: dict[str, dict[
     return [name for name in envelope["opportunity"]["permitted"] if None in about or name in about]
 
 
+@dataclass(frozen=True)
+class TrackedOptions:
+    """``picks`` in the order they were chosen; ``results`` has the latest report of each option that ran."""
+
+    pick: Optional[str]
+    picks: list[str]
+    chosen: list[tuple[int, str]]       # the place of each choice in the evidence, and its option
+    runs: list[dict[str, Any]]
+    results: dict[str, str]
+    options: list[dict[str, Any]]
+    switches: list[dict[str, Any]]
+
+
+def tracked_options(detail: dict[str, Any]) -> TrackedOptions:
+    """Every option of a tracked decision and what became of it. ``detail`` needs the envelope and ``decision_parts``."""
+    envelope, named = detail["envelope"], detail["named_options"]
+    selected, outcome = envelope["selected_action"], envelope["outcome"]
+    selection = selected["value"] if _seen(selected) else None
+    pick = (selection["candidate"] or selection["action"]) if selection else None
+    order = {ref: n for n, ref in enumerate(envelope["evidence"])}
+    chosen = sorted((order[item["selected"]["evidence"][0]], item["candidate"])
+                    for item in envelope["candidates"]["candidates"] if item["selected"])
+    picks = [name for _, name in chosen if name != pick] + ([pick] if pick else [])     # the last one chosen comes last
+    runs = _tracked_runs(envelope, picks, named)
+    ran = [run for run in runs if run["option"]]
+    results = {run["option"]: run["state"] for run in ran}              # the latest report of each option
+    # The outcome is of the decision. It is the chosen option's only when nothing else ran.
+    # What people did later is not how the work ended.
+    afterwards = {ref for item in detail["later"] for ref in item["evidence"]}
+    if ran and len(ran) == len(runs) and set(results) == {pick} and _seen(outcome) and not afterwards & set(outcome["evidence"]):
+        results[pick] = str(outcome["value"])
+    switches = [item for item in detail["switches"]
+                if item["from"] != item["to"] and {item["from"], item["to"]} <= set(envelope["opportunity"]["available"])]
+    options = _tracked_options(envelope, picks, results)
+    replaced_by = {item["from"]: item["to"] for item in switches}
+    for item in options:
+        if item["name"] in replaced_by:
+            item["replaced_by"] = replaced_by[item["name"]]
+    return TrackedOptions(pick, picks, chosen, runs, results, options, switches)
+
+
 def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, Any]:
     """A tracked agent's decision, from ``agent_behavior.read_models.decision_detail``.
 
@@ -376,24 +418,13 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
     if envelope is None:
         return {"decision_ref": detail["decision_id"], "source": "tracked_agent", "state": detail["state"],
                 "reason": detail.get("reason"), "candidates": detail.get("candidates", [])}
-    opportunity, selected, outcome = (envelope[key] for key in ("opportunity", "selected_action", "outcome"))
-    selection = selected["value"] if _seen(selected) else None
-    pick = (selection["candidate"] or selection["action"]) if selection else None
+    opportunity, selected = envelope["opportunity"], envelope["selected_action"]
+    named, later = detail["named_options"], detail["later"]
+    seen_options = tracked_options(detail)
+    pick, picks, runs, results = seen_options.pick, seen_options.picks, seen_options.runs, seen_options.results
+    options, switches, chosen = seen_options.options, seen_options.switches, seen_options.chosen
     picked = [pick] if pick else []
-    named = detail["named_options"]
-    order = {ref: n for n, ref in enumerate(envelope["evidence"])}
-    chosen = sorted((order[item["selected"]["evidence"][0]], item["candidate"])
-                    for item in envelope["candidates"]["candidates"] if item["selected"])
-    picks = [name for _, name in chosen if name != pick] + picked       # the last one chosen comes last
-    runs = _tracked_runs(envelope, picks, named)
     ran = [run for run in runs if run["option"]]
-    results = {run["option"]: run["state"] for run in ran}              # the latest report of each option
-    # The outcome is of the decision. It is the chosen option's only when nothing else ran.
-    # What people did later is not how the work ended.
-    later = detail["later"]
-    afterwards = {ref for item in later for ref in item["evidence"]}
-    if ran and len(ran) == len(runs) and set(results) == {pick} and _seen(outcome) and not afterwards & set(outcome["evidence"]):
-        results[pick] = str(outcome["value"])
     result = results.get(pick, "unknown") if pick else "unknown"
 
     # The envelope's "permitted" is what nothing blocked. Without a recorded check that is not a permission.
@@ -404,15 +435,13 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
             if item[key] for ref in item[key]["evidence"]]
     advice = [ref for factor in detail["attribution"]["factors"] if factor["factor"] == "recommendation"
               for ref in factor["evidence"]]
-    switches = [item for item in detail["switches"]
-                if item["from"] != item["to"] and {item["from"], item["to"]} <= set(opportunity["available"])]
     facts = {
         "available": _fact({"complete": "observed", "partial": "partial"}.get(opportunity["completeness"], "unknown"),
                            list(opportunity["available"]), seen),
         "permitted": _fact("partial", cleared, checks) if checks else _fact("unknown"),
         "recommended": _fact("claimed", picked, advice) if advice else _fact("not_recorded"),
         "selected": _fact("observed", picks, [*selected["evidence"], *(envelope["evidence"][n] for n, _ in chosen)])
-                    if selection else _fact("unknown"),
+                    if _seen(selected) else _fact("unknown"),
         "attempted": _fact("observed", list(results), [run["evidence"] for run in ran]) if ran
                      else _fact("unknown", [], [run["evidence"] for run in runs]),
         "replaced": _fact("claimed", list(dict.fromkeys(item["from"] for item in switches)),
@@ -420,11 +449,6 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         # An execution that succeeded does not say that what was asked for was delivered.
         "fulfilled": _fact("unknown"),
     }
-    options = _tracked_options(envelope, picks, results)
-    replaced_by = {item["from"]: item["to"] for item in switches}
-    for item in options:
-        if item["name"] in replaced_by:
-            item["replaced_by"] = replaced_by[item["name"]]
     asked_by = _tracked_chain(envelope, detail["responsibility"] or {}, show_people)
     decision = {
         "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
