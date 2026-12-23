@@ -13,7 +13,7 @@ source_files: [services/api/ingestion/export/service.py, services/api/ingestion/
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
   "services/api/ingestion/export/routes.py": "sha256:64d67884ee3d0bad75f1c54a51e7145bf8012e1303b0313c3de48fa18fc0d9a7"
-  "services/api/ingestion/export/service.py": "sha256:28ef36f1240eb243684c3bed3569dcbf09ebfcab04ca02d07b9cb2c07fd9f71e"
+  "services/api/ingestion/export/service.py": "sha256:4af999f68b992cc1414dea50bb9765be763f105bfee76bfef35be663d1b0edf9"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
@@ -105,7 +105,10 @@ not isolation being bypassed.
 ### Download returns 409 "Generate it again"
 The artifact was built before the tenant raised a fence or before an erasure
 request, so it may hold data that can no longer leave. This is expected and must
-not be worked around. Re-request the export. A **503 "export freshness cannot be
+not be worked around. Re-request the export: the revocation epoch is part of
+the request's idempotency key, so the same parameters within the same hour start
+a new job instead of returning the refused one. The job drops its cached fences
+after noting its epoch, so it reads the raised boundary. A **503 "export freshness cannot be
 checked"** means the revocation epoch store is unreadable; the download stays
 refused until it is readable again.
 

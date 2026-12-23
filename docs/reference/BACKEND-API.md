@@ -49,10 +49,10 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:a8e7b0acdc129213368159b3283e76eaa12a8bcf526f7d72131d96600f39f2bf"
+  "services/api/governance/": "sha256:9bceaa404507df2c0d6fe04476beb39f9444c9a560ccecc4c73cbdbad046fb74"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
-  "services/api/ingestion/": "sha256:540bb8015de267315db5dff8e78531fadcd4fc27e9881c9023be81af045abdd0"
+  "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
   "services/api/intelligence/": "sha256:5648952ce9bd22218641f7b563f3df6070439afa57c43fed9d80582c24778365"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -965,7 +965,9 @@ as the trust pack (`npm run compliance:trust-pack`).
 **Permission**: `consent:manage` (admins hold every permission). Body:
 `{ "fence": "vault"|"electric"|"wrought_iron"|"picket", "tenant_surface_id"?: str, "reason"?: str }`.
 Raises the category's fence. **400** for an unknown category or fence, or for a
-fence looser than the floor. Every attempt, allowed or refused, writes a
+fence looser than the floor. The raise is stored first and then the tenant's
+revocation epoch advances; if the epoch cannot be advanced, the raise is undone
+and the request fails, so no export built before it stays downloadable. Every attempt, allowed or refused, writes a
 `data_boundary.fence_raise` audit-ledger event.
 
 ### DELETE /v1/policy/fences/{data_category}
@@ -7099,7 +7101,10 @@ cannot be read. An export job whose epoch moves while it runs fails with
 `revoked_during_generation` and writes no artifact. Every export manifest also
 records the exporter's declared `purpose` (a consent-registry purpose, an
 Aether controller activity, or `tenant-instruction`) and its `data_use`
-(`{use: "export", rights_rollout}`).
+(`{use: "export", rights_rollout}`). The same request repeated within the hour
+returns the same job unless the epoch has moved since, so "generate it again"
+after a **409** always builds a new artifact. `POST /v1/exports` answers **503**
+when the epoch cannot be read.
 
 ### Artifact history (read)
 
