@@ -34,7 +34,7 @@ const note = async (request: Request) => {
   sent.push({ method: request.method, path: new URL(request.url).pathname.replace('/v1/choice360', ''), body: await request.json().catch(() => null) });
 };
 const server = setupServer(
-  http.get(`${API}/case-files`, () => HttpResponse.json({ files: [SUMMARY] })),
+  http.get(`${API}/case-files`, () => HttpResponse.json({ files: [SUMMARY], more: false })),
   http.post(`${API}/case-files`, async ({ request }) => { await note(request); return HttpResponse.json(SUMMARY, { status: 201 }); }),
   http.get(`${API}/case-files/${FILE}`, () => HttpResponse.json(file)),
   http.delete(`${API}/case-files/${FILE}`, async ({ request }) => { await note(request); return HttpResponse.json({ file_ref: FILE, deleted: true }); }),
@@ -85,11 +85,15 @@ describe('Sealing a decision', () => {
     expect(screen.queryByRole('button', { name: 'Seal a case file' })).not.toBeInTheDocument();
   });
 
-  it('says that nothing was kept when it fails', async () => {
-    server.use(http.post(`${API}/case-files`, () => HttpResponse.json({ detail: { code: 'case_file_log_unavailable' } }, { status: 503 })));
+  it.each([
+    ['refused', 409, 'too_many_case_files', /could not be sealed. Nothing was kept/],
+    ['refused for naming the person', 422, 'person_in_content', /names the person elsewhere.*Nothing was kept/],
+    ['not answered', 503, 'case_file_log_unavailable', /could not be confirmed. Look in all case files/],
+  ])('says what is known when it is %s', async (_, status, code, words) => {
+    server.use(http.post(`${API}/case-files`, () => HttpResponse.json({ detail: { code } }, { status })));
     visit('/decision');
     await userEvent.click(await screen.findByRole('button', { name: 'Seal a case file' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was kept');
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
   });
 });
 
@@ -99,8 +103,21 @@ describe('A case file in its workspace', () => {
     expect(await screen.findByRole('link', { name: 'd-1' })).toHaveAttribute('href', `/case-files/${FILE}`);
   });
 
+  it('leads to the older files', async () => {
+    server.use(http.get(`${API}/case-files`, ({ request }) => {
+      const offset = new URL(request.url).searchParams.get('offset');
+      return HttpResponse.json(offset === '1' ? { files: [{ ...SUMMARY, file_ref: RELEASE, decision: 'd-0' }], more: false } : { files: [SUMMARY], more: true });
+    }));
+    visit('/case-files');
+    await userEvent.click(await screen.findByRole('button', { name: 'Older files' }));
+    expect(await screen.findByRole('link', { name: 'd-0' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Older files' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Newest files' }));
+    expect(await screen.findByRole('link', { name: 'd-1' })).toBeInTheDocument();
+  });
+
   it('says so when there is none yet, and when the list cannot be read', async () => {
-    server.use(http.get(`${API}/case-files`, () => HttpResponse.json({ files: [] })));
+    server.use(http.get(`${API}/case-files`, () => HttpResponse.json({ files: [], more: false })));
     const { unmount } = visit('/case-files');
     expect(await screen.findByText(/^No case file yet/)).toBeInTheDocument();
     unmount();
@@ -157,6 +174,17 @@ describe('A case file in its workspace', () => {
     await userEvent.type(days, '7');
     await userEvent.click(go);
     await waitFor(() => expect(sent[0]).toEqual({ method: 'POST', path: `/case-files/${FILE}/releases`, body: { email: 'ann@outside.example', days: 7, show_person: false } }));
+  });
+
+  it('reads the releases again when a release was not confirmed', async () => {
+    file = { ...file, releases: [] };
+    server.use(http.post(`${API}/case-files/${FILE}/releases`, () => { file = { ...file, releases: [OPEN] }; return HttpResponse.json({}, { status: 500 }); }));
+    visit(`/case-files/${FILE}`);
+    await userEvent.type(await screen.findByLabelText('Their email address'), 'rita@outside.example');
+    await userEvent.click(screen.getByRole('button', { name: 'Let them open it' }));
+    expect(await screen.findByRole('row', { name: /rita@outside.example/ })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be confirmed');
+    expect(screen.queryByText(/Nobody else can open it/)).not.toBeInTheDocument();
   });
 
   it('shows who opened it, copies the page address and ends a release', async () => {

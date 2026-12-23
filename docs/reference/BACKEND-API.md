@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:e5497b375616da5d70fdfdaa3d49c8ae5588bbfc9a957d9c1db1ecd38bb48731"
+  "services/api/intelligence/": "sha256:2a2c012970f572a47680a3a11bd48a6230373301dcdf5c2058e5b5008ae555b6"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
@@ -5656,16 +5656,16 @@ A case file keeps one tracked decision as it was explained at one moment. The se
 
 | Route | What it does | Needs |
 | --- | --- | --- |
-| `POST /v1/choice360/case-files` | Seals the decision named by `agent`, `decision` and optional `run`. `409 decision_not_settled` when several runs used the ID or not every fact was read. At most 1,000 files per tenant (`409 too_many_case_files`) | `agent:manage` and `write`, signed-in person |
-| `GET /v1/choice360/case-files` | The newest 50 | `agent:manage` |
+| `POST /v1/choice360/case-files` | Seals the decision named by `agent`, `decision` and optional `run`. `409 decision_not_settled` when several runs used the ID or not every fact was read. `422 person_in_content` when the person's ID also stands somewhere else in the decision, such as in an option's name. At most 1,000 files per tenant (`409 too_many_case_files`) | `agent:manage` and `write`, signed-in person |
+| `GET /v1/choice360/case-files` | 50 files, newest first. `offset` skips that many; `more` says whether there are older ones | `agent:manage` |
 | `GET /v1/choice360/case-files/{file_ref}` | One file: `content`, `digest`, `seal`, `person`, and for an admin `releases` with how often each was opened | `agent:manage` |
-| `DELETE /v1/choice360/case-files/{file_ref}` | Deletes the file and its releases. `409 legal_hold` when a hold covers it | `admin`, signed-in person |
+| `DELETE /v1/choice360/case-files/{file_ref}` | Deletes the file and its releases. `409 legal_hold` when a hold covers the file or one of its releases | `admin`, signed-in person |
 | `POST /v1/choice360/case-files/{file_ref}/releases` | Lets the person with one `email` address open it for `days` (default 14, at most 90). `show_person` is off by default and refused above the tenant's ceiling (`403 people_above_ceiling`). At most 20 open releases per file. Aether sends no email | `admin`, signed-in person |
 | `DELETE /v1/choice360/case-files/{file_ref}/releases/{release_ref}` | Ends a release | `admin`, signed-in person |
 | `GET /v1/choice360/shared/{release_ref}` | The named person reads the file | A signed-in person whose verified address is the named one |
 
-- `content` is the exact sealed JSON. `digest` is its SHA-256, also written to the audit log when the file is sealed. `seal` is `intact`, `changed` (the text, its digest, the person or the audit entry differ) or `unchecked` (the audit entry is missing or cannot be read). Somebody who can change both the file and the audit log can defeat it.
-- The sealed text never names the person the agent worked for. It holds only a commitment: a hash of a random salt and the person's ID. The ID and salt are beside the text, so an erasure removes them and the seal still checks. An erasure also ends every earlier release of the file.
+- `content` is the exact sealed JSON. `digest` is its SHA-256, also written to the audit log when the file is sealed. `seal` is `intact`, `changed` (the text, its digest, the time, agent, decision or person beside it, or the audit entry differ) or `unchecked` (the audit entry is missing or cannot be read). Somebody who can change both the file and the audit log can defeat it.
+- The sealed text does not hold the ID of the person the agent worked for, and a decision that has that ID anywhere else is not sealed. Only that ID is looked for: another name or address of the person, typed into an option's name, stays. The text holds a commitment: a hash of a random salt and the person's ID. The ID and salt are beside the text, so an erasure removes them and the seal still checks. An erasure also ends every earlier release of the file, and it counts for a file that is being sealed while it runs. The person who sealed or released a file is named in the audit log only. An erasure does not replace that entry: the audit log is kept as it was written.
 - Each opening is written to the owner's audit log before anything is shown (`choice360.case_file_read` inside the tenant, `choice360.case_file_opened` outside). If that fails, the answer is `503 case_file_log_unavailable`. The entry for an outside opening names the release, not the reader's user ID or network address.
 - To anybody but the named person, a release does not exist: every such answer is the same `404 not_found`, as it is once the release or its workspace has ended. Outside, a changed file is `409 seal_broken` and an unchecked one `503 seal_unchecked`; neither shows content. There is no download.
 

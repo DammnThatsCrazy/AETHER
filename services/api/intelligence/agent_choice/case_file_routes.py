@@ -13,7 +13,7 @@ from __future__ import annotations
 import secrets
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
@@ -80,9 +80,9 @@ def _summary(row: dict[str, Any]) -> dict[str, Any]:
             "digest": row["digest"]}
 
 
-async def _release_answer(release: dict[str, Any], file: dict[str, Any]) -> dict[str, Any]:
+def _release_answer(release: dict[str, Any], file: dict[str, Any], opened: dict[str, Any]) -> dict[str, Any]:
     return {"release_ref": release["id"], **{key: release[key] for key in ("email", "show_person", "released_at", "expires_at")},
-            "state": case_files.release_state(release, file), **await case_files.openings(release)}
+            "state": case_files.release_state(release, file), **opened}
 
 
 # ── Inside the workspace ─────────────────────────────────────────────────────
@@ -106,18 +106,22 @@ async def seal_decision(request: Request, body: SealBody) -> dict[str, Any]:
     if await case_files.is_full(tenant_id):
         raise refuse(409, "too_many_case_files")
     worked_for = ((detail["responsibility"] or {}).get("beneficiary_actor") or {}).get("value")
-    row = case_files.compose(tenant_id, agent_ref=body.agent, run_id=body.run, truncated=truncated, person_ref=worked_for,
-                             decision=tracked_decision(detail, show_people=False))
+    try:
+        row = case_files.compose(tenant_id, agent_ref=body.agent, run_id=body.run, truncated=truncated, person_ref=worked_for,
+                                 decision=tracked_decision(detail, show_people=False))
+    except case_files.NamesThePerson as error:
+        raise refuse(422, "person_in_content") from error
     entry = await _log(case_files.SEALED, tenant_id=tenant_id, actor_id=person_id, resource_id=row["id"], action="create",
                        digest=row["digest"])
     return _summary(await case_files.keep(row, entry))
 
 
 @router.get("/case-files")
-async def list_case_files(request: Request) -> dict[str, Any]:
+async def list_case_files(request: Request, offset: Annotated[int, Query(ge=0, le=case_files.MAX_FILES)] = 0) -> dict[str, Any]:
     tenant_id = active_tenant_id(request)
     require_permission(request, "agent:manage")
-    return {"files": [_summary(row) for row in await case_files.newest(tenant_id)]}
+    rows, more = await case_files.newest(tenant_id, offset)
+    return {"files": [_summary(row) for row in rows], "more": more}
 
 
 @router.get("/case-files/{file_ref}")
@@ -130,7 +134,7 @@ async def read_case_file(request: Request, file_ref: Ref) -> dict[str, Any]:
     actor = tenant_actor(request)
     await _log("choice360.case_file_read", tenant_id=row["tenant_id"], actor_id=actor.actor_id, resource_id=row["id"], action="read")
     can_release = request.state.tenant.has_permission("admin") and signed_in_person(request.state.tenant) is not None
-    releases = [await _release_answer(item, row) for item in await case_files.releases_of(row)] if can_release else None
+    releases = [_release_answer(item, row, await case_files.openings(item)) for item in await case_files.releases_of(row)] if can_release else None
     return {**_summary(row), "seal": seal, "content": case_files.content_of(row), "person": case_files.person_of(row, show=show),
             "releases": releases, "can_release": can_release, "trust": "reported_not_verified"}
 
@@ -140,11 +144,12 @@ async def delete_case_file(request: Request, file_ref: Ref) -> dict[str, Any]:
     require_permission(request, "admin")
     person_id = _person(request)
     row = await _file(request, file_ref)
-    await _log("choice360.case_file_deleted", tenant_id=row["tenant_id"], actor_id=person_id, resource_id=row["id"], action="delete")
     try:
-        await case_files.remove(row)
+        await case_files.refuse_on_hold(row)
     except case_files.OnHold as error:
         raise refuse(409, "legal_hold") from error
+    await _log("choice360.case_file_deleted", tenant_id=row["tenant_id"], actor_id=person_id, resource_id=row["id"], action="delete")
+    await case_files.remove(row)
     return {"file_ref": row["id"], "deleted": True}
 
 
@@ -165,8 +170,8 @@ async def release_case_file(request: Request, file_ref: Ref, body: ReleaseBody) 
     release_ref = secrets.token_hex(16)
     await _log("choice360.case_file_released", tenant_id=row["tenant_id"], actor_id=person_id, resource_id=release_ref,
                action="release", file_ref=row["id"], days=body.days, show_person=body.show_person)
-    return await _release_answer(
-        await case_files.release(row, release_ref, email=body.email, days=body.days, show_person=body.show_person), row)
+    kept = await case_files.release(row, release_ref, email=body.email, days=body.days, show_person=body.show_person)
+    return _release_answer(kept, row, {"openings": 0, "last_opened_at": None})
 
 
 @router.delete("/case-files/{file_ref}/releases/{release_ref}")

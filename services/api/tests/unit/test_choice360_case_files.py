@@ -437,16 +437,110 @@ def test_a_legal_hold_skips_the_erasure(app, monkeypatch):
     assert run(FILE().find_by_id(ref))["person_ref"] == "sam"
 
 
-def test_a_file_sealed_during_an_erasure_keeps_no_person(app, monkeypatch):
+def after(minutes=0):
+    """A moment after the decision (2026-12-10 10:01) but before the file is sealed."""
+    return datetime(2026, 12, 10, 11, minutes, tzinfo=timezone.utc)
+
+
+def seal_while(app, monkeypatch, erasure):
+    """Seal a file whose row is stored only after ``erasure`` has run."""
     real = case_files.CaseFileRepository.insert
 
     async def insert(self, record_id, data):
-        kept = await real(self, record_id, data)
-        await record_erasure_markers("t-1", user_id="sam", anonymous_id=None,
-                                     submitted_at=datetime.now(timezone.utc) + timedelta(seconds=1))
-        return kept
+        await erasure()
+        return await real(self, record_id, data)
 
-    monkeypatch.setattr(case_files.CaseFileRepository, "insert", insert)
-    ref = sealed(app)
+    with monkeypatch.context() as patch:
+        patch.setattr(case_files.CaseFileRepository, "insert", insert)
+        return sealed(app)
+
+
+def test_an_erasure_that_ran_before_the_file_was_stored_still_counts(app, monkeypatch):
+    async def erasure():
+        await record_erasure_markers("t-1", user_id="sam", anonymous_id=None, submitted_at=after())
+        await planes.erase_agent_case_file_plane(planes.ErasureSubject("t-1", "sam"))
+
+    ref = seal_while(app, monkeypatch, erasure)
     assert run(FILE().find_by_id(ref))["person_ref"] is None
     assert app.get(f"{FILES}/{ref}").json()["person"] == {"state": "erased", "ref": None}
+
+
+def test_so_does_one_asked_for_under_another_id_of_the_person(app, monkeypatch):
+    async def erasure():
+        await record_erasure_markers("t-1", user_id="sam-login", anonymous_id=None, submitted_at=after())
+        await planes.erase_agent_case_file_plane(planes.ErasureSubject("t-1", "sam-login", entity_ids=frozenset({"sam"})))
+
+    ref = seal_while(app, monkeypatch, erasure)
+    assert run(FILE().find_by_id(ref))["person_ref"] is None
+
+
+def test_an_erasure_from_before_the_decision_does_not_count(app):
+    run(record_erasure_markers("t-1", user_id="sam", anonymous_id=None, submitted_at="2026-12-01T00:00:00Z"))
+    assert run(FILE().find_by_id(sealed(app)))["person_ref"] == "sam"
+
+
+# ── What the review found ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("changes", [
+    {"sealed_at": "2020-01-01T00:00:00.000Z"}, {"agent_ref": "someone"}, {"decision_ref": "d-9"},
+    {"person_ref": None, "person_salt": None}])
+def test_a_change_beside_the_sealed_text_is_caught(app, changes):
+    ref = sealed(app)
+    run(FILE().update(ref, changes))
+    assert app.get(f"{FILES}/{ref}").json()["seal"] == "changed"
+
+
+@pytest.mark.parametrize("name", ["sam", "Sam", "plan-for-sam"])
+def test_a_decision_that_names_the_person_elsewhere_is_not_sealed(app, facts, name):
+    facts.rows = [*facts.rows, fact("c", "agent_candidate_considered", 2, run="run-1", decision_ref="d-1", candidate_ref=name)]
+    assert code(seal(app)) == (422, "person_in_content")
+    assert run(FILE().find_many()) == [] and events(case_files.SEALED) == []
+
+
+def test_part_of_a_word_or_a_time_does_not_name_the_person(app, facts):
+    facts.rows = [*tracked(person="10"),
+                  fact("c", "agent_candidate_considered", 2, run="run-1", decision_ref="d-1", candidate_ref="same100")]
+    assert seal(app).status_code == 201
+
+
+def test_older_files_can_be_reached(app, monkeypatch):
+    monkeypatch.setattr(case_files, "MAX_LISTED", 2)
+    refs = [sealed(app) for _ in range(3)]
+    first = app.get(FILES).json()
+    assert [item["file_ref"] for item in first["files"]] == refs[:0:-1] and first["more"] is True
+    rest = app.get(FILES, params={"offset": 2}).json()
+    assert [item["file_ref"] for item in rest["files"]] == refs[:1] and rest["more"] is False
+    assert app.get(FILES, params={"offset": -1}).status_code == 422
+
+
+def test_a_new_release_answers_even_if_its_openings_cannot_be_read(app, monkeypatch):
+    ref = sealed(app)
+
+    async def broken(release_row):
+        raise OSError("no ledger")
+
+    monkeypatch.setattr(case_files, "openings", broken)
+    answer = release(app, ref)
+    assert answer.status_code == 201
+    assert (answer.json()["openings"], answer.json()["last_opened_at"]) == (0, None)
+
+
+def test_a_refused_deletion_is_not_logged_as_one(app, monkeypatch):
+    ref = sealed(app)
+    hold(monkeypatch, "sam")
+    owner(app)
+    app.delete(f"{FILES}/{ref}")
+    assert events("choice360.case_file_deleted") == []
+
+
+def test_a_legal_hold_on_a_release_keeps_the_file(app, monkeypatch):
+    from shared.storage.lifecycle import StorageLifecycle
+
+    ref, shared = released(app)
+
+    async def active_hold(self, tenant_id, resource_type, subject_ref=None):
+        return {"hold_id": "h-1"} if resource_type == case_files.RELEASES and subject_ref in (None, RITA) else None
+
+    monkeypatch.setattr(StorageLifecycle, "active_hold", active_hold)
+    assert code(app.delete(f"{FILES}/{ref}")) == (409, "legal_hold")
+    assert run(RELEASE().find_by_id(shared)) is not None

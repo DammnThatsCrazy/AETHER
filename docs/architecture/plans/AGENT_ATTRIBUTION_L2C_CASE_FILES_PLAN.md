@@ -75,11 +75,11 @@ canonical_owner: backend@aether
 
 ### Task 3: Erasure
 
-**Files:** Modify `governance/consent/erasure_planes.py`, `erasure_jobs.py`, `governance/dsr_propagation/models.py`; test `services/api/tests/dsr/test_case_file_erasure.py`.
+**Files:** Modify `governance/consent/erasure_planes.py`, `erasure_jobs.py`, `governance/dsr_propagation/models.py`; test `services/api/tests/unit/test_choice360_case_files.py`.
 
 **Interfaces — Consumes:** Tasks 1 and 2. **Produces:** the `agent_case_files` component; `erase_subject(tenant_id, refs) -> int`.
 
-- [x] **Step 1: Write the failing tests:** erasing the person removes who they were, marks the file and ends its releases, and the seal still checks; the sealer's and releaser's names are replaced; a release to the erased address is removed; another workspace and another person's files are untouched; a legal hold skips the component; running twice changes nothing more; a file sealed during the erasure keeps no person.
+- [x] **Step 1: Write the failing tests:** erasing the person removes who they were, marks the file and ends its releases, and the seal still checks; (corrected after review: the sealer and releaser are named only in the security audit log, which an erasure does not change) a release to the erased address is removed; another workspace and another person's files are untouched; a legal hold skips the component; running twice changes nothing more; a file sealed during the erasure keeps no person.
 - [x] **Step 2:** Run. Expected: fail.
 - [x] **Step 3:** Implement.
 - [x] **Step 4:** Run with `tests/dsr`. Expected: pass. Commit: `feat: erase a person from case files`

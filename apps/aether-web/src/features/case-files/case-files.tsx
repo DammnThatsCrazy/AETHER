@@ -26,21 +26,30 @@ const gone = <EmptyState title="There is nothing to show here" description="The 
 
 export function CaseFileList() {
   const time = useTimeContext();
-  const { data, error, refetch } = useQuery({ key: LIST, fetcher: fetchFiles, staleTime: 0 });
+  const [offset, setOffset] = useState(0);
+  const { data, error, refetch } = useQuery({ key: offset ? `${LIST}:${offset}` : LIST, fetcher: () => fetchFiles(offset), staleTime: 0 });
   if (!data) return error ? <ErrorState title="The case files could not be loaded" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={4} />;
   if (data === 'gone') return gone;
   return (
-    <DataTable<CaseFileSummary>
-      caption="Case files"
-      columns={[
-        { key: 'decision', header: 'Decision', render: file => <Link className="break-all text-text-primary underline hover:no-underline" to={filePage(file.file_ref)}>{file.decision}</Link> },
-        { key: 'agent', header: 'Agent', render: file => <span className="break-words">{file.agent}</span> },
-        { key: 'sealed', header: 'Sealed', render: file => formatDateTime(file.sealed_at, time) },
-      ]}
-      data={data.files}
-      keyExtractor={file => file.file_ref}
-      emptyMessage="No case file yet. Open an agent's decision in Choice 360 to seal one."
-    />
+    <div className="flex min-w-0 flex-col gap-3">
+      <DataTable<CaseFileSummary>
+        caption="Case files"
+        columns={[
+          { key: 'decision', header: 'Decision', render: file => <Link className="break-all text-text-primary underline hover:no-underline" to={filePage(file.file_ref)}>{file.decision}</Link> },
+          { key: 'agent', header: 'Agent', render: file => <span className="break-words">{file.agent}</span> },
+          { key: 'sealed', header: 'Sealed', render: file => formatDateTime(file.sealed_at, time) },
+        ]}
+        data={data.files}
+        keyExtractor={file => file.file_ref}
+        emptyMessage={offset ? 'No older files.' : "No case file yet. Open an agent's decision in Choice 360 to seal one."}
+      />
+      {(offset > 0 || data.more) && (
+        <div className="flex gap-2">
+          {offset > 0 && <Button variant="secondary" size="sm" onClick={() => setOffset(0)}>Newest files</Button>}
+          {data.more && <Button variant="secondary" size="sm" onClick={() => setOffset(offset + data.files.length)}>Older files</Button>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -156,6 +165,7 @@ function NewRelease({ file, onDone }: { readonly file: CaseFile; readonly onDone
   const { mutate, isLoading, error } = useMutation({
     mutationFn: (body: { email: string; days: number; show_person: boolean }) => releaseFile(file.file_ref, body),
     onSuccess: () => { setEmail(''); setShowPerson(false); onDone(); },
+    onError: onDone,
   });
   const length = Number(days);
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && Number.isInteger(length) && length >= 1 && length <= 90;
@@ -176,7 +186,7 @@ function NewRelease({ file, onDone }: { readonly file: CaseFile; readonly onDone
         </label>
       )}
       <Button type="submit" size="sm" disabled={!valid || isLoading}>{isLoading ? 'Working…' : 'Let them open it'}</Button>
-      {error && <p role="alert" className="text-text-primary">It was not released. Nobody else can open it.</p>}
+      {error && <p role="alert" className="text-text-primary">This could not be confirmed. The list above shows who can open it.</p>}
     </form>
   );
 }

@@ -53,9 +53,18 @@ async function orGone<T>(read: Promise<T>): Promise<T | 'gone'> {
 
 const one = (fileRef: string) => `${FILES}/${encodeURIComponent(fileRef)}`;
 
-export const fetchFiles = () => orGone(restClient.get(FILES, z.object({ files: z.array(summarySchema) })));
+export const fetchFiles = (offset: number) => orGone(restClient.get(offset ? `${FILES}?offset=${offset}` : FILES, z.object({ files: z.array(summarySchema), more: z.boolean() })));
 export const fetchFile = (fileRef: string) => orGone(restClient.get(one(fileRef), fileSchema));
-export const sealFile = (body: { agent: string; decision: string; run?: string }) => restClient.post(FILES, summarySchema, body);
+/** The new file, or why it was refused. Any other failure throws: it is then not known whether the file was kept. */
+export async function sealFile(body: { agent: string; decision: string; run?: string }): Promise<CaseFileSummary | 'names_person' | 'refused'> {
+  try {
+    return await restClient.post(FILES, summarySchema, body);
+  } catch (error) {
+    if (!(error instanceof RestClientError) || error.status < 400 || error.status >= 500) throw error;
+    // The shared client drops the code of these answers. This body is always well formed, so 422 has one meaning.
+    return error.status === 422 ? 'names_person' : 'refused';
+  }
+}
 export const deleteFile = (fileRef: string) => restClient.delete(one(fileRef), z.object({ deleted: z.boolean() }));
 export const releaseFile = (fileRef: string, body: { email: string; days: number; show_person: boolean }) =>
   restClient.post(`${one(fileRef)}/releases`, releaseSchema, body);

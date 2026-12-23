@@ -5,9 +5,10 @@ sealed, ``digest`` its SHA-256. The digest is also in the audit entry written wh
 file was sealed, so a change to the row alone shows (``seal_of``). A seal shows that
 the file is as it was. It does not show that the agent's report was true.
 
-The sealed text never names the person the decision was for. It holds a commitment,
-SHA-256 of a random salt and the person's ID. The ID and the salt are beside it, so
-both can be hidden or erased and the seal still checks.
+The sealed text does not hold the ID of the person the decision was for: a decision
+that has it anywhere else, such as in an option's name, is not sealed. The text holds a
+commitment, SHA-256 of a random salt and the person's ID. The ID and the salt are beside
+it, so both can be hidden or erased and the seal still checks.
 
 ``agent_case_file_releases`` holds one row per release to one named outside person.
 A release that began before the file's person was erased is over.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Literal, Optional
@@ -23,6 +25,7 @@ from typing import Any, Iterable, Literal, Optional
 from governance.security.repositories import SecurityAuditEventRepository, _ScopedRepo
 from repositories.repos import UserRepository, canonical_utc_timestamp
 from shared.logger.logger import get_logger
+from shared.temporal.instant import coerce_utc_lenient
 
 logger = get_logger("aether.case_files")
 
@@ -35,8 +38,14 @@ MAX_OPEN_RELEASES = 20      # per file
 MAX_LISTED = 50
 _MAX_OPENINGS = 1000
 _PAGE = 200
+_ERASED = "agent_case_file_person"    # the marker of an erased ID, for a file that is being sealed right now
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:?\d\d)?")
 
 Seal = Literal["intact", "changed", "unchecked"]
+
+
+class NamesThePerson(Exception):
+    """The decision holds the person's ID somewhere that sealing cannot take it out of."""
 
 
 class OnHold(Exception):
@@ -75,9 +84,28 @@ def address(email: str) -> str:
 
 # ── Sealing ──────────────────────────────────────────────────────────────────
 
+def _texts(value: Any) -> Iterable[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _texts(item)
+
+
+def _names(content: Any, person_ref: str) -> bool:
+    """Whether the ID stands anywhere in it as a word of its own. A time is no name."""
+    word = re.compile(rf"(?<![^\W_]){re.escape(person_ref)}(?![^\W_])", re.IGNORECASE)
+    return any(word.search(text) for text in _texts(content) if not _TIME.fullmatch(text))
+
+
 def compose(tenant_id: str, *, agent_ref: str, run_id: Optional[str], decision: dict[str, Any], truncated: bool,
             person_ref: Optional[str]) -> dict[str, Any]:
-    """The row for a new file. ``decision`` must already be without the person."""
+    """The row for a new file. ``decision`` must already be without the person, or ``NamesThePerson``."""
+    if person_ref and _names([decision, agent_ref, run_id], person_ref):
+        raise NamesThePerson
     salt = secrets.token_hex(16) if person_ref else None
     sealed_at = _stamp(_now())
     text = json.dumps({
@@ -91,15 +119,35 @@ def compose(tenant_id: str, *, agent_ref: str, run_id: Optional[str], decision: 
             "person_ref": person_ref, "person_salt": salt, "person_erased_at": None}
 
 
+def _erased_id(tenant_id: str, ref: str) -> str:
+    return digest_of(f"{tenant_id}|{_ERASED}|{ref}")
+
+
+async def _was_erased(row: dict[str, Any]) -> bool:
+    """Whether an erasure covers what this file says about its person.
+
+    It does when it was asked for after the decision, even if it ran before the file was
+    stored. The request's own marker names only the ID it was made for, so the erasure of
+    case files marks every other ID of the person itself (``erase_subject``)."""
+    from governance.consent.erasure_fence import ErasureMarkerRepository, erasure_fences_event
+
+    tenant_id, person_ref = row["tenant_id"], row["person_ref"]
+    decided = coerce_utc_lenient(content_of(row)["decision"].get("decided_at"))
+    known = min(decided, coerce_utc_lenient(row["sealed_at"])) if decided else None
+    if await erasure_fences_event(tenant_id, user_id=person_ref, anonymous_id=person_ref, received_at=known):
+        return True
+    marker_id = _erased_id(tenant_id, person_ref)
+    marker = (await ErasureMarkerRepository().lookup([marker_id])).get(marker_id)
+    erased = coerce_utc_lenient(marker.get("submitted_at")) if marker else None
+    return marker is not None and (known is None or erased is None or erased >= known)
+
+
 async def keep(row: dict[str, Any], audit_event_id: str) -> dict[str, Any]:
     """Store a sealed file. A person erased meanwhile is not kept in it."""
-    from governance.consent.erasure_fence import erasure_fences_event
-
     kept = await CaseFileRepository().insert(row["id"], {**row, "audit_event_id": audit_event_id})
-    person_ref = row["person_ref"]
-    if person_ref:
+    if row["person_ref"]:
         try:
-            erased = await erasure_fences_event(row["tenant_id"], user_id=person_ref, anonymous_id=person_ref, received_at=row["sealed_at"])
+            erased = await _was_erased(row)
         except Exception:
             await CaseFileRepository().delete(row["id"])
             raise
@@ -119,15 +167,29 @@ async def find(tenant_id: str, file_ref: str) -> Optional[dict[str, Any]]:
     return row if row and row.get("tenant_id") == tenant_id else None
 
 
-async def newest(tenant_id: str) -> list[dict[str, Any]]:
-    return await CaseFileRepository().find_many(filters={"tenant_id": tenant_id}, limit=MAX_LISTED, sort_by="sealed_at")
+async def newest(tenant_id: str, offset: int = 0) -> tuple[list[dict[str, Any]], bool]:
+    """Up to ``MAX_LISTED`` files, newest first, and whether there are older ones."""
+    rows = await CaseFileRepository().find_many(
+        filters={"tenant_id": tenant_id}, limit=MAX_LISTED + 1, offset=offset, sort_by="sealed_at")
+    return rows[:MAX_LISTED], len(rows) > MAX_LISTED
+
+
+def _beside_agrees(row: dict[str, Any], content: dict[str, Any]) -> bool:
+    """Whether what stands beside the sealed text is what the text says."""
+    scope, decision = content.get("scope") or {}, content.get("decision") or {}
+    if (row["sealed_at"], row["agent_ref"], row["decision_ref"]) != (
+            content.get("sealed_at"), scope.get("agent"), decision.get("decision_ref")):
+        return False
+    if row["person_ref"]:
+        return _commitment(row["person_salt"] or "", row["person_ref"]) == content.get("person_commitment")
+    return bool(content.get("person_commitment")) == bool(row["person_erased_at"])
 
 
 async def seal_of(row: dict[str, Any]) -> Seal:
     """Whether the file is as it was sealed. ``unchecked`` when the audit entry is missing or cannot be read."""
     if digest_of(row["content"]) != row["digest"]:
         return "changed"
-    if row["person_ref"] and _commitment(row["person_salt"] or "", row["person_ref"]) != content_of(row).get("person_commitment"):
+    if not _beside_agrees(row, content_of(row)):
         return "changed"
     try:
         entry = await SecurityAuditEventRepository().find_by_id(row["audit_event_id"])
@@ -157,16 +219,17 @@ def person_of(row: dict[str, Any], *, show: bool) -> dict[str, Any]:
     return {"state": "known", "ref": row["person_ref"]} if show else {"state": "withheld", "ref": None}
 
 
-async def _on_hold(row: dict[str, Any]) -> bool:
+async def refuse_on_hold(row: dict[str, Any]) -> None:
     from shared.storage.lifecycle import StorageLifecycle
 
     # Without a named person, any hold on this kind of file covers it.
-    return await StorageLifecycle().active_hold(row["tenant_id"], TABLE, row["person_ref"]) is not None
+    held = [(TABLE, row["person_ref"]), *((RELEASES, item["email"]) for item in await releases_of(row))]
+    for table, ref in held:
+        if await StorageLifecycle().active_hold(row["tenant_id"], table, ref) is not None:
+            raise OnHold
 
 
 async def remove(row: dict[str, Any]) -> None:
-    if await _on_hold(row):
-        raise OnHold
     # The file first: without it no release of it opens.
     await CaseFileRepository().delete(row["id"])
     for release in await releases_of(row):
@@ -239,8 +302,12 @@ async def _forget(row: dict[str, Any]) -> dict[str, Any]:
 
 async def erase_subject(tenant_id: str, refs: Iterable[str]) -> int:
     """Remove who a file was about, which ends its releases, and every release to an erased address."""
+    from governance.consent.erasure_fence import ErasureMarkerRepository
+
     changed = 0
     for ref in sorted(set(refs)):
+        # The mark first: a file stored after the search below finds it (``keep``).
+        await ErasureMarkerRepository().advance(_erased_id(tenant_id, ref), tenant_id, _ERASED, _stamp(_now()))
         for row in await _all(CaseFileRepository(), {"tenant_id": tenant_id, "person_ref": ref}):
             await _forget(row)
             changed += 1
