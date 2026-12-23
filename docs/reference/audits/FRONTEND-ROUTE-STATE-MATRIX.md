@@ -178,10 +178,10 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/intelligence/semantic-review` | semantic review | yes | A | A | A | A | A | `semantic-review-queue-page.test.tsx` |
 | `/intelligence/patterns` | `/v1/kyber/patterns/*` | no | A | A | A | A | A | `pattern-discovery-page.test.tsx` |
 | `/ml` | model registry and releases | no | I | — | — | — | I | gap |
-| `/fraud-networks` | fraud network fleet | no | I | — | — | — | I | gap |
-| `/fraud-networks/flow-trace` | flow trace create | no | I | — | — | — | I | gap |
-| `/fraud-networks/flow-trace/:traceId` | flow trace detail | no | I | — | — | — | I | gap |
-| `/fraud-networks/:networkId` | fraud network detail | no | I | — | — | — | I | gap |
+| `/fraud-networks` | fraud network fleet | no | I | — | A | A | I | `fraud-pages-api.test.tsx` (real answers, refused, no tenant chosen) |
+| `/fraud-networks/flow-trace` | flow trace create | no | I | — | A | A | I | `fraud-pages-api.test.tsx` (real answers, refused, no tenant chosen) |
+| `/fraud-networks/flow-trace/:traceId` | flow trace detail | no | I | — | A | A | I | `fraud-pages-api.test.tsx` (real answers, refused, no tenant chosen) |
+| `/fraud-networks/:networkId` | fraud network detail | no | I | — | A | A | I | `fraud-pages-api.test.tsx` (real answers, refused, no tenant chosen) |
 | `/fraud-networks/risk-360` | Risk 360 subject projection (/v1/risk360) | no | I | A | — | — | I | `kyber-fraud-projection-empty-routes.test.tsx` |
 | `/fraud-networks/fraud-360` | Fraud 360 subject projection (/v1/fraud360) | no | I | A | — | — | I | `kyber-fraud-projection-empty-routes.test.tsx` |
 | `/measurement` | measurement overview | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` |
@@ -219,8 +219,8 @@ The denominator is the 183 data-bearing route patterns above: 91 Aether and
 |---|---:|---:|
 | Explicit loading-state assertions | 38 / 183 (20.8%) | tracked for every route |
 | Empty-state assertions | 166 / 183 (90.7%) | at least 90% overall |
-| Error/unavailable assertions | 147 / 183 (80.3%) | 100% of critical routes |
-| Populated-state assertions | 79 / 183 (43.2%) | tracked for every route |
+| Error/unavailable assertions | 151 / 183 (82.5%) | 100% of critical routes |
+| Populated-state assertions | 83 / 183 (45.4%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

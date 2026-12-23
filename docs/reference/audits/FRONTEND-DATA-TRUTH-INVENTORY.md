@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:48599685b004db83fd25e65296e452d07cabb614c1ce487a3c273e8b911b407e"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:a05717785a728015cb8160d5f045ac3acdd1036591c0f686932f6c40d779b504"
+  "apps/kyber-web/": "sha256:6bb9b8bbe06cbe8bbed3489f37263400de3cdcdebeb74174b2c083905ad64c17"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const usePaths = vi.fn();
-vi.mock('@kyber/features/fraud/use-fraud', () => ({ useFlowTracePaths: (id: string) => usePaths(id) }));
+vi.mock('@kyber/features/fraud/use-fraud', () => ({ useFlowTracePaths: () => usePaths() }));
 
 import { FlowTracePaths } from '@kyber/components/fraud/flow-trace-paths';
 
@@ -28,7 +28,7 @@ describe('fund trace paths', () => {
         { transfer_id: 't3', asset_id: 'EUR', amount: 'unknown' },
       ],
     }] });
-    render(<FlowTracePaths traceId="x" />);
+    render(<FlowTracePaths tenantId="t1" traceId="x" />);
     expect(screen.getByText(/2 hops/)).toBeInTheDocument();
     expect(screen.getByText('wallet-c')).toBeInTheDocument();
     expect(screen.getByText('10 USD')).toBeInTheDocument();
@@ -39,13 +39,13 @@ describe('fund trace paths', () => {
 
   it('shows the USD total when every step is USD', () => {
     usePaths.mockReturnValue({ isLoading: false, data: [{ ...path, total_amount_usd: 18, amounts: [] }] });
-    render(<FlowTracePaths traceId="x" />);
+    render(<FlowTracePaths tenantId="t1" traceId="x" />);
     expect(screen.getByText('$18')).toBeInTheDocument();
   });
 
   it('says when no path was found', () => {
     usePaths.mockReturnValue({ isLoading: false, data: [] });
-    render(<FlowTracePaths traceId="x" />);
+    render(<FlowTracePaths tenantId="t1" traceId="x" />);
     expect(screen.getByText('No paths')).toBeInTheDocument();
   });
 });

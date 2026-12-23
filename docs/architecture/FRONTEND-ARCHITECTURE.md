@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:41ce0984a6e869b8ead107aff46a066e64351ab7688d32d5b60b7e54f29592ec"
-  "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
+  "apps/kyber-web/src/": "sha256:3a17b44bed0713502380cbd2fb2a74716eeef21e8e65c7d6f7803a88aaab4858"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
 
@@ -1411,10 +1411,11 @@ Supporting components:
 
 | Component | File | Purpose |
 |-----------|------|---------|
-| `EntityNodeDrawer` | `components/fraud/entity-node-drawer.tsx` | Slide-out showing entity identity, risk score, and action buttons |
+| `EntityNodeDrawer` | `components/fraud/entity-node-drawer.tsx` | Slide-out showing the member's kind, role and risk in this network, and action buttons |
 | `EdgeDrawer` | `components/fraud/edge-drawer.tsx` | Slide-out showing transfer details and evidence for a graph edge |
 | `FraudEvidenceTray` | `components/fraud/fraud-evidence-tray.tsx` | Expandable evidence list with type badges |
-| `CaseAttachmentPanel` | `components/fraud/case-attachment-panel.tsx` | Create investigation case or attach network to existing case |
+| `CaseAttachmentPanel` | `components/fraud/case-attachment-panel.tsx` | Open a case about this network or attach it to an existing case |
+| `ForTenant` | `components/fraud/for-tenant.tsx` | Draws the networks and flow trace pages for the tenant chosen in the top bar, or asks for a choice |
 | `FlowTracePaths` | `components/fraud/flow-trace-paths.tsx` | Path list with pattern tags, hop count, and risk score bar |
 
 All components use `useQuery` / `useMutation` from `@aether/ui`, the `api.fraudNetworks` and `api.flowTrace` domain objects from `endpoints.ts`, and the hooks in `features/fraud/use-fraud.ts`.

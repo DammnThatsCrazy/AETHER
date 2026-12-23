@@ -46,7 +46,7 @@ describe('useFraudNetworks hook', () => {
 
   it('calls useQuery with fraud-networks key', async () => {
     const { useFraudNetworks } = await import('@kyber/features/fraud/use-fraud');
-    useFraudNetworks();
+    useFraudNetworks('t1');
     expect(mockUseQuery).toHaveBeenCalledWith(
       expect.objectContaining({ key: expect.stringContaining('fraud-networks') }),
     );
@@ -54,10 +54,10 @@ describe('useFraudNetworks hook', () => {
 
   it('passes status filter param to API', async () => {
     const { useFraudNetworks } = await import('@kyber/features/fraud/use-fraud');
-    useFraudNetworks({ status: 'active' });
+    useFraudNetworks('t1', { status: 'active' });
     const call = mockUseQuery.mock.calls[0][0];
     call.fetcher();
-    expect(mockApi.fraudNetworks.list).toHaveBeenCalledWith({ status: 'active' });
+    expect(mockApi.fraudNetworks.list).toHaveBeenCalledWith('t1', { status: 'active' });
   });
 });
 
@@ -69,7 +69,7 @@ describe('useFraudNetworkDetail hook', () => {
 
   it('calls useQuery with correct network id key', async () => {
     const { useFraudNetworkDetail } = await import('@kyber/features/fraud/use-fraud');
-    useFraudNetworkDetail('net-123');
+    useFraudNetworkDetail('t1', 'net-123');
     expect(mockUseQuery).toHaveBeenCalledWith(
       expect.objectContaining({ key: expect.stringContaining('net-123') }),
     );
@@ -77,7 +77,7 @@ describe('useFraudNetworkDetail hook', () => {
 
   it('is disabled when networkId is empty', async () => {
     const { useFraudNetworkDetail } = await import('@kyber/features/fraud/use-fraud');
-    useFraudNetworkDetail('');
+    useFraudNetworkDetail('t1', '');
     const call = mockUseQuery.mock.calls[0][0];
     expect(call.enabled).toBe(false);
   });
@@ -91,10 +91,10 @@ describe('useFraudNetworkGraph hook', () => {
 
   it('fetches graph for the given network id', async () => {
     const { useFraudNetworkGraph } = await import('@kyber/features/fraud/use-fraud');
-    useFraudNetworkGraph('net-456');
+    useFraudNetworkGraph('t1', 'net-456');
     const call = mockUseQuery.mock.calls[0][0];
     call.fetcher();
-    expect(mockApi.fraudNetworks.graph).toHaveBeenCalledWith('net-456');
+    expect(mockApi.fraudNetworks.graph).toHaveBeenCalledWith('t1', 'net-456');
   });
 });
 
@@ -107,7 +107,7 @@ describe('useBuildFraudNetwork hook', () => {
 
   it('calls useMutation with a build mutationFn', async () => {
     const { useBuildFraudNetwork } = await import('@kyber/features/fraud/use-fraud');
-    useBuildFraudNetwork();
+    useBuildFraudNetwork('t1');
     expect(mockUseMutation).toHaveBeenCalledWith(
       expect.objectContaining({ mutationFn: expect.any(Function) }),
     );
@@ -115,16 +115,16 @@ describe('useBuildFraudNetwork hook', () => {
 
   it('mutationFn calls api.fraudNetworks.build with correct payload', async () => {
     const { useBuildFraudNetwork } = await import('@kyber/features/fraud/use-fraud');
-    useBuildFraudNetwork();
+    useBuildFraudNetwork('t1');
     const call = mockUseMutation.mock.calls[0][0];
     await call.mutationFn({
       anchor_entity_ids: ['e1', 'e2'],
-      network_type: 'circular_transfer',
+      network_type: 'mule_network',
       label: 'Test',
     });
-    expect(mockApi.fraudNetworks.build).toHaveBeenCalledWith({
+    expect(mockApi.fraudNetworks.build).toHaveBeenCalledWith('t1', {
       anchor_entity_ids: ['e1', 'e2'],
-      network_type: 'circular_transfer',
+      network_type: 'mule_network',
       label: 'Test',
     });
   });
@@ -139,7 +139,7 @@ describe('useCreateFlowTrace hook', () => {
 
   it('calls useMutation for trace creation', async () => {
     const { useCreateFlowTrace } = await import('@kyber/features/fraud/use-fraud');
-    useCreateFlowTrace();
+    useCreateFlowTrace('t1');
     expect(mockUseMutation).toHaveBeenCalledWith(
       expect.objectContaining({ mutationFn: expect.any(Function) }),
     );
@@ -147,14 +147,14 @@ describe('useCreateFlowTrace hook', () => {
 
   it('mutationFn calls api.flowTrace.create with correct payload', async () => {
     const { useCreateFlowTrace } = await import('@kyber/features/fraud/use-fraud');
-    useCreateFlowTrace();
+    useCreateFlowTrace('t1');
     const call = mockUseMutation.mock.calls[0][0];
     await call.mutationFn({
       anchor_entity_id: 'anchor1',
       direction: 'downstream',
       max_hops: 4,
     });
-    expect(mockApi.flowTrace.create).toHaveBeenCalledWith({
+    expect(mockApi.flowTrace.create).toHaveBeenCalledWith('t1', {
       anchor_entity_id: 'anchor1',
       direction: 'downstream',
       max_hops: 4,
@@ -165,20 +165,20 @@ describe('useCreateFlowTrace hook', () => {
 describe('useFlowTracePaths hook', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseQuery.mockReturnValue({ data: { paths: [] }, isLoading: false });
+    mockUseQuery.mockReturnValue({ data: [], isLoading: false });
   });
 
   it('fetches paths for a given trace id', async () => {
     const { useFlowTracePaths } = await import('@kyber/features/fraud/use-fraud');
-    useFlowTracePaths('trace-789');
+    useFlowTracePaths('t1', 'trace-789');
     const call = mockUseQuery.mock.calls[0][0];
     call.fetcher();
-    expect(mockApi.flowTrace.paths).toHaveBeenCalledWith('trace-789');
+    expect(mockApi.flowTrace.paths).toHaveBeenCalledWith('t1', 'trace-789');
   });
 
   it('is disabled when traceId is empty', async () => {
     const { useFlowTracePaths } = await import('@kyber/features/fraud/use-fraud');
-    useFlowTracePaths('');
+    useFlowTracePaths('t1', '');
     const call = mockUseQuery.mock.calls[0][0];
     expect(call.enabled).toBe(false);
   });

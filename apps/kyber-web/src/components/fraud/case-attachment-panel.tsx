@@ -6,16 +6,11 @@ import { api } from '@kyber/lib/api/endpoints';
 interface CaseAttachmentPanelProps {
   readonly networkId: string;
   readonly tenantId: string;
-  readonly traceId?: string;
 }
 
 function fmt(v: unknown, fallback = '—'): string {
   if (v === null || v === undefined || v === '') return fallback;
   return String(v);
-}
-
-function asRec(v: unknown): Record<string, unknown> {
-  return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
 function statusVariant(s: unknown): 'default' | 'warning' | 'success' | 'danger' {
@@ -26,13 +21,13 @@ function statusVariant(s: unknown): 'default' | 'warning' | 'success' | 'danger'
   return 'default';
 }
 
-export function CaseAttachmentPanel({ networkId, tenantId, traceId }: CaseAttachmentPanelProps) {
+export function CaseAttachmentPanel({ networkId, tenantId }: CaseAttachmentPanelProps) {
   const { toast } = useToast();
   const [mode, setMode] = useState<'idle' | 'create' | 'attach'>('idle');
   const [title, setTitle] = useState('');
   const [caseId, setCaseId] = useState('');
 
-  const { data: cases, isLoading, refetch } = useQuery({
+  const { data: cases, isLoading, error, refetch } = useQuery({
     key: `investigations:list:${tenantId}`,
     fetcher: () => api.investigations.list(tenantId, { status: 'open', limit: 20 }),
     staleTime: 30_000,
@@ -40,32 +35,22 @@ export function CaseAttachmentPanel({ networkId, tenantId, traceId }: CaseAttach
 
   const createCase = useMutation({
     mutationFn: (t: string) =>
-      api.investigations.create({ tenantId, title: t, createdBy: 'operator' }),
+      api.fraudNetworks.openInvestigation(tenantId, networkId, { title: t, created_by: 'operator' }),
   });
 
   const attachNetwork = useMutation({
     mutationFn: (cId: string) =>
-      api.fraudNetworks.openInvestigation(networkId, { title: `Network ${networkId}` })
-        .then(() => api.investigations.addEvidence(cId, {
-          tenantId,
-          evidence: [{ id: networkId, type: 'fraud_network', source: 'fraud_networks' }],
-        })),
+      api.investigations.attachFraudNetwork(cId, { tenantId, network_id: networkId }),
   });
 
-  const rawCases = asRec(cases as unknown);
-  const caseList = Array.isArray(rawCases.cases)
-    ? rawCases.cases as Record<string, unknown>[]
-    : Array.isArray(rawCases.investigations)
-    ? rawCases.investigations as Record<string, unknown>[]
-    : [];
+  const caseList = Array.isArray(cases) ? cases as Record<string, unknown>[] : [];
 
   async function handleCreate() {
     if (!title.trim()) {
       toast.error('Title required');
       return;
     }
-    await createCase.mutate(title.trim());
-    if (createCase.error) {
+    if (await createCase.mutate(title.trim()) === null) {
       toast.error('Failed to create case');
     } else {
       toast.success('Case created');
@@ -80,8 +65,7 @@ export function CaseAttachmentPanel({ networkId, tenantId, traceId }: CaseAttach
       toast.error('Select a case');
       return;
     }
-    await attachNetwork.mutate(caseId.trim());
-    if (attachNetwork.error) {
+    if (await attachNetwork.mutate(caseId.trim()) === null) {
       toast.error('Attachment failed');
     } else {
       toast.success('Network attached to case');
@@ -127,13 +111,14 @@ export function CaseAttachmentPanel({ networkId, tenantId, traceId }: CaseAttach
           <CardContent>
             <div className="flex gap-2">
               <select
+                aria-label="Case"
                 className="flex-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary"
                 value={caseId}
                 onChange={e => setCaseId(e.target.value)}
               >
                 <option value="">Select case…</option>
                 {caseList.map((c, i) => (
-                  <option key={fmt(c.case_id ?? c.id) || i} value={fmt(c.case_id ?? c.id)}>
+                  <option key={fmt(c.id) || i} value={fmt(c.id)}>
                     {fmt(c.title)} ({fmt(c.status)})
                   </option>
                 ))}
@@ -152,12 +137,14 @@ export function CaseAttachmentPanel({ networkId, tenantId, traceId }: CaseAttach
         <CardContent>
           {isLoading ? (
             <p className="text-xs text-text-muted">Loading…</p>
+          ) : error ? (
+            <p role="alert" className="text-xs text-danger">Could not load cases. {error}</p>
           ) : caseList.length === 0 ? (
             <p className="text-xs text-text-muted">No open cases for this tenant.</p>
           ) : (
             <div className="flex flex-col gap-1">
               {caseList.map((c, i) => (
-                <div key={fmt(c.case_id ?? c.id) || i} className="flex items-center justify-between text-xs px-1">
+                <div key={fmt(c.id) || i} className="flex items-center justify-between text-xs px-1">
                   <span className="text-text-primary">{fmt(c.title)}</span>
                   <Badge variant={statusVariant(c.status)}>{fmt(c.status)}</Badge>
                 </div>

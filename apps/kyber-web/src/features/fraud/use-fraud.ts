@@ -38,95 +38,90 @@ export function useUpdateFraudConfig() {
   });
 }
 
-export function useFraudNetworks(params?: { status?: string; limit?: number }) {
+// ── Fraud networks and fund traces: each belongs to one tenant, and nothing is
+// asked for until one is chosen. ─────────────────────────────────────────────
+
+export function useFraudNetworks(tenantId: string | null, params?: { status?: string; limit?: number }) {
   return useQuery({
-    key: `fraud-networks:${JSON.stringify(params)}`,
-    fetcher: () => api.fraudNetworks.list(params),
+    key: `fraud-networks:${tenantId}:${JSON.stringify(params)}`,
+    fetcher: () => api.fraudNetworks.list(tenantId ?? '', params),
     staleTime: STALE,
+    enabled: Boolean(tenantId),
   });
 }
 
-export function useFraudNetworkDetail(networkId: string) {
+export function useFraudNetworkDetail(tenantId: string | null, networkId: string) {
   return useQuery({
-    key: `fraud-network:${networkId}`,
-    fetcher: () => api.fraudNetworks.get(networkId),
+    key: `fraud-network:${tenantId}:${networkId}`,
+    fetcher: () => api.fraudNetworks.get(tenantId ?? '', networkId),
     staleTime: STALE,
-    enabled: Boolean(networkId),
+    enabled: Boolean(tenantId && networkId),
   });
 }
 
-export function useFraudNetworkGraph(networkId: string) {
+export function useFraudNetworkGraph(tenantId: string | null, networkId: string) {
   return useQuery({
-    key: `fraud-network-graph:${networkId}`,
-    fetcher: () => api.fraudNetworks.graph(networkId),
+    key: `fraud-network-graph:${tenantId}:${networkId}`,
+    fetcher: () => api.fraudNetworks.graph(tenantId ?? '', networkId),
     staleTime: STALE,
-    enabled: Boolean(networkId),
+    enabled: Boolean(tenantId && networkId),
   });
 }
 
-export function useFraudNetworkMembers(networkId: string) {
+export function useFraudNetworkMembers(tenantId: string | null, networkId: string) {
   return useQuery({
-    key: `fraud-network-members:${networkId}`,
-    fetcher: () => api.fraudNetworks.members(networkId),
+    key: `fraud-network-members:${tenantId}:${networkId}`,
+    fetcher: () => api.fraudNetworks.members(tenantId ?? '', networkId),
     staleTime: STALE,
-    enabled: Boolean(networkId),
+    enabled: Boolean(tenantId && networkId),
   });
 }
 
-export function useFraudNetworkEvidence(networkId: string) {
+export function useFraudNetworkEvidence(tenantId: string | null, networkId: string) {
   return useQuery({
-    key: `fraud-network-evidence:${networkId}`,
-    fetcher: () => api.fraudNetworks.evidence(networkId),
+    key: `fraud-network-evidence:${tenantId}:${networkId}`,
+    fetcher: () => api.fraudNetworks.evidence(tenantId ?? '', networkId),
     staleTime: STALE,
-    enabled: Boolean(networkId),
+    enabled: Boolean(tenantId && networkId),
   });
 }
 
-export function useBuildFraudNetwork() {
+export function useBuildFraudNetwork(tenantId: string) {
   return useMutation({
-    mutationFn: (body: {
-      anchor_entity_ids: string[];
-      network_type: string;
-      label?: string;
-      notes?: string;
-    }) => api.fraudNetworks.build(body),
+    mutationFn: (body: Parameters<typeof api.fraudNetworks.build>[1]) => api.fraudNetworks.build(tenantId, body),
   });
 }
 
-export function useFlowTraces(params?: { limit?: number }) {
+export function useFlowTraces(tenantId: string | null, params?: { limit?: number }) {
   return useQuery({
-    key: `flow-traces:${JSON.stringify(params)}`,
-    fetcher: () => api.flowTrace.list(params),
+    key: `flow-traces:${tenantId}:${JSON.stringify(params)}`,
+    fetcher: () => api.flowTrace.list(tenantId ?? '', params),
     staleTime: STALE,
+    enabled: Boolean(tenantId),
   });
 }
 
-export function useFlowTraceDetail(traceId: string) {
+export function useFlowTraceDetail(tenantId: string | null, traceId: string) {
   return useQuery({
-    key: `flow-trace:${traceId}`,
-    fetcher: () => api.flowTrace.get(traceId),
+    key: `flow-trace:${tenantId}:${traceId}`,
+    fetcher: () => api.flowTrace.get(tenantId ?? '', traceId),
     staleTime: STALE,
-    enabled: Boolean(traceId),
+    enabled: Boolean(tenantId && traceId),
   });
 }
 
-export function useFlowTracePaths(traceId: string) {
+export function useFlowTracePaths(tenantId: string | null, traceId: string) {
   return useQuery({
-    key: `flow-trace-paths:${traceId}`,
-    fetcher: () => api.flowTrace.paths(traceId),
+    key: `flow-trace-paths:${tenantId}:${traceId}`,
+    fetcher: () => api.flowTrace.paths(tenantId ?? '', traceId),
     staleTime: STALE,
-    enabled: Boolean(traceId),
+    enabled: Boolean(tenantId && traceId),
   });
 }
 
-export function useCreateFlowTrace() {
+export function useCreateFlowTrace(tenantId: string) {
   return useMutation({
-    mutationFn: (body: {
-      anchor_entity_id: string;
-      direction: 'upstream' | 'downstream' | 'both';
-      max_hops?: number;
-      min_amount_usd?: number;
-    }) => api.flowTrace.create(body),
+    mutationFn: (body: Parameters<typeof api.flowTrace.create>[1]) => api.flowTrace.create(tenantId, body),
   });
 }
 

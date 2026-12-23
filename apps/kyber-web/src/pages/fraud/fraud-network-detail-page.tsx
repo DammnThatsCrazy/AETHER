@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Badge, Card, CardContent,
-  DataTable, EmptyState, LoadingState, Tabs, TabsContent, TabsList, TabsTrigger,
+  DataTable, EmptyState, ErrorState, LoadingState, Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@aether/ui';
 import { PermissionGate } from '@kyber/features/permissions';
-import type { GraphNode, GraphEdge } from '@kyber/types';
+import type { EntityType, GraphNode, GraphEdge } from '@kyber/types';
 import {
   useFraudNetworkDetail,
   useFraudNetworkGraph,
@@ -16,6 +16,7 @@ import { GraphCanvas } from '@kyber/components/graph/graph-canvas';
 import { EntityNodeDrawer } from '@kyber/components/fraud/entity-node-drawer';
 import { EdgeDrawer } from '@kyber/components/fraud/edge-drawer';
 import { FraudEvidenceTray } from '@kyber/components/fraud/fraud-evidence-tray';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { CaseAttachmentPanel } from '@kyber/components/fraud/case-attachment-panel';
 
 function fmt(v: unknown, fallback = '—'): string {
@@ -50,31 +51,45 @@ const memberColumns = [
   },
 ];
 
+/** The API's names for a member, in the graph drawing's own. */
+const NODE_TYPES: Record<string, EntityType> = { user: 'human', agent: 'agent', wallet: 'wallet', device: 'device', contract: 'contract' };
+const toNode = (n: MemberRow): GraphNode => ({
+  id: fmt(n.id), label: fmt(n.label), type: NODE_TYPES[String(n.entity_type)] ?? 'external',
+  riskScore: typeof n.risk_score === 'number' ? n.risk_score : undefined, metadata: asRec(n.metadata),
+});
+const toEdge = (e: MemberRow): GraphEdge => ({
+  id: fmt(e.id), source: fmt(e.source), target: fmt(e.target), type: fmt(e.edge_type),
+  weight: Number(e.transfer_count ?? 0), metadata: asRec(e.metadata),
+});
+const rows = (v: unknown) => (Array.isArray(v) ? v as MemberRow[] : []);
+
 export function FraudNetworkDetailPage() {
+  return <ForTenant>{tenantId => <FraudNetworkDetail tenantId={tenantId} />}</ForTenant>;
+}
+
+function FraudNetworkDetail({ tenantId }: { readonly tenantId: string }) {
   const { networkId = '' } = useParams<{ networkId: string }>();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [overlay] = useState<'trust' | 'risk' | 'anomaly' | 'none'>('none');
 
-  const { data: network, isLoading } = useFraudNetworkDetail(networkId);
-  const { data: graphData } = useFraudNetworkGraph(networkId);
-  const { data: membersData } = useFraudNetworkMembers(networkId);
-  const { data: evidenceData } = useFraudNetworkEvidence(networkId);
+  const { data: network, isLoading, error } = useFraudNetworkDetail(tenantId, networkId);
+  const { data: graphData } = useFraudNetworkGraph(tenantId, networkId);
+  const { data: membersData } = useFraudNetworkMembers(tenantId, networkId);
+  const { data: evidenceData } = useFraudNetworkEvidence(tenantId, networkId);
 
   const net = asRec(network);
-  const graphPayload = asRec(graphData);
-  const membersPayload = asRec(membersData);
-  const members: MemberRow[] = Array.isArray(membersPayload.members)
-    ? (membersPayload.members as MemberRow[])
-    : [];
+  const members = rows(membersData);
+  const { nodes, edges } = useMemo(
+    () => ({ nodes: rows(asRec(graphData).nodes).map(toNode), edges: rows(asRec(graphData).edges).map(toEdge) }),
+    [graphData],
+  );
 
   if (isLoading) return <LoadingState lines={6} className="p-8" />;
+  if (error) return <ErrorState title="Could not load this network" message={error} />;
   if (!network) return (
     <EmptyState title="Network not found" description={`No network with id ${networkId}`} />
   );
-
-  const graphNodes = ((graphPayload.nodes as unknown[]) ?? []) as unknown as GraphNode[];
-  const graphEdges = ((graphPayload.edges as unknown[]) ?? []) as unknown as GraphEdge[];
 
   return (
     <PermissionGate>
@@ -106,8 +121,8 @@ export function FraudNetworkDetailPage() {
             <Card>
               <CardContent className="p-0 h-[520px]">
                 <GraphCanvas
-                  nodes={graphNodes}
-                  edges={graphEdges}
+                  nodes={nodes}
+                  edges={edges}
                   overlay={overlay}
                   onSelectNode={(node) => { setSelectedNodeId(node?.id ?? null); setSelectedEdgeId(null); }}
                   onSelectEdge={(edge) => { setSelectedEdgeId(edge?.id ?? null); setSelectedNodeId(null); }}
@@ -129,14 +144,14 @@ export function FraudNetworkDetailPage() {
           </TabsContent>
 
           <TabsContent value="case">
-            <CaseAttachmentPanel networkId={networkId} tenantId={fmt(net.tenant_id)} />
+            <CaseAttachmentPanel networkId={networkId} tenantId={tenantId} />
           </TabsContent>
         </Tabs>
 
         {selectedNodeId && (
           <EntityNodeDrawer
             entityId={selectedNodeId}
-            networkId={networkId}
+            member={rows(asRec(graphData).nodes).find(n => n.id === selectedNodeId) ?? {}}
             onClose={() => setSelectedNodeId(null)}
           />
         )}

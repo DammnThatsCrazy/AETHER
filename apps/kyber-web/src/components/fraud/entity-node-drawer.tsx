@@ -1,22 +1,16 @@
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, LoadingState } from '@aether/ui';
-import { useQuery } from '@aether/ui';
-import { api } from '@kyber/lib/api/endpoints';
-import { fraudNetworkDetailPath, flowTraceDetailPath } from '@kyber/routes';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@aether/ui';
 
 interface EntityNodeDrawerProps {
   readonly entityId: string;
-  readonly networkId?: string;
+  /** The member as the network's graph names it: kind, role and risk in this network. */
+  readonly member: Record<string, unknown>;
   readonly onClose: () => void;
 }
 
 function fmt(v: unknown, fallback = '—'): string {
   if (v === null || v === undefined || v === '') return fallback;
   return String(v);
-}
-
-function asRec(v: unknown): Record<string, unknown> {
-  return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
 function riskVariant(score: unknown): 'default' | 'warning' | 'danger' {
@@ -26,17 +20,8 @@ function riskVariant(score: unknown): 'default' | 'warning' | 'danger' {
   return 'default';
 }
 
-export function EntityNodeDrawer({ entityId, networkId, onClose }: EntityNodeDrawerProps) {
+export function EntityNodeDrawer({ entityId, member, onClose }: EntityNodeDrawerProps) {
   const navigate = useNavigate();
-
-  const { data: profile, isLoading } = useQuery({
-    key: `entity-profile:${entityId}`,
-    fetcher: () => api.entityIntelligence.profile({ tenantId: '', entity: { kind: 'entity', id: entityId } }),
-    staleTime: 30_000,
-    enabled: Boolean(entityId),
-  });
-
-  const ent = asRec(profile);
 
   return (
     <div className="fixed inset-y-0 right-0 z-50 w-96 bg-surface-raised border-l border-border-default shadow-xl flex flex-col">
@@ -46,50 +31,33 @@ export function EntityNodeDrawer({ entityId, networkId, onClose }: EntityNodeDra
       </div>
 
       <div className="flex-1 overflow-auto p-4">
-        {isLoading ? (
-          <LoadingState lines={4} />
-        ) : (
-          <div className="flex flex-col gap-4">
-            <Card>
-              <CardHeader><CardTitle>Identity</CardTitle></CardHeader>
-              <CardContent>
-                <dl className="flex flex-col gap-1 text-xs">
-                  <div className="flex justify-between">
-                    <dt className="text-text-muted">Entity ID</dt>
-                    <dd className="font-mono text-text-primary">{entityId}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-text-muted">Kind</dt>
-                    <dd>{fmt(ent.kind)}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-text-muted">Risk Score</dt>
-                    <dd>
-                      <Badge variant={riskVariant(ent.risk_score)}>
-                        {ent.risk_score !== undefined ? Number(ent.risk_score).toFixed(1) : '—'}
-                      </Badge>
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-text-muted">Account Age</dt>
-                    <dd>{fmt(ent.account_age_days)} days</dd>
-                  </div>
-                </dl>
-              </CardContent>
-            </Card>
-
-            {networkId && (
-              <Card>
-                <CardHeader><CardTitle>Network Role</CardTitle></CardHeader>
-                <CardContent>
-                  <p className="text-xs text-text-muted">
-                    This entity is a member of the current fraud network.
-                  </p>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-        )}
+        <Card>
+          <CardHeader><CardTitle>In this network</CardTitle></CardHeader>
+          <CardContent>
+            <dl className="flex flex-col gap-1 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-text-muted">Entity ID</dt>
+                <dd className="font-mono text-text-primary">{entityId}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-text-muted">Kind</dt>
+                <dd>{fmt(member.entity_type)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-text-muted">Role</dt>
+                <dd>{fmt(member.role)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-text-muted">Risk Score</dt>
+                <dd>
+                  <Badge variant={riskVariant(member.risk_score)}>
+                    {typeof member.risk_score === 'number' ? member.risk_score.toFixed(1) : '—'}
+                  </Badge>
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="border-t border-border-default px-4 py-3 flex flex-col gap-2">
@@ -105,7 +73,7 @@ export function EntityNodeDrawer({ entityId, networkId, onClose }: EntityNodeDra
           variant="secondary"
           size="sm"
           className="w-full"
-          onClick={() => navigate(`/fraud-networks/flow-trace?anchor=${entityId}&direction=upstream`)}
+          onClick={() => navigate(`/fraud-networks/flow-trace?anchor=${encodeURIComponent(entityId)}&direction=upstream`)}
         >
           Trace Upstream
         </Button>
@@ -113,7 +81,7 @@ export function EntityNodeDrawer({ entityId, networkId, onClose }: EntityNodeDra
           variant="secondary"
           size="sm"
           className="w-full"
-          onClick={() => navigate(`/fraud-networks/flow-trace?anchor=${entityId}&direction=downstream`)}
+          onClick={() => navigate(`/fraud-networks/flow-trace?anchor=${encodeURIComponent(entityId)}&direction=downstream`)}
         >
           Trace Downstream
         </Button>

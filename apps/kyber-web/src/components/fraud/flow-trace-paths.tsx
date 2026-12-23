@@ -1,7 +1,8 @@
-import { Badge, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState, formatCount, useTimeContext } from '@aether/ui';
+import { Badge, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState, formatCount, useTimeContext } from '@aether/ui';
 import { useFlowTracePaths } from '@kyber/features/fraud/use-fraud';
 
 interface FlowTracePathsProps {
+  readonly tenantId: string;
   readonly traceId: string;
 }
 
@@ -35,13 +36,14 @@ function stepAmount(step: Record<string, unknown>): string {
 
 type PathRow = Record<string, unknown>;
 
-export function FlowTracePaths({ traceId }: FlowTracePathsProps) {
+export function FlowTracePaths({ tenantId, traceId }: FlowTracePathsProps) {
   const timeCtx = useTimeContext();
-  const { data, isLoading } = useFlowTracePaths(traceId);
+  const { data, isLoading, error } = useFlowTracePaths(tenantId, traceId);
 
   const paths: PathRow[] = Array.isArray(data) ? data as PathRow[] : [];
 
   if (isLoading) return <LoadingState lines={3} />;
+  if (error) return <ErrorState title="Could not load the paths" message={error} />;
   if (paths.length === 0) {
     return <EmptyState title="No paths" description="No paths found for this trace." />;
   }

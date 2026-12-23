@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle,
-  EmptyState, LoadingState, useToast,
+  EmptyState, ErrorState, LoadingState, useToast,
 } from '@aether/ui';
 import { PermissionGate } from '@kyber/features/permissions';
 import {
@@ -11,6 +11,8 @@ import {
   useCreateFlowTrace,
 } from '@kyber/features/fraud/use-fraud';
 import { FlowTracePaths } from '@kyber/components/fraud/flow-trace-paths';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
+import { flowTraceDetailPath } from '@kyber/routes';
 
 function fmt(v: unknown, fallback = '—'): string {
   if (v === null || v === undefined || v === '') return fallback;
@@ -32,20 +34,28 @@ const PARTIAL_REASONS: Record<string, string> = {
 };
 
 type Direction = 'upstream' | 'downstream' | 'both';
+const DIRECTIONS: readonly string[] = ['upstream', 'downstream', 'both'];
 
 export function FlowTracePage() {
+  return <ForTenant>{tenantId => <FlowTrace tenantId={tenantId} />}</ForTenant>;
+}
+
+function FlowTrace({ tenantId }: { readonly tenantId: string }) {
   const { traceId = '' } = useParams<{ traceId?: string }>();
   const { toast } = useToast();
+  const navigate = useNavigate();
+  const [asked] = useSearchParams();
+  const askedDirection = asked.get('direction') ?? '';
   const [form, setForm] = useState({
-    anchor_entity_id: '',
-    direction: 'downstream' as Direction,
+    anchor_entity_id: asked.get('anchor') ?? '',
+    direction: (DIRECTIONS.includes(askedDirection) ? askedDirection : 'downstream') as Direction,
     max_hops: 5,
     min_amount_usd: 0,
   });
 
-  const { data: traces, isLoading: tracesLoading, refetch } = useFlowTraces({ limit: 50 });
-  const { data: traceDetail, isLoading: detailLoading } = useFlowTraceDetail(traceId);
-  const createTrace = useCreateFlowTrace();
+  const { data: traces, isLoading: tracesLoading, error: tracesError, refetch } = useFlowTraces(tenantId, { limit: 50 });
+  const { data: traceDetail, isLoading: detailLoading, error: detailError } = useFlowTraceDetail(tenantId, traceId);
+  const createTrace = useCreateFlowTrace(tenantId);
 
   const traceList = Array.isArray(traces) ? traces as Record<string, unknown>[] : [];
 
@@ -54,18 +64,19 @@ export function FlowTracePage() {
       toast.error('Anchor entity ID is required');
       return;
     }
-    await createTrace.mutate({
+    const made = await createTrace.mutate({
       anchor_entity_id: form.anchor_entity_id.trim(),
       direction: form.direction,
       max_hops: form.max_hops,
       ...(form.min_amount_usd > 0 ? { min_amount_usd: form.min_amount_usd } : {}),
     });
-    if (createTrace.error) {
+    if (made === null) {
       toast.error('Trace failed');
     } else {
       toast.success('Trace created');
       setForm({ anchor_entity_id: '', direction: 'downstream', max_hops: 5, min_amount_usd: 0 });
       refetch();
+      void navigate(flowTraceDetailPath(fmt(asRec(made).id)));
     }
   }
 
@@ -87,8 +98,9 @@ export function FlowTracePage() {
           <CardContent>
             <div className="flex flex-wrap gap-3 items-end">
               <div>
-                <label className="text-xs text-text-muted block">Anchor Entity ID</label>
+                <label htmlFor="trace-anchor" className="text-xs text-text-muted block">Anchor Entity ID</label>
                 <input
+                  id="trace-anchor"
                   className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-48"
                   value={form.anchor_entity_id}
                   onChange={e => setForm(f => ({ ...f, anchor_entity_id: e.target.value }))}
@@ -96,8 +108,9 @@ export function FlowTracePage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-text-muted block">Direction</label>
+                <label htmlFor="trace-direction" className="text-xs text-text-muted block">Direction</label>
                 <select
+                  id="trace-direction"
                   className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary"
                   value={form.direction}
                   onChange={e => setForm(f => ({ ...f, direction: e.target.value as Direction }))}
@@ -108,8 +121,9 @@ export function FlowTracePage() {
                 </select>
               </div>
               <div>
-                <label className="text-xs text-text-muted block">Max Hops</label>
+                <label htmlFor="trace-hops" className="text-xs text-text-muted block">Max Hops</label>
                 <input
+                  id="trace-hops"
                   type="number"
                   min={1}
                   max={10}
@@ -119,8 +133,9 @@ export function FlowTracePage() {
                 />
               </div>
               <div>
-                <label className="text-xs text-text-muted block">Min Amount USD</label>
+                <label htmlFor="trace-amount" className="text-xs text-text-muted block">Min Amount USD</label>
                 <input
+                  id="trace-amount"
                   type="number"
                   min={0}
                   className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-24"
@@ -150,6 +165,8 @@ export function FlowTracePage() {
             <CardContent>
               {detailLoading ? (
                 <LoadingState lines={4} />
+              ) : detailError ? (
+                <ErrorState title="Could not load this trace" message={detailError} />
               ) : (
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap gap-3 text-sm">
@@ -180,7 +197,7 @@ export function FlowTracePage() {
                       This trace was made before transfers were counted by asset, so its totals may mix assets. Run it again.
                     </p>
                   )}
-                  <FlowTracePaths traceId={traceId} />
+                  <FlowTracePaths tenantId={tenantId} traceId={traceId} />
                 </div>
               )}
             </CardContent>
@@ -192,22 +209,24 @@ export function FlowTracePage() {
           <CardContent>
             {tracesLoading ? (
               <LoadingState lines={3} />
+            ) : tracesError ? (
+              <ErrorState title="Could not load traces" message={tracesError} onRetry={refetch} />
             ) : traceList.length === 0 ? (
               <EmptyState title="No traces yet" description="Create a trace above." />
             ) : (
               <div className="flex flex-col gap-1">
                 {traceList.map((t, i) => (
-                  <div
+                  <Link
                     key={fmt(t.id) || i}
-                    className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-surface-raised rounded cursor-pointer"
-                    onClick={() => window.location.assign(`/fraud-networks/flow-trace/${fmt(t.id)}`)}
+                    to={flowTraceDetailPath(fmt(t.id))}
+                    className="flex items-center justify-between px-2 py-1.5 text-xs hover:bg-surface-raised rounded"
                   >
                     <span className="font-mono text-text-secondary">{fmt(t.anchor_entity_id)}</span>
                     <div className="flex gap-2">
                       <Badge variant="default">{fmt(t.direction)}</Badge>
                       {!!t.cycle_detected && <Badge variant="danger">Cycle</Badge>}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}

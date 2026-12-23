@@ -1383,47 +1383,49 @@ export const api = {
   },
 
   // ── Fraud Networks ─────────────────────────────────────────────────────────
+  // These routes answer a single item bare and a list inside an envelope, and
+  // every request names the tenant it is for.
   fraudNetworks: {
-    build: (body: {
+    build: (tenantId: string, body: {
       anchor_entity_ids: string[];
       network_type: string;
       label?: string;
-      notes?: string;
+      metadata?: Record<string, unknown>;
     }) =>
-      restClient.post('/v1/fraud/networks/build', wrap(unknownSchema), body).then(r => r.data),
+      restClient.post('/v1/fraud/networks/build', unknownSchema, { tenant_id: tenantId, ...body }),
 
-    list: (params?: { status?: string; limit?: number }) =>
-      restClient.get(`/v1/fraud/networks${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+    list: (tenantId: string, params?: { status?: string; limit?: number }) =>
+      restClient.get(`/v1/fraud/networks${buildQS({ tenant_id: tenantId, ...params })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    get: (networkId: string) =>
-      restClient.get(`/v1/fraud/networks/${networkId}`, wrap(unknownSchema)).then(r => r.data),
+    get: (tenantId: string, networkId: string) =>
+      restClient.get(`/v1/fraud/networks/${networkId}${buildQS({ tenant_id: tenantId })}`, unknownSchema),
 
-    graph: (networkId: string) =>
-      restClient.get(`/v1/fraud/networks/${networkId}/graph`, wrap(unknownSchema)).then(r => r.data),
+    graph: (tenantId: string, networkId: string) =>
+      restClient.get(`/v1/fraud/networks/${networkId}/graph${buildQS({ tenant_id: tenantId })}`, unknownSchema),
 
-    members: (networkId: string) =>
-      restClient.get(`/v1/fraud/networks/${networkId}/members`, wrap(unknownSchema)).then(r => r.data),
+    members: (tenantId: string, networkId: string) =>
+      restClient.get(`/v1/fraud/networks/${networkId}/members${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    evidence: (networkId: string) =>
-      restClient.get(`/v1/fraud/networks/${networkId}/evidence`, wrap(unknownSchema)).then(r => r.data),
+    evidence: (tenantId: string, networkId: string) =>
+      restClient.get(`/v1/fraud/networks/${networkId}/evidence${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    timeline: (networkId: string) =>
-      restClient.get(`/v1/fraud/networks/${networkId}/timeline`, wrap(unknownSchema)).then(r => r.data),
+    timeline: (tenantId: string, networkId: string) =>
+      restClient.get(`/v1/fraud/networks/${networkId}/timeline${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    refresh: (networkId: string) =>
-      restClient.post(`/v1/fraud/networks/${networkId}/refresh`, wrap(unknownSchema), {}).then(r => r.data),
+    refresh: (tenantId: string, networkId: string) =>
+      restClient.post(`/v1/fraud/networks/${networkId}/refresh${buildQS({ tenant_id: tenantId })}`, unknownSchema, {}),
 
-    openInvestigation: (networkId: string, body: { title?: string; notes?: string }) =>
-      restClient.post(`/v1/fraud/networks/${networkId}/open-investigation`, wrap(unknownSchema), body).then(r => r.data),
+    openInvestigation: (tenantId: string, networkId: string, body: { title?: string; created_by: string }) =>
+      restClient.post(`/v1/fraud/networks/${networkId}/open-investigation`, unknownSchema, { tenant_id: tenantId, ...body }),
 
-    annotate: (networkId: string, body: { body: string; author_id: string }) =>
-      restClient.post(`/v1/fraud/networks/${networkId}/annotate`, wrap(unknownSchema), body).then(r => r.data),
+    annotate: (tenantId: string, networkId: string, body: { body: string; author_id: string }) =>
+      restClient.post(`/v1/fraud/networks/${networkId}/annotate`, unknownSchema, { tenant_id: tenantId, ...body }),
 
-    suppress: (networkId: string, body: { reason: string }) =>
-      restClient.post(`/v1/fraud/networks/${networkId}/suppress`, wrap(unknownSchema), body).then(r => r.data),
+    suppress: (tenantId: string, networkId: string, body: { reason: string }) =>
+      restClient.post(`/v1/fraud/networks/${networkId}/suppress`, unknownSchema, { tenant_id: tenantId, ...body }),
 
-    escalate: (networkId: string) =>
-      restClient.post(`/v1/fraud/networks/${networkId}/escalate`, wrap(unknownSchema), {}).then(r => r.data),
+    escalate: (tenantId: string, networkId: string) =>
+      restClient.post(`/v1/fraud/networks/${networkId}/escalate`, unknownSchema, { tenant_id: tenantId }),
   },
 
   // ── Fraud Decisions (durable decision CRUD) ────────────────────────────────
@@ -1439,38 +1441,39 @@ export const api = {
   },
 
   // ── Flow Trace ─────────────────────────────────────────────────────────────
+  // Same shapes as the fraud networks: single items bare, lists in an envelope.
   flowTrace: {
-    create: (body: {
+    create: (tenantId: string, body: {
       anchor_entity_id: string;
       direction: 'upstream' | 'downstream' | 'both';
       max_hops?: number;
       min_amount_usd?: number;
     }) =>
-      restClient.post('/v1/flow-trace/trace', wrap(unknownSchema), body).then(r => r.data),
+      restClient.post('/v1/flow-trace/trace', unknownSchema, { tenant_id: tenantId, ...body }),
 
-    list: (params?: { limit?: number }) =>
-      restClient.get(`/v1/flow-trace${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+    list: (tenantId: string, params?: { limit?: number }) =>
+      restClient.get(`/v1/flow-trace${buildQS({ tenant_id: tenantId, ...params })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    get: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}`, wrap(unknownSchema)).then(r => r.data),
+    get: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}${buildQS({ tenant_id: tenantId })}`, unknownSchema),
 
-    paths: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}/paths`, wrap(unknownSchema)).then(r => r.data),
+    paths: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}/paths${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    sources: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}/sources`, wrap(unknownSchema)).then(r => r.data),
+    sources: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}/sources${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    sinks: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}/sinks`, wrap(unknownSchema)).then(r => r.data),
+    sinks: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}/sinks${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    cycles: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}/cycles`, wrap(unknownSchema)).then(r => r.data),
+    cycles: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}/cycles${buildQS({ tenant_id: tenantId })}`, unknownSchema),
 
-    timeline: (traceId: string) =>
-      restClient.get(`/v1/flow-trace/${traceId}/timeline`, wrap(unknownSchema)).then(r => r.data),
+    timeline: (tenantId: string, traceId: string) =>
+      restClient.get(`/v1/flow-trace/${traceId}/timeline${buildQS({ tenant_id: tenantId })}`, wrap(z.array(unknownSchema))).then(r => r.data),
 
-    attach: (traceId: string, body: { case_id: string; notes?: string }) =>
-      restClient.post(`/v1/flow-trace/${traceId}/attach`, wrap(unknownSchema), body).then(r => r.data),
+    attach: (tenantId: string, traceId: string, body: { case_id: string }) =>
+      restClient.post(`/v1/flow-trace/${traceId}/attach`, unknownSchema, { tenant_id: tenantId, ...body }),
   },
 
   // ── Traffic ────────────────────────────────────────────────────────────────
@@ -2474,6 +2477,9 @@ export const api = {
       status: 'open' | 'triage' | 'active' | 'escalated' | 'closed';
       reason?: string;
     }) => restClient.patch(`/v1/investigations/${caseId}/status`, unknownSchema, body),
+
+    attachFraudNetwork: (caseId: string, body: { tenantId: string; network_id: string }) =>
+      restClient.post(`/v1/investigations/${caseId}/fraud-network`, unknownSchema, body),
 
     addEvidence: (caseId: string, body: {
       tenantId: string;

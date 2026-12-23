@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const useDetail = vi.fn();
 vi.mock('@kyber/features/fraud/use-fraud', () => ({
@@ -17,6 +17,7 @@ vi.mock('@kyber/features/permissions', () => ({
   PermissionGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+import { setSelectedTenant } from '@kyber/features/tenant-switcher/selected-tenant';
 import { FlowTracePage } from '@kyber/pages/fraud/flow-trace-page';
 
 const OLD_NOTICE = /made before transfers were counted by asset/i;
@@ -32,7 +33,11 @@ const show = (partial: boolean | null, partial_reasons: string[] = []) => {
 };
 
 describe('what a fund trace says about itself', () => {
-  beforeEach(() => useDetail.mockReset());
+  beforeEach(() => {
+    useDetail.mockReset();
+    setSelectedTenant('t1');
+  });
+  afterEach(() => setSelectedTenant(null));
 
   it('warns that an older trace may mix assets', () => {
     show(null);
