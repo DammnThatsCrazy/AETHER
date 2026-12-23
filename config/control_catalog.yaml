@@ -38,6 +38,14 @@ controls:
     frequency: continuous
     implementation_type: preventive
     status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence: [tests/unit/test_trust_containment.py, config/posture/founding_tenant_production.yaml]
     validator: pytest tests/unit/test_trust_containment.py
     failure_severity: P0
@@ -67,6 +75,14 @@ controls:
     frequency: continuous
     implementation_type: preventive
     status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence: [tests/unit/test_trust_containment.py]
     validator: pytest tests/unit/test_trust_containment.py
     failure_severity: P0
@@ -96,6 +112,14 @@ controls:
     frequency: continuous
     implementation_type: preventive
     status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence: [tests/unit/test_trust_containment.py]
     validator: pytest tests/unit/test_trust_containment.py
     failure_severity: P0
@@ -126,6 +150,14 @@ controls:
     frequency: per-release
     implementation_type: detective
     status: designed
+    assurance:
+      design: defined
+      implementation: partial
+      integration: integrated
+      enforcement: shadow
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence: [config/deployment_profiles.yaml, scripts/release/check_cost_policy.py]
     validator: make validate-cost-policy
     failure_severity: P0
@@ -155,6 +187,14 @@ controls:
     frequency: per-release
     implementation_type: detective
     status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence: [scripts/release/collect_baseline.py, scripts/release/collect_evidence.py]
     validator: make founding-tenant-release-gate
     failure_severity: P1
@@ -187,6 +227,14 @@ controls:
     frequency: continuous
     implementation_type: preventive
     status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
     required_evidence:
       - tests/security/test_kyber_gate_consolidation.py
       - tests/security/test_kyber_boundary.py
@@ -205,4 +253,654 @@ controls:
     evidence_refs: []
     exceptions:
       - Runtime default-deny hook ships observe-mode by default (ROUTE_REGISTRY_ENFORCED opt-in).
+    next_review_at: null
+
+  # --- Folded from scripts/compliance/readiness.py (PC-02). The legacy IDs are kept.
+
+  - control_id: AC-tenant-isolation
+    name: Tenant isolation is enforced and verified
+    description: >
+      Column- and query-level tenant isolation on every repository read, with a verifier that checks a tenant cannot read another tenant's rows.
+    control_family: identity-and-access
+    governance_domains: [GOV-03]
+    owner: trust
+    scope: backend-data
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/isolation_verifier.py, tests/unit/test_tenant_isolation.py]
+    validator: pytest services/api/tests/security/test_security_governance.py tests/unit/test_tenant_isolation.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [CC6.1, CC6.6]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: AC-rbac
+    name: Role and permission access control
+    description: >
+      Every route checks the caller's role grants and permissions; grants are built from one role table.
+    control_family: identity-and-access
+    governance_domains: [GOV-02]
+    owner: trust
+    scope: backend-authz
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/access_control.py]
+    validator: pytest services/api/tests/security/test_security_governance.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [CC6.1, CC6.3]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: AC-break-glass
+    name: Operator break-glass is time-boxed and approved
+    description: >
+      Emergency operator access needs an approval, expires on its own and is audited.
+    control_family: identity-and-access
+    governance_domains: [GOV-02, GOV-01]
+    owner: trust
+    scope: operator-access
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/break_glass.py]
+    validator: pytest services/api/tests/security/test_security_governance.py tests/security/test_kyber_emergency_root.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC6.2, CC6.3]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: AU-audit-ledger
+    name: Security events go to a tamper-evident audit ledger
+    description: >
+      Security-relevant events are appended to a hash-chained ledger whose chain can be verified.
+    control_family: audit
+    governance_domains: [GOV-20, GOV-01]
+    owner: trust
+    scope: backend-audit
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/audit_ledger.py]
+    validator: pytest services/api/tests/security/test_security_governance.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [CC7.2, CC4.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: AU-export-governance
+    name: Data exports are governed and integrity-hashed
+    description: >
+      Exports need the export permission, are recorded in the audit ledger and carry an integrity hash.
+    control_family: audit
+    governance_domains: [GOV-15]
+    owner: trust
+    scope: backend-export
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/export_governance.py]
+    validator: pytest services/api/tests/agent_lineage/test_lineage_routes.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC6.7, C1.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: SC-secrets
+    name: Secrets stay out of logs, interfaces and exports
+    description: >
+      Metadata is sanitized before it is logged, shown or exported; secrets are kept in the managed secret store.
+    control_family: security-operations
+    governance_domains: [GOV-12]
+    owner: platform
+    scope: secrets
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/operations/SECRETS-MANAGEMENT.md, services/api/governance/security/contracts.py]
+    validator: pytest services/api/tests/security/test_security_governance.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [CC6.1, CC6.7]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: SC-webhook-signing
+    name: Webhooks are HMAC-signed and verified
+    description: >
+      Outbound webhooks are signed and inbound ones are verified before they are processed.
+    control_family: integration-security
+    governance_domains: [GOV-11]
+    owner: platform
+    scope: integrations
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/integration_security.py]
+    validator: pytest services/api/tests/security/test_security_governance.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC6.6]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: SC-rate-limit
+    name: Per-plan rate limits and quotas
+    description: >
+      Requests are limited per plan and per credential so one caller cannot exhaust the service.
+    control_family: availability
+    governance_domains: [GOV-11, GOV-16]
+    owner: platform
+    scope: backend-edge
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/shared/rate_limit]
+    validator: pytest services/api/tests/unit/test_auth_throttle.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [A1.1, CC6.6]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: DM-retention
+    name: Data retention with audit-preserving deletion
+    description: >
+      Each storage class has a retention policy; expired data is deleted while the audit record of the deletion is kept.
+    control_family: data-management
+    governance_domains: [GOV-06]
+    owner: privacy
+    scope: data-lifecycle
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/retention.py]
+    validator: pytest services/api/tests/security/test_security_governance.py services/api/tests/rights_authority/test_retention.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [C1.2, P4.2]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: DM-data-requests
+    name: Data subject requests are handled end to end
+    description: >
+      Access and erasure requests are accepted, propagated to every data plane and closed with a receipt.
+    control_family: privacy
+    governance_domains: [GOV-04, GOV-06]
+    owner: privacy
+    scope: data-rights
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: corrective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/consent, services/api/tests/dsr]
+    validator: pytest services/api/tests/dsr
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [P5.1, P4.3]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: RE-reliability
+    name: Service, pipeline and queue health with incidents and SLOs
+    description: >
+      Health, incidents and service-level objectives are tracked for services, pipelines and queues.
+    control_family: availability
+    governance_domains: [GOV-16]
+    owner: platform
+    scope: operations
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/reliability]
+    validator: pytest services/api/tests/intelligence/test_reliability.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [A1.2, CC7.4]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: DQ-data-quality
+    name: Data quality, drift and contamination escalation
+    description: >
+      Data quality checks detect drift and contamination and escalate them.
+    control_family: data-management
+    governance_domains: [GOV-05]
+    owner: data
+    scope: data-quality
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/data_quality]
+    validator: pytest services/api/tests/data_quality/test_data_quality.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [PI1.2]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: VM-dependency-audit
+    name: Dependencies are audited for known vulnerabilities
+    description: >
+      npm and pip dependency audits run in CI. They report vulnerabilities but never block a change.
+    control_family: vulnerability-management
+    governance_domains: [GOV-13]
+    owner: platform
+    scope: supply-chain
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: shadow
+      verification: untested
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/operations/DEPENDENCY-AUDIT.md]
+    validator: null
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC7.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: VM-secret-scan
+    name: Secret scanning blocks committed secrets
+    description: >
+      The repository's secret scanner runs in CI and fails on any high-confidence secret.
+    control_family: vulnerability-management
+    governance_domains: [GOV-13]
+    owner: platform
+    scope: supply-chain
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [scripts/security/secret_scan.py]
+    validator: pytest services/api/tests/test_secret_scan.py
+    failure_severity: P0
+    policy_references: []
+    soc2_mapping: [CC6.1, CC7.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: IR-incident-response
+    name: Incident response process and tabletop
+    description: >
+      An incident response process and a tabletop exercise are written down. No exercise has been recorded.
+    control_family: incident-response
+    governance_domains: [GOV-16]
+    owner: platform
+    scope: operations
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: corrective
+    status: designed
+    assurance:
+      design: defined
+      implementation: missing
+      integration: unwired
+      enforcement: disabled
+      verification: untested
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/operations/INCIDENT-RESPONSE-TABLETOP.md]
+    validator: null
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC7.3, CC7.4]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: PR-privacy
+    name: Privacy review and consent process
+    description: >
+      A privacy review process is written down; consent itself is enforced by the consent authority.
+    control_family: privacy
+    governance_domains: [GOV-04]
+    owner: privacy
+    scope: process
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: directive
+    status: designed
+    assurance:
+      design: defined
+      implementation: missing
+      integration: unwired
+      enforcement: disabled
+      verification: untested
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/operations/PRIVACY-REVIEW.md]
+    validator: null
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [P1.1, P2.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: PT-pentest
+    name: Penetration-test readiness
+    description: >
+      Scope and preparation for an external penetration test are written down. No test has been performed.
+    control_family: security-assessment
+    governance_domains: [GOV-11]
+    owner: trust
+    scope: assessment
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: designed
+    assurance:
+      design: defined
+      implementation: missing
+      integration: unwired
+      enforcement: disabled
+      verification: untested
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/operations/PENETRATION-TEST-READINESS.md]
+    validator: null
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC4.1]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
+  - control_id: TM-threat-model
+    name: Threat model review
+    description: >
+      A threat model is written down and reviewed by the team.
+    control_family: security-assessment
+    governance_domains: [GOV-11, GOV-01]
+    owner: trust
+    scope: assessment
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: directive
+    status: designed
+    assurance:
+      design: defined
+      implementation: missing
+      integration: unwired
+      enforcement: disabled
+      verification: untested
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [docs/architecture/THREAT-MODEL.md]
+    validator: null
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC3.2]
+    nist_csf_mapping: []
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: []
+    owasp_masvs_mapping: []
+    legacy_source: scripts/compliance/readiness.py
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
     next_review_at: null

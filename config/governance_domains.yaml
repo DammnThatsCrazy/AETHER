@@ -305,6 +305,9 @@ legacy_inventories:
   - path: scripts/compliance/readiness.py
     fold_into: config/control_catalog.yaml
     work_package: PC-02
+    # Folded: every control below now lives in the catalog with the same ID,
+    # these domains and legacy_source set to this path. The script is a view.
+    status: folded
     control_domains:
       AC-tenant-isolation: [GOV-03]
       AC-rbac: [GOV-02]

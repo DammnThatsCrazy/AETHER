@@ -195,9 +195,30 @@ def validate(root: Path = ROOT) -> list[str]:
         if status not in projection:
             errors.append(f"{catalog_path}:{cid}: status {status!r} has no legacy_status_projection")
 
+    catalog_controls = {c.get("control_id"): c for c in catalog.get("controls", []) or []}
+    _validate_assurance(root, reg, catalog_controls, catalog_path, errors)
+
     for legacy in reg.get("legacy_inventories", []):
         rel = legacy.get("path", "")
         mapping = legacy.get("control_domains") or {}
+        if legacy.get("status") == "folded":
+            # Folded into the catalog: the controls must live there now, with the
+            # same domains, and the legacy file must not hold its own copy again.
+            for cid, domains in mapping.items():
+                control = catalog_controls.get(cid)
+                if control is None:
+                    errors.append(f"legacy inventory {rel}: folded control {cid} is not in {catalog_path}")
+                    continue
+                if control.get("legacy_source") != rel:
+                    errors.append(f"{catalog_path}:{cid}: legacy_source must be {rel}")
+                if sorted(control.get("governance_domains") or []) != sorted(domains):
+                    errors.append(f"{catalog_path}:{cid}: governance_domains differ from the folded mapping")
+            try:
+                if _legacy_controls(root, rel):
+                    errors.append(f"legacy inventory {rel}: folded, but still defines CONTROLS")
+            except Exception:  # noqa: BLE001 - a view that cannot be imported holds no copy
+                pass
+            continue
         try:
             controls = _legacy_controls(root, rel)
         except Exception as exc:  # noqa: BLE001 - report any import failure
@@ -217,6 +238,49 @@ def validate(root: Path = ROOT) -> list[str]:
     _validate_boundaries(root, reg, errors)
     _validate_posture(reg, errors)
     return errors
+
+
+def _validate_assurance(
+    root: Path, reg: dict[str, Any], controls: dict[str, dict], catalog_path: str, errors: list[str]
+) -> None:
+    """Every control states its assurance honestly, consistent with its status."""
+    dims = reg.get("assurance_dimensions") or {}
+    for cid, control in controls.items():
+        where = f"{catalog_path}:{cid}"
+        a = control.get("assurance")
+        if not isinstance(a, dict):
+            errors.append(f"{where}: no assurance block")
+            continue
+        if set(a) != set(dims):
+            errors.append(f"{where}: assurance must state exactly {sorted(dims)}")
+            continue
+        for dim, value in a.items():
+            if value not in (dims.get(dim) or []):
+                errors.append(f"{where}: assurance.{dim} {value!r} is not one of {dims.get(dim)}")
+        if a.get("assessment") == "externally_assessed":
+            errors.append(f"{where}: externally_assessed can never be set from inside the repository")
+        status = control.get("status")
+        for dim, value in ((reg.get("legacy_status_projection") or {}).get(status) or {}).items():
+            if dim == "design":
+                ok = (a.get(dim) == "missing") == (value == "missing")
+            else:
+                ok = a.get(dim) == value
+            if not ok:
+                errors.append(f"{where}: status {status} needs assurance.{dim} {value}")
+        if status == "designed" and a.get("implementation") == "implemented":
+            errors.append(f"{where}: status designed cannot claim implementation implemented")
+        if a.get("verification") in ("ci", "live"):
+            validator = control.get("validator")
+            if not validator:
+                errors.append(f"{where}: verification {a['verification']} needs a validator")
+            else:
+                for token in str(validator).split():
+                    if "/" in token and not (root / token).exists():
+                        errors.append(f"{where}: validator path missing: {token}")
+        if a.get("evidence") == "current":
+            refs = control.get("evidence_refs") or []
+            if not refs or not control.get("last_evidence_at"):
+                errors.append(f"{where}: evidence current needs evidence_refs and last_evidence_at")
 
 
 def main() -> int:

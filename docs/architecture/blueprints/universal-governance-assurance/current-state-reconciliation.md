@@ -21,8 +21,8 @@ work package**, or is **a deliberate decision**.
 
 | Inventory | Shape | Runtime-wired | Disposition |
 | --- | --- | --- | --- |
-| `config/control_catalog.yaml` | 6 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum | Validated by `scripts/release/check_foundation.py` | **Canonical control registry.** Every control now declares `governance_domains`. Moves to multidimensional assurance in PC-02. |
-| `scripts/compliance/readiness.py` | 18 controls as Python tuples (`AC-*`, `AU-*`, `SC-*`, `DM-*`, …), a single readiness value, evidence path | Read by `npm run compliance:*` and cited by `scripts/production_status.py` | **Legacy inventory.** Every control is mapped to a domain in `legacy_inventories` and scheduled to fold into the catalog (PC-02). The validator fails if a control loses its mapping or its evidence path. |
+| `config/control_catalog.yaml` | 24 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum, and an `assurance` block on the seven dimensions | Validated by `scripts/release/check_foundation.py` and `scripts/validate_governance_domains.py` | **Canonical control registry.** Every control declares `governance_domains` and its assurance per dimension. The level (A0 to A4) is derived by `scripts/compliance/assurance.py`, never stored. |
+| `scripts/compliance/readiness.py` | A view over the catalog: status, derived assurance level, evidence presence and the P0 controls that block any aggregate | Read by `npm run compliance:*` and cited by `scripts/production_status.py` | **Folded (PC-02).** Its 18 controls moved into the catalog with the same IDs and `legacy_source` set. The validator fails if a folded control leaves the catalog, changes its domains, or the script holds its own list again. |
 | `services/compliance/` | A standalone package split by framework (`gdpr/`, `soc2/`), with its own consent, DSR, breach, RoPA, trust criteria, gap analysis, and continuous monitor | Not imported by `services/api`. Not a classified runtime service. | **Recorded for PC-02 / PC-14.** This is the "separate system per framework" pattern the blueprint avoids. Its GDPR consent and DSR logic overlaps `services/api/governance/consent/` and `dsr_propagation/`. Its SOC 2 control modules overlap the catalog. Keep any useful mappings as framework mappings on catalog controls, then retire the parallel engine through the debt retirement ledger. No code was removed in this change. |
 
 ### Defect fixed: implemented claims without evidence
@@ -103,12 +103,14 @@ controls are enforced or verified in any environment.
 | Legacy evidence paths corrected; `implemented_without_evidence` reported | `scripts/compliance/readiness.py` |
 | Data-boundary fences: category floors checked against the signal-use matrix; compliance posture limited to honest states | `config/governance_domains.yaml` (`data_boundaries`, `compliance_posture`), [data-boundaries.md](data-boundaries.md) |
 | Tenant fence override, enforced in the consent policy engine (which also gives the matrix's use flags their first runtime reader) | `services/api/governance/policy/fences.py`, `engine.py`, `routes.py` (`/v1/policy/fences`), `tests/unit/test_tenant_fence_overrides.py` |
+| One control registry with derived assurance levels (PC-02) | `config/control_catalog.yaml` (`assurance`), `scripts/compliance/assurance.py`, `scripts/compliance/readiness.py` (view) |
 
 ## 6. Next reconciliation steps
 
-1. **PC-02:** fold the 18 legacy controls into `config/control_catalog.yaml`
-   with multidimensional assurance fields. Then retire
-   `scripts/compliance/readiness.py`, or turn it into a view over the catalog.
+1. **PC-02 (done):** the 18 legacy controls are in `config/control_catalog.yaml`
+   with assurance on all seven dimensions, and `scripts/compliance/readiness.py`
+   is a view over the catalog. Evidence is `missing` on every control until
+   PC-13 records it, so every P0 control blocks any aggregate claim.
 2. **PC-02 / PC-14:** decide what happens to `services/compliance/`. Keep its
    framework mappings as catalog references and record the retirement in
    `config/debt_retirement_ledger.yaml`.

@@ -50,13 +50,12 @@ def sandbox(tmp_path: Path) -> Path:
         paths.update(src["sources"])
     for legacy in reg["legacy_inventories"]:
         paths.add(legacy["path"])
-    paths.update({"scripts/compliance/readiness.py"})
-    # Evidence paths referenced by the legacy inventory.
-    spec = importlib.util.spec_from_file_location("_r", ROOT / "scripts/compliance/readiness.py")
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    paths.update(c[2] for c in mod.CONTROLS)
+    paths.update({"scripts/compliance/readiness.py", "scripts/compliance/assurance.py"})
+    # Evidence and validator paths referenced by catalog controls.
+    catalog = yaml.safe_load((ROOT / "config/control_catalog.yaml").read_text())
+    for control in catalog["controls"]:
+        paths.update(control.get("required_evidence") or [])
+        paths.update(t for t in str(control.get("validator") or "").split() if "/" in t)
     for rel in paths:
         src, dst = ROOT / rel, tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -106,15 +105,106 @@ def test_untagged_catalog_control_fails(sandbox: Path) -> None:
     assert any("no domains" in e for e in vgd.validate(sandbox))
 
 
-def test_unmapped_legacy_control_fails(sandbox: Path) -> None:
-    _edit(sandbox, vgd.REGISTRY,
-          lambda d: d["legacy_inventories"][0]["control_domains"].pop("AC-rbac"))
-    assert any("AC-rbac has no domain mapping" in e for e in vgd.validate(sandbox))
+def _control(data: dict, cid: str) -> dict:
+    return next(c for c in data["controls"] if c["control_id"] == cid)
 
 
-def test_missing_legacy_evidence_fails(sandbox: Path) -> None:
-    (sandbox / "services/api/governance/security/retention.py").unlink()
-    assert any("DM-retention evidence path missing" in e for e in vgd.validate(sandbox))
+def test_folded_legacy_control_must_stay_in_the_catalog(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: d["controls"].remove(_control(d, "AC-rbac")))
+    assert any("folded control AC-rbac is not in" in e for e in vgd.validate(sandbox))
+
+
+def test_folded_legacy_control_keeps_its_domains(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").update(governance_domains=["GOV-01"]))
+    assert any("DM-retention: governance_domains differ" in e for e in vgd.validate(sandbox))
+
+
+def test_folded_legacy_file_may_not_hold_controls_again(sandbox: Path) -> None:
+    path = sandbox / "scripts/compliance/readiness.py"
+    path.write_text(path.read_text() + '\nCONTROLS = [("AC-rbac", "x", "y", "implemented")]\n')
+    assert any("still defines CONTROLS" in e for e in vgd.validate(sandbox))
+
+
+# --- assurance dimensions ---------------------------------------------------
+
+def test_control_without_assurance_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac").pop("assurance"))
+    assert any("AC-rbac: no assurance block" in e for e in vgd.validate(sandbox))
+
+
+def test_assurance_value_outside_the_vocabulary_fails(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(enforcement="mostly"))
+    assert any("assurance.enforcement 'mostly'" in e for e in vgd.validate(sandbox))
+
+
+def test_external_assessment_cannot_be_claimed(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(assessment="externally_assessed"))
+    assert any("externally_assessed can never be set" in e for e in vgd.validate(sandbox))
+
+
+def test_implemented_status_needs_implemented_assurance(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(implementation="partial"))
+    assert any("status implemented needs assurance.implementation implemented" in e
+               for e in vgd.validate(sandbox))
+
+
+def test_designed_control_cannot_claim_implementation(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "PT-pentest")["assurance"].update(implementation="implemented"))
+    assert any("PT-pentest: status designed cannot claim" in e for e in vgd.validate(sandbox))
+
+
+def test_ci_verification_needs_an_existing_validator(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "PT-pentest")["assurance"].update(verification="ci"))
+    assert any("PT-pentest: verification ci needs a validator" in e for e in vgd.validate(sandbox))
+    (sandbox / "services/api/tests/test_secret_scan.py").unlink()
+    assert any("VM-secret-scan: validator path missing" in e for e in vgd.validate(sandbox))
+
+
+def test_current_evidence_needs_references(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "AC-rbac")["assurance"].update(evidence="current"))
+    assert any("AC-rbac: evidence current needs evidence_refs" in e for e in vgd.validate(sandbox))
+
+
+def _assurance():
+    spec = importlib.util.spec_from_file_location("_assurance", ROOT / "scripts/compliance/assurance.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(("overrides", "level"), [
+    ({"design": "missing"}, "A0"),
+    ({"implementation": "partial"}, "A1"),
+    ({"integration": "unwired"}, "A1"),
+    ({"enforcement": "shadow"}, "A2"),
+    ({"verification": "local"}, "A2"),
+    ({}, "A3"),
+    ({"design": "reviewed", "evidence": "current", "assessment": "internally_reviewed"}, "A4"),
+    # A5 is never derived, whatever the dimensions say.
+    ({"design": "reviewed", "evidence": "current", "assessment": "externally_assessed"}, "A3"),
+])
+def test_assurance_level_derivation(overrides: dict, level: str) -> None:
+    base = {"design": "defined", "implementation": "implemented", "integration": "integrated",
+            "enforcement": "enforced", "verification": "ci", "evidence": "missing",
+            "assessment": "unassessed"}
+    assert _assurance().assurance_level({"assurance": {**base, **overrides}}) == level
+
+
+def test_p0_without_current_evidence_blocks_any_aggregate() -> None:
+    mod = _assurance()
+    assert mod.blocks_aggregate({"failure_severity": "P0", "assurance": {"evidence": "missing"}})
+    assert not mod.blocks_aggregate({"failure_severity": "P0", "assurance": {"evidence": "current"}})
+    assert not mod.blocks_aggregate({"failure_severity": "P1", "assurance": {"evidence": "missing"}})
 
 
 # --- data boundaries ("fences") and posture ------------------------------
