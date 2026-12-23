@@ -17,6 +17,7 @@ from actions.agent.behavior_read_model import load_tenant_facts
 from actions.agent_sessions.store import AgentSessionStore
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
+from intelligence.agent_choice.decisions import session_decision
 from intelligence.agent_choice.ghosts import market, session_ghosts
 from intelligence.agent_choice.routes import refuse
 from intelligence.agent_choice.runs import read_run
@@ -27,7 +28,18 @@ logger = get_logger("aether.choice360.ghosts")
 router = APIRouter(prefix="/v1/choice360/ghosts", tags=["Choice 360"])
 
 MAX_SESSIONS = 50
+#: Steps read for all decisions together: explaining one decision reads its whole session. About three seconds.
+MAX_WORK = 3_000_000
 Name = Annotated[Optional[str], Query(min_length=1, max_length=256)]
+
+
+def _explained(row: dict[str, Any], work: int) -> tuple[dict[str, Any], int, bool]:
+    """The session's newest decisions that ``work`` allows, at least one, then what is left of it and whether any was left out."""
+    run = read_run(row)
+    steps = len(run["marks"]) or 1
+    made = run["decisions"][-max(1, work // steps):]
+    return ({"gaps": run["gaps"], "decisions": [session_decision(run, item["decision_ref"]) for item in made]},
+            work - steps * len(made), len(made) < len(run["decisions"]))
 
 
 @router.get("")
@@ -64,12 +76,13 @@ async def read_session_ghosts(request: Request) -> dict[str, Any]:
     person_id = signed_in_person(request.state.tenant)
     if person_id is None:
         raise refuse(403, "person_required")
-    runs, more = [], False
+    runs, more, work = [], False, MAX_WORK
     if settings.agent_session_import.enabled:
         async for row in AgentSessionStore().each_for(tenant_id, person_id, now=datetime.now(timezone.utc)):
-            if len(runs) == MAX_SESSIONS:
+            if len(runs) == MAX_SESSIONS or work <= 0:
                 more = True
                 break
-            run = await asyncio.to_thread(read_run, row)
-            runs.append({"decisions": run["decisions"], "gaps": run["gaps"]})
+            run, work, cut = await asyncio.to_thread(_explained, row, work)
+            runs.append(run)
+            more = more or cut
     return {"trust": "reported_not_verified", **session_ghosts(runs, more=more)}
