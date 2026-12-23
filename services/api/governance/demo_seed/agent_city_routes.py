@@ -25,14 +25,14 @@ def _tasks(facts: Iterable[Any]) -> list[dict[str, Any]]:
     for fact in facts:          # in the order they happened
         if fact.event_type == "agent_task_started":
             tasks[fact.task_ref] = {"ref": fact.task_ref, "agent": fact.agent_ref, "started_at": fact.occurred_at,
-                                    "ended_at": None, "state": "no_result", "accepted_at": None, "reopened_at": None}
+                                    "ended_at": None, "state": "no_result", "reopened_at": None}
         task = tasks.get(fact.task_ref)
         if task is None:
             continue
         if fact.event_type in _ENDS:
             task.update(ended_at=fact.occurred_at, state=_ENDS[fact.event_type])
-        elif fact.event_type == "agent_outcome_recorded" and fact.outcome in ("accepted", "reopened"):
-            task[f"{fact.outcome}_at"] = fact.occurred_at
+        elif fact.event_type == "agent_outcome_recorded" and fact.outcome == "reopened":
+            task["reopened_at"] = fact.occurred_at
     return list(tasks.values())
 
 

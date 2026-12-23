@@ -21,6 +21,7 @@ const MappingReviewPage = lazy(() => import('@aether-app/pages/campaigns/mapping
 const CampaignQualityPage = lazy(() => import('@aether-app/pages/campaigns/campaign-quality-page').then(m => ({ default: m.CampaignQualityPage })));
 const CustomCampaignPage = lazy(() => import('@aether-app/pages/campaigns/custom-campaign-page').then(m => ({ default: m.CustomCampaignPage })));
 const Choice360Page = lazy(() => import('@aether-app/pages/choice360').then(m => ({ default: m.Choice360Page })));
+const AgentCityPage = lazy(() => import('@aether-app/pages/agent-city').then(m => ({ default: m.AgentCityPage })));
 const ExplorePage = lazy(() => import('@aether-app/pages/explore').then(m => ({ default: m.ExplorePage })));
 const ComparisonPage = lazy(() => import('@aether-app/pages/comparison').then(m => ({ default: m.ComparisonPage })));
 const NoesisPage = lazy(() => import('@aether-app/pages/noesis').then(m => ({ default: m.NoesisPage })));
@@ -178,6 +179,7 @@ export function AppRouter() {
                 <Route path="/campaign-intelligence/campaigns/new" element={<PageSuspense><CustomCampaignPage /></PageSuspense>} />
                 <Route path="/explore" element={<PageSuspense><ExplorePage /></PageSuspense>} />
                 <Route path="/choice360/:decisionRef" element={<PageSuspense><Choice360Page /></PageSuspense>} />
+                <Route path="/agent-city" element={<PageSuspense><AgentCityPage /></PageSuspense>} />
                 {/* Legacy graph URLs remain shareable, but Explore owns the workspace. */}
                 <Route path="/graph" element={<RedirectPreservingQuery to="/explore" />} />
                 <Route path="/compare" element={<PageSuspense><ComparisonPage /></PageSuspense>} />

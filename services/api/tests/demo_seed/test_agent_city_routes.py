@@ -74,7 +74,7 @@ def test_a_company_reads_its_own_week(client):
                                 "end": "2026-03-16T00:00:00+00:00"}
     payment = next(task for task in answer["tasks"] if task["ref"] == "t-payment")
     assert (payment["agent"], payment["state"]) == ("harborlight-payments", "succeeded")
-    assert payment["started_at"] < payment["ended_at"] < payment["accepted_at"] < payment["reopened_at"]
+    assert payment["started_at"] < payment["ended_at"] < payment["reopened_at"]
     assert [task["started_at"] for task in answer["tasks"]] == sorted(task["started_at"] for task in answer["tasks"])
 
 
