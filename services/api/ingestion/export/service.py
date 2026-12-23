@@ -58,13 +58,23 @@ Exporter = Callable[[str, dict], Awaitable[ExportPayload]]
 
 # Registered exporters keyed by export_type.
 EXPORTERS: dict[str, Exporter] = {}
+# PC-07: why each export exists. The purpose travels in the artifact manifest,
+# so a recipient (and an auditor) can see what the data may be used for. A
+# purpose is a consent-registry purpose key, a controller activity from
+# config/privacy_processing.yaml for Aether's own records, or
+# "tenant-instruction" for a tenant exporting its own data (GDPR Art. 28(3)(a)).
+EXPORT_PURPOSES: dict[str, str] = {}
 
 
-def register_exporter(export_type: str) -> Callable:
+def register_exporter(export_type: str, *, purpose: str) -> Callable:
+    if not purpose:
+        raise ValueError(f"exporter {export_type!r} must declare a purpose")
+
     def decorator(fn: Exporter) -> Exporter:
         if export_type in EXPORTERS:
             raise ValueError(f"Exporter already registered for {export_type!r}")
         EXPORTERS[export_type] = fn
+        EXPORT_PURPOSES[export_type] = purpose
         return fn
 
     return decorator
@@ -244,6 +254,10 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
         per_source=result.per_source or None,
     )
     manifest["revocation_epoch"] = built_under
+    from tenancy.rights_authority.projection_shadow import EXPORT, rollout_mode
+
+    manifest["purpose"] = EXPORT_PURPOSES.get(export_type)
+    manifest["data_use"] = {"use": "export", "rights_rollout": rollout_mode(EXPORT)}
     expires_at = (
         datetime.now(timezone.utc) + timedelta(days=DEFAULT_ARTIFACT_TTL_DAYS)
     ).isoformat()
@@ -378,7 +392,7 @@ def build_export_expiry_sweep_coro():
 # ── reference exporter: audit log ────────────────────────────────────────
 
 
-@register_exporter("audit_log")
+@register_exporter("audit_log", purpose="security-logging")
 async def _audit_log_exporter(tenant_id: str, params: dict) -> ExportPayload:
     """Audit-trail export reusing the exact source readers behind /v1/audit."""
     from governance.consent.audit_routes import (
@@ -420,7 +434,7 @@ async def _audit_log_exporter(tenant_id: str, params: dict) -> ExportPayload:
 # on their admin routes).
 
 
-@register_exporter("targeting_package")
+@register_exporter("targeting_package", purpose="marketing")
 async def _targeting_package_exporter(tenant_id: str, params: dict) -> ExportPayload:
     """Export persisted targeting recommendation packages as a durable artifact.
 
@@ -442,7 +456,7 @@ async def _targeting_package_exporter(tenant_id: str, params: dict) -> ExportPay
     return ExportPayload(rows=rows, per_source={"targeting_export_packages": len(rows)})
 
 
-@register_exporter("governance_evidence_pack")
+@register_exporter("governance_evidence_pack", purpose="security-logging")
 async def _governance_evidence_pack_exporter(tenant_id: str, params: dict) -> ExportPayload:
     """Export a tenant's own governance evidence packs as a durable artifact.
 
@@ -475,7 +489,7 @@ async def _governance_evidence_pack_exporter(tenant_id: str, params: dict) -> Ex
     return ExportPayload(rows=packs, per_source={"governance_evidence_packs": len(packs)})
 
 
-@register_exporter("agent_lineage")
+@register_exporter("agent_lineage", purpose="agent")
 async def _agent_lineage_exporter(tenant_id: str, params: dict) -> ExportPayload:
     """Full principal lineage as a durable artifact; only this tenant's rows are read."""
     from actions.agent_lineage.service import get_service

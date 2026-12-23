@@ -306,6 +306,15 @@ async def record_consent(
         return APIResponse(data=existing).to_dict()
 
     authoritative_rows = await record_consent_receipt_envelope(receipt)
+    if receipt.state != "granted":
+        # Exports and transfers built before a withdrawal may hold data the
+        # subject no longer agrees to share: refuse them at download (PC-05).
+        from governance.policy.revocation_epoch import revocation_epochs
+
+        await revocation_epochs.advance(
+            tenant.tenant_id, reason="consent_withdrawn",
+            actor_id=getattr(tenant, "user_id", None),
+        )
     record = await _repo.insert(legacy_record_id, {
         "tenant_id": tenant.tenant_id,
         "user_id": receipt.subject_id or body.user_id,
@@ -393,6 +402,12 @@ async def submit_dsr(
             tenant.tenant_id, reason="erasure_requested",
             actor_id=getattr(tenant, "user_id", None),
         )
+        # The offsite copy a database restore replays (erasure_journal). A
+        # failed write stops the request here, before it is stored.
+        from governance.consent.erasure_journal import journal_erasure
+
+        journal_erasure(tenant.tenant_id, dsr_id=dsr_id, user_id=body.user_id,
+                        anonymous_id=body.anonymous_id, submitted_at=submitted_at)
 
     dsr = await _repo.insert(f"dsr_{dsr_id}", {
         "tenant_id": tenant.tenant_id,

@@ -292,3 +292,4 @@ open_items:
   - Adopt the proposed 30-day subprocessor change notice in the DPA.
   - Create a dedicated security@ alias; vulnerability reports go to the shared team address for now.
   - Review and sign off each draft impact assessment.
+  - Provision a versioned object storage bucket (STORAGE_OBJECT_BUCKET) in staging and production so the erasure journal is kept outside the primary database.

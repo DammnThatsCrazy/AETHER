@@ -31,19 +31,30 @@ in-memory (no backup needed); staging/production back the managed services.
 4. Confirm retention + legal-hold metadata survived the restore.
 5. **Re-apply erasures made after the restore point.** A restore brings back
    rows of subjects whose erasure was requested after the snapshot. Their
-   erasure markers (`dsr_erasure_markers`) and the revocation epoch live in
-   the same database, so they are rolled back too. Before reopening ingestion
-   or exports, resubmit every erasure request made after the restore point,
-   taking them from the `DATA_SUBJECT_REQUEST` event stream or from audit
-   exports in object storage. Each resubmission writes its markers and
-   advances the tenant's revocation epoch again, which refuses exports built
-   before it. Account deletions completed after the restore point must be
-   re-run the same way; their receipts (`account_deletion.receipt` in the
-   audit ledger) list the tenants.
+   erasure markers (`dsr_erasure_markers`), DSR rows and the revocation epoch
+   live in the same database, so they are rolled back too. Every erasure
+   request and tenant deletion is also written to the **erasure journal** in
+   object storage (`erasure-journal/` in `STORAGE_OBJECT_BUCKET`;
+   `services/api/governance/consent/erasure_journal.py`). Before reopening
+   ingestion or exports, replay it from `services/api`:
 
-   **Open gap:** no erasure log is kept outside the primary database, so this
-   step depends on the event stream's retention and on manual work. It is
-   tracked as PC-06 in the governance reconciliation.
+   ```bash
+   python -m governance.consent.erasure_journal --since <restore point, ISO 8601 UTC>
+   ```
+
+   Replay writes the markers and advances each tenant's revocation epoch
+   again (refusing exports built before it), recreates any erasure request
+   the restore lost and enqueues its erasure job. It lists tenants deleted
+   after the restore point; re-run the account deletion for each. Replay is
+   idempotent.
+
+   **Open gap:** no deployment sets `STORAGE_OBJECT_BUCKET` yet. Until a
+   versioned bucket is provisioned, erasures proceed without a journal entry
+   (a warning and the `erasure_journal_unconfigured_total` metric record
+   each one), `GET /v1/policy/posture` reports `erasure_journal:
+   not_configured`, and this step falls back to the `DATA_SUBJECT_REQUEST`
+   event stream and the `account_deletion.receipt` entries in the audit
+   ledger.
 
 ## Retention coupling
 

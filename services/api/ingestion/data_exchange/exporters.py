@@ -216,10 +216,11 @@ def register_data_exchange_exporters() -> None:
     from ingestion.export.service import EXPORTERS, register_exporter
 
     if EXPORT_TYPE_DATA_EXCHANGE not in EXPORTERS:
-        register_exporter(EXPORT_TYPE_DATA_EXCHANGE)(data_exchange_export)
+        register_exporter(EXPORT_TYPE_DATA_EXCHANGE, purpose="tenant-instruction")(data_exchange_export)
         logger.info("registered canonical exporter export_type=%s", EXPORT_TYPE_DATA_EXCHANGE)
     if EXPORT_TYPE_DATA_EXCHANGE_PARQUET not in EXPORTERS:
-        register_exporter(EXPORT_TYPE_DATA_EXCHANGE_PARQUET)(data_exchange_parquet_export)
+        register_exporter(EXPORT_TYPE_DATA_EXCHANGE_PARQUET, purpose="tenant-instruction")(
+            data_exchange_parquet_export)
         logger.info(
             "registered canonical exporter export_type=%s", EXPORT_TYPE_DATA_EXCHANGE_PARQUET
         )

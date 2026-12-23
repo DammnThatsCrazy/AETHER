@@ -120,6 +120,49 @@ def static_posture(root: Path = ROOT) -> dict[str, Any]:
     }
 
 
+DEPLOYMENT_PROFILES = "config/deployment_profiles.yaml"
+
+
+def deployment_posture(root: Path = ROOT, env: Optional[dict] = None) -> dict[str, Any]:
+    """PC-10: compare the region a profile declares with the region this process uses.
+
+    The declared side is config/deployment_profiles.yaml; the effective side is
+    this process's own environment (AWS_REGION for data, EMAIL_AWS_REGION for
+    SES email). A profile with no declared region (local development) reports
+    ``declared: false`` and no drift.
+    """
+    import os
+
+    env = os.environ if env is None else env
+    profile = env.get("DEPLOYMENT_PROFILE", "local-live")
+    declared_profile = (_yaml(root, DEPLOYMENT_PROFILES).get("profiles") or {}).get(profile) or {}
+    declared_region = (declared_profile.get("budget") or {}).get("region")
+    effective = {
+        "data_region": env.get("AWS_REGION", "us-east-1"),
+        "email_region": env.get("EMAIL_AWS_REGION", "us-east-1"),
+    }
+    drift = [
+        {"setting": name, "declared": declared_region, "effective": value}
+        for name, value in effective.items()
+        if declared_region and value != declared_region
+    ]
+    return {
+        "profile": profile,
+        "declared": bool(declared_region),
+        "declared_region": declared_region,
+        "effective": effective,
+        "drift": drift,
+        "matches": not drift,
+    }
+
+
+def _erasure_journal_state() -> str:
+    """Whether erasures are copied outside the database (PC-06)."""
+    from governance.consent import erasure_journal
+
+    return "configured" if erasure_journal.configured() else "not_configured"
+
+
 async def tenant_posture(tenant_id: str, *, root: Path = ROOT, fence_rows: Optional[list] = None) -> dict:
     """The tenant's view: its fences and revocation state beside the static posture."""
     from governance.policy.revocation_epoch import RevocationEpochError, revocation_epochs
@@ -133,5 +176,7 @@ async def tenant_posture(tenant_id: str, *, root: Path = ROOT, fence_rows: Optio
         "tenant_id": tenant_id,
         "data_boundaries": fence_rows or [],
         "revocation": revocation,
+        "deployment": deployment_posture(root),
+        "erasure_journal": _erasure_journal_state(),
         **static_posture(root),
     }

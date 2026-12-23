@@ -87,7 +87,7 @@ async def test_epoch_starts_at_zero_and_only_moves_forward():
 
 async def test_unknown_reason_is_refused():
     with pytest.raises(ValueError, match="unknown revocation reason"):
-        await rev.RevocationEpochs().advance(TENANT, reason="consent_withdrawn")
+        await rev.RevocationEpochs().advance(TENANT, reason="because_i_said_so")
 
 
 async def test_epochs_are_per_tenant():
@@ -180,3 +180,79 @@ async def test_a_job_whose_epoch_moves_mid_run_writes_nothing(monkeypatch):
     assert outcome.status == "failed"
     assert outcome.error.startswith("revoked_during_generation")
     assert await artifacts_mod.get_artifact_repository().list_for_tenant(TENANT) == []
+
+
+# --- consent withdrawal and tenant deletion -----------------------------------
+
+class _Producer:
+    async def publish(self, event):
+        return None
+
+
+async def _record_consent(granted: bool):
+    from governance.consent import routes as consent_routes
+
+    body = consent_routes.ConsentRecord(user_id="subject-1", purposes=["analytics"], granted=granted,
+                                        idempotency_key=f"k-{granted}")
+    return await consent_routes.record_consent(body, _request(), producer=_Producer())
+
+
+async def test_a_consent_grant_leaves_the_epoch_alone():
+    await _record_consent(True)
+    assert await rev.revocation_epochs.current(TENANT) == 0
+
+
+async def test_a_consent_withdrawal_advances_the_epoch_and_refuses_older_exports():
+    artifact_id = await _build_export()
+    await _record_consent(False)
+    row = await rev.revocation_epochs._row(TENANT)
+    assert row["last_reason"] == "consent_withdrawn"
+    with pytest.raises(ConflictError):
+        await export_routes.download_artifact(artifact_id, _request())
+
+
+def test_tenant_deletion_advances_the_epoch_after_closing_sources():
+    src = (BACKEND_ROOT / "tenancy/auth/routes.py").read_text()
+    sources = src.index("await close_tenant_sources(tenant_id")
+    advance = src.index('reason="tenant_offboarded"')
+    erase = src.index("await _erase_tenant_scoped_rehearsal_data(tenant_id)")
+    assert sources < advance < erase
+
+
+# --- PC-07: every export says what it is for ---------------------------------
+
+def _known_purposes() -> set[str]:
+    import json
+
+    import yaml
+
+    registry = json.loads((ROOT / "packages/shared/contracts/consent-registry.json").read_text())
+    register = yaml.safe_load((ROOT / "config/privacy_processing.yaml").read_text())
+    return ({p["key"] for p in registry["purposes"]}
+            | {a["id"] for a in register["controller_activities"]}
+            | {"tenant-instruction"})
+
+
+def test_every_exporter_declares_a_known_purpose():
+    from ingestion.data_exchange.exporters import register_data_exchange_exporters
+    import actions.agent_access_intelligence.alerts  # noqa: F401 - registers its exporter
+
+    register_data_exchange_exporters()
+    assert set(export_service.EXPORTERS) == set(export_service.EXPORT_PURPOSES)
+    assert set(export_service.EXPORT_PURPOSES.values()) <= _known_purposes()
+
+
+def test_an_exporter_without_a_purpose_is_refused():
+    with pytest.raises(ValueError, match="must declare a purpose"):
+        export_service.register_exporter("no_purpose", purpose="")
+
+
+async def test_the_manifest_carries_purpose_and_data_use():
+    from repositories.artifacts import get_artifact_repository
+
+    artifact_id = await _build_export()
+    artifact = await get_artifact_repository().get_meta(TENANT, artifact_id)
+    manifest = artifact["manifest"]
+    assert manifest["purpose"] == "security-logging"
+    assert manifest["data_use"]["use"] == "export"
+    assert manifest["data_use"]["rights_rollout"] in {"off", "shadow", "enforce"}

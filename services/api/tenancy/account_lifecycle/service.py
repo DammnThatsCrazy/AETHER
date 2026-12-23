@@ -465,6 +465,12 @@ class AccountLifecycleService:
             # Fence the whole tenant before its subject markers go, so an
             # event still queued or redelivered cannot write erased data back.
             await record_tenant_erasure_fence(tenant_id)
+            # Offsite copy for restores, and refuse every export built before.
+            from governance.consent.erasure_journal import journal_tenant_deletion
+            from governance.policy.revocation_epoch import revocation_epochs
+
+            journal_tenant_deletion(tenant_id)
+            await revocation_epochs.advance(tenant_id, reason="tenant_offboarded", actor_id="account_deletion")
             count = await ErasureMarkerRepository().delete_by_entity("tenant_id", tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
