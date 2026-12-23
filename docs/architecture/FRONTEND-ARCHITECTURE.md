@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:de2218849e544c48719569adf404d664122e0bf00e069ac1246e5c4a6d520caf"
+  "apps/aether-web/src/": "sha256:82b4c9871f791aa1300c22c4d78ddf7f779fe6e637ca6636d5739c8c4d3dcb9c"
   "apps/kyber-web/src/": "sha256:f7801154efbcf942f06ff2189d6ef109d61d70c7dd201f0a82606efdcb25eb91"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -466,7 +466,8 @@ step away, and always lists all seven facts, including those not recorded. For a
 imported session it can compare what Aether knew after an earlier import with what it
 knows now. For a tracked agent's decision, "How people are shown" offers Groups only,
 Work only and Full, up to the admin's ceiling. When the admin lowers the ceiling while
-the page is open, the page returns to what is allowed and says so. The admin sets the
+the page is open, the page returns to what is allowed and says so. When a check fails, what
+the person did is taken off the page until it can be checked again. The admin sets the
 ceiling and the smallest group that can be named under Settings, Security & Governance
 (`pages/settings/people-rule-block.tsx`). Where `CHOICE360_ENABLED` is off, the page
 says that the decision is not available and the setting is absent.

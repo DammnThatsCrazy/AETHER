@@ -90,5 +90,5 @@ canonical_owner: backend@aether
 
 ### Task 5: Evidence and review
 
-- [ ] Update the docs and the program. Run `make docs-check` and the full verification.
-- [ ] Review the whole change once, fix what matters, push.
+- [x] Update the docs and the program. Run `make docs-check` and the full verification.
+- [x] Review the whole change once, fix what matters, push.

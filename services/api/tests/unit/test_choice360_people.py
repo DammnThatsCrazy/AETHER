@@ -63,7 +63,7 @@ def linked(facts, *, grantor="sam", cited="g-1", **grant):
     facts.rows = [*facts.rows, fact("paid", "agent_transaction_settled", 5, run="run-1", decision_ref="d-1",
                                     principal_id="sam", delegation_id=cited, status="succeeded")]
     row = {"delegation_id": "g-1", "tenant_id": "t-1", "grantor_entity_id": grantor, "grantee_entity_id": BOT, "scope": {},
-           "starts_at": "2026-12-01T00:00:00Z", "ends_at": None, "revoked_at": None, "asserted_by_entity_id": None, **grant}
+           "starts_at": "2026-12-01T00:00:00Z", "ends_at": None, "revoked_at": None, "asserted_by_entity_id": "sam", **grant}
     run(DelegationRepository().insert("g-1", row))
 
 
@@ -246,7 +246,9 @@ def test_withdrawing_consent_ends_it_without_saying_why(full):
 
 
 @pytest.mark.parametrize("grant", [
-    {"grantor": "pat"}, {"cited": "g-other"}, {"asserted_by_entity_id": "pat"}, {"starts_at": "2026-12-11T00:00:00Z"},
+    {"grantor": "pat"}, {"cited": "g-other"}, {"asserted_by_entity_id": "pat"},
+    {"asserted_by_entity_id": None}, {"asserted_by_entity_id": ""},      # an API key made it, or who made it was erased
+    {"starts_at": "2026-12-11T00:00:00Z"},
     {"revoked_at": "2026-12-10T10:01:00Z"}])
 def test_an_agent_naming_a_person_is_not_enough(client, facts, grant):
     set_rules(client)
@@ -254,6 +256,20 @@ def test_an_agent_naming_a_person_is_not_enough(client, facts, grant):
     linked(facts, **grant)
     did("order_opened", "2026-12-10T09:30:00.000000Z")
     assert read(client, "full").json()["journey"] == {**NOT_SHARED, "state": "not_linked"}
+
+
+def test_a_person_whose_sign_in_is_proven_to_be_them_gave_it_themselves(client, facts):
+    from actions.agent_lineage.repository import PrincipalBindingRepository
+
+    set_rules(client)
+    share()
+    linked(facts, asserted_by_entity_id="sam-login")
+    did("order_opened", "2026-12-10T09:30:00.000000Z")
+    assert read(client, "full").json()["journey"]["state"] == "not_linked"
+    run(PrincipalBindingRepository().insert("b-1", {
+        "tenant_id": "t-1", "namespace": "aether_user", "kind": "claim", "claim_ref": "sam-login", "principal_entity_id": "sam",
+        "evidence_class": "DETERMINISTIC_BINDING"}))
+    assert read(client, "full").json()["journey"]["state"] == "shown"
 
 
 def test_every_use_of_full_is_logged_first(full, monkeypatch):

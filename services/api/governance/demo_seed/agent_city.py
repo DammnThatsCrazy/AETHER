@@ -103,7 +103,7 @@ def city_grants(key: str) -> list[dict[str, Any]]:
             "starts_at": WEEK_ONE.isoformat(), "ends_at": None,
             "revoked_at": revoked.isoformat() if revoked else None,
             "revoked_by_entity_id": f"{company.key}-operations" if revoked else None,
-            "asserted_by_entity_id": None, "metadata": {"data_origin": DATA_ORIGIN},
+            "asserted_by_entity_id": PAYER if key == "harborlight" else None, "metadata": {"data_origin": DATA_ORIGIN},
         }
 
     return {"harborlight": [grant("payments", "150.00")], "fathom": [grant("buyer", "500.00", _REVOKED)]}.get(key, [])

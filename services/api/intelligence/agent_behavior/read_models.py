@@ -371,12 +371,13 @@ def _permission(facts: list[AgentFact], actor: str, grants: list[dict[str, Any]]
 def _own_grant(person: Optional[dict[str, Any]], group: list[AgentFact], grants: list[dict[str, Any]]) -> bool:
     """Whether the decision cites a grant that the person gave themselves and that applied then.
 
-    An agent can name anybody as the person it works for. Only this shows that the person chose the agent."""
+    An agent can name anybody as the person it works for, and any writer can name any grantor. Only a grant
+    that the grantor is known to have made (``made_by_grantor``) shows that the person chose the agent."""
     from actions.delegation.authority_boundary import grant_active_at
 
     ref = (person or {}).get("value")
     own = {str(grant["delegation_id"]): grant for grant in grants
-           if ref and grant.get("grantor_entity_id") == ref and grant.get("asserted_by_entity_id") in (None, "", ref)}
+           if ref and grant.get("grantor_entity_id") == ref and grant.get("made_by_grantor") is True}
     return any(f.delegation_id in own and grant_active_at(own[f.delegation_id], f.occurred_at) is True for f in group)
 
 

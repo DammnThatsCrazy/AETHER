@@ -315,6 +315,7 @@ async def load_decision_detail(
     unread part may hold it, or the runtime binding cannot settle which agent is
     meant, the detail says ``unknown`` and why."""
     from actions.agent.agent360_provider import REASON_BEHAVIOR_TRUNCATED
+    from actions.agent_lineage.service import with_grant_maker
     from intelligence.agent_behavior.read_models import decision_detail
 
     def unknown(reason: str) -> dict[str, Any]:
@@ -327,7 +328,8 @@ async def load_decision_detail(
     facts, truncated = await load_behavior_facts(tenant_id, runtime_ref)
     facts = within_deployments(facts, runtime_ref, bound_deployments)
     # A historical decision is judged against the grant that applied at the time.
-    grants = await load_grant_history(tenant_id, runtime_ref, agent_ref if bound_deployments else None)
+    grants = await with_grant_maker(
+        tenant_id, await load_grant_history(tenant_id, runtime_ref, agent_ref if bound_deployments else None))
     detail = decision_detail(facts, decision_id, grants=grants, agent_ref=runtime_ref,
                              run_id=run_id, deployment_id=deployment_id)
     if detail is None and truncated:

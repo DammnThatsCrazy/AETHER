@@ -70,6 +70,18 @@ const dial = () => screen.getByRole('combobox', { name: 'How people are shown' }
 const choose = async (name: string) => userEvent.selectOptions(dial(), name);
 
 describe('How people are shown in Choice 360', () => {
+  it('takes what the person did off the page when it cannot be checked again', async () => {
+    await open();
+    await choose('Full');
+    await screen.findByRole('table', { name: 'What the person did around that time' });
+    server.use(http.get('http://localhost:8000/v1/choice360/decisions/d-1',
+      () => HttpResponse.json({ detail: { code: 'people_log_unavailable' } }, { status: 503 })));
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be checked again');
+    expect(screen.queryByRole('table', { name: 'What the person did around that time' })).not.toBeInTheDocument();
+    expect(screen.getByText('Not shown until it can be checked again.')).toBeInTheDocument();
+  });
+
   it('offers only what the admin allows', async () => {
     ceiling = 'work_only';
     await open();
@@ -130,7 +142,7 @@ describe('How people are shown in Choice 360', () => {
     ceiling = 'groups';
     await choose('Full');
     expect(await screen.findByText(/Your admin now allows less/)).toBeInTheDocument();
-    expect(screen.getByText('Asked by: Someone in Operations → buyer')).toBeInTheDocument();
+    expect(await screen.findByText('Asked by: Someone in Operations → buyer')).toBeInTheDocument();
     expect(asked).toEqual([null, 'full', null]);
   });
 });

@@ -98,7 +98,7 @@ function Decision({ asOf, ...address }: Choice360Props) {
         />
       )}
       <Explained decision={decision} cut={answer.source_truncated} group={answer.group} />
-      {answer.journey && <PersonJourney journey={answer.journey} />}
+      {answer.journey && <PersonJourney journey={answer.journey} stale={Boolean(error)} />}
       {options.length > 0 && (
         <section className="flex min-w-0 flex-col gap-2">
           <div>
@@ -140,9 +140,10 @@ function PeopleDial({ ceiling, value, lowered, onChange }: {
   );
 }
 
-function PersonJourney({ journey }: { readonly journey: Journey }) {
+/** What the person did. A failed check takes it away: they may have withdrawn their consent. */
+function PersonJourney({ journey, stale }: { readonly journey: Journey; readonly stale: boolean }) {
   const time = useTimeContext();
-  const none = noJourneyWords(journey);
+  const none = stale ? 'Not shown until it can be checked again.' : noJourneyWords(journey);
   return (
     <section className="flex min-w-0 flex-col gap-1">
       <h3 className="font-medium text-text-primary">What the person did around that time</h3>

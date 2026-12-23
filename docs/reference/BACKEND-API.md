@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:a46ed3d1f579251ff9cf62b34411cf574b3c3d56b45cd02a5039e5d20568dec5"
+  "services/api/actions/": "sha256:ba30afe1e56be00f633cd36645a64997474a4c902564cdaf4118ea05be827baf"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:6c10cd77a53d71ba17b5e635f01486a2522ea5f51a099f33a812a08443fa0095"
+  "services/api/governance/": "sha256:4cbff5854a5a28bae8289a85938b7a0d3a2528c386e32def6220b0187ffe8601"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:236f85b4ed95aa2039b7a653b8bf97ad679662b160e1397a855a3ef284a939de"
+  "services/api/intelligence/": "sha256:39c4b83caf801b38e04947063d4ae39f6529e8263e931ac1003c996aa0c8d401"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
@@ -5646,7 +5646,7 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 | `work_only` | Nothing: what people did around agent work, as before |
 | `full` | `journey`: the kinds and times (never the content) of at most 50 events of that person, from one day before the decision to one day after. Needs a signed-in person (`403 person_required`). Each read is written to the audit log first (`choice360.people_full_read`); if that fails the answer is `503 people_log_unavailable` |
 
-`journey.state` is `shown` only when the caller may read identities (otherwise `withheld`), the decision cites a grant that this person gave the agent themselves and that applied then (otherwise `not_linked`), and the person's `agent` and `analytics` consents both hold (otherwise `not_shared`, which never says whether consent was refused, withdrawn or never given).
+`journey.state` is `shown` only when the caller may read identities (otherwise `withheld`), the decision cites a grant that this person is known to have made for the agent themselves and that applied then (otherwise `not_linked`), and the person's `agent` and `analytics` consents both hold (otherwise `not_shared`, which never says whether consent was refused, withdrawn or never given).
 
 `GET /v1/choice360/people` returns the tenant's `ceiling` (default `work_only`), `group_floor` (default 5) and `can_change`. `PUT` with `ceiling` and `group_floor` changes them. It needs a signed-in person with `consent:manage`, refuses a floor under 5 and is written to the audit log first (`choice360.people_rule_changed`). If the rule cannot be read, decisions of tracked agents answer `503 people_rule_unavailable` and frames are `degraded`. A frame follows a `groups` ceiling and never carries a `group` or a `journey`. These settings cover Choice 360 only: other agent and profile routes keep their own permissions.
 

@@ -144,7 +144,8 @@ class AgentCitySeeder:
             found = await self.grants.find_by_id(grant["delegation_id"])
             if found is None:
                 await self.grants.grant(**{name: grant[name] for name in (
-                    "delegation_id", "tenant_id", "grantor_entity_id", "grantee_entity_id", "scope", "starts_at", "ends_at", "metadata")})
+                    "delegation_id", "tenant_id", "grantor_entity_id", "grantee_entity_id", "scope", "starts_at", "ends_at", "metadata",
+                    "asserted_by_entity_id")})
             if grant["revoked_at"] and (found is None or found.get("revoked_at") != grant["revoked_at"]):
                 # ``revoke`` stamps the current time. This one ended at a fixed moment in the city's week.
                 await self.grants.update(grant["delegation_id"], {
