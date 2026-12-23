@@ -25,12 +25,22 @@ estimated_read_minutes: 5
 | Right to erasure | Retention + audit-preserving deletion (`services/api/governance/security/retention.py`) | implemented |
 | Storage limitation | Retention policies per resource type | implemented |
 | Integrity / confidentiality | Tenant isolation, secrets vault, audit ledger | implemented |
-| Records of processing | Audit ledger + evidence inventory | documented |
+| Records of processing (Art. 30) | `config/privacy_processing.yaml`: controller activities and subprocessors; processor activities come from the consent registry's purposes | documented: regions, transfer mechanisms and controller retention are unconfirmed |
 | Data minimization | Secret sanitization; no raw secrets in exports | implemented |
 
 ## External work required
 
-DPA templates + sub-processor list, data-processing records, breach-notification
-procedures, transfer mechanisms (SCCs), and a privacy review with counsel — see
+Each control's GDPR articles are listed in `gdpr_article_mapping` in
+`config/control_catalog.yaml`. These are readiness references, not
+assessments. The subprocessor list is drafted in `config/privacy_processing.yaml`.
+A CI check fails if the backend imports a vendor SDK the register doesn't
+declare. Still to do outside the repository:
+
+- confirm each subprocessor's region and transfer mechanism (SCCs or adequacy)
+- have counsel review the DPA template
+- exercise the breach-notification procedure
+- complete a privacy review with counsel
+
+See
 [Privacy Review](PRIVACY-REVIEW.md), [Data Retention Review](DATA-RETENTION-REVIEW.md),
 and [Security Readiness](SECURITY-READINESS.md).

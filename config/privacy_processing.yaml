@@ -1,0 +1,158 @@
+# =============================================================================
+# Aether — privacy processing register (pre-compliance positioning; not legal advice)
+#
+# What Aether processes, for whom, with which providers, and what is still
+# unconfirmed. It is the machine-readable source for GDPR Art. 28 / 30
+# preparation. It does NOT state GDPR compliance: that needs counsel review, a
+# signed DPA program and confirmation of every item marked `unconfirmed`.
+#
+# Processor activities are NOT copied here. They are generated from the
+# consent registry (packages/shared/contracts/consent-registry.json): each
+# purpose already carries its data categories, retention, erasure scope and
+# revocation behavior. This file holds only what no other registry holds.
+#
+# Validated by scripts/validate_privacy_processing.py. Rendered into the
+# pre-compliance trust pack by scripts/compliance/trust_pack.py.
+# =============================================================================
+
+schema_version: 1
+canonical_source: config/privacy_processing.yaml
+disclaimer: >
+  Preparation for GDPR Art. 28 and Art. 30 records. Not a statement of
+  compliance and not legal advice. Items marked unconfirmed have not been
+  confirmed by the owner or counsel and must not be published as fact.
+
+roles:
+  # Tenants decide why and how their end users' data is processed; Aether
+  # processes it on their behalf.
+  tenant_end_user_data: processor
+  # Aether decides how its own customer accounts, billing and security logs
+  # are processed.
+  aether_customer_accounts: controller
+
+processor_activities_source: packages/shared/contracts/consent-registry.json
+
+controller_activities:
+  - id: customer-accounts
+    purpose: Create and secure the accounts of Aether's own customers (sign-in, sessions, team members)
+    data_subjects: [customer staff]
+    personal_data: [name, email, sign-in identifiers, session records]
+    lawful_basis: contract
+    retention: unconfirmed
+    evidence: [services/api/tenancy/registration/routes.py, services/api/shared/auth/auth.py]
+  - id: billing
+    purpose: Charge customers for their plan
+    data_subjects: [customer billing contacts]
+    personal_data: [billing contact, payment method token held by the payment provider]
+    lawful_basis: contract
+    retention: unconfirmed
+    evidence: [services/api/shared/billing/stripe_client.py]
+  - id: security-logging
+    purpose: Detect and investigate misuse; keep the security audit trail
+    data_subjects: [customer staff, operators]
+    personal_data: [actor identifiers, IP address, user agent]
+    lawful_basis: legitimate_interest
+    retention: unconfirmed
+    evidence: [services/api/governance/security/audit_ledger.py]
+
+# Third parties Aether itself uses to run the service. Region and transfer
+# mechanism stay `unconfirmed` until the owner confirms the deployed setup;
+# `owner_confirmed: true` needs `confirmed_at` and `confirmed_by`.
+subprocessors:
+  - id: aws
+    name: Amazon Web Services
+    service: Hosting, database, object storage, secrets, logs and (by default) email delivery through SES
+    purpose: Run the platform and store tenant data
+    personal_data: "yes"
+    activation: always
+    sdk_modules: [boto3, botocore, gremlin_python, redis, aiokafka, clickhouse_connect]
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [infra/aws/terraform, services/api/shared/email/email_service.py]
+  - id: auth0
+    name: Auth0
+    service: Sign-in for customer staff and operators
+    purpose: Authenticate people signing in to Aether
+    personal_data: "yes"
+    activation: when_configured
+    activation_setting: AUTH0_DOMAIN
+    sdk_modules: []
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [services/api/config/settings.py, services/api/shared/auth/auth0_validator.py]
+  - id: stripe
+    name: Stripe
+    service: Payment processing for Aether's own billing
+    purpose: Charge Aether customers
+    personal_data: "yes"
+    activation: when_configured
+    activation_setting: STRIPE
+    sdk_modules: [stripe]
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [services/api/shared/billing/stripe_client.py, services/api/billing/billing/providers/stripe_provider.py]
+  - id: anthropic
+    name: Anthropic
+    service: Language model for semantic classification of observation text
+    purpose: Classify stance, intent and sentiment of observed text when the model provider is turned on
+    personal_data: conditional
+    activation: when_enabled
+    activation_setting: ProductionModelProvider
+    sdk_modules: [anthropic]
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [services/api/intelligence/semantic_intelligence/providers.py]
+  - id: sendgrid
+    name: SendGrid
+    service: Alternative email delivery
+    purpose: Send account and notification email when EMAIL_PROVIDER=sendgrid
+    personal_data: "yes"
+    activation: when_enabled
+    activation_setting: EMAIL_PROVIDER
+    sdk_modules: []
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [services/api/config/settings.py]
+  - id: chain-rpc
+    name: Blockchain RPC providers (QuickNode, Infura, Alchemy)
+    service: Read public blockchain data
+    purpose: Observe on-chain activity for wallets and contracts a tenant tracks
+    personal_data: conditional
+    activation: when_configured
+    activation_setting: QUICKNODE
+    sdk_modules: [eth_utils, eth_account, eth_hash]
+    region: unconfirmed
+    transfer_mechanism: unconfirmed
+    owner_confirmed: false
+    evidence: [config/environments/.env.example, services/api/config/settings.py]
+
+# Providers a tenant connects with its own credentials. They are the tenant's
+# vendors, not Aether's subprocessors; Aether only calls them on the tenant's
+# instruction.
+tenant_configured_connectors:
+  - id: google-ads
+    sdk_modules: [google]
+    evidence: [services/api/journeys/measurement/connectors/google_ads.py]
+  - id: tenant-integrations
+    note: Ad, commerce, messaging and payment connectors a tenant configures (for example SendGrid or Twilio under the tenant's own account)
+    sdk_modules: []
+    evidence: [services/api/connectors/integrations/connectors/adapters.py]
+
+# Third-party SDK modules that send data off the platform. Any backend import
+# of one of these must be claimed by a subprocessor or a tenant connector above.
+watched_sdk_modules:
+  [anthropic, openai, stripe, boto3, botocore, google, sendgrid, twilio,
+   sentry_sdk, slack_sdk, gremlin_python, redis, aiokafka, clickhouse_connect,
+   eth_utils, eth_account, eth_hash, mistralai, cohere, segment, mixpanel]
+
+open_items:
+  - Confirm each subprocessor's processing region and transfer mechanism (SCCs or adequacy) with the deployed setup.
+  - Set controller-activity retention periods.
+  - Appoint a privacy contact; decide whether a DPO is required.
+  - Have counsel review the DPA template (packages/ui/marketing/content/shared/dpa.md) before any customer signs it.
+  - Breach notification runbook: the incident response control (IR-incident-response) is designed, not exercised.

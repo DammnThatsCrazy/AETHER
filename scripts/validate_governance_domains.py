@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -240,6 +241,9 @@ def validate(root: Path = ROOT) -> list[str]:
     return errors
 
 
+_GDPR_ARTICLE = re.compile(r"Art\. \d{1,2}(\(\d\)(\([a-f]\))?)?")
+
+
 def _validate_assurance(
     root: Path, reg: dict[str, Any], controls: dict[str, dict], catalog_path: str, errors: list[str]
 ) -> None:
@@ -277,6 +281,13 @@ def _validate_assurance(
                 for token in str(validator).split():
                     if "/" in token and not (root / token).exists():
                         errors.append(f"{where}: validator path missing: {token}")
+        gdpr = control.get("gdpr_article_mapping")
+        if not isinstance(gdpr, list):
+            errors.append(f"{where}: gdpr_article_mapping must be a list (empty when none applies)")
+        else:
+            for article in gdpr:
+                if not _GDPR_ARTICLE.fullmatch(str(article)):
+                    errors.append(f"{where}: gdpr_article_mapping entry {article!r} is not 'Art. N' form")
         if a.get("evidence") == "current":
             refs = control.get("evidence_refs") or []
             if not refs or not control.get("last_evidence_at"):

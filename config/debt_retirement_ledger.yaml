@@ -964,6 +964,38 @@ entries:
     removal_pr: "#740"
     deadline: null
 
+  - id: repository-standalone-compliance-package
+    domain: repository
+    classification: deprecated
+    state: deprecated
+    authority: >-
+      config/control_catalog.yaml (controls, SOC 2 and GDPR article references),
+      config/privacy_processing.yaml (records of processing, subprocessors) and
+      services/api/governance (consent, data rights, retention, audit)
+    current:
+      - config/control_catalog.yaml
+      - config/privacy_processing.yaml
+      - services/api/governance
+    duplicates:
+      - services/compliance
+    retire: >-
+      the standalone compliance package: an undeployed, separately versioned
+      project whose GDPR, SOC 2, RoPA, consent and breach modules duplicate the
+      control catalog, the privacy processing register and the governance
+      runtime. It is not mounted by the API and no image builds it.
+    consumers:
+      - scripts/validate_consent_purpose_reconciliation.py
+      - scripts/bump_version.py
+    compatibility: >-
+      none at runtime; the consent-purpose list it mirrors stays owned by
+      packages/shared/contracts/consent-registry.json
+    mechanism: delete
+    parity_evidence: null
+    usage_evidence: null
+    rollback: restore from git
+    removal_pr: null
+    deadline: 2027-06-30
+
   - id: repository-historical-docs
     domain: repository
     classification: archived

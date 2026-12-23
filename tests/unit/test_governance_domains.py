@@ -174,6 +174,15 @@ def test_current_evidence_needs_references(sandbox: Path) -> None:
     assert any("AC-rbac: evidence current needs evidence_refs" in e for e in vgd.validate(sandbox))
 
 
+def test_gdpr_article_mapping_is_required_and_well_formed(sandbox: Path) -> None:
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").update(gdpr_article_mapping=["Article seventeen"]))
+    assert any("'Article seventeen' is not 'Art. N' form" in e for e in vgd.validate(sandbox))
+    _edit(sandbox, "config/control_catalog.yaml",
+          lambda d: _control(d, "DM-retention").pop("gdpr_article_mapping"))
+    assert any("DM-retention: gdpr_article_mapping must be a list" in e for e in vgd.validate(sandbox))
+
+
 def _assurance():
     spec = importlib.util.spec_from_file_location("_assurance", ROOT / "scripts/compliance/assurance.py")
     assert spec and spec.loader

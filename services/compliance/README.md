@@ -1,5 +1,13 @@
 # Aether Compliance Framework v0.1.0-alpha.0
 
+> **Deprecated and not deployed.** This package is not mounted by the API and
+> no image builds it. It is scheduled for removal
+> (`repository-standalone-compliance-package` in
+> `config/debt_retirement_ledger.yaml`). Nothing here is a statement that Aether
+> is GDPR compliant or SOC 2 ready: Aether is preparing for those reviews, not
+> certified. The live sources are `config/control_catalog.yaml`,
+> `config/privacy_processing.yaml` and `services/api/governance`.
+
 **GDPR Compliance & SOC 2 Type II Readiness Framework**
 
 A comprehensive, code-driven compliance framework that implements GDPR data protection controls, data subject rights, consent management, breach notification procedures, and SOC 2 Type II trust criteria assessment for the Aether platform. Aether operates as a **Data Processor** (GDPR Art. 28) on behalf of customers who act as **Data Controllers**, responsible for obtaining end-user consent and providing privacy notices.
