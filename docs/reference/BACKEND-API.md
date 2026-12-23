@@ -1950,6 +1950,30 @@ Recorded events carry identifiers, event type/family, canonical UTC
 `occurred_at` / `received_at`, schema version and a scalar, PII-filtered
 `properties` subset; SDK `context` is never stored.
 
+**Data subject request deadlines.** Every `POST /v1/consent/dsr` stores a
+`deadline` and a `deadline_basis`, set by the optional `jurisdiction`:
+
+- `GDPR` and `UK_GDPR`: one calendar month (Art. 12(3)), extendable once by two
+  months;
+- `CCPA` and `CPRA`: 45 days, extendable once by 45 days;
+- `LGPD`: 15 days for access requests and one month otherwise, with no
+  extension.
+
+An absent or unknown jurisdiction gets the shortest general deadline, one
+calendar month. `GET /v1/consent/dsr` adds `overdue` and `days_remaining` to
+each row; `?overdue=true` lists only the late ones. Requests stored before
+deadlines existed show `overdue: null`.
+
+Two routes need `consent:manage`:
+
+- `POST /v1/consent/dsr/{dsr_id}/close` with `{outcome: "completed" | "rejected", note}`
+  closes a request that is answered outside the erasure pipeline. An erasure is
+  marked completed only by its erasure job, which also stamps `completed_at`.
+- `POST /v1/consent/dsr/{dsr_id}/extend` with `{reason}` extends the deadline
+  once, before it passes, where the law allows. It answers **400** otherwise.
+
+Another tenant's request answers **404**.
+
 A `POST /v1/consent/dsr` erasure (`request_type: "erasure"`, `user_id`, and
 optionally the subject's SDK `anonymous_id`) removes the subject's events and
 analytics session rollups in the requesting tenant through the durable

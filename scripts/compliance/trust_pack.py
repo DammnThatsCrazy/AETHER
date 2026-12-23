@@ -122,6 +122,33 @@ def render_markdown(pack: dict) -> str:
           f"| {item['failure_severity']} |")
     w("")
 
+    w("## Subprocessor changes\n")
+    notice = pack["change_notice"]
+    for c in pack["subprocessor_changes"]:
+        w(f"- {c['date']}: {c['change']} {', '.join(c['ids'])}")
+    w(f"\nProposed notice before a new subprocessor is used: {notice.get('proposed_notice_days')} days"
+      + ("." if notice.get("owner_confirmed") else " (not yet adopted in the DPA)."))
+    w("")
+
+    w("## Automated decisions (GDPR Art. 22)\n")
+    w("| Purpose | Output | Aether decides | Human review |\n|---|---|---|---|")
+    for d in pack["automated_decisions"]:
+        w(f"| {d['purpose']} | {d['output']} | {_yesno(d['aether_decides'])} | {d['human_review']} |")
+    w("")
+
+    w("## Impact assessments (GDPR Art. 35)\n")
+    w("| Purpose | Status | Why high risk | Residual risk |\n|---|---|---|---|")
+    for a in pack["impact_assessments"]:
+        w(f"| {a['purpose']} | {a['status']} | {a['why_high_risk']} | {a['residual_risk']} |")
+    w("")
+
+    b = pack["breach_notification"]
+    w("## Breach notification\n")
+    w(f"- As processor: {b['processor_notice']}.")
+    w(f"- As controller: the supervisory authority within {b['controller_deadline_hours']} hours where required.")
+    w(f"- Report a vulnerability or incident: {pack['security_contact']}")
+    w("")
+
     w("## Open items\n")
     for item in pack["open_items"]:
         w(f"- {item}")

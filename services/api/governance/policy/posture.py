@@ -97,6 +97,25 @@ def static_posture(root: Path = ROOT) -> dict[str, Any]:
             {"step": s.get("id"), "rule": " ".join(str(s.get("rule", "")).split())}
             for s in (gov.get("policy_precedence") or {}).get("order") or []
         ],
+        "subprocessor_changes": list(proc.get("subprocessor_changes") or []),
+        "change_notice": proc.get("change_notice") or {},
+        "security_contact": (proc.get("security_contact") or {}).get("email"),
+        "automated_decisions": [
+            {k: d.get(k) for k in ("purpose", "output", "aether_decides", "human_review",
+                                   "explanation", "tenant_obligations")}
+            for d in proc.get("automated_decisions") or []
+        ],
+        "impact_assessments": [
+            {"purpose": a.get("purpose"), "status": a.get("status"),
+             "why_high_risk": a.get("why_high_risk"),
+             "mitigations": [m.get("measure") for m in a.get("mitigations") or []],
+             "residual_risk": a.get("residual_risk")}
+            for a in proc.get("impact_assessments") or []
+        ],
+        "breach_notification": {
+            k: (proc.get("breach_notification") or {}).get(k)
+            for k in ("controller_deadline_hours", "processor_notice")
+        },
         "open_items": list(proc.get("open_items") or []),
     }
 

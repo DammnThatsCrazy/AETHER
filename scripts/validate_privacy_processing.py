@@ -30,6 +30,10 @@ BACKEND = "services/api"
 FORBIDDEN = re.compile(r"\b(gdpr[- ]compliant|soc ?2[- ]compliant|certified|we are compliant)\b", re.I)
 ACTIVATIONS = {"always", "when_configured", "when_enabled"}
 PERSONAL = {"yes", "no", "conditional"}
+SECURITY_TXT = (
+    "packages/ui/brand/src/identity/marks/.well-known/security.txt",
+    "packages/ui/brand/src/identity/marks/security.txt",
+)
 _IMPORT = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 
@@ -140,6 +144,24 @@ def validate(root: Path = ROOT) -> list[str]:
         if not p.get("dsrDeleteScope"):
             errors.append(f"processor activity {key}: no erasure scope")
 
+    _validate_changes(reg, errors)
+    _validate_contact(root, reg, errors)
+    _validate_decisions_and_assessments(root, reg, purposes, errors)
+    breach = reg.get("breach_notification") or {}
+    if not breach.get("runbook") or not (root / str(breach.get("runbook"))).exists():
+        errors.append(f"{REGISTER}: breach_notification.runbook missing: {breach.get('runbook')}")
+    if breach.get("controller_deadline_hours") != 72:
+        errors.append(f"{REGISTER}: breach_notification.controller_deadline_hours must be 72 (Art. 33(1))")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_subprocessor_page", root / "scripts/compliance/subprocessor_page.py")
+    if spec and spec.loader:
+        page = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(page)
+        target = root / page.PAGE
+        if not target.exists() or target.read_text(encoding="utf-8") != page.render(root):
+            errors.append(f"{page.PAGE} is stale; run python scripts/compliance/subprocessor_page.py")
+
     for item in reg.get("open_items") or []:
         if not isinstance(item, str):
             errors.append(f"{REGISTER}: open item is not plain text (quote it): {item!r}")
@@ -156,6 +178,106 @@ def validate(root: Path = ROOT) -> list[str]:
     for match in FORBIDDEN.finditer(text):
         errors.append(f"{REGISTER}: claims '{match.group(0)}'")
     return errors
+
+
+def _validate_changes(reg: dict[str, Any], errors: list[str]) -> None:
+    """Replaying the change log must give the current subprocessor list."""
+    current: set[str] = set()
+    last = ""
+    for i, c in enumerate(reg.get("subprocessor_changes") or []):
+        where = f"{REGISTER}: subprocessor_changes[{i}]"
+        date = str(c.get("date", ""))
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            errors.append(f"{where}: date must be YYYY-MM-DD")
+        elif date < last:
+            errors.append(f"{where}: entries must be oldest first")
+        last = max(last, date)
+        ids = set(c.get("ids") or [])
+        if c.get("change") == "added":
+            current |= ids
+        elif c.get("change") == "removed":
+            missing = ids - current
+            if missing:
+                errors.append(f"{where}: removes {sorted(missing)}, never added")
+            current -= ids
+        else:
+            errors.append(f"{where}: change must be added or removed")
+    listed = {s.get("id") for s in reg.get("subprocessors") or []}
+    for sid in sorted(listed - current):
+        errors.append(f"{REGISTER}: subprocessor {sid} has no dated 'added' entry in subprocessor_changes")
+    for sid in sorted(current - listed):
+        errors.append(f"{REGISTER}: subprocessor {sid} was removed from the list without a 'removed' entry")
+    notice = reg.get("change_notice") or {}
+    if not isinstance(notice.get("proposed_notice_days"), int) or notice["proposed_notice_days"] < 1:
+        errors.append(f"{REGISTER}: change_notice.proposed_notice_days must be a positive number")
+
+
+def _validate_contact(root: Path, reg: dict[str, Any], errors: list[str]) -> None:
+    from datetime import datetime, timezone
+
+    email = (reg.get("security_contact") or {}).get("email")
+    if not email or "@" not in str(email):
+        errors.append(f"{REGISTER}: security_contact.email is required")
+        return
+    if email not in (root / "SECURITY.md").read_text(encoding="utf-8"):
+        errors.append(f"SECURITY.md does not name the security contact {email}")
+    for rel in SECURITY_TXT:
+        path = root / rel
+        if not path.exists():
+            errors.append(f"{rel}: missing")
+            continue
+        fields = dict(
+            line.split(":", 1) for line in path.read_text(encoding="utf-8").splitlines() if ":" in line
+        )
+        if fields.get("Contact", "").strip() != f"mailto:{email}":
+            errors.append(f"{rel}: Contact must be mailto:{email}")
+        try:
+            expires = datetime.fromisoformat(fields.get("Expires", "").strip().replace("Z", "+00:00"))
+        except ValueError:
+            errors.append(f"{rel}: Expires is required (RFC 9116)")
+            continue
+        if expires <= datetime.now(timezone.utc):
+            errors.append(f"{rel}: Expires has passed; renew it")
+
+
+def _validate_decisions_and_assessments(
+    root: Path, reg: dict[str, Any], purposes: list[dict], errors: list[str]
+) -> None:
+    keys = {p.get("key") for p in purposes}
+    decision_cats = set(reg.get("automated_decision_categories") or [])
+    decisions = {d.get("purpose"): d for d in reg.get("automated_decisions") or []}
+    assessments = {a.get("purpose"): a for a in reg.get("impact_assessments") or []}
+    for p in purposes:
+        key = p.get("key")
+        if decision_cats & set(p.get("dataCategories") or []) and key not in decisions:
+            errors.append(f"purpose {key}: its data can feed an automated decision; add it to automated_decisions (Art. 22)")
+        if p.get("explicitOptInRequired") and key not in assessments:
+            errors.append(f"purpose {key}: explicit opt-in purpose without an impact assessment (Art. 35)")
+    for key, d in decisions.items():
+        where = f"{REGISTER}: automated_decisions.{key}"
+        if key not in keys:
+            errors.append(f"{where}: no such purpose")
+        for field in ("output", "human_review", "explanation", "tenant_obligations", "evidence"):
+            if not d.get(field):
+                errors.append(f"{where}: no {field}")
+        if d.get("aether_decides") not in (True, False):
+            errors.append(f"{where}: aether_decides must be true or false")
+        for rel in d.get("evidence") or []:
+            if not (root / rel).exists():
+                errors.append(f"{where}: evidence path missing: {rel}")
+    for key, a in assessments.items():
+        where = f"{REGISTER}: impact_assessments.{key}"
+        if key not in keys:
+            errors.append(f"{where}: no such purpose")
+        if a.get("status") not in ("draft", "reviewed"):
+            errors.append(f"{where}: status must be draft or reviewed")
+        if a.get("status") == "reviewed" and not (a.get("reviewed_by") and a.get("reviewed_at")):
+            errors.append(f"{where}: a reviewed assessment needs reviewed_by and reviewed_at")
+        if not a.get("risks") or not a.get("mitigations"):
+            errors.append(f"{where}: needs risks and mitigations")
+        for m in a.get("mitigations") or []:
+            if not (root / str(m.get("evidence", ""))).exists():
+                errors.append(f"{where}: mitigation evidence missing: {m.get('evidence')}")
 
 
 def main() -> int:

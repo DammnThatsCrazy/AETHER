@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field
 
 from governance.consent.authority import record_consent_receipt_envelope
 from governance.consent.control_plane import CanonicalConsentReceiptInput
-from shared.common.common import APIResponse, BadRequestError, ForbiddenError, utc_now
+from governance.consent import dsr_deadlines
+from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError, utc_now
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger
 from dependencies.providers import get_producer
@@ -227,6 +228,18 @@ class DataSubjectRequest(BaseModel):
     # Optional SDK anonymous id of the same subject. An erasure also removes
     # analytics events/sessions recorded under it (e.g. pre-identify events).
     anonymous_id: Optional[str] = None
+    # The law the request is made under (GDPR, UK_GDPR, CCPA, CPRA, LGPD). It
+    # sets the response deadline; unknown or absent means the shortest one.
+    jurisdiction: Optional[str] = None
+
+
+class DsrClose(BaseModel):
+    outcome: Literal["completed", "rejected"]
+    note: str = Field(default="", max_length=2000)
+
+
+class DsrExtend(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=2000)
 
 
 # Error code for a publishable key asserting consent beyond its own device.
@@ -390,7 +403,7 @@ async def submit_dsr(
         "details": body.details,
         "status": "pending",
         "submitted_at": submitted_at,
-        "deadline": None,
+        **dsr_deadlines.initial_deadline(submitted_at, body.jurisdiction, body.request_type),
     })
 
     await producer.publish(Event(
@@ -431,15 +444,63 @@ async def submit_dsr(
 
 
 @router.get("/dsr")
-async def list_dsrs(request: Request, status: Optional[str] = None):
+async def list_dsrs(request: Request, status: Optional[str] = None, overdue: Optional[bool] = None):
     """List all data subject requests for the tenant."""
     tenant = request.state.tenant
     tenant.require_permission("consent:manage")
     filters: dict = {"tenant_id": tenant.tenant_id}
     if status:
         filters["status"] = status
-    dsrs = await _repo.find_many(filters=filters)
+    dsrs = [dsr_deadlines.annotate(d) for d in await _repo.find_many(filters=filters)]
+    if overdue is not None:
+        dsrs = [d for d in dsrs if bool(d.get("overdue")) == overdue]
     return APIResponse(data=dsrs).to_dict()
+
+
+async def _own_dsr(tenant, dsr_id: str) -> dict:
+    row = await _repo.find_by_id(f"dsr_{dsr_id}")
+    if row is None or row.get("tenant_id") != tenant.tenant_id:
+        raise NotFoundError("DSR")
+    return row
+
+
+@router.post("/dsr/{dsr_id}/close")
+async def close_dsr(dsr_id: str, body: DsrClose, request: Request):
+    """Close a request that is answered outside the erasure pipeline (access,
+    rectification, portability, restriction, objection) or refused."""
+    tenant = request.state.tenant
+    tenant.require_permission("consent:manage")
+    row = await _own_dsr(tenant, dsr_id)
+    if row.get("status") in dsr_deadlines.TERMINAL_STATUSES:
+        raise BadRequestError("the request is already closed")
+    if row.get("request_type") == "erasure" and body.outcome == "completed":
+        raise BadRequestError("an erasure completes when its erasure job finishes")
+    updated = await _repo.update(f"dsr_{dsr_id}", {
+        "status": body.outcome,
+        "completed_at": utc_now().isoformat(),
+        "closed_by": getattr(tenant, "user_id", None),
+        "close_note": body.note,
+    })
+    return APIResponse(data=dsr_deadlines.annotate(updated)).to_dict()
+
+
+@router.post("/dsr/{dsr_id}/extend")
+async def extend_dsr(dsr_id: str, body: DsrExtend, request: Request):
+    """Extend the deadline once, where the law allows it, with the reason the
+    subject must be told."""
+    tenant = request.state.tenant
+    tenant.require_permission("consent:manage")
+    row = await _own_dsr(tenant, dsr_id)
+    try:
+        change = dsr_deadlines.extension(row)
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
+    updated = await _repo.update(f"dsr_{dsr_id}", {
+        **change,
+        "extension_reason": body.reason,
+        "extended_at": utc_now().isoformat(),
+    })
+    return APIResponse(data=dsr_deadlines.annotate(updated)).to_dict()
 
 
 @router.get("/retention-manifest")

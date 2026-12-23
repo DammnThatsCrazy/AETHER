@@ -184,6 +184,11 @@ domains:
       config/privacy_processing.yaml: [privacy_processing]
       scripts/validate_privacy_processing.py: [privacy_processing]
       packages/shared/contracts/consent-registry.json: [privacy_processing]
+      SECURITY.md: [privacy_processing]
+      packages/ui/brand/src/identity/marks/security.txt: [privacy_processing]
+      packages/ui/brand/src/identity/marks/.well-known/security.txt: [privacy_processing]
+      packages/ui/marketing/content/shared/subprocessors.md: [privacy_processing]
+      docs/operations/runbooks/BREACH-NOTIFICATION.md: [privacy_processing]
     minimum_lane: fast
   backend:
     owner: backend
