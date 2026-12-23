@@ -151,7 +151,7 @@ def test_whether_the_work_held_is_not_recorded():
     opened = {"kind": "pull_request", "action": "opened", "number": 7}
     decision = explain(start(1), end(1, "tool_failed"), start(2, programs=["pytest"]), end(2), result,
                        start(3), end(3), opened)
-    assert decision["result"] == {"state": "finished", "tests": ["pytest passed"], "pull_request": None, "held": "not_recorded"}
+    assert decision["result"] == {"state": "finished", "tests": ["pytest passed"], "pull_request": None, "held": "not_recorded", "later": []}
     assert decision["facts"]["fulfilled"] == {"state": "not_recorded", "options": [], "evidence": []}
 
 

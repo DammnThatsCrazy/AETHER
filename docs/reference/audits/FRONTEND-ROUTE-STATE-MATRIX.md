@@ -209,15 +209,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 179 data-bearing route patterns above: 87 Aether and
+The denominator is the 180 data-bearing route patterns above: 88 Aether and
 92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 179 (21.2%) | tracked for every route |
-| Empty-state assertions | 162 / 179 (90.5%) | at least 90% overall |
-| Error/unavailable assertions | 143 / 179 (79.9%) | 100% of critical routes |
-| Populated-state assertions | 75 / 179 (41.9%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 180 (21.1%) | tracked for every route |
+| Empty-state assertions | 163 / 180 (90.6%) | at least 90% overall |
+| Error/unavailable assertions | 144 / 180 (80.0%) | 100% of critical routes |
+| Populated-state assertions | 76 / 180 (42.2%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,
