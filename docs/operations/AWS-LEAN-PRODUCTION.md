@@ -33,8 +33,8 @@ reviewed_source_commits:
   - {'commit': '5797361b', 'reason': 'Two staging plan test runs now pass the declared MCP repository flag; no documented behavior changes.'}
   - {'commit': 'd8f94809', 'reason': 'Pilot and remote CI staging plans now carry the declared MCP state; MCP docs updated to name every planner, other docs describe the workflows generally and are unchanged.'}
 source_hashes:
-  ".github/workflows/infrastructure.yml": "sha256:92f140fd0db133d881197c15f370cb89f97f2eee9a42d2b8b9574fafc1c055fc"
-  ".github/workflows/terraform-promote.yml": "sha256:e0877d6c1f31a6aa95d9dfe9dd180a8270e3fdbfdc60434098ba48f6f19efbd2"
+  ".github/workflows/infrastructure.yml": "sha256:e715150f268d342d4d240abe947a7cf40be89685d29cb184e23e67d29df0aa66"
+  ".github/workflows/terraform-promote.yml": "sha256:2168d3759a1f3e1feb731eeca2ebf0ee84c12f22aff03d4d665a30be7323b678"
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/terraform_resource_contracts.yaml": "sha256:b1414be3c53b0309d484b8029aadf336618bd88d94d31de72ed0f54865493d59"

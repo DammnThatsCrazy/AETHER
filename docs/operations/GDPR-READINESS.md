@@ -27,7 +27,11 @@ estimated_read_minutes: 5
 | Integrity / confidentiality | Tenant isolation, secrets vault, audit ledger | implemented |
 | Records of processing (Art. 30) | `config/privacy_processing.yaml`: controller activities and subprocessors; processor activities come from the consent registry's purposes | documented: regions, transfer mechanisms and controller retention are unconfirmed |
 | Data minimization | Secret sanitization; no raw secrets in exports | implemented |
-| Revocation reaches in-flight work (Art. 7(3), 17) | Per-tenant revocation epoch: an export or egress built before a fence raise or erasure is refused (`services/api/governance/policy/revocation_epoch.py`) | implemented: withdrawing consent alone does not advance the epoch |
+| Revocation reaches in-flight work (Art. 7(3), 17) | Per-tenant revocation epoch: an export or egress built before a fence raise, erasure, consent withdrawal or tenant deletion is refused (`services/api/governance/policy/revocation_epoch.py`) | implemented |
+| Response deadlines (Art. 12(3)) | Per-jurisdiction deadline, one extension and an overdue view on every data subject request (`services/api/governance/consent/dsr_deadlines.py`) | implemented |
+| Automated decisions (Art. 22) | `automated_decisions` in `config/privacy_processing.yaml`; fraud reviews record the signed-in reviewer | documented: Aether supplies signals, the tenant decides |
+| Impact assessments (Art. 35) | `impact_assessments` in `config/privacy_processing.yaml`, one draft per explicit opt-in purpose | drafted: not signed off |
+| Breach notification (Art. 33, 34) | [Breach notification runbook](runbooks/BREACH-NOTIFICATION.md) | documented: not yet exercised |
 | Transparency to the tenant (Art. 13, 28(3)(h)) | `GET /v1/policy/posture` shows a tenant its boundaries, purposes, retention, subprocessors and framework states; `npm run compliance:trust-pack` renders the same for procurement | implemented: generated from the registries, never claims certification |
 
 ## External work required

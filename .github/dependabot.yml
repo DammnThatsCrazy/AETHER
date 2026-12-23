@@ -1,0 +1,24 @@
+# Dependency update proposals (PC-11). Dependabot opens pull requests; the
+# normal review and the `ci / verdict` authority decide what merges.
+# Third-party actions are pinned to commit SHAs with the tag in a comment;
+# Dependabot updates both.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: npm
+    directory: /
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+    groups:
+      npm-security: {applies-to: security-updates, patterns: ["*"]}
+  - package-ecosystem: pip
+    directories: [/, /services/api, /services/ml, /services/agents]
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directories: [/services/api, /apps/aether-web, /apps/kyber-web]
+    schedule: {interval: monthly}

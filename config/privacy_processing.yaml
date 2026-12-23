@@ -150,9 +150,146 @@ watched_sdk_modules:
    sentry_sdk, slack_sdk, gremlin_python, redis, aiokafka, clickhouse_connect,
    eth_utils, eth_account, eth_hash, mistralai, cohere, segment, mixpanel]
 
+# Every change to the subprocessor list, oldest first. The validator replays
+# it: the ids added minus the ids removed must equal the list above, so a
+# subprocessor cannot appear or vanish without a dated entry.
+subprocessor_changes:
+  - date: "2026-12-23"
+    change: added
+    ids: [aws, auth0, stripe, anthropic, sendgrid, chain-rpc]
+    note: First list recorded in this register.
+
+# How customers learn of a change before it takes effect (GDPR Art. 28(2)
+# general authorization). The notice period is a proposal until the owner and
+# counsel adopt it in the DPA.
+change_notice:
+  proposed_notice_days: 30
+  owner_confirmed: false
+  channels:
+    - GET /v1/policy/posture returns subprocessor_changes to every tenant
+    - The trust pack and the generated subprocessor page list every change
+  objection: A customer may object to a new subprocessor during the notice period through the security contact below.
+
+# Where security researchers and customers report vulnerabilities and
+# incidents. Rendered into SECURITY.md and the security.txt files.
+security_contact:
+  email: team@olympuslabsml.com
+  dedicated_alias: false
+  acknowledge_within_days: 3
+  policy: SECURITY.md
+
+# Automated decision-making (GDPR Art. 22). A purpose needs an entry when its
+# data categories include one of these, because its output can feed a
+# decision with legal or similarly significant effect on a person.
+automated_decision_categories: [credit_score, credit_decision, risk_profile, anomaly_signal, security_signal]
+automated_decisions:
+  - purpose: fraud_prevention
+    output: Fraud score (0-100) and a decision (allow, monitor, review, hold, block, suppress, escalate) with reason codes and a machine explanation
+    aether_decides: false
+    note: Aether returns the score and recommended decision to the tenant. The tenant's own system acts on it.
+    human_review: "A tenant reviewer can confirm, dispute, clear or suppress any decision (POST /v1/fraud/decisions/{id}/review and /suppress, permission fraud:review). The review is attributed to the authenticated caller."
+    explanation: Every decision stores reason codes and a machine explanation.
+    tenant_obligations: Before a decision with legal or similarly significant effect, give the person human review, the reasons, and a way to contest it (Art. 22(3)).
+    evidence: [services/api/intelligence/fraud/evaluation.py, services/api/intelligence/fraud/routes.py]
+  - purpose: credit
+    output: Credit-related observations (credit_score, credit_account, credit_decision, bureau_signal) stored when a tenant sends them
+    aether_decides: false
+    note: Aether stores credit observations a tenant sends; it has no credit scoring or credit decision engine. The fences default this category to wrought_iron, and a tenant can raise it.
+    human_review: Not applicable while Aether makes no credit decision. Any future credit model needs an entry here before it ships.
+    explanation: Not applicable.
+    tenant_obligations: A tenant that makes credit decisions with this data is the controller of those decisions and owes Art. 22 safeguards.
+    evidence: [packages/shared/contracts/consent-registry.json, config/governance_domains.yaml]
+  - purpose: financial_activity
+    output: Risk profile observations and Risk360 assessments; an operator records any intervention decision
+    aether_decides: false
+    note: "Risk360 interventions are proposed and approved by an authenticated operator. A decision never executes anything; dispatch checks it is the current approved decision."
+    human_review: Every intervention is an operator decision recorded with the authenticated actor.
+    explanation: Each assessment carries its findings and evidence references.
+    tenant_obligations: Before acting on a risk assessment with legal or similarly significant effect, give the person human review and a way to contest it.
+    evidence: [services/api/intelligence/risk360/intervention_decisions.py]
+
+# Data protection impact assessments (GDPR Art. 35), one per explicit opt-in
+# purpose: the purposes whose data is sensitive enough to need explicit
+# consent. These are drafts written from the mechanisms in the code. They are
+# not reviewed until the owner (and counsel, where needed) signs them off.
+impact_assessments:
+  - purpose: financial_activity
+    status: draft
+    why_high_risk: Large-scale processing of trading, position, funding and risk data that reveals a person's financial situation.
+    risks:
+      - Financial situation exposed across tenants or to the wrong operator
+      - Profiling used against the person without their knowledge
+    mitigations:
+      - {measure: Explicit opt-in consent before collection, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: Tenant isolation on every query, evidence: services/api/governance/security/isolation_verifier.py}
+      - {measure: Projections suppressed when consent is revoked, evidence: services/api/governance/policy/engine.py}
+      - {measure: Fences can raise the category to electric or vault, evidence: services/api/governance/policy/fences.py}
+    residual_risk: unassessed
+  - purpose: credit
+    status: draft
+    why_high_risk: Credit data can decide access to financial services (special attention under Art. 22 and national credit law).
+    risks:
+      - Use in a credit decision without human review
+      - Retention beyond the purpose
+    mitigations:
+      - {measure: Explicit opt-in consent, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: No credit decision engine; decisions stay with the tenant, evidence: config/privacy_processing.yaml}
+      - {measure: Erasure and retention per purpose, evidence: services/api/governance/consent/erasure_jobs.py}
+    residual_risk: unassessed
+  - purpose: location
+    status: draft
+    why_high_risk: Precise location reveals home, work and movement patterns.
+    risks:
+      - Tracking a person's movements
+      - Re-identification from coarse data
+    mitigations:
+      - {measure: Explicit opt-in consent and a 30-day retention, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: Cached location deleted on revocation, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: Fences on location categories, evidence: services/api/governance/policy/fences.py}
+    residual_risk: unassessed
+  - purpose: economic_observability
+    status: draft
+    why_high_risk: Wallet-level payment and treasury flows can be linked to a person.
+    risks:
+      - Linking pseudonymous wallets to an identified person
+    mitigations:
+      - {measure: Explicit opt-in consent, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: Identity linking blocked when a tenant raises the category, evidence: services/api/governance/policy/fences.py}
+    residual_risk: unassessed
+  - purpose: cross_chain_observability
+    status: draft
+    why_high_risk: Cross-chain paths can link a person's activity across networks.
+    risks:
+      - Linking activity across chains to one person
+    mitigations:
+      - {measure: Explicit opt-in consent, evidence: packages/shared/contracts/consent-registry.json}
+      - {measure: Fences and consent-revocation suppression, evidence: services/api/governance/policy/engine.py}
+    residual_risk: unassessed
+  - purpose: fraud_prevention
+    status: draft
+    why_high_risk: Automated scoring of behavior and devices that can block a person (Art. 22).
+    risks:
+      - A person blocked by an automated decision with no recourse
+      - Device and behavior data reused beyond fraud prevention
+    mitigations:
+      - {measure: Reason codes and human review on every decision, evidence: services/api/intelligence/fraud/routes.py}
+      - {measure: Explicit opt-in consent and a 365-day retention, evidence: packages/shared/contracts/consent-registry.json}
+    residual_risk: unassessed
+
+# Personal-data breach notification (GDPR Art. 33 and 34).
+breach_notification:
+  runbook: docs/operations/runbooks/BREACH-NOTIFICATION.md
+  controller_deadline_hours: 72
+  processor_notice: Without undue delay after Aether becomes aware, to every affected tenant (Art. 33(2))
+  control: IR-incident-response
+
 open_items:
   - Confirm each subprocessor's processing region and transfer mechanism (SCCs or adequacy) with the deployed setup.
   - Set controller-activity retention periods.
   - Appoint a privacy contact; decide whether a DPO is required.
   - Have counsel review the DPA template (packages/ui/marketing/content/shared/dpa.md) before any customer signs it.
-  - "Breach notification runbook: the incident response control (IR-incident-response) is designed, not exercised."
+  - Exercise the breach notification runbook in a tabletop; the incident response control is designed, not exercised.
+  - Adopt the proposed 30-day subprocessor change notice in the DPA.
+  - Create a dedicated security@ alias; vulnerability reports go to the shared team address for now.
+  - Review and sign off each draft impact assessment.
+  - Provision a versioned object storage bucket (STORAGE_OBJECT_BUCKET) in staging and production so the erasure journal is kept outside the primary database.

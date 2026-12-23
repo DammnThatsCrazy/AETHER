@@ -613,6 +613,14 @@ async def _cascade_delete_tenant(tenant_id: str) -> dict:
     from connectors.provider_runtime.tenant_offboarding import close_tenant_sources
 
     counts["sources"] = await close_tenant_sources(tenant_id, actor="tenant_deletion")
+    # Any export or transfer built before deletion is refused at download from
+    # here on, even while the remaining rows are being erased (PC-05).
+    from governance.policy.revocation_epoch import revocation_epochs
+
+    await revocation_epochs.advance(tenant_id, reason="tenant_offboarded", actor_id="tenant_deletion")
+    from governance.consent.erasure_journal import journal_tenant_deletion
+
+    journal_tenant_deletion(tenant_id)
 
     # 2. Erase every non-retained data surface written by the rehearsal before
     # removing the owning rows.  Any failure leaves the tenant present and the

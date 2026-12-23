@@ -45,18 +45,18 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:0fc5cba904d1de8d8c8a985b5d645cb35131d8bc8400e08ee35c94818d7f6353"
+  "services/api/actions/": "sha256:278eb83cbf8d3d62996e049ca0f83560812a15e06369f8fb559f2f219e09d780"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:4d71e39acfa28f6f67dbc8dde5c971f9fece7fdc19dbd06305202ca43ef0882b"
+  "services/api/governance/": "sha256:98a1f5711e9e4f8f1fb3fd065888ef5fb91fc3b90f958b32e672444136855d65"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
-  "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:9eee5f93448d51f71b2f7cfa70715008cf722f7906ecb8962679290273de2488"
+  "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
+  "services/api/intelligence/": "sha256:04b2564589ad89175289788b4f0d22d3a4c5a130ba01a7e002d422921be6a3e6"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
+  "services/api/tenancy/": "sha256:7a3bde8a3602127433ff191f9c5122ff23a07ff53d54f482e67a4e66a008330f"
   "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
@@ -939,7 +939,8 @@ governing registries:
 
 - `data_boundaries`: the same rows as `GET /v1/policy/fences`;
 - `revocation`: `{readable, any_revocation}`. This says whether any fence
-  raise or erasure has advanced the tenant's revocation epoch.
+  raise, erasure, consent withdrawal or deletion has advanced the tenant's
+  revocation epoch.
   `readable: false` means the state could not be read; it is never guessed;
 - `purposes`: purpose, data categories, opt-in, retention days, erasure scope
   and behavior on revocation, from the consent registry;
@@ -947,6 +948,13 @@ governing registries:
   mechanism read `unconfirmed` until the owner confirms them;
 - `frameworks`: each framework's state from `compliance_posture`
   (`not_pursued`, `pre_positioning`, `mechanisms_in_place_not_assessed`);
+- `deployment`: the running profile's declared region beside the process's
+  effective data and email regions, with any `drift`;
+- `erasure_journal`: `configured`, or `not_configured` when no object store
+  holds the offsite erasure journal;
+- `subprocessor_changes`, `change_notice`, `security_contact`,
+  `automated_decisions`, `impact_assessments` and `breach_notification`, from
+  `config/privacy_processing.yaml`;
 - `policy_precedence`, `roles`, `open_items`, and the disclaimers.
 
 It never states a certification. The same tenant-independent content renders
@@ -1949,6 +1957,36 @@ authenticated tenant.
 Recorded events carry identifiers, event type/family, canonical UTC
 `occurred_at` / `received_at`, schema version and a scalar, PII-filtered
 `properties` subset; SDK `context` is never stored.
+
+**Data subject request deadlines.** Every `POST /v1/consent/dsr` stores a
+`deadline` and a `deadline_basis`, set by the optional `jurisdiction`:
+
+- `GDPR` and `UK_GDPR`: one calendar month (Art. 12(3)), extendable once by two
+  months;
+- `CCPA` and `CPRA`: 45 days, extendable once by 45 days;
+- `LGPD`: 15 days for access requests and one month otherwise, with no
+  extension.
+
+An absent or unknown jurisdiction gets the shortest general deadline, one
+calendar month. `GET /v1/consent/dsr` adds `overdue` and `days_remaining` to
+each row; `?overdue=true` lists only the late ones. Requests stored before
+deadlines existed show `overdue: null`.
+
+Two routes need `consent:manage`:
+
+- `POST /v1/consent/dsr/{dsr_id}/close` with `{outcome: "completed" | "rejected", note}`
+  closes a request that is answered outside the erasure pipeline. An erasure is
+  marked completed only by its erasure job, which also stamps `completed_at`.
+- `POST /v1/consent/dsr/{dsr_id}/extend` with `{reason}` extends the deadline
+  once, before it passes, where the law allows. It answers **400** otherwise.
+
+Another tenant's request answers **404**.
+
+An erasure request is also written to the erasure journal in object storage
+before it is stored, so a database restore can replay it
+(`python -m governance.consent.erasure_journal --since <time>`). Where an object
+store is configured, a failed journal write fails the request; where none is,
+the request proceeds and the posture reports `erasure_journal: not_configured`.
 
 A `POST /v1/consent/dsr` erasure (`request_type: "erasure"`, `user_id`, and
 optionally the subject's SDK `anonymous_id`) removes the subject's events and
@@ -5946,6 +5984,14 @@ Anti-distillation enforcement on intelligence query endpoints is activated by `A
 
 These endpoints are gated by feature flags (`FEATURE_FRAUD_NETWORKS`, `FEATURE_FLOW_TRACE`, `FEATURE_RISK_OVERLAYS`). Disabled flags return 404.
 
+### Fraud decision review
+
+`POST /v1/fraud/decisions/{decision_id}/review` (`{review_state}`) and
+`POST /v1/fraud/decisions/{decision_id}/suppress` (`{suppression_reason}`) need
+`fraud:review`. The reviewer recorded is the authenticated caller; a
+`reviewed_by` in the body is accepted from older clients and ignored. The review
+is the human-review evidence for an automated decision (GDPR Art. 22).
+
 ### Fraud Networks (`/v1/fraud/networks/*`)
 
 | Method | Path | Permission | Description |
@@ -7059,14 +7105,16 @@ repairs an already projected same-commit edge without adding a duplicate.
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-complete` | Server-side size/hash/prefix verification | `write`. |
 | GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. An egress artifact made before a fence raise or an erasure request answers **409**; generate it again. |
 
-**Exports after a revocation.** A tenant fence raise or an erasure request
-advances the tenant's revocation epoch. An export artifact built under an older
+**Exports after a revocation.** A tenant fence raise, an erasure request, a
+consent denial or withdrawal, or a tenant deletion advances the tenant's
+revocation epoch. An export artifact built under an older
 epoch is refused: `GET /v1/exports/{artifact_id}/download` and the egress
 download URL answer **409** ("Generate it again"), and **503** when the epoch
 cannot be read. An export job whose epoch moves while it runs fails with
-`revoked_during_generation` and writes no artifact. Withdrawing consent does not
-advance the epoch: it stops later processing, which every new consent decision
-already enforces.
+`revoked_during_generation` and writes no artifact. Every export manifest also
+records the exporter's declared `purpose` (a consent-registry purpose, an
+Aether controller activity, or `tenant-instruction`) and its `data_use`
+(`{use: "export", rights_rollout}`).
 
 ### Artifact history (read)
 

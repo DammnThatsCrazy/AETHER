@@ -1,0 +1,21 @@
+# =============================================================================
+# Aether — accepted dependency advisories (PC-11)
+#
+# `npm run security:deps` (scripts/security/check_npm_audit.py) fails on any
+# CRITICAL advisory in production dependencies that is not listed here. Each
+# exception names the advisories, why the risk is accepted, who owns it and
+# when it expires; an expired exception fails the gate again.
+# =============================================================================
+
+schema_version: 1
+exceptions:
+  - package: cross-spawn
+    advisories: [GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f]
+    reason: >
+      Windows-only command and argument injection. cross-spawn reaches the
+      tree only through build and CLI tooling (Expo CLI, react-native CLI,
+      glob/foreground-child); no Aether service or browser bundle spawns
+      processes with it, and builds run on Linux. Overriding it churns the
+      whole lockfile, so it waits for the Expo upgrade.
+    owner: platform
+    expires: "2027-03-31"

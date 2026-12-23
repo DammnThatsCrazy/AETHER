@@ -249,13 +249,23 @@ async def get_stats(request: Request):
 # FRAUD DECISION CRUD (durable, versioned, tenant-isolated decisions)
 # ========================================================================
 
+def _reviewer(request: Request) -> str:
+    """Who reviewed: the authenticated principal, never the request body. A
+    review is the human-review evidence for an automated fraud decision, so it
+    must not be attributable to someone else."""
+    tenant = request.state.tenant
+    return getattr(tenant, "user_id", None) or f"{getattr(tenant, 'credential_class', 'credential')}:{tenant.tenant_id}"
+
+
 class _DecisionReviewRequest(BaseModel):
     review_state: str
-    reviewed_by: str
+    # Accepted for older clients and ignored: the reviewer is the authenticated caller.
+    reviewed_by: Optional[str] = None
 
 
 class _DecisionSuppressRequest(BaseModel):
-    reviewed_by: str
+    # Accepted for older clients and ignored: the reviewer is the authenticated caller.
+    reviewed_by: Optional[str] = None
     suppression_reason: str
 
 
@@ -308,7 +318,7 @@ async def review_decision(decision_id: str, body: _DecisionReviewRequest, reques
         decision_id=decision_id,
         tenant_id=request.state.tenant.tenant_id,
         review_state=body.review_state,
-        reviewed_by=body.reviewed_by,
+        reviewed_by=_reviewer(request),
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="Decision not found")
@@ -328,7 +338,7 @@ async def suppress_decision(decision_id: str, body: _DecisionSuppressRequest, re
         decision_id=decision_id,
         tenant_id=request.state.tenant.tenant_id,
         review_state="suppressed",
-        reviewed_by=body.reviewed_by,
+        reviewed_by=_reviewer(request),
         suppression_reason=body.suppression_reason,
     )
     if updated is None:

@@ -140,14 +140,14 @@ jobs:
       awake_hours: ${{ steps.route.outputs.awake_hours }}
       deployment_lane: ${{ steps.route.outputs.deployment_lane }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Require merged-staging authority
         run: |
           set -euo pipefail
           test "$GITHUB_REF_NAME" = staging || {
             echo '::error::staging lifecycle must be dispatched from merged staging'; exit 1;
           }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install lifecycle Python dependencies
@@ -282,7 +282,7 @@ jobs:
 
       - name: Configure AWS inspection credentials
         if: inputs.action != 'validate' && inputs.action != 'plan-wake'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           # The lifecycle role is intentionally narrow and cannot inspect IAM
           # policy attachments. Keep policy auditing on the separate
@@ -345,7 +345,7 @@ jobs:
         if: inputs.action != 'validate' && inputs.action != 'plan-wake'
         env:
           AWS_STAGING_LIFECYCLE_ROLE_ARN: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
           aws-region: us-east-1
@@ -371,7 +371,7 @@ jobs:
 
       - name: Configure AWS secret preflight credentials
         if: inputs.action == 'apply-wake' || inputs.action == 'full-rehearsal'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_SECRET_PREFLIGHT_ROLE_ARN }}
           aws-region: us-east-1
@@ -508,12 +508,12 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Configure AWS read credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_TERRAFORM_PLAN_ROLE_ARN }}
           aws-region: us-east-1
@@ -556,8 +556,8 @@ jobs:
     env:
       DEPLOYMENT_LANE: ${{ needs.select-profile.outputs.deployment_lane }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install contract validation dependency
@@ -619,7 +619,7 @@ jobs:
           python scripts/release/bootstrap_staging_admin_key.py \
             --repo "$GITHUB_REPOSITORY" --preflight-secret-write
       - name: Configure the staging delivery role before wake planning
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
@@ -709,8 +709,8 @@ jobs:
       reviewed_commit: ${{ steps.verify.outputs.reviewed_commit }}
       backend_image_digest: ${{ steps.release.outputs.backend_image_digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -722,7 +722,7 @@ jobs:
       # The wake plan must pin the SAME backend image digest the approved release
       # manifest binds, so applying the plan is itself the delivery of the exact
       # immutable artifact rather than of whatever tag happens to be current.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.release_run_id != ''
         with:
           github-token: ${{ github.token }}
@@ -997,7 +997,7 @@ jobs:
           fi
           printf 'plan_run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.dispatch.outputs.plan_run_id }}
@@ -1103,17 +1103,17 @@ jobs:
           run_id="${PRODUCED_RUN_ID:-$INPUT_RUN_ID}"
           test -n "$run_id" || { echo '::error::no reviewed plan run to validate'; exit 1; }
           printf 'plan_run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.wake-plan.outputs.reviewed_commit || github.sha }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install plan-validation dependencies
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check pyyaml
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.identity.outputs.plan_run_id }}
@@ -1305,7 +1305,7 @@ jobs:
           print(f"{state} shape confirmed: services={actual}; autoscaling={autoscaling}")
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: staging-wake-plan-validation-${{ github.run_id }}
@@ -1344,8 +1344,8 @@ jobs:
       alb_dns: ${{ steps.outputs.outputs.alb_dns }}
       delivery_run_id: ${{ steps.delivery.outputs.delivery_run_id }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install autoscaling preflight dependencies
@@ -1355,7 +1355,7 @@ jobs:
       # Establish the bounded lease before any apply dispatch. If the apply
       # starts services but readiness later fails, the TTL guard is already
       # armed and the fail-safe sleep job has a concrete deadline to enforce.
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
           aws-region: us-east-1
@@ -1436,7 +1436,7 @@ jobs:
       # can exceed the default one-hour OIDC session. Re-assume the lifecycle
       # role before any follow-up AWS reads or lease writes so a successful
       # promotion cannot be reported as a failed rehearsal on expired creds.
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
           aws-region: us-east-1
@@ -1657,8 +1657,8 @@ jobs:
       BACKEND_IMAGE_DIGEST: ${{ needs.wake-plan.outputs.backend_image_digest }}
       DEPLOYMENT_LANE: ${{ needs.select-profile.outputs.deployment_lane }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install rehearsal dependencies
@@ -1673,12 +1673,12 @@ jobs:
             boto3 \
             'locust>=2.31,<3'
       - name: Set up pnpm for identity UI evidence
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.4.2
           run_install: false
       - name: Set up Node.js for identity UI evidence
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: pnpm
@@ -1708,11 +1708,11 @@ jobs:
       - name: Install Playwright Chromium for identity UI evidence
         id: identity_ui_browser
         run: pnpm --filter @aether/aether exec playwright install --with-deps chromium
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
           aws-region: us-east-1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.release_run_id }}
@@ -1724,12 +1724,12 @@ jobs:
       # inventory used by the rehearsal's cost evidence. Jobs have isolated
       # workspaces, so make that artifact an explicit input instead of letting
       # the evidence phase silently price a missing file.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: staging-wake-plan-validation-${{ github.run_id }}
           path: .artifacts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ needs.wake-apply.outputs.delivery_run_id }}
@@ -2689,7 +2689,7 @@ jobs:
             .artifacts/rehearsal/identity-continuity-capture.json \
             .artifacts/rehearsal/identity-continuity-proof-pack
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         name: Upload identity UI artifacts on E2E failure
         if: always() && steps.identity_ui_e2e.outcome == 'failure'
         with:
@@ -2698,7 +2698,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         name: Upload identity continuity staging proof pack
         if: always()
         with:
@@ -2720,7 +2720,7 @@ jobs:
 
       # Preserve the exact scenario transcripts before the unconditional tenant
       # deletion step erases their durable server-side evidence rows.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: identity-continuity-scenarios-${{ github.run_id }}
@@ -2923,7 +2923,7 @@ jobs:
               sys.exit("::error::run-scoped rehearsal cleanup incomplete; all tenants were attempted: " + "; ".join(failures))
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: staging-rehearsal-${{ github.run_id }}
@@ -2955,15 +2955,15 @@ jobs:
       residual_cost_usd_per_hour: ${{ steps.residual.outputs.residual_cost_usd_per_hour }}
       manual_intervention_required: ${{ steps.report.outputs.manual_intervention_required }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: Install sleep-phase dependencies
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check pyyaml
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_STAGING_LIFECYCLE_ROLE_ARN }}
           aws-region: us-east-1
@@ -3277,7 +3277,7 @@ jobs:
           fi
           printf 'plan_run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.sleep-plan.outputs.plan_run_id != ''
         with:
           github-token: ${{ github.token }}
@@ -4150,7 +4150,7 @@ jobs:
           sha256sum .artifacts/evidence.sha256 > .artifacts/evidence.sha256.sha256
           cat .artifacts/evidence.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: staging-lifecycle-evidence-${{ github.run_id }}

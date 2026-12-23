@@ -152,3 +152,61 @@ def test_trust_pack_guard_catches_claims(claim):
                                 "Dependencies are audited for known vulnerabilities"])
 def test_trust_pack_guard_allows_negations_and_ordinary_words(ok):
     assert _trust_pack().check_honest(ok) == []
+
+
+# --- PC-10: declared vs effective deployment ----------------------------------
+
+def test_deployment_matches_when_the_region_is_the_declared_one():
+    out = posture.deployment_posture(ROOT, env={"DEPLOYMENT_PROFILE": "production",
+                                                "AWS_REGION": "us-east-1"})
+    assert out["declared_region"] == "us-east-1" and out["matches"] is True and out["drift"] == []
+
+
+def test_deployment_reports_drift_in_data_and_email_regions():
+    out = posture.deployment_posture(ROOT, env={"DEPLOYMENT_PROFILE": "staging",
+                                                "AWS_REGION": "eu-west-1",
+                                                "EMAIL_AWS_REGION": "eu-central-1"})
+    assert out["matches"] is False
+    assert {d["setting"] for d in out["drift"]} == {"data_region", "email_region"}
+
+
+def test_local_development_declares_nothing_and_reports_no_drift():
+    out = posture.deployment_posture(ROOT, env={"AWS_REGION": "eu-west-1"})
+    assert out["declared"] is False and out["matches"] is True
+
+
+def test_terraform_deploys_where_the_profiles_declare():
+    import re
+
+    profiles = yaml.safe_load((ROOT / "config/deployment_profiles.yaml").read_text())["profiles"]
+    variables = (ROOT / "infra/aws/terraform/variables.tf").read_text()
+    default = re.search(r'variable "aws_region" \{[^}]*default\s*=\s*"([^"]+)"', variables).group(1)
+    for name, profile in profiles.items():
+        tfvars = ROOT / f"infra/aws/terraform/profiles/{name}.tfvars"
+        override = re.search(r'^\s*aws_region\s*=\s*"([^"]+)"', tfvars.read_text(), re.M) if tfvars.exists() else None
+        assert (override.group(1) if override else default) == profile["budget"]["region"], name
+
+
+# --- G14: questionnaire -----------------------------------------------------------
+
+def test_questionnaire_answers_every_question_honestly():
+    tp = _trust_pack()
+    pack = tp.build(ROOT)
+    rows = tp.questionnaire(pack)
+    assert len({r["id"] for r in rows}) == len(rows) >= 20
+    assert all(r["answer"].strip() for r in rows)
+    assert tp.check_honest(tp.render_questionnaire(pack)) == []
+    by_id = {r["id"]: r["answer"] for r in rows}
+    assert by_id["GOV-01"].startswith("No.")
+    assert "Not yet performed" in by_id["IAM-02"]  # no access review recorded yet
+    assert "draft, not yet adopted" in by_id["GOV-02"]
+
+
+def test_questionnaire_reflects_a_recorded_review(monkeypatch):
+    tp = _trust_pack()
+    pack = tp.build(ROOT)
+    for r in pack["operational_records"]:
+        if r["id"] == "access-review":
+            r.update(state="current", last_performed="2026-12-01")
+    answer = {r["id"]: r["answer"] for r in tp.questionnaire(pack)}["IAM-02"]
+    assert answer.startswith("Last performed 2026-12-01 (current)")

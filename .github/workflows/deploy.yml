@@ -205,8 +205,8 @@ jobs:
     outputs:
       manifest_checksum: ${{ steps.manifest.outputs.checksum }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: {python-version: '3.11'}
       - name: Validate deployment lane and canonical environment
         env:
@@ -248,7 +248,7 @@ jobs:
         if: github.event_name == 'push' || inputs.environment == 'staging'
         run: python scripts/release/check_staging_application_delivery_policy.py
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -310,7 +310,7 @@ jobs:
             ecr:PutImage \
             ecr:UploadLayerPart
           echo 'Verified live staging ECR authorization, image pull, and image publish permissions.'
-      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
         id: ecr
       - name: Reuse existing immutable backend image when present
         id: existing-backend
@@ -330,7 +330,7 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "No existing immutable backend tag for ${GITHUB_SHA}; building it."
           fi
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build backend by commit
         id: backend
         if: steps.existing-backend.outputs.exists != 'true'
@@ -340,7 +340,7 @@ jobs:
         # failure observable, then verify the immutable tag before deciding
         # whether the run can safely continue.
         continue-on-error: true
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: services/api/Dockerfile
@@ -537,7 +537,7 @@ jobs:
             --lockfile package-lock.json --lockfile pyproject.toml \
             --output release-candidate.json
           echo "checksum=$(cat release.json.sha256)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ github.sha }}
           path: |
@@ -578,7 +578,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Require explicit immutable approval inputs
         env:
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
@@ -627,14 +627,14 @@ jobs:
               *) echo "::error::production source run ${SOURCE_RUN_ID} commit ${run_head_sha} is not contained in main ${GITHUB_SHA} (${relation}); promote staging to main first"; exit 1 ;;
             esac
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.environment == 'production'
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run_id }}
           name: deployment-evidence-${{ inputs.source_run_id }}
           path: source-staging-evidence
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run_id }}
@@ -687,7 +687,7 @@ jobs:
                 echo "::error::staging source evidence does not prove ${provenance}"; exit 1; }
             done
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: approved-release
           path: |
@@ -729,8 +729,8 @@ jobs:
       id-token: write
       actions: read  # verify the staging-lifecycle run that owns a deferred smoke
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: {python-version: '3.11'}
       - name: Install workflow Python dependencies
         run: pip install pyyaml
@@ -772,7 +772,7 @@ jobs:
           python scripts/release/check_staging_credential_contract.py \
             --lane "$DEPLOYMENT_LANE" \
             --purpose delivery
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ needs.acquire-release.result == 'success' && 'approved-release' || format('release-{0}', github.sha) }}
       - name: Verify release immediately before mutation
@@ -822,7 +822,7 @@ jobs:
             printf 'backend_image_digest=%s\n' "$DIGEST"
           } > deployment-evidence.txt
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1088,7 +1088,7 @@ jobs:
             assert_awake_lease
             aws s3 cp "dist-$app/index.html" "s3://$bucket/index.html" --cache-control 'no-cache,no-store,must-revalidate'
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deployment-evidence-${{ github.run_id }}
           path: deployment-evidence.txt

@@ -27,9 +27,15 @@ def test_repository_register_is_valid() -> None:
 def sandbox(tmp_path: Path) -> Path:
     reg = yaml.safe_load((ROOT / vpp.REGISTER).read_text())
     paths = {vpp.REGISTER, reg["processor_activities_source"]}
-    for group in ("subprocessors", "tenant_configured_connectors", "controller_activities"):
+    for group in ("subprocessors", "tenant_configured_connectors", "controller_activities",
+                  "automated_decisions"):
         for entry in reg.get(group) or []:
             paths.update(entry.get("evidence") or [])
+    for assessment in reg.get("impact_assessments") or []:
+        paths.update(m["evidence"] for m in assessment["mitigations"])
+    paths.update({"SECURITY.md", reg["breach_notification"]["runbook"], *vpp.SECURITY_TXT,
+                  "scripts/compliance/subprocessor_page.py",
+                  "packages/ui/marketing/content/shared/subprocessors.md"})
     for rel in paths:
         src, dst = ROOT / rel, tmp_path / rel
         if src.is_dir():
@@ -101,3 +107,62 @@ def test_register_may_not_claim_compliance(sandbox: Path) -> None:
 def test_open_item_parsed_as_a_mapping_fails(sandbox: Path) -> None:
     _edit(sandbox, lambda d: d["open_items"].append({"Breach runbook": "designed"}))
     assert any("open item is not plain text" in e for e in vpp.validate(sandbox))
+
+
+
+# --- change log, contact, Art. 22, Art. 35, breach (PC-12, PC-09) ---------------
+
+def test_a_subprocessor_without_a_dated_entry_fails(sandbox: Path) -> None:
+    def _f(d):
+        d["subprocessors"].append({**_sub(d, "sendgrid"), "id": "mailgun", "sdk_modules": []})
+    _edit(sandbox, _f)
+    errors = vpp.validate(sandbox)
+    assert any("mailgun has no dated 'added' entry" in e for e in errors)
+    # The generated page is stale too, so it cannot silently miss the newcomer.
+    assert any("subprocessors.md is stale" in e for e in errors)
+
+
+def test_removing_a_subprocessor_needs_a_removed_entry(sandbox: Path) -> None:
+    def _f(d):
+        d["subprocessors"] = [s for s in d["subprocessors"] if s["id"] != "sendgrid"]
+    _edit(sandbox, _f)
+    assert any("sendgrid was removed from the list without a 'removed' entry" in e
+               for e in vpp.validate(sandbox))
+
+
+def test_security_contact_must_match_security_txt(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d["security_contact"].update(email="someone@example.org"))
+    errors = vpp.validate(sandbox)
+    assert any("SECURITY.md does not name" in e for e in errors)
+    assert any("Contact must be mailto:someone@example.org" in e for e in errors)
+
+
+def test_expired_security_txt_fails(sandbox: Path) -> None:
+    for rel in vpp.SECURITY_TXT:
+        path = sandbox / rel
+        path.write_text(path.read_text().replace("Expires: 2027-12-23T00:00:00Z", "Expires: 2020-01-01T00:00:00Z"))
+    assert any("Expires has passed" in e for e in vpp.validate(sandbox))
+
+
+def test_decision_purpose_without_an_art22_entry_fails(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d.update(automated_decisions=[a for a in d["automated_decisions"]
+                                                           if a["purpose"] != "fraud_prevention"]))
+    assert any("purpose fraud_prevention: its data can feed an automated decision" in e
+               for e in vpp.validate(sandbox))
+
+
+def test_explicit_opt_in_purpose_without_an_assessment_fails(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d.update(impact_assessments=[a for a in d["impact_assessments"]
+                                                          if a["purpose"] != "location"]))
+    assert any("purpose location: explicit opt-in purpose without an impact assessment" in e
+               for e in vpp.validate(sandbox))
+
+
+def test_a_reviewed_assessment_needs_a_reviewer(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d["impact_assessments"][0].update(status="reviewed"))
+    assert any("needs reviewed_by and reviewed_at" in e for e in vpp.validate(sandbox))
+
+
+def test_breach_deadline_is_72_hours(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d["breach_notification"].update(controller_deadline_hours=96))
+    assert any("must be 72" in e for e in vpp.validate(sandbox))

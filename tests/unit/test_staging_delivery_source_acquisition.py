@@ -41,7 +41,7 @@ def test_staging_source_run_is_the_successful_exact_main_sha_build():
     artifact_download = next(
         index
         for index, step in enumerate(acquire["steps"])
-        if step.get("uses") == "actions/download-artifact@v4"
+        if str(step.get("uses", "")).split("@")[0] == "actions/download-artifact"
     )
     assert identity_index < artifact_download
     assert (
@@ -88,7 +88,7 @@ def test_deployment_evidence_binds_environment_lane_commit_manifest_and_image():
         assert marker in evidence["run"]
     upload = next(
         step for step in deploy["steps"]
-        if step.get("uses") == "actions/upload-artifact@v4"
+        if str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact"
         and step.get("with", {}).get("name") == "deployment-evidence-${{ github.run_id }}"
     )
     assert upload["with"]["path"] == "deployment-evidence.txt"
@@ -115,7 +115,7 @@ def test_acquiring_source_release_skips_rebuild_and_deploy_uses_acquired_artifac
     )
 
     artifact_download = next(
-        step for step in deploy["steps"] if step.get("uses") == "actions/download-artifact@v4"
+        step for step in deploy["steps"] if str(step.get("uses", "")).split("@")[0] == "actions/download-artifact"
     )
     expected_artifact = (
         "${{ needs.acquire-release.result == 'success' && 'approved-release' || "

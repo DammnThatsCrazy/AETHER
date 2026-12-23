@@ -338,7 +338,9 @@ AREAS: list[Area] = [
         "query-level tenant isolation with dedicated tests, consent + DSR with audit "
         "export. One control catalog (config/control_catalog.yaml): 24 controls, 19 "
         "implemented, 5 designed only (IR, PR, PT, TM, COST-LEAN-01), assurance levels "
-        "derived per control; no control has current evidence yet; no external certification.",
+        "derived per control; 18 controls with validators have internal evidence recorded "
+        "2026-12-23 (expires after 30 days), none from an external assessor; "
+        "no external certification.",
         [
             "services/api/shared/auth/auth.py",
             "services/api/governance/security/retention.py",

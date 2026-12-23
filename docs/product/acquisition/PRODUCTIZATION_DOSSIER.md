@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 13
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:9cadd3f241e22e7aca208143d05cd95fa6eace5ac50ca90ef8c9cf2c4b8f48c0"
+  "scripts/production_status.py": "sha256:d6d4edc5255bf198b1de93cbd07124a2865cc13151e792cfd89fff6d25019914"
 ---
 
 # Acquisition Productization Dossier
@@ -131,8 +131,9 @@ wave — presented honestly as scaffolding, not a landed feature.
 - Consent fail-closed; DSR erase/restrict paths exist.
 - One control catalog (`config/control_catalog.yaml`) with 24 controls: 19
   implemented and 5 designed only (IR, PR, PT, TM and COST-LEAN-01). Each
-  control's assurance level is derived from its stated dimensions. No control
-  has current evidence recorded yet, and none is externally assessed.
+  control's assurance level is derived from its stated dimensions. The 18
+  controls with validators have internal evidence recorded on 2026-12-23,
+  which expires after 30 days; none is externally assessed.
 - **Caveat:** smart contracts are tested but **unaudited** — an external audit is
   a hard gate before any real-funds deployment.
 

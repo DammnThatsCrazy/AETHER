@@ -13,7 +13,7 @@ source_files: [services/api/ingestion/export/service.py, services/api/ingestion/
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
   "services/api/ingestion/export/routes.py": "sha256:64d67884ee3d0bad75f1c54a51e7145bf8012e1303b0313c3de48fa18fc0d9a7"
-  "services/api/ingestion/export/service.py": "sha256:98cfcc44e32d344de81a14eaa1a693b2c5b92fee31d8cd0aef97e8ed2dbd84fd"
+  "services/api/ingestion/export/service.py": "sha256:4af999f68b992cc1414dea50bb9765be763f105bfee76bfef35be663d1b0edf9"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
@@ -30,14 +30,17 @@ responses (the legacy audit mode) still work on their original routes, but every
 
 `POST /v1/exports` → governance check (`authorize_create`) → durable
 `export.generate` job → exporter produces rows → serialize (CSV formula-injection
-safe) → `build_manifest` (sha256 + size + params-with-secrets-redacted) →
+safe) → `build_manifest` (sha256 + size + params-with-secrets-redacted, plus
+the revocation epoch, the exporter's declared `purpose` and the `data_use`) →
 `ArtifactRepository.put` (Postgres BYTEA, 32 MB cap, 7-day TTL) →
 **`repo.verify` re-checksums the stored bytes; a mismatch FAILS the job** →
 `export.ready` event + inbox notification. Download re-authorizes
 (`authorize_download`) every time and refuses expired/deleted artifacts.
 
 Registered export domains (`GET /v1/exports/types`): `audit_log` (reference),
-`targeting_package`, `governance_evidence_pack`. All exporters are read-only and
+`targeting_package`, `governance_evidence_pack`. Every exporter declares a
+purpose when it registers (`register_exporter(..., purpose=...)`); one without a
+purpose is refused at import. All exporters are read-only and
 tenant-scoped.
 
 Supported serialization formats on the canonical engine are `json`, `csv`,
@@ -87,6 +90,12 @@ permission, or the export governance policy blocked it (e.g. a cross-tenant
 `target_tenant`). The route pins `target_tenant = tenant.tenant_id`, so a tenant
 can only ever export its own data — a 403 here means a genuine permission gap,
 not isolation being bypassed.
+
+### `POST /v1/exports` returns 503 "export freshness cannot be checked"
+The revocation epoch store is unreadable, so no job was queued. Check the
+`governance_revocation_epochs` store, then request again. The epoch is part of the
+key that replays the same request within the hour, so after a revocation the same
+request builds a new artifact.
 
 ### Download returns 403 or 404
 `GET /v1/exports/{id}/download` re-runs `authorize_download` on every call

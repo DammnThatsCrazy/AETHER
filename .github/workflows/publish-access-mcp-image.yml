@@ -67,7 +67,7 @@ jobs:
     env:
       AWS_REGION: ${{ inputs.aws_region }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
 
@@ -86,12 +86,12 @@ jobs:
           }
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           role-to-assume: ${{ secrets.AWS_ACCESS_MCP_PUBLISH_ROLE_ARN }}
           aws-region: ${{ inputs.aws_region }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Publish and verify exact immutable image digest
         id: publish
@@ -103,7 +103,7 @@ jobs:
           printf 'Source commit: `%s`\nImage digest: `%s`\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload digest for the reviewed Terraform promotion
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: access-mcp-image-digest-${{ inputs.target }}-${{ github.sha }}
           path: ${{ runner.temp }}/access-mcp-image-digest.txt

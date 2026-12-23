@@ -109,7 +109,7 @@ def test_rehearsal_downloads_deployment_evidence_from_that_exact_delivery_run() 
     downloads = [
         step
         for step in _steps(lifecycle, "rehearse")
-        if step.get("uses") == "actions/download-artifact@v4"
+        if str(step.get("uses", "")).split("@")[0] == "actions/download-artifact"
         and step.get("with", {}).get("name")
         == "deployment-evidence-${{ needs.wake-apply.outputs.delivery_run_id }}"
     ]
@@ -191,7 +191,7 @@ def test_rehearsal_reuses_deploy_migration_evidence_without_a_second_run_task() 
     assert r'\"alembic\",\"upgrade\",\"head\"' in migration_producers[0]
     assert "printf 'migrations %s %s\\n' \"$migration_task\" \"$IMAGE\" >> deployment-evidence.txt" in migration_producers[0]
     assert any(
-        step.get("uses") == "actions/upload-artifact@v4"
+        str(step.get("uses", "")).split("@")[0] == "actions/upload-artifact"
         and step.get("with", {}).get("name") == "deployment-evidence-${{ github.run_id }}"
         and step.get("with", {}).get("path") == "deployment-evidence.txt"
         for step in _steps(deploy, "deploy")

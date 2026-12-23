@@ -11,7 +11,7 @@ source_files: [services/api/governance/consent/erasure_jobs.py, services/api/gov
 source_hashes:
   "config/storage_policies.yaml": "sha256:d20ba35fbe37000d51306be4c090d58bfe7c3474f35d4de2ace14644ccdaf585"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:d5dad2178dab5ad8f23962ea2654c65d902f84dee92e94ed8d8171d095397a19"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:5bafed981b42ba0b0a36882a1107d96c302f18839976e57c3c5b8db445f75ea0"
   "services/api/governance/consent/erasure_planes.py": "sha256:a45b8918d64bd42d086bfade3cc71844076134c26f519fdf205c4f670b6104d0"
   "services/api/governance/dsr_propagation/models.py": "sha256:269cec3e9aaadbcfcfadd61cb323f807532aad46e27ef0b35473eef7a28d2318"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
@@ -30,6 +30,9 @@ A `POST /v1/consent/dsr` erasure opens a DSR propagation record that seeds one
 The record only rolls up to `completed` when **every** step is `completed` or
 `skipped_legal_hold` — so a component that nothing executes keeps the whole
 request `pending` forever, and its store's subject data silently survives.
+When the job finishes it also marks the consent request `completed` with a
+`completed_at` time, which the request's legal deadline is measured against
+(`GET /v1/consent/dsr?overdue=true`).
 
 Fifteen components were in exactly that state; Silver facts and the
 hash-chained Bronze tier had no component at all. The completeness planes

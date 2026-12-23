@@ -91,7 +91,7 @@ def test_lifecycle_preflights_before_wake_lease_and_full_rehearsal_mutation():
     setup_index = next(
         index
         for index, step in enumerate(wake_steps)
-        if step.get("uses") == "actions/setup-python@v5"
+        if str(step.get("uses", "")).split("@")[0] == "actions/setup-python"
     )
     dependency_index, dependencies = _named_step(
         wake_steps, "Install autoscaling preflight dependencies"

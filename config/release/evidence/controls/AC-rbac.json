@@ -1,0 +1,18 @@
+{
+  "control_id": "AC-rbac",
+  "validator": "pytest services/api/tests/security/test_security_governance.py",
+  "exit_code": 0,
+  "passed": true,
+  "commit": "844eebf868b5066c21d34451054c7c056f576c84",
+  "environment": "local",
+  "recorded_at": "2026-12-23T04:23:29+00:00",
+  "output_sha256": "8abb34f9c831b0500662e0e745ca7f736014d25ca98d394ea883575ad4af23a4",
+  "output_tail": [
+    "bringing up nodes...",
+    "bringing up nodes...",
+    "",
+    "........................................                                 [100%]",
+    "40 passed in 1.74s"
+  ],
+  "note": "Internal evidence from running the control's validator. Not an audit result."
+}

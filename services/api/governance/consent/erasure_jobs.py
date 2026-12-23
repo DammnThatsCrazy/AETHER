@@ -77,6 +77,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 
 from workers.jobs.handlers import (
@@ -968,6 +969,7 @@ def register_consent_erasure_handler() -> None:
                     record_id,
                     {
                         "status": "failed" if errors else "completed",
+                        "completed_at": utc_now().isoformat(),
                         "erasure_result": result,
                         "propagation_request_id": propagation_request_id,
                     },

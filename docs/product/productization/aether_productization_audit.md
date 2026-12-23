@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:9cadd3f241e22e7aca208143d05cd95fa6eace5ac50ca90ef8c9cf2c4b8f48c0"
+  "scripts/production_status.py": "sha256:d6d4edc5255bf198b1de93cbd07124a2865cc13151e792cfd89fff6d25019914"
 ---
 
 # AETHER Productization Audit
@@ -74,8 +74,9 @@ What the June 2026 audit found:
   (`config/control_catalog.yaml`, 24 controls), and
   `scripts/compliance/readiness.py` is a view over it. Each control states its
   assurance per dimension, and its level (A0 to A4) is derived from those
-  dimensions. No control has current evidence yet, so every P0 control still
-  blocks any aggregate readiness claim. The secret scan ran only in the main and
+  dimensions. Later the same day, internal evidence (validators run in this
+  repository, not an external assessment) was recorded for the 18 controls
+  that have validators; it expires after 30 days. The secret scan ran only in the main and
   nightly repo-health workflow and had been failing there on test-fixture false
   positives. Those are fixed, and the scan now runs in every fast and PR
   verification plan.

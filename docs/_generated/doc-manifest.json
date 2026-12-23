@@ -5084,6 +5084,114 @@
       "since_version": "0.1.0"
     },
     {
+      "path": "docs/operations/policies/ACCEPTABLE-USE-INTERNAL.md",
+      "title": "Acceptable Use Policy (internal)",
+      "slug": "policies/acceptable-use-internal",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
+      "path": "docs/operations/policies/ACCESS-CONTROL.md",
+      "title": "Access Control Policy",
+      "slug": "policies/access-control",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
+      "path": "docs/operations/policies/BUSINESS-CONTINUITY.md",
+      "title": "Business Continuity Policy",
+      "slug": "policies/business-continuity",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
+      "path": "docs/operations/policies/CHANGE-MANAGEMENT.md",
+      "title": "Change Management Policy",
+      "slug": "policies/change-management",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
+      "path": "docs/operations/policies/INFORMATION-SECURITY.md",
+      "title": "Information Security Policy",
+      "slug": "policies/information-security",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
+      "path": "docs/operations/policies/VENDOR-MANAGEMENT.md",
+      "title": "Vendor Management Policy",
+      "slug": "policies/vendor-management",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "security",
+        "ops",
+        "compliance",
+        "buyer"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 4,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
+    },
+    {
       "path": "docs/operations/production.md",
       "title": "Production Operations",
       "slug": "ops-production",
@@ -5372,6 +5480,23 @@
       "status": "stable",
       "since_version": "0.1.0",
       "canonical_owner": "platform@aether"
+    },
+    {
+      "path": "docs/operations/runbooks/BREACH-NOTIFICATION.md",
+      "title": "Runbook — Personal-Data Breach Notification",
+      "slug": "runbooks/breach-notification",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "ops",
+        "security",
+        "compliance"
+      ],
+      "status": "beta",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 6,
+      "toc_depth": 2,
+      "canonical_owner": "security@aether"
     },
     {
       "path": "docs/operations/runbooks/CAMPAIGN-360-ATTRIBUTION-RUN-FAILED.md",

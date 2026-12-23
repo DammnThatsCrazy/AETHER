@@ -1,0 +1,4 @@
+Contact: mailto:team@olympuslabsml.com
+Expires: 2027-12-23T00:00:00Z
+Preferred-Languages: en
+Policy: https://github.com/DammnThatsCrazy/AETHER/blob/main/SECURITY.md

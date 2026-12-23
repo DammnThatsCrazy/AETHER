@@ -54,10 +54,12 @@ def sandbox(tmp_path: Path) -> Path:
                   "scripts/compliance/record_evidence.py"})
     for engine in (reg.get("sensitive_operations") or {}).values():
         paths.add(engine["source"])
+    paths.update(p["path"] for p in reg.get("policies") or [])
     # Evidence and validator paths referenced by catalog controls.
     catalog = yaml.safe_load((ROOT / "config/control_catalog.yaml").read_text())
     for control in catalog["controls"]:
         paths.update(control.get("required_evidence") or [])
+        paths.update(control.get("evidence_refs") or [])
         paths.update(t for t in str(control.get("validator") or "").split() if "/" in t)
     for rel in paths:
         src, dst = ROOT / rel, tmp_path / rel
@@ -173,7 +175,7 @@ def test_ci_verification_needs_an_existing_validator(sandbox: Path) -> None:
 
 def test_current_evidence_needs_references(sandbox: Path) -> None:
     _edit(sandbox, "config/control_catalog.yaml",
-          lambda d: _control(d, "AC-rbac")["assurance"].update(evidence="current"))
+          lambda d: _control(d, "AC-rbac").update(evidence_refs=[]))
     assert any("AC-rbac: evidence current needs evidence_refs" in e for e in vgd.validate(sandbox))
 
 
@@ -296,8 +298,8 @@ def test_fresh_current_evidence_passes(sandbox: Path) -> None:
     from datetime import datetime, timezone
 
     _edit(sandbox, "config/control_catalog.yaml",
-          lambda d: _record_current(d, "AC-rbac", "2026-12-01T00:00:00+00:00"))
-    assert vgd.validate(sandbox, now=datetime(2026, 12, 20, tzinfo=timezone.utc)) == []
+          lambda d: _record_current(d, "AC-rbac", "2026-12-20T00:00:00+00:00"))
+    assert vgd.validate(sandbox, now=datetime(2026, 12, 30, tzinfo=timezone.utc)) == []
 
 
 def test_old_current_evidence_fails_as_stale(sandbox: Path) -> None:
@@ -374,7 +376,7 @@ def test_recorder_marks_a_passing_control_current(sandbox: Path, monkeypatch) ->
     assert control["evidence_refs"] == ["config/release/evidence/controls/AC-rbac.json"]
     assert vgd.validate(sandbox) == []
     # Other controls are untouched.
-    other = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "DM-retention")
+    other = _control(yaml.safe_load((sandbox / "config/control_catalog.yaml").read_text()), "VM-dependency-audit")
     assert other["assurance"]["evidence"] == "missing"
 
 
@@ -397,3 +399,41 @@ def test_posture_note_split_by_a_comma_fails(sandbox: Path) -> None:
         d["compliance_posture"][0]["purpose-bound consent"] = None
     _edit(sandbox, vgd.REGISTRY, _f)
     assert any("unexpected keys ['purpose-bound consent']" in e for e in vgd.validate(sandbox))
+
+
+
+# --- policies and operational records (G12) ------------------------------------
+
+def _policy_path(root: Path) -> Path:
+    reg = yaml.safe_load((root / vgd.REGISTRY).read_text())
+    return root / reg["policies"][0]["path"]
+
+
+def test_adopting_a_policy_needs_who_and_when_and_no_draft_banner(sandbox: Path) -> None:
+    _edit(sandbox, vgd.REGISTRY, lambda d: d["policies"][0].update(status="adopted"))
+    errors = vgd.validate(sandbox)
+    assert any("needs adopted_by and adopted_at" in e for e in errors)
+    assert any("still says DRAFT" in e for e in errors)
+
+
+def test_a_draft_policy_keeps_its_banner(sandbox: Path) -> None:
+    path = _policy_path(sandbox)
+    path.write_text(path.read_text().replace("**DRAFT. Not adopted.**", "Adopted."))
+    assert any("must keep its DRAFT banner" in e for e in vgd.validate(sandbox))
+
+
+def test_a_performed_record_needs_evidence_and_a_past_date(sandbox: Path) -> None:
+    _edit(sandbox, vgd.REGISTRY, lambda d: d["operational_records"][0].update(last_performed="2026-12-01"))
+    assert any("no evidence location" in e for e in vgd.validate(sandbox))
+    _edit(sandbox, vgd.REGISTRY, lambda d: d["operational_records"][0].update(
+        last_performed="2999-01-01", evidence="drive://reviews/q4"))
+    assert any("in the future" in e for e in vgd.validate(sandbox))
+
+
+def test_record_state_is_never_current_or_overdue() -> None:
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    assert vgd.operational_record_state({"last_performed": None, "cadence_days": 90}, now) == "never"
+    assert vgd.operational_record_state({"last_performed": "2026-11-01", "cadence_days": 90}, now) == "current"
+    assert vgd.operational_record_state({"last_performed": "2026-01-01", "cadence_days": 90}, now) == "overdue"

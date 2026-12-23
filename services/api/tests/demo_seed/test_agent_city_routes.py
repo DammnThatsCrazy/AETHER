@@ -124,7 +124,9 @@ def test_no_answer_uses_another_tenants_facts(client, city):
 def test_any_other_tenant_finds_nothing_even_with_a_city_id(client):
     assert (as_visitor(client, "real").status_code, as_visitor(client, "real").json()["detail"]) == (404, {"code": "not_found"})
     repository = AdminRepository()
-    origin = asyncio.run(repository.find_by_id("agent-city-lumen"))["data_origin"]      # before the row changes
+    # Keep the value, not the row: the in-memory store returns the live dict,
+    # which the update below changes in place.
+    origin = asyncio.run(repository.find_by_id("agent-city-lumen"))["data_origin"]
     asyncio.run(repository.update("agent-city-lumen", {"data_origin": "something_else"}))
     try:
         assert as_visitor(client, "agent-city-lumen").status_code == 404

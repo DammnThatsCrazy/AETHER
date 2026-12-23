@@ -732,7 +732,7 @@ def _register_durable_exporter() -> None:
     ``truncated_at_limit`` entry that is present only when the export was cut short.
     """
     try:
-        from ingestion.export.service import EXPORTERS, ExportPayload
+        from ingestion.export.service import EXPORTERS, ExportPayload, register_exporter
     except Exception as exc:  # pragma: no cover — defensive
         logger.debug(f"durable capability export registration skipped: {exc}")
         return
@@ -750,7 +750,7 @@ def _register_durable_exporter() -> None:
             per_source["truncated_at_limit"] = result["limit"]
         return ExportPayload(rows=result["rows"], per_source=per_source)
 
-    EXPORTERS[DURABLE_EXPORT_TYPE] = _exporter
+    register_exporter(DURABLE_EXPORT_TYPE, purpose="agent")(_exporter)
 
 
 _register_durable_exporter()

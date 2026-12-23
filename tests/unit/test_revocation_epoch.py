@@ -87,13 +87,67 @@ async def test_epoch_starts_at_zero_and_only_moves_forward():
 
 async def test_unknown_reason_is_refused():
     with pytest.raises(ValueError, match="unknown revocation reason"):
-        await rev.RevocationEpochs().advance(TENANT, reason="consent_withdrawn")
+        await rev.RevocationEpochs().advance(TENANT, reason="because_i_said_so")
 
 
 async def test_epochs_are_per_tenant():
     epochs = rev.RevocationEpochs()
     await epochs.advance("other-tenant", reason="fence_raised")
     assert await epochs.current(TENANT) == 0
+
+
+async def test_a_delayed_advance_never_rolls_the_epoch_back():
+    """Codex review: a writer whose read went stale must not overwrite a later epoch."""
+    epochs = rev.RevocationEpochs()
+    await epochs.advance(TENANT, reason="fence_raised")
+    stale = dict(await epochs._row(TENANT))
+    later = await epochs.advance(TENANT, reason="erasure_requested")
+    # Make the next advance start from the stale read, as if it paused before
+    # writing while the later advance committed.
+    real_row = epochs._row
+    calls = {"n": 0}
+
+    async def first_read_is_stale(tenant_id):
+        calls["n"] += 1
+        return stale if calls["n"] == 1 else await real_row(tenant_id)
+
+    epochs._row = first_read_is_stale
+    delayed = await epochs.advance(TENANT, reason="consent_withdrawn")
+    assert calls["n"] >= 2, "the stale write must lose and re-read"
+    assert delayed > later
+    assert await epochs.current(TENANT) == delayed
+
+
+async def test_the_raise_is_published_before_the_epoch_advances(monkeypatch):
+    """Codex review: work that sees the new epoch must also see the new fence."""
+    resolver = FenceResolver()
+    seen = {}
+    real_advance = rev.revocation_epochs.advance
+
+    async def observing_advance(tenant_id, **kwargs):
+        seen["overrides"] = await resolver.list_overrides(tenant_id)
+        return await real_advance(tenant_id, **kwargs)
+
+    monkeypatch.setattr(rev.revocation_epochs, "advance", observing_advance)
+    await resolver.set_override(tenant_id=TENANT, data_category="credit", fence="vault", actor_id="u1")
+    assert [r["fence"] for r in seen["overrides"]] == ["vault"]
+
+
+async def test_a_revoked_export_can_be_requested_again_within_the_hour():
+    """Codex review: the revocation epoch is part of the export idempotency key."""
+    kwargs = dict(export_type="audit_log", params={"format": "json"},
+                  requested_by="u1", correlation_id="c")
+    first = await export_service.request_export(TENANT, **kwargs)
+    assert (await export_service.request_export(TENANT, **kwargs))["job_id"] == first["job_id"]
+    await rev.revocation_epochs.advance(TENANT, reason="fence_raised")
+    again = await export_service.request_export(TENANT, **kwargs)
+    assert again["job_id"] != first["job_id"]
+
+
+def test_export_jobs_reread_fences_after_noting_their_epoch():
+    src = (BACKEND_ROOT / "ingestion/export/service.py").read_text()
+    noted = src.index("built_under = await revocation_epochs.current")
+    assert noted < src.index("fence_resolver.clear_cache(ctx.tenant_id)") < src.index("await exporter(")
 
 
 async def test_a_fence_raise_advances_the_epoch():
@@ -180,3 +234,79 @@ async def test_a_job_whose_epoch_moves_mid_run_writes_nothing(monkeypatch):
     assert outcome.status == "failed"
     assert outcome.error.startswith("revoked_during_generation")
     assert await artifacts_mod.get_artifact_repository().list_for_tenant(TENANT) == []
+
+
+# --- consent withdrawal and tenant deletion -----------------------------------
+
+class _Producer:
+    async def publish(self, event):
+        return None
+
+
+async def _record_consent(granted: bool):
+    from governance.consent import routes as consent_routes
+
+    body = consent_routes.ConsentRecord(user_id="subject-1", purposes=["analytics"], granted=granted,
+                                        idempotency_key=f"k-{granted}")
+    return await consent_routes.record_consent(body, _request(), producer=_Producer())
+
+
+async def test_a_consent_grant_leaves_the_epoch_alone():
+    await _record_consent(True)
+    assert await rev.revocation_epochs.current(TENANT) == 0
+
+
+async def test_a_consent_withdrawal_advances_the_epoch_and_refuses_older_exports():
+    artifact_id = await _build_export()
+    await _record_consent(False)
+    row = await rev.revocation_epochs._row(TENANT)
+    assert row["last_reason"] == "consent_withdrawn"
+    with pytest.raises(ConflictError):
+        await export_routes.download_artifact(artifact_id, _request())
+
+
+def test_tenant_deletion_advances_the_epoch_after_closing_sources():
+    src = (BACKEND_ROOT / "tenancy/auth/routes.py").read_text()
+    sources = src.index("await close_tenant_sources(tenant_id")
+    advance = src.index('reason="tenant_offboarded"')
+    erase = src.index("await _erase_tenant_scoped_rehearsal_data(tenant_id)")
+    assert sources < advance < erase
+
+
+# --- PC-07: every export says what it is for ---------------------------------
+
+def _known_purposes() -> set[str]:
+    import json
+
+    import yaml
+
+    registry = json.loads((ROOT / "packages/shared/contracts/consent-registry.json").read_text())
+    register = yaml.safe_load((ROOT / "config/privacy_processing.yaml").read_text())
+    return ({p["key"] for p in registry["purposes"]}
+            | {a["id"] for a in register["controller_activities"]}
+            | {"tenant-instruction"})
+
+
+def test_every_exporter_declares_a_known_purpose():
+    from ingestion.data_exchange.exporters import register_data_exchange_exporters
+    import actions.agent_access_intelligence.alerts  # noqa: F401 - registers its exporter
+
+    register_data_exchange_exporters()
+    assert set(export_service.EXPORTERS) == set(export_service.EXPORT_PURPOSES)
+    assert set(export_service.EXPORT_PURPOSES.values()) <= _known_purposes()
+
+
+def test_an_exporter_without_a_purpose_is_refused():
+    with pytest.raises(ValueError, match="must declare a purpose"):
+        export_service.register_exporter("no_purpose", purpose="")
+
+
+async def test_the_manifest_carries_purpose_and_data_use():
+    from repositories.artifacts import get_artifact_repository
+
+    artifact_id = await _build_export()
+    artifact = await get_artifact_repository().get_meta(TENANT, artifact_id)
+    manifest = artifact["manifest"]
+    assert manifest["purpose"] == "security-logging"
+    assert manifest["data_use"]["use"] == "export"
+    assert manifest["data_use"]["rights_rollout"] in {"off", "shadow", "enforce"}

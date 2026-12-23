@@ -22,7 +22,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  ".github/workflows/repo-health.yml": "sha256:746830b0858e0d03c140391f1f924c39c7e41b18dda88689e3536e3f52ee2980"
+  ".github/workflows/repo-health.yml": "sha256:8e7fc58839f98e73c06475eb8d4a1b266e020b22c03083a6127a2c1b5efc3fc5"
   ".pre-commit-config.yaml": "sha256:a632647a19dc64181aa9c9dfc2a9c1b3f4180c88b45094a4b461bc53f6c30191"
   "Makefile": "sha256:dd6a30787e83b36ac5135664831b8327ed018fa372a91b027696859d0579f745"
   "scripts/docs_drift.py": "sha256:f2196ddd6c9e04a61fbf9cbe277a235a012c36b32f1cb68c87a22d5df56c1e3c"
