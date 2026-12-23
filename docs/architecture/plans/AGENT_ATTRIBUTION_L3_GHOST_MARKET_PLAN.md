@@ -62,10 +62,10 @@ canonical_owner: backend@aether
 - `market(facts, start, end, *, option=None, kind=None, agent=None, limit=50, truncated=False) -> dict`
 - `session_ghosts(runs) -> dict`
 
-- [ ] **Step 1: Write the failing tests:** each kind of ghost with its reason; two options that succeeded make no ghost; a block without a name; chosen then left; undecided; the filter's three answers; empty ground by reason and state; a text reason is not repeated; no person or amount in the answer; the window's default, edges and cut; claimed session ghosts counted apart.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement. `project_decisions` works out the objectives once for all decisions, not once for each.
-- [ ] **Step 4:** Run with `test_choice360_provider.py`, `tests/agent` and `tests/agent_sessions`. Expected: pass. Commit: `feat: find the options that agents did not use`
+- [x] **Step 1: Write the failing tests:** each kind of ghost with its reason; two options that succeeded make no ghost; a block without a name; chosen then left; undecided; the filter's three answers; empty ground by reason and state; a text reason is not repeated; no person or amount in the answer; the window's default, edges and cut; claimed session ghosts counted apart.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement. `project_decisions` works out the objectives once for all decisions, not once for each.
+- [x] **Step 4:** Run with `test_choice360_provider.py`, `tests/agent` and `tests/agent_sessions`. Expected: pass. Commit: `feat: find the options that agents did not use`
 
 ### Task 2: The routes and the lens
 
@@ -73,22 +73,22 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** `GET /v1/choice360/ghosts?option=&kind=&agent=&from=&to=&limit=` (`agent:manage`) and `GET /v1/choice360/ghosts/sessions` (a signed-in person's own); lens `ghost_market`; a story's `ghosts: {option}` in place of `decision`.
 
-- [ ] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, a wrong window, the city's Meridian and Copperline answers.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass; the city answers within 2 seconds from Postgres. Commit: `feat: serve Ghost Market`
+- [x] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, a wrong window, the city's Meridian and Copperline answers.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass; the city answers within 2 seconds from Postgres. Commit: `feat: serve Ghost Market`
 
 ### Task 3: The screen
 
 **Files:** Create `apps/aether-web/src/features/ghost-market/`; modify `pages/explore/explore-page.tsx`, `features/agent-city/`.
 
-- [ ] **Step 1: Write the failing tests:** used and dropped options in one table with solid and hollow bars; the ghost list beside the winner with a link to Choice 360; empty ground; the filter's three answers; what was not read; own sessions apart, with gaps; loading, failure and no permission; the two city stories.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement: light, dark, phone, keyboard.
-- [ ] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Ghost Market`
+- [x] **Step 1: Write the failing tests:** used and dropped options in one table with solid and hollow bars; the ghost list beside the winner with a link to Choice 360; empty ground; the filter's three answers; what was not read; own sessions apart, with gaps; loading, failure and no permission; the two city stories.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement: light, dark, phone, keyboard.
+- [x] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Ghost Market`
 
 ### Task 4: Evidence
 
-- [ ] Walk the city as Meridian and as Copperline in a browser; screenshots at desktop and phone width, light and dark.
-- [ ] Docs: `BACKEND-API.md`, `PLATFORM-ARCHITECTURE.md`, `FRONTEND-ARCHITECTURE.md`, `DEMO-DATA.md`, the program's status; `make docs-check`.
+- [x] Walk the city as Meridian and as Copperline in a browser; screenshots at desktop and phone width, light and dark.
+- [x] Docs: `BACKEND-API.md`, `PLATFORM-ARCHITECTURE.md`, `FRONTEND-ARCHITECTURE.md`, `DEMO-DATA.md`, the program's status; `make docs-check`.
 - [ ] One fresh review, one round of fixes, full verification.

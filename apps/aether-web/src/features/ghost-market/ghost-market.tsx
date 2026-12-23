@@ -75,7 +75,7 @@ function Agents() {
       {data.asked && <Asked asked={data.asked} />}
       <Counted data={data} />
       {data.options.length > 0 && <Options data={data} />}
-      <Ghosts data={data} onMore={limit < MOST ? () => setLimit(MOST) : undefined} />
+      {data.decisions.read > 0 && <Ghosts data={data} onMore={limit < MOST ? () => setLimit(MOST) : undefined} />}
       <EmptyGround ground={data.empty_ground} />
     </>
   );
@@ -147,7 +147,7 @@ function Options({ data }: { readonly data: Market }) {
   const { ref, width } = useWidth();
   const rows = all ? data.options : data.options.slice(0, FEW_OPTIONS);
   const most = Math.max(...data.options.map(row => PARTS.reduce((sum, part) => sum + row[part.key], 0)), 1);
-  const bar = Math.max(80, Math.min(360, width * (width < 600 ? 0.42 : 0.34)));
+  const bar = Math.max(80, Math.min(360, width * (width < 600 ? 0.5 : 0.34)));
   const hidden = data.options_total - rows.length;
   return (
     <section ref={ref} className="flex min-w-0 flex-col gap-2">
@@ -156,8 +156,14 @@ function Options({ data }: { readonly data: Market }) {
       <DataTable
         caption="Options"
         columns={[
-          { key: 'name', header: 'Option', render: row => <Link className={`${link} break-all`} to={ghostsOf(row.name)}>{row.name}</Link> },
-          { key: 'bar', header: 'Decisions', render: row => <Bar row={row} most={most} width={bar} /> },
+          { key: 'name', header: 'Option', render: row => (
+            <>
+              <Link className={`${link} break-all`} to={ghostsOf(row.name)}>{row.name}</Link>
+              {/* A phone has no room for the bar in a column of its own. */}
+              <div className="mt-2 sm:hidden"><Bar row={row} most={most} width={bar} /></div>
+            </>
+          ) },
+          { key: 'bar', header: 'Decisions', className: 'max-sm:hidden', render: row => <Bar row={row} most={most} width={bar} /> },
           ...PARTS.map(part => ({ key: part.key, header: part.name, className: 'max-sm:hidden tabular-nums', render: (row: OptionRow) => row[part.key] })),
           { key: 'all', header: 'Counts', className: 'sm:hidden', render: numbers },
         ]}
@@ -232,7 +238,7 @@ function EmptyGround({ ground }: { readonly ground: Ground }) {
             <DataTable
               caption={group.reason === 'missing_capability' ? 'Tasks that no option could do' : 'Tasks without a recorded reason'}
               columns={[
-                { key: 'task', header: 'Task', render: task => <Link className={`${link} break-all`} to={pageOf({ decisionRef: task.decision_ref, agent: task.agent, run: task.run })}>{task.task}</Link> },
+                { key: 'task', header: 'Task', render: task => <Link className={`${link} inline-block min-w-16 break-all`} to={pageOf({ decisionRef: task.decision_ref, agent: task.agent, run: task.run })}>{task.task}</Link> },
                 { key: 'options', header: 'Options on record', render: task => <span className="break-words">{task.options.join(', ')}</span> },
                 { key: 'state', header: 'End', render: task => (task.state === 'failed' ? 'Failed' : 'Not recorded') },
                 { key: 'at', header: 'When', className: 'max-sm:hidden', render: task => <When at={task.at} /> },

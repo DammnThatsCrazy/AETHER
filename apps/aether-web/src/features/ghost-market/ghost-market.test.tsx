@@ -55,14 +55,15 @@ beforeEach(() => {
 
 const open = (path = '/explore?view=ghosts') => render(<MemoryRouter initialEntries={[path]}><GhostMarket /></MemoryRouter>);
 const rowsOf = async (name: string) => within(await screen.findByRole('table', { name })).getAllByRole('row').slice(1);
-const wide = (row: HTMLElement) => within(row).getAllByRole('cell').filter(cell => !cell.querySelector('dl')).map(cell => cell.textContent);
+const wide = (row: HTMLElement) => within(row).getAllByRole('cell').filter(cell => !cell.querySelector('dl'))
+  .map(cell => (cell.querySelector('a') ?? cell).textContent);
 
 describe('Ghost Market', () => {
   it('counts what was used and what was not, and names the window', async () => {
     open();
     const rows = await rowsOf('Options');
     expect(rows.map(wide)).toEqual([['brightforge', 'Used: 4', '4', '0', '0', '0'], ['copperline', 'Passed over: 1Blocked by a rule: 1Tried: 1', '0', '1', '1', '1']]);
-    expect(rows[1]!.querySelectorAll('[data-part]')).toHaveLength(3);
+    expect(within(rows[1]!).getAllByRole('cell')[1]!.querySelectorAll('[data-part]')).toHaveLength(3);
     expect(rows[0]!.querySelector('[data-part]')).toHaveAttribute('data-part', 'used');
     expect(screen.getByText(/5 decisions/)).toHaveTextContent('5 decisions with a recorded option, 1 of them not settled');
     expect(screen.getByText(/reported by the agents/i)).toBeVisible();
@@ -98,10 +99,11 @@ describe('Ghost Market', () => {
     ['not_observed', 0, 'Not observed. No agent here had copperline on its list in this period.'],
     ['unknown', 0, 'Unknown. copperline is not in the part of the record that was read.'],
   ])('answers for one option: %s', async (state, decisions, words) => {
-    market = () => HttpResponse.json({ ...MARKET, asked: { option: 'copperline', state, decisions } });
+    market = () => HttpResponse.json({ ...MARKET, asked: { option: 'copperline', state, decisions }, decisions: { ...MARKET.decisions, read: decisions } });
     open('/explore?view=ghosts&option=copperline');
     expect(await screen.findByText(words, { exact: false })).toBeVisible();
     expect(asked[0]!.get('option')).toBe('copperline');
+    expect(screen.queryAllByRole('table', { name: 'Options that were not used' })).toHaveLength(decisions ? 1 : 0);
     if (state === 'not_observed') expect(screen.getByText(/another company/)).toBeVisible();
   });
 
