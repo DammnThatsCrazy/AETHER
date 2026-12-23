@@ -36,6 +36,8 @@ export function Lanes({ city, marks, moment }: LanesProps) {
   const end = Date.parse(city.window.end);
   const second = Date.parse(city.window.second_week);
   const xOf = (at: number) => EDGE + ((at - start) / (end - start)) * (width - 2 * EDGE);
+  /** Where a mark stands: its end, or its start while no end is known. */
+  const placeOf = ({ look, from, to }: Mark) => xOf(look === 'no_result' ? from : to);
   const yOf = (agent: string) => city.agents.indexOf(agent) * ROW + LINE;
   const height = city.agents.length * ROW + 6;
   const days = Array.from({ length: Math.round((end - start) / DAY) }, (_, index) => ({ day: index + 1, x: xOf(start + index * DAY) }));
@@ -49,7 +51,7 @@ export function Lanes({ city, marks, moment }: LanesProps) {
     const x = event.clientX - box.left;
     const agent = city.agents[Math.floor((event.clientY - box.top) / ROW)];
     const near = marks.filter(mark => mark.task.agent === agent)
-      .map(mark => ({ mark, away: Math.abs(xOf(mark.to) - x) }))
+      .map(mark => ({ mark, away: Math.abs(placeOf(mark) - x) }))
       .sort((a, b) => a.away - b.away)[0];
     setPointed(near && near.away <= REACH ? near.mark.task.ref : null);
   };
@@ -72,13 +74,13 @@ export function Lanes({ city, marks, moment }: LanesProps) {
             </g>
           ))}
           <line x1={xOf(moment)} x2={xOf(moment)} y1={0} y2={height} stroke="var(--color-text-primary)" strokeWidth={1.5} />
-          {drawn.map(({ task, look, from, to }) => (
+          {drawn.map(mark => ({ ...mark, x: placeOf(mark) })).map(({ task, look, from, to, x }) => (
             <g key={task.ref} data-task={task.ref} data-look={look}>
               <line
                 x1={xOf(from)} x2={xOf(to)} y1={yOf(task.agent)} y2={yOf(task.agent)} strokeWidth={3} opacity={0.6}
                 stroke={look === 'failed' ? DANGER : look === 'no_result' ? WARNING : INFO}
               />
-              <g transform={`translate(${xOf(look === 'no_result' ? from : to)} ${yOf(task.agent)})`}>
+              <g transform={`translate(${x} ${yOf(task.agent)})`}>
                 {task.ref === pointed && <circle r={9} fill="none" stroke="var(--color-text-primary)" strokeWidth={1.5} />}
                 <LookShape look={look} />
               </g>

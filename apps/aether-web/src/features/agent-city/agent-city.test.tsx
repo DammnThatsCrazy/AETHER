@@ -78,6 +78,17 @@ describe('Agent city', () => {
     expect(all.querySelector('dl')).toHaveTextContent('Started4Succeeded1Reopened1Failed1No result yet1');
   });
 
+  it('reads the mark that is pointed at, where it is drawn', async () => {
+    await open();
+    const drawing = screen.getByRole('img', { name: /one lane per agent/ });
+    for (const [ref, words] of [['t-3', 'buyer, no result yet, started'], ['t-2', 'buyer, failed, started'], ['t-1', 'payer, succeeded, later reopened']] as const) {
+      const [x, y] = document.querySelector(`[data-task="${ref}"] g`)!.getAttribute('transform')!.match(/[\d.]+/g)!.map(Number);
+      fireEvent.pointerLeave(drawing);
+      fireEvent(drawing, new MouseEvent('pointermove', { bubbles: true, clientX: x!, clientY: y! }));
+      expect(screen.getByText(new RegExp(`^${words}`))).toBeInTheDocument();
+    }
+  });
+
   it('shows nothing at the first moment', async () => {
     const slider = await open();
     fireEvent.change(slider, { target: { value: '0' } });

@@ -223,6 +223,16 @@ def test_a_claim_of_the_cheapest_is_contradicted_only_when_a_complete_list_held_
     assert explain([considered("c-a", 1, "a"), says("cheapest")])["reason"]["verdict"] == "unproven"
 
 
+@pytest.mark.parametrize("event_type", ["agent_price_evaluated", "agent_quote_received"])
+def test_a_claim_of_the_cheapest_is_unproven_when_more_than_one_price_was_seen(event_type):
+    def price(event_id, minute, option):
+        return fact(event_id, event_type, minute, decision_ref="d-2", candidate_ref=option, amount=Decimal(minute), currency="USD")
+
+    listed = [considered("c-a", 1, "a"), price("q-a", 2, "a")]
+    assert explain(complete(*listed, says("cheapest")))["reason"]["verdict"] == "contradicted"
+    assert explain(complete(*listed, price("q-b", 3, "b"), says("cheapest")))["reason"]["verdict"] == "unproven"
+
+
 def test_free_text_in_a_reason_is_never_repeated():
     reason = explain(complete(considered("c-a", 1, "a"), says("Pat asked me at 5 Elm Street")))["reason"]
     assert reason == {"category": "other", "verdict": "unproven", "evidence": ["p-a"]}
@@ -255,10 +265,11 @@ def test_without_a_payment_there_is_no_permission_answer_and_other_decisions_do_
     assert explain([considered("c-a", 1, "a"), chosen(), other], grants=[grant()])["permission"] is None
 
 
-def test_what_people_did_later_never_replaces_the_result():
-    def later(event_id, minute, outcome, **extra):
-        return fact(event_id, "agent_outcome_recorded", minute, decision_ref="d-2", outcome=outcome, **extra)
+def later(event_id, minute, outcome, **extra):
+    return fact(event_id, "agent_outcome_recorded", minute, decision_ref="d-2", outcome=outcome, **extra)
 
+
+def test_what_people_did_later_never_replaces_the_result():
     done = [considered("c-a", 1, "a"), picked("p-a", 2, "a"), ran("x-a", 3, "a")]
     accepted = explain([*done, later("l-1", 10, "accepted")])["result"]
     assert (accepted["state"], accepted["held"]) == ("succeeded", "not_recorded")
@@ -267,6 +278,20 @@ def test_what_people_did_later_never_replaces_the_result():
     assert (result["state"], result["held"]) == ("succeeded", "reopened")
     assert [(item["outcome"], item["amount"], item["currency"], item["evidence"]) for item in result["later"]] == [
         ("accepted", None, None, ["l-1"]), ("refunded", "20.00", "USD", ["l-2"]), ("reopened", None, None, ["l-3"])]
+
+
+@pytest.mark.parametrize("amount, currency", [
+    ("20", "for Jane Doe, card 4111 1111"), ("20", "usd "), ("NaN", "USD"), ("Infinity", "USD"), ("-20", "USD"), ("0", "USD"), ("20", None)])
+def test_a_refund_shows_its_amount_only_when_it_can_be_one(amount, currency):
+    done = [considered("c-a", 1, "a"), picked("p-a", 2, "a"), ran("x-a", 3, "a")]
+    (refund,) = explain([*done, later("l-1", 10, "refunded", amount=Decimal(amount), currency=currency)])["result"]["later"]
+    assert (refund["outcome"], refund["amount"], refund["currency"]) == ("refunded", None, None)
+
+
+def test_a_refund_amount_is_written_out_in_full():
+    done = [considered("c-a", 1, "a"), picked("p-a", 2, "a"), ran("x-a", 3, "a")]
+    (refund,) = explain([*done, later("l-1", 10, "refunded", amount=Decimal("1E+3"), currency="USDC")])["result"]["later"]
+    assert (refund["amount"], refund["currency"]) == ("1000", "USDC")
 
 
 def test_a_reported_switch_between_listed_options_names_both():

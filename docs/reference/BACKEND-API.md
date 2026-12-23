@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:bc0edf223cfd50de0b0e6de36c1b405894a7952d21e5de5cedf6831758cdf113"
-  "services/api/intelligence/": "sha256:28381019c49a0df7062d0fa6bc72bfec5876e0c8e1952de20bcf91a70ae1965e"
+  "services/api/intelligence/": "sha256:ad0ffe885fed06cc3a254c1ae13957bbebe38e1a5437fea3b1c998718f8c0f30"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:31b3e1f5adf5ef0811a1f3a22ef82e5c926aba085b550290cb755a1b50f4b719"
@@ -5611,8 +5611,8 @@ Agentic observability routers are mounted only when `AGENTIC_OBSERVABILITY_ENABL
 - A stated reason is `contradicted` only when nothing recorded before the report, by any agent of the session, could be what it meant and no steps were lost. Otherwise it is `unproven`.
 - A tracked agent's run belongs to the option that it names. One that names none belongs to the chosen option only when just one was chosen; otherwise the gap `executed_option_not_recorded` says so. A completed decision is not evidence that its option ran.
 - `asked_by` runs from the person to the agent that decided. When several agents could be the one above, the link between is `unknown`. A caller whose role may not read identities sees that person as `withheld`, and `evidence_count` leaves them out. No parameter widens this.
-- For a tracked agent, `reason` gives a verdict on a claim to have chosen the cheapest: `contradicted` only when its complete option list held a single option, so there was nothing to compare; otherwise `unproven`. Any other stated reason is `other` and `unproven`; its words are never repeated.
-- For a tracked agent, `permission` compares each payment with the recorded grant (`inside`, `outside` with `reasons`, or `unknown`). `result.later` lists what followed acceptance, refunds and reopening included, and `result.held` is `reopened` when accepted work was reopened. For an imported session `permission` is null and `later` is empty.
+- For a tracked agent, `reason` gives a verdict on a claim to have chosen the cheapest: `contradicted` only when its complete option list held a single option and at most one price was recorded, so there was nothing to compare; otherwise `unproven`. Any other stated reason is `other` and `unproven`; its words are never repeated.
+- For a tracked agent, `permission` compares each payment with the recorded grant (`inside`, `outside` with `reasons`, or `unknown`). `result.later` lists acceptance, refunds and reopening (a refund's `amount` and `currency` are null unless both are well formed), and `result.held` is `reopened` when accepted work was reopened. For an imported session `permission` is null and `later` is empty.
 - When not every fact was read, a missing decision is `state: unknown`, not `404`.
 - `POST /v1/experience360/frames` with `surfaceId: choice360` and subject `decision` (`agent/decision` or `agent/decision/run`, each part percent-encoded) serves tracked decisions only, never an imported session.
 
