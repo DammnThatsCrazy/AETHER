@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, secret_scan]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, secret_scan]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -109,6 +109,13 @@ checks:
     risk: high
     command: [python, scripts/validate_privacy_processing.py]
     runtime_budget_seconds: 10
+  # Secret scan: a committed credential can land in any file, so it runs in
+  # every fast and PR plan, not only behind path routing.
+  secret_scan:
+    owner: security
+    risk: high
+    command: [python, scripts/security/secret_scan.py]
+    runtime_budget_seconds: 20
   # Any frontend change can orphan a file, and any ledger change can strand an
   # allowlist row, so the reachability check also runs in every PR-lane plan.
   frontend_reachability:

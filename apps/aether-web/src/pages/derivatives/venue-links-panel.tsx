@@ -203,7 +203,7 @@ export function VenueLinksPanel() {
                       className="w-full h-28 rounded-md border border-border-default bg-surface-base px-3 py-2 text-xs font-mono text-text-primary focus:outline-none focus:ring-1 focus:ring-accent resize-y"
                       value={form.api_secret ?? ''}
                       onChange={set('api_secret')}
-                      placeholder="-----BEGIN PRIVATE KEY-----"
+                      placeholder="Paste the PEM key (BEGIN PRIVATE KEY …)"
                       autoComplete="off"
                       spellCheck={false}
                     />

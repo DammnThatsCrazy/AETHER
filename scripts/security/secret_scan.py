@@ -24,11 +24,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 # Paths where secret-looking strings are expected/allowed (examples, tests, docs).
+# Matched against "/" + the repo-relative path, so a top-level directory such as
+# tests/ or docs/ matches its "/tests/" or "/docs/" entry the same way a nested
+# one does (git ls-files gives paths with no leading slash).
 ALLOW_SUBSTRINGS = (
     ".example", "/test", "test_", "_test", "/tests/", "/docs/", "/_generated/",
     "mockServiceWorker.js", "package-lock.json", ".md", "generate_secrets.py",
-    "secret_scan.py", "/mocks/",
+    "secret_scan.py", "/mocks/", ".test.", ".spec.",
 )
+
+
+def is_allowed_path(rel: str) -> bool:
+    """True when a repo-relative path is a test, doc, example or generated file."""
+    anchored = "/" + rel.lstrip("/")
+    return any(s in anchored for s in ALLOW_SUBSTRINGS)
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----")),
@@ -45,7 +54,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # like `# example prod value` is still reported.
 PLACEHOLDER_RE = re.compile(
     r"(?i)(placeholder|change[-_]?me|change[-_]?in[-_]?prod(uction)?|test[-_]?vector|example|dummy|redacted"
-    r"|your[-_]?(api|secret|token|key)|x{6,}|\.\.\.)"
+    r"|your[-_]?(api|secret|token|key)|x{6,}|0{16,}|\.\.\.)"
 )
 
 
@@ -53,7 +62,7 @@ def tracked_text_files() -> list[Path]:
     out = subprocess.run(["git", "ls-files"], capture_output=True, text=True, cwd=ROOT)
     files: list[Path] = []
     for line in out.stdout.splitlines():
-        if not line or any(s in line for s in ALLOW_SUBSTRINGS):
+        if not line or is_allowed_path(line):
             continue
         p = ROOT / line
         try:

@@ -94,6 +94,15 @@ SYNTHETIC_FIXTURE_VALUES: frozenset[str] = frozenset({
     # aether-web onboarding snippet test: a fake publishable key proving the
     # React snippet embeds the full revealed key verbatim.
     "apiKey: 'pk_live_abcdefghijklmnopqrstuvwxyz'",
+    # Seeded commerce journey test: synthetic webhook secrets for the seed run.
+    'SECRET = "seed-shopify-webhook-secret"',
+    'SECRET = "whsec_seed_commerce_stripe"',
+    # Two-step settings test: the RFC 6238 documentation example TOTP seed.
+    'secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"',
+    # access-kit tests: synthetic keys and a session token for CLI test runs.
+    "API_KEY: 'attribution-key-for-tests'",
+    "API_KEY: 'communication-key-for-tests'",
+    "token: 'aether-session-after-code'",
 })
 
 
@@ -141,7 +150,7 @@ def _strict_scan() -> list[tuple[Path, int, str, str]]:
 
 def _canonically_allowed(path: Path) -> bool:
     """True iff the canonical scanner would skip this path outright."""
-    return any(s in str(path.relative_to(REPO_ROOT)) for s in _SCANNER.ALLOW_SUBSTRINGS)
+    return _SCANNER.is_allowed_path(str(path.relative_to(REPO_ROOT)))
 
 
 def test_canonical_secret_scan_passes() -> None:
@@ -195,3 +204,40 @@ def test_no_real_secrets_in_any_tracked_file() -> None:
         "SYNTHETIC_FIXTURE_VALUES entries no longer appear in any tracked file; "
         "remove them: " + ", ".join(stale)
     )
+
+
+
+# --- regression: the scanner's scope and placeholder rules ----------------------
+
+def test_top_level_test_and_doc_directories_are_excluded() -> None:
+    # git ls-files gives paths with no leading slash; tests/ and docs/ at the
+    # root must match like nested ones.
+    for rel in ("tests/unit/x.py", "docs/a.txt", "apps/web/src/a.test.tsx", "pkg/a.spec.ts"):
+        assert _SCANNER.is_allowed_path(rel), rel
+
+
+def test_production_code_paths_are_still_scanned() -> None:
+    for rel in ("services/api/main.py", "scripts/deploy.py", "packages/access-kit/src/agent-catalog.mjs",
+                "apps/aether-web/src/pages/settings/two-step-section.tsx", "contest/app.py"):
+        assert not _SCANNER.is_allowed_path(rel), rel
+
+
+def _matches(line: str) -> list[str]:
+    hits = []
+    for name, pat in _SCANNER.PATTERNS:
+        m = pat.search(line)
+        if m and not _SCANNER.PLACEHOLDER_RE.search(m.group(0)):
+            hits.append(name)
+    return hits
+
+
+def test_a_real_looking_secret_in_production_code_is_still_reported() -> None:
+    # Literals are assembled at runtime so this file holds no secret-shaped line.
+    assert _matches("API_KEY = " + '"ak_9f8e7d6c' + '5b4a39281706f5e4d3c2b1a0"') == ["generic_secret_assignment"]
+    assert _matches("-----BEGIN RSA PRIVATE KEY-----") == ["private_key_block"]
+    # A key that merely contains a few zeros is not a placeholder.
+    assert _matches("token = " + '"a0000b0000c0' + '000d0000e0000f0000"') == ["generic_secret_assignment"]
+
+
+def test_an_all_zero_placeholder_key_is_not_reported() -> None:
+    assert _matches("AETHER_API_KEY: 'ak_000000000000000000000000'") == []
