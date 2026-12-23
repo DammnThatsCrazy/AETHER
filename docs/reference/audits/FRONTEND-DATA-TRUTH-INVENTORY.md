@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:0637fa1adad8b33ef865ece94cf57ca6f5b65f90d8068942cc14d5a632d68e88"
+  "apps/aether-web/": "sha256:5bcccc4fdf24630a38dee38384ca15898668ad5fab01931962e7df35e4d0c756"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:6bb9b8bbe06cbe8bbed3489f37263400de3cdcdebeb74174b2c083905ad64c17"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -132,6 +132,12 @@ Case files (`features/case-files/`) read `/v1/choice360/case-files` and
 `/v1/choice360/shared/{release_ref}`. Whether the seal checks, who the person is and how
 often a file was opened are the server's; the client only puts them in words. A file whose
 seal could not be checked says so and is not called unchanged.
+
+Ghost Market (`features/ghost-market/`, `/explore?view=ghosts`) reads
+`/v1/choice360/ghosts` and `/v1/choice360/ghosts/sessions`. Which option was used, dropped
+or blocked, the reason, the counts and whether an option was observed are the server's.
+The client puts them in words, sizes the bars from the counts and says when not everything
+was read. It never adds a person's own sessions to the workspace's numbers.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The

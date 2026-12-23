@@ -5,12 +5,14 @@ import copy
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from actions.agent_sessions import routes
+from intelligence.agent_choice import ghost_routes
 from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 
@@ -39,6 +41,7 @@ def client():
         return await call_next(request)
 
     app.include_router(routes.router)
+    app.include_router(ghost_routes.router)
     return TestClient(app)
 
 
@@ -310,3 +313,39 @@ def test_the_routes_exist_only_when_the_flag_is_on(enabled):
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "services" / "api", env=env,
                           capture_output=True, text=True, timeout=240)
     assert done.stdout.strip().splitlines()[-1:] == [str(enabled)], done.stderr[-800:]
+
+
+GHOSTS = "/v1/choice360/ghosts/sessions"
+
+
+@pytest.fixture
+def imports_on(monkeypatch):
+    monkeypatch.setattr(ghost_routes.settings, "agent_session_import", SimpleNamespace(enabled=True))
+
+
+def test_a_person_sees_what_their_own_sessions_dropped_and_nobody_elses(client, raw, imports_on):
+    assert upload(client, raw(["FAIL pytest", "ls"])).status_code in (200, 201)
+    mine = client.get(GHOSTS).json()
+    assert (mine["sessions"], mine["more"], mine["trust"]) == (1, False, "reported_not_verified")
+    assert [(g["kind"], g["known"]) for g in mine["ghosts"]] == [("tried", "observed")]
+    assert mine["gaps"]
+    act_as(client, user_id="p-2")
+    assert client.get(GHOSTS).json()["sessions"] == 0
+    act_as(client, user_id=None)
+    assert client.get(GHOSTS).status_code == 403
+
+
+def test_only_the_newest_sessions_are_read_and_it_says_so(client, raw, monkeypatch, imports_on):
+    monkeypatch.setattr(ghost_routes, "MAX_SESSIONS", 1)
+    for name in ("s-1", "s-2"):
+        upload(client, raw(["ls"], session_id=name))
+    seen = client.get(GHOSTS).json()
+    assert (seen["sessions"], seen["more"]) == (1, True)
+
+
+def test_a_long_session_is_read_from_its_end_and_it_says_so(client, raw, monkeypatch, imports_on):
+    upload(client, raw(["FAIL pytest", "ls", "FAIL mypy", "ls"]))
+    assert [g["option"] for g in client.get(GHOSTS).json()["ghosts"]] == ["Bash: mypy", "Bash: pytest"]
+    monkeypatch.setattr(ghost_routes, "MAX_WORK", 1)
+    seen = client.get(GHOSTS).json()
+    assert ([g["option"] for g in seen["ghosts"]], seen["more"]) == (["Bash: mypy"], True)

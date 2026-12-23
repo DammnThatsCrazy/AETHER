@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:ba30afe1e56be00f633cd36645a64997474a4c902564cdaf4118ea05be827baf"
+  "services/api/actions/": "sha256:f6db92f310a13dbacfadee41c9615d683f542538b0a3f1f19d17063bba5c75ca"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:166ad10b81a43ccbfabff89525a4b0e6dc40aaf551e8774b66a244425c120808"
+  "services/api/governance/": "sha256:152a2d57e9022974778c40f49d1ee877116da74aa774983ddf86f7a8ffbb411c"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:7f37eab629aafdf581a11f8bb9eb91654f2f372df7c7543f9663a8fc57957785"
-  "services/api/intelligence/": "sha256:2a2c012970f572a47680a3a11bd48a6230373301dcdf5c2058e5b5008ae555b6"
+  "services/api/intelligence/": "sha256:d3a19b7ebd10bc240b14fb24af465abe80a81b8ac651a8ea87110125d2946d16"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9019e27c040aaf716da79e44e649904ae5c4ac8e129942409e10292ff1d52b15"
@@ -5706,6 +5706,22 @@ A case file keeps one tracked decision as it was explained at one moment. The se
 - The sealed text does not hold the ID of the person the agent worked for, and a decision that has that ID anywhere else is not sealed. Only that ID is looked for: another name or address of the person, typed into an option's name, stays. The text holds a commitment: a hash of a random salt and the person's ID. The ID and salt are beside the text, so an erasure removes them and the seal still checks. An erasure also ends every earlier release of the file, and it counts for a file that is being sealed while it runs. The person who sealed or released a file is named in the audit log only. An erasure does not replace that entry: the audit log is kept as it was written.
 - Each opening is written to the owner's audit log before anything is shown (`choice360.case_file_read` inside the tenant, `choice360.case_file_opened` outside). If that fails, the answer is `503 case_file_log_unavailable`. The entry for an outside opening names the release, not the reader's user ID or network address.
 - To anybody but the named person, a release does not exist: every such answer is the same `404 not_found`, as it is once the release or its workspace has ended. Outside, a changed file is `409 seal_broken` and an unchecked one `503 seal_unchecked`; neither shows content. There is no download.
+
+#### Ghost Market
+
+Behind the same `CHOICE360_ENABLED`. Both routes only read, and their answers are never added up.
+
+| Route | What it answers | Needs |
+| --- | --- | --- |
+| `GET /v1/choice360/ghosts` | What the workspace's tracked agents could see and did not use. `option`, `kind` (`passed_over`, `blocked`, `tried`), `agent`, `from`, `to` and `limit` (default 50, at most 500) narrow it | `agent:manage` |
+| `GET /v1/choice360/ghosts/sessions` | The same for the caller's own imported sessions | `read`, signed-in person |
+
+- A ghost is an option on a decision's recorded list that was not used in the end: `passed_over`, `blocked` (a rule stopped it; `rule` names it) or `tried` (it failed, or the agent left it for another). It stands beside `winner`, the option that was used last, or null. `reason` is a known category, `other` for an agent's own words, which are never repeated, or null when none is recorded. While the agent has not decided, nothing is a ghost; `decisions.not_settled` counts these.
+- `options` counts each option's decisions as used and by kind of ghost. `empty_ground` holds the tasks that no recorded option completed, `failed` or without a recorded end (`no_result`), grouped by `missing_capability` where it was recorded and null where it was not.
+- `window` is what was read: 30 days up to the newest recorded fact unless `from` and `to` say otherwise. At most 20,000 facts are read; past that `source_truncated` is true. `from` that is not before `to` is `422 window_invalid`. If the facts cannot be read the answer is `503 facts_unavailable`.
+- With `option`, `asked.state` is `observed`, `not_observed` or, when not everything was read, `unknown`. Another workspace's agents are never read, so `not_observed` does not show that nobody dropped the option.
+- In own sessions each ghost is `observed` or `claimed` (only the agent says that it considered the tool), counted apart as `recorded` and `claimed`, with the sessions' `gaps`. The newest sessions are read first, at most 50 and within a fixed amount of work; `more` says that some were left out.
+- No answer names a person or an amount. Everything is reported by agents and not verified.
 
 Three alerts appear in the in-app inbox (`category: agent-choice`). They report and never block, and nothing is published, so no email, phone or webhook delivery can start from one. Each has `evidence`, a `link` to it and `unknown`: what nobody knows.
 

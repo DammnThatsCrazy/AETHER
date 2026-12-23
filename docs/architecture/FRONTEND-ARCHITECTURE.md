@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:1c5b583e54a187e5674fcb740614fb31e81b010bc42e7fc7806b1eb47cb5dc7a"
+  "apps/aether-web/src/": "sha256:03d548558f85e9b92a3c43464b7ff34e198d0c4ada22f4422a2bd29b8518ceee"
   "apps/kyber-web/src/": "sha256:3a17b44bed0713502380cbd2fb2a74716eeef21e8e65c7d6f7803a88aaab4858"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -367,6 +367,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=trace              → journey-scoped trace: flow, globe and replay
 /explore?view=advanced           → the full graph explorer (canvas, lenses, query builder, snapshots)
 /explore?view=flight&session={ref} → the Flight Recorder for one imported agent session
+/explore?view=ghosts[&option=…]        → Ghost Market: what agents could use and did not
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -473,6 +474,15 @@ the person did is taken off the page until it can be checked again. The admin se
 ceiling and the smallest group that can be named under Settings, Security & Governance
 (`pages/settings/people-rule-block.tsx`). Where `CHOICE360_ENABLED` is off, the page
 says that the decision is not available and the setting is absent.
+
+Ghost Market (`features/ghost-market`, `/explore?view=ghosts`) lists the options that
+agents could see and did not use, each beside the one that was used and with its
+recorded reason or `unknown`, and the tasks that nothing on record completed. In its
+bars only what was used is solid; each kind of ghost is hollow with its own edge, and
+the numbers stand beside them. The filters are in the address, so a view can be linked
+to. Asking for one option answers observed, not observed or unknown. The person's own
+imported sessions stand in a section of their own and are never added to the
+workspace's numbers. It is reached from Choice 360 and from the agent city.
 
 A person who may write can seal a tracked agent's decision from there. `/case-files`
 (development only, `features/case-files`) lists the workspace's sealed files, and

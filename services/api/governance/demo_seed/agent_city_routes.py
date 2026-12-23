@@ -42,8 +42,9 @@ def _stories(company: Company) -> list[dict[str, Any]]:
     if not (settings.choice360.enabled and (telemetry.enabled or telemetry.registry_enabled)):
         return []
     return [{"key": story.key, "title": story.title, "question": story.question, "answer": story.answer,
-             "decision": {"ref": story.decision_id, "agent": story.agent_ref, "run": story.run_id}}
-            for story in STORIES if story.lens == "choice360" and story.company == company.key]
+             "decision": {"ref": story.decision_id, "agent": story.agent_ref, "run": story.run_id} if story.decision_id else None,
+             "ghosts": {"option": story.option} if story.option else None}
+            for story in STORIES if story.lens in ("choice360", "ghost_market") and story.company == company.key]
 
 
 @router.get("")

@@ -189,4 +189,10 @@ describe('Agent city', () => {
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/visitor@|Harborlight/);
   });
+
+  it('opens a story about a dropped option in Ghost Market', async () => {
+    body = { ...CITY, stories: [{ key: 'default', title: 'The invisible default', question: 'Why?', answer: 'A rule.', decision: null, ghosts: { option: 'copperline' } }] };
+    await open();
+    expect(screen.getByRole('link', { name: 'Look at the evidence' })).toHaveAttribute('href', '/explore?view=ghosts&option=copperline');
+  });
 });
