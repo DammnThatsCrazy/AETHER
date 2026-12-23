@@ -517,6 +517,7 @@ async def _run_completeness_planes(
             "agent_correlation_records",
             "agent_communication_records",
             "agent_session_records",
+            "agent_case_files",
             "ai_visibility_records",
             "work_evidence_records",
             "intelligence_subject_findings",

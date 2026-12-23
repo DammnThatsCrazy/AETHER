@@ -1455,6 +1455,8 @@ def create_app() -> FastAPI:
     if settings.choice360.enabled:
         from intelligence.agent_choice.routes import router as choice360_router
         app.include_router(choice360_router)
+        from intelligence.agent_choice.case_file_routes import router as case_file_router
+        app.include_router(case_file_router)
 
     if settings.agent_city.enabled:
         from governance.demo_seed.agent_city_routes import router as agent_city_router

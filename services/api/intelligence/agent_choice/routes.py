@@ -51,16 +51,16 @@ class PeopleRuleBody(BaseModel):
     group_floor: int = Field(ge=people_rule.MIN_GROUP, le=10_000)
 
 
-def _refuse(status: int, code: str, **more: Any) -> HTTPException:
+def refuse(status: int, code: str, **more: Any) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, **more})
 
 
-async def _rules(tenant_id: str) -> people_rule.PeopleRules:
+async def people_rules_or_refuse(tenant_id: str) -> people_rule.PeopleRules:
     try:
         return await people_rule.people_rules(tenant_id)
     except Exception as error:  # noqa: BLE001 - an unread rule must not become a wider one
         logger.warning("choice360 people rule unavailable (%s)", type(error).__name__)
-        raise _refuse(503, "people_rule_unavailable") from error
+        raise refuse(503, "people_rule_unavailable") from error
 
 
 async def _log(request: Request, event_type: str, *, resource_id: str, action: str, metadata: dict[str, Any]) -> None:
@@ -73,10 +73,10 @@ async def _log(request: Request, event_type: str, *, resource_id: str, action: s
             ip_address=actor.ip_address, user_agent=actor.user_agent, metadata=metadata)
     except Exception as error:  # noqa: BLE001
         logger.warning("choice360 could not write its audit entry (%s)", type(error).__name__)
-        raise _refuse(503, "people_log_unavailable") from error
+        raise refuse(503, "people_log_unavailable") from error
 
 
-async def _may_read_people(request: Request, decision_ref: str) -> bool:
+async def may_read_people(request: Request, decision_ref: str) -> bool:
     """Whether the caller's own role may read identities in this tenant."""
     actor = tenant_actor(request)
     decision = await access_control.evaluate(
@@ -91,17 +91,17 @@ async def _from_session(request: Request, decision_ref: str, as_of: Optional[dat
     require_permission(request, "read")
     person_id = signed_in_person(request.state.tenant)
     if person_id is None:
-        raise _refuse(403, "person_required")
+        raise refuse(403, "person_required")
     named = _SESSION_DECISION.fullmatch(decision_ref)
     if named is None:
-        raise _refuse(422, "decision_ref_invalid")
+        raise refuse(422, "decision_ref_invalid")
     row = None
     if settings.agent_session_import.enabled:
         row = await AgentSessionStore().get(tenant_id, person_id, named[1], now=datetime.now(timezone.utc))
     run = read_run(row, as_of=as_of) if row is not None else None
     decision = session_decision(run, decision_ref) if run else None
     if decision is None:
-        raise _refuse(404, "not_found")
+        raise refuse(404, "not_found")
     return {"decision": decision, "source_truncated": False, "arrivals": run["knowledge"]["arrivals"]}
 
 
@@ -115,23 +115,23 @@ async def _from_agent(
     require_permission(request, "agent:manage")
     if as_of is not None:
         # The agent's facts do not say when Aether learned them.
-        raise _refuse(422, "as_of_not_supported")
+        raise refuse(422, "as_of_not_supported")
     telemetry = settings.external_agent_telemetry
     if not (telemetry.enabled or telemetry.registry_enabled):
-        raise _refuse(404, "not_found")
-    rules = await _rules(tenant_id)
+        raise refuse(404, "not_found")
+    rules = await people_rules_or_refuse(tenant_id)
     try:
         people = people_rule.settle(asked, rules)
     except people_rule.AboveCeiling as error:
-        raise _refuse(403, "people_above_ceiling", people_ceiling=rules.ceiling) from error
+        raise refuse(403, "people_above_ceiling", people_ceiling=rules.ceiling) from error
     if people == "full" and signed_in_person(request.state.tenant) is None:
-        raise _refuse(403, "person_required")
+        raise refuse(403, "person_required")
     detail, truncated = await load_decision_detail(tenant_id, agent_ref, decision_ref, run_id=run_id)
     if detail is None:
-        raise _refuse(404, "not_found")
+        raise refuse(404, "not_found")
     if people == "full":
         await _log(request, "choice360.people_full_read", resource_id=decision_ref, action="read", metadata={"agent": agent_ref})
-    may_read = people != "groups" and await _may_read_people(request, decision_ref)
+    may_read = people != "groups" and await may_read_people(request, decision_ref)
     decision = tracked_decision(detail, show_people=may_read)
     group = journey = None
     if detail["envelope"] is not None and people != "work_only":
@@ -142,7 +142,9 @@ async def _from_agent(
             journey = await people_rule.person_journey(
                 tenant_id, person, may_read=may_read, own_grant=detail["own_grant"], decided_at=decision["decided_at"])
     return {"decision": decision, "source_truncated": truncated, "arrivals": [],
-            "people": people, "people_ceiling": rules.ceiling, "group": group, "journey": journey}
+            "people": people, "people_ceiling": rules.ceiling, "group": group, "journey": journey,
+            "can_seal": decision["state"] == "available" and request.state.tenant.has_permission("write")
+                        and signed_in_person(request.state.tenant) is not None}
 
 
 @router.get("/decisions/{decision_ref}")
@@ -156,9 +158,9 @@ async def read_decision(
 ) -> dict[str, Any]:
     if agent is None:
         if people is not None:
-            raise _refuse(422, "people_not_supported")
+            raise refuse(422, "people_not_supported")
         found = {**await _from_session(request, decision_ref, as_of),
-                 "people": "work_only", "people_ceiling": None, "group": None, "journey": None}
+                 "people": "work_only", "people_ceiling": None, "group": None, "journey": None, "can_seal": False}
     else:
         found = await _from_agent(request, decision_ref, agent, run, as_of, people)
     # Nothing here was checked by Aether: a session file or an agent's own reports say it.
@@ -174,7 +176,7 @@ def _rule_answer(request: Request, rules: people_rule.PeopleRules) -> dict[str, 
 @router.get("/people")
 async def read_people_rule(request: Request) -> dict[str, Any]:
     require_permission(request, "read")
-    return _rule_answer(request, await _rules(active_tenant_id(request)))
+    return _rule_answer(request, await people_rules_or_refuse(active_tenant_id(request)))
 
 
 @router.put("/people")
@@ -184,7 +186,7 @@ async def change_people_rule(request: Request, body: PeopleRuleBody) -> dict[str
     require_permission(request, "consent:manage")
     person_id = signed_in_person(request.state.tenant)
     if person_id is None:
-        raise _refuse(403, "person_required")
+        raise refuse(403, "person_required")
     rules = people_rule.PeopleRules(body.ceiling, body.group_floor)
     await _log(request, "choice360.people_rule_changed", resource_id=tenant_id, action="update",
                metadata={"ceiling": rules.ceiling, "group_floor": rules.group_floor})

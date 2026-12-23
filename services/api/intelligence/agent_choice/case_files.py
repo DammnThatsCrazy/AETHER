@@ -1,0 +1,249 @@
+"""Sealed case files: one explained decision, kept as it was.
+
+``agent_case_files`` holds one row per file. ``content`` is the exact text that was
+sealed, ``digest`` its SHA-256. The digest is also in the audit entry written when the
+file was sealed, so a change to the row alone shows (``seal_of``). A seal shows that
+the file is as it was. It does not show that the agent's report was true.
+
+The sealed text never names the person the decision was for. It holds a commitment,
+SHA-256 of a random salt and the person's ID. The ID and the salt are beside it, so
+both can be hidden or erased and the seal still checks.
+
+``agent_case_file_releases`` holds one row per release to one named outside person.
+A release that began before the file's person was erased is over.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any, Iterable, Literal, Optional
+
+from governance.security.repositories import SecurityAuditEventRepository, _ScopedRepo
+from repositories.repos import UserRepository, canonical_utc_timestamp
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.case_files")
+
+TABLE = "agent_case_files"
+RELEASES = "agent_case_file_releases"
+SCHEMA = "aether.case-file.v1"
+SEALED, OPENED = "choice360.case_file_sealed", "choice360.case_file_opened"
+MAX_FILES = 1000            # per workspace
+MAX_OPEN_RELEASES = 20      # per file
+MAX_LISTED = 50
+_MAX_OPENINGS = 1000
+_PAGE = 200
+
+Seal = Literal["intact", "changed", "unchecked"]
+
+
+class OnHold(Exception):
+    """A legal hold covers this file, so it cannot be deleted."""
+
+
+class CaseFileRepository(_ScopedRepo):
+    def __init__(self) -> None:
+        super().__init__(TABLE)
+
+
+class CaseFileReleaseRepository(_ScopedRepo):
+    def __init__(self) -> None:
+        super().__init__(RELEASES)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _stamp(moment: datetime) -> str:
+    return canonical_utc_timestamp(moment)
+
+
+def digest_of(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _commitment(salt: str, person_ref: str) -> str:
+    return digest_of(f"{salt}\n{person_ref}")
+
+
+def address(email: str) -> str:
+    return email.strip().casefold()
+
+
+# ── Sealing ──────────────────────────────────────────────────────────────────
+
+def compose(tenant_id: str, *, agent_ref: str, run_id: Optional[str], decision: dict[str, Any], truncated: bool,
+            person_ref: Optional[str]) -> dict[str, Any]:
+    """The row for a new file. ``decision`` must already be without the person."""
+    salt = secrets.token_hex(16) if person_ref else None
+    sealed_at = _stamp(_now())
+    text = json.dumps({
+        "schema": SCHEMA, "sealed_at": sealed_at, "decision": decision,
+        "scope": {"agent": agent_ref, "run": run_id, "all_facts_read": not truncated,
+                  "person": "withheld" if person_ref else "not_recorded", "read_with": ["agent:manage"]},
+        "person_commitment": _commitment(salt, person_ref) if salt and person_ref else None,
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return {"id": secrets.token_hex(16), "tenant_id": tenant_id, "sealed_at": sealed_at, "content": text, "digest": digest_of(text),
+            "agent_ref": agent_ref, "decision_ref": decision["decision_ref"],
+            "person_ref": person_ref, "person_salt": salt, "person_erased_at": None}
+
+
+async def keep(row: dict[str, Any], audit_event_id: str) -> dict[str, Any]:
+    """Store a sealed file. A person erased meanwhile is not kept in it."""
+    from governance.consent.erasure_fence import erasure_fences_event
+
+    kept = await CaseFileRepository().insert(row["id"], {**row, "audit_event_id": audit_event_id})
+    person_ref = row["person_ref"]
+    if person_ref:
+        try:
+            erased = await erasure_fences_event(row["tenant_id"], user_id=person_ref, anonymous_id=person_ref, received_at=row["sealed_at"])
+        except Exception:
+            await CaseFileRepository().delete(row["id"])
+            raise
+        if erased:
+            kept = await _forget(kept)
+    return kept
+
+
+async def is_full(tenant_id: str) -> bool:
+    return await CaseFileRepository().count({"tenant_id": tenant_id}) >= MAX_FILES
+
+
+# ── Reading ──────────────────────────────────────────────────────────────────
+
+async def find(tenant_id: str, file_ref: str) -> Optional[dict[str, Any]]:
+    row = await CaseFileRepository().find_by_id(file_ref)
+    return row if row and row.get("tenant_id") == tenant_id else None
+
+
+async def newest(tenant_id: str) -> list[dict[str, Any]]:
+    return await CaseFileRepository().find_many(filters={"tenant_id": tenant_id}, limit=MAX_LISTED, sort_by="sealed_at")
+
+
+async def seal_of(row: dict[str, Any]) -> Seal:
+    """Whether the file is as it was sealed. ``unchecked`` when the audit entry is missing or cannot be read."""
+    if digest_of(row["content"]) != row["digest"]:
+        return "changed"
+    if row["person_ref"] and _commitment(row["person_salt"] or "", row["person_ref"]) != content_of(row).get("person_commitment"):
+        return "changed"
+    try:
+        entry = await SecurityAuditEventRepository().find_by_id(row["audit_event_id"])
+    except Exception as error:  # noqa: BLE001 - not being able to look is not a broken seal
+        logger.warning("case file seal could not be checked (%s)", type(error).__name__)
+        return "unchecked"
+    if entry is None:
+        return "unchecked"
+    same = (entry.get("tenant_id"), entry.get("event_type"), entry.get("resource_id"), (entry.get("metadata") or {}).get("digest"))
+    return "intact" if same == (row["tenant_id"], SEALED, row["id"], row["digest"]) else "changed"
+
+
+def content_of(row: dict[str, Any]) -> dict[str, Any]:
+    """The sealed content, or nothing where it was damaged beyond reading."""
+    try:
+        content = json.loads(row["content"])
+    except ValueError:
+        return {}
+    return content if isinstance(content, dict) else {}
+
+
+def person_of(row: dict[str, Any], *, show: bool) -> dict[str, Any]:
+    if row["person_erased_at"]:
+        return {"state": "erased", "ref": None}
+    if not row["person_ref"]:
+        return {"state": "not_recorded", "ref": None}
+    return {"state": "known", "ref": row["person_ref"]} if show else {"state": "withheld", "ref": None}
+
+
+async def _on_hold(row: dict[str, Any]) -> bool:
+    from shared.storage.lifecycle import StorageLifecycle
+
+    # Without a named person, any hold on this kind of file covers it.
+    return await StorageLifecycle().active_hold(row["tenant_id"], TABLE, row["person_ref"]) is not None
+
+
+async def remove(row: dict[str, Any]) -> None:
+    if await _on_hold(row):
+        raise OnHold
+    # The file first: without it no release of it opens.
+    await CaseFileRepository().delete(row["id"])
+    for release in await releases_of(row):
+        await CaseFileReleaseRepository().delete(release["id"])
+
+
+# ── Releases ─────────────────────────────────────────────────────────────────
+
+def release_state(release: dict[str, Any], file: dict[str, Any]) -> Literal["open", "expired", "withdrawn"]:
+    erased_at = file["person_erased_at"]
+    if release["withdrawn_at"] or (erased_at and release["released_at"] <= erased_at):
+        return "withdrawn"
+    return "open" if release["expires_at"] > _stamp(_now()) else "expired"
+
+
+async def releases_of(file: dict[str, Any]) -> list[dict[str, Any]]:
+    return await _all(CaseFileReleaseRepository(), {"tenant_id": file["tenant_id"], "file_ref": file["id"]})
+
+
+async def release(file: dict[str, Any], release_ref: str, *, email: str, days: int, show_person: bool) -> dict[str, Any]:
+    now = _now()
+    return await CaseFileReleaseRepository().insert(release_ref, {
+        "tenant_id": file["tenant_id"], "file_ref": file["id"], "email": address(email), "show_person": show_person,
+        "released_at": _stamp(now), "expires_at": _stamp(now + timedelta(days=days)), "withdrawn_at": None})
+
+
+async def withdraw(release_row: dict[str, Any]) -> None:
+    if not release_row["withdrawn_at"]:
+        await CaseFileReleaseRepository().update(release_row["id"], {"withdrawn_at": _stamp(_now())})
+
+
+async def openings(release_row: dict[str, Any]) -> dict[str, Any]:
+    """How often it was opened, from the audit log: every opening is there before it shows anything."""
+    entries = await SecurityAuditEventRepository().find_many(filters={
+        "tenant_id": release_row["tenant_id"], "event_type": OPENED, "resource_id": release_row["id"]}, limit=_MAX_OPENINGS)
+    return {"openings": len(entries), "last_opened_at": max((entry["created_at"] for entry in entries), default=None)}
+
+
+async def for_outside_person(release_ref: str, *, user_id: str, tenant_id: str) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
+    """The open release and its file, when this signed-in person is the one it names."""
+    found = await CaseFileReleaseRepository().find_by_id(release_ref)
+    user = await UserRepository().find_by_id(user_id)
+    if not found or not user or user.get("tenant_id") != tenant_id:
+        return None
+    if user.get("status") != "active" or user.get("membership_status", "active") != "active" or user.get("email_verified") is not True:
+        return None
+    if address(str(user.get("email") or "")) != found["email"]:
+        return None
+    file = await find(found["tenant_id"], found["file_ref"])
+    if file is None or release_state(found, file) != "open":
+        return None
+    return found, file
+
+
+# ── Erasure ──────────────────────────────────────────────────────────────────
+
+async def _all(repo: _ScopedRepo, filters: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = await repo.find_many(filters=filters, limit=_PAGE, offset=len(rows))
+        rows += page
+        if len(page) < _PAGE:
+            return rows
+
+
+async def _forget(row: dict[str, Any]) -> dict[str, Any]:
+    return await CaseFileRepository().update(row["id"], {
+        "person_ref": None, "person_salt": None, "person_erased_at": _stamp(_now())})
+
+
+async def erase_subject(tenant_id: str, refs: Iterable[str]) -> int:
+    """Remove who a file was about, which ends its releases, and every release to an erased address."""
+    changed = 0
+    for ref in sorted(set(refs)):
+        for row in await _all(CaseFileRepository(), {"tenant_id": tenant_id, "person_ref": ref}):
+            await _forget(row)
+            changed += 1
+        for row in await _all(CaseFileReleaseRepository(), {"tenant_id": tenant_id, "email": address(ref)}):
+            changed += await CaseFileReleaseRepository().delete(row["id"])
+    return changed
