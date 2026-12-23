@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:5bcccc4fdf24630a38dee38384ca15898668ad5fab01931962e7df35e4d0c756"
+  "apps/aether-web/": "sha256:9829645725f2b8a366a4844e9757fa617c2aca7e65e81e157b1997c0a0eb81a4"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:6bb9b8bbe06cbe8bbed3489f37263400de3cdcdebeb74174b2c083905ad64c17"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -138,6 +138,12 @@ Ghost Market (`features/ghost-market/`, `/explore?view=ghosts`) reads
 or blocked, the reason, the counts and whether an option was observed are the server's.
 The client puts them in words, sizes the bars from the counts and says when not everything
 was read. It never adds a person's own sessions to the workspace's numbers.
+
+Agent Weather (`features/agent-weather/`, `/explore?view=weather`) reads
+`/v1/choice360/weather` and `/v1/choice360/weather/sessions`. Which tasks used a version,
+how each ended and what is unknown are the server's. The client places the tasks on a
+time line, turns the counts into shares of their own group and says that a difference is
+no proof of a reason.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The

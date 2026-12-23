@@ -8,7 +8,7 @@ export type Kind = (typeof KINDS)[number];
 const marketSchema = z.object({
   window: z.object({ start: z.string().nullable(), end: z.string().nullable() }),
   source_truncated: z.boolean(),
-  asked: z.object({ option: z.string(), state: z.enum(['observed', 'not_observed', 'unknown']), decisions: z.number() }).nullable(),
+  asked: z.object({ option: z.string(), agent: z.string().nullable(), state: z.enum(['observed', 'not_observed', 'unknown']), decisions: z.number() }).nullable(),
   decisions: z.object({ read: z.number(), settled: z.number(), not_settled: z.number() }),
   agents: z.array(z.string()),
   options: z.array(z.object({ name: z.string(), used: z.number(), passed_over: z.number(), blocked: z.number(), tried: z.number() })),
@@ -25,7 +25,7 @@ const marketSchema = z.object({
       reason: z.string().nullable(), failed: z.number(), no_result: z.number(),
       tasks: z.array(z.object({
         task: z.string(), agent: z.string().nullable(), run: z.string().nullable(), at: z.string().nullable(),
-        state: z.enum(['failed', 'no_result']), options: z.array(z.string()), decision_ref: z.string(),
+        state: z.enum(['failed', 'no_result']), options: z.array(z.string()), options_total: z.number(), decision_ref: z.string(),
       })),
     })),
   }),
@@ -48,7 +48,7 @@ export type SessionGhosts = z.infer<typeof sessionsSchema>;
 /** Ghost Market, for one option when one is given. */
 export const ghostsOf = (option?: string) => `/explore?${new URLSearchParams({ view: 'ghosts', ...(option ? { option } : {}) })}`;
 
-async function allowed<T>(read: Promise<T>): Promise<T | 'not_allowed'> {
+export async function allowed<T>(read: Promise<T>): Promise<T | 'not_allowed'> {
   try {
     return await read;
   } catch (error) {

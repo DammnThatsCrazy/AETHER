@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from actions.agent_sessions import routes
-from intelligence.agent_choice import ghost_routes
+from intelligence.agent_choice import ghost_routes, weather_routes
 from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 
@@ -42,6 +42,7 @@ def client():
 
     app.include_router(routes.router)
     app.include_router(ghost_routes.router)
+    app.include_router(weather_routes.router)
     return TestClient(app)
 
 
@@ -349,3 +350,16 @@ def test_a_long_session_is_read_from_its_end_and_it_says_so(client, raw, monkeyp
     monkeypatch.setattr(ghost_routes, "MAX_WORK", 1)
     seen = client.get(GHOSTS).json()
     assert ([g["option"] for g in seen["ghosts"]], seen["more"]) == (["Bash: mypy"], True)
+
+
+def test_a_person_sees_the_program_versions_of_their_own_sessions(client, raw, imports_on):
+    for name in ("s-1", "s-2"):
+        upload(client, raw(["FAIL pytest", "ls"], session_id=name))
+    seen = client.get("/v1/choice360/weather/sessions").json()
+    assert (seen["sessions"], seen["more"], seen["trust"]) == (2, False, "reported_not_verified")
+    rows = {row["kind"]: (row["sessions"], row["calls"], row["failed_calls"]) for row in seen["dependencies"]}
+    assert rows == {"program": (2, 4, 2), "model": (2, 4, 2)}
+    act_as(client, user_id="p-2")
+    assert client.get("/v1/choice360/weather/sessions").json()["sessions"] == 0
+    act_as(client, user_id=None)
+    assert client.get("/v1/choice360/weather/sessions").status_code == 403

@@ -97,12 +97,15 @@ def test_three_agents_keep_the_old_price_after_the_correction():
 
 
 def test_each_story_names_a_real_company_and_a_recorded_decision_or_waits_for_its_lens():
-    assert [s.key for s in STORIES if s.lens is not None] == ["payment", "default", "liar", "unseen", "overreach"]
+    assert [s.key for s in STORIES if s.lens is not None] == ["payment", "update", "default", "liar", "unseen", "overreach"]
     assert len(STORIES) == 7 and all(s.question.endswith("?") and s.answer for s in STORIES)
     for story in STORIES:
         assert story.company in KEYS
         if story.lens == "ghost_market":
             assert story.option == "copperline"
+        elif story.lens == "agent_weather":
+            kind, name, version = story.change
+            assert kind == "provider" and of(story.company, "agent_tool_invocation_observed", toolName=name, providerVersion=version)
         elif story.lens:
             assert of(story.company, "agent_decision_started", agentId=story.agent_ref,
                       decisionId=story.decision_id, runId=story.run_id)

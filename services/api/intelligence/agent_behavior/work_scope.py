@@ -131,10 +131,9 @@ class WorkLinks:
         # Fully scoped facts first, so an unscoped one is placed against them all.
         for f in sorted(facts, key=lambda f: sum(part is None for part in scope_of(f))):
             matches = [g for g in groups if any(self.same_work(f, other) for other in g)]
-            joins = [g for g in matches if any(self.linked(f, other) for other in g)]
             if len(matches) == 1:
                 matches[0].append(f)
-            elif matches and len(joins) == len(matches):
+            elif matches and all(any(self.linked(f, other) for other in g) for g in matches):
                 merged = [x for g in matches for x in g] + [f]
                 groups = [g for g in groups if g not in matches] + [merged]
             else:

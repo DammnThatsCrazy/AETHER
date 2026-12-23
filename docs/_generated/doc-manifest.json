@@ -2595,6 +2595,32 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_L4_AGENT_WEATHER_PLAN.md",
+      "title": "Agent Weather — Slice L4 Implementation Plan",
+      "slug": "plans/agent-attribution-l4-agent-weather-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_L5_PARALLEL_WORLDS_PLAN.md",
+      "title": "Parallel Worlds — Slice L5 Implementation Plan",
+      "slug": "plans/agent-attribution-l5-parallel-worlds-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md",
       "title": "Whose Work Is It — Milestone 1 Implementation Plan",
       "slug": "plans/agent-attribution-milestone-1-plan",

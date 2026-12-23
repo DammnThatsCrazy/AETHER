@@ -24,8 +24,8 @@ const MARKET = {
     ghost('copperline', 'tried', { decision_ref: 'd-3', reason: 'failed', winner: null }),
   ],
   empty_ground: { failed: 1, no_result: 1, groups: [{ reason: null, failed: 1, no_result: 1, tasks: [
-    { task: 't-9', agent: 'buyer', run: 'r-9', at: '2026-03-06T09:00:00Z', state: 'failed', options: ['copperline'], decision_ref: 'd-9' },
-    { task: 't-8', agent: 'payer', run: 'r-8', at: '2026-03-05T09:00:00Z', state: 'no_result', options: ['relaybox'], decision_ref: 'd-8' }] }] },
+    { task: 't-9', agent: 'buyer', run: 'r-9', at: '2026-03-06T09:00:00Z', state: 'failed', options: ['copperline'], options_total: 1, decision_ref: 'd-9' },
+    { task: 't-8', agent: 'payer', run: 'r-8', at: '2026-03-05T09:00:00Z', state: 'no_result', options: ['relaybox'], options_total: 7, decision_ref: 'd-8' }] }] },
 };
 const SESSIONS = {
   trust: 'reported_not_verified', sessions: 2, more: false, recorded: 1, claimed: 1, ghosts_total: 2,
@@ -91,6 +91,7 @@ describe('Ghost Market', () => {
     expect(ground).toHaveTextContent('1 task failed');
     expect(ground).toHaveTextContent('1 has no recorded end and may still be running');
     expect(ground).toHaveTextContent('Reason unknown');
+    expect(ground).toHaveTextContent('relaybox and 6 more');
     expect(within(ground).getAllByRole('link')[0]).toHaveAttribute('href', '/choice360/d-9?agent=buyer&run=r-9');
   });
 
@@ -99,7 +100,7 @@ describe('Ghost Market', () => {
     ['not_observed', 0, 'Not observed. No agent here had copperline on its list in this period.'],
     ['unknown', 0, 'Unknown. copperline is not in the part of the record that was read.'],
   ])('answers for one option: %s', async (state, decisions, words) => {
-    market = () => HttpResponse.json({ ...MARKET, asked: { option: 'copperline', state, decisions }, decisions: { ...MARKET.decisions, read: decisions } });
+    market = () => HttpResponse.json({ ...MARKET, asked: { option: 'copperline', agent: null, state, decisions }, decisions: { ...MARKET.decisions, read: decisions } });
     open('/explore?view=ghosts&option=copperline');
     expect(await screen.findByText(words, { exact: false })).toBeVisible();
     expect(asked[0]!.get('option')).toBe('copperline');
@@ -119,6 +120,42 @@ describe('Ghost Market', () => {
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     await rowsOf('Options');
     expect(screen.getByRole('combobox', { name: 'Option' })).toHaveValue('');
+  });
+
+  it('names the agent when the answer is about one agent', async () => {
+    market = () => HttpResponse.json({ ...MARKET, asked: { option: 'copperline', agent: 'payer', state: 'not_observed', decisions: 0 } });
+    open('/explore?view=ghosts&option=copperline&agent=payer');
+    expect(await screen.findByText('Not observed. payer did not have copperline on its list in this period.')).toBeVisible();
+  });
+
+  it('does not say that nothing is recorded when only the period is empty', async () => {
+    market = () => HttpResponse.json({ ...MARKET, decisions: { read: 0, settled: 0, not_settled: 0 }, options: [], options_total: 0, ghosts: [], ghosts_total: 0, empty_ground: { failed: 0, no_result: 0, groups: [] } });
+    const { unmount } = open('/explore?view=ghosts&from=2026-01-01T00:00:00Z');
+    expect(await screen.findByText(/0 decisions/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeVisible();
+    unmount();
+    queryCache.clear();
+    market = () => HttpResponse.json({ detail: [] }, { status: 422 });
+    open('/explore?view=ghosts&from=yesterday');
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear the filters' }));
+    expect(asked.at(-1)!.get('from')).toBeNull();
+  });
+
+  it('keeps the keyboard on the filter while the next answer loads', async () => {
+    open();
+    await rowsOf('Options');
+    let answer = () => {};
+    const wait = new Promise<void>(done => { answer = done; });
+    server.use(http.get('http://localhost:8000/v1/choice360/ghosts', async () => { await wait; return HttpResponse.json({ ...MARKET, ghosts: [], ghosts_total: 0 }); }));
+    const agent = screen.getByRole('combobox', { name: 'Agent' });
+    agent.focus();
+    await userEvent.selectOptions(agent, 'payer');
+    expect(await screen.findByText('Loading the next answer')).toBeInTheDocument();
+    expect(agent).toHaveFocus();
+    answer();
+    expect(await screen.findByText('Nothing was dropped in these decisions.')).toBeVisible();
+    expect(agent).toHaveFocus();
+    server.resetHandlers();
   });
 
   it('says what it leaves out and can show more', async () => {

@@ -43,8 +43,9 @@ def _stories(company: Company) -> list[dict[str, Any]]:
         return []
     return [{"key": story.key, "title": story.title, "question": story.question, "answer": story.answer,
              "decision": {"ref": story.decision_id, "agent": story.agent_ref, "run": story.run_id} if story.decision_id else None,
-             "ghosts": {"option": story.option} if story.option else None}
-            for story in STORIES if story.lens in ("choice360", "ghost_market") and story.company == company.key]
+             "ghosts": {"option": story.option} if story.option else None,
+             "weather": dict(zip(("kind", "name", "version"), story.change)) if story.change else None}
+            for story in STORIES if story.lens in ("choice360", "ghost_market", "agent_weather") and story.company == company.key]
 
 
 @router.get("")

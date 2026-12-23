@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Choice360 } from '@aether-app/features/choice-360';
+import { weatherOf } from '@aether-app/features/agent-weather';
 import { ghostsOf } from '@aether-app/features/ghost-market';
 
 const SESSION_DECISION = /^([0-9a-f]{32})-\d+$/;
@@ -24,7 +25,10 @@ export function Choice360Page() {
           <Link to={`/explore?view=flight&session=${session}`} className="text-sm text-text-primary underline hover:no-underline">See the whole session</Link>
         )}
         {agent && (
-          <Link to={ghostsOf()} className="text-sm text-text-primary underline hover:no-underline">See what agents did not use</Link>
+          <p className="flex flex-wrap gap-x-4 text-sm text-text-primary">
+            <Link to={ghostsOf()} className="underline hover:no-underline">See what agents did not use</Link>
+            <Link to={weatherOf()} className="underline hover:no-underline">See what agents depend on</Link>
+          </p>
         )}
       </header>
       <Choice360 key={`${decisionRef}:${agent}:${run}`} decisionRef={decisionRef} agent={agent} run={run} />

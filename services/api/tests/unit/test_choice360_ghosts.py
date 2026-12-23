@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
+import time
+from dataclasses import replace
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pytest
@@ -134,8 +138,8 @@ def test_no_person_and_no_money_is_in_the_answer():
 def test_an_option_is_observed_or_not_or_unknown():
     facts = [*saw("a", "b"), chose("a"), ran("a")]
     assert market(facts)["asked"] is None
-    assert market(facts, option="b")["asked"] == {"option": "b", "state": "observed", "decisions": 1}
-    assert market(facts, option="z")["asked"] == {"option": "z", "state": "not_observed", "decisions": 0}
+    assert market(facts, option="b")["asked"] == {"option": "b", "agent": None, "state": "observed", "decisions": 1}
+    assert market(facts, option="z")["asked"] == {"option": "z", "agent": None, "state": "not_observed", "decisions": 0}
     assert market(facts, option="z", truncated=True)["asked"]["state"] == "unknown"
     assert [o["name"] for o in market(facts, option="b")["options"]] == ["b"]
 
@@ -181,8 +185,14 @@ def test_empty_ground_is_grouped_by_the_missing_capability():
 class Silver:
     """Newest first, in pages, like the real store."""
 
-    def __init__(self, times, page=2):
+    def __init__(self, times, page=2, earlier=()):
         self.rows, self.page, self.asked = [{"occurred_at": at, "n": n} for n, at in enumerate(times)], page, 0
+        self.earlier = set(earlier)
+
+    async def agent_work_before(self, tenant_id, before, *, decisions=(), tasks=()):
+        assert tenant_id == "t-1"
+        self.looked = (before.isoformat(), sorted(decisions), sorted(tasks))
+        return self.earlier
 
     async def query_silver_page(self, table, filters, *, limit, cursor=None):
         assert filters == {"tenant_id": "t-1"}
@@ -264,9 +274,169 @@ def test_a_decision_from_before_the_window_is_left_out():
 
 def test_an_option_the_agent_says_it_left_was_tried_though_it_was_the_last_one_chosen():
     switch = fact("sw", "agent_tool_switched", 4, run="run-1", decision_ref="d-1", previous_tool_name="a", tool_name="b")
-    assert found([*saw("a", "b"), chose("a", 2), switch])["a"] == ("tried", None, None)
+    assert found([*saw("a", "b"), chose("a", 2), switch]) == {"a": ("tried", None, "b")}
 
 
 def test_a_chosen_tool_whose_end_is_not_recorded_is_not_dropped():
     option = {"name": "Read", "known": "observed", "result": "no_result", "evidence": [1]}
     assert ghosts.session_ghosts([{"decisions": [decision([option], ["Read"])], "gaps": []}])["ghosts"] == []
+
+
+# ── What the review found ────────────────────────────────────────────────────
+
+def outcome(word, minute=8, **extra):
+    return fact(f"out-{minute}", "agent_outcome_recorded", minute, run="run-1", decision_ref="d-1", outcome=word, **extra)
+
+
+def rejected(name, why, minute=2, **extra):
+    return fact(f"no-{name}", "agent_candidate_rejected", minute, run="run-1", decision_ref="d-1", candidate_ref=name,
+                attributes={"rejectionReason": why}, **extra)
+
+
+def switched(a, b, minute):
+    return fact(f"sw-{minute}", "agent_tool_switched", minute, run="run-1", decision_ref="d-1", previous_tool_name=a, tool_name=b)
+
+
+def started(name, minute=5):
+    return fact(f"start-{name}", "agent_execution_started", minute, run="run-1", decision_ref="d-1", candidate_ref=name, status="started")
+
+
+@pytest.mark.parametrize("why", [{"code": "cost"}, ["cost"], 7])
+def test_a_reason_that_is_not_text_does_not_break_the_screen(why):
+    assert found([*saw("a", "b"), rejected("b", why), chose("a")]) == {"b": ("passed_over", "other", "a")}
+
+
+@pytest.mark.parametrize("word", ["delivered", "fulfilled", "success", "purchased"])
+def test_what_ran_well_was_used_whatever_the_outcome_is_called(word):
+    task = {"task_ref": "t-1"}
+    facts = [*saw("a", "b", **task), chose("a", **task), ran("a", **task), outcome(word, **task)]
+    assert found(facts) == {"b": ("passed_over", None, "a")} and market(facts)["empty_ground"]["groups"] == []
+    assert found([rule(), *facts]) == {"b": ("blocked", None, "a")}
+
+
+def test_what_failed_was_tried_whatever_the_outcome_is_called():
+    assert found([*saw("a"), chose("a"), ran("a", "failed"), outcome("refused")]) == {"a": ("tried", "failed", None)}
+
+
+def test_a_rule_that_came_before_the_run_did_not_stop_it():
+    assert found([*saw("a", "b"), rule("a"), chose("a"), started("a")]) == {"b": ("passed_over", None, "a")}
+
+
+def test_a_run_that_has_not_ended_is_no_ghost():
+    assert found([*saw("a", "b"), started("a")]) == {"b": ("passed_over", None, "a")}
+
+
+def test_an_option_the_agent_went_back_to_is_used():
+    facts = [*saw("a", "b"), chose("a", 2), switched("a", "b", 3), chose("b", 4), switched("b", "a", 5), chose("a", 6)]
+    assert found(facts) == {"b": ("tried", None, "a")}
+
+
+def test_an_option_chosen_again_after_it_failed_is_in_use():
+    assert found([*saw("a"), chose("a", 2), ran("a", "failed", 3), fact("again", "agent_action_selected", 5, run="run-1", decision_ref="d-1", candidate_ref="a")]) == {}
+
+
+def test_asking_about_one_option_invents_no_empty_ground():
+    task = {"task_ref": "t-1"}
+    facts = [*saw("a", **task), chose("a", 2, **task), ran("a", "failed", 3, **task), *saw("b", decision="d-2", minute=5, **task),
+             chose("b", 6, decision="d-2", **task), ran("b", minute=7, decision="d-2", **task)]
+    assert market(facts)["empty_ground"]["groups"] == market(facts, option="a")["empty_ground"]["groups"] == []
+    failed = [*saw("a", **task), chose("a", **task), ended("failed")]
+    assert (market(failed, option="a")["empty_ground"]["failed"], market(failed, option="z")["empty_ground"]["failed"],
+            market(failed, agent="other")["empty_ground"]["failed"]) == (1, 0, 0)
+
+
+def test_not_observed_names_the_agent_that_was_asked_about():
+    facts = [*saw("a", "b"), chose("a")]
+    assert market(facts, option="b", agent="other")["asked"] == {"option": "b", "agent": "other", "state": "not_observed", "decisions": 0}
+
+
+def test_a_decision_that_began_before_the_facts_that_were_read_is_left_out():
+    facts = [*saw("a", "b"), chose("a"), *saw("a", run="run-2")]
+    answer = market(facts, earlier=frozenset({(BOT, "run-1", "d-1")}))
+    assert answer["decisions"] == {"read": 1, "settled": 0, "not_settled": 1}       # the same reference in another run stays
+    answer = market([*saw("a", decision=None, task_ref="t-1"), chose("a", decision=None, task_ref="t-1")], earlier=frozenset({(BOT, "run-1", "t-1")}))
+    assert answer["decisions"]["read"] == 0
+
+
+def test_a_recorded_missing_capability_is_kept_when_the_option_also_failed():
+    task = {"task_ref": "t-1"}
+    for more in ([chose("a", **task), ran("a", "failed", **task)], [rule("a")]):
+        (group,) = market([*saw("a", **task), *more, rejected("a", "missing_capability", 5, **task), ended("failed")])["empty_ground"]["groups"]
+        assert group["reason"] == "missing_capability"
+
+
+def test_a_task_with_very_many_options_names_a_few():
+    task = {"task_ref": "t-1"}
+    names = [f"option-{n:04d}" for n in range(3000)]
+    began = time.perf_counter()
+    answer = market([*saw(*names, **task), *(chose(name, **task) for name in names[:300]), ended("failed")])
+    (shown,) = answer["empty_ground"]["groups"][0]["tasks"]
+    assert (len(shown["options"]), shown["options_total"]) == (5, 3000)
+    assert time.perf_counter() - began < 5
+
+
+def test_the_reader_asks_what_began_before_it(monkeypatch):
+    silver = Silver(["2026-03-28T00:00:00Z"], earlier={("a", "r", "d")})
+    got = read(silver, monkeypatch)
+    assert (got.earlier, silver.looked[0]) == (frozenset({("a", "r", "d")}), "2026-02-25T00:00:00+00:00")
+    monkeypatch.setattr(behavior_read_model, "WINDOW_FACT_MAX_PAGES", 2)
+    silver = Silver([f"2026-03-{day:02d}T00:00:00Z" for day in range(28, 0, -1)])
+    got = read(silver, monkeypatch, start="2026-03-01T00:00:00Z")
+    assert (got.truncated, got.start, silver.looked[0]) == (True, "2026-03-26T00:00:00.000000Z", "2026-03-26T00:00:00+00:00")
+
+
+def test_one_failed_call_is_counted_once():
+    def step(first, then, ref):
+        options = [{"name": name, "known": "observed", "result": result, "evidence": [seq]} for name, result, seq in (first, then)]
+        return {**decision(options, [then[0]]), "decision_ref": ref, "reason": None}
+
+    pytest_, npm, git = ("pytest", "failed", 1), ("npm", "failed", 3), ("git", "finished", 5)
+    for order in ([step(pytest_, npm, "s-1"), step(npm, git, "s-2")], [step(npm, git, "s-2"), step(pytest_, npm, "s-1")]):
+        got = ghosts.session_ghosts([{"decisions": order, "gaps": []}])
+        assert sorted((g["option"], g["winner"]) for g in got["ghosts"]) == [("npm", "git"), ("pytest", None)] and got["recorded"] == 2
+
+
+def test_the_agents_reason_belongs_to_the_tool_it_left():
+    options = [{"name": "Read", "known": "observed", "result": "failed", "evidence": [1]}, {"name": "Grep", "known": "claimed", "result": "not_attempted", "evidence": [3]}]
+    got = ghosts.session_ghosts([{"decisions": [decision(options, ["Bash"], ["Read"])], "gaps": []}])["ghosts"]
+    assert {g["option"]: g["reason"] for g in got} == {"Read": "slow", "Grep": None}
+
+
+def test_ghost_market_and_choice_360_agree_on_every_kind_of_decision():
+    """Many made-up decisions: what ran well is never dropped, and what is dropped never ran well there either."""
+    from intelligence.agent_behavior.read_models import decision_detail
+    from intelligence.agent_choice.decisions import tracked_decision
+
+    dice = random.Random(7)
+    for _ in range(400):
+        facts = saw("a", "b")
+        for minute in range(2, 2 + dice.randint(0, 6)):
+            name = dice.choice("ab")
+            facts.append(dice.choice([
+                lambda: chose(name, minute), lambda: ran(name, "succeeded", minute), lambda: ran(name, "failed", minute),
+                lambda: replace(started(name, minute), event_id=f"s-{minute}"), lambda: replace(rule(name), event_id=f"r-{minute}", occurred_at=f"2026-12-10T10:{minute:02d}:00Z"),
+                lambda: switched(name, "b" if name == "a" else "a", minute)])())
+        answer = market(facts)
+        detail = tracked_decision(decision_detail(facts, "d-1"), show_people=False)
+        used = {o["name"] for o in answer["options"] if o["used"]}
+        latest = {o["name"]: o["result"] for o in detail["options"]}
+        for name in "ab":
+            if latest[name] == "succeeded":
+                assert name in used, facts
+            # Choice 360 shows a switch as the agent's claim; here it also says what was used instead.
+            if latest[name] in ("not_permitted", "not_chosen", "passed_over") and not any(f.tool_name == name for f in facts):
+                assert name not in used, facts
+
+
+def test_older_work_is_looked_up_by_agent_run_and_reference(monkeypatch):
+    from ingestion.silver import writer
+    from repositories.repos import AnalyticsRepository
+
+    def row(tenant, at, decision=None, task="t-1", run="r-1"):
+        return {"tenant_id": tenant, "agent_id": "bot", "run_id": run, "decision_ref": decision, "task_ref": task, "occurred_at": f"2026-03-{at:02d}T00:00:00Z"}
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setitem(writer._local_tables, "silver_agent_execution_facts", dict(enumerate([
+        row("t-1", 1, "d-1"), row("t-1", 5, "d-1", run="r-2"), row("t-1", 9, "d-2"), row("other", 1, "d-2"), row("t-1", 2), row("t-1", 3, "d-3", "t-2")])))
+    look = AnalyticsRepository(None).agent_work_before("t-1", datetime(2026, 3, 5, tzinfo=timezone.utc), decisions=["d-1", "d-2"], tasks=["t-1", "t-2"])
+    assert asyncio.run(look) == {("bot", "r-1", "d-1"), ("bot", "r-1", "t-1")}

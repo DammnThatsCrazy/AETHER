@@ -6,6 +6,7 @@ import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { ExploreAdvancedView } from './explore-advanced-view';
 import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
+import { AgentWeather } from '@aether-app/features/agent-weather';
 import { GhostMarket } from '@aether-app/features/ghost-market';
 import { FlightWorkspace } from './flight-workspace';
 import { useExploreGraphRead } from './explore-read';
@@ -13,7 +14,7 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
 /**
  * Graph (`/explore`; Claude Design handoff: Aether Explore → Graph, Aether
- * Graph Trace). One route, five views chosen by `?view=`:
+ * Graph Trace). One route, six views chosen by `?view=`:
  *
  * - default: the network view — toolbar, principal cards, inspector, path strip;
  * - `view=trace`: the flow, globe, lenses and replay, scoped to `entity` when
@@ -24,7 +25,9 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
  *   `session`, with Choice 360 beside it when a decision is opened. It reads
  *   that session only, never the graph;
  * - `view=ghosts`: Ghost Market, the options that agents could see and did not
- *   use (`option`, `kind` and `agent` narrow it). It never reads the graph.
+ *   use (`option`, `kind` and `agent` narrow it). It never reads the graph;
+ * - `view=weather`: Agent Weather, what agents' tasks shared (`kind`, `name` and
+ *   `version` open one change). It never reads the graph.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -75,6 +78,7 @@ export function ExplorePage() {
     return <FlightWorkspace key={params.get('session')} sessionRef={params.get('session')} />;
   }
   if (view === 'ghosts') return <GhostMarket />;
+  if (view === 'weather') return <AgentWeather />;
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { pageOf } from '../choice-360/api';
+import { weatherOf } from '../agent-weather';
 import { ghostsOf } from '../ghost-market';
 import { fetchCity, type City, type Story } from './api';
 import { Lanes, WORDS } from './lanes';
@@ -100,9 +101,9 @@ function Company({ city }: { readonly city: City }) {
 /** Asks first, so the visitor can look at the evidence before reading the answer. */
 function StoryCard({ story }: { readonly story: Story }) {
   const [shown, setShown] = useState(false);
-  const { decision, ghosts } = story;
+  const { decision, ghosts, weather } = story;
   const evidence = decision ? pageOf({ decisionRef: decision.ref, agent: decision.agent, run: decision.run })
-    : ghosts ? ghostsOf(ghosts.option) : null;
+    : ghosts ? ghostsOf(ghosts.option) : weather ? weatherOf(weather) : null;
   return (
     <article className="rounded border border-border-default bg-surface-raised p-4">
       <h3 className="font-medium">{story.title}</h3>

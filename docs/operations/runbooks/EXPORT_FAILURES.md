@@ -91,6 +91,12 @@ permission, or the export governance policy blocked it (e.g. a cross-tenant
 can only ever export its own data — a 403 here means a genuine permission gap,
 not isolation being bypassed.
 
+### `POST /v1/exports` returns 503 "export freshness cannot be checked"
+The revocation epoch store is unreadable, so no job was queued. Check the
+`governance_revocation_epochs` store, then request again. The epoch is part of the
+key that replays the same request within the hour, so after a revocation the same
+request builds a new artifact.
+
 ### Download returns 403 or 404
 `GET /v1/exports/{id}/download` re-runs `authorize_download` on every call
 (permissions can change after generation) and writes the download audit record.

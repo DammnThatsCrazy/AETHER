@@ -18,6 +18,8 @@ const citySchema = z.object({
     decision: z.object({ ref: z.string(), agent: z.string(), run: z.string() }).nullish(),
     /** Set for a story that Ghost Market explains. */
     ghosts: z.object({ option: z.string() }).nullish(),
+    /** Set for a story that Agent Weather explains. */
+    weather: z.object({ kind: z.enum(['provider', 'model', 'rule']), name: z.string(), version: z.string() }).nullish(),
   })),
 });
 

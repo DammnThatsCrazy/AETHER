@@ -77,10 +77,11 @@ three settings for people there: a group of eight, the person, and what they did
 day. A group of three is never named. After an update that changes what a city holds,
 reset it before you seed again, because a row that is already there is not replaced.
 
-Each company's page asks questions about its own record. Five can be opened: three in
-Choice 360 and two in Ghost Market. "The invisible default" shows Meridian the rule that
+Each company's page asks questions about its own record. Six can be opened: three in
+Choice 360, two in Ghost Market and one in Agent Weather. "The invisible default" shows Meridian the rule that
 kept Copperline out twelve times; "The sale you never saw" shows Copperline that its own
-record cannot say so.
+record cannot say so. "The provider update" shows Meridian its own eight agents that met
+the update, and how each task ended.
 
 Seeding again adds only what is missing. It stops before writing anything when a
 tenant, address or fact that it did not make is in the way, and reset removes only

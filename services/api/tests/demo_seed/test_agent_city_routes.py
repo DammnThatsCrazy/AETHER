@@ -19,7 +19,7 @@ from governance.demo_seed import agent_city_routes as routes
 from governance.demo_seed import agent_city_seeder
 from governance.demo_seed.agent_city import COMPANIES, city_events
 from ingestion.silver import writer as silver
-from intelligence.agent_choice import ghost_routes
+from intelligence.agent_choice import ghost_routes, weather_routes
 from repositories.repos import AdminRepository, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 from shared.common.common import ForbiddenError
@@ -60,6 +60,7 @@ def client(city, monkeypatch):
 
     app.include_router(routes.router)
     app.include_router(ghost_routes.router)
+    app.include_router(weather_routes.router)
     return TestClient(app)
 
 
@@ -93,9 +94,10 @@ def test_every_task_ends_as_the_events_say(client):
 def test_only_open_storylines_are_offered_each_in_its_own_company(client, monkeypatch):
     offered = {c.key: as_visitor(client, c.tenant_id).json()["stories"] for c in COMPANIES}
     assert {key: [story["key"] for story in stories] for key, stories in offered.items()} == {
-        "meridian": ["default"], "copperline": ["liar", "unseen"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
+        "meridian": ["update", "default"], "copperline": ["liar", "unseen"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
     assert offered["fathom"][0]["decision"] == {"ref": "d-spend-3", "agent": "fathom-buyer", "run": "r-spend-3"}
-    assert (offered["meridian"][0]["decision"], offered["meridian"][0]["ghosts"]) == (None, {"option": "copperline"})
+    assert (offered["meridian"][1]["decision"], offered["meridian"][1]["ghosts"]) == (None, {"option": "copperline"})
+    assert offered["meridian"][0]["weather"] == {"kind": "provider", "name": "relaybox", "version": "2"}
     assert offered["copperline"][1]["ghosts"] == {"option": "copperline"}
     monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=False))
     assert as_visitor(client, "agent-city-fathom").json()["stories"] == []
@@ -151,12 +153,12 @@ def market(client, tenant, permissions=("read", "agent:manage"), **ask):
 
 def test_the_buyer_sees_the_rule_and_the_seller_sees_nothing(client):
     seen = market(client, "agent-city-meridian", option="copperline").json()
-    assert seen["asked"] == {"option": "copperline", "state": "observed", "decisions": 12}
+    assert seen["asked"] == {"option": "copperline", "agent": None, "state": "observed", "decisions": 12}
     assert {(g["kind"], g["winner"], g["rule"]["policy"], *g["rule"]["codes"]) for g in seen["ghosts"]} == {
         ("blocked", "brightforge", "preferred-supplier", "preferred_supplier_only")}
     assert (seen["ghosts_total"], seen["trust"], seen["source_truncated"]) == (12, "reported_not_verified", False)
     unseen = market(client, "agent-city-copperline", option="copperline").json()
-    assert unseen["asked"] == {"option": "copperline", "state": "not_observed", "decisions": 0} and unseen["ghosts"] == []
+    assert unseen["asked"] == {"option": "copperline", "agent": None, "state": "not_observed", "decisions": 0} and unseen["ghosts"] == []
 
 
 def test_every_recorded_decision_is_read_and_every_empty_task_is_counted(client):
@@ -195,3 +197,43 @@ def test_a_store_that_does_not_answer_is_not_an_empty_market(client, monkeypatch
     monkeypatch.setattr(ghost_routes, "load_tenant_facts", broken)
     answer = market(client, "agent-city-meridian")
     assert (answer.status_code, answer.json()["detail"]) == (503, {"code": "facts_unavailable"})
+
+
+def forecast(client, tenant, permissions=("read", "agent:manage"), **ask):
+    as_visitor(client, tenant, permissions)
+    return client.get("/v1/choice360/weather", params=ask)
+
+
+UPDATE = {"kind": "provider", "name": "relaybox", "version": "2"}
+
+
+def test_every_company_sees_its_own_eight_agents_meet_the_update(client):
+    for company in COMPANIES:
+        answer = forecast(client, company.tenant_id, **UPDATE).json()
+        front = answer["front"]
+        assert {end: n for end, n in front["exposed"]["ends"].items() if n} == {"recovered": 3, "finished": 3, "stalled": 2}
+        assert {t["switched_to"] for t in front["exposed"]["list"] if t["end"] == "recovered"} == {"sendwell"}
+        assert (front["exposed"]["agents"], front["previous"]) == (8, None)
+        assert front["not_exposed"]["tasks"] > 100 and front["until"] == answer["window"]["end"]
+        assert any(c["name"] == "relaybox" and c["version"] == "2" for c in answer["changes"])
+
+
+def test_weather_needs_the_permission_the_switch_and_a_possible_question(client, monkeypatch):
+    assert forecast(client, "agent-city-meridian", ("read",)).status_code == 403
+    for ask in ({"kind": "other", "name": "x"}, {"from": "2026-03-02"}, {"kind": "provider", "name": ""}):
+        assert forecast(client, "agent-city-meridian", **ask).status_code == 422, ask
+    for ask, code in (({"name": "relaybox"}, "change_incomplete"), ({"kind": "provider"}, "change_incomplete"), ({"version": "2"}, "change_incomplete"),
+                      ({"from": "2026-03-09T00:00:00Z", "to": "2026-03-02T00:00:00Z"}, "window_invalid")):
+        wrong = forecast(client, "agent-city-meridian", **ask)
+        assert (wrong.status_code, wrong.json()["detail"]) == (422, {"code": code})
+    assert forecast(client, "someone-else", **UPDATE).json()["front"] == {"state": "not_observed"}
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ghost_routes, "load_tenant_facts", broken)
+        assert forecast(client, "agent-city-meridian").status_code == 503
+    monkeypatch.setattr(settings, "external_agent_telemetry",
+                        dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
+    assert forecast(client, "agent-city-meridian").status_code == 404
