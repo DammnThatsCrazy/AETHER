@@ -19,6 +19,7 @@ from governance.demo_seed import agent_city_routes as routes
 from governance.demo_seed import agent_city_seeder
 from governance.demo_seed.agent_city import COMPANIES, city_events
 from ingestion.silver import writer as silver
+from intelligence.agent_choice import ghost_routes
 from repositories.repos import AdminRepository, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 from shared.common.common import ForbiddenError
@@ -58,6 +59,7 @@ def client(city, monkeypatch):
         return await call_next(request)
 
     app.include_router(routes.router)
+    app.include_router(ghost_routes.router)
     return TestClient(app)
 
 
@@ -91,8 +93,10 @@ def test_every_task_ends_as_the_events_say(client):
 def test_only_open_storylines_are_offered_each_in_its_own_company(client, monkeypatch):
     offered = {c.key: as_visitor(client, c.tenant_id).json()["stories"] for c in COMPANIES}
     assert {key: [story["key"] for story in stories] for key, stories in offered.items()} == {
-        "meridian": [], "copperline": ["liar"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
+        "meridian": ["default"], "copperline": ["liar", "unseen"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
     assert offered["fathom"][0]["decision"] == {"ref": "d-spend-3", "agent": "fathom-buyer", "run": "r-spend-3"}
+    assert (offered["meridian"][0]["decision"], offered["meridian"][0]["ghosts"]) == (None, {"option": "copperline"})
+    assert offered["copperline"][1]["ghosts"] == {"option": "copperline"}
     monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=False))
     assert as_visitor(client, "agent-city-fathom").json()["stories"] == []
 
@@ -136,3 +140,56 @@ def test_the_route_exists_only_with_its_flag(flag, there):
     out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True,
                          env={**os.environ, "AGENT_CITY_ENABLED": flag}, timeout=120)
     assert out.stdout.strip().splitlines()[-1] == str(there), out.stderr[-500:]
+
+
+def market(client, tenant, permissions=("read", "agent:manage"), **ask):
+    as_visitor(client, tenant, permissions)
+    return client.get("/v1/choice360/ghosts", params=ask)
+
+
+def test_the_buyer_sees_the_rule_and_the_seller_sees_nothing(client):
+    seen = market(client, "agent-city-meridian", option="copperline").json()
+    assert seen["asked"] == {"option": "copperline", "state": "observed", "decisions": 12}
+    assert {(g["kind"], g["winner"], g["rule"]["policy"], *g["rule"]["codes"]) for g in seen["ghosts"]} == {
+        ("blocked", "brightforge", "preferred-supplier", "preferred_supplier_only")}
+    assert (seen["ghosts_total"], seen["trust"], seen["source_truncated"]) == (12, "reported_not_verified", False)
+    unseen = market(client, "agent-city-copperline", option="copperline").json()
+    assert unseen["asked"] == {"option": "copperline", "state": "not_observed", "decisions": 0} and unseen["ghosts"] == []
+
+
+def test_every_recorded_decision_is_read_and_every_empty_task_is_counted(client):
+    for company in COMPANIES:
+        seen = market(client, company.tenant_id).json()
+        tasks = as_visitor(client, company.tenant_id).json()["tasks"]
+        assert seen["decisions"]["read"] >= 390 and seen["window"]["end"].startswith("2026-03")
+        ground = seen["empty_ground"]
+        assert ground["no_result"] <= sum(t["state"] == "no_result" for t in tasks)
+        assert ground["failed"] == sum(t["state"] == "failed" for t in tasks)
+
+
+def test_ghosts_need_the_permission_the_switch_and_a_possible_window(client, monkeypatch):
+    assert market(client, "agent-city-meridian", ("read",)).status_code == 403
+    for ask in ({"kind": "other"}, {"limit": 0}, {"limit": 501}, {"from": "2026-03-02"}, {"option": ""}):
+        assert market(client, "agent-city-meridian", **ask).status_code == 422, ask
+    wrong = market(client, "agent-city-meridian", **{"from": "2026-03-09T00:00:00Z", "to": "2026-03-02T00:00:00Z"})
+    assert (wrong.status_code, wrong.json()["detail"]) == (422, {"code": "window_invalid"})
+    week = market(client, "agent-city-meridian", **{"from": "2026-03-02T00:00:00Z", "to": "2026-03-03T00:00:00Z"}).json()
+    assert 0 < week["decisions"]["read"] < 390 and week["window"]["end"].startswith("2026-03-03")
+    monkeypatch.setattr(settings, "external_agent_telemetry",
+                        dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
+    assert market(client, "agent-city-meridian").status_code == 404
+
+
+def test_a_workspace_without_facts_answers_with_nothing(client):
+    empty = market(client, "someone-else").json()
+    assert empty["window"] == {"start": None, "end": None} and empty["decisions"]["read"] == 0
+
+
+@pytest.mark.parametrize("failing", [True])
+def test_a_store_that_does_not_answer_is_not_an_empty_market(client, monkeypatch, failing):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(ghost_routes, "load_tenant_facts", broken)
+    answer = market(client, "agent-city-meridian")
+    assert (answer.status_code, answer.json()["detail"]) == (503, {"code": "facts_unavailable"})

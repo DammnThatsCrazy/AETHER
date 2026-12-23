@@ -24,6 +24,7 @@ Composable viewing frames a projection applies over canonical Aether truth — o
 | `flight_recorder` | overlay | standard | execution | `agent`, `episode` | `as_of`, `window` |  |
 | `fraud` | overlay | standard | fraud | `agent`, `entity`, `relationship` | `as_of`, `relative`, `window` |  |
 | `geographic` | overlay | standard | spatial | `entity`, `population`, `source` | `compare`, `relative`, `window` |  |
+| `ghost_market` | overlay | standard | execution | `agent` | `window` |  |
 | `infrastructure` | overlay | standard | infrastructure | `deployment`, `entity`, `infrastructure` | `as_of`, `relative`, `window` |  |
 | `journey` | overlay | standard | journey | `campaign`, `entity`, `episode` | `compare`, `relative`, `window` |  |
 | `narrative` | overlay | standard | narrative | `agent`, `entity`, `episode`, `population`, `relationship`, `source` | `relative`, `window` |  |

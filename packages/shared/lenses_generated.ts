@@ -26,6 +26,7 @@ export const lensIds = [
   'flight_recorder',
   'fraud',
   'geographic',
+  'ghost_market',
   'infrastructure',
   'journey',
   'narrative',
@@ -224,6 +225,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     domain: 'spatial',
     applicableSubjectKinds: ['entity', 'population', 'source'],
     temporalModes: ['compare', 'relative', 'window'],
+    default: false
+  },
+  ghost_market: {
+    id: 'ghost_market',
+    displayName: 'Ghost Market',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views agent decisions by what was not used: each option an agent could see and dropped, as passed over, blocked by a rule, or tried, beside the option it used and with the recorded reason or unknown, and each task that nothing on record completed. Reads the workspace\'s own tracked agents through /v1/choice360/ghosts; writes nothing, is reported and not verified, and cannot show what another workspace\'s agents dropped.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent'],
+    temporalModes: ['window'],
     default: false
   },
   infrastructure: {

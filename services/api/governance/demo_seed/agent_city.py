@@ -64,6 +64,7 @@ class Story:
     agent_ref: Optional[str] = None
     decision_id: Optional[str] = None
     run_id: Optional[str] = None
+    option: Optional[str] = None        # for Ghost Market: the option to ask about
 
 
 STORIES = (
@@ -74,10 +75,14 @@ STORIES = (
     Story("update", "The provider update", "Forty agents met the same update. What did each one do?",
           "15 switched to another provider, 15 carried on, and 10 stopped with no result recorded.", "meridian"),
     Story("default", "The invisible default", "Copperline was on the list every time. Why was it never chosen?",
-          "A company rule allowed only the preferred supplier. Copperline's own record cannot show that rule.", "meridian"),
+          "A company rule allowed only the preferred supplier. Copperline's own record cannot show that rule.",
+          "meridian", "ghost_market", option="copperline"),
     Story("liar", "The confident liar", "The agent said that it chose the cheapest tool. Did it?",
           "The record contradicts it. Its complete list held one tool, so it compared no prices.",
           "copperline", "choice360", "copperline-shipping", "d-cheapest", "r-cheapest"),
+    Story("unseen", "The sale you never saw", "How often did an agent drop Copperline?",
+          "This record cannot say. Agents at another company dropped it twelve times, and only that company's record shows it.",
+          "copperline", "ghost_market", option="copperline"),
     Story("price", "The stale price", "A price was corrected. Who kept using the old one?",
           "Three of the eight agents that used the price kept the old one after the correction.", "lumen"),
     Story("overreach", "The overreach", "Was the agent still allowed to spend?",
