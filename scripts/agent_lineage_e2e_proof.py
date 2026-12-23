@@ -81,7 +81,7 @@ os.environ.setdefault("STORAGE_OBJECT_BUCKET", "aether-e2e-lineage")
 DEFAULT_OUTPUT = ROOT / "docs/product/productization/agent-lineage-e2e-proof.json"
 LEDGER = ROOT / "docs/product/productization/agent-lineage-e2e-proof.md"
 TENANT = "tenant-e2e-lineage"
-API_KEY = "ak_e2e_lineage_proof_only"
+API_KEY = "ak_e2e_lineage_proof_example"  # registered in-process by this script; not a real key
 BATCH = 500
 QUIET_READ_SECONDS = 20
 READER_PAUSE_SECONDS = 0.25

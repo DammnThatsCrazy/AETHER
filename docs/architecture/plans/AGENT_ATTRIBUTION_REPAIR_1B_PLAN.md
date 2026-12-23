@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 
 # Repair 1b — Deletion and Silent Caps
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Delete everything a delete promises to delete, read past fixed limits, and say so when a result is still partial.
 

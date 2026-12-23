@@ -131,7 +131,7 @@ evidence recorded yet.
 | PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference | Agent credential expiry and MCP operation review are not tied to a control |
 | PC-09 Processing records | **Drafted** | `config/privacy_processing.yaml` | Regions and transfer mechanisms unconfirmed; controller retention unset |
 | PC-10 Deployment and sovereignty | **Not started** | `config/deployment_profiles.yaml` (regions declared) | No comparison of declared and effective policy |
-| PC-11 Supply chain and resilience | **Partial** | `npm audit` and `pip-audit` in `make` targets; CycloneDX SBOM in the release hardening gate | `npm run security:deps` ignores its own failures; SBOM only on release; secret scan reports fixture findings on main and runs only on main and nightly |
+| PC-11 Supply chain and resilience | **Partial** | `npm audit` and `pip-audit` in `make` targets; CycloneDX SBOM in the release hardening gate | `npm run security:deps` ignores its own failures; SBOM only on release. The secret scan passes and runs in every fast and PR plan (fixed 2026-12-23) |
 | PC-12 Subprocessors | **Drafted** | Register with a CI check that SDK imports are declared | Owner and counsel confirmation |
 | PC-13 Evidence | **Done (mechanism)** | Freshness rule, recorder, sensitive operations | Record evidence through reviewed PRs |
 | PC-14 Framework mapping | **Done (GDPR)** | `gdpr_article_mapping` on every control | SOC 2 criteria mapping; `services/compliance/` retirement by 2027-06-30 |
@@ -139,7 +139,7 @@ evidence recorded yet.
 
 ## 7. Next reconciliation steps
 
-1. **Evidence.** Fix the secret-scan fixture findings, then record evidence for
+1. **Evidence.** Record evidence for
    the P0 controls with `scripts/compliance/record_evidence.py` through reviewed
    PRs. Until then, every P0 control blocks any aggregate claim.
 2. **PC-00.** Pin actions by commit SHA and add a dependency update config.

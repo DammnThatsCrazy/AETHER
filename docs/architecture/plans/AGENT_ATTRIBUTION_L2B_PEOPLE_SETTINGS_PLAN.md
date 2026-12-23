@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 
 # People Settings — Slice L2b Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Choice 360 shows people at one of three settings, Groups only, Work only or Full, under a ceiling that the tenant's admin sets.
 

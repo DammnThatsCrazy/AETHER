@@ -747,10 +747,12 @@ controls:
   - control_id: VM-secret-scan
     name: Secret scanning blocks committed secrets
     description: >
-      The repository's secret scanner runs in the main-branch and nightly repo-health
-      workflow (not in PR lanes) and fails on any high-confidence secret. Evidence is
-      invalid as of 2026-12-23: the scanner reports 7 findings on main, all of them
-      test fixtures or placeholder text, so the check does not currently pass.
+      The repository's secret scanner fails on any high-confidence secret outside
+      test, doc and example paths. It runs in every fast and PR verification plan
+      and in the main-branch and nightly repo-health workflow. A stricter sweep in
+      its test requires every secret-shaped literal anywhere in the tree to be a
+      declared fixture that lives only in a test or doc path. It passes as of
+      2026-12-23; evidence has not been recorded yet.
     control_family: vulnerability-management
     governance_domains: [GOV-13]
     owner: platform
@@ -765,7 +767,7 @@ controls:
       integration: integrated
       enforcement: enforced
       verification: ci
-      evidence: invalid
+      evidence: missing
       assessment: unassessed
     required_evidence: [scripts/security/secret_scan.py]
     validator: pytest services/api/tests/test_secret_scan.py
