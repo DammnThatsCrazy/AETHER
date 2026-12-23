@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Optional
 from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime
 
-from actions.agent.behavior_read_model import load_tenant_facts
+from actions.agent.behavior_read_model import TenantFacts, load_tenant_facts
 from actions.agent_sessions.store import AgentSessionStore
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
@@ -33,6 +33,22 @@ MAX_WORK = 2_000_000
 Name = Annotated[Optional[str], Query(min_length=1, max_length=256)]
 
 
+async def read_facts(request: Request, start: Optional[datetime], end: Optional[datetime]) -> TenantFacts:
+    """The facts of the caller's own agents in a window, or a refusal."""
+    tenant_id = active_tenant_id(request)
+    require_permission(request, "agent:manage")
+    if start is not None and end is not None and start >= end:
+        raise refuse(422, "window_invalid")
+    telemetry = settings.external_agent_telemetry
+    if not (telemetry.enabled or telemetry.registry_enabled):
+        raise refuse(404, "not_found")
+    try:
+        return await load_tenant_facts(tenant_id, start.isoformat() if start else None, end.isoformat() if end else None)
+    except Exception as error:  # noqa: BLE001 - facts that were not read are not an empty workspace
+        logger.warning("choice360 agent facts unavailable (%s)", type(error).__name__)
+        raise refuse(503, "facts_unavailable") from error
+
+
 def _explained(row: dict[str, Any], work: int) -> tuple[dict[str, Any], int, bool]:
     """The session's newest decisions that ``work`` allows, at least one, then what is left of it and whether any was left out."""
     run = read_run(row)
@@ -50,21 +66,11 @@ async def read_ghosts(
     end: Annotated[Optional[AwareDatetime], Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> dict[str, Any]:
-    tenant_id = active_tenant_id(request)
-    require_permission(request, "agent:manage")
-    if start is not None and end is not None and start >= end:
-        raise refuse(422, "window_invalid")
-    telemetry = settings.external_agent_telemetry
-    if not (telemetry.enabled or telemetry.registry_enabled):
-        raise refuse(404, "not_found")
-    try:
-        read = await load_tenant_facts(tenant_id, start.isoformat() if start else None, end.isoformat() if end else None)
-    except Exception as error:  # noqa: BLE001 - facts that were not read are not an empty market
-        logger.warning("ghost market facts unavailable (%s)", type(error).__name__)
-        raise refuse(503, "facts_unavailable") from error
+    read = await read_facts(request, start, end)
     # In a thread: many facts take long enough to hold up every other request.
     found = await asyncio.to_thread(
-        market, read.facts, read.start, read.end, option=option, kind=kind, agent=agent, limit=limit, truncated=read.truncated)
+        market, read.facts, read.start, read.end, option=option, kind=kind, agent=agent, limit=limit, truncated=read.truncated,
+        earlier=read.earlier)
     return {"window": {"start": read.start, "end": read.end}, "source_truncated": read.truncated,
             "trust": "reported_not_verified", **found}
 

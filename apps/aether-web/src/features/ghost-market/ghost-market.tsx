@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, Select, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { pageOf } from '../choice-360/api';
 import { reasonFor } from '../choice-360/words';
+import { useLastAnswer } from '@aether-app/lib/use-last-answer';
 import { useWidth } from '../flight-recorder/drawing';
 import { listGaps, plural } from '../flight-recorder/model';
 import { KINDS, fetchMarket, fetchSessionGhosts, ghostsOf, type Ghost, type Ground, type Kind, type Market, type OptionRow, type SessionGhosts } from './api';
@@ -11,8 +12,7 @@ import { Bar, Legend, PARTS } from './bar';
 const FIRST = 50;
 const MOST = 500;
 const FEW_OPTIONS = 12;
-const FILTERS = ['option', 'kind', 'agent'] as const;
-const PASSED_ON = [...FILTERS, 'from', 'to'];
+const FILTERS = ['option', 'kind', 'agent', 'from', 'to'];
 const KIND_NAMES: Record<Kind, string> = { passed_over: 'Passed over', blocked: 'Blocked by a rule', tried: 'Tried' };
 const link = 'text-text-primary underline hover:no-underline';
 
@@ -43,9 +43,10 @@ export function GhostMarket() {
 function Agents() {
   const [params, setParams] = useSearchParams();
   const [limit, setLimit] = useState(FIRST);
-  const query = new URLSearchParams([...params].filter(([name, value]) => PASSED_ON.includes(name) && value));
+  const query = new URLSearchParams([...params].filter(([name, value]) => FILTERS.includes(name) && value));
   query.set('limit', String(limit));
-  const { data, error, refetch } = useQuery({ key: `ghosts:${query}`, fetcher: () => fetchMarket(String(query)) });
+  const { data: answer, error, refetch } = useQuery({ key: `ghosts:${query}`, fetcher: () => fetchMarket(String(query)) });
+  const { shown: data, waiting } = useLastAnswer(answer, error);
   const choose = (name: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value);
@@ -59,24 +60,30 @@ function Agents() {
     setParams(next);
     setLimit(FIRST);
   };
+  const narrowed = FILTERS.some(name => params.get(name));
   if (!data) {
-    return error
-      ? <ErrorState title="Ghost Market could not be loaded" message="Try again in a moment." onRetry={refetch} />
-      : <LoadingState lines={8} />;
+    return error ? (
+      <>
+        <ErrorState title="Ghost Market could not be loaded" message="Try again in a moment." onRetry={refetch} />
+        {narrowed && <Button className="self-start" variant="secondary" size="sm" onClick={clear}>Clear the filters</Button>}
+      </>
+    ) : <LoadingState lines={8} />;
   }
   if (data === 'not_allowed') return <EmptyState title="Nothing here for this account" description="You may not see the agents of this workspace, or no agent is connected." />;
-  const narrowed = FILTERS.some(name => params.get(name));
   if (!narrowed && !data.source_truncated && data.decisions.read === 0) {
     return <EmptyState title="No agent decision is recorded yet" description="An agent's decision appears here once the options that it could see are recorded." />;
   }
   return (
     <>
-      <Filters key={params.get('option')} data={data} params={params} choose={choose} onClear={narrowed ? clear : undefined} />
-      {data.asked && <Asked asked={data.asked} />}
-      <Counted data={data} />
-      {data.options.length > 0 && <Options data={data} />}
-      {data.decisions.read > 0 && <Ghosts data={data} onMore={limit < MOST ? () => setLimit(MOST) : undefined} />}
-      <EmptyGround ground={data.empty_ground} />
+      <p role="status" className="sr-only">{waiting ? 'Loading the next answer' : ''}</p>
+      <Filters data={data} params={params} choose={choose} onClear={narrowed ? clear : undefined} />
+      <div aria-busy={waiting} className={`flex min-w-0 flex-col gap-6 ${waiting ? 'opacity-60' : ''}`}>
+        {data.asked && <Asked asked={data.asked} />}
+        <Counted data={data} />
+        {data.options.length > 0 && <Options data={data} />}
+        {data.decisions.read > 0 && <Ghosts data={data} onMore={limit < MOST ? () => setLimit(MOST) : undefined} />}
+        <EmptyGround ground={data.empty_ground} />
+      </div>
     </>
   );
 }
@@ -84,7 +91,9 @@ function Agents() {
 function Filters({ data, params, choose, onClear }: {
   readonly data: Market; readonly params: URLSearchParams; readonly choose: (name: string, value: string) => void; readonly onClear: (() => void) | undefined;
 }) {
-  const [option, setOption] = useState(params.get('option') ?? '');
+  const current = params.get('option') ?? '';
+  const [{ of, option }, setOption] = useState({ of: current, option: current });
+  if (of !== current) setOption({ of: current, option: current });       // it was changed elsewhere, such as by a link
   const [optionId, listId] = [useId(), useId()];
   const agent = params.get('agent') ?? '';
   const agents = agent && !data.agents.includes(agent) ? [agent, ...data.agents] : data.agents;
@@ -96,7 +105,7 @@ function Filters({ data, params, choose, onClear }: {
     <form onSubmit={ask} className="flex flex-wrap items-end gap-3">
       <div className="flex flex-col gap-1">
         <label htmlFor={optionId} className="text-xs text-text-secondary">Option</label>
-        <Input id={optionId} list={listId} role="combobox" aria-expanded={false} autoComplete="off" maxLength={256} value={option} placeholder="Any" onChange={event => setOption(event.target.value)} />
+        <Input id={optionId} list={listId} role="combobox" aria-expanded={false} autoComplete="off" maxLength={256} value={option} placeholder="Any" onChange={event => setOption({ of, option: event.target.value })} />
         <datalist id={listId}>{data.options.map(({ name }) => <option key={name} value={name} />)}</datalist>
       </div>
       <Button type="submit" variant="secondary" size="sm">Show</Button>
@@ -109,10 +118,10 @@ function Filters({ data, params, choose, onClear }: {
   );
 }
 
-function Asked({ asked: { option, state, decisions } }: { readonly asked: NonNullable<Market['asked']> }) {
+function Asked({ asked: { option, agent, state, decisions } }: { readonly asked: NonNullable<Market['asked']> }) {
   const words = {
-    observed: `Agents here had ${option} on the list in ${plural(decisions, 'decision', 'decisions')}.`,
-    not_observed: `Not observed. No agent here had ${option} on its list in this period.`,
+    observed: `${agent ?? 'Agents here'} had ${option} on the list in ${plural(decisions, 'decision', 'decisions')}.`,
+    not_observed: `Not observed. ${agent ? `${agent} did not have` : 'No agent here had'} ${option} on its list in this period.`,
     unknown: `Unknown. ${option} is not in the part of the record that was read.`,
   }[state];
   return (
@@ -131,7 +140,7 @@ function Counted({ data }: { readonly data: Market }) {
     <p className="text-text-secondary">
       {`${plural(read, 'decision', 'decisions')} with a recorded option${open ? `, ${open} of them not settled` : ''}`}
       {start && end && `, from ${formatDateTime(start, time)} to ${formatDateTime(end, time)}`}.
-      {data.source_truncated && ' There is more: older work was not read, so these numbers are too low.'}
+      {data.source_truncated && ' Older work was not read.'}
     </p>
   );
 }
@@ -239,7 +248,7 @@ function EmptyGround({ ground }: { readonly ground: Ground }) {
               caption={group.reason === 'missing_capability' ? 'Tasks that no option could do' : 'Tasks without a recorded reason'}
               columns={[
                 { key: 'task', header: 'Task', render: task => <Link className={`${link} inline-block min-w-16 break-all`} to={pageOf({ decisionRef: task.decision_ref, agent: task.agent, run: task.run })}>{task.task}</Link> },
-                { key: 'options', header: 'Options on record', render: task => <span className="break-words">{task.options.join(', ')}</span> },
+                { key: 'options', header: 'Options on record', render: task => <span className="break-words">{task.options.join(', ')}{task.options_total > task.options.length && ` and ${task.options_total - task.options.length} more`}</span> },
                 { key: 'state', header: 'End', render: task => (task.state === 'failed' ? 'Failed' : 'Not recorded') },
                 { key: 'at', header: 'When', className: 'max-sm:hidden', render: task => <When at={task.at} /> },
               ]}

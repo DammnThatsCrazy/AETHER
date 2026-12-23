@@ -195,6 +195,8 @@ class TenantFacts:
     start: Optional[str]
     end: Optional[str]
     truncated: bool
+    #: Agent, run and reference (of a decision, or of a task without one) of work that has older facts than these.
+    earlier: frozenset[tuple[Optional[str], Optional[str], str]] = frozenset()
 
 
 TENANT_WINDOW = timedelta(days=30)
@@ -209,7 +211,7 @@ async def load_tenant_facts(
 
     Without ``end`` the window ends at the newest recorded fact, and without ``start`` it is 30 days long.
     Facts after ``end`` are kept: a decision that began inside may have finished later. ``truncated`` when
-    the page cap was reached before the window was."""
+    the page cap was reached before the window was: the window then starts at the oldest moment read whole."""
     from intelligence.agent_behavior.facts import normalize_rows
     from repositories.repos import canonical_utc_timestamp
     from shared.temporal.instant import coerce_utc_lenient
@@ -239,8 +241,20 @@ async def load_tenant_facts(
         if not more or not cursor:
             truncated = False
             break
-    return TenantFacts(normalize_rows(found, tenant_id), canonical_utc_timestamp(first) if first else None,
-                       canonical_utc_timestamp(last) if last else None, truncated)
+    if not found:
+        return TenantFacts([], canonical_utc_timestamp(first) if first else None, canonical_utc_timestamp(last) if last else None, truncated)
+    edge = first - _MARGIN
+    if truncated:
+        # Other facts of the oldest moment may not have been read, so it is dropped unless it is all there is.
+        edge = coerce_utc_lenient(found[-1]["occurred_at"])
+        newer = [row for row in found if coerce_utc_lenient(row["occurred_at"]) > edge]
+        edge = coerce_utc_lenient(newer[-1]["occurred_at"]) if newer else edge
+        found, first = newer or found, max(first, edge)
+    earlier = await analytics.agent_work_before(
+        tenant_id, edge, decisions={row["decision_ref"] for row in found if row.get("decision_ref")},
+        tasks={row["task_ref"] for row in found if row.get("task_ref") and not row.get("decision_ref")})
+    return TenantFacts(normalize_rows(found, tenant_id), canonical_utc_timestamp(first),
+                       canonical_utc_timestamp(last) if last else None, truncated, frozenset(earlier))
 
 
 async def load_own_history(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:

@@ -1887,6 +1887,30 @@ class AnalyticsRepository:
             next_cursor = base64.urlsafe_b64encode(token).decode("ascii").rstrip("=")
         return page, next_cursor, truncated
 
+    async def agent_work_before(
+        self, tenant_id: str, before: datetime, *, decisions: Iterable[str] = (), tasks: Iterable[str] = (),
+    ) -> set[tuple[Optional[str], Optional[str], str]]:
+        """Agent, run and reference of the named decisions, and tasks without one, that have a fact older than ``before``."""
+        from ingestion.silver import writer as silver_writer
+
+        table, wanted, named = "silver_agent_execution_facts", sorted(set(decisions)), sorted(set(tasks))
+        if not tenant_id:
+            raise ValueError("a Silver query must be scoped to a tenant")
+        pool = await get_pool()
+        if pool is None:
+            old = [row for row in silver_writer._local_tables.get(table, {}).values() if str(row.get("tenant_id")) == tenant_id
+                   and (at := _as_utc_datetime(row.get("occurred_at"))) is not None and at < before]
+            return ({(row.get("agent_id"), row.get("run_id"), row["decision_ref"]) for row in old if row.get("decision_ref") in wanted}
+                    | {(row.get("agent_id"), row.get("run_id"), row["task_ref"]) for row in old
+                       if not row.get("decision_ref") and row.get("task_ref") in named})
+        found: set[tuple[Optional[str], Optional[str], str]] = set()
+        for refs, column, extra in ((wanted, "decision_ref", ""), (named, "task_ref", "AND decision_ref IS NULL")):
+            if refs:
+                found |= {tuple(row) for row in await pool.fetch(
+                    f"SELECT DISTINCT agent_id, run_id, {column} FROM {table} "
+                    f"WHERE tenant_id = $1 AND {column} = ANY($2::text[]) AND occurred_at < $3 {extra}", tenant_id, refs, before)}
+        return found
+
     async def get_event(self, event_id: str, tenant_id: Optional[str] = None) -> dict:
         """Fetch one event.
 
