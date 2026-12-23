@@ -6,13 +6,14 @@ import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { ExploreAdvancedView } from './explore-advanced-view';
 import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
+import { GhostMarket } from '@aether-app/features/ghost-market';
 import { FlightWorkspace } from './flight-workspace';
 import { useExploreGraphRead } from './explore-read';
 import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
 /**
  * Graph (`/explore`; Claude Design handoff: Aether Explore → Graph, Aether
- * Graph Trace). One route, four views chosen by `?view=`:
+ * Graph Trace). One route, five views chosen by `?view=`:
  *
  * - default: the network view — toolbar, principal cards, inspector, path strip;
  * - `view=trace`: the flow, globe, lenses and replay, scoped to `entity` when
@@ -21,7 +22,9 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
  *   builder and snapshots (GraphPage composed as before);
  * - `view=flight`: the Flight Recorder for the imported agent session named by
  *   `session`, with Choice 360 beside it when a decision is opened. It reads
- *   that session only, never the graph.
+ *   that session only, never the graph;
+ * - `view=ghosts`: Ghost Market, the options that agents could see and did not
+ *   use (`option`, `kind` and `agent` narrow it). It never reads the graph.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -71,6 +74,7 @@ export function ExplorePage() {
   if (view === 'flight') {
     return <FlightWorkspace key={params.get('session')} sessionRef={params.get('session')} />;
   }
+  if (view === 'ghosts') return <GhostMarket />;
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }
 

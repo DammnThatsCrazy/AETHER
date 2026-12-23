@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { pageOf } from '../choice-360/api';
+import { ghostsOf } from '../ghost-market';
 import { fetchCity, type City, type Story } from './api';
 import { Lanes, WORDS } from './lanes';
 import { HOUR, countsAt, hoursIn, marksAt, type Row } from './model';
@@ -99,7 +100,9 @@ function Company({ city }: { readonly city: City }) {
 /** Asks first, so the visitor can look at the evidence before reading the answer. */
 function StoryCard({ story }: { readonly story: Story }) {
   const [shown, setShown] = useState(false);
-  const { ref: decisionRef, agent, run } = story.decision;
+  const { decision, ghosts } = story;
+  const evidence = decision ? pageOf({ decisionRef: decision.ref, agent: decision.agent, run: decision.run })
+    : ghosts ? ghostsOf(ghosts.option) : null;
   return (
     <article className="rounded border border-border-default bg-surface-raised p-4">
       <h3 className="font-medium">{story.title}</h3>
@@ -107,7 +110,7 @@ function StoryCard({ story }: { readonly story: Story }) {
       {shown && <p className="mt-2 border-l-2 border-border-default pl-3">{story.answer}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <Button variant="secondary" size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide the answer' : 'Show the answer'}</Button>
-        <Link className="underline hover:no-underline" to={pageOf({ decisionRef, agent, run })}>Look at the evidence</Link>
+        {evidence && <Link className="underline hover:no-underline" to={evidence}>Look at the evidence</Link>}
       </div>
     </article>
   );

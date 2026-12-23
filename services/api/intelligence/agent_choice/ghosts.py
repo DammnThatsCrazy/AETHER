@@ -120,9 +120,9 @@ def market(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, 
     by_id = {f.event_id: f for f in facts}
     first, last = _at(start), _at(end)
     read = [item for envelope in project_decisions(facts)["decisions"]
-            if first <= _at(envelope["opened_at"]) <= last and (item := _read(envelope, by_id))
-            and (agent is None or item["agent"] == agent)]
+            if first <= _at(envelope["opened_at"]) <= last and (item := _read(envelope, by_id))]
     agents = sorted({item["agent"] for item in read if item["agent"]})
+    read = [item for item in read if agent is None or item["agent"] == agent]
     if option is not None:
         read = [item for item in read if option in item["options"]]
     counts: dict[str, Counter] = defaultdict(Counter)

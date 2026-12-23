@@ -51,6 +51,8 @@ const say = (words: Record<string, string>, key: string) => words[key] ?? key.re
 
 export const known = (state: string) => say(KNOWN, state);
 export const outcome = (state: string) => say(RESULTS, state);
+/** Why an option was dropped. Null: nothing says why. */
+export const reasonFor = (category: string | null) => (category ? say(REASONS, category) : 'reason unknown');
 export const headline = (decision: ExplainedDecision) => say(TRIGGERS, decision.trigger);
 
 /** The mark for a result, in the Flight Recorder's shapes. */

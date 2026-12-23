@@ -1,5 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Choice360 } from '@aether-app/features/choice-360';
+import { ghostsOf } from '@aether-app/features/ghost-market';
 
 const SESSION_DECISION = /^([0-9a-f]{32})-\d+$/;
 
@@ -21,6 +22,9 @@ export function Choice360Page() {
         <p className="text-sm text-text-secondary">One agent decision: what was possible, what was tried, and what is not known.</p>
         {session && (
           <Link to={`/explore?view=flight&session=${session}`} className="text-sm text-text-primary underline hover:no-underline">See the whole session</Link>
+        )}
+        {agent && (
+          <Link to={ghostsOf()} className="text-sm text-text-primary underline hover:no-underline">See what agents did not use</Link>
         )}
       </header>
       <Choice360 key={`${decisionRef}:${agent}:${run}`} decisionRef={decisionRef} agent={agent} run={run} />

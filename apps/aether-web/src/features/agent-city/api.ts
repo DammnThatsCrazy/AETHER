@@ -15,7 +15,9 @@ const citySchema = z.object({
   tasks: z.array(taskSchema),
   stories: z.array(z.object({
     key: z.string(), title: z.string(), question: z.string(), answer: z.string(),
-    decision: z.object({ ref: z.string(), agent: z.string(), run: z.string() }),
+    decision: z.object({ ref: z.string(), agent: z.string(), run: z.string() }).nullish(),
+    /** Set for a story that Ghost Market explains. */
+    ghosts: z.object({ option: z.string() }).nullish(),
   })),
 });
 

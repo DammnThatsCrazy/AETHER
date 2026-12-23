@@ -143,7 +143,8 @@ def test_an_option_is_observed_or_not_or_unknown():
 def test_the_list_can_be_narrowed_and_says_what_it_leaves_out():
     facts = [*saw("a", "b", "c"), rule("c"), chose("a"), ran("a")]
     assert set(found(facts, kind="blocked")) == {"c"}
-    assert market(facts, agent="another")["decisions"]["read"] == 0
+    other = market(facts, agent="another")
+    assert (other["decisions"]["read"], other["agents"]) == (0, [BOT])       # so that a person can pick again
     answer = market(facts, limit=1)
     assert (len(answer["ghosts"]), answer["ghosts_total"]) == (1, 2)
 
