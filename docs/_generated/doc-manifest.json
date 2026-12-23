@@ -2543,6 +2543,19 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_L2A_AGENT_CITY_PLAN.md",
+      "title": "Agent City — Slice L2a Implementation Plan",
+      "slug": "plans/agent-attribution-l2a-agent-city-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md",
       "title": "Whose Work Is It — Milestone 1 Implementation Plan",
       "slug": "plans/agent-attribution-milestone-1-plan",
