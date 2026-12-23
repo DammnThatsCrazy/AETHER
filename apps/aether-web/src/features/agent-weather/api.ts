@@ -15,7 +15,7 @@ const weatherSchema = z.object({
   changes: z.array(dependency.extend({ previous: z.string().nullable(), first_seen: z.string(), last_seen: z.string(), tasks: z.number(), agents: z.number() })),
   changes_total: z.number(),
   now: z.array(dependency.extend({
-    agents: z.array(z.string()), agents_total: z.number(), tasks: z.number(), last_seen: z.string(), newest: z.boolean().nullable(),
+    agents: z.array(z.string()), agents_total: z.number(), tasks: z.number(), last_seen: z.string(), later_version: z.boolean().nullable(),
   })),
   now_total: z.number(),
   front: z.discriminatedUnion('state', [
@@ -23,8 +23,9 @@ const weatherSchema = z.object({
     z.object({ state: z.literal('unknown') }),
     dependency.extend({
       state: z.literal('observed'), previous: z.string().nullable(), first_seen: z.string(), until: z.string(),
+      before: z.enum(['yes', 'no', 'unknown']), compared_from: z.string(),
       exposed: z.object({
-        tasks: z.number(), agents: z.number(), ends,
+        tasks: z.number(), agents: z.number(), compared: z.number(), ends,
         list: z.array(z.object({
           task: z.string().nullable(), agent: z.string(), run: z.string().nullable(), started_at: z.string(), met_at: z.string(),
           ended_at: z.string().nullable(), last_at: z.string(), end: z.enum(ENDS), problem_with_it: z.boolean(),
@@ -32,7 +33,7 @@ const weatherSchema = z.object({
         })),
       }),
       not_exposed: z.object({ tasks: z.number(), ends }),
-      unknown: z.object({ tasks: z.number(), version_not_recorded: z.number(), nothing_recorded: z.number() }),
+      unknown: z.object({ tasks: z.number(), version_not_recorded: z.number(), nothing_recorded: z.number(), start_not_read: z.number() }),
     }),
   ]).nullable(),
 });
@@ -51,13 +52,17 @@ export type Task = Front['exposed']['list'][number];
 export type Ends = z.infer<typeof ends>;
 export type SessionWeather = z.infer<typeof sessionsSchema>;
 
-/** Agent Weather, for one change when one is given. */
-export function weatherOf(change?: Dependency): string {
+/** Agent Weather, for one change when one is given, over the same period as `within`. */
+export function weatherOf(change?: Dependency, within?: URLSearchParams): string {
   const query = new URLSearchParams({ view: 'weather' });
   if (change) {
     query.set('kind', change.kind);
     query.set('name', change.name);
     if (change.version !== null) query.set('version', change.version);
+  }
+  for (const edge of ['from', 'to']) {
+    const value = within?.get(edge);
+    if (value) query.set(edge, value);
   }
   return `/explore?${query}`;
 }

@@ -34,9 +34,9 @@ canonical_owner: backend@aether
 ## Decisions for the owner to check
 
 1. **A change is the first recorded use of a version in the period shown.** When no earlier version is on record, the screen says so and does not claim that something changed.
-2. **Four ends:** finished after a problem ("recovered"), finished without one, failed, and no recorded end. Any problem counts, for exposed and other tasks alike, and each exposed task says whether the problem was with this. A task without an end is called "stalled" only when a day or more has passed since its last recorded step; until then it is "still open".
-3. **The comparison is over the same time:** tasks that were active between the first use of the version and the first use of the next one.
-4. **A task is "unknown" when it used the same provider without a recorded version, or names no provider, model or rule at all.**
+2. **Four ends:** finished after a problem ("recovered"), finished without one, failed, and no recorded end. Any problem counts, for exposed and other tasks alike, and each exposed task says whether the problem was with this. A task without an end is called "stalled" only when a day or more has passed since its last recorded step, counted to the moment that is asked about; until then it is "still open".
+3. **The comparison is over the same time:** tasks that were active between the first use of the version and the first use of the next one. Exposed tasks outside that time are listed and counted, but not compared.
+4. **A task is "unknown" when it used the same provider without a recorded version, names no provider, model or rule at all, or began before what was read.**
 5. **A model is its own version**, because its ID is all that is recorded.
 6. **Only the Claude Code version and models are compared for own sessions**, by sessions and by calls that failed.
 7. **Agent City shows Meridian its own eight agents**, not all forty. No company can see the other thirty-two.

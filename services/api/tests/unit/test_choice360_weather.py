@@ -132,7 +132,7 @@ def test_tasks_at_the_same_time_stand_beside_it():
     front = look(facts)
     assert front["exposed"]["tasks"] == 1
     assert ends(front, "not_exposed") == {"failed": 1, "finished": 1}
-    assert front["unknown"] == {"tasks": 2, "version_not_recorded": 1, "nothing_recorded": 1}
+    assert front["unknown"] == {"tasks": 2, "version_not_recorded": 1, "nothing_recorded": 1, "start_not_read": 0}
 
 
 def test_the_comparison_ends_when_the_next_version_arrives():
@@ -158,7 +158,7 @@ def test_what_depends_on_what_now_is_each_agents_latest_version():
     facts = [use("a", 1, "1"), use("b", 1, "1", agent="slow"), use("c", 5, "2")]
     now = {d["version"]: d for d in weather(facts, START, END)["now"]}
     assert (now["2"]["agents"], now["1"]["agents"]) == ([BOT], ["slow"])
-    assert (now["2"]["newest"], now["1"]["newest"]) == (True, False)
+    assert (now["2"]["later_version"], now["1"]["later_version"]) == (False, True)
 
 
 def test_nothing_says_cause_and_no_person_is_named():
@@ -213,8 +213,134 @@ def test_the_order_in_which_facts_arrive_changes_nothing():
     answer = json.loads(answers[0])
     assert answer["front"]["first_seen"] == "2026-12-10T10:03:00Z" and ends(answer["front"]) == {"recovered": 1, "open": 1}
     assert answer["now"] == [{"kind": "provider", "name": "relay", "version": "2", "agents": [BOT], "agents_total": 1, "tasks": 2,
-                              "last_seen": "2026-12-10T10:08:00Z", "newest": True}]
+                              "last_seen": "2026-12-10T10:08:00Z", "later_version": False}]
 
 
 def test_a_later_step_without_a_version_does_not_hide_the_one_that_is_known():
     assert [d["version"] for d in weather([use("a", 1, "2"), use("b", 5, None)], START, END)["now"]] == ["2"]
+
+
+# ── Which facts are one task ─────────────────────────────────────────────────
+
+def test_an_end_that_leaves_out_its_run_ends_the_task():
+    front = look([use("a", 1), replace(done("a", 2), run_id=None), use("other", 1, "1")])
+    assert ends(front) == {"finished": 1} and front["unknown"]["tasks"] == 0
+    twice = [use("a", 1), replace(use("a", 1), event_id="z", run_id="r-again"), replace(done("a", 2), run_id=None)]
+    assert look(twice)["exposed"]["tasks"] == 2             # it could be either, so it ends neither
+    assert ends(look(twice)) == {"open": 2}
+
+
+def test_a_step_that_names_only_its_run_belongs_to_the_runs_one_task():
+    front = look([step("a", 0), replace(use("a", 1), task_ref=None), done("a", 2)])
+    assert (front["exposed"]["tasks"], [t["task"] for t in front["exposed"]["list"]], ends(front)) == (1, ["t-a"], {"finished": 1})
+
+
+def test_a_run_that_names_no_task_and_nothing_it_used_is_not_a_task():
+    memory = fact("m", "agent_memory_retrieved", 5, run="r-m")
+    assert look([use("a", 5), memory])["unknown"]["tasks"] == 0
+    assert look([replace(use("a", 5), task_ref=None)])["exposed"]["tasks"] == 1
+
+
+# ── Any problem counts, and only what it was with is named ───────────────────
+
+def test_any_problem_counts_whatever_it_names():
+    for problem in (step("a", 2, "agent_execution_failed", status="failed"), step("a", 2, "agent_execution_aborted"),
+                    step("a", 2, "agent_authorization_denied"), done("a", 2, "failed"), step("a", 2, "agent_transaction_failed")):
+        front = look([use("a", 1), problem, done("a", 3)])
+        assert ends(front) == {"recovered": 1}, problem.event_type
+        assert front["exposed"]["list"][0]["problem_with_it"] is False
+
+
+def test_what_people_did_after_the_end_is_no_problem_of_the_task():
+    assert ends(look([use("a", 1), done("a", 2), step("a", 9, "agent_outcome_recorded", status="failed")])) == {"finished": 1}
+
+
+def test_a_tool_that_failed_is_not_blamed_on_the_model_or_the_rule_beside_it():
+    facts = [use("a", 1, tool="mail", status="failed", model_id="m-9", policy_id="spend", policy_version="1"), done("a", 3)]
+    for kind, name, version, blamed in (("model", "m-9", None, False), ("rule", "spend", "1", False), ("provider", "mail", "2", True)):
+        assert look(facts, version, kind, name)["exposed"]["list"][0]["problem_with_it"] is blamed, kind
+    stopped = [use("a", 1, model_id="m-9", policy_id="spend", policy_version="1", policy_decision="Deny"), done("a", 3)]
+    assert look(stopped, "1", "rule", "spend")["exposed"]["list"][0]["problem_with_it"] is True
+    assert look(stopped)["exposed"]["list"][0]["problem_with_it"] is False
+
+
+def test_leaving_an_older_version_is_not_leaving_this_one():
+    left = step("a", 2, "agent_tool_switched", previous_tool_name="relay", tool_name="mail")
+    facts = [use("a", 1, "1", status="failed"), left, use("a", 4, "2"), done("a", 5)]
+    (now,), (then,) = look(facts)["exposed"]["list"], look(facts, "1")["exposed"]["list"]
+    assert (now["switched_to"], now["problem_with_it"]) == (None, False)
+    assert (then["switched_to"], then["problem_with_it"]) == ("mail", True)
+
+
+def test_an_option_that_was_only_named_was_not_used():
+    named = [step("a", n, kind, tool_name="relay", attributes={"providerVersion": "2"}, policy_decision=decision) for n, (kind, decision) in enumerate(
+        (("agent_candidate_considered", None), ("agent_candidate_rejected", None), ("agent_policy_evaluated", "deny"), ("agent_action_selected", None)), 1)]
+    assert weather(named, START, END)["changes"] == []
+
+
+# ── The same time ────────────────────────────────────────────────────────────
+
+def test_work_that_had_ended_before_is_not_at_the_same_time_though_people_came_back_to_it():
+    facts = [use("old", 1, "1"), done("old", 2), step("old", 8, "agent_outcome_recorded", outcome="accepted"), use("met", 5), done("met", 6),
+             step("met", 30, "agent_outcome_recorded", outcome="accepted")]
+    front = look(facts)
+    assert front["not_exposed"]["tasks"] == 0
+    assert front["exposed"]["list"][0]["last_at"] == "2026-12-10T10:06:00Z"
+
+
+def test_both_groups_cover_the_same_time_after_a_roll_back():
+    facts = [use("a", 1, "1"), done("a", 2), use("b", 5, "2"), done("b", 6), use("c", 9, "1"), done("c", 10), use("z", 9, None, tool="mail")]
+    front = look(facts, "1")
+    assert (front["exposed"]["tasks"], front["exposed"]["compared"], ends(front)) == (2, 1, {"finished": 1})
+    assert len(front["exposed"]["list"]) == 2 and front["not_exposed"]["tasks"] == 0
+
+
+def test_a_day_of_silence_is_measured_from_when_it_is_asked():
+    facts = [step("a", 1), use("a", 2)]
+    assert ends(look(facts)) == {"open": 1}
+    assert ends(look(facts, as_of="2026-12-10T20:00:00Z")) == {"open": 1}
+    assert ends(look(facts, as_of="2026-12-23T00:00:00Z")) == {"stalled": 1}
+
+
+# ── What the start of the record can say ─────────────────────────────────────
+
+def test_what_was_in_use_before_the_period_says_so():
+    facts = [use("a", 1, None, model_id="m-1"), use("b", 9, None, model_id="m-1")]
+    assert look(facts, None, "model", "m-1")["before"] == "no"
+    front = weather(facts, "2026-12-10T10:05:00Z", END, front=("model", "m-1", None))["front"]
+    assert (front["before"], front["compared_from"]) == ("yes", "2026-12-10T10:05:00Z")
+    assert front["exposed"]["compared"] == 1                 # nothing shows the first at work by then
+
+
+def test_what_is_first_seen_where_the_reading_was_cut_is_no_change():
+    facts = [use("a", 1), use("b", 40, "3")]
+    start, end = "2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z"
+    cut = weather(facts, start, end, truncated=True, front=("provider", "relay", "2"))
+    assert [c["version"] for c in cut["changes"]] == ["3"] and cut["front"]["before"] == "unknown"
+    assert [c["version"] for c in weather(facts, start, end)["changes"]] == ["3", "2"]
+
+
+def test_a_task_whose_start_was_not_read_is_unknown_and_not_unexposed():
+    facts = [use("met", 1), use("late", 2, None, tool="mail"), done("late", 3)]
+    front = look(facts, earlier=frozenset({(BOT, "r-late", "t-late")}))
+    assert (front["not_exposed"]["tasks"], front["unknown"]["start_not_read"]) == (0, 1)
+
+
+def test_a_version_first_used_later_is_said_of_the_version_and_not_of_an_agent():
+    facts = [use("a", 1, "2", agent="ahead"), use("b", 5, "1", agent="late"), use("c", 9, "2", agent="ahead")]
+    now = {d["version"]: d["later_version"] for d in weather(facts, START, END)["now"]}
+    assert now == {"2": True, "1": False}
+
+
+def test_counts_leave_out_what_came_after_the_period():
+    answer = weather([use("a", 1), use("b", 20)], START, "2026-12-10T10:10:00Z", front=("provider", "relay", "2"))
+    assert (answer["changes"][0]["tasks"], answer["now"][0]["tasks"], answer["front"]["exposed"]["tasks"]) == (1, 1, 1)
+
+
+def test_a_task_that_also_used_it_without_a_version_is_unknown():
+    front = look([use("met", 1), use("mixed", 1, "1"), use("mixed", 2, None)])
+    assert (front["not_exposed"]["tasks"], front["unknown"]["version_not_recorded"]) == (0, 1)
+
+
+def test_a_version_may_hold_a_plus():
+    assert weather([use("a", 1, "2.1.0+45")], START, END)["changes"][0]["version"] == "2.1.0+45"

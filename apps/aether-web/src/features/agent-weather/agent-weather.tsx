@@ -45,7 +45,7 @@ function Agents() {
     return error ? (
       <>
         <ErrorState title="Agent Weather could not be loaded" message="Try again in a moment." onRetry={refetch} />
-        {String(query) && <Link className={link} to={weatherOf()}>Show every change</Link>}
+        {String(query) && <Every />}
       </>
     ) : <LoadingState lines={8} />;
   }
@@ -57,7 +57,7 @@ function Agents() {
     <>
       <p role="status" className="sr-only">{waiting ? 'Loading the next answer' : ''}</p>
       <div aria-busy={waiting} className={`flex min-w-0 flex-col gap-6 ${waiting ? 'opacity-60' : ''}`}>
-        {data.front && <OneChange front={data.front} asked={called({ name: params.get('name') ?? '', version: params.get('version') })} />}
+        {data.front && <OneChange front={data.front} asked={called({ name: params.get('name') ?? '', version: params.get('version') })} loose={params.get('kind') !== 'model' && !params.get('version')} />}
         <Period data={data} />
         {data.changes.length > 0 && <Changes data={data} />}
         {data.now.length > 0 && <Now data={data} />}
@@ -75,7 +75,18 @@ function Period({ data: { window: { start, end }, source_truncated: cut } }: { r
   );
 }
 
-const Named = ({ of }: { readonly of: Dependency }) => <Link className={`${link} break-all`} to={weatherOf(of)}>{called(of)}</Link>;
+function Named({ of }: { readonly of: Dependency }) {
+  const [params] = useSearchParams();
+  return <Link className={`${link} break-all`} to={weatherOf(of, params)}>{called(of)}</Link>;
+}
+
+function Every() {
+  const [params] = useSearchParams();
+  return <Link className={link} to={weatherOf(undefined, params)}>Show every change</Link>;
+}
+
+/** What a phone has no column for. */
+const Narrow = ({ children }: { readonly children: ReactNode }) => <span className="block text-text-secondary sm:hidden">{children}</span>;
 
 function Changes({ data }: { readonly data: Weather }) {
   return (
@@ -90,6 +101,7 @@ function Changes({ data }: { readonly data: Weather }) {
               <span className="block text-text-secondary">
                 {KIND_NAMES[row.kind]}{row.kind !== 'model' && `. ${row.previous ? `After ${row.previous}` : 'No earlier version on record'}`}
               </span>
+              <Narrow>{plural(row.agents, 'agent', 'agents')}</Narrow>
             </>
           ) },
           { key: 'at', header: 'First used', render: row => <When at={row.first_seen} /> },
@@ -104,13 +116,15 @@ function Changes({ data }: { readonly data: Weather }) {
   );
 }
 
-function OneChange({ front, asked }: { readonly front: NonNullable<Weather['front']>; readonly asked: string }) {
-  const back = <Link className={link} to={weatherOf()}>Show every change</Link>;
+const IN_USE = { yes: 'It was already in use when this period began.', unknown: 'It may have been in use before the part of the record that was read.' };
+
+function OneChange({ front, asked, loose }: { readonly front: NonNullable<Weather['front']>; readonly asked: string; readonly loose: boolean }) {
+  const back = <Every />;
   if (front.state !== 'observed') {
     return (
       <div role="status" className="flex flex-col gap-2 rounded border border-border-default bg-surface-raised p-4">
         <p className="break-words font-medium">
-          {front.state === 'not_observed' ? `Not observed. No agent here used ${asked} in this period.` : `Unknown. ${asked} is not in the part of the record that was read.`}
+          {front.state === 'not_observed' ? `Not observed. No agent here used ${asked}${loose ? ' without a recorded version' : ''} in this period.` : `Unknown. ${asked} is not in the part of the record that was read.`}
         </p>
         {back}
       </div>
@@ -124,7 +138,7 @@ function OneChange({ front, asked }: { readonly front: NonNullable<Weather['fron
         {back}
       </div>
       <p>
-        {plural(exposed.tasks, 'task', 'tasks')} by {plural(exposed.agents, 'agent', 'agents')} used it, first on <When at={front.first_seen} />.
+        {plural(exposed.tasks, 'task', 'tasks')} by {plural(exposed.agents, 'agent', 'agents')} used it{front.before === 'no' ? <>, first on <When at={front.first_seen} />.</> : `. ${IN_USE[front.before]}`}
         {front.kind !== 'model' && (front.version === null ? ' Its version is not recorded, so this may not be a change.' : front.previous ? ` The version before was ${front.previous}.` : ' No earlier version is on record here, so this may not be a change.')}
       </p>
       <FrontDrawing tasks={exposed.list} />
@@ -134,16 +148,19 @@ function OneChange({ front, asked }: { readonly front: NonNullable<Weather['fron
   );
 }
 
-function Compared({ front: { name, first_seen: since, until, exposed, not_exposed: beside, unknown } }: { readonly front: Front }) {
+function Compared({ front: { name, compared_from: since, until, exposed, not_exposed: beside, unknown } }: { readonly front: Front }) {
   const rows = [
-    { name: 'Exposed', tasks: exposed.tasks, ends: exposed.ends }, { name: 'Not exposed', tasks: beside.tasks, ends: beside.ends },
+    { name: 'Exposed', tasks: exposed.compared, ends: exposed.ends }, { name: 'Not exposed', tasks: beside.tasks, ends: beside.ends },
   ];
-  const { tasks, version_not_recorded: unsaid, nothing_recorded: nothing } = unknown;
-  const why = [unsaid && `${unsaid} used ${name} without a recorded version`, nothing && `${nothing} ${nothing === 1 ? 'names' : 'name'} nothing that they used`];
+  const { tasks, version_not_recorded: unsaid, nothing_recorded: nothing, start_not_read: unread } = unknown;
+  const outside = exposed.tasks - exposed.compared;
+  const why = [unsaid && `${unsaid} used ${name} without a recorded version`, nothing && `${nothing} ${nothing === 1 ? 'names' : 'name'} nothing that they used`,
+    unread && `${unread} began before the part of the record that was read`];
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h3 className="font-medium">Beside tasks at the same time</h3>
-      <p className="text-text-secondary">Tasks at work between <When at={since} /> and <When at={until} />.</p>
+      <p className="text-text-secondary">Tasks at work between <When at={since} /> and <When at={until} />.
+        {outside > 0 && ` ${plural(outside, 'exposed task was', 'exposed tasks were')} at work outside this time and ${outside === 1 ? 'is' : 'are'} not counted here.`}</p>
       <DataTable
         caption="How the tasks ended"
         columns={[
@@ -175,7 +192,7 @@ function Exposed({ list, total, name }: { readonly list: readonly Task[]; readon
       <DataTable
         caption="Tasks that used it"
         columns={[
-          { key: 'task', header: 'Task', render: task => <>{titled(task)}<span className="block break-all text-text-secondary">{task.agent}</span></> },
+          { key: 'task', header: 'Task', render: task => <>{titled(task)}<span className="block break-all text-text-secondary">{task.agent}</span><Narrow>First use <When at={task.met_at} /></Narrow></> },
           { key: 'end', header: 'How it ended', render: task => <><EndWords end={task.end} />{problem(task) && <span className="block text-text-secondary">{problem(task)}</span>}</> },
           { key: 'met', header: 'First use', className: 'max-sm:hidden', render: task => <When at={task.met_at} /> },
         ]}
@@ -199,8 +216,9 @@ function Now({ data }: { readonly data: Weather }) {
             <>
               <Named of={row} />
               <span className="block text-text-secondary">
-                {KIND_NAMES[row.kind]}{row.kind !== 'model' && row.version === null && '. Version not recorded'}{row.newest === false && '. Another agent here used a newer one'}
+                {KIND_NAMES[row.kind]}{row.kind !== 'model' && row.version === null && '. Version not recorded'}{row.later_version && '. Another version was first used later'}
               </span>
+              <Narrow>{plural(row.tasks, 'task', 'tasks')}, last on <When at={row.last_seen} /></Narrow>
             </>
           ) },
           { key: 'agents', header: 'Agents', render: row => <span className="break-words">{some(row.agents, row.agents_total)}</span> },

@@ -1081,7 +1081,8 @@ decision of a workspace in a window and lists the options that were seen and not
 It uses the same option rules as Choice 360, stores nothing and never reads another
 workspace's record. `intelligence/agent_choice/weather.py` (the `agent_weather` lens)
 reads the same facts and groups tasks by the provider, model or rule version that they
-used. It sets exposed tasks beside others at the same time and never names a cause.
+used. It sets exposed tasks beside others at work in the same time, counts the unknown
+ones apart and never names a cause.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with

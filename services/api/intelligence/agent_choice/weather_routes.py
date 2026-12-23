@@ -37,7 +37,9 @@ async def read_weather(
         raise refuse(422, "change_incomplete")
     read = await read_facts(request, start, end)
     front = (kind, name, version) if kind and name else None
-    found = await asyncio.to_thread(weather, read.facts, read.start, read.end, front=front, truncated=read.truncated)
+    now = datetime.now(timezone.utc)
+    found = await asyncio.to_thread(weather, read.facts, read.start, read.end, front=front, truncated=read.truncated,
+                                    as_of=min(end or now, now).isoformat(), earlier=read.earlier)
     return {"window": {"start": read.start, "end": read.end}, "source_truncated": read.truncated,
             "trust": "reported_not_verified", **found}
 
