@@ -26,8 +26,8 @@ _REASONS = frozenset({"cost", "failed", "instructed", "missing_capability", "not
 CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 
-def _at(moment: Optional[str]) -> Any:
-    return coerce_utc_lenient(moment) or MIN_INSTANT
+def moment(at: Optional[str]) -> Any:
+    return coerce_utc_lenient(at) or MIN_INSTANT
 
 
 def _category(text: Any) -> Optional[str]:
@@ -43,7 +43,7 @@ def _rule(stopped: Iterable[str], by_id: dict[str, AgentFact]) -> dict[str, Any]
             "codes": sorted({code for f in rules for code in f.policy_reason_codes if CODE.fullmatch(code)})}
 
 
-def _read(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Optional[dict[str, Any]]:
+def read_decision(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Optional[dict[str, Any]]:
     """One decision: which options were used, and what became of the others. None when it lists no option.
 
     The order of events decides: a rule does not stop what ran after it, and an option that the agent went
@@ -146,7 +146,7 @@ def _empty_ground(facts: list[AgentFact], read: list[dict[str, Any]], option: Op
     for reason, found in sorted(groups.items(), key=lambda item: item[0] is None):
         count = Counter(task["state"] for task in found)
         answer.append({"reason": reason, "failed": count["failed"], "no_result": count["no_result"],
-                       "tasks": sorted(found, key=lambda task: _at(task["at"]), reverse=True)[:MAX_TASKS]})
+                       "tasks": sorted(found, key=lambda task: moment(task["at"]), reverse=True)[:MAX_TASKS]})
     return {"failed": sum(group["failed"] for group in answer), "no_result": sum(group["no_result"] for group in answer), "groups": answer}
 
 
@@ -158,9 +158,9 @@ def market(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, 
     ``earlier`` holds the agent, run and reference of work with facts older than ``facts``. Its start was not
     read, so it is neither new nor whole, and it is left out."""
     by_id = {f.event_id: f for f in facts}
-    first, last = _at(start), _at(end)
+    first, last = moment(start), moment(end)
     read = [item for envelope in project_decisions(facts)["decisions"]
-            if first <= _at(envelope["opened_at"]) <= last and (item := _read(envelope, by_id)) and not item["keys"] & earlier]
+            if first <= moment(envelope["opened_at"]) <= last and (item := read_decision(envelope, by_id)) and not item["keys"] & earlier]
     ground = _empty_ground(facts, read, option, agent)
     agents = sorted({item["agent"] for item in read if item["agent"]})
     read = [item for item in read if agent is None or item["agent"] == agent]
@@ -168,7 +168,7 @@ def market(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, 
         read = [item for item in read if option in item["options"]]
     counts: dict[str, Counter] = defaultdict(Counter)
     ghosts = []
-    for item in sorted(read, key=lambda item: _at(item["at"]), reverse=True):
+    for item in sorted(read, key=lambda item: moment(item["at"]), reverse=True):
         for name in item["used"]:
             counts[name]["used"] += 1
         for ghost in item["dropped"]:
@@ -216,7 +216,7 @@ def session_ghosts(runs: Iterable[dict[str, Any]], *, more: bool = False) -> dic
                                "kind": kind, "known": option["known"], "winner": winner,
                              "reason": (decision["reason"] or {}).get("category") if left else None}
         ghosts += once.values()
-    ghosts.sort(key=lambda ghost: _at(ghost["at"]), reverse=True)
+    ghosts.sort(key=lambda ghost: moment(ghost["at"]), reverse=True)
     return {"sessions": sessions, "more": more, "ghosts": ghosts[:MAX_OPTIONS], "ghosts_total": len(ghosts),
             "recorded": sum(ghost["known"] == "observed" for ghost in ghosts),
             "claimed": sum(ghost["known"] != "observed" for ghost in ghosts),
