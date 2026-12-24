@@ -104,8 +104,13 @@ REPOSITORIES = (EconomicRecordRepository, EconomicSnapshotRepository)
 def _keep_erased(last: Optional[Mapping[str, Any]], record: Any) -> Any:
     """``record`` with every person already erased from this record left erased, so sending it again changes nothing."""
     held = (last or {}).get("body") or {}
-    labels = {f: held[f] for f in PERSON_FIELDS.get(record.kind, ()) if str(held.get(f) or "").startswith(ERASED)}
+    labels = {f: held[f] for f in PERSON_FIELDS.get(record.kind, ())
+              if any(v.startswith(ERASED) for v in _values(held.get(f)))}
     return parse_record({**body(record), **labels}) if labels else record
+
+
+def _values(held: Any) -> list[str]:
+    return [str(v) for v in held] if isinstance(held, list) else [str(held)] if held else []
 
 
 def _key(kind: str, record_id: str) -> str:
@@ -178,10 +183,11 @@ async def erase_economic_refs(tenant_id: str, refs: set[str]) -> int:
     repo, label, keys, changed = EconomicRecordRepository(), f"{ERASED}{uuid.uuid4().hex[:16]}", set(), 0
     for row in await repo.list_all(tenant_id):
         held = row.get("body")
-        if not held or not any(held.get(f) in refs for f in PERSON_FIELDS.get(row["kind"], ())):
+        if not held or not any(refs & set(_values(held.get(f))) for f in PERSON_FIELDS.get(row["kind"], ())):
             continue
         fields = PERSON_FIELDS[row["kind"]]
-        new = {k: (label if k in fields and v in refs else v) for k, v in held.items()}
+        new = {k: v if k not in fields else [label if x in refs else x for x in v] if isinstance(v, list)
+               else label if v in refs else v for k, v in held.items()}
         # The old digest must go: it would let the erased text be guessed and confirmed.
         guard = {"revision": row["revision"], "digest": row["digest"]}
         done = await repo.replace_if_matches(row["record_id"], {

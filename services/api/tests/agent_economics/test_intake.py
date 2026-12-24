@@ -1,0 +1,119 @@
+"""Intake joins on exact ids, keeps each source's grade, and leaves out what it cannot join."""
+from __future__ import annotations
+
+from intelligence.work_evidence.economics import engine, intake
+from intelligence.work_evidence.economics.contracts import parse_record
+
+from .conftest import raw
+from .test_accounts import day, link, mandate, row
+
+GRANT = {"grant_id": "g1", "grantor_ref": "boss", "grantee_agent_ref": "atlas", "actions": ["buy"], "resources": ["*"],
+         "issued_at": day(0), "source_ref": "iam:1", "policy_version": "v3"}
+ATTEMPT = {"attempt_id": "t1", "grant_id": "g1", "task_ref": "job-1", "trace_id": "tr-1", "deployment_ref": "dep-1"}
+COST = {"cost_id": "c1", "attempt_id": "t1", "kind": "tool", "amount": "1.250", "asset": "USD", "at": day(1),
+        "stage": "settled", "verification": "provider_reported"}
+CALL = {"invocation_id": "i1", "task_id": "job-1", "selected_cost": 0.0123, "currency": "USD", "cost_basis": "billed",
+        "observed_at": day(1)}
+ORDER = {"commerceOrderRef": "o1", "payments": {
+    "p": {"provider": "stripe", "providerPaymentId": "pi_1", "amount": "10.00", "currency": "USD",
+          "status": "completed", "occurredAt": day(2)}}}
+RECEIPT = {"receipt_id": "r1", "tx_hash": "0x1", "chain": "eip155:8453", "environment": "live", "amount_usd": 0.05,
+           "payer": "0xAb", "recipient": "0xCd", "verified": True, "verified_at": day(3)}
+
+
+def run(held=(), **sources):
+    given = {"grants": [GRANT], "attempts": [ATTEMPT], **sources}
+    return intake.plan(intake.Sources(**given), [{"body": b} for b in held], organization="north")
+
+
+def of(found, prefix):
+    return [r for r in found.records if r["record_id"].startswith(prefix)]
+
+
+def why(found):
+    return {(s["source"], s["reason"]) for s in found.skipped}
+
+
+def test_a_grant_becomes_a_permission_with_its_rule_version_and_deployment():
+    [found] = run().records
+    assert (found["record_id"], found["policy_version"], found["deployment_ref"], found["verification"]) == (
+        "g1", "v3", "dep-1", "provider_reported")
+    [claim] = run(grants=[{**GRANT, "source_ref": None}]).records
+    assert claim["verification"] == "claimed"
+
+
+def test_a_case_cost_reaches_the_ledger_exactly_and_once():
+    [found] = of(run(costs=[COST]), "cost:")
+    assert found["money"] == {"amount": "125", "asset": "USD", "decimals": 2} and found["mandate"] == "g1"
+
+
+def test_a_calculated_price_stays_an_estimate_and_an_unknown_cost_is_no_zero():
+    [real] = of(run(ai_calls=[CALL]), "ai:")
+    assert (real["stage"], real["verification"], real["money"]["amount"]) == ("incurred", "provider_reported", "123")
+    [guess] = of(run(ai_calls=[{**CALL, "cost_basis": "calculated"}]), "ai:")
+    assert (guess["stage"], guess["verification"]) == ("estimated", "claimed")
+    assert ("ai_calls", "no_known_cost") in why(run(ai_calls=[{**CALL, "selected_cost": None}]))
+
+
+def test_a_model_cost_reported_on_the_case_is_not_counted_again_from_its_calls():
+    found = run(costs=[{**COST, "kind": "model"}], ai_calls=[CALL])
+    assert not of(found, "ai:") and ("ai_calls", "already_reported") in why(found)
+
+
+def test_only_an_exact_id_joins():
+    assert ("ai_calls", "no_permission_named") in why(run(ai_calls=[{**CALL, "task_id": "job-10"}]))
+    assert ("case_costs", "no_permission_named") in why(run(costs=[{**COST, "attempt_id": None}]))
+    two = [ATTEMPT, {**ATTEMPT, "attempt_id": "t2", "grant_id": "g2"}]
+    assert ("ai_calls", "several_permissions") in why(run(attempts=two, ai_calls=[CALL]))
+
+
+def test_an_order_payment_counts_only_for_a_recorded_seller_and_never_as_independent():
+    order = row("engagement", "o1", buyer="client", supplier="ma", ordered_at=day(1))
+    held = [mandate("ma", "a"), order]
+    refund = {"provider": "stripe", "adjustmentId": "re_1", "reversesPaymentId": "pi_1", "amount": "4.00",
+              "currency": "USD", "occurredAt": day(4)}
+    found = run(held, orders=[{**ORDER, "adjustments": {"r": refund}}])
+    sale, back = of(found, "pay:")
+    assert (sale["relation"], sale["payer"], back["original"]) == ("unknown", "client", sale["operation"])
+    assert ("orders", "no_order_recorded") in why(run(orders=[ORDER]))
+    assert ("orders", "source_disagrees") in why(run(held, orders=[{**ORDER, "conflictReason": "x"}]))
+
+
+def test_an_x402_receipt_needs_a_live_final_payment_and_one_known_account():
+    held = [mandate("ma", "a"), link("l", "a", account_ref="eip155:8453:0xab", network="eip155:8453", mandate="ma")]
+    [found] = of(run(held, x402=[RECEIPT]), "x402:")
+    assert (found["line_kind"], found["mandate"], found["money"]["amount"]) == ("hire", "ma", "5")
+    assert ("x402", "test_payment") in why(run(held, x402=[{**RECEIPT, "environment": "sandbox"}]))
+    assert ("x402", "not_final") in why(run(held, x402=[{**RECEIPT, "verified": False}]))
+    assert ("x402", "no_account_match") in why(run(x402=[RECEIPT]))
+    assert ("x402", "no_account_match") in why(run(held, x402=[{**RECEIPT, "chain": "eip155:42161"}]))
+
+
+def test_what_another_source_already_reported_is_left_alone():
+    order = row("engagement", "o1", buyer="client", supplier="ma", ordered_at=day(1))
+    told = row("line", "mine", operation="mine", line_kind="sale", stage="collected", mandate="ma", at=day(2),
+               payer="client", relation="independent", money={"amount": "1000", "asset": "USD", "decimals": 2})
+    told |= {"source_system": "stripe", "source_ref": "pi_1"}
+    found = run([mandate("ma", "a"), order, told], orders=[ORDER])
+    assert not of(found, "pay:") and ("line", "held_from_another_source") in why(found)
+
+
+def test_a_later_change_at_the_source_keeps_what_the_tenant_added():
+    [first] = run().records
+    cap = {"amount": "500", "asset": "USD", "decimals": 2}
+    [again] = run([{**first, "cap": cap}], grants=[{**GRANT, "revoked_at": day(9)}]).records
+    assert (again["cap"], again["revoked_at"]) == (cap, day(9))
+    held = [mandate("ma", "a"), row("engagement", "o1", buyer="client", supplier="ma", ordered_at=day(1))]
+    [sale] = of(run(held, orders=[ORDER]), "pay:")
+    [kept] = of(run([*held, {**sale, "relation": "independent"}], orders=[ORDER]), "pay:")
+    assert kept["relation"] == "independent"
+
+
+def test_what_it_makes_reads_as_one_cut_with_nothing_set_aside():
+    found = run(costs=[COST], ai_calls=[{**CALL, "invocation_id": "i2"}])
+    cut = engine.build_cut([parse_record(r) for r in found.records], tenant="t", start=day(0))
+    assert not cut.quarantined and engine.tally(cut, ["g1"], 0).costs["tools"] == 125
+
+
+def test_every_reason_has_words_and_the_samples_are_never_touched():
+    assert all(intake.SKIPPED.values()) and raw()

@@ -27,8 +27,8 @@ from typing import Any, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time, sha256_digest
 from .contracts import (
-    SUPPORTED, AccountLink, Balance, Commitment, Coverage, Engagement, Line, Mandate, ReportingGroup, Rights,
-    RouteLeg, record_digest,
+    SUPPORTED, AccountLink, Balance, Commitment, Coverage, Decision, Engagement, Line, Mandate, Move, ReportingGroup,
+    Rights, RouteLeg, record_digest,
 )
 
 ENGINE_VERSION = "agent-economics-1"
@@ -83,6 +83,8 @@ class Cut:
     route_legs: tuple[RouteLeg, ...] = ()
     groups: Mapping[str, ReportingGroup] = field(default_factory=dict)
     rights: tuple[Rights, ...] = ()
+    decisions: tuple[Decision, ...] = ()
+    moves: tuple[Move, ...] = ()
     inputs_digest: str = ""
 
     @property
@@ -117,8 +119,46 @@ def value_in(line: Line, unit: str, decimals: int) -> Optional[int]:
 def _material(line: Line) -> tuple[Any, ...]:
     """What two reports of one stage must agree on to be the same fact."""
     return (line.line_kind, line.mandate, line.money.amount, line.money.asset, line.money.decimals, line.supplier,
-            line.payer, line.original, line.category, line.order)
+            line.payer, line.original, line.category, line.order,
+            tuple(sorted((a.order, a.amount) for a in line.allocations or ())))
 
+
+def orders_of(row: Line) -> list[str]:
+    """Every order a line names, whether it names one or is split across several."""
+    return [a.order for a in row.allocations] if row.allocations else [row.order] if row.order else []
+
+
+def shares(line: CutLine, unit: str, decimals: int) -> list[CutLine]:
+    """One line per order it pays for, plus what is left without an order. A line that is not split stays whole.
+
+    Each share is valued only when the payment is in the cut's own unit: a rate
+    given for the whole payment is not split.
+    """
+    row = line.record
+    if not row.allocations:
+        return [line]
+    parts = [(a.order, int(a.amount)) for a in row.allocations if int(a.amount)]
+    left = row.money.units - sum(units for _, units in parts)
+    out = []
+    for order, units in [*parts, *([(None, left)] if left else [])]:
+        part = row.model_copy(update={"order": order, "allocations": None, "reporting": None,
+                                      "money": row.money.model_copy(update={"amount": str(units)})})
+        out.append(replace(line, record=part, value=value_in(part, unit, decimals)))
+    return out
+
+
+def _dropped(legs: Iterable[RouteLeg]) -> set[str]:
+    """Operations whose payment the network took back and nobody has seen again.
+
+    A route can take away a payment's finality. It can never add a payment.
+    """
+    last: dict[str, tuple[datetime, bool]] = {}
+    for leg in legs:
+        if leg.leg != "destination_payout" or leg.verification not in SUPPORTED or leg.state not in ("final", "reorged"):
+            continue
+        seen = (parse_time(leg.at, "at"), leg.state == "reorged")
+        last[leg.operation] = max(last.get(leg.operation, seen), seen)
+    return {operation for operation, (_, gone) in last.items() if gone}
 
 def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int = 3, days: int = 30,
               unit: str = "USD", decimals: int = 2) -> Cut:
@@ -139,12 +179,15 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
         quarantined.append({"operation": line.operation, "record_id": line.record_id, "mandate": line.mandate,
                             "supplier": line.supplier, "reason": reason, "period": _period(at, bounds)})
 
+    dropped = _dropped(of["route_leg"])
     by_operation: dict[str, list[Line]] = defaultdict(list)
     for line in of["line"]:
         if line.mandate not in mandates:
             set_aside(line, "unknown_mandate")
         elif line.verification == "failed":
             set_aside(line, "failed_verification")
+        elif line.operation in dropped:
+            set_aside(line, "payment_dropped")
         else:
             by_operation[line.operation].append(line)
 
@@ -184,6 +227,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
         engagements={e.record_id: e for e in of["engagement"]}, account_links=tuple(of["account_link"]),
         coverage=tuple(of["coverage"]), balances=tuple(of["balance"]), commitments=tuple(of["commitment"]),
         route_legs=tuple(of["route_leg"]), groups={g.record_id: g for g in of["group"]}, rights=tuple(of["rights"]),
+        decisions=tuple(of["decision"]), moves=tuple(of["move"]),
         inputs_digest=sha256_digest([record_digest(r) for r in rows]),
     )
 
@@ -479,5 +523,5 @@ def _synthetic(cut: Cut) -> bool:
     return any(line.record.basis == "synthetic" for line in cut.lines)
 
 
-__all__ = ["Cut", "CutLine", "ENGINE_VERSION", "GAPS", "Tally", "build_cut", "covered_by", "hire_cycles", "overall",
-           "project", "scopes", "show_tally", "tally", "value_in", "view"]
+__all__ = ["Cut", "CutLine", "ENGINE_VERSION", "GAPS", "Tally", "build_cut", "covered_by", "hire_cycles", "orders_of", "overall",
+           "project", "scopes", "shares", "show_tally", "tally", "value_in", "view"]

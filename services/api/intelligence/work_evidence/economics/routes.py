@@ -10,7 +10,7 @@ scenario instead of the tenant's records).
 
 * ``GET  /reference`` — record kinds, gap codes, samples, the standards catalog.
 * ``GET  /overview`` — every scope: jobs, actors, organizations and groups.
-* ``GET  /lenses/{operator|seller|buyer}?scope=`` — one scope for one reader.
+* ``GET  /lenses/{operator|seller|buyer|platform}?scope=`` — one scope for one reader.
 * ``GET  /explain?operation=`` — the trail behind one amount.
 * ``GET  /next-evidence?scope=`` — the missing records that would settle the most.
 * ``POST /stress`` — what changes if a customer leaves or a cost rises. Writes nothing.
@@ -18,12 +18,14 @@ scenario instead of the tenant's records).
 * ``GET  /orders``, ``/money``, ``/accounts``, ``/signals`` — the detail behind them.
 * ``GET  /agents/{agent_ref}``, ``/tasks/{task_ref}``, ``/cases/{case_id}`` — the panels on other pages.
 * ``GET  /records``, ``/export``, ``/export.csv``, ``/snapshots``, ``/snapshots/{id}`` — records and kept results.
+* ``GET  /counts`` — jobs per payment, days to reconcile and the registry steps, each with its total.
 * ``GET  /casebook`` and ``/casebook/{case}`` — two worked examples to replay.
-* ``POST /sources/compare`` — LayerZero packets against Dune rows. Stores nothing.
+* ``POST /sources/compare`` — LayerZero packets against Dune rows, sent here or already landed. Stores nothing.
 * ``GET  /pilot`` and ``POST /pilot/{gates|scorecard}`` — study questions and release gates. Approves nothing.
 * ``GET  /diagnostics`` — counts and codes only. This is what a Kyber operator sees.
 
-``write``: ``POST /records`` (up to 500 reported records), ``POST /records/withdraw``,
+``write``: ``POST /records`` (up to 500 reported records), ``POST /records/csv`` (the same from a file),
+``POST /intake`` (bring in what Aether already holds; ``dry_run`` stores nothing), ``POST /records/withdraw``,
 ``POST /snapshots`` (keep a result; entitled, metered once).
 ``admin`` and a named user: ``POST /export/signed``.
 
@@ -54,7 +56,7 @@ PREFIX = "/v1/work-evidence/economics"
 router = APIRouter(prefix=PREFIX, tags=["agent-economics"])
 
 _STATUS = {"record_not_found": 404, "snapshot_not_found": 404, "case_not_found": 404, "scope_not_found": 404,
-           "operation_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503}
+           "operation_not_found": 404, "source_run_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503}
 
 ScopeName = Annotated[str, Query(min_length=1, max_length=600)]
 
@@ -146,9 +148,22 @@ class SignedBody(WindowBody):
 
 
 class SourcesBody(_Body):
-    dune: dict[str, Any]
+    dune: Optional[dict[str, Any]] = None
+    source_tag: Optional[str] = Field(default=None, min_length=1, max_length=256)
     packets: list[dict[str, Any]] = Field(max_length=5000)
     expected: Optional[dict[str, Any]] = None
+
+
+class IntakeBody(_Body):
+    organization: str = Field(min_length=1, max_length=256, pattern=r"^[^\s\x00-\x1f]+$")
+    dry_run: bool = True
+
+
+class CsvBody(_Body):
+    kind: str = Field(min_length=1, max_length=32)
+    text: str = Field(min_length=1, max_length=1_000_000)
+    dry_run: bool = True
+    correction_reason: Optional[str] = Field(default=None, min_length=1, max_length=500)
 
 
 class GatesBody(_Body):
@@ -189,7 +204,7 @@ async def overview(tenant: Reader, window: W) -> dict[str, Any]:
 
 
 @router.get("/lenses/{lens}")
-async def lens(tenant: Reader, window: W, lens: Literal["operator", "seller", "buyer"],
+async def lens(tenant: Reader, window: W, lens: Literal["operator", "seller", "buyer", "platform"],
                scope: ScopeName) -> dict[str, Any]:
     return await _answer(service().lens(tenant, window, lens, scope))
 
@@ -302,8 +317,18 @@ async def cross_chain(tenant: Reader, status: Annotated[str, Query(max_length=32
     return await _answer(_pure(lambda: casebook.cross_chain_case(status)))
 
 
+@router.get("/counts")
+async def counts(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().counts(tenant, window))
+
+
 @router.post("/sources/compare")
 async def compare_sources(tenant: Reader, body: SourcesBody) -> dict[str, Any]:
+    """Send a Dune result, or name the ``source_tag`` of a run that already landed for this tenant."""
+    if (body.dune is None) == (body.source_tag is None):
+        raise _error("invalid", error="send either a result or a source_tag")
+    if body.source_tag is not None:
+        return await _answer(service().compare_stored(tenant, body.source_tag, body.packets, body.expected))
     return await _answer(_pure(lambda: transport.compare_sources(body.dune, body.packets, expected=body.expected)))
 
 
@@ -336,6 +361,17 @@ async def _pure(call: Any) -> Any:
 @router.post("/records")
 async def record(tenant: Writer, body: RecordsBody) -> dict[str, Any]:
     return await _answer(service().store(tenant, body.records, body.correction_reason))
+
+
+@router.post("/records/csv")
+async def record_csv(tenant: Writer, body: CsvBody) -> dict[str, Any]:
+    return await _answer(service().read_file(tenant, body.kind, body.text, dry_run=body.dry_run,
+                                             correction_reason=body.correction_reason))
+
+
+@router.post("/intake")
+async def bring_in(tenant: Writer, body: IntakeBody) -> dict[str, Any]:
+    return await _answer(service().bring_in(tenant, body.organization, dry_run=body.dry_run))
 
 
 @router.post("/records/withdraw")

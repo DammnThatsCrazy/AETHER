@@ -7,7 +7,7 @@ child spends from its parent's room, so room is never added up.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Iterable, Iterator, Mapping, Optional
 
@@ -16,6 +16,8 @@ from .bills import atomic, credit_pools, explain, places, shown
 from .contracts import SUPPORTED, Balance, Commitment, Mandate, Money
 from .engine import GAPS, Cut, CutLine, covered_by
 
+COMPUTE = frozenset({"model", "compute", "hosting"})
+COMPUTE_RISE = 50  # percent, for the dearer compute reading
 PACE = "At the pace seen so far. This is not a forecast."
 REASONS: dict[str, str] = {
     **{code: GAPS[code] for code in ("missing_costs", "missing_receipts", "quarantined_lines")},
@@ -58,11 +60,11 @@ def budgets(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
     permission below. ``usable`` is the least ``remaining`` up the parent chain.
     """
     now = parse_time(at, "at")
-    book = _Book(cut, now)
+    book = Book(cut, now)
     return [_budget(book, key) for key, m in sorted(cut.mandates.items()) if m.cap is not None]
 
 
-class _Book:
+class Book:
     """The cut's spending and promises, indexed by mandate, as seen at one moment."""
 
     def __init__(self, cut: Cut, now: datetime) -> None:
@@ -103,7 +105,7 @@ class _Book:
                 if line.record.supplier in tree:
                     continue
                 inside = start <= line.at and all(line.at < end for end in ends)
-                money = _in_asset((line.record.money, line.record.reporting), asset)
+                money = in_asset((line.record.money, line.record.reporting), asset)
                 if money is None:
                     if inside:
                         why.add("other_asset")
@@ -124,7 +126,7 @@ class _Book:
         return {**sums, "remaining": atomic(m.cap, self.scale) - used, "why": why}
 
 
-def _in_asset(moneys: Iterable[Optional[Money]], asset: str) -> Optional[Money]:
+def in_asset(moneys: Iterable[Optional[Money]], asset: str) -> Optional[Money]:
     return next((m for m in moneys if m is not None and m.asset == asset), None)
 
 
@@ -137,7 +139,7 @@ def _state(m: Mandate, now: datetime) -> str:
             else "active")
 
 
-def _chain(cut: Cut, key: str) -> tuple[list[str], Optional[str]]:
+def chain_of(cut: Cut, key: str) -> tuple[list[str], Optional[str]]:
     chain, parent = [key], cut.mandates[key].parent_mandate
     while parent:
         if parent in chain:
@@ -149,11 +151,11 @@ def _chain(cut: Cut, key: str) -> tuple[list[str], Optional[str]]:
     return chain, None
 
 
-def _budget(book: _Book, key: str) -> dict[str, Any]:
+def _budget(book: Book, key: str) -> dict[str, Any]:
     cut, scale, m = book.cut, book.scale, book.cut.mandates[key]
     assert m.cap is not None
     asset, own = m.cap.asset, book.use(key)
-    chain, problem = _chain(cut, key)
+    chain, problem = chain_of(cut, key)
     why, ended, room = set(own["why"]), set(), [(own["remaining"], key)]
     if problem:
         why.add(problem)
@@ -317,7 +319,9 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
     Pace is what was paid or is owed, less sales and sponsor money received.
     Seed money and debt are one-time and never slow it. Payments between this
     tenant's own permissions cancel. ``without_sponsor`` reads the same money
-    with sponsor receipts gone and sponsor-paid costs added.
+    with sponsor receipts gone and sponsor-paid costs added. ``without_largest_payer``
+    takes out the customer who paid the most, and ``dearer_compute`` adds half
+    again to model and compute costs.
 
     All accounts of an asset are read together. That does not mean money in one
     account may be spent for another.
@@ -333,7 +337,9 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
         gaps.add("quarantined_lines")
 
     rows = liquidity(cut, at=now)
-    burns: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
+    burns: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    received: dict[str, Counter[str]] = defaultdict(Counter)
+    known_lines = cut.by_operation()
     claimed: set[tuple[str, str]] = set()
     for line in cut.lines:
         row, units = line.record, atomic(line.record.money, scale)
@@ -343,10 +349,21 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
         if moved is None or not cut.bounds[0] <= when < cut.bounds[done]:
             continue
         key = (pool or "", row.money.asset)
-        burns[key] = [a + b for a, b in zip(burns[key], moved)]
+        now_pace, no_sponsor = moved
+        dearer = units * COMPUTE_RISE // 100 if row.line_kind == "cost" and row.category in COMPUTE else 0
+        burns[key]["pace"] += now_pace
+        burns[key]["without_sponsor"] += no_sponsor
+        burns[key]["dearer_compute"] += now_pace + (dearer if now_pace else 0)
+        sale = known_lines.get(row.original or "") if row.line_kind == "refund" else line
+        if sale and sale.record.line_kind == "sale":
+            received[row.money.asset][str(sale.record.payer)] -= now_pace
         if not line.proven:
             claimed.add(key)
 
+    for asset, payers in received.items():
+        payer, paid = max(payers.items(), key=lambda x: (x[1], x[0]))
+        if paid > 0:
+            burns[("", asset)]["largest_payer_paid"] = paid
     out = []
     for asset in sorted({r["asset"] for r in rows if r["kind"] == "money"} | {a for p, a in burns if not p}):
         mine = [r for r in rows if r["kind"] == "money" and r["asset"] == asset]
@@ -394,7 +411,7 @@ def _burn(cut: Cut, line: CutLine, units: int) -> Optional[tuple[int, int]]:
     return (0 if sponsored else units), units
 
 
-def _days(left: Optional[int], burn: list[int], days: int, why: set[str]) -> dict[str, Any]:
+def _days(left: Optional[int], burn: Mapping[str, int], days: int, why: set[str]) -> dict[str, Any]:
     def read(pace: int) -> tuple[str, Optional[int]]:
         if left is not None and left <= 0:
             return "nothing_left", 0
@@ -402,11 +419,18 @@ def _days(left: Optional[int], burn: list[int], days: int, why: set[str]) -> dic
             return "unknown", None
         return ("not_burning", None) if pace <= 0 else ("burning", left * days // pace)
 
-    (state, count), (sponsor_state, sponsor_count) = read(burn[0]), read(burn[1])
-    return {"left": None if left is None else str(left), "burn": {"amount": str(burn[0]), "days": days},
+    def case(pace: int) -> dict[str, Any]:
+        state, count = read(pace)
+        return {"burn": str(pace), "state": state, "days_left": count}
+
+    pace = burn.get("pace", 0)
+    state, count = read(pace)
+    return {"left": None if left is None else str(left), "burn": {"amount": str(pace), "days": days},
             "state": state, "days_left": count,
-            "without_sponsor": {"burn": str(burn[1]), "state": sponsor_state, "days_left": sponsor_count},
+            "without_sponsor": case(burn.get("without_sponsor", 0)),
+            "without_largest_payer": case(pace + burn.get("largest_payer_paid", 0)),
+            "dearer_compute": {**case(burn.get("dearer_compute", 0)), "rise_percent": COMPUTE_RISE},
             "label": PACE, "reasons": explain(why, REASONS)}
 
 
-__all__ = ["PACE", "REASONS", "budgets", "liquidity", "runway"]
+__all__ = ["COMPUTE_RISE", "Book", "PACE", "REASONS", "budgets", "chain_of", "in_asset", "liquidity", "runway"]

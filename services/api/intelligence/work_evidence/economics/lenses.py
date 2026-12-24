@@ -15,9 +15,12 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time
-from .cash import budgets
+from .cash import budgets, chain_of
+from .continuity import moves
 from .contracts import Engagement
-from .engine import GAPS, Cut, CutLine, hire_cycles, scopes, view
+from .earned import earned
+from .engine import GAPS, Cut, CutLine, hire_cycles, orders_of, scopes, shares, view
+from .limits import limits
 from .orders import (
     OrderMoney, Span, asset_rows, delivery, mandate_span, native, order_money, out_of_force, payee, probe, sale_of,
 )
@@ -80,6 +83,7 @@ def operator(cut: Cut, scope: str, *, now: Any = None) -> dict[str, Any]:
             "periods": [{"index": p["index"], "largest_payer": p["largest_payer"], "independent": p["independent"],
                          "margin_without": p["without_largest_payer"]} for p in seen["periods"]]},
         "budget": _budget(cut, keys, now or cut.end),
+        "earned": earned(cut, keys, now=parse_time(now or cut.end, "now")),
         "hire_loops": [c for c in hire_cycles(cut) if keys & set(c["mandates"])],
     }
 
@@ -173,6 +177,7 @@ def seller(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
         rows.append({"order": key, "buyer": e.buyer, "supplier": e.supplier, "relation": _relation(cut, e.buyer),
                      "inside_scope": inside, "task_ref": e.task_ref, "ordered_at": e.ordered_at, "due_at": e.due_at,
                      "delivered": delivery(e, moment), "delivered_at": e.delivered_at, "acceptance": e.acceptance,
+                     "ordered_units": e.ordered_units, "delivered_units": e.delivered_units,
                      **shown, "state": state, "text": text})
         if not inside:
             totals[state].update(orders=1, billed=m.value["billed"], collected=m.value["paid"],
@@ -221,9 +226,9 @@ def _repeat(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any
     known = cut.by_operation()
     kept: dict[str, dict[str, Counter[tuple[str, int]]]] = defaultdict(lambda: defaultdict(Counter))
     net: Counter[str] = Counter()
-    for line in cut.lines:
+    for line in (part for x in cut.lines for part in shares(x, cut.unit, cut.decimals)):
         row = line.record
-        sale = sale_of(line, known)
+        sale = line if row.line_kind == "sale" else sale_of(line, known)
         if (sale is None or row.stage != "collected" or row.mandate not in keys or line.at > now
                 or not sale.proven or not sale.record.order
                 or cut.relations.get(str(sale.record.payer)) != "independent"):
@@ -238,7 +243,7 @@ def _repeat(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any
 def _no_order(cut: Cut, keys: frozenset[str], now: datetime) -> dict[str, Any]:
     """Money that came in and cannot be tied to an order the scope sold."""
     rows, total = [], 0
-    for line in cut.lines:
+    for line in (part for x in cut.lines for part in shares(x, cut.unit, cut.decimals)):
         row = line.record
         if (row.line_kind, row.stage) not in (("sale", "collected"), ("hire", "settled")) or payee(line) not in keys \
                 or line.at > now or (row.line_kind == "hire" and row.mandate in keys):
@@ -278,9 +283,16 @@ def buyer(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
         "by_mandate": _by(spend, "mandate", lambda x: x.record.mandate),
         "by_supplier": _by(spend, "supplier", lambda x: x.record.supplier or x.record.category,
                            lambda x: "supplier" if x.record.supplier else "category"),
-        "by_order": _by(spend, "order", lambda x: x.record.order),
+        "by_order": _by([s for x in spend for s in shares(x, cut.unit, cut.decimals)], "order",
+                        lambda x: x.record.order),
+        "by_project": _by(spend, "project", lambda x: cut.mandates[x.record.mandate].project_ref),
+        "by_deployment": _by(spend, "deployment", lambda x: cut.mandates[x.record.mandate].deployment_ref),
+        "by_budget": _by(spend, "budget", lambda x: next(
+            (k for k in chain_of(cut, x.record.mandate)[0] if cut.mandates[k].cap is not None), None)),
+        "limits": [r for r in limits(cut, now=moment) if r["mandate"] in keys],
+        "moves": moves(cut, keys, now=moment),
         "charged_twice": _charged_twice(charges),
-        "no_order_or_task": [_charge(x) for x in spend if not x.record.order and not task(x)],
+        "no_order_or_task": [_charge(x) for x in spend if not orders_of(x.record) and not task(x)],
         "authority": _ending(cut, keys, moment),
         "after_authority_ended": [r for r in late if r and r["placed_after_end"]],
         "settled_late": [r for r in late if r and not r["placed_after_end"]],

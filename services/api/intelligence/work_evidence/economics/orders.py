@@ -19,7 +19,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time
 from .contracts import SUPPORTED, Engagement, Mandate
-from .engine import Cut, CutLine, Tally, tally
+from .engine import Cut, CutLine, Tally, shares, tally
 
 _BY_ORDER_TIME = "This is judged by when the order was placed, not by when it was paid."
 Asset = tuple[str, int]  # asset and decimals
@@ -166,27 +166,35 @@ def order_money(cut: Cut, until: Optional[datetime] = None) -> dict[str, OrderMo
         sale = line if row.line_kind == "hire" else sale_of(line, known)
         if sale is None or (until and line.at > until):
             continue
-        order = cut.engagements.get(sale.record.order or "")
-        if order is None or order.supplier != payee(sale):
-            continue
-        money = out[order.record_id]
-        money.operations.append(line.operation)
-        if row.line_kind == "refund":
-            if row.stage != "collected":
-                continue
-            if not sale.proven:
-                money.add("claimed_paid", line, -1)
-                continue
-            money.add("refunded", line)
-            if not line.proven:
-                money.add("claimed_refunded", line)
-        elif row.stage == "promised":
-            money.add("quoted", line)
-        elif row.stage == "billed":
-            money.add("billed", line)
-        elif row.stage in ("collected", "settled"):
-            money.add("paid" if line.proven else "claimed_paid", line)
+        if sale is line and row.allocations:
+            for part in shares(line, cut.unit, cut.decimals):
+                _pay(out, cut, part, part)
+        else:
+            _pay(out, cut, line, sale)
     return out
+
+
+def _pay(out: dict[str, OrderMoney], cut: Cut, line: CutLine, sale: CutLine) -> None:
+    order, row = cut.engagements.get(sale.record.order or ""), line.record
+    if order is None or order.supplier != payee(sale):
+        return
+    money = out[order.record_id]
+    money.operations.append(line.operation)
+    if row.line_kind == "refund":
+        if row.stage != "collected":
+            return
+        if not sale.proven:
+            money.add("claimed_paid", line, -1)
+            return
+        money.add("refunded", line)
+        if not line.proven:
+            money.add("claimed_refunded", line)
+    elif row.stage == "promised":
+        money.add("quoted", line)
+    elif row.stage == "billed":
+        money.add("billed", line)
+    elif row.stage in ("collected", "settled"):
+        money.add("paid" if line.proven else "claimed_paid", line)
 
 
 def delivery(e: Engagement, now: Optional[datetime] = None) -> str:

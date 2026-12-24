@@ -62,6 +62,13 @@ async def agent_economics_retention_pass() -> int:
     return await purge_expired()
 
 
+async def agent_economics_refresh_pass() -> int:
+    """Bring new source records into the ledger of every tenant that has asked for it once."""
+    from intelligence.work_evidence.economics.service import refresh_all
+
+    return await refresh_all()
+
+
 async def retention_sweep_loop(interval_hours: int = _INTERVAL_HOURS) -> None:
     """Background task: run retention sweep on a daily schedule."""
     logger.info(f"Retention sweep worker started: interval={interval_hours}h")
@@ -89,6 +96,12 @@ async def retention_sweep_loop(interval_hours: int = _INTERVAL_HOURS) -> None:
             logger.info(f"Agent economics retention complete: purged={purged_economics}")
         except Exception as e:
             logger.error(f"Agent economics retention failed: {e}")
+            metrics.increment("retention_sweep_loop_error")
+        try:
+            refreshed_economics = await agent_economics_refresh_pass()
+            logger.info(f"Agent economics refresh complete: tenants={refreshed_economics}")
+        except Exception as e:
+            logger.error(f"Agent economics refresh failed: {e}")
             metrics.increment("retention_sweep_loop_error")
         try:
             lifecycle_report = await storage_lifecycle_retention_pass()

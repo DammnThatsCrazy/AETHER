@@ -1,4 +1,4 @@
-"""Seven things worth a person's review (report only).
+"""Eight things worth a person's review (report only).
 
 A signal names the operation or account, the records behind it, what is
 missing and the next step. It is never a verdict: each one can have an ordinary
@@ -14,7 +14,8 @@ from typing import Any, Iterable, Mapping, Optional
 from ..contracts import iso, parse_time
 from .accounts import changes, mandate_state
 from .contracts import SUPPORTED, Engagement, Mandate
-from .engine import Cut, CutLine
+from .engine import Cut, CutLine, orders_of
+from .limits import limits
 
 # kind → title, next step
 KINDS: dict[str, tuple[str, str]] = {
@@ -31,6 +32,8 @@ KINDS: dict[str, tuple[str, str]] = {
     "unexplained_income": ("Money came in with no matching job",
                            "Leave it unclassified. Look for an internal transfer, a refund, an incentive or a related "
                            "payer before calling it earnings."),
+    "limit_breach": ("A purchase went past a recorded limit",
+                     "Compare the purchase with the rule in force that day, and ask the provider why it was signed."),
     "coverage_loss": ("Evidence has stopped or cannot be checked",
                       "Treat affected results as out of date. Restore the source, then rebuild from the last good "
                       "point."),
@@ -63,7 +66,8 @@ def signals(cut: Cut, *, now: datetime,
     feeds = feeds or {}
     lines = [x for x in cut.lines if x.proven and x.at <= now and x.record.stage != "denied"]
     out = [*_role_changes(cut, now), *_after_revocation(cut, lines), *_duplicates(lines),
-           *_undelivered(cut, lines, now, feeds), *_unexplained(cut, lines), *_coverage(cut, now, feeds)]
+           *_undelivered(cut, lines, now, feeds), *_unexplained(cut, lines),
+           *_breaches(cut, now), *_coverage(cut, now, feeds)]
     return sorted(out, key=lambda s: (parse_time(s["first_seen"], "first_seen"), s["kind"],
                                       [str(s[k]) for k in ("operation", "account_ref", "order", "mandate",
                                                            "source_system")], str(s["evidence"])))
@@ -111,8 +115,9 @@ def _revocation(cut: Cut, mandate: Mandate) -> tuple[Optional[tuple[datetime, st
 
 
 def _order(cut: Cut, line: CutLine) -> Optional[Engagement]:
-    order = cut.engagements.get(line.record.order or "")
-    return order if order is not None and order.verification in SUPPORTED else None
+    """The first supported order the line names."""
+    found = (cut.engagements.get(o) for o in orders_of(line.record))
+    return next((o for o in found if o is not None and o.verification in SUPPORTED), None)
 
 
 def _after_revocation(cut: Cut, lines: list[CutLine]) -> list[dict[str, Any]]:
@@ -189,8 +194,9 @@ def _undelivered(cut: Cut, lines: list[CutLine], now: datetime,
     undone = _refunded(lines)
     for line in lines:
         row = line.record  # a cost on an order is what it took to fill it, not the price paid for it
-        if row.order and row.line_kind in ("hire", "sale") and row.stage in _FINAL and line.operation not in undone:
-            paid[row.order].append(line)
+        if row.line_kind in ("hire", "sale") and row.stage in _FINAL and line.operation not in undone:
+            for order in orders_of(row):
+                paid[order].append(line)
     out = []
     for key, order in sorted(cut.engagements.items()):
         if key not in paid or order.verification not in SUPPORTED or order.due_at is None:
@@ -224,11 +230,26 @@ def _unexplained(cut: Cut, lines: list[CutLine]) -> list[dict[str, Any]]:
         row = line.record
         if row.line_kind != "sale" or row.stage != "collected" or row.task_ref or _order(cut, line):
             continue
-        missing = ("A job, an invoice or an approved funding record for this payment." if not row.order
+        missing = ("A job, an invoice or an approved funding record for this payment." if not orders_of(row)
                    else "A supported record of the order that this payment names.")
         out.append(_signal("unexplained_income", line.at, "A payment arrived and no supported job explains it.",
                            [("line", r) for r in line.reports], [missing], operation=row.operation,
                            account_ref=row.account_ref, order=row.order, mandate=row.mandate))
+    return out
+
+
+def _breaches(cut: Cut, now: datetime) -> list[dict[str, Any]]:
+    known, out = cut.by_operation(), []
+    for rule in limits(cut, now=now):
+        for b in rule["breaches"]:
+            missing = ["The rule that the provider had in force at that moment, and any approved exception."]
+            if b["rule"] == "per_period":
+                missing.append("The clock the provider uses for the limit period.")
+            out.append(_signal(
+                "limit_breach", parse_time(b["at"], "at"), b["text"],
+                [("mandate", rule["mandate"]), *(("line", r) for r in known[b["operation"]].reports)], missing,
+                operation=b["operation"], mandate=rule["mandate"], network=b.get("found") if b["rule"] == "network"
+                else None))
     return out
 
 

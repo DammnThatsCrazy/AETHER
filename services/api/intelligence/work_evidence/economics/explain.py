@@ -47,6 +47,7 @@ SET_ASIDE: dict[str, str] = {
     "conflicting_operation": "Two reports of it disagree about who, what or how much.",
     "reused_evidence": "Its evidence already backs another operation.",
     "missing_original": "It refunds a sale that is not in these records.",
+    "payment_dropped": "The network took the payment back, and no record shows it again.",
     "excess_refund": "It would give back more than was paid.",
     "refund_in_another_asset": "It is in another asset than the sale it refunds.",
 }
@@ -215,6 +216,12 @@ def _account(trail: _Trail, cut: Cut, row: Line, at: datetime) -> None:
 
 
 def _order(trail: _Trail, cut: Cut, about: Line) -> None:
+    if about.allocations:
+        named = [a.order for a in about.allocations]
+        lost = [o for o in named if o not in cut.engagements]
+        trail.add("order", "unknown" if lost else "observed", f"The payment is split across {len(named)} orders.", named,
+                  *(("order_not_recorded",) if lost else ()))
+        return
     needed = about.line_kind in ("sale", "hire", "cost")
     if about.order is None:
         text = "It names a task and no order." if about.task_ref else MISSING["order_not_named"]

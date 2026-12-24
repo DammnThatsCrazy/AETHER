@@ -94,13 +94,23 @@ class Mandate(_Record):
     parent_mandate: Optional[Ref] = None
     grant_id: Optional[Ref] = None
     deployment_ref: Optional[Ref] = None
+    project_ref: Optional[Ref] = None
     cap: Optional[Money] = None
+    # The rules the signer enforces, as its provider reported them. Aether enforces none of them.
+    per_purchase: Optional[Money] = None
+    per_period: Optional[Money] = None
+    period_days: Optional[int] = Field(default=None, ge=1, le=366)
+    allowed_payees: Optional[list[Ref]] = Field(default=None, min_length=1, max_length=200)
+    allowed_networks: Optional[list[Ref]] = Field(default=None, min_length=1, max_length=50)
+    policy_version: Optional[Ref] = None
 
     _t = field_validator("valid_from", "valid_to", "revoked_at", "credential_expires_at", mode="before")(_time)
 
     @model_validator(mode="after")
     def _check(self) -> "Mandate":
         _interval(self.valid_from, self.valid_to)
+        if (self.per_period is None) != (self.period_days is None):
+            raise ValueError("a limit per period needs both an amount and a number of days")
         if self.parent_mandate == self.record_id:
             raise ValueError("a mandate cannot be its own parent")
         return self
@@ -153,6 +163,8 @@ class Engagement(_Record):
     delivered_at: Optional[str] = None
     acceptance: Literal["pending", "accepted", "returned", "disputed", "unknown"] = "unknown"
     accepted_at: Optional[str] = None
+    ordered_units: Optional[Atomic] = None  # for work delivered in parts, in the order's own unit
+    delivered_units: Optional[Atomic] = None
 
     _t = field_validator("ordered_at", "due_at", "delivered_at", "accepted_at", mode="before")(_time)
 
@@ -162,6 +174,8 @@ class Engagement(_Record):
             raise ValueError("an order cannot be its own parent")
         if self.buyer == self.supplier:
             raise ValueError("buyer and supplier are the same")
+        if self.delivered_units is not None and self.ordered_units is None:
+            raise ValueError("delivered units need the ordered units")
         return self
 
 
@@ -184,6 +198,13 @@ _LINE_STAGES: dict[str, frozenset[str]] = {
 }
 
 
+class Allocation(_Model):
+    """The part of one payment that belongs to one order. Channels, escrow and split payments need it."""
+
+    order: Ref
+    amount: Atomic  # in the line's own asset
+
+
 class Line(_Record):
     """One economic line on one mandate.
 
@@ -200,7 +221,9 @@ class Line(_Record):
     money: Money
     reporting: Optional[Reporting] = None
     account_ref: Optional[Ref] = None
+    network: Optional[Ref] = None
     order: Optional[Ref] = None
+    allocations: Optional[list[Allocation]] = Field(default=None, min_length=1, max_length=500)
     task_ref: Optional[Ref] = None
     supplier: Optional[Ref] = None
     payer: Optional[Ref] = None
@@ -235,6 +258,13 @@ class Line(_Record):
             raise ValueError(f"a {self.line_kind} line cannot be {self.stage}")
         if self.supplier is not None and self.supplier == self.mandate:
             raise ValueError("a mandate cannot hire itself")
+        if self.allocations is not None:
+            if self.line_kind not in ("sale", "hire") or self.order is not None:
+                raise ValueError("only a sale or a hire without its own order may be split across orders")
+            if len({a.order for a in self.allocations}) != len(self.allocations):
+                raise ValueError("an order appears twice in one split")
+            if sum(int(a.amount) for a in self.allocations) > self.money.units:
+                raise ValueError("a split is larger than the payment")
         return self
 
 
@@ -311,6 +341,41 @@ class RouteLeg(_Record):
     _t = field_validator("at", mode="before")(_time)
 
 
+class Decision(_Record):
+    """Who or what chose one operation, and how it was approved. A signature alone never shows this."""
+
+    kind: Literal["decision"]
+    operation: Ref
+    at: str
+    chosen_by: Literal["person", "script", "scheduled_job", "model", "several", "unknown"]
+    approval: Literal["person_approved", "within_rules", "none", "unknown"] = "unknown"
+    approver_ref: Optional[Ref] = None
+    run_ref: Optional[Ref] = None
+    policy_version: Optional[Ref] = None
+
+    _t = field_validator("at", mode="before")(_time)
+
+
+class Move(_Record):
+    """A stated change to one actor. Without one, two actors that look alike stay two actors."""
+
+    kind: Literal["move"]
+    actor_ref: Ref
+    what: Literal["model", "host", "signer", "network", "account", "platform"]
+    before: Ref
+    after: Ref
+    at: str
+    proof: Literal["provider_record", "signed_statement", "tenant_declared"]
+
+    _t = field_validator("at", mode="before")(_time)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Move":
+        if self.before == self.after:
+            raise ValueError("a move needs two different values")
+        return self
+
+
 class ReportingGroup(_Record):
     """Organizations of this tenant that one named person allowed to be read as one group."""
 
@@ -338,16 +403,17 @@ class Rights(_Record):
 
 
 Record = Annotated[
-    Union[Mandate, AccountLink, Engagement, Line, Coverage, Balance, Commitment, RouteLeg, ReportingGroup, Rights],
+    Union[Mandate, AccountLink, Engagement, Line, Coverage, Balance, Commitment, RouteLeg, ReportingGroup, Rights,
+          Decision, Move],
     Field(discriminator="kind"),
 ]
 KINDS: tuple[str, ...] = ("mandate", "account_link", "engagement", "line", "coverage", "balance",
-                          "commitment", "route_leg", "group", "rights")
+                          "commitment", "route_leg", "group", "rights", "decision", "move")
 _ADAPTER: TypeAdapter[Any] = TypeAdapter(Record)
 
 # Fields that may name a person or a personal wallet. Erasure replaces them.
 PERSON_FIELDS: dict[str, tuple[str, ...]] = {
-    "mandate": ("actor_ref",),
+    "mandate": ("actor_ref", "allowed_payees"),
     "account_link": ("actor_ref", "account_ref"),
     "engagement": ("buyer", "supplier", "commissioned_by", "executed_by"),
     "line": ("payer", "paid_by", "account_ref"),
@@ -355,6 +421,8 @@ PERSON_FIELDS: dict[str, tuple[str, ...]] = {
     "commitment": ("account_ref",),
     "group": ("authorized_by",),
     "rights": ("granted_by",),
+    "decision": ("approver_ref",),
+    "move": ("actor_ref", "before", "after"),
 }
 
 

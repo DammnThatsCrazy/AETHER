@@ -35,7 +35,7 @@ def places(cut: Cut) -> dict[str, int]:
     """The most decimals any amount in the cut uses, by asset."""
     out: dict[str, int] = {cut.unit: cut.decimals}
     held = [m for x in cut.lines for m in (x.record.money, x.record.reporting)]
-    held += [m.cap for m in cut.mandates.values()] + [b.total for b in cut.balances]
+    held += [x for m in cut.mandates.values() for x in (m.cap, m.per_purchase, m.per_period)] + [b.total for b in cut.balances]
     for money in [*held, *(c.money for c in cut.commitments)]:
         if money is not None:
             out[money.asset] = max(out.get(money.asset, 0), money.decimals)

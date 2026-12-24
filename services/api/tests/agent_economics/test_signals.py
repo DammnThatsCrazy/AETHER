@@ -35,8 +35,10 @@ def order(**fields):
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_synthetic_scenarios_raise_nothing(case):
-    assert seen(raw(case), now=parse_time(day(90), "now")) == []
+def test_the_synthetic_scenarios_raise_only_the_real_breach(case):
+    found = seen(raw(case), now=parse_time(day(90), "now"))
+    # When the agents hire each other in a loop, the audit job really does pass its whole limit.
+    assert [(s["kind"], s["mandate"]) for s in found] == ([("limit_breach", "audit")] if case == "recycle" else [])
 
 
 def payees(**fields):

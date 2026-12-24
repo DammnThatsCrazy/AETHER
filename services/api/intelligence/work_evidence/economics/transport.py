@@ -221,13 +221,14 @@ def _seconds(later: Optional[datetime], earlier: Optional[datetime]) -> Optional
     return None if later is None or earlier is None else (later - earlier) // timedelta(seconds=1)
 
 
-def compare_sources(dune_result: DuneQueryResult, packets: Iterable[Mapping[str, Any]], *,
+def compare_sources(dune: DuneQueryResult | Mapping[str, Any], packets: Iterable[Mapping[str, Any]], *,
                     expected: Optional[Mapping[str, str]] = None) -> dict[str, Any]:
     """Compare a Dune result with decoded LayerZero logs and name every disagreement.
 
     ``expected`` pins ``query_id``, ``query_version`` and ``execution_id``. A match is
     a lead to check by hand. It never confirms a payment or a delivery.
     """
+    dune_result = dune if isinstance(dune, DuneQueryResult) else DuneQueryResult.model_validate(dune)
     if unknown := sorted(set(expected or ()) - set(_PINS)):
         raise ValueError(f"expected may pin only {', '.join(_PINS)} (got {', '.join(unknown)})")
     differences = [{"field": f, "expected": str(expected[f]), "found": getattr(dune_result, f)}

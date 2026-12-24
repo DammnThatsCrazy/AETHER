@@ -1,8 +1,10 @@
 """The API: who gets in, what is stored, and that every read works on real records and on a sample."""
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
+import json
 from dataclasses import replace
 
 import pytest
@@ -10,11 +12,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from config.settings import settings
-from intelligence.work_evidence.economics import routes, synthetic
+from intelligence.work_evidence.economics import routes, service as service_module, synthetic
 from intelligence.work_evidence.economics.service import AgentEconomicsService
 from shared.auth.auth import Role, TenantContext
 
+from repositories import repos
+
 from .conftest import raw
+from .test_transport import ROW, dune
 
 P = "/v1/work-evidence/economics"
 SAMPLE = {"sample": "baseline"}
@@ -22,7 +27,8 @@ READS = [
     ("/overview", {}), ("/orders", {}), ("/money", {}), ("/accounts", {}), ("/signals", {}), ("/export", {}),
     ("/next-evidence", {"scope": synthetic.GROUP}),
     ("/compare", {"scope": synthetic.GROUP, "then": "2026-04-02T00:00:00Z"}),
-    *((f"/lenses/{lens}", {"scope": synthetic.GROUP}) for lens in ("operator", "seller", "buyer")),
+    *((f"/lenses/{lens}", {"scope": synthetic.GROUP}) for lens in ("operator", "seller", "buyer", "platform")),
+    ("/counts", {}),
 ]
 
 
@@ -291,3 +297,74 @@ def test_the_capability_flag_follows_the_allowlist(monkeypatch):
     assert _feature_flags(settings, "a")["agent_economics_enabled"] is True
     assert _feature_flags(settings, "b")["agent_economics_enabled"] is False
     assert _feature_flags(settings)["agent_economics_enabled"] is False
+
+
+# ------------------------------------------------------------------ bringing records in
+
+def test_intake_shows_first_stores_second_and_changes_nothing_the_third_time(world):
+    from intelligence.work_evidence.store import GrantRepository
+
+    client, repo = world.client(), GrantRepository()
+    grant = {"grant_id": "g1", "grantee_agent_ref": "atlas", "issued_at": "2026-01-01T00:00:00Z", "source_ref": "iam:1"}
+    asyncio.run(repo.put("a", "g1", grant))
+
+    def bring(**fields):
+        return client.post(f"{P}/intake", json={"organization": "north", **fields}).json()
+
+    assert bring()["by_kind"] == {"mandate": 1} and client.get(f"{P}/records").json()["total"] == 0
+    assert bring(dry_run=False)["outcomes"] == {"stored": 1}
+    assert bring(dry_run=False)["outcomes"] == {"unchanged": 1}
+    asyncio.run(repo.put("a", "g1", {**grant, "revoked_at": "2026-02-01T00:00:00Z"}))
+    assert asyncio.run(service_module.refresh_all(routes.service())) == 1
+    [held] = client.get(f"{P}/records").json()["records"]
+    assert (held["revision"], held["record"]["revoked_at"]) == (2, "2026-02-01T00:00:00Z")
+    assert world.client("b").get(f"{P}/records").json()["total"] == 0
+
+
+def test_nobody_is_refreshed_who_never_asked(world):
+    load(world.client())
+    assert asyncio.run(service_module.refresh_all(routes.service())) == 0
+
+
+def test_a_file_is_checked_before_anything_is_stored(world):
+    client = world.client()
+    text = ("record_id,source_system,source_ref,actor_ref,actor_kind,organization,valid_from\n"
+            "m1,sheet,1,atlas,agent,north,2026-01-01T00:00:00Z\n")
+    assert client.post(f"{P}/records/csv", json={"kind": "mandate", "text": text}).json()["outcomes"] == {}
+    done = client.post(f"{P}/records/csv", json={"kind": "mandate", "text": text, "dry_run": False}).json()
+    assert done["outcomes"] == {"stored": 1}
+    bad = client.post(f"{P}/records/csv", json={"kind": "mandate", "text": text + "m2,sheet\n", "dry_run": False})
+    assert (bad.json()["errors"][0]["row"], bad.json()["outcomes"]) == (3, {})
+    assert client.post(f"{P}/records/csv", json={"kind": "nope", "text": text}).status_code == 422
+
+
+def test_new_writes_need_the_write_permission(world):
+    reader = world.client(permissions=["analytics"])
+    assert reader.post(f"{P}/intake", json={"organization": "north"}).status_code == 403
+    assert reader.post(f"{P}/records/csv", json={"kind": "line", "text": "x"}).status_code == 403
+
+
+# ------------------------------------------------------------------ comparing two indexes
+
+def test_a_dune_run_can_be_sent_or_named_and_another_tenants_run_is_not_found(world):
+    client, sent = world.client(), dune(ROW)
+    direct = client.post(f"{P}/sources/compare", json={"dune": sent.model_dump(), "packets": []})
+    assert direct.status_code == 200, direct.text
+    for i, tenant in enumerate(("a", "b")):
+        asyncio.run(repos.DuneBronzeRepository().insert(f"r{i}", {
+            **sent.model_dump(exclude={"rows"}), "source_tag": f"run-{tenant}", "tenant_scope": tenant, "row_index": 1,
+            "row_data": ROW}))
+    named = client.post(f"{P}/sources/compare", json={"source_tag": "run-a", "packets": []})
+    assert (named.json()["landed_rows"], named.json()["rows_not_landed"]) == (1, 1)
+    assert named.json()["disagreements"] == direct.json()["disagreements"]
+    assert client.post(f"{P}/sources/compare", json={"source_tag": "run-b", "packets": []}).status_code == 404
+    assert client.post(f"{P}/sources/compare", json={"packets": []}).status_code == 422
+
+
+def test_diagnostics_count_lag_sources_and_replays_without_a_name(world):
+    client = world.client()
+    load(client)
+    assert client.post(f"{P}/snapshots", json={}).status_code == 200
+    found = client.get(f"{P}/diagnostics").json()
+    assert (found["replay"], found["sources"]) == ({"matches": 1}, {"recent": 1})
+    assert found["reporting_lag"]["records"] > 0 and "synthetic\"" not in json.dumps(found["sources"])
