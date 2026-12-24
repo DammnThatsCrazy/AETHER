@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from intelligence.work_evidence.economics import engine, synthetic
+from intelligence.work_evidence.economics.contracts import parse_record
 from intelligence.work_evidence.economy import project as experiment
 from intelligence.work_evidence.economy_demo import CASES, scenario
 
@@ -133,3 +134,26 @@ def test_a_statement_that_bills_are_missing_beats_one_that_they_are_not():
     done = next(r for r in rows if r["record_id"] == "audit-2")
     rows.append({**done, "record_id": "doubt", "bills_complete": False})
     assert _last(rows)["gaps"] == ["missing_costs"]
+
+
+def test_a_payer_named_by_the_teams_own_account_is_never_independent():
+    rows = synthetic.records()
+    own = next(r["account_ref"] for r in rows if r["kind"] == "account_link")
+    sale = next(r for r in rows if r["kind"] == "line" and r["line_kind"] == "sale")
+    payer = sale["payer"]
+    for row in rows:
+        if row.get("payer") == payer:
+            row["payer"] = own
+    shown = engine.project(engine.build_cut([parse_record(r) for r in rows], tenant="a", start=synthetic.START))
+    period = shown["views"][synthetic.GROUP]["periods"][0]
+    assert (period["coverage"], period["unknown"], period["gaps"]) == ("unknown", "12000", ["unknown_payer"])
+
+
+def test_a_claim_that_the_bills_are_complete_settles_nothing_but_a_claim_that_they_are_not_does():
+    def coverage(verification, complete):
+        rows = [{**r, "verification": verification, "bills_complete": complete} if r["kind"] == "coverage" else r
+                for r in synthetic.records()]
+        return engine.project(cut_of(rows))["views"][synthetic.GROUP]["independent_coverage"]
+
+    assert [coverage("verified", True), coverage("claimed", True), coverage("claimed", False)] == [
+        "covered_every_period", "unknown", "unknown"]

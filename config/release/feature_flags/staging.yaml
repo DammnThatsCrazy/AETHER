@@ -165,6 +165,9 @@ runtime:
       - FEATURE_WORK_EVIDENCE
       - FEATURE_WORK_EVIDENCE_MARKETPLACE
       - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # Agent economics. Also needs WORK_EVIDENCE_ECONOMICS_TENANTS; an empty
+      # list admits nobody. It records and explains; it never pays (ADR-012).
+      - FEATURE_WORK_EVIDENCE_ECONOMICS
       # WO-18 trading observability. Staging only; production stays off.
       # Accepts reported trading observations and private platform labels;
       # Aether never trades, signs, protects orders or moves funds (ADR-012,
@@ -207,6 +210,9 @@ runtime:
       # FOLLOWS edges are persisted (observe/compare only, never enforced), so
       # Social360 influence paths carry per-hop measurements. Production stays off.
       AETHER_RELATIONSHIP_FIDELITY_MODE: shadow
+      # WORK_EVIDENCE_ECONOMICS_TENANTS (tenant IDs, separated by commas) goes
+      # here once a tenant is chosen. While it is unset, agent economics admits
+      # nobody, even with FEATURE_WORK_EVIDENCE_ECONOMICS on.
     # Default-off flags the staging task definitions set to true. The ECS
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
@@ -307,6 +313,9 @@ runtime:
       - FEATURE_WORK_EVIDENCE
       - FEATURE_WORK_EVIDENCE_MARKETPLACE
       - FEATURE_WORK_EVIDENCE_CHAIN_CHECKS
+      # Agent economics. Also needs WORK_EVIDENCE_ECONOMICS_TENANTS; an empty
+      # list admits nobody. It records and explains; it never pays (ADR-012).
+      - FEATURE_WORK_EVIDENCE_ECONOMICS
       # WO-18 trading observability. Staging only; production stays off.
       # Accepts reported trading observations and private platform labels;
       # Aether never trades, signs, protects orders or moves funds (ADR-012,

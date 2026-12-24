@@ -176,7 +176,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
                                tuple(sorted(x.record_id for x in reports))))
 
     lines = _check_refunds(winners, set_aside)
-    relations = _relations(lines, mandates)
+    relations = _relations(lines, mandates, {a.account_ref for a in of["account_link"] if a.actor_ref or a.mandate})
     return Cut(
         tenant=tenant, unit=unit, decimals=decimals, bounds=bounds, mandates=mandates,
         lines=tuple(sorted(lines, key=lambda x: (x.at, x.record.line_kind == "refund", x.operation))),
@@ -217,13 +217,19 @@ def _check_refunds(lines: list[CutLine], set_aside: Any) -> list[CutLine]:
     return kept
 
 
-def _relations(lines: Iterable[CutLine], mandates: Mapping[str, Mandate]) -> dict[str, str]:
-    """One relationship per payer. An insider is related whatever a line says; a disagreement is unknown."""
+def _relations(lines: Iterable[CutLine], mandates: Mapping[str, Mandate], own: Iterable[str]) -> dict[str, str]:
+    """One relationship per payer. An insider is related whatever a line says; a disagreement is unknown.
+
+    A payer named by one of the team's own recorded accounts is never independent. An account
+    alone does not say who paid, so it reads unknown, not related.
+    """
     insiders = set(mandates) | {m.actor_ref for m in mandates.values()} | {m.organization for m in mandates.values()}
     said: dict[str, set[str]] = defaultdict(set)
     for line in lines:
         if line.record.payer and line.record.relation:
             said[line.record.payer].add(line.record.relation)
+    for payer in set(said) & set(own):
+        said[payer].add("unknown")
     return {payer: "related" if payer in insiders else next(iter(values)) if len(values) == 1 else "unknown"
             for payer, values in said.items()}
 
@@ -303,9 +309,10 @@ def covered_by(cut: Cut, mandate: str, period: int, what: str) -> bool:
     hi = min([cut.bounds[period + 1], *ends])
     if lo >= hi:
         return True  # the mandate was not in force, so there is nothing to confirm
-    # A later "not complete" must not be outvoted by an overlapping "complete".
+    # A later "not complete" must not be outvoted by an overlapping "complete", so even a claimed one counts.
     rows = [(parse_time(c.period_start, "start"), parse_time(c.period_end, "end"), bool(getattr(c, what)))
-            for c in cut.coverage if c.mandate == mandate and c.verification != "failed"]
+            for c in cut.coverage if c.mandate == mandate and c.verification != "failed"
+            and (c.verification in SUPPORTED or not getattr(c, what))]
     if any(not ok and start < hi and end > lo for start, end, ok in rows):
         return False
     for start, end, ok in sorted(rows):

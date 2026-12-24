@@ -21,6 +21,7 @@ from ..store import _TenantRepo, now_iso
 from .contracts import KINDS, PERSON_FIELDS, body, parse_record, record_digest
 
 ATTEMPTS = 20
+ERASED = "erased:"
 TABLES = ("work_evidence_economic_records", "work_evidence_economic_snapshots")
 
 
@@ -45,12 +46,15 @@ class EconomicRecordRepository(_TenantRepo):
         """Store one record. Returns what happened and the revision that now stands.
 
         ``stored`` (new), ``corrected`` (a reason was given), ``unchanged`` (the same
-        content again), or ``withdrawn`` / ``erased`` (held back: it was taken out before).
+        content again), ``superseded`` (an older version, arriving late) or
+        ``withdrawn`` (held back: it was taken out before). An erased person stays erased.
         """
-        digest, stamp = record_digest(record), recorded_at or now_iso()
+        stamp = recorded_at or now_iso()
         for _ in range(ATTEMPTS):
             held = await self.revisions(tenant_id, record.kind, record.record_id)
             last = held[-1] if held else None
+            record = _keep_erased(last, record)
+            digest = record_digest(record)
             if last and last["state"] != "active":
                 return last["state"], int(last["revision"])
             if last and last["digest"] == digest:
@@ -69,26 +73,39 @@ class EconomicRecordRepository(_TenantRepo):
 
     async def withdraw(self, tenant_id: str, kind: str, record_id: str, reason: str,
                        *, recorded_at: Optional[str] = None) -> Optional[int]:
-        """Add a withdrawal. ``None`` when there is no such record."""
+        """Add a withdrawal and drop what every earlier revision said. ``None`` when there is no such record."""
         for _ in range(ATTEMPTS):
             held = await self.revisions(tenant_id, kind, record_id)
             if not held:
                 return None
-            last = held[-1]
-            if last["state"] != "active":
-                return int(last["revision"])
-            revision = int(last["revision"]) + 1
-            row = {"key": _key(kind, record_id), "kind": kind, "natural_id": record_id, "revision": revision,
-                   "state": "withdrawn", "digest": None, "body": None, "recorded_at": recorded_at or now_iso(),
-                   "correction_reason": reason}
-            if await self.insert_if_absent(_row_id(kind, record_id, revision), row, tenant_id):
-                return revision
+            revision = int(held[-1]["revision"])
+            if held[-1]["state"] == "active":
+                revision += 1
+                row = {"key": _key(kind, record_id), "kind": kind, "natural_id": record_id, "revision": revision,
+                       "state": "withdrawn", "digest": None, "body": None, "recorded_at": recorded_at or now_iso(),
+                       "correction_reason": reason}
+                if not await self.insert_if_absent(_row_id(kind, record_id, revision), row, tenant_id):
+                    continue
+            for old in held:
+                if old.get("body"):
+                    await self.put(tenant_id, old["record_id"], {**old, "digest": None, "body": None})
+            return revision
         raise RuntimeError("economic record is contended; retry")
 
 
 class EconomicSnapshotRepository(_TenantRepo):
     def __init__(self) -> None:
         super().__init__("work_evidence_economic_snapshots")
+
+
+REPOSITORIES = (EconomicRecordRepository, EconomicSnapshotRepository)
+
+
+def _keep_erased(last: Optional[Mapping[str, Any]], record: Any) -> Any:
+    """``record`` with every person already erased from this record left erased, so sending it again changes nothing."""
+    held = (last or {}).get("body") or {}
+    labels = {f: held[f] for f in PERSON_FIELDS.get(record.kind, ()) if str(held.get(f) or "").startswith(ERASED)}
+    return parse_record({**body(record), **labels}) if labels else record
 
 
 def _key(kind: str, record_id: str) -> str:
@@ -137,12 +154,17 @@ async def keep_snapshot(tenant_id: str, rows: Iterable[Mapping[str, Any]], param
 
 
 async def empty_snapshots(tenant_id: str, keys: Iterable[str], reason: str) -> int:
-    """Remove the result from every snapshot that used one of ``keys``. The manifest stays, to say why."""
+    """Remove the result from every snapshot that used one of ``keys``. The manifest stays, to say why.
+
+    The digest and the scope name go too: either could confirm a guess at what was removed.
+    """
     wanted, repo, emptied = set(keys), EconomicSnapshotRepository(), 0
     for row in await repo.list_all(tenant_id):
         if row.get("state") != "current" or not wanted & {k for k, _ in row["manifest"]}:
             continue
-        await repo.put(tenant_id, row["snapshot_id"], {**row, "state": reason, "result": None, "emptied_at": now_iso()})
+        await repo.put(tenant_id, row["snapshot_id"], {
+            **row, "state": reason, "result": None, "digest": None, "params": {**row["params"], "scope": None},
+            "emptied_at": now_iso()})
         emptied += 1
     return emptied
 
@@ -153,7 +175,7 @@ async def erase_economic_refs(tenant_id: str, refs: set[str]) -> int:
     The label is the same across records, so the tenant's totals still add up,
     and it cannot be turned back into the person.
     """
-    repo, label, keys, changed = EconomicRecordRepository(), f"erased:{uuid.uuid4().hex[:16]}", set(), 0
+    repo, label, keys, changed = EconomicRecordRepository(), f"{ERASED}{uuid.uuid4().hex[:16]}", set(), 0
     for row in await repo.list_all(tenant_id):
         held = row.get("body")
         if not held or not any(held.get(f) in refs for f in PERSON_FIELDS.get(row["kind"], ())):
@@ -172,21 +194,29 @@ async def erase_economic_refs(tenant_id: str, refs: set[str]) -> int:
 
 
 async def purge_expired(now: Optional[datetime] = None) -> int:
-    """Delete records past the retention their tenant set in a ``rights`` record. None set, nothing deleted."""
+    """Delete records past the retention their tenant set in a ``rights`` record. None set, nothing deleted.
+
+    Any legal hold on either table keeps everything the tenant has.
+    """
+    from shared.storage.lifecycle import StorageLifecycle
+
+    lifecycle = StorageLifecycle()
     repo, moment, removed = EconomicRecordRepository(), now or parse_time(now_iso(), "now"), 0
     for tenant_id in await repo.distinct_tenant_ids():
         rows = await repo.list_all(tenant_id)
         limits = [r["body"].get("retention_days") for r in standing(rows)
                   if r["kind"] == "rights" and r["body"]["purpose"] == "reconciliation"]
         days = min((d for d in limits if d), default=None)
-        if days is None:
+        if days is None or any([await lifecycle.active_hold(tenant_id, table) for table in TABLES]):
             continue
         cutoff = moment - timedelta(days=days)
         recent = {r["key"] for r in rows if instant_key(r["recorded_at"]) >= cutoff}
         old = {r["key"] for r in rows if r["kind"] != "rights"} - recent
         if old:
             await empty_snapshots(tenant_id, old, "expired")
-            removed += await repo.delete_for_tenant_where(tenant_id, "id", [r["id"] for r in rows if r["key"] in old])
+            # A withdrawal stays: without it, sending the record again would bring it back.
+            ids = [r["id"] for r in rows if r["key"] in old and r["state"] == "active"]
+            removed += await repo.delete_for_tenant_where(tenant_id, "id", ids) if ids else 0
     return removed
 
 
@@ -196,6 +226,6 @@ def public_row(row: Mapping[str, Any]) -> dict[str, Any]:
             "record": row.get("body")}
 
 
-__all__ = ["EconomicConflict", "EconomicRecordRepository", "EconomicSnapshotRepository", "KINDS", "TABLES",
+__all__ = ["EconomicConflict", "EconomicRecordRepository", "EconomicSnapshotRepository", "KINDS", "REPOSITORIES", "TABLES",
            "as_records", "empty_snapshots", "erase_economic_refs", "iso", "keep_snapshot", "public_row",
            "purge_expired", "read_rows", "standing"]

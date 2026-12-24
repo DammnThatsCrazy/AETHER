@@ -1425,6 +1425,11 @@ def create_app() -> FastAPI:
         from intelligence.work_evidence.routes import router as work_evidence_router
         app.include_router(work_evidence_router)
         logger.info("Work evidence: routes mounted (/v1/work-evidence)")
+        if settings.work_evidence.economics_enabled:
+            from intelligence.work_evidence.economics.routes import router as agent_economics_router
+            app.include_router(agent_economics_router)
+            logger.info("Agent economics: routes mounted for %d allowed tenants",
+                        len(settings.work_evidence.economics_tenants))
     else:
         logger.info("Work evidence: disabled (set FEATURE_WORK_EVIDENCE=true to enable)")
 

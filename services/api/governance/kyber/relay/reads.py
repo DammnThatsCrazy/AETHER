@@ -116,6 +116,7 @@ _TENANT_READS: dict[str, tuple[str, ...]] = {
         "/v1/agent/status",
     ),
     "admin": ("/v1/config/sdk/rollout",),
+    "analytics": ("/v1/work-evidence/economics/diagnostics",),
 }
 
 #: Permission -> the tenant reads that take a body. Each only answers a question.

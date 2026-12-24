@@ -1,0 +1,355 @@
+"""Agent economics routes (``FEATURE_WORK_EVIDENCE_ECONOMICS`` and a tenant allowlist). Always the caller's own tenant.
+
+A tenant outside ``WORK_EVIDENCE_ECONOMICS_TENANTS`` gets the same 404 as a
+route that does not exist. An empty list admits nobody.
+
+Every read under ``/v1/work-evidence/economics`` needs ``analytics`` and takes
+the same window: ``start``, ``periods``, ``days``, ``unit``, ``decimals``,
+``known_at`` (read it as it was known then) and ``sample`` (read a synthetic
+scenario instead of the tenant's records).
+
+* ``GET  /reference`` — record kinds, gap codes, samples, the standards catalog.
+* ``GET  /overview`` — every scope: jobs, actors, organizations and groups.
+* ``GET  /lenses/{operator|seller|buyer}?scope=`` — one scope for one reader.
+* ``GET  /explain?operation=`` — the trail behind one amount.
+* ``GET  /next-evidence?scope=`` — the missing records that would settle the most.
+* ``POST /stress`` — what changes if a customer leaves or a cost rises. Writes nothing.
+* ``GET  /compare?scope=&then=`` — what was known then against what is known now.
+* ``GET  /orders``, ``/money``, ``/accounts``, ``/signals`` — the detail behind them.
+* ``GET  /agents/{agent_ref}``, ``/tasks/{task_ref}``, ``/cases/{case_id}`` — the panels on other pages.
+* ``GET  /records``, ``/export``, ``/export.csv``, ``/snapshots``, ``/snapshots/{id}`` — records and kept results.
+* ``GET  /casebook`` and ``/casebook/{case}`` — two worked examples to replay.
+* ``POST /sources/compare`` — LayerZero packets against Dune rows. Stores nothing.
+* ``GET  /pilot`` and ``POST /pilot/{gates|scorecard}`` — study questions and release gates. Approves nothing.
+* ``GET  /diagnostics`` — counts and codes only. This is what a Kyber operator sees.
+
+``write``: ``POST /records`` (up to 500 reported records), ``POST /records/withdraw``,
+``POST /snapshots`` (keep a result; entitled, metered once).
+``admin`` and a named user: ``POST /export/signed``.
+
+Nothing here pays, signs a transaction, blocks or revokes.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Annotated, Any, Awaitable, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from actions.agentic_observability.foundation import active_tenant_id, require_permission
+from config.settings import settings
+
+from ..contracts import ContractError
+from ..projection import agent_refs
+from ..routes import _named_user
+from ..service import Refused
+from . import casebook, gates, standards, synthetic, transport
+from .contracts import CONTRACT_VERSION, KINDS
+from .engine import GAPS
+from .service import LENSES, MAX_BATCH, AgentEconomicsService, Window
+
+PREFIX = "/v1/work-evidence/economics"
+router = APIRouter(prefix=PREFIX, tags=["agent-economics"])
+
+_STATUS = {"record_not_found": 404, "snapshot_not_found": 404, "case_not_found": 404, "scope_not_found": 404,
+           "operation_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503}
+
+ScopeName = Annotated[str, Query(min_length=1, max_length=600)]
+
+
+@lru_cache(maxsize=1)
+def service() -> AgentEconomicsService:
+    return AgentEconomicsService()
+
+
+def _tenant(request: Request, permission: str) -> str:
+    tenant_id = active_tenant_id(request)
+    if not settings.work_evidence.economics_for(tenant_id):
+        raise HTTPException(status_code=404, detail="Not Found")
+    require_permission(request, permission)
+    return tenant_id
+
+
+def reader(request: Request) -> str:
+    return _tenant(request, "analytics")
+
+
+def writer(request: Request) -> str:
+    return _tenant(request, "write")
+
+
+def administrator(request: Request) -> str:
+    return _tenant(request, "admin")
+
+
+Reader = Annotated[str, Depends(reader)]
+Writer = Annotated[str, Depends(writer)]
+Administrator = Annotated[str, Depends(administrator)]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class WindowBody(_Body):
+    start: Optional[str] = Field(default=None, max_length=64)
+    periods: int = Field(default=3, ge=1, le=24)
+    days: Optional[int] = Field(default=None, ge=1, le=366)
+    unit: str = Field(default="USD", min_length=1, max_length=256)
+    decimals: int = Field(default=2, ge=0, le=36)
+    known_at: Optional[str] = Field(default=None, max_length=64)
+    sample: Optional[str] = Field(default=None, max_length=32)
+
+    def window(self) -> Window:
+        return Window(**{name: getattr(self, name) for name in WindowBody.model_fields})
+
+
+class _WindowQuery(WindowBody):
+    """The same fields in a query string, where a route may have parameters of its own."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+def _window(query: Annotated[_WindowQuery, Query()]) -> Window:
+    return query.window()
+
+
+W = Annotated[Window, Depends(_window)]
+
+
+class RecordsBody(_Body):
+    records: list[dict[str, Any]] = Field(min_length=1, max_length=MAX_BATCH)
+    correction_reason: Optional[str] = Field(default=None, min_length=1, max_length=500)
+
+
+class WithdrawBody(_Body):
+    kind: str = Field(min_length=1, max_length=32)
+    record_id: str = Field(min_length=1, max_length=256)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class StressBody(WindowBody):
+    scope: str = Field(min_length=1, max_length=600)
+    shocks: list[dict[str, Any]] = Field(min_length=1, max_length=10)
+
+
+class SnapshotBody(WindowBody):
+    scope: Optional[str] = Field(default=None, min_length=1, max_length=600)
+
+
+class SignedBody(WindowBody):
+    scope: str = Field(min_length=1, max_length=600)
+    audience: str = Field(min_length=1, max_length=256)
+    purpose: str = Field(min_length=1, max_length=500)
+
+
+class SourcesBody(_Body):
+    dune: dict[str, Any]
+    packets: list[dict[str, Any]] = Field(max_length=5000)
+    expected: Optional[dict[str, Any]] = None
+
+
+class GatesBody(_Body):
+    evidence: dict[str, Any]
+
+
+class ScorecardBody(_Body):
+    cohorts: list[dict[str, Any]] = Field(max_length=200)
+
+
+async def _answer(pending: Awaitable[Any]) -> Any:
+    try:
+        return await pending
+    except Refused as exc:
+        raise _error(exc.code, **exc.detail) from exc
+    except KeyError as exc:
+        raise _error(str(exc.args[0]) if exc.args and exc.args[0] in _STATUS else "invalid") from exc
+    except (ContractError, ValueError) as exc:
+        raise _error("invalid", error=str(exc)) from exc
+
+
+def _error(code: str, **detail: Any) -> HTTPException:
+    return HTTPException(status_code=_STATUS.get(code, 422), detail={"code": code, **detail})
+
+
+# ------------------------------------------------------------------ reads
+
+@router.get("/reference")
+async def reference(tenant: Reader) -> dict[str, Any]:
+    return {"contract_version": CONTRACT_VERSION, "kinds": list(KINDS), "gaps": GAPS, "lenses": list(LENSES),
+            "samples": [{"id": case, "title": synthetic.TITLES[case]} for case in synthetic.CASES],
+            "standards": standards.catalog()}
+
+
+@router.get("/overview")
+async def overview(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().overview(tenant, window))
+
+
+@router.get("/lenses/{lens}")
+async def lens(tenant: Reader, window: W, lens: Literal["operator", "seller", "buyer"],
+               scope: ScopeName) -> dict[str, Any]:
+    return await _answer(service().lens(tenant, window, lens, scope))
+
+
+@router.get("/explain")
+async def explain(tenant: Reader, window: W,
+                  operation: Annotated[str, Query(min_length=1, max_length=256)]) -> dict[str, Any]:
+    return await _answer(service().explain(tenant, window, operation))
+
+
+@router.get("/next-evidence")
+async def next_evidence(tenant: Reader, window: W, scope: ScopeName,
+                        limit: Annotated[int, Query(ge=1, le=50)] = 10) -> dict[str, Any]:
+    return await _answer(service().next_evidence(tenant, window, scope, limit))
+
+
+@router.post("/stress")
+async def stress(tenant: Reader, body: StressBody) -> dict[str, Any]:
+    return await _answer(service().stress(tenant, body.window(), body.scope, body.shocks))
+
+
+@router.get("/compare")
+async def compare(tenant: Reader, window: W, scope: ScopeName,
+                  then: Annotated[str, Query(min_length=1, max_length=64)]) -> dict[str, Any]:
+    return await _answer(service().compare(tenant, window, scope, then))
+
+
+@router.get("/orders")
+async def orders(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().orders(tenant, window))
+
+
+@router.get("/money")
+async def money(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().money(tenant, window))
+
+
+@router.get("/accounts")
+async def accounts(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().accounts(tenant, window))
+
+
+@router.get("/signals")
+async def signals(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().signals(tenant, window))
+
+
+@router.get("/agents/{agent_ref:path}")
+async def agent(tenant: Reader, window: W, agent_ref: str) -> dict[str, Any]:
+    """The Agent 360 panel: the id as given and as ``agent:<id>``, matched exactly."""
+    return await _answer(service().for_agent(tenant, agent_refs(agent_ref), window))
+
+
+@router.get("/tasks/{task_ref:path}")
+async def task(tenant: Reader, window: W, task_ref: str) -> dict[str, Any]:
+    """The Execution 360 panel: lines that name this exact task."""
+    return await _answer(service().for_task(tenant, [task_ref], window))
+
+
+@router.get("/cases/{case_id}")
+async def case(tenant: Reader, window: W, case_id: str) -> dict[str, Any]:
+    return await _answer(service().for_case(tenant, case_id, window))
+
+
+@router.get("/records")
+async def list_records(tenant: Reader, kind: Annotated[Optional[str], Query(max_length=32)] = None,
+                       record_id: Annotated[Optional[str], Query(max_length=256)] = None,
+                       limit: Annotated[int, Query(ge=1, le=1000)] = 200) -> dict[str, Any]:
+    return await _answer(service().list_records(tenant, kind=kind, record_id=record_id, limit=limit))
+
+
+@router.get("/export")
+async def export(tenant: Reader, window: W) -> dict[str, Any]:
+    """The whole result with the digests that let someone else check it."""
+    return await _answer(service().overview(tenant, window))
+
+
+@router.get("/export.csv", response_class=PlainTextResponse)
+async def export_csv(tenant: Reader, window: W) -> PlainTextResponse:
+    body = await _answer(service().export_csv(tenant, window))
+    return PlainTextResponse(body, media_type="text/csv",
+                             headers={"Content-Disposition": 'attachment; filename="agent-economics.csv"'})
+
+
+@router.get("/snapshots")
+async def list_snapshots(tenant: Reader) -> dict[str, Any]:
+    return {"snapshots": await service().list_snapshots(tenant)}
+
+
+@router.get("/snapshots/{snapshot_id}")
+async def snapshot(tenant: Reader, snapshot_id: str) -> dict[str, Any]:
+    """A kept result, worked out again from the revisions it names and compared."""
+    return await _answer(service().snapshot(tenant, snapshot_id))
+
+
+@router.get("/casebook")
+async def cases(tenant: Reader) -> dict[str, Any]:
+    return casebook.cases()
+
+
+@router.get("/casebook/shared-wallet")
+async def shared_wallet(tenant: Reader,
+                        have: Annotated[Optional[list[str]], Query(max_length=20)] = None) -> dict[str, Any]:
+    """Who spent it, given only the pieces of evidence named in ``have``."""
+    return await _answer(_pure(lambda: casebook.shared_wallet_case({name: True for name in have or []})))
+
+
+@router.get("/casebook/cross-chain")
+async def cross_chain(tenant: Reader, status: Annotated[str, Query(max_length=32)]) -> dict[str, Any]:
+    return await _answer(_pure(lambda: casebook.cross_chain_case(status)))
+
+
+@router.post("/sources/compare")
+async def compare_sources(tenant: Reader, body: SourcesBody) -> dict[str, Any]:
+    return await _answer(_pure(lambda: transport.compare_sources(body.dune, body.packets, expected=body.expected)))
+
+
+@router.get("/pilot")
+async def pilot(tenant: Reader) -> dict[str, Any]:
+    return service().pilot()
+
+
+@router.post("/pilot/gates")
+async def pilot_gates(tenant: Reader, body: GatesBody) -> dict[str, Any]:
+    return await _answer(_pure(lambda: gates.release_gates(body.evidence)))
+
+
+@router.post("/pilot/scorecard")
+async def pilot_scorecard(tenant: Reader, body: ScorecardBody) -> dict[str, Any]:
+    return await _answer(_pure(lambda: gates.cohort_scorecard(body.cohorts)))
+
+
+@router.get("/diagnostics")
+async def diagnostics(tenant: Reader) -> dict[str, Any]:
+    return await _answer(service().diagnostics(tenant))
+
+
+async def _pure(call: Any) -> Any:
+    return call()
+
+
+# ------------------------------------------------------------------ writes (reported by the tenant's systems)
+
+@router.post("/records")
+async def record(tenant: Writer, body: RecordsBody) -> dict[str, Any]:
+    return await _answer(service().store(tenant, body.records, body.correction_reason))
+
+
+@router.post("/records/withdraw")
+async def withdraw(tenant: Writer, body: WithdrawBody) -> dict[str, Any]:
+    return await _answer(service().withdraw(tenant, body.kind, body.record_id, body.reason))
+
+
+@router.post("/snapshots")
+async def keep(tenant: Writer, body: SnapshotBody) -> dict[str, Any]:
+    return await _answer(service().keep(tenant, body.window(), body.scope))
+
+
+@router.post("/export/signed")
+async def signed(request: Request, tenant: Administrator, body: SignedBody) -> dict[str, Any]:
+    return await _answer(service().signed_export(
+        tenant, body.window(), scope=body.scope, audience=body.audience, purpose=body.purpose,
+        authorized_by=f"user:{_named_user(request)}"))

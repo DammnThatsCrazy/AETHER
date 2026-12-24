@@ -1,0 +1,293 @@
+"""The API: who gets in, what is stored, and that every read works on real records and on a sample."""
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import replace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from config.settings import settings
+from intelligence.work_evidence.economics import routes, synthetic
+from intelligence.work_evidence.economics.service import AgentEconomicsService
+from shared.auth.auth import Role, TenantContext
+
+from .conftest import raw
+
+P = "/v1/work-evidence/economics"
+SAMPLE = {"sample": "baseline"}
+READS = [
+    ("/overview", {}), ("/orders", {}), ("/money", {}), ("/accounts", {}), ("/signals", {}), ("/export", {}),
+    ("/next-evidence", {"scope": synthetic.GROUP}),
+    ("/compare", {"scope": synthetic.GROUP, "then": "2026-04-02T00:00:00Z"}),
+    *((f"/lenses/{lens}", {"scope": synthetic.GROUP}) for lens in ("operator", "seller", "buyer")),
+]
+
+
+class World:
+    def __init__(self) -> None:
+        self.metered: list[tuple[str, str]] = []
+        self.entitled = True
+
+    def client(self, tenant: str = "a", permissions=("analytics", "write", "admin"), user="u1") -> TestClient:
+        app = FastAPI()
+
+        @app.middleware("http")
+        async def who(request, call_next):
+            request.state.tenant = TenantContext(tenant_id=tenant, user_id=user, role=Role.VIEWER,
+                                                 permissions=list(permissions))
+            return await call_next(request)
+
+        app.include_router(routes.router)
+        return TestClient(app)
+
+
+@pytest.fixture
+def world(monkeypatch) -> World:
+    w = World()
+
+    async def entitled(tenant):
+        return w.entitled
+
+    async def meter(tenant, snapshot):
+        w.metered.append((tenant, snapshot))
+
+    economics = AgentEconomicsService(entitled=entitled, meter=meter)
+    monkeypatch.setattr(routes, "service", lambda: economics)
+    monkeypatch.setattr(settings, "work_evidence", replace(
+        settings.work_evidence, enabled=True, economics_enabled=True, economics_tenants=("a", "b")))
+    return w
+
+
+def load(client: TestClient, rows=None) -> dict:
+    answer = client.post(f"{P}/records", json={"records": raw() if rows is None else rows})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+@pytest.mark.parametrize("change", [{"economics_tenants": ()}, {"economics_tenants": ("b",)},
+                                    {"economics_enabled": False}, {"enabled": False}])
+def test_a_tenant_that_is_not_allowed_sees_nothing_at_all(world, monkeypatch, change):
+    monkeypatch.setattr(settings, "work_evidence", replace(settings.work_evidence, **change))
+    client = world.client()
+    for path, params in [*READS, ("/reference", {}), ("/diagnostics", {}), ("/casebook", {}), ("/pilot", {})]:
+        answer = client.get(P + path, params={**params, **SAMPLE})
+        assert (answer.status_code, answer.json()) == (404, {"detail": "Not Found"})
+    assert client.post(f"{P}/records", json={"records": raw()}).status_code == 404
+
+
+def test_reading_and_writing_need_their_own_permission(world):
+    assert world.client(permissions=["write"]).get(f"{P}/overview", params=SAMPLE).status_code == 403
+    reader = world.client(permissions=["analytics"])
+    assert reader.get(f"{P}/overview", params=SAMPLE).status_code == 200
+    for path, body in (("/records", {"records": raw()}), ("/snapshots", {}),
+                       ("/records/withdraw", {"kind": "line", "record_id": "x", "reason": "y"})):
+        assert reader.post(P + path, json=body).status_code == 403
+    writer = world.client(permissions=["analytics", "write"])
+    signed = {"scope": synthetic.GROUP, "audience": "a", "purpose": "b", **SAMPLE}
+    assert writer.post(f"{P}/export/signed", json=signed).status_code == 403
+
+
+@pytest.mark.parametrize(("path", "params"), READS)
+def test_every_read_gives_the_same_shape_for_a_sample_and_for_stored_records(world, path, params):
+    client = world.client()
+    load(client)
+    stored, sample = (client.get(P + path, params={**params, **extra}) for extra in ({}, SAMPLE))
+    assert stored.status_code == sample.status_code == 200, (stored.text, sample.text)
+    assert stored.json().keys() == sample.json().keys()
+    assert stored.json()["basis"] == sample.json()["basis"] == "synthetic"
+    assert stored.json()["window"]["start"] == sample.json()["window"]["start"].replace("Z", "") or (
+        stored.json()["window"] == sample.json()["window"])
+
+
+@pytest.mark.parametrize("case", synthetic.CASES)
+def test_every_sample_can_be_read_by_every_tool(world, case):
+    client = world.client()
+    for path, params in READS:
+        answer = client.get(P + path, params={**params, "sample": case})
+        assert answer.status_code == 200, (path, answer.text)
+
+
+def test_a_sample_reads_no_tenant_record_and_writes_none(world):
+    client = world.client()
+    client.get(f"{P}/overview", params=SAMPLE)
+    assert client.get(f"{P}/records").json() == {"total": 0, "records": []}
+    empty = client.get(f"{P}/overview").json()["projection"]
+    assert empty["views"] == {}
+
+
+def test_one_unreadable_record_stores_nothing(world):
+    client = world.client()
+    bad = {**raw()[0], "surprise": "secret-value"}
+    answer = client.post(f"{P}/records", json={"records": [raw()[1], bad]})
+    assert answer.status_code == 422
+    assert answer.json()["detail"]["errors"][0]["index"] == 1
+    assert "secret-value" not in answer.text
+    assert client.get(f"{P}/records").json()["total"] == 0
+
+
+def test_a_conflict_is_reported_and_the_rest_is_kept(world):
+    client = world.client()
+    first, second = raw()[0], raw()[1]
+    load(client, [first])
+    answer = load(client, [{**first, "authorized_by": "user:other"}, second])
+    assert answer["outcomes"] == {"record_conflict": 1, "stored": 1}
+
+
+def test_another_tenant_sees_none_of_it(world):
+    load(world.client("a"))
+    other = world.client("b")
+    assert other.get(f"{P}/records").json()["total"] == 0
+    assert other.get(f"{P}/overview").json()["projection"]["views"] == {}
+    assert other.get(f"{P}/explain", params={"operation": "client-0"}).status_code == 404
+    kept = world.client("a").post(f"{P}/snapshots", json={}).json()
+    assert other.get(f"{P}/snapshots/{kept['snapshot_id']}").status_code == 404
+
+
+def test_an_operation_can_be_explained_end_to_end(world):
+    client = world.client()
+    load(client)
+    operation = next(r["operation"] for r in raw() if r["kind"] == "line" and r["line_kind"] == "sale")
+    out = client.get(f"{P}/explain", params={"operation": operation}).json()["result"]
+    assert out["steps"] and out["counts_as"] and out["who_acted"]
+    missing = client.get(f"{P}/explain", params={"operation": "nope"})
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "operation_not_found")
+
+
+def test_a_kept_result_is_metered_once_checked_and_emptied_by_a_withdrawal(world):
+    client = world.client()
+    load(client)
+    kept = client.post(f"{P}/snapshots", json={"scope": synthetic.GROUP}).json()
+    assert client.post(f"{P}/snapshots", json={"scope": synthetic.GROUP}).json()["snapshot_id"] == kept["snapshot_id"]
+    assert len(set(world.metered)) == 1
+    url = f"{P}/snapshots/{kept['snapshot_id']}"
+    assert client.get(url).json()["check"]["state"] == "matches"
+
+    line = next(r for r in raw() if r["kind"] == "line")
+    gone = client.post(f"{P}/records/withdraw", json={
+        "kind": "line", "record_id": line["record_id"], "reason": "sent by mistake"}).json()
+    assert (gone["state"], gone["snapshots_emptied"]) == ("withdrawn", 1)
+    after = client.get(url).json()
+    assert (after["state"], after["result"], after["check"]["state"]) == ("withdrawn", None, "cannot_rebuild")
+    assert load(client, [line])["outcomes"] == {"withdrawn": 1}
+
+
+def test_keeping_a_result_needs_the_entitlement_and_real_records(world):
+    client = world.client()
+    assert client.post(f"{P}/snapshots", json=SAMPLE).status_code == 422
+    world.entitled = False
+    assert client.post(f"{P}/snapshots", json={}).status_code == 403
+    assert world.metered == []
+
+
+def test_ending_the_right_to_reconcile_ends_every_reading(world):
+    client = world.client()
+    load(client)
+    right = {"kind": "rights", "record_id": "use", "source_system": "t", "source_ref": "r", "granted_by": "user:1",
+             "purpose": "reconciliation", "valid_from": synthetic.START}
+    load(client, [right])
+    assert client.get(f"{P}/overview").status_code == 200
+    client.post(f"{P}/records", json={"records": [{**right, "withdrawn_at": "2026-02-01T00:00:00Z"}],
+                                      "correction_reason": "ended"})
+    for path, params in READS:
+        answer = client.get(P + path, params=params)
+        assert (answer.status_code, answer.json()["detail"]["code"]) == (403, "rights_ended")
+
+
+def test_the_csv_matches_the_overview(world):
+    client = world.client()
+    shown = client.get(f"{P}/overview", params=SAMPLE).json()["projection"]["views"][synthetic.GROUP]["periods"]
+    rows = list(csv.DictReader(io.StringIO(client.get(f"{P}/export.csv", params=SAMPLE).text)))
+    mine = [r for r in rows if r["scope"] == synthetic.GROUP]
+    assert [(r["independent"], r["spend"], r["independent_margin"], r["coverage"]) for r in mine] == [
+        (p["independent"], p["spend"], p["independent_margin"], p["coverage"]) for p in shown]
+
+
+def test_a_signed_export_names_no_person_and_records_who_allowed_it(world, monkeypatch):
+    client = world.client()
+    load(client)
+    body = {"scope": synthetic.GROUP, "audience": "auditor", "purpose": "year end"}
+    assert client.post(f"{P}/export/signed", json=body).status_code == 503
+    monkeypatch.setenv("WORK_EVIDENCE_SIGNING_KEY", "k" * 32)
+    signed = client.post(f"{P}/export/signed", json=body).json()
+    assert signed["signature"]["value"] and "actor" not in str(signed["summary"])
+    actor = {**body, "scope": "actor/atlas"}
+    assert client.post(f"{P}/export/signed", json=actor).status_code == 422
+    assert world.client(user=None).post(f"{P}/export/signed", json=body).status_code == 403
+
+
+def test_the_panels_match_exact_ids_only(world):
+    client = world.client()
+    load(client)
+    mandate = next(r for r in raw() if r["kind"] == "mandate")
+    jobs = client.get(f"{P}/agents/{mandate['actor_ref']}").json()["result"]["jobs"]
+    assert {j["scope"] for j in jobs} == {
+        f"mandate/{r['record_id']}" for r in raw() if r["kind"] == "mandate" and r["actor_ref"] == mandate["actor_ref"]}
+    assert client.get(f"{P}/agents/{mandate['actor_ref']}x").json()["result"]["jobs"] == []
+    task = next(r["task_ref"] for r in raw() if r["kind"] == "line" and r.get("task_ref"))
+    lines = client.get(f"{P}/tasks/{task}").json()["result"]["lines"]
+    assert {x["operation"] for x in lines} == {
+        r["operation"] for r in raw() if r["kind"] == "line" and r.get("task_ref") == task}
+    assert client.get(f"{P}/cases/none").status_code == 404
+
+
+def test_a_paid_order_past_its_date_is_raised_once_its_source_has_reported_since(world):
+    client = world.client()
+    rows = raw()
+    order = next(r for r in rows if r["kind"] == "engagement" and r["record_id"].startswith("order-client"))
+    order.update(delivered_at=None, accepted_at=None, acceptance="unknown", due_at="2026-01-10T00:00:00Z")
+    load(client, rows)
+    found = client.get(f"{P}/signals").json()["signals"]
+    assert ("paid_not_delivered", order["record_id"]) in {(s["kind"], s["order"]) for s in found}
+    assert "coverage_loss" not in {s["kind"] for s in found}
+
+
+def test_diagnostics_hold_counts_and_no_names_or_amounts(world):
+    client = world.client()
+    load(client)
+    out = client.get(f"{P}/diagnostics").json()
+    assert out["records"]["line"] == sum(r["kind"] == "line" for r in raw())
+    text = str(out)
+    for row in raw():
+        for name in (row.get("actor_ref"), row.get("payer"), row.get("organization"), row.get("account_ref")):
+            assert not name or f"'{name}'" not in text
+
+
+def test_a_stress_test_and_the_worked_cases_answer(world):
+    client = world.client()
+    body = {"scope": synthetic.GROUP, "shocks": [{"kind": "lose_payer", "payer": "largest"}], **SAMPLE}
+    out = client.post(f"{P}/stress", json=body).json()["result"]
+    assert out["label"] == "A scenario, not a forecast."
+    assert client.post(f"{P}/stress", json={**body, "shocks": [{"kind": "nope"}]}).status_code == 422
+    assert client.get(f"{P}/casebook").status_code == 200
+    assert client.get(f"{P}/casebook/shared-wallet").status_code == 200
+    assert client.get(f"{P}/casebook/shared-wallet", params={"have": "nope"}).status_code == 422
+    assert client.get(f"{P}/casebook/cross-chain", params={"status": "SUCCESS"}).status_code == 200
+    assert client.get(f"{P}/casebook/cross-chain", params={"status": "nope"}).status_code == 422
+
+
+def test_no_gate_is_met_without_evidence(world):
+    client = world.client()
+    out = client.get(f"{P}/pilot").json()
+    assert out["gates"]["state"] == "blocked" and len(out["questions"]) == 8
+    assert client.post(f"{P}/pilot/gates", json={"evidence": {}}).json()["state"] == "blocked"
+
+
+def test_an_operator_may_ask_only_for_the_diagnostics():
+    from governance.kyber.relay.reads import _READ_PERMISSION
+
+    asked = [t for t in _READ_PERMISSION if t.startswith(P)]
+    assert asked == [f"{P}/diagnostics"]
+    assert f"{P}/diagnostics" in {r.path for r in routes.router.routes}
+
+
+def test_the_capability_flag_follows_the_allowlist(monkeypatch):
+    from tenancy.capabilities.routes import _feature_flags
+
+    on = replace(settings.work_evidence, enabled=True, economics_enabled=True, economics_tenants=("a",))
+    monkeypatch.setattr(settings, "work_evidence", on)
+    assert _feature_flags(settings, "a")["agent_economics_enabled"] is True
+    assert _feature_flags(settings, "b")["agent_economics_enabled"] is False
+    assert _feature_flags(settings)["agent_economics_enabled"] is False
