@@ -82,7 +82,7 @@ def _shape(one: _Read) -> dict[str, Any]:
 
 
 def echoes(facts: list[AgentFact], start: Optional[str], end: Optional[str], agent: str, decision_ref: str, *, run: Optional[str] = None,
-           limit: int = 20, earlier: frozenset = frozenset()) -> Optional[dict[str, Any]]:
+           limit: int = 20, earlier: frozenset = frozenset(), as_of: Optional[str] = None) -> Optional[dict[str, Any]]:
     """Other decisions of the workspace with the shape of this one, and whether their work held."""
     made = list(decisions_in(facts, start, end, None, earlier))
     found = _find([one for one in made if one[0]["decision_actor"].get("value") == agent], decision_ref, run)
@@ -92,7 +92,7 @@ def echoes(facts: list[AgentFact], start: Optional[str], end: Optional[str], age
         return {"state": "unknown", "reason": "options_not_recorded"}
     shape = _shape(found[0])
     same = [one for one in made if one is not found[0] and _known(one) and _shape(one) == shape]
-    states = {(work.agent, work.run, work.task): work.state for work in works(facts, start, end, earlier=earlier)}
+    states = {(work.agent, work.run, work.task): work.state for work in works(facts, start, end, earlier=earlier, as_of=as_of)}
     rows = []
     for envelope, _, read in same:
         ends = {states.get((by or None, name or None, task)) for by, name, task in read["tasks"]}

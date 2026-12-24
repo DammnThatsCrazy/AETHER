@@ -87,6 +87,9 @@ STORIES = (
     Story("unseen", "The sale you never saw", "How often did an agent drop Copperline?",
           "This record cannot say. Agents at another company dropped it twelve times, and only that company's record shows it.",
           "copperline", "ghost_market", option="copperline"),
+    Story("held", "The work that came back", "Two agents each finished 24 refund requests, and all were accepted. Whose work held?",
+          "Support's: 2 of 24 were reopened within seven days. Of the returns agent's 24, 13 were. Why is not recorded.",
+          "copperline", "agent_leaderboard", "copperline-returns", "d-refund-returns-1-form", "r-refund-returns-1"),
     Story("price", "The stale price", "A price was corrected. Who kept using the old one?",
           "Three of the eight agents that used the price kept the old one after the correction.", "lumen"),
     Story("overreach", "The overreach", "Was the agent still allowed to spend?",
@@ -160,17 +163,24 @@ class _Writer:
         self.events: list[dict[str, Any]] = []
         self.tasks = 0
 
-    def work(self, role: str, start: datetime, name: Optional[str] = None, person: Optional[str] = None) -> "_Work":
+    def work(self, role: str, start: datetime, name: Optional[str] = None, person: Optional[str] = None,
+             **props: Any) -> "_Work":
         self.tasks += 1
-        return _Work(self, self.company.agent(role), start, name or f"{self.tasks:04d}", person)
+        return _Work(self, self.company.agent(role), start, name or f"{self.tasks:04d}", person, **props)
 
 
 class _Work:
-    def __init__(self, writer: _Writer, agent: str, start: datetime, name: str, person: Optional[str] = None) -> None:
+    def __init__(self, writer: _Writer, agent: str, start: datetime, name: str, person: Optional[str] = None, **props: Any) -> None:
         self.writer, self.now, self.person = writer, start, person
         self.ids = {"agentId": agent, "taskId": f"t-{name}", "runId": f"r-{name}", "decisionId": f"d-{name}"}
-        self.add("agent_task_started")
+        self.add("agent_task_started", **props)
         self.add("agent_decision_started")
+
+    def decide(self, name: str) -> "_Work":
+        """The next decision of the same task."""
+        self.add("agent_decision_completed")
+        self.ids["decisionId"] = f"d-{name}"
+        return self.add("agent_decision_started")
 
     def add(self, kind: str, *, at: Optional[datetime] = None, after: int = 45, **props: Any) -> "_Work":
         """One event, ``after`` seconds later or ``at`` a given moment."""
@@ -236,6 +246,20 @@ def _liar(writer: _Writer) -> None:
         "parcelpath", selectionReason="cheapest").run("parcelpath").finish(complete=True)
 
 
+def _held(writer: _Writer) -> None:
+    """Two agents, the same kind of work, all of it accepted by day six. What came back differs."""
+    for role, reopened in (("support", 2), ("returns", 13)):
+        for number in range(1, 25):
+            name = f"refund-{role}-{number}"
+            work = writer.work(role, _day(1 + number % 5, 9 + number % 8, 2 * number), name, taskType="refund-request")
+            work.consider("ledgerly", "notewell").choose("ledgerly").run("ledgerly")
+            work.decide(f"{name}-form").consider("formwise").choose("formwise").run("formwise").finish(complete=True)
+            accepted = work.now + timedelta(minutes=30 + number)
+            work.later("accepted", accepted)
+            if number <= reopened:
+                work.later("reopened", accepted + timedelta(hours=20 + 9 * number))
+
+
 def _overreach(writer: _Writer) -> None:
     grant = city_grants("fathom")[0]["delegation_id"]
     for number, (day, amount) in enumerate(((1, "180.00"), (3, "240.00"), (5, "260.00"), (6, "310.00")), 1):
@@ -278,7 +302,7 @@ def _relay(writer: _Writer) -> None:
             work.add("agent_tool_invocation_observed", **ids, status="invoked")
 
 
-_STORYLINES = {"harborlight": (_payment,), "copperline": (_liar,), "fathom": (_overreach,),
+_STORYLINES = {"harborlight": (_payment,), "copperline": (_liar, _held), "fathom": (_overreach,),
                "meridian": (_default,), "lumen": (_price,)}
 _TOOLS = ("ledgerly", "formwise", "tablecraft", "mapmark", "notewell", "sortlane")
 

@@ -97,3 +97,9 @@ def effort(works: Iterable[Work]) -> dict[str, Any]:
     names = ("works", "reviews", "rejected", "reopened", "reversed", "corrected", "asked_again")
     return {"kinds": [{"kind": kind, **{name: count[name] for name in names}}
                       for kind, count in sorted(kinds.items(), key=lambda item: (-item[1]["works"], item[0] or ""))]}
+
+
+def session_effort(requests: list[int], *, more: bool = False) -> dict[str, Any]:
+    """A person's own imported sessions: how often each was asked for something again. Why is not recorded."""
+    return {"sessions": len(requests), "more": more, "asked_further": sum(count > 1 for count in requests),
+            "further_requests": sum(max(0, count - 1) for count in requests)}

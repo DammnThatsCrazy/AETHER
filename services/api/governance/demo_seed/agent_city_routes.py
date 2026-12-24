@@ -45,8 +45,9 @@ def _stories(company: Company) -> list[dict[str, Any]]:
              "decision": {"ref": story.decision_id, "agent": story.agent_ref, "run": story.run_id} if story.decision_id else None,
              "ghosts": {"option": story.option} if story.option else None,
              "weather": dict(zip(("kind", "name", "version"), story.change)) if story.change else None,
-             "worlds": {"change": "rule", **dict(zip(("rule", "version"), story.without))} if story.without else None}
-            for story in STORIES if story.lens in ("choice360", "ghost_market", "agent_weather") and story.company == company.key]
+             "worlds": {"change": "rule", **dict(zip(("rule", "version"), story.without))} if story.without else None,
+             "leaderboard": story.lens == "agent_leaderboard"}
+            for story in STORIES if story.lens in ("choice360", "ghost_market", "agent_weather", "agent_leaderboard") and story.company == company.key]
 
 
 @router.get("")

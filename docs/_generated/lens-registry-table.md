@@ -10,6 +10,7 @@ Composable viewing frames a projection applies over canonical Aether truth — o
 | Lens | Kind | Base | Domain | Subjects | Temporal modes | Default |
 |---|---|---|---|---|---|---|
 | `agent` | overlay | standard | agentic | `agent`, `entity` | `as_of`, `relative`, `window` |  |
+| `agent_leaderboard` | overlay | standard | execution | `agent` | `window` |  |
 | `agent_weather` | overlay | standard | execution | `agent` | `window` |  |
 | `attribution` | overlay | standard | attribution | `campaign`, `episode` | `compare`, `relative`, `window` |  |
 | `campaign` | overlay | standard | campaign | `campaign`, `episode`, `population`, `source` | `compare`, `relative`, `window` |  |
@@ -37,6 +38,7 @@ Composable viewing frames a projection applies over canonical Aether truth — o
 | `population` | overlay | standard | population | `cluster`, `entity`, `population` | `relative`, `window` |  |
 | `propagation` | overlay | standard | propagation | `entity`, `episode`, `population`, `relationship` | `relative`, `window` |  |
 | `relationship` | overlay | standard | relationship | `entity`, `relationship` | `as_of`, `relative`, `window` |  |
+| `rewind` | overlay | standard | execution | `agent` | `window` |  |
 | `risk` | overlay | standard | risk | `cluster`, `entity`, `population`, `relationship` | `as_of`, `relative`, `window` |  |
 | `security` | overlay | standard | security | `deployment`, `entity`, `infrastructure` | `as_of`, `relative`, `window` |  |
 | `socialfi` | overlay | standard | socialfi | `agent`, `connection`, `entity`, `population`, `relationship`, `source` | `as_of`, `relative`, `window` |  |

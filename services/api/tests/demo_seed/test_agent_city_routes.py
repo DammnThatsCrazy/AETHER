@@ -19,7 +19,7 @@ from governance.demo_seed import agent_city_routes as routes
 from governance.demo_seed import agent_city_seeder
 from governance.demo_seed.agent_city import COMPANIES, city_events
 from ingestion.silver import writer as silver
-from intelligence.agent_choice import ghost_routes, weather_routes, world_routes
+from intelligence.agent_choice import ghost_routes, held_routes, weather_routes, world_routes
 from repositories.repos import AdminRepository, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 from shared.common.common import ForbiddenError
@@ -62,6 +62,7 @@ def client(city, monkeypatch):
     app.include_router(ghost_routes.router)
     app.include_router(weather_routes.router)
     app.include_router(world_routes.router)
+    app.include_router(held_routes.router)
     return TestClient(app)
 
 
@@ -95,12 +96,13 @@ def test_every_task_ends_as_the_events_say(client):
 def test_only_open_storylines_are_offered_each_in_its_own_company(client, monkeypatch):
     offered = {c.key: as_visitor(client, c.tenant_id).json()["stories"] for c in COMPANIES}
     assert {key: [story["key"] for story in stories] for key, stories in offered.items()} == {
-        "meridian": ["update", "default"], "copperline": ["liar", "unseen"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
+        "meridian": ["update", "default"], "copperline": ["liar", "unseen", "held"], "lumen": [], "fathom": ["overreach"], "harborlight": ["payment"]}
     assert offered["fathom"][0]["decision"] == {"ref": "d-spend-3", "agent": "fathom-buyer", "run": "r-spend-3"}
     assert (offered["meridian"][1]["decision"], offered["meridian"][1]["ghosts"]) == (None, {"option": "copperline"})
     assert [story["worlds"] for story in offered["meridian"]] == [None, {"change": "rule", "rule": "preferred-supplier", "version": "1"}]
     assert offered["meridian"][0]["weather"] == {"kind": "provider", "name": "relaybox", "version": "2"}
     assert offered["copperline"][1]["ghosts"] == {"option": "copperline"}
+    assert (offered["copperline"][2]["leaderboard"], offered["copperline"][0]["leaderboard"]) == (True, False)
     monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=False))
     assert as_visitor(client, "agent-city-fathom").json()["stories"] == []
 
@@ -293,3 +295,53 @@ def test_worlds_need_the_permission_the_switch_and_a_whole_question(client, monk
     monkeypatch.setattr(settings, "external_agent_telemetry",
                         dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
     assert worlds(client, "agent-city-meridian", **NO_DEFAULT).status_code == 404
+
+
+def held(client, tenant, path="leaderboard", permissions=("read", "agent:manage"), **ask):
+    as_visitor(client, tenant, permissions)
+    return client.get(f"/v1/choice360/{path}", params=ask)
+
+
+def test_two_agents_can_be_ranked_and_the_others_did_too_little(client):
+    answer = held(client, "agent-city-copperline").json()
+    rows = {row["agent"]: row for row in answer["agents"]}
+    first, second = rows["copperline-support"], rows["copperline-returns"]
+    assert (first["rank"], second["rank"]) == (1, 2) and first["low"] > second["high"]
+    assert len(rows) == 12 and {row["reason"] for name, row in rows.items() if name not in ("copperline-support", "copperline-returns")} == {"too_few"}
+    assert (answer["needed"], answer["days"], answer["trust"], answer["source_truncated"]) == (20, 7, "reported_not_verified", False)
+    effort = {row["kind"]: row for row in answer["effort"]["kinds"]}
+    assert (effort["refund-request"]["works"], effort["refund-request"]["reviews"], effort["refund-request"]["reopened"]) == (48, 48, 15)
+
+
+def test_the_reopened_refund_walks_back_to_the_first_open_fork_and_has_echoes(client):
+    story = next(story for story in as_visitor(client, "agent-city-copperline").json()["stories"] if story["key"] == "held")
+    ask = {"decision": story["decision"]["ref"], "agent": story["decision"]["agent"], "run": story["decision"]["run"]}
+    answer = held(client, "agent-city-copperline", "rewind", **ask).json()
+    assert (answer["state"], answer["ended"]["outcome"], len(answer["forks"]), answer["complete"]) == ("observed", "reopened", 2, True)
+    assert answer["earliest"] == answer["forks"][-1]["decision_ref"] and answer["forks"][-1]["others"] and not answer["forks"][0]["others"]
+    same = held(client, "agent-city-copperline", "echoes", **{**ask, "decision": answer["earliest"]}, limit=3).json()
+    assert (same["state"], len(same["found"]), sum(same["counts"].values())) == ("observed", 3, same["total"]) and same["total"] >= 40
+
+
+def test_held_work_needs_the_permission_the_switch_and_a_known_decision(client, monkeypatch):
+    ask = {"decision": "d-payment", "agent": "harborlight-payments"}
+    for path in ("leaderboard", "rewind", "echoes"):
+        assert held(client, "agent-city-harborlight", path, ("read",), **ask).status_code == 403
+        assert held(client, "agent-city-harborlight", path, **ask, **{"from": "2026-03-09T00:00:00Z", "to": "2026-03-02T00:00:00Z"}).json()["detail"] == {"code": "window_invalid"}
+    for path in ("rewind", "echoes"):
+        assert held(client, "agent-city-harborlight", path, **ask).json()["state"] == "observed"
+        assert held(client, "agent-city-harborlight", path, decision="d-payment").status_code == 422
+        for tenant, asked in (("agent-city-lumen", ask), ("agent-city-harborlight", {**ask, "decision": "d-nothing"})):
+            missing = held(client, tenant, path, **asked)
+            assert (missing.status_code, missing.json()["detail"]) == (404, {"code": "decision_not_found"})
+    assert held(client, "someone-else").json()["agents"] == []
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ghost_routes, "load_tenant_facts", broken)
+        assert {held(client, "agent-city-harborlight", path, **ask).status_code for path in ("leaderboard", "rewind", "echoes")} == {503}
+    monkeypatch.setattr(settings, "external_agent_telemetry",
+                        dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
+    assert {held(client, "agent-city-harborlight", path, **ask).status_code for path in ("leaderboard", "rewind", "echoes")} == {404}

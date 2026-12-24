@@ -41,7 +41,7 @@ def test_registry_is_generated_and_sorted() -> None:
     the Flight Recorder overlay)."""
     ids = lens_registry.ids()
     assert "standard" in ids
-    assert len(lens_registry.list()) == 36
+    assert len(lens_registry.list()) == 38
     # The M9 social overlays (28 -> 31), propagation (-> 32), the Flight Recorder (-> 33), Ghost Market (-> 34)
     # Agent Weather (-> 35) and Parallel Worlds (-> 36).
     assert {"socialfi", "engagementfi", "narrative", "propagation", "flight_recorder", "ghost_market", "agent_weather", "parallel_worlds"}.issubset(set(ids))

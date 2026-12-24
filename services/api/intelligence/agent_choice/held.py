@@ -36,7 +36,7 @@ class Work:
     asked_again: int = 0
     #: An outcome that could belong to this run or to another of the same task.
     unclear: bool = False
-    #: The newest moment on record. What happened later is not known.
+    #: What happened later than this is not known.
     known_until: Any = None
 
     @property
@@ -60,14 +60,17 @@ def outcome_of(fact: AgentFact) -> Optional[str]:
     return fact.outcome.lower() if fact.event_type == "agent_outcome_recorded" and fact.outcome else None
 
 
-def works(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, earlier: frozenset = frozenset()) -> list[Work]:
-    """Every piece of work that ended, was reviewed or was corrected in the period and whose beginning was read."""
+def works(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, earlier: frozenset = frozenset(),
+          as_of: Optional[str] = None) -> list[Work]:
+    """Every piece of work that ended, was reviewed or was corrected in the period and whose beginning was read.
+
+    ``as_of`` is the moment until which the record was read: seven quiet days until then are over."""
     first, last = coerce_utc_lenient(start), coerce_utc_lenient(end)
     if first is None or last is None:
         return []
     facts = sorted((f for f in facts if f.agent_ref), key=fact_order)
     at = {f.event_id: coerce_utc_lenient(f.occurred_at) for f in facts}
-    known_until = max((moment for moment in at.values() if moment), default=last)
+    known_until = max((moment for moment in (*at.values(), coerce_utc_lenient(as_of)) if moment), default=last)
     tasks = [task for task in tasks_of(facts) if task.ref]
     placed = {f.event_id for task in tasks for f in task.facts}
     adrift = {(f.agent_ref, f.task_ref) for f in facts if f.event_id not in placed and f.task_ref and outcome_of(f)}

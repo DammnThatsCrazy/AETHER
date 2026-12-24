@@ -12,6 +12,7 @@ export type LensRegistryKind = typeof lensRegistryKinds[number];
 /** Registered projection-engine lenses (sorted). */
 export const lensIds = [
   'agent',
+  'agent_leaderboard',
   'agent_weather',
   'attribution',
   'campaign',
@@ -39,6 +40,7 @@ export const lensIds = [
   'population',
   'propagation',
   'relationship',
+  'rewind',
   'risk',
   'security',
   'socialfi',
@@ -73,6 +75,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     domain: 'agentic',
     applicableSubjectKinds: ['agent', 'entity'],
     temporalModes: ['as_of', 'relative', 'window'],
+    default: false
+  },
+  agent_leaderboard: {
+    id: 'agent_leaderboard',
+    displayName: 'Agent Leaderboard',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views a workspace\'s own tracked agents by the share of accepted work that was not reopened, rejected, reversed or refunded within seven days, adjusted for the kind of task, with its range and sample sizes. Below twenty comparable pieces an agent is not ranked, and overlapping ranges share a rank. Beside it stands what each kind of work returned to people. Reads through /v1/choice360/leaderboard; writes nothing, is reported and not verified, and never ranks or times a person.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent'],
+    temporalModes: ['window'],
     default: false
   },
   agent_weather: {
@@ -370,6 +383,17 @@ export const lensDefinitions: Record<LensId, LensDescriptor> = {
     domain: 'relationship',
     applicableSubjectKinds: ['entity', 'relationship'],
     temporalModes: ['as_of', 'relative', 'window'],
+    default: false
+  },
+  rewind: {
+    id: 'rewind',
+    displayName: 'Rewind',
+    kind: 'overlay',
+    baseLens: 'standard',
+    description: 'Views one piece of agent work that failed or was taken back, fork by fork from its end, and marks the earliest decision at which an option was open that the agent did not use; echoes are other decisions with the same options, refusals and path. Reads the workspace\'s own tracked agents through /v1/choice360/rewind and /v1/choice360/echoes; writes nothing, and never says that another option would have worked.',
+    domain: 'execution',
+    applicableSubjectKinds: ['agent'],
+    temporalModes: ['window'],
     default: false
   },
   risk: {

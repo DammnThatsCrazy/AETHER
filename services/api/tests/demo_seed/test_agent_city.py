@@ -97,8 +97,8 @@ def test_three_agents_keep_the_old_price_after_the_correction():
 
 
 def test_each_story_names_a_real_company_and_a_recorded_decision_or_waits_for_its_lens():
-    assert [s.key for s in STORIES if s.lens is not None] == ["payment", "update", "default", "liar", "unseen", "overreach"]
-    assert len(STORIES) == 7 and all(s.question.endswith("?") and s.answer for s in STORIES)
+    assert [s.key for s in STORIES if s.lens is not None] == ["payment", "update", "default", "liar", "unseen", "held", "overreach"]
+    assert len(STORIES) == 8 and all(s.question.endswith("?") and s.answer for s in STORIES)
     for story in STORIES:
         assert story.company in KEYS
         if story.lens == "ghost_market":
@@ -116,3 +116,11 @@ def test_a_grant_ends_in_the_middle_of_the_overreach():
     paid = of("fathom", "agent_transaction_settled", agentId=grant["grantee_entity_id"])
     revoked = datetime.fromisoformat(grant["revoked_at"])
     assert [at(e) < revoked for e in paid] == [True, True, False, False]
+
+
+def test_two_agents_do_the_same_accepted_work_and_one_has_to_do_it_again():
+    asked = {e["properties"]["taskId"]: e["properties"]["agentId"] for e in of("copperline", "agent_task_started", taskType="refund-request")}
+    accepted = {e["properties"]["taskId"] for e in of("copperline", "agent_outcome_recorded", outcome="accepted")}
+    again = {e["properties"]["taskId"] for e in of("copperline", "agent_outcome_recorded", outcome="reopened")}
+    assert Counter(asked.values()) == {"copperline-support": 24, "copperline-returns": 24} and set(asked) <= accepted
+    assert Counter(asked[task] for task in again & set(asked)) == {"copperline-support": 2, "copperline-returns": 13}

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from actions.agent_sessions import routes
-from intelligence.agent_choice import ghost_routes, weather_routes
+from intelligence.agent_choice import ghost_routes, held_routes, weather_routes
 from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
 from shared.auth.auth import Role, TenantContext
 
@@ -43,6 +43,7 @@ def client():
     app.include_router(routes.router)
     app.include_router(ghost_routes.router)
     app.include_router(weather_routes.router)
+    app.include_router(held_routes.router)
     return TestClient(app)
 
 
@@ -363,3 +364,19 @@ def test_a_person_sees_the_program_versions_of_their_own_sessions(client, raw, i
     assert client.get("/v1/choice360/weather/sessions").json()["sessions"] == 0
     act_as(client, user_id=None)
     assert client.get("/v1/choice360/weather/sessions").status_code == 403
+
+
+HELD = "/v1/choice360/leaderboard/sessions"
+
+
+def test_own_sessions_are_not_ranked_and_only_further_requests_are_counted(client, imports_on, make_record):
+    for name, requests in (("s-1", 3), ("s-2", 1)):
+        record = make_record(["ls"], session_id=name, start=RECENT)
+        asks = [{"kind": "request_received", "at": record["events"][0]["at"]}] * requests
+        events = [record["events"][0], *asks, *record["events"][1:]]
+        assert upload(client, encode({**record, "events": [{**event, "seq": n} for n, event in enumerate(events, 1)]})).status_code in (200, 201)
+    assert client.get(HELD).json() == {"trust": "reported_not_verified", "sessions": 2, "more": False, "asked_further": 1, "further_requests": 2}
+    act_as(client, user_id="p-2")
+    assert client.get(HELD).json()["sessions"] == 0
+    act_as(client, user_id=None)
+    assert client.get(HELD).status_code == 403

@@ -169,3 +169,9 @@ def test_a_kind_in_the_agents_own_words_is_not_repeated():
 def test_an_empty_record(facts):
     assert board(works(facts, None, None)) == {"agents": [], "needed": 20, "days": 7, "kinds_recorded": 0}
     assert effort([]) == {"kinds": []}
+
+
+def test_the_seven_days_end_by_the_clock_and_not_by_the_next_event():
+    quiet = Record().job("a", "1", accepted=1)
+    states = [work.state for at in ("2026-03-08T00:00:00Z", "2026-03-10T00:00:00Z", None) for work in quiet.works(as_of=at)]
+    assert states == ["not_over", "held", "not_over"]
