@@ -64,7 +64,7 @@ source_hashes:
   "config/staging_secret_preflight_iam_policy.yaml": "sha256:06ad4ef9c7777eff1190d01b02536542b902692051532f640635e128d5c1403d"
   "config/staging_secret_preflight_trust_policy.json": "sha256:38c81fbb5674275998114973bd151fccb23e510d999560e14f6c3dbf591e2fc5"
   "config/terraform_plan_state_access_policy.yaml": "sha256:3ef6bc24c567f84eb9a44c8a180d0f6f14e6c4a9fabb76138cb3543e4cf150e0"
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:4fe45766d02b96e3ea2b5887f35f1d1d790265f33b0647b38e6904e435cbd4e4"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:cec615060f16c96f33c33500ad0541f48926a666bc60ef4b3dfac18934158d77"
   "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
   "infra/aws/terraform/profiles/staging.tfvars": "sha256:6f905b6e5aec03125db74aa3288cf81fb99b4d23f817685744105d6cb82e6b9f"
   "infra/aws/terraform/variables.tf": "sha256:2998c1fa0e770f4f79c5a3b1ef5c5578f8d850c98978a1e23b632e49eff3e3ac"

@@ -288,8 +288,34 @@ resource "aws_iam_role_policy" "task" {
       jsondecode(jsonencode(local.dynamodb_statements)),
       jsondecode(jsonencode(local.neptune_statements)),
       jsondecode(jsonencode(local.ses_statements)),
+      jsondecode(jsonencode(local.object_store_statements)),
     )
   })
+}
+
+locals {
+  # The backend object store (STORAGE_OBJECT_BUCKET): erasure journal,
+  # data-exchange files, report exports. Object actions on this one bucket
+  # only. No DeleteObjectVersion: the bucket is versioned, so a delete leaves
+  # a recoverable version that the bucket's lifecycle rule expires.
+  object_store_statements = var.object_store_bucket_arn != "" ? [
+    {
+      Sid      = "ObjectStoreList"
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket"]
+      Resource = var.object_store_bucket_arn
+    },
+    {
+      Sid      = "ObjectStoreObjects"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+      Resource = "${var.object_store_bucket_arn}/*"
+    },
+  ] : []
+
+  object_store_runtime_environment = var.object_store_bucket != "" ? [
+    { name = "STORAGE_OBJECT_BUCKET", value = var.object_store_bucket },
+  ] : []
 }
 
 locals {
@@ -674,6 +700,7 @@ resource "aws_ecs_task_definition" "backend" {
           local.stripe_runtime_environment_with_urls,
           local.email_runtime_environment,
           local.self_signup_runtime_environment,
+          local.object_store_runtime_environment,
           local.first_admin_bootstrap_runtime_environment,
           [
             { name = "CREDENTIAL_CIPHER", value = var.credential_kms_key_id != "" ? "aws_kms" : "local" },
@@ -904,6 +931,7 @@ resource "aws_ecs_task_definition" "runtime_service" {
         local.stripe_runtime_environment_with_urls,
         local.email_runtime_environment,
         local.self_signup_runtime_environment,
+        local.object_store_runtime_environment,
         local.first_admin_bootstrap_runtime_environment,
         [
           { name = "CREDENTIAL_CIPHER", value = var.credential_kms_key_id != "" ? "aws_kms" : "local" },

@@ -39,11 +39,11 @@ source_hashes:
   "config/runtime_deployment.yaml": "sha256:a06f7a35966acf7aa9447d19b0d3ca7d39ef45db3ab28922ba8f4c074ab7fa8b"
   "config/terraform_resource_contracts.yaml": "sha256:b1414be3c53b0309d484b8029aadf336618bd88d94d31de72ed0f54865493d59"
   "infra/aws/terraform/DECOMMISSION.md": "sha256:7d1aa3e9fd042bbb27d8173ea690f41747eee0ea91c5ddcab6c85a5edd688ea6"
-  "infra/aws/terraform/main.tf": "sha256:457d472e55eeb5cf45c72d76a1f627541cdae019b9f094fe36c3315ddd39a213"
+  "infra/aws/terraform/main.tf": "sha256:2f761505b4d5a6bcb0e09034d3d1704e776aee023f56332521668c7f90422e56"
   "infra/aws/terraform/moved.tf": "sha256:3a816e2a5b402a98a89d949b1801bd6c3cd99242a26cc17039c6d140faa3a342"
   "infra/aws/terraform/profiles.tf": "sha256:3dca37890ae8fe1f354b0fc33d137224373c8ba6ceca80b6bb96c321a675d371"
   "infra/aws/terraform/profiles/production.tfvars": "sha256:b4751af2d3cff4e49c8be3985ba9d9d6490048e397793f8da12c92fa6803545f"
-  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:5f86fbf246ee0a7cf887dfa3f1ae0c8db4d79d09818d054af2d4a3a1c3adb1dd"
+  "infra/aws/terraform/tests/profile_plan.tftest.hcl": "sha256:1f02aac7f1084433c6304d91600aab655747e5a59f1cb8b009472112e246ddbc"
   "infra/aws/terraform/variables.tf": "sha256:2998c1fa0e770f4f79c5a3b1ef5c5578f8d850c98978a1e23b632e49eff3e3ac"
 ---
 
@@ -244,7 +244,7 @@ empty.
 | Event broker | `sns_sqs` | SNS fanout topic → per-role SQS queues + DLQs | `local.event_broker == "sns_sqs"` |
 | Graph | `postgres` | stored in the same Aurora cluster; no separate graph resource | `local.graph_backend == "postgres"` |
 | Analytics | `postgres` | stored in the same Aurora cluster | `local.analytics_backend == "postgres"` |
-| Object storage | `s3` | log archive + ML drift reference data + SPA origins | always on |
+| Object storage | `s3` | log archive + ML drift reference data + SPA origins + the backend object store (`aws_s3_bucket.object_store`, set as `STORAGE_OBJECT_BUCKET`: versioned, private, TLS only, non-current versions expire after 30 days; erasure journal, data-exchange files, report exports) | always on |
 | ML | `inline` | inference in-process inside the backend task | `enable_dedicated_ml = false`, `remote_ml: false` |
 | Secrets | — | Secrets Manager stubs + rotation, customer-managed KMS key | always on |
 | Observability | — | CloudWatch alarms + dashboard → SNS alert topic | always on |

@@ -533,6 +533,18 @@ variable "dynamodb_cache_table_arn" {
   default     = ""
 }
 
+variable "object_store_bucket" {
+  type        = string
+  description = "Backend object store bucket, injected as STORAGE_OBJECT_BUCKET (empty string = not set; the erasure journal then reports not_configured)"
+  default     = ""
+}
+
+variable "object_store_bucket_arn" {
+  type        = string
+  description = "Backend object store bucket ARN (used for IAM policy scoping; empty string = no S3 permissions)"
+  default     = ""
+}
+
 variable "neptune_endpoint" {
   type        = string
   description = "Neptune cluster writer endpoint (empty string = in-memory fallback)"
