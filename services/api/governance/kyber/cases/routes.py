@@ -365,7 +365,7 @@ async def release_held_change(
     if found["data"].get("status") != "quarantined":
         raise ConflictError("This change is not being held")
     return await _answer(
-        held.approve_mutation, tenant_id, "write", _author(context), mutation_id=mutation_id,
+        held.approve_mutation, tenant_id, "agent:approve", _author(context), mutation_id=mutation_id,
         body=held.ApproveRequest(reason=body.reason),
     )
 

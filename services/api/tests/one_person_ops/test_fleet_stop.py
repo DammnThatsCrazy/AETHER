@@ -1,4 +1,4 @@
-"""Kyber's fleet-wide stop halts the agent for every tenant, and only that stop does."""
+"""Kyber's stops, of every tenant or of one, are lifted only by Kyber."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ async def released_afterwards():
     """The fleet stop is process-wide, so it must never outlive a test here."""
     yield
     await containment_service.deactivate(**FLEET, actor_id="operator-1", reason="test over")
-    await _runtime_repo.set_kill_switch("*", False, "operator-1", "test over", "")
+    await _runtime_repo.set_kyber_kill_switch("*", False, "operator-1", "test over", "")
     dispatch.reset_handler_instances()
 
 
@@ -122,6 +122,61 @@ async def test_stopping_one_tenant_leaves_the_others_running():
     assert await _stopped(stopped) is False
 
 
+def _switch(tenant: str) -> dict:
+    return {"scope": "tenant", "target": tenant, "control": "agent_runtime"}
+
+
+async def _stop_from_containment(tenant: str) -> None:
+    await containment_service.activate(**_switch(tenant), actor_id="operator-1", reason="agent loop at Acme")
+
+
+async def _stop_by_command(tenant: str) -> None:
+    assert (await dispatch.execute(_command(tenant), SPEC)).error is None
+
+
+KYBER_STOPS = pytest.mark.parametrize("stop", [_stop_from_containment, _stop_by_command])
+
+
+@KYBER_STOPS
+@pytest.mark.parametrize("own_first", [True, False, None])
+async def test_a_tenant_cannot_release_the_stop_kyber_put_on_it(stop, own_first):
+    """Not even by engaging its own stop, before or after, and releasing that."""
+    tenant = tenant_id()
+    engage = KillSwitchAction(action="engage", reason="ours")
+    if own_first is True:
+        await toggle_kill_switch(engage, FakeRequest(tenant))
+    await stop(tenant)
+    if own_first is False:
+        await toggle_kill_switch(engage, FakeRequest(tenant))
+    result = await toggle_kill_switch(KillSwitchAction(action="release"), FakeRequest(tenant))
+    assert result["data"]["kill_switch"] is True
+    assert result["data"]["state"]["scope"] == "kyber"
+    with pytest.raises(ConflictError):
+        await submit_objective(ObjectiveSubmission(goal="Blocked"), FakeRequest(tenant))
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
+@KYBER_STOPS
+async def test_kyber_releasing_its_stop_leaves_the_tenants_own(stop):
+    tenant = tenant_id()
+    await toggle_kill_switch(KillSwitchAction(action="engage", reason="ours"), FakeRequest(tenant))
+    await stop(tenant)
+    await _release(**_switch(tenant))
+    state = await _runtime_repo.get_kill_switch(tenant)
+    assert state["enabled"] is True and state["reason"] == "ours"
+
+
+@KYBER_STOPS
+async def test_a_tenant_sees_the_stop_on_it_but_not_who_or_why(stop):
+    tenant = tenant_id()
+    await stop(tenant)
+    seen = str((await controller_health(FakeRequest(tenant)))["data"]["kill_switch"])
+    seen += str(await _runtime_repo.events_for_tenant(tenant))
+    assert "Kyber operator" in seen and "kill_switch.engaged" in seen
+    assert "operator-1" not in seen and "Acme" not in seen
+
+
 async def test_a_stop_naming_several_tenants_is_refused_rather_than_partly_done():
     first, second = tenant_id(), tenant_id()
     execution = await dispatch.execute(_command(first, second), SPEC)
@@ -155,7 +210,7 @@ async def test_a_failed_release_leaves_the_switch_up_to_try_again(monkeypatch):
         raise RuntimeError("store down")
 
     with monkeypatch.context() as patch:
-        patch.setattr(type(_runtime_repo), "set_kill_switch", broken)
+        patch.setattr(type(_runtime_repo), "set_kyber_kill_switch", broken)
         with pytest.raises(RuntimeError):
             await _release()
     assert await containment_service.is_paused("agent_runtime", scope="global")

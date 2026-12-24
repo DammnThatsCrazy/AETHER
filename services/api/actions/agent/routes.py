@@ -626,7 +626,7 @@ async def toggle_kill_switch(body: KillSwitchAction, request: Request):
 
     Any admin credential may engage it; only a signed-in admin may release it.
     The answer is what the tenant is left with: releasing its own stop does not
-    lift a fleet-wide one, which only a Kyber operator can release."""
+    lift one from Kyber, for this tenant or for all, which only Kyber can release."""
     tenant = request.state.tenant
     tenant.require_permission("admin")
     enabled = body.action == "engage"

@@ -20,6 +20,8 @@ from pydantic import BaseModel
 from dependencies.providers import get_clickhouse, get_cis_hub, get_producer
 from shared.logger.logger import get_logger
 from shared.events.events import Event, Topic
+from shared.auth.auth import signed_in_person
+from shared.common.common import ForbiddenError
 from governance.security.request_context import (
     is_platform_operator_request,
     require_platform_operator,
@@ -179,8 +181,9 @@ async def quarantine_mutation(
     mutation_id: str,
     body: QuarantineRequest,
 ) -> dict[str, Any]:
-    """Manually quarantine a mutation."""
+    """Manually quarantine a mutation. A key may hold a change; only a person releases it."""
     tenant_id = _require_tenant(request)
+    request.state.tenant.require_permission("write")
     reviewer_id = getattr(request.state.tenant, "user_id", "operator") or "operator"
     try:
         from repositories.repos import get_pool
@@ -209,9 +212,15 @@ async def approve_mutation(
     mutation_id: str,
     body: ApproveRequest,
 ) -> dict[str, Any]:
-    """Approve a quarantined mutation."""
+    """Approve a quarantined mutation, as a signed-in person with ``agent:approve``.
+
+    A key or an agent could otherwise release the change it made itself.
+    """
     tenant_id = _require_tenant(request)
-    reviewer_id = getattr(request.state.tenant, "user_id", "operator") or "operator"
+    request.state.tenant.require_permission("agent:approve")
+    reviewer_id = signed_in_person(request.state.tenant)
+    if reviewer_id is None:
+        raise ForbiddenError("Only a signed-in person can do this, not a key or an agent")
     try:
         from repositories.repos import get_pool
         pool = await get_pool()

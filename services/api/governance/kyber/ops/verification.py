@@ -456,7 +456,7 @@ async def kill_switch_engaged(ctx: VerificationContext) -> CheckResult:
     setter's return value: the broadest action Kyber can take is the one whose
     confirmation matters most.
     """
-    getter = _bound("actions.agent.runtime_repository.AgentRuntimeRepository.get_kill_switch")
+    getter = _bound("actions.agent.runtime_repository.AgentRuntimeRepository.get_kyber_kill_switch")
     if getter is None:
         return CheckResult(
             "kill_switch_engaged", INCONCLUSIVE, "the agent runtime repository is unavailable"
