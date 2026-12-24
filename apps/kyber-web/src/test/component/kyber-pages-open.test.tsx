@@ -8,7 +8,11 @@ vi.mock('@kyber/lib/featureFlags', async (original) => ({
 }));
 
 // jsdom has no canvas to draw on.
-vi.mock('@kyber/components/graph/graph-canvas', () => ({ GraphCanvas: () => null }));
+vi.mock('@kyber/components/graph/graph-canvas', () => ({
+  GraphCanvas: ({ edges }: { edges: readonly { id: string; undirected?: boolean }[] }) => (
+    <output aria-label="Links drawn">{edges.map(e => `${e.id}${e.undirected ? '' : ' (arrow)'}`).join(', ')}</output>
+  ),
+}));
 
 import { Providers } from '@kyber/app/providers';
 import { AppRouter } from '@kyber/app/router';
@@ -325,6 +329,11 @@ describe('Cognitive integrity', () => {
 });
 
 describe('Suggestions', () => {
+  it('asks for the closed ones too, so that every status can be chosen', async () => {
+    show('/intelligence/suggestions');
+    await waitFor(() => expect(asked(`${T}/read/suggestions`).map(s => s.query)).toContainEqual(expect.stringContaining('include_closed=true')));
+  });
+
   it('decides through Kyber, and says why when the server refuses', async () => {
     answers[`POST ${T}/suggestions/s1/approve`] = new Refusal(403, 'A fresh step-up is required for this change');
     answers[`POST ${T}/suggestions/s1/reject`] = ok({ ...REVIEW, status: 'rejected' });
@@ -356,6 +365,17 @@ describe('Graph explorer', () => {
     for (const id of ['u1', 'w1', 'x1', 'far1']) expect(await screen.findAllByText(id)).not.toHaveLength(0);
     expect(asked('/v1/kyber/graph/tenants/t1/entities/u1')).toHaveLength(1);
     expect(refused).toEqual([]);
+  });
+
+  it('gives a link no direction, since the server names none', async () => {
+    show('/noesis/graph?focus=u1');
+    const drawn = await screen.findByLabelText('Links drawn');
+    await waitFor(() => expect(drawn).toHaveTextContent('u1|w1, u1|far1'));
+    expect(drawn).not.toHaveTextContent('arrow');
+    for (const layer of ['H2A', 'A2H']) {
+      await press(layer);
+      expect(screen.getByLabelText('Links drawn').textContent).toBe('u1|far1');
+    }
   });
 });
 

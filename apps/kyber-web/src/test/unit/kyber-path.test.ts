@@ -34,6 +34,15 @@ describe('kyberPath', () => {
     expect(() => kyberPath('GET', '/v1/entities')).toThrow('Open a tenant first');
   });
 
+  it('has the new tenant open before a mounted page is told to ask again', () => {
+    setOpenTenant({ tenant_id: 'acme', expires_at: LATER });
+    const asked: string[] = [];
+    const stop = queryCache.subscribe('entities', () => asked.push(kyberPath('GET', '/v1/entities')));
+    setOpenTenant({ tenant_id: 'globex', expires_at: LATER });
+    stop();
+    expect(asked).toEqual(['/v1/kyber/tenants/globex/read/entities']);
+  });
+
   it('forgets one tenant’s answers when another is opened, and only then', () => {
     setOpenTenant({ tenant_id: 'acme', expires_at: LATER });
     queryCache.set('entities', ['acme’s'], queryCache.generation);

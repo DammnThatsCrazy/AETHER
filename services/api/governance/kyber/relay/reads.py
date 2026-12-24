@@ -19,6 +19,7 @@ listed with the route; a query or body that names another tenant is refused.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
@@ -197,9 +198,10 @@ async def read_as_tenant(
         raise NotFoundError("Tenant read")
     only_this_tenant(tenant_id, request)
     if permission is None:
-        # Without its tenant in the query, the route would answer for all of them.
-        if template in _OPERATOR_READS and not any(request.query_params.get(name) for name in TENANT_NAMES):
-            raise BadRequestError("This read must name its tenant")
+        if template in _OPERATOR_READS:
+            # Without a tenant under this exact name, the route would answer for all of them.
+            asked = [(k, v) for k, v in request.query_params.multi_items() if k not in TENANT_NAMES]
+            scope["query_string"] = urlencode([*asked, ("tenant_id", tenant_id)]).encode()
         return await dispatch(request, scope, as_tenant(tenant_id, "read", context),
                                operator=context)
     return await dispatch(request, scope, as_tenant(tenant_id, permission, context))

@@ -76,7 +76,7 @@ export function useGraphData(tenantId: string | null) {
         const joined = new Set(have.flatMap(e => [`${e.source}|${e.target}`, `${e.target}|${e.source}`]));
         // The answer says that two nodes are linked, not how or which way.
         return added(have, neighbors.filter(n => !joined.has(`${id}|${n.vertex_id}`)).map(n => ({
-          id: `${id}|${n.vertex_id}`, source: id, target: n.vertex_id, type: 'linked', metadata: {},
+          id: `${id}|${n.vertex_id}`, source: id, target: n.vertex_id, type: 'linked', undirected: true as const, metadata: {},
         })));
       });
       setLinksNotice(truncated ? `${id} has more links than are shown.` : null);

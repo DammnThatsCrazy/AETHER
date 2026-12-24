@@ -63,6 +63,18 @@ async def test_one_open_tenant_never_answers_for_another(world: World):
 
 
 @pytest.mark.asyncio
+async def test_a_read_for_operators_answers_only_for_the_open_tenant_however_it_is_named(world: World):
+    """Without a tenant, that route answers for all of them."""
+    await world.enter("ops")
+    named = (await world.call("ops", "GET", f"{READ}/comms/admin/health?tenant_id={TENANT}")).json()["data"]
+    fleet = (await world.call("ops", "GET", "/v1/kyber/platform/read/comms/admin/health")).json()["data"]
+    assert named != fleet
+    for query in (f"?tenantId={TENANT}", ""):
+        got = await world.call("ops", "GET", f"{READ}/comms/admin/health{query}")
+        assert (got.status_code, got.json().get("data")) == (200, named), query
+
+
+@pytest.mark.asyncio
 async def test_only_listed_reads_are_answered(world: World):
     await world.enter("ops")
     for path in ("/admin/tenants", "/me/api-keys", "/kyber/ops/commands", "/kyber/tenants/x/read/entities",

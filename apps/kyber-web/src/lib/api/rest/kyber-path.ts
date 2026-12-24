@@ -26,9 +26,11 @@ let open: OpenTenant | null = null;
 
 /** Set by the auth provider from what the backend says is open. */
 export function setOpenTenant(scope: OpenTenant | null): void {
-  // Cached answers are keyed by question, not by tenant.
-  if (scope?.tenant_id !== open?.tenant_id) queryCache.clear();
+  const changed = scope?.tenant_id !== open?.tenant_id;
   open = scope;
+  // Cached answers are keyed by question, not by tenant. Mounted pages ask again
+  // as soon as the cache is cleared, so the new tenant must already be open.
+  if (changed) queryCache.clear();
 }
 
 /** Answered once for the whole platform. `_PLATFORM_READS` in relay/reads.py. */

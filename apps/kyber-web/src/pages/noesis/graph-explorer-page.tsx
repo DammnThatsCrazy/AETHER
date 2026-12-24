@@ -26,6 +26,8 @@ import { graphObjectRef, temporalForWindow } from '@kyber/features/profile360/pr
 const HUMAN_TYPES: ReadonlySet<string> = new Set(['customer', 'wallet', 'protocol', 'contract', 'cluster', 'external']);
 const AGENT_TYPES: ReadonlySet<string> = new Set(['agent']);
 
+const MIXED: ReadonlySet<GraphLayer> = new Set(['h2a', 'a2h']);
+
 function classifyEdgeLayer(edge: GraphEdge, nodeMap: Map<string, GraphNode>): GraphLayer | null {
   const src = nodeMap.get(edge.source);
   const tgt = nodeMap.get(edge.target);
@@ -197,6 +199,8 @@ export function NoesisGraphExplorerPage() {
     if (activeLayer === 'all') return edges;
     return edges.filter((e) => {
       const layer = classifyEdgeLayer(e, nodeMap);
+      // A link of unknown direction belongs to both mixed layers.
+      if (e.undirected && layer !== null && MIXED.has(layer)) return MIXED.has(activeLayer);
       return layer === activeLayer;
     });
   }, [edges, activeLayer, nodeMap]);
@@ -433,7 +437,7 @@ export function NoesisGraphExplorerPage() {
 
       <p className="text-xs text-text-muted" role="status">
         {shownFirst !== null && `Only the first ${shownFirst} are shown. `}
-        A node’s links appear when you choose it, and paths follow only the links shown.
+        A node’s links appear when you choose it, and paths follow only the links shown. The server does not say which way a link points.
         {linksNotice !== null && ` ${linksNotice}`}
       </p>
 

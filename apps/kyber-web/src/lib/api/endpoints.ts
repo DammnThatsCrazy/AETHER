@@ -2254,7 +2254,7 @@ export const api = {
 
       // ── OODA Suggestion Intelligence (operator view) ───────────────────
       suggestionsList: (params?: { status?: string; priority?: string; limit?: number; offset?: number }) =>
-        restClient.get(`/v1/suggestions${buildQS({ ...params })}`, wrap(z.array(z.unknown()))).then(r => r.data),
+        restClient.get(`/v1/suggestions${buildQS({ ...params, include_closed: true })}`, wrap(z.array(z.unknown()))).then(r => r.data),
       suggestionsSummary: () =>
         restClient.get('/v1/suggestions/summary', wrap(unknownSchema)).then(r => r.data),
       suggestionsReviewQueue: (limit = 50) =>
