@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [services/api/journeys/notification_intelligence/consumer.py]
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/journeys/notification_intelligence/consumer.py": "sha256:ac3057954385cd9bbcf0428169affdcb71ddb5fa6358070d7b11c81c77bd917f"
+  "services/api/journeys/notification_intelligence/consumer.py": "sha256:fa5f4513486fc90af5a876766fbafe1967022bed37ef7b2590e10dca91988113"
 ---
 
 # Observability and SLOs

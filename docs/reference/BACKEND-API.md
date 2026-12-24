@@ -45,16 +45,16 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:73202ec2bbfb78bd5da0e79e7a0540eccbe34ed3b2a5c05dd361dae54d24ef58"
+  "services/api/actions/": "sha256:c5d364b3dc0a21efb36e422f349ec136399395b0ad1dfa86ecf667c4fb1e09a4"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:6fb0485c2d4c807f7be6ad4d356401704d5e18c72c973dd84d1fe91b3b0722f7"
+  "services/api/governance/": "sha256:8fa7969984d16024e305551e5902dbf62f41fd6fc0e395109790536e8c11db66"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
-  "services/api/identity/": "sha256:1792a60749e2432b6d7c9c7a0bd7c2e313728eb660ce737292b04d3ed9d69e62"
-  "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
+  "services/api/identity/": "sha256:e200990341c6b25aa94a6952a8683207518bfc3b806d3ee059ae0a7b451f8714"
+  "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:37d2d3c96e23dfc88a000f70fa61e934de3594fffb6b97b9e4728376fcd985b1"
-  "services/api/journeys/": "sha256:5a6f7b5c1f2c3083f3209414baef2dbe2314ac68e0f72e08bcc7fd02085731f6"
+  "services/api/journeys/": "sha256:bafbb8f3797691b802490a840ffa28013d705c1b0d0328d3722d14f504269133"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
   "services/api/value/": "sha256:2b31fd720a1cf31a949edb27b8fd7a4df62f939bf21bee4a9fa5f62e3c4fa45f"
