@@ -267,6 +267,22 @@ async def test_stopping_again_by_command_takes_over_the_stop_from_before():
     assert await _stopped(tenant) is False
 
 
+async def test_moving_an_older_stop_finishes_if_it_was_interrupted(monkeypatch):
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record()
+
+    async def broken(key):
+        raise RuntimeError("store down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_runtime_repo.control, "delete", broken)
+        with pytest.raises(RuntimeError):
+            await _runtime_repo.get_kill_switch(tenant)
+        with pytest.raises(RuntimeError):
+            await _release(**_switch(tenant))
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
 async def test_a_release_that_names_a_target_never_lifts_the_fleet_stop():
     await dispatch.execute(_command(), SPEC)
     await _release(target="tenant-x")

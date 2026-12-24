@@ -1200,14 +1200,20 @@ class AgentRuntimeRepository:
         if own_key == kyber_key:
             return
         stop = await self.control.get(own_key)
-        if not stop or not stop.get("enabled") or await self.control.get(kyber_key):
+        if not stop or not stop.get("enabled"):
             return
-        from governance.kyber.ops.containment import AGENT_CONTROL, containment_service
+        moved = await self.control.get(kyber_key)
+        if moved is None:
+            from governance.kyber.ops.containment import AGENT_CONTROL, containment_service
 
-        switches = await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id)
-        if any(switch.activated_by == stop.get("updated_by") for switch in switches):
+            switches = await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id)
+            if not any(switch.activated_by == stop.get("updated_by") for switch in switches):
+                return
             await self.control.set(kyber_key, stop)
-            await self.control.delete(own_key)
+        elif moved != stop:
+            return
+        # Also when an earlier move got no further than the copy.
+        await self.control.delete(own_key)
 
     @staticmethod
     def _kyber_stop_key(tenant_id: str) -> str:
