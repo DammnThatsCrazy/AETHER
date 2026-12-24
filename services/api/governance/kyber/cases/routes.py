@@ -136,7 +136,7 @@ def _author(context: KyberAccessContext) -> str:
 def _as(tenant_id: str, permission: str, author: Optional[str]) -> Any:
     """The request a tenant's own handler reads: this tenant, this one permission."""
     tenant = TenantContext(tenant_id=tenant_id, user_id=author, role=Role.VIEWER, permissions=[permission])
-    return SimpleNamespace(state=SimpleNamespace(tenant=tenant), headers={})
+    return SimpleNamespace(state=SimpleNamespace(tenant=tenant, kyber_operator=True), headers={})
 
 
 async def _answer(
@@ -360,12 +360,8 @@ async def list_held_changes(
 async def release_held_change(
     mutation_id: str, body: Decision, tenant_id: str = TenantId, context: KyberAccessContext = _RELEASE,
 ) -> dict[str, Any]:
-    # The tenant's route answers "approved" for any id, so look first.
-    found = await _answer(held.get_mutation, tenant_id, "read", mutation_id=mutation_id)
-    if found["data"].get("status") != "quarantined":
-        raise ConflictError("This change is not being held")
     return await _answer(
-        held.approve_mutation, tenant_id, "write", _author(context), mutation_id=mutation_id,
+        held.approve_mutation, tenant_id, "agent:approve", _author(context), mutation_id=mutation_id,
         body=held.ApproveRequest(reason=body.reason),
     )
 
@@ -374,7 +370,6 @@ async def release_held_change(
 async def hold_change(
     mutation_id: str, body: Decision, tenant_id: str = TenantId, context: KyberAccessContext = _WRITE,
 ) -> dict[str, Any]:
-    await _answer(held.get_mutation, tenant_id, "read", mutation_id=mutation_id)
     return await _answer(
         held.quarantine_mutation, tenant_id, "write", _author(context), mutation_id=mutation_id,
         body=held.QuarantineRequest(reason=body.reason),

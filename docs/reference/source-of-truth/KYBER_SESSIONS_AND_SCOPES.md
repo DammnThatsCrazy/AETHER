@@ -392,7 +392,14 @@ They run the tenant's own handlers in that tenant. The author of a change is
 tenant is refused (422).
 
 `held-changes` are graph changes the Cognitive Integrity System quarantined;
-only one still quarantined can be approved (409 otherwise). `agent-reviews` are
+only one still quarantined can be approved (409 otherwise). On the tenant's own
+side, `POST /v1/cis/mutations/{mutation_id}/approve` needs a signed-in person
+with `agent:approve`, never a key or an agent, and refuses the same ones; holding
+one needs `write`. A change put on hold from Kyber (`held_by_kyber`) is released
+only from Kyber: the tenant's own approval answers 403, and the tenant holding it
+again changes nothing. A hold placed before that column existed counts as the
+tenant's.
+`agent-reviews` are
 batches of changes an agent proposed, each listed with every change in it. The
 list puts batches still waiting first, takes `limit` and `offset`, and returns
 one batch for `batch_id`.

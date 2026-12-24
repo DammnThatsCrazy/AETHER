@@ -1,8 +1,8 @@
 """agent_economics
 
-Revision ID: 20261224_agent_economics
-Revises: 20261224_agent_session_erasures
-Create Date: 2026-12-24
+Revision ID: 20261225_agent_economics
+Revises: 20261225_cis_hold_by_kyber
+Create Date: 2026-12-25
 
 Agent economics (work evidence): every revision of every economic record, and
 the results a tenant chose to keep. ``BaseRepository`` shape.
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "20261224_agent_economics"
-down_revision = "20261224_agent_session_erasures"
+revision = "20261225_agent_economics"
+down_revision = "20261225_cis_hold_by_kyber"
 branch_labels = None
 depends_on = None
 

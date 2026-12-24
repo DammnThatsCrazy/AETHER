@@ -488,10 +488,20 @@ async def _set_agent_stop(
     if not tenant_id:
         return
     repo = get_agent_runtime_repository()
-    # Its own record, not what a fleet stop makes it read as: a tenant stopped
+    # Kyber's own record for it, not what the tenant reads: a tenant stopped
     # during a fleet stop must stay stopped when the fleet is released.
-    if bool((await repo.get_own_kill_switch(tenant_id))["enabled"]) != enabled:
-        await repo.set_kill_switch(tenant_id, enabled, actor_id, reason, "")
+    if bool((await repo.get_kyber_kill_switch(tenant_id))["enabled"]) != enabled:
+        await repo.set_kyber_kill_switch(tenant_id, enabled, actor_id, reason, "")
+
+
+async def _agent_stopped(scope: str, target: Optional[str], control: str) -> bool:
+    """Whether Kyber's own stop is on for exactly what this switch names."""
+    if control != AGENT_CONTROL or (scope, bool(target)) not in (("global", False), ("tenant", True)):
+        return False
+    from actions.agent.runtime_repository import FLEET_TENANT, get_agent_runtime_repository
+
+    state = await get_agent_runtime_repository().get_kyber_kill_switch(target or FLEET_TENANT)
+    return bool(state["enabled"])
 
 
 class ContainmentService:
@@ -618,6 +628,13 @@ class ContainmentService:
     ) -> Optional[ContainmentSwitch]:
         """Flip a scoped pause off. Returns ``None`` when none was active."""
         switch = await self._find_active(scope, target, control)
+        if switch is None and await _agent_stopped(scope, target, control):
+            # A stop whose switch was never recorded. Only Kyber can lift it, so
+            # record it now and release it like any other.
+            switch = await self.activate(
+                scope=scope, target=target, control=control, actor_id=actor_id,
+                reason=reason or "releasing a stop whose switch was never recorded",
+            )
         if switch is None:
             return None
         # The agent first: if this fails the switch still shows, and can be retried.
@@ -657,17 +674,15 @@ class ContainmentService:
         limit: int = 200,
     ) -> list[ContainmentSwitch]:
         """Every currently-active switch, optionally filtered."""
-        rows = await self._repo.find_many({"active": True}, limit=max(limit, 1) * 4)
-        switches = [ContainmentSwitch(**row) for row in rows]
-        out = [
-            s
-            for s in switches
-            if s.active
-            and (scope is None or s.scope == scope)
-            and (control is None or s.control == control)
-            and (target is None or s.target == target)
-        ]
-        return out[:limit]
+        wanted = {"scope": scope, "control": control, "target": target}
+        return await self._active(
+            {key: value for key, value in wanted.items() if value is not None}, limit
+        )
+
+    async def _active(self, where: dict[str, Any], limit: int) -> list[ContainmentSwitch]:
+        # Filtered in the query, so the limit counts only rows that match.
+        rows = await self._repo.find_many({**where, "active": True}, limit=max(limit, 1))
+        return [ContainmentSwitch(**row) for row in rows]
 
     async def is_paused(
         self,
@@ -682,12 +697,12 @@ class ContainmentService:
         switch with no ``target``, pauses every target under it. Asking about a
         specific tenant must not miss the global pause that already stopped it.
         """
-        for switch in await self.active_switches(control=control, limit=200):
-            if scope is not None and switch.scope not in (scope, "global"):
-                continue
-            if target is not None and switch.target not in (None, "", target):
-                continue
-            return True
+        scopes = [{}] if scope is None else [{"scope": s} for s in dict.fromkeys((scope, "global"))]
+        targets = [{}] if target is None else [{"target": t} for t in dict.fromkeys((target, None, ""))]
+        for in_scope in scopes:
+            for at_target in targets:
+                if await self._active({"control": control, **in_scope, **at_target}, 1):
+                    return True
         return False
 
     async def describe(self) -> dict[str, Any]:
@@ -775,9 +790,10 @@ class ContainmentService:
     async def _find_active(
         self, scope: str, target: Optional[str], control: str
     ) -> Optional[ContainmentSwitch]:
-        for switch in await self.active_switches(control=control, limit=200):
-            if switch.scope == scope and (switch.target or None) == (target or None):
-                return switch
+        for exact in (target,) if target else (None, ""):
+            found = await self._active({"scope": scope, "control": control, "target": exact}, 1)
+            if found:
+                return found[0]
         return None
 
     async def _audit(

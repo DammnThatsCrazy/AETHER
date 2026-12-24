@@ -180,3 +180,59 @@ async def test_a_person_without_admin_cannot_release_the_stop():
     with pytest.raises(ForbiddenError, match="admin"):
         await toggle_kill_switch(KillSwitchAction(action="release"), _request(PERSON["session"](tenant)))
     assert (await _runtime_repo.get_kill_switch(tenant))["enabled"] is True
+
+
+# ── A graph change the integrity checks hold ─────────────────────────────────
+
+
+@pytest.fixture()
+def released(monkeypatch) -> list:
+    """What the integrity service was told, in order."""
+    from intelligence.cis import routes as cis
+
+    told: list = []
+
+    class Producer:
+        async def publish(self, event):
+            told.append((event.payload["mutation_id"], event.payload.get("approved_by")))
+
+    monkeypatch.setattr(cis, "get_producer", Producer)
+    return told
+
+
+async def _release_held(context: TenantContext):
+    from intelligence.cis.routes import ApproveRequest, approve_mutation
+
+    return await approve_mutation(_request(context), "mut-1", ApproveRequest(reason="checked"))
+
+
+@pytest.mark.parametrize("credential", NOT_A_PERSON)
+async def test_only_a_person_releases_a_held_change(credential, released):
+    with pytest.raises(ForbiddenError, match="signed-in person"):
+        await _release_held(_admin(credential, tenant_id()))
+    assert released == []
+
+
+@pytest.mark.parametrize("credential", PERSON)
+async def test_a_person_who_may_approve_releases_a_held_change_and_is_named(credential, released):
+    assert (await _release_held(PERSON[credential](tenant_id())))["status"] == "approved"
+    assert released == [("mut-1", "user-1")]
+
+
+async def test_a_person_who_may_not_approve_cannot_release_a_held_change(released):
+    reader = dataclasses.replace(PERSON["session"](tenant_id()), permissions=["read", "write"])
+    with pytest.raises(ForbiddenError, match="agent:approve"):
+        await _release_held(reader)
+    assert released == []
+
+
+async def test_holding_a_change_needs_write_but_not_a_person(released):
+    from intelligence.cis.routes import QuarantineRequest, quarantine_mutation
+
+    key = NOT_A_PERSON["api_key"](tenant_id())
+    with pytest.raises(ForbiddenError, match="write"):
+        await quarantine_mutation(
+            _request(dataclasses.replace(key, permissions=["read"])), "mut-1", QuarantineRequest())
+    await quarantine_mutation(
+        _request(dataclasses.replace(key, permissions=["write"])), "mut-1", QuarantineRequest())
+    assert released == [("mut-1", None)]
