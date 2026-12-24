@@ -8,8 +8,8 @@ status: stable
 since_version: "0.1.0"
 source_files: [apps/kyber-web/src/pages/fraud/, apps/kyber-web/src/components/fraud/]
 source_hashes:
-  "apps/kyber-web/src/components/fraud/": "sha256:a3db168f5fedee11cafa272d0fff76c91ffec69f51324f2f6651e01815d371dd"
-  "apps/kyber-web/src/pages/fraud/": "sha256:78a525bdada2dc5e987ce41c370948ca5dfd3e9bd912eb3caa69ffab6310a7c2"
+  "apps/kyber-web/src/components/fraud/": "sha256:a81bdfc56e40a2369256609b50020f75f9616f6e1160d7f856d3aa06a6100f85"
+  "apps/kyber-web/src/pages/fraud/": "sha256:b67f52e7797dfe8794c7223dafd7917517e4b8ce03d749db628d971e0edf82d6"
 ---
 
 # Kyber Fraud Investigations Workspace
@@ -29,11 +29,19 @@ The Fraud Investigations Workspace in Kyber gives operators a visual environment
 | `/fraud-networks/risk-360` | Risk 360 workbench — read-only risk-assessment projection over the `/v1/risk360` plane |
 | `/fraud-networks/fraud-360` | Fraud 360 consolidation — read-only fraud-synthesis projection over the `/v1/fraud360` plane |
 
-The networks and flow trace pages work on the tenant chosen in the top bar. Every request names it, and with no tenant chosen the pages ask for one and send nothing. A read that fails is shown as a failure, never as an empty list.
+The networks, flow trace and Investigations pages work on one tenant: the one chosen in the top bar, or named by its ID on the page, since some roles that may open a tenant may not list them all.
 
-The API behind them (`/v1/fraud/networks`, `/v1/flow-trace`, `/v1/investigations`) requires `fraud:read`, and `fraud:evaluate` to build a network, open a case about it, or run a trace. Reading cases requires `read`, and attaching to one requires `write`. It answers only for the caller's own tenant.
+**Opening a tenant.** Until the operator has opened that tenant, the page asks for a purpose and a reason of at least 10 characters, and reads nothing. Opening it creates the normal purpose-bound access scope (`POST /v1/kyber/scopes`), which is recorded with the operator's name and expires by itself. A session holds one scope, so opening another tenant closes the first. A read that fails is shown as a failure, never as an empty list.
 
-**Known limit:** these are tenant routes. A Kyber workforce session is accepted only on Kyber and platform admin routes, so an operator who is signed in that way is refused here (401) and sees "Could not load". The pages load with a credential of the tenant itself.
+**The API behind them** is Kyber's own: `/v1/kyber/tenants/{tenant_id}/investigations`, `/fraud-networks` and `/flow-traces`. Each request must match the open scope's tenant. The routes run the tenant's own handlers, so an operator sees what the tenant sees.
+
+| Action | Capability |
+|---|---|
+| Read cases, networks and traces | `kyber.tenant.mirror.read` |
+| Open a case, change its status, add a note, attach a network | `kyber.incident.manage` |
+| Build a network, run a trace | `kyber.command.recompute` |
+
+A role without a capability is not shown its buttons, and the server refuses the request in any case. What an operator writes is recorded with the author `kyber:<operator id>`; a request cannot name another author or tenant. A case an operator opens is not metered to the tenant.
 
 The Risk 360 and Fraud 360 surfaces are different in kind: they are read-only intelligence projections and carry **no** `fraud:*` write actions. Each route enforces the canonical tenant `read` permission plus the projection's fail-closed capability key (`risk360.read` / `fraud360.read`), and the plane itself is flag-gated server-side (see below) — a disabled plane is never a frontend grant.
 
@@ -58,7 +66,7 @@ The list page shows all detected networks with:
 
 ### Graph Tab
 
-The graph tab embeds the Cytoscape.js graph canvas showing all network members (nodes) and their connections (edges). Edge types follow the four-layer relationship model:
+The graph tab embeds the Cytoscape.js graph canvas showing all network members (nodes) and one `TRANSFERRED` edge for each direction money moved between two members, with its number of transfers. Networks built before these edges were stored show members only; build the network again to see them. The platform graph uses these relationship types:
 
 - `MEMBER_OF_FRAUD_NETWORK` — entity belongs to network
 - `LINKED_BY_DEVICE` / `LINKED_BY_IP` / `LINKED_BY_WALLET` — shared-resource links
@@ -172,7 +180,7 @@ The **Fraud 360** consolidation page (`/fraud-networks/fraud-360`, nav label **F
 
 ## Governance Notes
 
-- Networks and traces are scoped to the tenant that created them; no cross-tenant visibility
+- Networks and traces belong to one tenant, and an operator reaches them only in the tenant they have opened
 - All evidence refs are derived from data already held in the tenant's own transfer, session, and wallet records
-- Operator access to another tenant's workspace requires break-glass escalation (see `docs/architecture/BREAK-GLASS-ACCESS.md`)
+- An operator's access is purpose-bound, recorded and temporary (see `docs/reference/source-of-truth/KYBER_SESSIONS_AND_SCOPES.md`)
 - Suppressed networks remain in the database and can be reinstated; suppression is not deletion

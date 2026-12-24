@@ -376,6 +376,7 @@ from governance.kyber.access.routes import router as kyber_scopes_router
 from governance.kyber.access.routes import emergency_router as kyber_emergency_router
 from governance.kyber.graph.routes import router as kyber_graph_router
 from governance.kyber.mirror.routes import router as kyber_mirror_router
+from governance.kyber.cases.routes import router as kyber_cases_router
 from governance.kyber.agent.routes import router as kyber_agent_router
 from governance.kyber.ops.routes import router as kyber_ops_router
 from governance.kyber.ops.mobile_actions import mobile_actions_router
@@ -942,6 +943,7 @@ def create_app() -> FastAPI:
     # access scope, and the mirror's whole value is that it adds operator
     # diagnostics without recomputing a single tenant-visible number.
     app.include_router(kyber_mirror_router)
+    app.include_router(kyber_cases_router)                   # /v1/kyber/tenants/{tenant_id}/{investigations,fraud-networks,flow-traces}
     # Exceptions, incidents and the governed command plane. The four command
     # lifecycle routes authorize twice on purpose — see _authorize_command in
     # services/api/governance/kyber/ops/routes.py: a command's capability and action class come

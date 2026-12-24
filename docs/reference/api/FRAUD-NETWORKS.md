@@ -8,7 +8,7 @@ status: stable
 since_version: "0.1.0"
 source_files: [services/api/intelligence/fraud_networks/routes.py]
 source_hashes:
-  "services/api/intelligence/fraud_networks/routes.py": "sha256:6ca3e7cb8c0fcd22a11a8096b52f03f832c60bca86895032d4dfaec926c9bd97"
+  "services/api/intelligence/fraud_networks/routes.py": "sha256:132c0d2dbb6336974bef847556040e5f724bab77d7b80bbca7d541315bab2653"
 ---
 
 # Fraud Networks API Reference
@@ -147,6 +147,9 @@ response). Returns 404 if the network does not belong to the tenant.
 ## GET /v1/fraud/networks/{network_id}/graph
 
 Returns a Cytoscape-ready graph payload with nodes and edges for the network.
+There is one edge for each direction money moved between two members, stored
+when the network was built; `transfer_count` is the number of distinct
+transfers. Networks built before edges were stored return nodes only.
 
 **Permission**: `fraud:read` — query params: `tenant_id` (required)
 
@@ -164,7 +167,7 @@ Returns a Cytoscape-ready graph payload with nodes and edges for the network.
   "edges": [
     {
       "id": "edge-001", "source": "e1", "target": "e2",
-      "edge_type": "TRANSFERRED", "risk_score": 72.0,
+      "edge_type": "TRANSFERRED", "risk_score": 40.0,
       "transfer_count": 3, "metadata": {}
     }
   ],

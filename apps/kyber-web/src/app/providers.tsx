@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@kyber/features/auth';
 import { NotificationProvider } from '@kyber/features/notifications';
-import { CapabilityProvider, ThemeProvider, TimeProvider } from '@aether/ui';
+import { CapabilityProvider, ThemeProvider, TimeProvider, ToastProvider } from '@aether/ui';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { JourneyProvider } from '@kyber/features/journey';
 import { fetchOperatorCapabilities } from '@kyber/lib/api/capabilities';
@@ -76,7 +76,9 @@ export function Providers({ children }: ProvidersProps) {
                 <ExplorationGate>
                   <JourneyProvider>
                     <NotificationProvider>
-                      {children}
+                      <ToastProvider>
+                        {children}
+                      </ToastProvider>
                     </NotificationProvider>
                   </JourneyProvider>
                 </ExplorationGate>

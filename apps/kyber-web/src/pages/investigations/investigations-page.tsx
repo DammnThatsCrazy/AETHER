@@ -52,7 +52,7 @@ function CaseListView({ tenantId }: { readonly tenantId: string }) {
 
   const createCase = useMutation({
     mutationFn: (title: string) =>
-      api.investigations.create({ tenantId, title, createdBy: 'operator' }),
+      api.investigations.create(tenantId, { title }),
   });
 
   const rawList = asRec(data as unknown);
@@ -83,7 +83,7 @@ function CaseListView({ tenantId }: { readonly tenantId: string }) {
           <h1 className="text-lg font-bold font-mono text-text-primary">Investigations</h1>
           <p className="text-xs text-text-muted mt-0.5">Case management — entity-linked evidence and audit trails</p>
         </div>
-        <PermissionGate requires="canApprove">
+        <PermissionGate capability="kyber.incident.manage">
           <Button variant="secondary" size="sm" onClick={() => setCreateModal(true)}>
             <GlyphIcon glyph="[+]" className="mr-1" /> New case
           </Button>
@@ -186,20 +186,19 @@ function CaseDetailView({ caseId, tenantId }: { readonly caseId: string; readonl
 
   const { data, isLoading, error, refetch } = useQuery({
     key: `investigations:${tenantId}:case:${caseId}`,
-    fetcher: () => api.investigations.get(caseId, tenantId),
+    fetcher: () => api.investigations.get(tenantId, caseId),
     staleTime: 20_000,
     enabled: !!caseId,
   });
 
   const addAnnotation = useMutation({
     mutationFn: (note: string) =>
-      api.investigations.addAnnotation(caseId, { tenantId, body: note, authorId: 'operator' }),
+      api.investigations.addAnnotation(tenantId, caseId, { body: note }),
   });
 
   const transitionStatus = useMutation({
     mutationFn: (status: string) =>
-      api.investigations.transitionStatus(caseId, {
-        tenantId,
+      api.investigations.transitionStatus(tenantId, caseId, {
         status: status as 'open' | 'triage' | 'active' | 'escalated' | 'closed',
         reason: `Status changed to ${status} by operator`,
       }),
@@ -257,7 +256,7 @@ function CaseDetailView({ caseId, tenantId }: { readonly caseId: string; readonl
             )}
           </div>
         </div>
-        <PermissionGate requires="canApprove">
+        <PermissionGate capability="kyber.incident.manage">
           <div className="flex gap-2">
             {statusActions.filter(a => a.status !== d.status && d.status !== 'closed').map(a => (
               <Button key={a.status} variant={a.variant} size="sm" onClick={() => setTransitionModal(a.status)}>
@@ -358,7 +357,7 @@ function CaseDetailView({ caseId, tenantId }: { readonly caseId: string; readonl
               })}
             </div>
           )}
-          <PermissionGate requires="canApprove">
+          <PermissionGate capability="kyber.incident.manage">
             <div className="flex gap-2">
               <input
                 className="flex-1 rounded border border-border-default bg-surface-raised px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"

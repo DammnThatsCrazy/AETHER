@@ -1039,6 +1039,81 @@ kyber_routes:
     disclosure: D2
     action_class: 0
 
+  # ── One tenant's cases, fraud networks and fund traces ────────────────────
+  #
+  # services/api/governance/kyber/cases/routes.py. Every row needs an active scope
+  # matching {tenant_id}. Reads show what the tenant sees, so they take the
+  # mirror's capability; writes to a case are annotations; building a network or
+  # running a trace is a bounded computation over the tenant's own records.
+  - route: "GET /v1/kyber/tenants/{tenant_id}/investigations"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/investigations"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "GET /v1/kyber/tenants/{tenant_id}/investigations/{case_id}"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "PATCH /v1/kyber/tenants/{tenant_id}/investigations/{case_id}/status"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "POST /v1/kyber/tenants/{tenant_id}/investigations/{case_id}/annotations"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "POST /v1/kyber/tenants/{tenant_id}/investigations/{case_id}/fraud-network"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "GET /v1/kyber/tenants/{tenant_id}/fraud-networks"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/fraud-networks"
+    capability: kyber.command.recompute
+    disclosure: D3
+    action_class: 3
+  - route: "GET /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}/graph"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}/members"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}/evidence"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}/open-investigation"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "GET /v1/kyber/tenants/{tenant_id}/flow-traces"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/flow-traces"
+    capability: kyber.command.recompute
+    disclosure: D3
+    action_class: 3
+  - route: "GET /v1/kyber/tenants/{tenant_id}/flow-traces/{trace_id}"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/flow-traces/{trace_id}/paths"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+
   # ── Kyber operations: exceptions, incidents, commands, containment ────────
   #
   # services/api/governance/kyber/ops/routes.py.
