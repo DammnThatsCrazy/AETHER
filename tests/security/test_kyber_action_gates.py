@@ -132,11 +132,11 @@ async def test_a_change_can_be_held_again_and_a_reader_can_do_neither(world: Wor
     assert (await world.call("ops", "POST", f"{HELD}/nope/quarantine", json={"reason": "x"})).status_code == 404
 
 
-async def stage(tenant: str = TENANT) -> dict[str, Any]:
+async def stage(tenant: str = TENANT, vertex: str = "u1") -> dict[str, Any]:
     from actions.agent.routes import _runtime_repo
 
     return await _runtime_repo.create_review_batch(
-        tenant, "obj-1", [{"mutation_class": 2, "target": {"kind": "vertex", "vertex_type": "USER", "vertex_id": "u1"},
+        tenant, "obj-1", [{"mutation_class": 2, "target": {"kind": "vertex", "vertex_type": "USER", "vertex_id": vertex},
                            "diff": {"properties": {"name": "Ann"}}}], "agent-1", "req-1")
 
 
@@ -200,6 +200,69 @@ async def test_what_a_stop_held_back_part_way_can_still_be_written(world: World,
         assert done.json()["data"]["batch"]["status"] == "committed"
     finally:
         object.__setattr__(settings.one_person_ops, "staged_mutation_review_enabled", saved)
+
+
+@pytest.mark.asyncio
+async def test_approving_again_renews_an_expired_approval_but_not_a_held_change(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+):
+    from actions.agent.routes import _runtime_repo as repo
+    from config.settings import settings
+
+    batch, stopped = await stage(vertex="expired-1"), await stage(vertex="expired-2")
+    await world.enter("ops")
+    await confirm(world)
+    for one, status in ((batch, "approved"), (stopped, "quarantined")):
+        await repo.review_decision(TENANT, one["batch_id"], "approve", "kyber:first", "ok", "req-1")
+        row = await repo.staged_mutations.get(one["mutation_ids"][0])
+        old = {**row, "approved_at": "2026-01-01T00:00:00+00:00"}
+        await repo.staged_mutations.set(row["mutation_id"], old)
+        # A change the integrity checks held is not what this approval is about.
+        await repo.staged_mutations.set(f"held-{status}", {**old, "mutation_id": f"held-{status}", "status": "quarantined"})
+        await repo.review_batches.set(one["batch_id"], {
+            **await repo.review_batches.get(one["batch_id"]), "status": status,
+            "mutation_ids": [row["mutation_id"], f"held-{status}"]})
+    saved = settings.one_person_ops.staged_mutation_review_enabled
+    object.__setattr__(settings.one_person_ops, "staged_mutation_review_enabled", True)
+    try:
+        for one, status in ((batch, "approved"), (stopped, "quarantined")):
+            done = await world.call("ops", "POST", f"{BASE}/agent-reviews/{one['batch_id']}/approve",
+                                    json={"reason": "looked again"})
+            assert done.status_code == 200, done.text
+            assert [r["status"] for r in done.json()["data"]["commit"]["results"]] == [
+                "committed", "skipped_not_approved"], (status, done.text)
+            row = await repo.staged_mutations.get(one["mutation_ids"][0])
+            assert row["approved_by"] == f"kyber:{world.operators['ops']}"
+            assert (await repo.staged_mutations.get(f"held-{status}"))["status"] == "quarantined"
+    finally:
+        object.__setattr__(settings.one_person_ops, "staged_mutation_review_enabled", saved)
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_batch_is_never_hidden_by_finished_ones(world: World):
+    from actions.agent.routes import _runtime_repo as repo
+
+    before = {b["batch_id"] for b in await repo.list_review_batches(TENANT)}
+    waiting = await stage()
+    finished = [await stage() for _ in range(3)]
+    for one in finished:
+        await repo.review_decision(TENANT, one["batch_id"], "reject", "kyber:first", "no", "req-1")
+    theirs = await stage(OTHER)
+    await world.enter("ops")
+
+    async def read(**params: Any) -> dict[str, Any]:
+        got = await world.call("ops", "GET", f"{BASE}/agent-reviews", params=params)
+        assert got.status_code == 200, got.text
+        return got.json()["data"]
+
+    first = await read(limit=2)
+    assert first["batches"][0]["batch_id"] == waiting["batch_id"]
+    rest = await read(offset=2)
+    assert first["total"] == rest["total"] == 4 + len(before)
+    assert {b["batch_id"] for b in first["batches"] + rest["batches"]} == {
+        b["batch_id"] for b in [waiting, *finished]} | before
+    assert [b["batch_id"] for b in (await read(batch_id=finished[0]["batch_id"]))["batches"]] == [finished[0]["batch_id"]]
+    assert (await read(batch_id=theirs["batch_id"]))["batches"] == []
 
 
 @pytest.mark.asyncio

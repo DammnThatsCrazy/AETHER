@@ -28,6 +28,7 @@ const kyberTenantPath = (tenantId: string, ...parts: string[]) =>
 const unknownSchema = z.unknown();
 
 const agentReviewsSchema = z.object({
+  total: z.number(),
   batches: z.array(z.object({
     batch_id: z.string(),
     objective_id: z.string().nullish(),
@@ -766,8 +767,8 @@ export const api = {
     dispatch: (objectiveId: string, controller = 'nous') =>
       restClient.post('/v1/agent/dispatch', wrap(unknownSchema), { objective_id: objectiveId, controller }).then(r => r.data),
 
-    reviewBatches: (tenantId: string) =>
-      restClient.get(kyberTenantPath(tenantId, 'agent-reviews'), wrap(agentReviewsSchema)).then(r => r.data.batches),
+    reviewBatches: (tenantId: string, params: { limit: number; offset: number } | { batch_id: string }) =>
+      restClient.get(`${kyberTenantPath(tenantId, 'agent-reviews')}${buildQS({ ...params })}`, wrap(agentReviewsSchema)).then(r => r.data),
 
     approveReviewBatch: (tenantId: string, batchId: string, reason: string) =>
       restClient.post(kyberTenantPath(tenantId, 'agent-reviews', batchId, 'approve'), wrap(agentReviewApprovalSchema), { reason }).then(r => r.data),

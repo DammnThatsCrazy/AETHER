@@ -12,7 +12,7 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "services/api/actions/agent/mutation_commit.py": "sha256:1d758678a93a767a64a1ec26b6998dc345fc9f9fe13e28387f726ad198fca9f8"
-  "services/api/actions/agent/runtime_repository.py": "sha256:0daa28cacb6431dde1bd8e2bc8f70cc11cffa237fc229169641528e879a496a1"
+  "services/api/actions/agent/runtime_repository.py": "sha256:1a017757631c9b80fd1e3d7a9fe04e4d856102ed5fc70137d22b1057261341ef"
 ---
 
 # Agent Runtime & Mutation Review Runbook
@@ -50,6 +50,8 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
    A stop engaged part-way through a batch halts the remaining writes
    (`kill_switch_engaged`). They stay approved: release the stop, then
    re-approve the batch, which commits what is left.
+   Kyber's Review page does this with **Write approved changes**, which also
+   renews an expired approval. A change quarantined on its own stays held.
 3. **Graph write failure**: a graph error marks the mutation `failed_commit` and
    preserves the error string; nothing is half-applied.
 4. **Validator/CIS block**: a `GraphWriteValidator` rejection or a CIS

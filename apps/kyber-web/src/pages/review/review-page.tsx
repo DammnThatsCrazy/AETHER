@@ -54,25 +54,36 @@ function StatusBadge({ status }: { readonly status: string }) {
   return <Badge variant={known?.variant ?? 'default'}>{known?.label ?? status}</Badge>;
 }
 
+const PAGE = 50;
+
 function Reviews({ tenantId }: { readonly tenantId: string }) {
   const { batchId } = useParams<{ batchId?: string }>();
   const navigate = useNavigate();
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const opened = useRef<string | undefined>(undefined);
-  const key = `agent-reviews:${tenantId}`;
+  const [offset, setOffset] = useState(0);
+  const key = `agent-reviews:${tenantId}:${offset}`;
   const { data, isLoading, error } = useQuery({
-    key, fetcher: () => api.agent.reviewBatches(tenantId), staleTime: 15_000,
+    key, fetcher: () => api.agent.reviewBatches(tenantId, { limit: PAGE, offset }), staleTime: 15_000,
+  });
+  const batches = data?.batches ?? [];
+  // Reading the list again redraws the panel, so the batch open and what happened to it are kept here.
+  opened.current ??= batches[0]?.batch_id;
+  const open = batchId ?? opened.current;
+  const listed = batches.find(b => b.batch_id === open);
+  // The open batch can be on another page: from a link, or moved there by its own decision.
+  const oneKey = `agent-reviews:${tenantId}:batch:${open ?? ''}`;
+  const one = useQuery({
+    key: oneKey, enabled: data !== undefined && data !== null && open !== undefined && !listed, staleTime: 15_000,
+    fetcher: () => api.agent.reviewBatches(tenantId, { batch_id: open ?? '' }),
   });
 
   if (error) return <ErrorState title="Proposed changes unavailable" message={error} />;
-  if (isLoading && !data) return <LoadingState lines={5} />;
-  const batches = data ?? [];
-  if (batches.length === 0) {
+  if (!data) return isLoading ? <LoadingState lines={5} /> : null;
+  if (data.total === 0) {
     return <EmptyState title="Nothing is waiting" description="No agent has proposed a change for this tenant." />;
   }
-  // Reading the list again redraws the panel, so the batch open and what happened to it are kept here.
-  opened.current ??= batches.find(b => b.status === 'pending')?.batch_id ?? batches[0]?.batch_id;
-  const selected = batches.find(b => b.batch_id === (batchId ?? opened.current));
+  const selected = listed ?? one.data?.batches.find(b => b.batch_id === open);
 
   return (
     <div className="grid grid-cols-12 gap-4">
@@ -96,20 +107,31 @@ function Reviews({ tenantId }: { readonly tenantId: string }) {
             </div>
           </button>
         ))}
+        {data.total > PAGE && (
+          <div className="flex items-center justify-between gap-2">
+            <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</Button>
+            <span className="text-xs text-text-secondary">
+              {`${offset + 1}–${offset + batches.length} of ${data.total}`}
+            </span>
+            <Button size="sm" variant="ghost" disabled={offset + PAGE >= data.total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
+          </div>
+        )}
       </nav>
       <div className="col-span-12 lg:col-span-8">
         {selected
-          ? <Batch key={selected.batch_id} tenantId={tenantId} batch={selected} refreshKey={key}
+          ? <Batch key={selected.batch_id} tenantId={tenantId} batch={selected} refreshKeys={[key, oneKey]}
               outcome={outcomes[selected.batch_id]}
               onDone={text => setOutcomes(all => ({ ...all, [selected.batch_id]: text }))} />
+          : one.error ? <ErrorState title="This batch is unavailable" message={one.error} />
+          : !one.data ? <LoadingState lines={5} />
           : <EmptyState title="Batch not found" description="This tenant has no batch with that ID. Choose one from the list." />}
       </div>
     </div>
   );
 }
 
-function Batch({ tenantId, batch, refreshKey, outcome, onDone }: {
-  readonly tenantId: string; readonly batch: AgentReviewBatch; readonly refreshKey: string;
+function Batch({ tenantId, batch, refreshKeys, outcome, onDone }: {
+  readonly tenantId: string; readonly batch: AgentReviewBatch; readonly refreshKeys: string[];
   readonly outcome: string | undefined; readonly onDone: (text: string) => void;
 }) {
   const [reason, setReason] = useState('');
@@ -120,7 +142,7 @@ function Batch({ tenantId, batch, refreshKey, outcome, onDone }: {
       return 'Declined. Nothing was written.';
     },
     onSuccess: onDone,
-    invalidateKeys: [refreshKey],
+    invalidateKeys: refreshKeys,
   });
   const waiting = batch.status === 'pending';
   const unwritten = !waiting && batch.mutations.some(m => m.status === 'approved');

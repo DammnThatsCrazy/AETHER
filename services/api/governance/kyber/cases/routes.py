@@ -35,6 +35,7 @@ names an author or a tenant is refused.
 """
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Literal, Optional
 
@@ -382,20 +383,29 @@ async def hold_change(
 
 # ── Changes an agent proposed ────────────────────────────────────────────────
 
+_WAITING = {"pending": 0, "approved": 1, "quarantined": 1}
+
 
 @router.get("/agent-reviews")
 async def list_agent_reviews(
     tenant_id: str = TenantId,
     status: Optional[Literal["pending", "approved", "committed", "quarantined", "rejected"]] = Query(default=None),
+    batch_id: Optional[str] = Query(default=None, max_length=200),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     context: KyberAccessContext = _READ,
 ) -> dict[str, Any]:
     """Each batch with the changes in it, so nothing is approved unseen."""
+    every = await agent._runtime_repo.list_review_batches(tenant_id, status=status, limit=sys.maxsize)
+    if batch_id is not None:
+        every = [b for b in every if b["batch_id"] == batch_id]
+    # Newest first within each group, so finished batches never push out one that waits.
+    every.sort(key=lambda b: _WAITING.get(b.get("status", ""), len(_WAITING)))
     batches = []
-    for batch in await agent._runtime_repo.list_review_batches(tenant_id, status=status, limit=limit):
+    for batch in every[offset:offset + limit]:
         found = [await agent._runtime_repo.staged_mutations.get(m) for m in batch.get("mutation_ids", [])]
         batches.append({**batch, "mutations": [m for m in found if m and m.get("tenant_id") == tenant_id]})
-    return APIResponse(data={"batches": jsonable_encoder(batches), "total": len(batches)}).to_dict()
+    return APIResponse(data={"batches": jsonable_encoder(batches), "total": len(every)}).to_dict()
 
 
 async def _undecided(tenant_id: str, batch_id: str, *also: str) -> dict[str, Any]:
@@ -408,14 +418,19 @@ async def _undecided(tenant_id: str, batch_id: str, *also: str) -> dict[str, Any
     return batch
 
 
-async def _write_the_rest(tenant_id: str, batch: dict[str, Any], context: KyberAccessContext) -> dict[str, Any]:
-    # A stop that lands part-way leaves the batch "quarantined", which the
-    # tenant's route does not write again. Only changes still approved are written.
+async def _write_the_rest(
+    tenant_id: str, batch: dict[str, Any], reason: str, context: KyberAccessContext,
+) -> dict[str, Any]:
+    # Approving again writes what was held back the first time, for example by an
+    # emergency stop. An approval lasts a limited time, so this one replaces it. A
+    # change the integrity checks hold is released on its own, not from here.
     commit = None
     blocked = "kill_switch_engaged" if (await agent._runtime_repo.get_kill_switch(tenant_id)).get("enabled") else None
     if not settings.one_person_ops.staged_mutation_review_enabled:
         blocked = "not_enabled"
     if blocked is None:
+        await agent._runtime_repo.reapprove_batch(
+            tenant_id, batch["batch_id"], _author(context) or "", "", notes=reason, keep_quarantined=True)
         commit = await commit_approved_mutations(tenant_id, batch["batch_id"], _author(context))
         batch = await agent._runtime_repo.review_batches.get(batch["batch_id"]) or batch
     return APIResponse(data=jsonable_encoder(
@@ -426,10 +441,9 @@ async def _write_the_rest(tenant_id: str, batch: dict[str, Any], context: KyberA
 async def approve_agent_review(
     batch_id: str, body: Decision, tenant_id: str = TenantId, context: KyberAccessContext = _RELEASE,
 ) -> dict[str, Any]:
-    # Approving again writes what an emergency stop held back the first time.
     batch = await _undecided(tenant_id, batch_id, "approved", "quarantined")
-    if batch["status"] == "quarantined":
-        return await _write_the_rest(tenant_id, batch, context)
+    if batch["status"] != "pending":
+        return await _write_the_rest(tenant_id, batch, body.reason, context)
     done = jsonable_encoder(await agent.approve_review_batch(
         batch_id=batch_id, body=agent.ReviewDecision(notes=body.reason),
         request=_as(tenant_id, "agent:approve", _author(context)),

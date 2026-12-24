@@ -393,10 +393,13 @@ tenant is refused (422).
 
 `held-changes` are graph changes the Cognitive Integrity System quarantined;
 only one still quarantined can be approved (409 otherwise). `agent-reviews` are
-batches of changes an agent proposed, each listed with every change in it.
+batches of changes an agent proposed, each listed with every change in it. The
+list puts batches still waiting first, takes `limit` and `offset`, and returns
+one batch for `batch_id`.
 Approving a batch answers with `commit` (a result per change) or, when nothing
 was written, `commit_blocked` (`not_enabled` or `kill_switch_engaged`). A batch
-an emergency stop held back can be approved again to write what is left. The
+an emergency stop held back can be approved again to write what is left; that
+renews an approval that has expired, and leaves a quarantined change held. The
 platform agent can never approve either kind, with or without the owner.
 
 ---

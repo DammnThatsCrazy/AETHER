@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:2db0358d9752f2821c1309274b93058d96faa77dbd7f5cd79347d5bca7ce3a38"
-  "apps/kyber-web/src/": "sha256:8e42b1b0a9dba0fbfdf6662d3278f5c53a9206bf5005bab58b9aeb070811736f"
+  "apps/kyber-web/src/": "sha256:2ce70aa616208bba15a9af4563caffe7b623e8abfec2a972c7edd5a07e2c4c86"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
@@ -1209,7 +1209,8 @@ convenience; the server decides every request.
 `ActionError` (`features/auth`) shows the server's reason for a refusal and,
 when a fresh step-up is what is missing, the button that signs in again.
 
-`/review` lists the changes agents proposed for the opened tenant, each in full,
+`/review` lists the changes agents proposed for the opened tenant, each in full
+and 50 batches to a page with those still waiting first,
 and states after approval how many were written to the graph. The Mutations tab
 of `/cis` lists that tenant's held changes. The Health, Drift and forensics views
 of `/cis` and the `/diagnostics` page call tenant routes that refuse Kyber

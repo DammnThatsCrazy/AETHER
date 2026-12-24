@@ -36,6 +36,7 @@ let refused: string | null;
 let batchStatus: string;
 let changeStatus: string;
 let blocked: string | null;
+let many: boolean;
 let results: { mutation_id: string; status: string }[];
 
 const batch = () => ({
@@ -52,7 +53,7 @@ const held = (id: string, status: string) => ({
 });
 
 /** Answers as the server does, including who it refuses and why. */
-function serve(method: string, path: string, body: Record<string, unknown> | null): [number, unknown] {
+function serve(method: string, path: string, body: Record<string, unknown> | null, query = new URLSearchParams()): [number, unknown] {
   if (path === '/v1/kyber/me') {
     return [200, ok(makePrincipal({
       capabilities: holds, role_template_ids: [role], max_disclosure: 4, max_action_class: role === 'founder_operator' ? 5 : 3,
@@ -65,7 +66,15 @@ function serve(method: string, path: string, body: Record<string, unknown> | nul
   const needsStepUp = method !== 'GET' && (/\/approve$/.test(path) || path.startsWith('/v1/admin/'));
   if (needsStepUp && !steppedUp) return [403, { detail: STEP_UP }];
   switch (`${method} ${path}`) {
-    case `GET ${REVIEWS}`: return [200, ok({ batches: [batch(), { ...batch(), batch_id: 'review_2', status: 'pending' }], total: 2 })];
+    case `GET ${REVIEWS}`:
+      if (many) {
+        const all = Array.from({ length: 120 }, (_, i) => ({ ...batch(), batch_id: `review_${i + 1}` }));
+        const from = Number(query.get('offset') ?? 0);
+        const one = query.get('batch_id');
+        return [200, ok({ batches: one ? all.filter(b => b.batch_id === one) : all.slice(from, from + 50), total: 120 })];
+      }
+      if (query.has('batch_id')) return [200, ok({ batches: [], total: 0 })];
+      return [200, ok({ batches: [batch(), { ...batch(), batch_id: 'review_2', status: 'pending' }], total: 2 })];
     case `POST ${REVIEWS}/review_1/approve`:
       batchStatus = 'approved';
       return [200, ok({ batch: batch(), commit: blocked ? null : { results }, commit_blocked: blocked })];
@@ -117,6 +126,7 @@ beforeEach(() => {
   batchStatus = 'pending';
   changeStatus = 'staged';
   blocked = null;
+  many = false;
   results = [{ mutation_id: 'mut_1', status: 'committed' }];
   toast.error.mockReset();
   toast.success.mockReset();
@@ -124,11 +134,11 @@ beforeEach(() => {
   setSelectedTenant('t1');
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
-    const { pathname } = new URL(input, 'http://kyber.test');
+    const { pathname, searchParams } = new URL(input, 'http://kyber.test');
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
     const method = init.method ?? 'GET';
     if (!/\/(me|session)$/.test(pathname)) sent.push({ method, path: pathname, body });
-    const [status, payload] = serve(method, pathname, body);
+    const [status, payload] = serve(method, pathname, body, searchParams);
     await new Promise(resolve => { setTimeout(resolve, 10); });  // a real answer is never immediate
     const answer = status < 400 ? payload : { type: 'about:blank', title: 'Refused', status, code: 'REFUSED', retryable: false, ...(payload as object) };
     return new Response(JSON.stringify(answer), { status });
@@ -196,6 +206,26 @@ describe('approving what an agent proposed', () => {
   it('says when the link names a batch this tenant does not have', async () => {
     show('/review/review_9');
     expect(await screen.findByText('Batch not found')).toBeInTheDocument();
+  });
+
+  it('reaches every batch when there are more than one page of them', async () => {
+    many = true;
+    show('/review');
+    expect(await screen.findByText('1–50 of 120')).toBeInTheDocument();
+    await press('Next');
+    expect(await screen.findByText('51–100 of 120')).toBeInTheDocument();
+    await press('Next');
+    expect(await screen.findByText('101–120 of 120')).toBeInTheDocument();
+    expect(await button('Next')).toBeDisabled();
+    await press(/review_120/);
+    expect(await screen.findByRole('heading', { name: 'review_120' })).toBeInTheDocument();
+  });
+
+  it('opens a linked batch that is not on the first page', async () => {
+    many = true;
+    show('/review/review_110');
+    expect(await screen.findByRole('heading', { name: 'review_110' })).toBeInTheDocument();
+    expect(screen.queryByText('Batch not found')).not.toBeInTheDocument();
   });
 
   it('writes an approved change that a stop held back', async () => {
