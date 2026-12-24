@@ -9,6 +9,7 @@ cannot see for this agent, so absence is never read as behavior.
 from __future__ import annotations
 
 import math
+import statistics
 from collections import Counter, defaultdict
 from decimal import Decimal
 from typing import Any, Iterable, Optional
@@ -183,7 +184,7 @@ def behavior_features(facts: list[AgentFact], decisions: list[dict[str, Any]]) -
         "tool_success_rate": _rate(sum(f.status == "succeeded" for f in with_result), len(with_result),
                                    [f.event_id for f in with_result]),
         "tool_diversity": {"distinct_tools": len(seen_tools), "calls": len(tool_calls), "basis": c.DERIVED},
-        "latency_ms_median": (sorted(latencies)[len(latencies) // 2] if latencies else None),
+        "latency_ms_median": (statistics.median(latencies) if latencies else None),
         "failure_resolution_rate": _rate(sum(e["resolved"] for e in fr), len(fr)),
         "retry_per_failure": round(retries / failures, 4) if failures else None,
         "switch_per_failure": round(switches_after_failure / failures, 4) if failures else None,

@@ -81,7 +81,9 @@ Communications360, and 86,400 seconds for every other surface. Operators overrid
 Current frame reads carry `fresh` or `stale` with `sourceAsOf`, `ageSeconds`
 and `maxAgeSeconds`; a stale slot keeps its content and adds
 `slot_freshness_stale`. A source no writer has advanced leaves the slot
-`unknown` with `freshness_source_timestamp_missing`. For Silver-fed authorities
+`unknown` with `freshness_source_timestamp_missing`; a watermark dated more
+than 60 seconds after the evaluation instant also leaves it `unknown`
+(`freshness_not_evaluated`, with that `sourceAsOf`), never `fresh`. For Silver-fed authorities
 (`execution_facts`, `campaign_touchpoints`) the read watermark is the later of
 the last write and the instant through which the tenant has no unprojected
 events: the relay carries the `event_outbox` row id on the bus event, the

@@ -90,6 +90,7 @@ class AgenticEconomicResponse(BaseModel):
     service_call_count: Optional[int] = None
     roi: Optional[float] = None
     settlement_success_rate: Optional[float] = None
+    warnings: list[EconomicWarningResponse] = Field(default_factory=list)
 
 
 class CampaignEconomicResponse(BaseModel):
@@ -303,19 +304,27 @@ async def get_entity_agentic_economic(
         trust = composed.get("trust", {})
         behavioral = composed.get("behavioral", {})
 
-        # Aggregate spend_by_currency into a single normalized USD amount
-        spend_by_currency: dict = economic.get("spend_by_currency", {})
-        total_spend_usd = sum(float(v) for v in spend_by_currency.values() if v)
-        spend_response = EconomicAmountResponse(
-            usd_amount=round(total_spend_usd, 4),
-            native_currency="USD",
-            price_source="aether_intent_aggregation",
-        ) if total_spend_usd else None
+        # Convert each native currency through the FX seam; never sum mixed
+        # currencies 1:1. An unpriced currency leaves the USD total None and
+        # says so in a warning (program sec19).
+        spend_by_currency: dict = economic.get("spend_by_currency", {}) or {}
+        spend_response, _per_currency, fx_warnings = _aggregate_spend(spend_by_currency)
 
         response = AgenticEconomicResponse(
             spend=spend_response,
-            service_call_count=behavioral.get("execution_count") or economic.get("payment_intent_count"),
+            # Executions only: payment intents are a different measure, so a
+            # missing execution count stays unknown instead of borrowing one.
+            service_call_count=behavioral.get("execution_count"),
             settlement_success_rate=trust.get("settlement_reliability"),
+            warnings=[
+                EconomicWarningResponse(
+                    code="MISSING_PRICE",
+                    message=message,
+                    severity="warning",
+                    details={"spend_by_currency": {k: str(v) for k, v in spend_by_currency.items()}},
+                )
+                for message in fx_warnings
+            ],
         )
     except Exception as exc:
         log_event(logger, logging.WARNING, "economic.agentic.composer_error", entity_id=entity_id, error=str(exc))

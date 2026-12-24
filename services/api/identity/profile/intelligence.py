@@ -17,6 +17,7 @@ in-band for the /web2 endpoint.
 from __future__ import annotations
 
 import functools
+import statistics
 
 import asyncio
 from collections import Counter
@@ -513,7 +514,7 @@ class IntelligenceAggregator:
             from_stage, to_stage = key.split("->", 1)
             sorted_times = sorted(times)
             n = len(sorted_times)
-            median = sorted_times[n // 2] if n else None
+            median = statistics.median(sorted_times) if n else None
             p90 = sorted_times[int(n * 0.9)] if n else None
             items.append({
                 "from_stage": from_stage,

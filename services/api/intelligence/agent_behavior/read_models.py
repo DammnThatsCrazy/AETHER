@@ -9,6 +9,7 @@ stands -- ``available``, ``partial`` or ``unavailable`` -- and why.
 from __future__ import annotations
 
 import re
+import statistics
 from collections import defaultdict
 from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
@@ -656,7 +657,7 @@ def human_agent_coupling(human_entity_id: str, facts: Iterable[AgentFact], agent
         "human_entity_id": human_entity_id,
         "agents": sorted(agents),
         "approval_requests": len(requests),
-        "approval_latency_seconds_median": sorted(latencies)[len(latencies) // 2] if latencies else None,
+        "approval_latency_seconds_median": statistics.median(latencies) if latencies else None,
         "escalations": escalations,
         "overrides": overrides,
         "override_rate": round(overrides / decisions, 4) if decisions else None,

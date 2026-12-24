@@ -11,10 +11,10 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:b7d6440c17a92ba52a34544131ce939001d8988ebb50bf6e3e2c5092c55c218f"
-  "services/api/identity/profile/intelligence.py": "sha256:724fff2fe86813e23ed911502901dfc0a8b6631c6a80d00957aff7507e40a105"
+  "services/api/identity/profile/aggregator.py": "sha256:219ffafd42010b18c6ee6fca3b97b7c3785b4f9fa6dc6d044bc25743c35e29e6"
+  "services/api/identity/profile/intelligence.py": "sha256:bf28a1ddabe6209f06330ece5730787e2fd3554a8640c3990417ff57ae1c154d"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:658b562c58efe318af51024b93407ae55d8c587d5994d5ed50f74baea5f25ab9"
+  "services/api/identity/profile/routes.py": "sha256:1f8f2543994fdf28c906ed7b3b6ac930be50f82d994276f827023acc27ad5f85"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -371,8 +371,13 @@ default. Rather than erasing the failure, the response carries an additive
 
 The `/quality` and `/data-freshness` surfaces compute freshness for real: a
 present dimension whose newest record exceeds the 24h freshness SLA is
-reported stale (`stale_dimensions` / per-dimension `stale`), and
-`contradiction_count` reflects the detected anomaly-flag count.
+reported stale (`stale_dimensions` / per-dimension `stale`). `/quality` reports
+behavior anomaly flags as `anomaly_count`; they describe the subject, not
+sources that disagree, so they are never counted as contradictions. No
+source-contradiction check runs on this path, so `contradiction_count` is
+`null` (unknown), not a claimed 0. `/economic/warnings` turns anomalies into
+a `behavioral_anomaly` warning (severity `warning`) and reserves
+`data_contradiction` (severity `error`) for a measured contradiction count.
 
 `/data-status` reports the same slices in the canonical **dimension-state**
 vocabulary (`packages/shared/dimension-state.ts` ↔ `shared/dimension_state.py`,

@@ -79,6 +79,28 @@ def test_verdicts_fresh_stale_and_unknown():
     assert "identity_spine" not in verdicts
 
 
+def test_future_watermark_is_unknown_not_fresh():
+    policies = slot_freshness_policies(PROFILE)
+    verdicts = evaluate_slot_freshness(
+        policies, ["risk_summary"],
+        {"risk_outputs": (NOW + timedelta(hours=24)).isoformat()}, NOW.isoformat(),
+    )
+    verdict = verdicts["risk_summary"]
+    assert verdict.state == "unknown"
+    assert verdict.ageSeconds is None
+    assert verdict.sourceAsOf == (NOW + timedelta(hours=24)).isoformat()
+
+
+def test_watermark_within_clock_skew_tolerance_stays_fresh():
+    policies = slot_freshness_policies(PROFILE)
+    verdicts = evaluate_slot_freshness(
+        policies, ["risk_summary"],
+        {"risk_outputs": (NOW + timedelta(seconds=30)).isoformat()}, NOW.isoformat(),
+    )
+    assert verdicts["risk_summary"].state == "fresh"
+    assert verdicts["risk_summary"].ageSeconds == 0
+
+
 @pytest.mark.asyncio
 async def test_watermark_is_monotonic_and_tenant_scoped():
     later, earlier = NOW, NOW - timedelta(hours=3)

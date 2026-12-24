@@ -541,6 +541,34 @@ class TestEconomicSubRoutes:
         assert "warnings" in data
         assert data["warning_count"] == 0
 
+    @pytest.mark.asyncio
+    async def test_behavioral_anomalies_are_not_reported_as_data_contradictions(self):
+        from identity.profile.routes import get_economic_warnings
+        agg = make_agg({"quality": AsyncMock(return_value={
+            "entity_id": ENTITY_ID,
+            "missing_dimensions": [],
+            "stale_dimensions": [],
+            "anomaly_count": 2,
+            "contradiction_count": None,
+        })})
+        result = await get_economic_warnings(ENTITY_ID, make_request(), agg)
+        assert result["data"]["warnings"] == [
+            {"type": "behavioral_anomaly", "count": 2, "severity": "warning"},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_quality_counts_anomalies_and_leaves_contradictions_unknown(self):
+        from identity.profile.aggregator import Profile360Aggregator
+        agg = Profile360Aggregator()
+        agg._behavior = MagicMock()
+        agg._behavior.find_for_entity = AsyncMock(return_value={
+            "entity_id": ENTITY_ID, "tenant_id": TENANT_ID,
+            "anomaly_flags": ["spend_spike", "new_country"],
+        })
+        quality = await agg.quality(ENTITY_ID, TENANT_ID)
+        assert quality["anomaly_count"] == 2
+        assert quality["contradiction_count"] is None
+
 
 # ── Agent Executions Tests ────────────────────────────────────────────────────
 

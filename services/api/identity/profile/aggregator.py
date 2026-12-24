@@ -1635,10 +1635,12 @@ class Profile360Aggregator:
         if transfers and _is_stale(_ts(transfers[0], "occurred_at", "created_at")):
             stale_dimensions.append("transfers")
 
-        # Detected behavior anomaly flags are the concrete data-consistency
-        # signal available here; report their real count instead of a hardcoded
-        # 0 so /economic/warnings can surface data_contradiction warnings.
-        contradiction_count = len(anomaly_flags)
+        # Behavior anomaly flags describe the subject (spending ten times more
+        # than usual), not disagreeing sources, so they are counted as
+        # anomalies. No source-contradiction check runs on this path, so the
+        # contradiction count is unknown (None) rather than a claimed 0.
+        anomaly_count = len(anomaly_flags)
+        contradiction_count: Optional[int] = None
 
         # Staleness degrades readiness even when all dimensions are present.
         if completeness >= 0.75 and not stale_dimensions:
@@ -1657,6 +1659,7 @@ class Profile360Aggregator:
             "missing_dimensions": missing,
             "stale_dimensions": stale_dimensions,
             "contradiction_count": contradiction_count,
+            "anomaly_count": anomaly_count,
             "risk_score": risk_score,
             "anomaly_flags": anomaly_flags,
             "readiness_status": readiness_status,

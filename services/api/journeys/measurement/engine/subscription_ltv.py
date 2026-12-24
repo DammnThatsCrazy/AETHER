@@ -18,6 +18,7 @@ full customer lifetime.
 from __future__ import annotations
 
 import logging
+import statistics
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
@@ -336,7 +337,7 @@ class SubscriptionLTVService:
         avg_renewals = sum(renewal_counts) / count if count else 0.0
 
         sorted_ltv = sorted(ltv_values)
-        median_ltv = sorted_ltv[count // 2] if count else Decimal("0")
+        median_ltv = statistics.median(sorted_ltv) if count else Decimal("0")
 
         return {
             "tenant_id": tenant_id,

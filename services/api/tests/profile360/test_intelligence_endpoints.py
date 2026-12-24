@@ -403,6 +403,16 @@ class TestTimeToConvert:
         assert item["median_seconds"] == 200
         assert item["sample_size"] == 3
 
+    def test_median_of_even_sample_averages_the_middle_pair(self):
+        rows = [
+            _gold_row("u-1", "t-a", dimensions={"from_stage": "Click", "to_stage": "Visit", "time_seconds": t})
+            for t in (10, 20, 30, 40)
+        ]
+        intel = _make_intel(journey_economics=_GoldRepo(rows))
+        result = _run(intel.time_to_convert("u-1", "t-a"))
+        # 25, not the upper-middle 30.
+        assert result["items"][0]["median_seconds"] == 25
+
 
 class TestRetargetRecommendations:
     def test_empty_returns_envelope(self):

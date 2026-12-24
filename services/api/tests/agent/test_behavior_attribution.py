@@ -12,6 +12,7 @@ import pytest
 from actions.agent import behavior_read_model
 from intelligence.agent_behavior.decisions import project_decisions
 from intelligence.agent_behavior.facts import AgentFact
+from intelligence.agent_behavior.model import behavior_features
 from intelligence.agent_behavior.read_models import (
     agent360_behavior, decision_detail, human_agent_coupling, human_overrides, profile360_agents,
 )
@@ -533,3 +534,19 @@ def _reads_people(monkeypatch):
         return True
 
     monkeypatch.setattr(routes, "may_read_people", allowed)
+
+
+def test_approval_latency_median_of_even_sample_averages_the_middle_pair():
+    facts = [fact("ask-1", "agent_authorization_requested", 1, authorization_ref="az-1"),
+             fact("ok-1", "agent_authorization_granted", 3, authorization_ref="az-1"),
+             fact("ask-2", "agent_authorization_requested", 1, authorization_ref="az-2"),
+             fact("ok-2", "agent_authorization_granted", 5, authorization_ref="az-2")]
+    coupling = human_agent_coupling("sam", facts, [BOT])
+    # 120 s and 240 s: the median is 180 s, not the upper-middle 240 s.
+    assert coupling["approval_requests"] == 2 and coupling["approval_latency_seconds_median"] == 180.0
+
+
+def test_tool_latency_median_of_even_sample_averages_the_middle_pair():
+    facts = [fact(f"t-{ms}", "agent_tool_completed", 1, tool_name="search", status="succeeded", latency_ms=ms)
+             for ms in (10, 20, 30, 40)]
+    assert behavior_features(facts, [])["latency_ms_median"] == 25

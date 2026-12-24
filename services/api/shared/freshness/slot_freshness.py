@@ -3,7 +3,8 @@
 A surface's ``freshnessPolicy.slots`` maps a slot to its ``maxAgeSeconds`` and
 the canonical authorities whose watermarks bound it. A slot is as current as
 its least-current source: the oldest watermark decides. Any listed source
-without a watermark leaves the slot ``unknown``; nothing here infers freshness
+without a watermark, or with one dated in the future beyond ordinary clock
+skew, leaves the slot ``unknown``; nothing here infers freshness
 from record timestamps or from the absence of records.
 
 Operators override thresholds per deployment with the JSON environment
@@ -21,6 +22,11 @@ from typing import Any, Mapping, Optional
 from shared.intelligence_projections.contracts import Experience360Freshness
 
 OVERRIDES_ENV = "EXPERIENCE360_FRESHNESS_MAX_AGE_OVERRIDES"
+
+# Ordinary clock drift between a source and this evaluator. A watermark later
+# than the evaluation instant by more than this is clock skew or a bad source
+# clock: its age cannot be known, so the slot is ``unknown``, never ``fresh``.
+CLOCK_SKEW_TOLERANCE_SECONDS = 60.0
 
 
 def _overrides(surface_id: str) -> dict[str, int]:
@@ -91,6 +97,13 @@ def evaluate_slot_freshness(
             )
             continue
         oldest = min(instants)  # type: ignore[type-var]
+        newest = max(instants)  # type: ignore[type-var]
+        if (newest - evaluated).total_seconds() > CLOCK_SKEW_TOLERANCE_SECONDS:
+            verdicts[slot_id] = Experience360Freshness(
+                state="unknown", sourceAsOf=newest.isoformat(),
+                evaluatedAt=evaluated_at, maxAgeSeconds=max_age,
+            )
+            continue
         age = max(0.0, (evaluated - oldest).total_seconds())
         verdicts[slot_id] = Experience360Freshness(
             state="fresh" if age <= max_age else "stale",

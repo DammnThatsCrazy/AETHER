@@ -51,13 +51,13 @@ source_hashes:
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:b115463f42646a8e6ac91f87973d8c2a3814593fbfe37e60e0f5cbb331401f85"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
-  "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
+  "services/api/identity/": "sha256:1792a60749e2432b6d7c9c7a0bd7c2e313728eb660ce737292b04d3ed9d69e62"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:3dca93cc35fc5297b9ac53019cfa6f31010cfd9f62a6423013e145610d9e279b"
-  "services/api/journeys/": "sha256:20bc0a159d7a2d859a7f9bd1cd932cc1e7743f8afe7394a188785be2e45e4f1a"
+  "services/api/intelligence/": "sha256:5860d818a5934f2b5cd4119f1b03b4d25c9005c33891fbafc27951815ca8c710"
+  "services/api/journeys/": "sha256:87b7321da8165c309a578a7e09161f7ebb158925e432c67a5eb956d8cbe13e02"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
-  "services/api/value/": "sha256:85fe35e2c3d7688eb44cc917a62c06c5288ff7ff1e0f0d0d0cafcbe27ce117eb"
+  "services/api/value/": "sha256:2b31fd720a1cf31a949edb27b8fd7a4df62f939bf21bee4a9fa5f62e3c4fa45f"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2196,9 +2196,9 @@ Unified economic observability across Web2, Web3, agentic (x402), and campaign r
 | GET | `/v1/profile/{entity_id}/economic` | Economic profile: financials (PNL) and on-chain asset composition (served by the profile service) |
 | GET | `/v1/profile/{entity_id}/economic/web2` | TradFi signals; `403` without `credit` consent (profile service) |
 | GET | `/v1/profile/{entity_id}/economic/web3` | Asset composition, PNL and trading profile (profile service) |
-| GET | `/v1/profile/{entity_id}/economic/agentic` | Agentic / x402 spend, service calls, settlement success rate |
+| GET | `/v1/profile/{entity_id}/economic/agentic` | Agentic / x402 spend (FX-converted per currency; `null` USD total plus a `MISSING_PRICE` warning when a currency is unpriced), service calls (executions only), settlement success rate |
 | GET | `/v1/profile/{entity_id}/economic/campaigns` | Campaign-attributed economic value |
-| GET | `/v1/profile/{entity_id}/economic/warnings` | Missing, stale and contradicting dimensions for the entity (profile service) |
+| GET | `/v1/profile/{entity_id}/economic/warnings` | Missing and stale dimensions, behavioral anomalies (`behavioral_anomaly`) and measured data contradictions (`data_contradiction`) for the entity (profile service) |
 | GET | `/v1/economic/overview` | Tenant economic overview (Total Value Observed, domain split) |
 | GET | `/v1/economic/warnings` | Tenant-wide economic data-quality warnings |
 | POST | `/v1/economic/attribution-runs/{run_id}/model-validation` | Record a tenant-scoped check of a completed run's configuration lineage against the current model configuration; requires `write` |
@@ -2299,7 +2299,9 @@ Frame slots carry a freshness verdict when the surface declares
 `freshnessPolicy.slots` (Profile360 today). On a current read, a slot is
 `fresh` or `stale` against the tenant's source watermarks, with `sourceAsOf`,
 `ageSeconds` and `maxAgeSeconds`; a stale slot keeps its content and adds the
-reason `slot_freshness_stale`. A source with no watermark reads `unknown`.
+reason `slot_freshness_stale`. A source with no watermark reads `unknown`, and
+so does one dated more than 60 seconds after the evaluation instant (clock
+skew): its age cannot be known, so it is never reported `fresh`.
 Point-in-time reads (`asOf`) are not evaluated. Thresholds are overridable with
 `EXPERIENCE360_FRESHNESS_MAX_AGE_OVERRIDES`.
 

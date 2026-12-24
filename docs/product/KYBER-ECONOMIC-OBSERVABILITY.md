@@ -10,8 +10,8 @@ source_files: [services/api/value/economic/routes.py, services/api/identity/prof
 related: [concepts/economic-value-framing, concepts/unified-economic-graph]
 source_hashes:
   "packages/shared/economic-metrics.ts": "sha256:f91cd055d9a191bda609447574e91fd47fb083e12c69da6b4c170b280ed9f16f"
-  "services/api/identity/profile/routes.py": "sha256:658b562c58efe318af51024b93407ae55d8c587d5994d5ed50f74baea5f25ab9"
-  "services/api/value/economic/routes.py": "sha256:06f9a6abcc075c506423253e071386eedcc3a7cb88589752e4bfd3cf60235ec7"
+  "services/api/identity/profile/routes.py": "sha256:1f8f2543994fdf28c906ed7b3b6ac930be50f82d994276f827023acc27ad5f85"
+  "services/api/value/economic/routes.py": "sha256:18b48e6c4ceff27d862910ca3538e272478885ff4d9e681ed1e7463019690847"
 ---
 
 # Aether — Kyber Economic Observability
@@ -72,7 +72,7 @@ GET /v1/profile/{id}/economic/web2           → TradFi signals; requires `credi
 GET /v1/profile/{id}/economic/web3           → Asset composition, PNL and trading profile (profile service)
 GET /v1/profile/{id}/economic/agentic        → Agentic/x402 spend, service calls, settlement success rate
 GET /v1/profile/{id}/economic/campaigns      → Campaign-attributed value
-GET /v1/profile/{id}/economic/warnings       → Missing, stale and contradicting dimensions (profile service)
+GET /v1/profile/{id}/economic/warnings       → Missing and stale dimensions, behavioral anomalies, measured data contradictions (profile service)
 ```
 
 The GET routes require `read`; the lineage check requires `write`. It validates
@@ -91,7 +91,11 @@ exactly one handler (`tests/unit/test_route_conflicts.py`).
 
 The `/economic/agentic` breakdown is composed live from payment intents and
 settlement events (`AgentProfile360EconomicComposer`); it returns an empty
-envelope rather than failing when composition errors occur.
+envelope rather than failing when composition errors occur. Spend in each
+native currency is converted to USD through the FX seam, never summed 1:1; if
+any currency has no rate the USD total is `null` and a `MISSING_PRICE` warning
+names it. `service_call_count` is the agent's execution count only; when that
+is absent it stays `null` instead of borrowing the payment-intent count.
 
 ## Implementation
 

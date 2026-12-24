@@ -1870,8 +1870,14 @@ async def get_economic_warnings(
         warnings.append({"type": "missing_dimension", "dimension": dim, "severity": "warning"})
     for dim in quality.get("stale_dimensions", []):
         warnings.append({"type": "stale_dimension", "dimension": dim, "severity": "warning"})
-    if quality.get("contradiction_count", 0) > 0:
-        warnings.append({"type": "data_contradiction", "count": quality["contradiction_count"], "severity": "error"})
+    # A behavioral anomaly is about the subject; a data contradiction is about
+    # sources that disagree. They keep separate types and severities.
+    anomaly_count = quality.get("anomaly_count") or 0
+    if anomaly_count > 0:
+        warnings.append({"type": "behavioral_anomaly", "count": anomaly_count, "severity": "warning"})
+    contradiction_count = quality.get("contradiction_count") or 0
+    if contradiction_count > 0:
+        warnings.append({"type": "data_contradiction", "count": contradiction_count, "severity": "error"})
     return APIResponse(data={
         "entity_id": user_id,
         "warnings": warnings,
