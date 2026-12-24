@@ -186,6 +186,16 @@ degraded, a claim lacks evidence or a blocking reason applies; `insufficient`
 without evidence or provenance; `not_applicable` for empty or inapplicable
 slots. No confidence score is invented.
 
+Availability is not permission to act. `POST
+/v1/experience360/frames/eligibility` composes the frame through the same
+governed path and reports, for each slot an intended action depends on, what an
+agent may do with it (`shared/intelligence_projections/action_eligibility.py`):
+use it; validate first (quality not established); refresh first (stale or
+freshness unknown); use verified inputs only (partial or degraded); stop
+(conflicted); do not infer (unknown or missing); do not retry (not applicable);
+do not use (suppressed or policy not allowing use). A consequential action is
+eligible only when every slot it depends on is usable.
+
 Of 205 required slots, 2 carry a build gap and 147 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
