@@ -21,6 +21,8 @@ READS = {
     "operator": ("/lenses/operator", {"scope": G}),
     "seller": ("/lenses/seller", {"scope": G}),
     "buyer": ("/lenses/buyer", {"scope": G}),
+    "platform": ("/lenses/platform", {"scope": G}),
+    "counts": ("/counts", {}),
     "explain": ("/explain", {"operation": "client-0"}),
     "next": ("/next-evidence", {"scope": G, "sample": "uncertain"}),
     "compare": ("/compare", {"scope": G, "then": "2026-04-02T00:00:00Z"}),

@@ -39,12 +39,15 @@ export function Loaded<T>({ query, what, children }: {
 
 export interface Column<R> { readonly head: string; readonly num?: boolean; readonly cell: (row: R) => ReactNode }
 
-export function Table<R>({ label, columns, rows, empty, rowKey }: {
-  label: string; columns: readonly Column<R>[]; rows: readonly R[]; empty: string; rowKey: (row: R, i: number) => string;
+/** `titled` shows the label too, for a block that holds more than one table. */
+export function Table<R>({ label, titled = false, columns, rows, empty, rowKey }: {
+  label: string; titled?: boolean; columns: readonly Column<R>[]; rows: readonly R[]; empty: string; rowKey: (row: R, i: number) => string;
 }) {
-  if (rows.length === 0) return <p className="text-xs text-text-secondary">{empty}</p>;
+  const title = titled && <h3 className="mb-1 text-xs font-medium text-text-primary">{label}</h3>;
+  if (rows.length === 0) return <div>{title}<p className="text-xs text-text-secondary">{empty}</p></div>;
   return (
     <div className="overflow-x-auto">
+      {title}
       <table aria-label={label} className="w-full border-collapse text-left text-xs">
         <thead>
           <tr>

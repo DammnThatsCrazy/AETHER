@@ -50,8 +50,16 @@ const code = z.object({ code: z.string(), text: z.string() }).passthrough();
 const lensBase = { scope: z.string(), unit: z.string(), decimals: z.number() };
 const budgetRow = z.object({ mandate: z.string(), actor_ref: z.string().nullable().optional(), state: z.string(), asset: z.string(),
   decimals: z.number(), cap: units, remaining: units, usable: units.nullable(), reasons: z.array(code) }).passthrough();
+const nullableDay = z.string().nullable();
+const earnedSchema = z.object({
+  earned: units, costs: units, ratio: z.string().nullable(), text: z.string(),
+  checklist: z.object({ title: z.string(), state: z.string(), note: z.string(),
+    checks: z.array(z.object({ code: z.string(), text: z.string(), state: z.string() }).passthrough()) }).passthrough(),
+  first_earned_purchase: z.array(z.object({ mandate: z.string(), earned: z.string(), earned_at: z.string(),
+    bought: z.string().nullable(), bought_at: nullableDay, text: z.string() }).passthrough()),
+}).passthrough();
 const operatorSchema = framed(z.object({
-  ...lensBase,
+  ...lensBase, earned: earnedSchema,
   headline: z.object({ state: z.string(), text: z.string(), gaps: z.array(code) }),
   who_paid: z.array(z.object({ payer: z.string(), relation: z.string(), source: z.string(), net: units, refunded: units,
     claimed: units }).passthrough()),
@@ -61,11 +69,12 @@ const operatorSchema = framed(z.object({
   hire_loops: z.array(z.unknown()),
 }).passthrough());
 export type OperatorLens = z.infer<typeof operatorSchema>['result'];
+export type Earned = z.infer<typeof earnedSchema>;
 
 const sellerSchema = framed(z.object({
   ...lensBase,
   orders: z.array(z.object({ order: z.string(), buyer: z.string(), state: z.string(), text: z.string(), net: units,
-    inside_scope: z.boolean(), operations: z.array(z.string()) }).passthrough()),
+    ordered_units: units.nullable(), delivered_units: units.nullable(), inside_scope: z.boolean(), operations: z.array(z.string()) }).passthrough()),
   totals: z.record(z.object({ orders: z.number(), net: units }).passthrough()),
   repeat_customers: z.array(z.object({ payer: z.string(), orders: z.array(z.string()), net: units }).passthrough()),
   no_order: z.object({ collected: units, payments: z.array(z.unknown()) }),
@@ -79,10 +88,25 @@ const buyerSchema = framed(z.object({
   by_task: z.array(spendRow.and(z.object({ task: z.string().nullable() }))),
   by_mandate: z.array(spendRow.and(z.object({ mandate: z.string().nullable() }))),
   by_supplier: z.array(spendRow.and(z.object({ supplier: z.string().nullable() }))),
+  by_project: z.array(spendRow.and(z.object({ project: z.string().nullable() }))),
+  by_deployment: z.array(spendRow.and(z.object({ deployment: z.string().nullable() }))),
+  by_budget: z.array(spendRow.and(z.object({ budget: z.string().nullable() }))),
   charged_twice: z.array(z.unknown()), no_order_or_task: z.array(z.unknown()), authority: z.array(z.unknown()),
   after_authority_ended: z.array(z.unknown()), settled_late: z.array(z.unknown()),
 }).passthrough());
 export type BuyerLens = z.infer<typeof buyerSchema>['result'];
+
+const platformSchema = framed(z.object({
+  ...lensBase,
+  sources: z.array(z.object({ source_system: z.string(), permissions: z.number(), accounts: z.number(), payments: z.number(),
+    decisions: z.number(), only_claimed: z.number(), last_seen: nullableDay, recent: z.boolean().nullable() }).passthrough()),
+  permissions: z.array(z.object({ mandate: z.string(), policy_version: z.string().nullable(), has_limit: z.boolean(),
+    breaches: z.number(), ended_at: nullableDay, slowest_close_minutes: z.number().nullable(), text: z.string(),
+    still_open: z.array(z.object({ account_ref: z.string() }).passthrough()) }).passthrough()),
+  totals: z.object({ permissions: z.number(), with_a_rule_version: z.number(), with_a_limit: z.number(), ended: z.number(),
+    ended_and_still_open_elsewhere: z.number() }),
+}).passthrough());
+export type PlatformLens = z.infer<typeof platformSchema>['result'];
 
 const explainSchema = framed(z.object({
   operation: z.string(), kind: z.string(), stage: z.string(), at: z.string(), mandate: z.string(),
@@ -90,6 +114,8 @@ const explainSchema = framed(z.object({
   steps: z.array(z.object({ step: z.string(), state: z.string(), text: z.string(), refs: z.array(z.string()) }).passthrough()),
   counts_as: z.array(z.object({ as: z.string(), text: z.string(), scopes: z.array(z.string()) }).passthrough()),
   missing: z.array(z.unknown()),
+  who_chose: z.object({ question: z.string(), state: z.string(), text: z.string(), approval: z.string().nullable(),
+    approver_ref: z.string().nullable(), run_ref: z.string().nullable(), policy_version: z.string().nullable() }).passthrough(),
   who_acted: z.object({ result: z.string(), actor_ref: z.string().nullable(), authority: z.string(),
     permitted_statement: z.string(), still_unknown: z.string().nullable() }).passthrough(),
 }).passthrough());
@@ -138,18 +164,33 @@ const ordersSchema = framed(z.object({
   findings: z.array(z.object({ code: z.string(), subject: z.string(), text: z.string() }).passthrough()),
 }).passthrough());
 
+const rule = z.object({ amount: units, asset: z.string(), decimals: z.number() }).passthrough().nullable();
+const pace = z.object({ state: z.string(), days_left: z.number().nullable() }).passthrough();
 const moneySchema = framed(z.object({
+  limits: z.array(z.object({
+    mandate: z.string(), policy_version: z.string().nullable(), cap: rule, per_purchase: rule, per_period: rule,
+    period_days: z.number().nullable(), allowed_payees: z.array(z.string()).nullable(),
+    allowed_networks: z.array(z.string()).nullable(), checked: z.number(), unchecked: z.record(z.number()), note: z.string().nullable(),
+    breaches: z.array(z.object({ rule: z.string(), text: z.string(), operation: z.string(), at: z.string() }).passthrough()),
+  }).passthrough()),
   budgets: z.array(budgetRow),
   liquidity: z.array(z.object({ account_ref: z.string(), asset: z.string(), decimals: z.number(), total: units.nullable(),
     spendable: units.nullable(), age_days: z.number().nullable(), reasons: z.array(code) }).passthrough()),
   runway: z.array(z.object({ kind: z.string(), asset: z.string(), credit_pool: z.string().nullable(), decimals: z.number(),
-    left: units.nullable(), state: z.string(), days_left: z.number().nullable(), label: z.string(), reasons: z.array(code) }).passthrough()),
+    left: units.nullable(), state: z.string(), days_left: z.number().nullable(), label: z.string(), reasons: z.array(code),
+    without_largest_payer: pace.nullish(), dearer_compute: pace.nullish() }).passthrough()),
   credit_pools: z.array(z.object({ credit_pool: z.string(), asset: z.string(), decimals: z.number(), state: z.string(),
     bought: units, used: units, unused: units.nullable() }).passthrough()),
   bills: z.object({ state: z.string(), reasons: z.array(code) }).passthrough(),
 }).passthrough());
 
+const spentSide = z.object({ days: z.number(), purchases: z.number(), amount: units }).passthrough();
 const accountsSchema = framed(z.object({
+  moves: z.array(z.object({
+    record_id: z.string(), actor_ref: z.string(), what: z.string(), before: z.string(), after: z.string(), at: z.string(), text: z.string(),
+    spend_before: spentSide, spend_after: spentSide, new_payees: z.array(z.string()), payees_no_longer_used: z.array(z.string()),
+    permissions_still_open: z.array(z.string()), note: z.string(),
+  }).passthrough()),
   accounts: z.array(z.object({ account_ref: z.string(), network: z.string().nullable(), actors: z.array(z.string()),
     shared: z.boolean(), statement: z.string(),
     questions: z.record(z.object({ question: z.string(), state: z.string(), text: z.string(),
@@ -164,6 +205,15 @@ const signalsSchema = z.object({
   signals: z.array(z.object({ kind: z.string(), state: z.string(), title: z.string(), summary: z.string(), review: z.string(),
     operation: z.string().nullable(), first_seen: z.string(), missing: z.array(z.string()) }).passthrough()),
 }).passthrough();
+
+const countsSchema = framed(z.object({
+  registry: z.object({ listed: z.number(), answered: z.number().nullable(), answered_reason: z.string(), finished_a_paid_job: z.number(),
+    had_a_repeat_buyer: z.number() }),
+  jobs_per_payment: z.object({ payments: z.number(), jobs: z.number(), most_jobs_on_one_payment: z.number(),
+    payments_for_several_jobs: z.number() }),
+  accepted_without_an_address: z.object({ count: z.number(), of: z.number() }),
+  days_to_reconcile: z.object({ orders: z.number(), median: z.number().nullable(), longest: z.number().nullable() }),
+}));
 
 const jobsSchema = framed(z.object({
   unit: z.string(), decimals: z.number(),
@@ -207,6 +257,16 @@ const checkedSchema = snapshotSchema.and(z.object({ check: z.object({ state: z.s
 const signedSchema = z.object({ disclosure_id: z.string(), summary: z.record(z.unknown()),
   signature: z.object({ alg: z.string(), key_id: z.string(), value: z.string() }) }).passthrough();
 
+const tallySchema = z.record(z.number());
+const broughtSchema = z.object({
+  records: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
+  skipped: z.array(z.object({ source: z.string(), reason: z.string(), count: z.number(), text: z.string() }).passthrough()),
+}).passthrough();
+export type Brought = z.infer<typeof broughtSchema>;
+const fileSchema = z.object({ kind: z.string(), rows: z.number(), dry_run: z.boolean(), outcomes: tallySchema,
+  errors: z.array(z.object({ row: z.number(), error: z.string() })) }).passthrough();
+export type FileRead = z.infer<typeof fileSchema>;
+
 /** What every read shares: which records, and as they were known when. */
 export interface Reading {
   /** A synthetic scenario to read in place of the tenant's records. */
@@ -245,6 +305,9 @@ export const useSellerLens = (r: Reading, scope: string, on: boolean) =>
   useRead('/lenses/seller', sellerSchema, { ...windowOf(r), scope }, on);
 export const useBuyerLens = (r: Reading, scope: string, on: boolean) =>
   useRead('/lenses/buyer', buyerSchema, { ...windowOf(r), scope }, on);
+export const usePlatformLens = (r: Reading, scope: string, on: boolean) =>
+  useRead('/lenses/platform', platformSchema, { ...windowOf(r), scope }, on);
+export const useCounts = (r: Reading) => useRead('/counts', countsSchema, windowOf(r));
 export const useExplained = (r: Reading, operation: string | null) =>
   useRead('/explain', explainSchema, { ...windowOf(r), operation: operation ?? '' }, Boolean(operation));
 export const useNextEvidence = (r: Reading, scope: string) =>
@@ -292,6 +355,12 @@ export function useAction<A extends unknown[], T>(run: (...args: A) => Promise<T
 
 export const useStress = () => useAction((r: Reading, scope: string, shocks: readonly Shock[]) =>
   restClient.post(`${PREFIX}/stress`, stressSchema, { ...windowOf(r), scope, shocks }));
+
+/** Both only show what would happen until `dryRun` is false. */
+export const useBringIn = () => useAction((organization: string, dryRun: boolean) =>
+  restClient.post(`${PREFIX}/intake`, broughtSchema, { organization, dry_run: dryRun }));
+export const useReadFile = () => useAction((kind: string, text: string, dryRun: boolean, reason: string) =>
+  restClient.post(`${PREFIX}/records/csv`, fileSchema, { kind, text, dry_run: dryRun, ...(reason ? { correction_reason: reason } : {}) }));
 
 export const useKeepResult = () => useAction((scope: string | null) =>
   restClient.post(`${PREFIX}/snapshots`, snapshotSchema, scope ? { scope } : {}));

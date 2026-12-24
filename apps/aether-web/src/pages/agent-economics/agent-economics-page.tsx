@@ -2,8 +2,8 @@ import { useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@aether/ui';
 import { ChoiceChip, InlineNotice, SecondaryButton } from '@aether-app/components/ae-ui';
 import {
-  AccountsBlock, CoveragePill, ExplainPanel, field, LENSES, LensPanel, Loaded, MoneyBlock, NextEvidencePanel, OrdersBlock,
-  PeriodChart, SavedResults, scopeName, SignalsBlock, StandardsBlock, StressLab, TimeMachine, useAgentEconomicsEnabled,
+  AccountsBlock, BringIn, CountsBlock, CoveragePill, ExplainPanel, field, LENSES, LensPanel, Loaded, MoneyBlock, NextEvidencePanel, OrdersBlock,
+  PeriodChart, SavedResults, scopeName, SignalsBlock, span, StandardsBlock, StressLab, TimeMachine, useAgentEconomicsEnabled,
   useOverview, useReference, WorkedExamples, type Lens, type Overview, type Reading,
 } from '@aether-app/features/agent-economics';
 import { Block } from '@aether-app/features/agent-economics/parts';
@@ -11,8 +11,8 @@ import { Block } from '@aether-app/features/agent-economics/parts';
 const TABS = [
   ['answer', 'The answer'], ['whatif', 'Stress lab'], ['time', 'Time machine'], ['records', 'Money and accounts'],
   ['signals', 'Worth a look'], ['examples', 'Worked examples'], ['saved', 'Keep and share'],
+  ['add', 'Add records'],
 ] as const;
-type Tab = (typeof TABS)[number][0];
 
 const HEADLINE: Record<string, string> = {
   covered_every_period: 'Customers paid for all of it.',
@@ -32,13 +32,17 @@ function Answer({ overview, scope, reading, lens, setLens, operation, explain }:
   const { projection } = overview;
   const view = projection.views[scope];
   if (!view) return null;
-  const gaps = [...new Set(view.periods.flatMap(p => p.gaps))];
+  /** A gap in only some periods names them, so it is not read as a statement about all of them. */
+  const gaps = [...new Set(view.periods.flatMap(p => p.gaps))].map(g => {
+    const where = view.periods.filter(p => p.gaps.includes(g));
+    return `${where.length < view.periods.length ? `${where.map(p => span(p.start, p.end)).join(', ')}: ` : ''}${projection.gap_text[g] ?? g}`;
+  });
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[1fr_22rem]">
+    <div className="grid items-start gap-4 xl:grid-cols-[1fr_22rem] [&>*]:min-w-0">
       <div className="space-y-4">
         <Block title={HEADLINE[view.independent_coverage] ?? ''} testId="economics-answer" action={<CoveragePill state={view.independent_coverage} />}
           note="Only money from independent customers counts as earned. Support, transfers and money the agents pay each other do not.">
-          {gaps.length > 0 && <InlineNotice>{gaps.map(g => projection.gap_text[g] ?? g).join(' ')}</InlineNotice>}
+          {gaps.length > 0 && <InlineNotice>{gaps.map(g => <span key={g} className="block">{g}</span>)}</InlineNotice>}
           {projection.quarantined.length > 0 && <InlineNotice>{projection.quarantined.length} records were set aside because they disagree or do not add up.</InlineNotice>}
           <PeriodChart periods={view.periods} unit={projection.unit} decimals={projection.decimals} onOperation={explain} />
         </Block>
@@ -79,7 +83,6 @@ export function AgentEconomicsPage() {
     return <EmptyState title="Agent economics is not on for this workspace" description="An administrator can ask Aether to turn it on." />;
   }
   const samples = reference.data?.samples ?? [];
-  const wide: Tab[] = ['examples'];
   return (
     <div className="space-y-4" data-testid="agent-economics-page">
       <header className="space-y-1">
@@ -115,18 +118,18 @@ export function AgentEconomicsPage() {
           </button>
         ))}
       </nav>
-      {wide.includes(tab) ? <><WorkedExamples /><StandardsBlock /></> : (
+      {tab === 'examples' ? <><WorkedExamples /><StandardsBlock /></> : tab === 'add' ? <BringIn /> : (
         <Loaded query={overview} what="Agent economics">{data => !scope && reading.knownAt ? (
           <EmptyState title="Nothing was known by that date" description="No record had arrived yet. Pick a later date, or go back to today." />
         ) : !scope ? (
-          <EmptyState title="No records yet" description="Send mandates, payments and bills through the API, or open a sample to see how it reads."
-            action={<SecondaryButton onClick={() => set({ sample: 'baseline', known_at: null })}>Open a sample</SecondaryButton>} />
+          <EmptyState title="No records yet" description="Bring in what Aether already has, add a spreadsheet, or open a sample to see how it reads."
+            action={<div className="flex flex-wrap justify-center gap-2"><SecondaryButton onClick={() => set({ tab: 'add' })}>Add records</SecondaryButton><SecondaryButton onClick={() => set({ sample: 'baseline', known_at: null })}>Open a sample</SecondaryButton></div>} />
         ) : (
           <>
             {tab === 'answer' && <Answer overview={data} scope={scope} reading={reading} lens={lens} setLens={l => set({ lens: l })} operation={params.get('operation')} explain={explain} />}
             {tab === 'whatif' && <StressLab reading={reading} scope={scope} periods={views[scope]?.periods ?? []} />}
             {tab === 'time' && <TimeMachine reading={reading} scope={scope} start={data.window.start} />}
-            {tab === 'records' && <><MoneyBlock reading={reading} /><OrdersBlock reading={reading} /><AccountsBlock reading={reading} onExplain={explain} /></>}
+            {tab === 'records' && <><MoneyBlock reading={reading} onExplain={explain} /><CountsBlock reading={reading} /><OrdersBlock reading={reading} /><AccountsBlock reading={reading} onExplain={explain} /></>}
             {tab === 'signals' && <SignalsBlock reading={reading} onExplain={explain} />}
             {tab === 'saved' && <SavedResults reading={reading} scope={scope} />}
           </>

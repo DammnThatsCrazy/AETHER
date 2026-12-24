@@ -1,4 +1,5 @@
 export * from './api';
+export * from './bring-in';
 export * from './economics-panels';
 export * from './explain-panel';
 export * from './lens-panel';
@@ -8,4 +9,4 @@ export * from './saved-results';
 export * from './what-if';
 export * from './worked-examples';
 export { CoveragePill, Loaded, field } from './parts';
-export { scopeName } from './format';
+export { scopeName, span } from './format';

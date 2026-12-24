@@ -38,6 +38,15 @@ export function ExplainPanel({ reading, operation, onClose }: { reading: Reading
             <p>{result.who_acted.permitted_statement}</p>
             {result.who_acted.still_unknown && <p className="text-text-secondary">Still unknown: {result.who_acted.still_unknown}</p>}
           </div>
+          <div className="space-y-1 border-t border-border-subtle pt-3 text-xs">
+            <p className="font-medium">{result.who_chose.question}</p>
+            <p>{result.who_chose.text}</p>
+            <p className="text-text-secondary">
+              {[result.who_chose.approval && words(result.who_chose.approval), result.who_chose.approver_ref,
+                result.who_chose.run_ref && `Run ${result.who_chose.run_ref}`,
+                result.who_chose.policy_version && `Rule version ${result.who_chose.policy_version}`].filter(Boolean).join(' · ')}
+            </p>
+          </div>
           {result.counts_as.map(c => (
             <div key={c.as} className="space-y-1 border-t border-border-subtle pt-3 text-xs">
               <p className="font-medium">How it counts</p>

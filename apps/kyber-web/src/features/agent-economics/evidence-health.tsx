@@ -9,8 +9,12 @@ const healthSchema = z.object({
   records: counts, revisions: z.number(), corrected: z.number(), withdrawn: z.number(), verification: counts,
   synthetic: z.number(), last_recorded_at: z.string().nullable(), snapshots: counts, reading: z.string(),
   digest: z.string().optional(), scopes: counts.optional(), gaps: counts.optional(), set_aside: counts.optional(),
-  gap_text: z.record(z.string()).optional(),
+  gap_text: z.record(z.string()).optional(), sources: counts, replay: counts,
+  reporting_lag: z.object({ records: z.number(), median_days: z.number().nullable(), longest_days: z.number().nullable() }),
 });
+
+const REPLAY = { matches: 'Same answer again', differs: 'A different answer', cannot_rebuild: 'Cannot be rebuilt' };
+const SOURCES = { recent: 'Reported lately', quiet: 'Gone quiet' };
 
 const plain = (code: string) => code.replace(/_/g, ' ');
 
@@ -45,6 +49,7 @@ function Health({ tenantId }: { tenantId: string }) {
         {data.revisions} revisions stored, {data.corrected} corrected, {data.withdrawn} withdrawn, {data.synthetic} from a sample.
         {data.last_recorded_at ? ` Last one ${data.last_recorded_at.slice(0, 16).replace('T', ' ')} UTC.` : ' Nothing has arrived yet.'}
         {data.reading !== 'available' && ` The totals could not be worked out: ${plain(data.reading)}.`}
+        {data.reporting_lag.median_days !== null && ` A record usually arrives ${data.reporting_lag.median_days} days after the event. The slowest took ${data.reporting_lag.longest_days}.`}
       </p>
       <div className="grid gap-5 md:grid-cols-3">
         <Counts title="Records by kind" of={data.records} none="No records." />
@@ -53,6 +58,8 @@ function Health({ tenantId }: { tenantId: string }) {
         <Counts title="What is missing" of={data.gaps} text={data.gap_text ?? {}} none="Nothing is missing." />
         <Counts title="Set aside" of={data.set_aside} none="Nothing was set aside." />
         <Counts title="Kept results" of={data.snapshots} none="None kept." />
+        <Counts title="Sources" of={data.sources} text={SOURCES} none="No source has reported." />
+        <Counts title="Kept results worked out again" of={data.replay} text={REPLAY} none="None kept." />
       </div>
       {data.digest && <p className="break-all font-mono text-[11px] text-text-muted">{data.digest}</p>}
     </div>

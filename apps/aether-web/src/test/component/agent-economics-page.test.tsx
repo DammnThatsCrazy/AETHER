@@ -28,6 +28,9 @@ const SIGNAL = {
   operation: 'client-0', account_ref: null, order: null, mandate: null, source_system: null,
   evidence: [{ kind: 'line', record_id: 'client-0' }], missing: [], review: 'Ask who asked for it.', first_seen: '2026-01-06T00:00:00Z',
 };
+const BROUGHT = {
+  records: 2, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
+};
 const answers = new Map<string, unknown>(Object.entries(fixture));
 
 const server = setupServer(
@@ -40,6 +43,10 @@ const server = setupServer(
     if (path === 'signals') return HttpResponse.json({ ...fixture.signals, signals: [SIGNAL] });
     if (path === 'snapshots') return HttpResponse.json(request.method === 'POST' ? SNAPSHOT : { snapshots: [SNAPSHOT] });
     if (path === 'snapshots/es_1') return HttpResponse.json({ ...SNAPSHOT, check: { state: 'cannot_rebuild', why: [{ code: 'record_gone', count: 1, text: 'One record it used is gone.' }] } });
+    const sent = asked.at(-1)?.body as { dry_run?: boolean; text?: string } | null;
+    if (path === 'intake') return HttpResponse.json({ ...BROUGHT, dry_run: sent?.dry_run, outcomes: sent?.dry_run ? {} : { stored: 2 } });
+    if (path === 'records/csv') return HttpResponse.json({ kind: 'line', rows: 1, dry_run: sent?.dry_run, outcomes: sent?.dry_run ? {} : { stored: 1 },
+      errors: sent?.text?.includes('bad') ? [{ row: 2, error: 'money.amount must be a whole number' }] : [] });
     if (/^(cases|tasks)\//.test(path)) return HttpResponse.json(fixture.task);
     const key = { 'next-evidence': 'next', 'casebook/shared-wallet': 'shared-wallet', 'casebook/cross-chain': 'cross-chain' }[path]
       ?? path.replace(/^lenses\//, '').replace(/^agents\/.*/, 'agent');
@@ -116,6 +123,50 @@ describe('Agent economics page', () => {
     expect(await screen.findByText(/Possibly charged twice/)).toBeInTheDocument();
   });
 
+  it('shows the operator the ratio and holds the checklist to a stricter test', async () => {
+    page();
+    const earned = await screen.findByRole('region', { name: 'Observed costs covered by earned receipts' });
+    expect(earned).toHaveTextContent('1.75');
+    expect(within(earned).getAllByText('No').length).toBeGreaterThan(0);
+    fireEvent.click(within(earned).getAllByRole('button')[0] as HTMLElement);
+    const panel = await screen.findByTestId('economics-explain');
+    expect(await within(panel).findByText('Who chose the action?')).toBeInTheDocument();
+    expect(panel).toHaveTextContent('No record says who chose this action.');
+  });
+
+  it('shows a platform where a permission ended', async () => {
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'I run a wallet or platform' }));
+    expect(await screen.findByText('Ended but still open somewhere: none')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Sources' })).toBeInTheDocument();
+  });
+
+  it('shows what would come in before it stores anything', async () => {
+    page('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add records' }));
+    fireEvent.change(await screen.findByLabelText('Organization these agents belong to'), { target: { value: 'north' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show what would come in' }));
+    expect(await screen.findByText('Ready: Permissions 2. Nothing is stored yet.')).toBeInTheDocument();
+    expect(screen.getByText('The source does not know the cost.')).toBeInTheDocument();
+    expect(last('intake')?.body).toEqual({ organization: 'north', dry_run: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Bring in 2' }));
+    expect(await screen.findByText('Done: 2 new.')).toBeInTheDocument();
+    expect(last('intake')?.body).toEqual({ organization: 'north', dry_run: false });
+  });
+
+  it('names the row to fix in a file and stores nothing until it reads', async () => {
+    page('tab=add');
+    const input = await screen.findByLabelText('CSV file');
+    const choose = (text: string) => fireEvent.change(input, { target: { files: [Object.assign(new File([text], 'costs.csv'), { text: async () => text })] } });
+    choose('bad');
+    expect(await screen.findByText('money.amount must be a whole number')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Store/ })).toBeNull();
+    choose('fine');
+    fireEvent.click(await screen.findByRole('button', { name: 'Store 1 row' }));
+    expect(await screen.findByText('Done: 1 new.')).toBeInTheDocument();
+    expect(asked.filter(a => a.path === 'records/csv').map(a => (a.body as { dry_run: boolean }).dry_run)).toEqual([true, true, false]);
+  });
+
   it('sends only the changes a person chose to the stress lab, and labels the result', async () => {
     page('sample=baseline&tab=whatif');
     const run = await screen.findByRole('button', { name: 'Run scenario' });
@@ -138,6 +189,9 @@ describe('Agent economics page', () => {
     expect(await screen.findByRole('table', { name: 'Spending limits' })).toBeInTheDocument();
     expect(await screen.findByRole('table', { name: 'Balances' })).toBeInTheDocument();
     expect(await screen.findByText('order-reviewer-0')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Spending rules' })).toHaveTextContent('none past a rule');
+    expect(await screen.findByText('190 days')).toBeInTheDocument();
+    expect(await screen.findByTestId('economics-counts')).toHaveTextContent('12 for 12');
     expect((await screen.findAllByText('Who can spend?')).length).toBeGreaterThan(0);
   });
 

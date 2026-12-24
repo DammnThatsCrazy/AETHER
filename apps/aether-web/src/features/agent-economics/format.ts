@@ -24,6 +24,8 @@ export function span(start: string, end: string): string {
   return `${day(start)} – ${day(new Date(Date.parse(end) - 1).toISOString())}`;
 }
 
+export const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
 export const words = (code: string): string => code.replace(/_/g, ' ');
 
 export const COVERAGE: Record<string, { readonly label: string; readonly tone: Tone; readonly mark: string }> = {
