@@ -20,6 +20,7 @@ export {
   formatDate,
   formatTime,
   formatDateTime,
+  isValidInstant,
   formatRelative,
   describeZone,
   toCanonicalUtc,

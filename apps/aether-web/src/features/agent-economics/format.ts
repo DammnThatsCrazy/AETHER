@@ -1,3 +1,4 @@
+import { formatDate, UTC_CONTEXT } from '@aether/ui';
 import type { Tone } from '@aether-app/components/ae-ui';
 
 /** Smallest units as a person reads them, worked out on digits so no amount is rounded. */
@@ -15,9 +16,7 @@ export function add(...units: readonly string[]): string {
   return units.reduce((sum, u) => sum + BigInt(u), 0n).toString();
 }
 
-export function day(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-}
+export const day = (iso: string): string => formatDate(iso, UTC_CONTEXT);
 
 /** `end` is the first instant after the period, so the last day is the one before it. */
 export function span(start: string, end: string): string {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatDate, useTimeContext } from '@aether/ui';
 import qrcode from 'qrcode-generator';
 import { InlineNotice, TonePill } from '@aether-app/components/ae-ui';
 import { api, type MfaStatus } from '@aether-app/lib/api/endpoints';
@@ -64,6 +65,7 @@ function Secondary({ children, onClick, disabled, testId }: {
 
 /** Personal → Profile: opt-in two-step verification with an authenticator app. */
 export function TwoStepVerificationBlock() {
+  const time = useTimeContext();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [mode, setMode] = useState<Mode>({ kind: 'idle' });
@@ -174,7 +176,7 @@ export function TwoStepVerificationBlock() {
         </SettingsRow>
       ) : enabled ? (
         <>
-          <SettingsRow label="Status" description={status.enrolled_at ? `On since ${new Date(status.enrolled_at).toLocaleDateString()}` : undefined}>
+          <SettingsRow label="Status" description={status.enrolled_at ? `On since ${formatDate(status.enrolled_at, time)}` : undefined}>
             <TonePill tone="sage">On</TonePill>
             <Secondary onClick={() => reset({ kind: 'confirm', action: 'disable' })} testId="two-step-disable">Turn off</Secondary>
           </SettingsRow>

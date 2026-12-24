@@ -5,7 +5,7 @@ import {
   Badge, Button, Card, CardContent, CardHeader,
   DataTable, EmptyState, ErrorState, EvidenceDrawer, FreshnessIndicator,
   GlyphIcon, Icon, LoadingState, Modal, ModalBody, ModalFooter, ModalHeader,
-  TerminalSeparator, formatUSD, formatCount, formatDecimal, useTimeContext, useToast,
+  TerminalSeparator, formatDateTime, formatUSD, formatCount, isValidInstant, formatDecimal, useTimeContext, useToast,
 } from '@aether/ui';
 import type { TimeWindow } from '@aether/ui';
 import { TruthBanner } from '@aether/ui/exploration';
@@ -613,6 +613,7 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
 // ── Timeline tab ──────────────────────────────────────────────────────────────
 
 function TimelineTab({ userId }: { userId: string }) {
+  const time = useTimeContext();
   const [limit, setLimit] = useState(50);
   const [type, setType] = useState<string | null>(null);
   const { data, isLoading, error } = useUserTimeline(userId, { limit });
@@ -654,7 +655,7 @@ function TimelineTab({ userId }: { userId: string }) {
                 <div className="min-w-0 pb-3.5">
                   <div className="text-[14px] font-medium">{humanize(e.type)}</div>
                   <div className="truncate text-[12px]" style={{ color: 'var(--ae-mute)' }}>
-                    {[e.source, e.detail, e.at ? new Date(e.at).toLocaleString() : null].filter(Boolean).join(' · ') || 'no further detail reported'}
+                    {[e.source, e.detail, e.at && isValidInstant(e.at) ? formatDateTime(e.at, time) : e.at].filter(Boolean).join(' · ') || 'no further detail reported'}
                   </div>
                 </div>
               </li>

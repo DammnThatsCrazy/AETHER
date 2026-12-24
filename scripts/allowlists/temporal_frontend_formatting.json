@@ -1,1 +1,22 @@
-[]
+[
+  "apps/aether-web/src/features/agent360/lineage-display.tsx",
+  "apps/aether-web/src/features/journeys/journey-model.ts",
+  "apps/aether-web/src/pages/agent-access/agent-access-shared.tsx",
+  "apps/aether-web/src/pages/agent-access/visiting-agents-section.tsx",
+  "apps/aether-web/src/pages/campaigns/campaign-model.ts",
+  "apps/aether-web/src/pages/derivatives/propagation-page.tsx",
+  "apps/aether-web/src/pages/explore/explore-model.ts",
+  "apps/aether-web/src/pages/explore/explore-network.ts",
+  "apps/aether-web/src/pages/home/home-model.ts",
+  "apps/aether-web/src/pages/me/me-page.tsx",
+  "apps/aether-web/src/pages/onboarding/csv-import-panel.tsx",
+  "apps/aether-web/src/pages/onboarding/onboarding-model.ts",
+  "apps/aether-web/src/pages/relationships/relationships-page.tsx",
+  "apps/aether-web/src/pages/relationships/relationships-visuals.tsx",
+  "apps/aether-web/src/pages/settings/settings-hubs.tsx",
+  "apps/aether-web/src/pages/syndicates/syndicates-page.tsx",
+  "apps/aether-web/src/pages/value-review/value-model.ts",
+  "apps/aether-web/src/pages/value-review/value-tabs.tsx",
+  "apps/kyber-web/src/pages/agent-lineage/agent-lineage-page.tsx",
+  "apps/kyber-web/src/pages/kyber-graph/cross-tenant-search.tsx"
+]

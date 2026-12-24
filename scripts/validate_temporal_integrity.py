@@ -39,6 +39,9 @@ PY_ALLOWLIST = ALLOWLIST_DIR / "temporal_naive_datetime.json"
 FE_ALLOWLIST = ALLOWLIST_DIR / "temporal_frontend_formatting.json"
 CH_ALLOWLIST = ALLOWLIST_DIR / "temporal_clickhouse_naive.json"
 
+# The product web apps and the UI package that they share. A folder that moves must fail, not go unchecked.
+FRONTEND_ROOTS = ("apps/aether-web/src", "apps/kyber-web/src", "packages/ui/core/src")
+
 # The temporal kernel and its tests are the sanctioned homes.
 _PY_EXEMPT = ("shared/temporal/",)
 _FE_EXEMPT = ("packages/ui/core/src/time/",)
@@ -89,13 +92,11 @@ def scan_python() -> set[str]:
 
 def scan_frontend() -> set[str]:
     paths: list[Path] = []
-    for app in ("aether", "kyber", "shared"):
-        base = ROOT / "apps" / app / "src"
-        if base.exists():
-            paths.extend(
-                p for p in base.rglob("*.ts*")
-                if ".test." not in p.name and not p.name.endswith(".d.ts")
-            )
+    for root in FRONTEND_ROOTS:
+        paths.extend(
+            p for p in (ROOT / root).rglob("*.ts*")
+            if ".test." not in p.name and not p.name.endswith(".d.ts")
+        )
     return _scan(paths, _FE_PATTERNS, _FE_EXEMPT)
 
 
@@ -153,6 +154,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", action="store_true", help="rewrite allowlists from current state")
     args = parser.parse_args()
+
+    missing = [root for root in FRONTEND_ROOTS if not (ROOT / root).is_dir()]
+    if missing:
+        print(f"TEMPORAL INTEGRITY: frontend folders not found: {', '.join(missing)}. "
+              "Update FRONTEND_ROOTS to where the source moved.", file=sys.stderr)
+        return 1
 
     py = scan_python()
     fe = scan_frontend()

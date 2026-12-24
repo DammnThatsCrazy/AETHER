@@ -34,7 +34,8 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
   api: { identity: { activationStatus: vi.fn(async () => runtime.status) } },
 }));
 
-vi.mock('@aether/ui', () => ({
+vi.mock('@aether/ui', async () => ({
+  ...(await vi.importActual<object>('../../../../../packages/ui/core/src/time/index')),
   queryCache: { invalidatePrefix: vi.fn() },
   useCapabilities: () => ({ capabilities: { feature_flags: { tenant_identity_activation_dashboard_enabled: runtime.activationEnabled } } }),
   useQuery: ({ fetcher, enabled }: { fetcher: () => Promise<unknown>; enabled: boolean }) => {

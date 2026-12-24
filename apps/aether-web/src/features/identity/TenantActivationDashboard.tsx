@@ -9,7 +9,7 @@
 import { RequireAuth } from '@aether-app/features/auth';
 import { useAuth } from '@aether-app/features/auth';
 import { api } from '@aether-app/lib/api/endpoints';
-import { queryCache, useCapabilities, useQuery } from '@aether/ui';
+import { formatDateTime, queryCache, useCapabilities, useQuery, useTimeContext } from '@aether/ui';
 import { useGraphContext } from '@aether/ui/exploration';
 import type { FC, ReactNode } from 'react';
 
@@ -84,6 +84,7 @@ function StatusPill({ label, status }: { label: string; status: string }) {
 
 export const TenantActivationDashboard: FC<{ readonly children?: ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useAuth();
+  const time = useTimeContext();
   const graphContext = useGraphContext();
   const tenantId = graphContext.scope.tenant_id;
   const { capabilities } = useCapabilities();
@@ -209,7 +210,7 @@ export const TenantActivationDashboard: FC<{ readonly children?: ReactNode }> = 
               <div className="rounded border border-surface-border bg-surface-surface p-4">
                 <div className="text-text-secondary text-xs">Computed At</div>
                 <div className="mt-2 text-text-primary text-sm font-mono text-xs break-all">
-                  {new Date(data.computed_at).toLocaleString()}
+                  {formatDateTime(data.computed_at, time)}
                 </div>
               </div>
             </div>

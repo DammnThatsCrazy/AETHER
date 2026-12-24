@@ -58,4 +58,6 @@ envelope.
 - Viewer presentation never changes billing, retention, reward, or security
   truth; those resolve their own registered authority.
 - New date/time logic outside the kernel/time-layer fails CI
-  (`make temporal-integrity`); the debt allowlists only shrink.
+  (`make temporal-integrity`); the debt allowlists only shrink. The frontend part
+  reads `apps/aether-web/src`, `apps/kyber-web/src` and `packages/ui/core/src`, and
+  fails if one of them is missing. Its pattern also catches plain number formatting.
