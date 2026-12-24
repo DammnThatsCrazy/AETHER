@@ -1,6 +1,7 @@
 """Agent Weather: what many tasks shared, and how the tasks that met a new version of it ended.
 
-A dependency is a provider (tool), a model or a rule that a recorded step names. A change is the
+A dependency is a provider (tool), a model, a rule or an instruction that a recorded step names. Of an
+instruction only its name and its version or digest are read, never its text. A change is the
 first recorded use of a version. A task that used it was *exposed* to it: this says nothing about why
 the task ended as it did. Tasks at the same time that did not use it stand beside it, and those for
 which that is not known are counted. Nothing here predicts, names a person or is stored.
@@ -19,7 +20,7 @@ from intelligence.agent_choice.ghosts import moment
 
 #: (kind, name, version). A model's ID is all that is recorded, so it has no version of its own.
 Dependency = tuple[str, str, Optional[str]]
-KINDS = ("provider", "model", "rule")
+KINDS = ("provider", "model", "rule", "instruction")
 ENDS = ("finished", "recovered", "failed", "stalled", "open")
 MAX_TASKS = 100
 MAX_CHANGES = 100
@@ -53,6 +54,10 @@ def _named(fact: AgentFact) -> list[Dependency]:
     rule = code_of(fact.policy_id)
     if rule:
         found.append(("rule", rule, code_of(fact.policy_version)))
+    told = code_of(fact.attr("instructionRef", "instruction_ref"))
+    if told:
+        version = fact.attr("instructionVersion", "instruction_version") or fact.attr("instructionDigest", "instruction_digest")
+        found.append(("instruction", told, code_of(version.removeprefix("sha256:") if isinstance(version, str) else version)))
     return found
 
 
@@ -208,7 +213,7 @@ def _front(tasks: list[_Task], wanted: Dependency, seen: dict[Dependency, list[s
             continue                    # not at the same time
         elif window.unread(task):
             unknown["start_not_read"] += 1
-        elif not task.met:
+        elif not task.met or kind == "instruction" and all(each != kind for each, _, _ in task.met):
             unknown["nothing_recorded"] += 1
         elif None in task.uses(kind, name):
             unknown["version_not_recorded"] += 1
@@ -301,15 +306,18 @@ def weather(facts: list[AgentFact], start: Optional[str], end: Optional[str], *,
 
 
 def session_weather(summaries: Iterable[dict[str, Any]], *, more: bool = False) -> dict[str, Any]:
-    """The same question for a person's own imported sessions, by program version and by model."""
+    """The same question for a person's own imported sessions, by program version, by model and by instruction file."""
     rows: dict[Dependency, dict[str, Any]] = {}
-    gaps, sessions = Counter(), 0
+    gaps, sessions, silent = Counter(), 0, 0
     for summary in summaries:
         sessions += 1
+        told = summary.get("instructions")
+        silent += told is None
         for gap in summary["gaps"]:
             gaps[gap["kind"]] += gap["count"]
         used: list[Dependency] = [("program", summary["agent_product"], summary["agent_version"]),
-                                  *(("model", model, None) for model in summary["models"])]
+                                  *(("model", model, None) for model in summary["models"]),
+                                  *(("instruction", one["name"], one["digest"]) for one in told or ())]
         for dependency in used:
             row = rows.setdefault(dependency, {
                 "kind": dependency[0], "name": dependency[1], "version": dependency[2], "sessions": 0, "not_ended": 0, "calls": 0,
@@ -322,5 +330,5 @@ def session_weather(summaries: Iterable[dict[str, Any]], *, more: bool = False) 
             row["last_seen"] = max(row["last_seen"], summary["started_at"], key=_at)
     ordered = sorted(rows.values(), key=lambda row: (row["kind"] == "program", row["version"] is not None or row["kind"] == "model", _at(row["first_seen"])),
                      reverse=True)
-    return {"sessions": sessions, "more": more, "dependencies": ordered,
+    return {"sessions": sessions, "more": more, "dependencies": ordered, "instructions_not_recorded": silent,
             "gaps": [{"kind": kind, "count": count} for kind, count in sorted(gaps.items())]}

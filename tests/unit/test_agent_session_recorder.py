@@ -689,3 +689,39 @@ def test_the_hook_settings_are_shared_through_git():
     ignored = subprocess.run(["git", "check-ignore", "--no-index", ".claude/settings.json"], cwd=ROOT,
                              capture_output=True, text=True, check=False)
     assert ignored.returncode == 1, ignored.stdout + ignored.stderr
+
+
+# ── Instruction files ────────────────────────────────────────────────────────
+
+
+def test_it_records_which_instructions_a_session_had_and_never_their_text(session, tmp_path):
+    assert session.record()["instructions"] == []
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "CLAUDE.md").write_text(f"{MARKER} be kind")
+    (folder / "NOTES.md").write_text(MARKER)
+    (folder / "AGENTS.md").mkdir()                  # nothing that can be read
+    other = Session(session.rec, tmp_path / "home", start=None)
+    other.send("SessionStart", source="startup", cwd=str(folder))
+    import hashlib
+    digest = hashlib.sha256(f"{MARKER} be kind".encode()).hexdigest()[:32]
+    assert other.record()["instructions"] == [{"name": "AGENTS.md", "digest": None}, {"name": "CLAUDE.md", "digest": digest}]
+    assert MARKER not in all_text_under(tmp_path / "home")
+
+
+def test_an_instruction_file_that_is_very_large_or_no_file_does_not_hold_up_the_session(session, tmp_path):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "CLAUDE.md").write_bytes(b"x" * (2 * 1024 * 1024))
+    os.mkfifo(folder / "AGENTS.md")                 # opening it would wait for ever
+    other = Session(session.rec, tmp_path / "home", start=None)
+    other.send("SessionStart", source="startup", cwd=str(folder))
+    assert [one["digest"] for one in other.record()["instructions"]] == [None, None]
+
+
+def test_a_log_from_before_this_says_nothing_about_instructions(session, tmp_path):
+    (log,) = (path for path in tmp_path.rglob("*.jsonl") if session.ref in path.name)
+    lines = [json.loads(line) for line in log.read_text().splitlines()]
+    del lines[0]["header"]["instructions"]
+    log.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    assert "instructions" not in session.record()

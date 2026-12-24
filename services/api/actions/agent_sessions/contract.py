@@ -161,6 +161,19 @@ class _Gap(_Closed):
     count: Annotated[int, Field(ge=1, le=10**9)]
 
 
+class _Instruction(_Closed):
+    """An instruction file by a digest of its text. None: it was there and could not be read."""
+
+    name: Annotated[str, _one_of("instruction_files")]
+    digest: Optional[Reference]
+
+
+def _once(found: list[_Instruction]) -> list[_Instruction]:
+    if len({one.name for one in found}) != len(found):
+        raise ValueError("a file is listed twice")
+    return found
+
+
 class SessionRecord(_Closed):
     format: str
     session_ref: Reference
@@ -168,6 +181,8 @@ class SessionRecord(_Closed):
     agent_version: Optional[Version]
     environment: Annotated[str, _one_of("environments")]
     repository: Optional[Annotated[str, _shaped("repository")]]
+    #: Files from before this was recorded do not have it.
+    instructions: Annotated[list[_Instruction], AfterValidator(_once)] = []
     started_at: Time
     last_event_at: Time
     ended: bool
@@ -311,6 +326,7 @@ def summarize(record: SessionRecord) -> dict[str, Any]:
         "agent_version": record.agent_version,
         "environment": record.environment,
         "repository": record.repository,
+        "instructions": [one.model_dump() for one in record.instructions] if "instructions" in record.model_fields_set else None,
         "started_at": record.started_at,
         "last_event_at": record.last_event_at,
         "ended": record.ended,

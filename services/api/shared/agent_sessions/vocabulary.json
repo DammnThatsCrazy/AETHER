@@ -16,6 +16,7 @@
   },
   "agent_products": ["claude_code"],
   "environments": ["cloud", "local"],
+  "instruction_files": ["AGENTS.md", "CLAUDE.md"],
   "event_kinds": [
     "session_started", "session_ended", "request_received", "turn_finished", "context_compacted",
     "tool_started", "tool_finished", "tool_failed",

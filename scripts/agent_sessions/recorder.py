@@ -8,7 +8,8 @@ turns that log into the file a person can inspect and import into Aether,
 whether recording works.
 
 Prompts, code, file contents, command output, command arguments, file paths,
-branch names and free text are read in memory at most, and never written. Every
+branch names and free text are read in memory at most, and never written. Of the
+instruction files a session began with, only a digest is kept. Every
 value written is a number, a hash, a fixed word from ``vocabulary.json``, a
 tool or model name, or the repository's name. The name of a connected tool is
 kept only when ``vocabulary.json`` lists it, because a private one can name a
@@ -489,6 +490,9 @@ def repository_name(url: str) -> Optional[str]:
     return match[1] if match and _REPOSITORY_NAME.fullmatch(match[1]) else None
 
 
+_MAX_INSTRUCTIONS = 1024 * 1024
+
+
 def _repository(cwd: Any) -> Optional[str]:
     if not isinstance(cwd, str) or not os.path.isdir(cwd):
         return None
@@ -501,6 +505,22 @@ def _repository(cwd: Any) -> Optional[str]:
 
 
 _PROCESSES = Path("/proc")       # Linux only; elsewhere every run is taken at its word
+
+
+def _instructions(cwd: Any) -> list[dict]:
+    """The instruction files of the project folder, each with a digest of its text. The text is not kept."""
+    found = []
+    for name in VOCABULARY["instruction_files"] if isinstance(cwd, str) else ():
+        path, digest = Path(cwd) / name, None
+        try:
+            if not path.exists():
+                continue
+            if path.is_file() and path.stat().st_size <= _MAX_INSTRUCTIONS:     # opening a pipe would wait for ever
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+        except (OSError, ValueError):
+            pass
+        found.append({"name": name, "digest": digest})
+    return found
 
 
 def _reuses_an_outer_session_id(session_id: str) -> bool:
@@ -539,6 +559,7 @@ def _open_log(log: _Log, payload: dict, home: Path, now: datetime) -> None:
         "agent_version": ".".join(version.groups()) if version else None,
         "environment": "cloud" if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else "local",
         "repository": _repository(payload.get("cwd")),
+        "instructions": _instructions(payload.get("cwd")),
     }})
     log.append({"kind": "session_started", "at": _stamp(now)})
 
@@ -745,6 +766,7 @@ def export_record(session_ref: str, *, home: Path) -> dict:
         "agent_version": log.header.get("agent_version"),
         "environment": log.header.get("environment", "local"),
         "repository": log.repository,
+        **({"instructions": log.header["instructions"]} if "instructions" in log.header else {}),
         "started_at": events[0]["at"],
         "last_event_at": max(event["at"] for event in events),
         "ended": events[-1]["kind"] == "session_ended",

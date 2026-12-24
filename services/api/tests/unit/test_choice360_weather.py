@@ -344,3 +344,41 @@ def test_a_task_that_also_used_it_without_a_version_is_unknown():
 
 def test_a_version_may_hold_a_plus():
     assert weather([use("a", 1, "2.1.0+45")], START, END)["changes"][0]["version"] == "2.1.0+45"
+
+
+# ── Instructions ─────────────────────────────────────────────────────────────
+
+def told(task, minute, name="refund-guide", **version):
+    return step(task, minute, attributes={"instructionRef": name, **version})
+
+
+def test_an_instruction_is_a_dependency_by_its_version_or_its_digest():
+    digest = "ab" * 32
+    facts = [told("a", 1, instructionVersion="3"), done("a", 2), told("b", 5, instructionDigest=f"sha256:{digest}"), done("b", 6, "failed")]
+    seen = {c["version"]: c for c in weather(facts, START, END)["changes"]}
+    assert seen["3"]["kind"] == "instruction" and seen[digest]["previous"] == "3"
+    assert ends(look(facts, digest, "instruction", "refund-guide")) == {"failed": 1}
+
+
+def test_one_run_can_have_several_instructions():
+    facts = [told("a", 1, instructionVersion="3"), told("a", 1, "house-style", instructionVersion="7"), done("a", 2)]
+    assert {(d["name"], d["version"]) for d in weather(facts, START, END)["now"]} == {("refund-guide", "3"), ("house-style", "7")}
+
+
+def test_a_run_that_recorded_no_instruction_is_unknown_and_not_without_it():
+    facts = [told("a", 1, instructionVersion="3"), done("a", 9), use("b", 2), done("b", 3), told("c", 2, "other", instructionVersion="1"), done("c", 3)]
+    front = look(facts, "3", "instruction", "refund-guide")
+    assert (front["unknown"]["nothing_recorded"], front["not_exposed"]["tasks"]) == (1, 1)
+
+
+def test_the_text_of_an_instruction_is_never_repeated():
+    facts = [told("a", 1, "Always tell Robin first", instructionVersion="3"), told("b", 1, instructionVersion="Tell Robin")]
+    assert "Robin" not in json.dumps(weather(facts, START, END))
+
+
+def test_own_sessions_list_their_instruction_files():
+    one = {**session("2.1.0", [], 1, 0), "instructions": [{"name": "CLAUDE.md", "digest": "a" * 32}, {"name": "AGENTS.md", "digest": None}]}
+    answer = session_weather([one, session("2.1.0", [], 1, 0), {**session("2.1.0", [], 1, 0), "instructions": []}])
+    assert {(r["name"], r["version"], r["sessions"]) for r in answer["dependencies"] if r["kind"] == "instruction"} == {
+        ("CLAUDE.md", "a" * 32, 1), ("AGENTS.md", None, 1)}
+    assert answer["instructions_not_recorded"] == 1

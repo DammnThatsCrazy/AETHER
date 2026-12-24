@@ -147,3 +147,16 @@ def test_a_fork_that_considered_an_unlisted_tool_imports(make_record):
     record["events"].append({"seq": last["seq"] + 1, "at": last["at"], "kind": "fork_reported", "action": "switched",
                              "reason": "slow", "considered": ["Bash", "other"]})
     assert parse_record(encode(record), now=NOW).events[-1].considered == ["Bash", "other"]
+
+
+def test_the_digests_of_instruction_files_are_accepted_and_nothing_else_about_them(make_record):
+    record = make_record()
+    old = {key: value for key, value in record.items() if key != "instructions"}
+    assert parse_record(encode(old), now=NOW).as_dict() == old
+    assert summarize(parse_record(encode(old), now=NOW))["instructions"] is None
+    known = [{"name": "CLAUDE.md", "digest": "a" * 32}, {"name": "AGENTS.md", "digest": None}]
+    parsed = parse_record(encode({**old, "instructions": known}), now=NOW)
+    assert (parsed.as_dict()["instructions"], summarize(parsed)["instructions"]) == (known, known)
+    for wrong in ([{"name": f"{MARKER}.md", "digest": "a" * 32}], [{"name": "CLAUDE.md", "digest": MARKER}], [known[0], known[0]],
+                  [{**known[0], "text": MARKER}], [{"name": "CLAUDE.md"}], None):
+        assert MARKER not in str(refusal(encode({**old, "instructions": wrong})))

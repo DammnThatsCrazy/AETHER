@@ -28,7 +28,7 @@ MAX_SESSIONS = 200
 
 @router.get("")
 async def read_weather(
-    request: Request, kind: Annotated[Optional[Literal["provider", "model", "rule"]], Query()] = None, name: Name = None,
+    request: Request, kind: Annotated[Optional[Literal["provider", "model", "rule", "instruction"]], Query()] = None, name: Name = None,
     version: Annotated[Optional[str], Query(min_length=1, max_length=64)] = None,
     start: Annotated[Optional[AwareDatetime], Query(alias="from")] = None,
     end: Annotated[Optional[AwareDatetime], Query(alias="to")] = None,
