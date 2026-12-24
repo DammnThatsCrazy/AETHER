@@ -584,6 +584,10 @@ module "ecs" {
   dynamodb_cache_table     = module.dynamodb_cache.table_name
   dynamodb_cache_table_arn = module.dynamodb_cache.table_arn
 
+  # STORAGE_OBJECT_BUCKET for every backend task (section 10b).
+  object_store_bucket     = aws_s3_bucket.object_store.bucket
+  object_store_bucket_arn = aws_s3_bucket.object_store.arn
+
   # Normalized (section 4z) — "" whenever the profile omits the backend.
   kafka_bootstrap_servers = local.kafka_bootstrap_servers
   redis_host              = local.redis_host
@@ -911,6 +915,104 @@ resource "aws_ssm_parameter" "static_frontend_bucket" {
   tags = {
     Purpose = "Static SPA origin bucket name consumed by the deploy workflow"
   }
+}
+
+# ---------------------------------------------------------------------------
+# 10b. API object store (STORAGE_OBJECT_BUCKET)
+# The backend's object store: the erasure journal (erasure-journal/), which
+# must outlive a database restore (docs/operations/BACKUP-RESTORE.md), plus
+# data-exchange files and report exports. Private, encrypted, TLS only and
+# versioned so an overwrite or delete can be recovered. A delete leaves a
+# non-current version behind; those expire after 30 days so an erased object
+# is gone from the bucket within that window.
+# ---------------------------------------------------------------------------
+
+resource "aws_s3_bucket" "object_store" {
+  bucket = lower("${var.project}-${var.environment}-object-store")
+
+  tags = {
+    Name    = lower("${var.project}-${var.environment}-object-store")
+    Purpose = "api-object-store-erasure-journal-and-exports"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "object_store" {
+  bucket                  = aws_s3_bucket.object_store.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "object_store" {
+  bucket = aws_s3_bucket.object_store.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "object_store" {
+  bucket = aws_s3_bucket.object_store.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "object_store" {
+  bucket = aws_s3_bucket.object_store.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "object_store" {
+  bucket = aws_s3_bucket.object_store.id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-multipart"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.object_store]
+}
+
+resource "aws_s3_bucket_policy" "object_store" {
+  bucket = aws_s3_bucket.object_store.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DenyInsecureTransport"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.object_store.arn, "${aws_s3_bucket.object_store.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.object_store]
 }
 
 # ---------------------------------------------------------------------------

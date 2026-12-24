@@ -901,6 +901,20 @@ run "production_profile_plan" {
     error_message = "The production plan does not provision both static SPA origins and their SSM pointers."
   }
 
+  # The backend object store (STORAGE_OBJECT_BUCKET): the erasure journal must
+  # live outside the database, so the bucket is private, versioned, encrypted,
+  # and its non-current versions expire so erased objects go. (The TLS-only
+  # policy embeds the bucket ARN, which a plan does not know yet.)
+  assert {
+    condition = alltrue([
+      aws_s3_bucket.object_store.bucket == "aether-production-object-store",
+      aws_s3_bucket_public_access_block.object_store.restrict_public_buckets,
+      aws_s3_bucket_versioning.object_store.versioning_configuration[0].status == "Enabled",
+      aws_s3_bucket_lifecycle_configuration.object_store.rule[0].noncurrent_version_expiration[0].noncurrent_days == 30,
+    ])
+    error_message = "The production plan does not provision the private, versioned backend object store."
+  }
+
   # required_resources: explicit_runtime_role_services — one ECS service per
   # entry of the profile's `services:` map. production is
   # execution_mode: consolidated, so that is exactly ONE non-api service, the

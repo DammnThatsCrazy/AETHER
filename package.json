@@ -2,7 +2,7 @@
   "name": "aether-sdk",
   "version": "0.1.0-alpha.0",
   "private": true,
-  "description": "Aether SDK — Multi-platform behavioral analytics and Web3 data collection",
+  "description": "Aether SDK \u2014 Multi-platform behavioral analytics and Web3 data collection",
   "workspaces": [
     "packages/ui/brand",
     "packages/config",
@@ -129,6 +129,8 @@
   "license": "UNLICENSED",
   "overrides": {
     "shell-quote": "1.11.0",
-    "tar": "7.5.22"
+    "tar": "7.5.22",
+    "cross-spawn@^6.0.0": "6.0.10",
+    "cross-spawn@^7.0.0": "7.1.2"
   }
 }

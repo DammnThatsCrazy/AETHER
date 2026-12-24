@@ -67,7 +67,7 @@ controls are enforced or verified in any environment.
 | INV-LEAST-PRIVILEGE | RBAC, scoped service credentials (TRUST-CRED-02), Kyber operator gate | Unit tests | Agent grants not yet tied to a control |
 | INV-PURPOSE-LIMITATION | Consent registry, signal-use matrix; every exporter declares a purpose carried in its manifest (PC-07) | Unit tests | Purpose does not yet survive past projection into derived intelligence |
 | INV-PROVENANCE | Truth levels, projection registry, evidence manifests | Partial | No rule that "authoritative needs evidence" across all 360s |
-| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation; replay checks the fence at the event's original time (PC-06) | Unit tests | Replay closed. Erasures and tenant deletions are journaled to object storage with a replay for restores (`erasure_journal.py`), but no deployment sets `STORAGE_OBJECT_BUCKET` yet, so the journal is not kept until a bucket is provisioned |
+| INV-NON-RESURRECTION | Erasure fence, erasure planes, DSR propagation; replay checks the fence at the event's original time (PC-06) | Unit tests | Replay closed. Erasures and tenant deletions are journaled to object storage with a replay for restores (`erasure_journal.py`), and Terraform provisions the versioned bucket and sets `STORAGE_OBJECT_BUCKET` (`aws_s3_bucket.object_store`); the journal is kept in an environment once that is applied |
 | INV-OBSERVATION-ONLY | ADR-012; commerce control plane retired | Authority tests | None recorded |
 | INV-INTELLIGENCE-FIDELITY | Root architecture truth levels L0+ | Partial | Not checked on every projection |
 | INV-REVOCATION | Session revocation (TRUST-SESSION-01); per-tenant revocation epoch advanced by fence raises and erasure (PC-05) | Unit tests | Exports and egress built before a revocation are refused. Fence raises, erasure, consent withdrawal and tenant deletion all advance the epoch |
@@ -126,12 +126,12 @@ internal (validators run in this repository), not an external assessment.
 | PC-03 Audit integrity and isolation | **Partial** | Hash-chained audit ledger and chain verifier; `isolation_verifier.py` | No write-once copy of the ledger (no object-lock storage anywhere in the repo); no live isolation evidence per environment |
 | PC-04 Policy precedence | **Done** | Ordered precedence, proven by test | The two engines stay separate by decision; both must allow |
 | PC-05 Revocation | **Done** | Revocation epoch advanced by fence raises, erasure, consent withdrawal and tenant deletion | Long-running ML jobs are not checked |
-| PC-06 Non-resurrection | **Done (code)** | Replay honors erasure; offboarding receipts; erasure journal in object storage with an idempotent replay | Needs a versioned `STORAGE_OBJECT_BUCKET` in staging and production |
+| PC-06 Non-resurrection | **Done (code)** | Replay honors erasure; offboarding receipts; erasure journal in object storage with an idempotent replay | The bucket is in Terraform (`aws_s3_bucket.object_store`) but not yet applied to staging or production |
 | PC-07 Derived data | **Partial** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality`; export manifests carry purpose and data use | No per-viewer redacted views |
 | PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference | Agent credential expiry and MCP operation review are not tied to a control |
 | PC-09 Processing records | **Drafted** | `config/privacy_processing.yaml` | Regions and transfer mechanisms unconfirmed; controller retention unset |
 | PC-10 Deployment and sovereignty | **Partial** | Declared vs effective region in the tenant posture; Terraform region pinned to the profile by test | No check against the live AWS account |
-| PC-11 Supply chain and resilience | **Partial** | `npm run security:deps` fails on uncovered critical advisories (`check_npm_audit.py`, expiring exceptions); Dependabot; CycloneDX SBOM in the release gate; the secret scan runs in every fast and PR plan | One accepted advisory (cross-spawn, build tooling, expires 2027-03-31); SBOM only on release |
+| PC-11 Supply chain and resilience | **Partial** | `npm run security:deps` fails on uncovered critical advisories (`check_npm_audit.py`, expiring exceptions); Dependabot; CycloneDX SBOM in the release gate; the secret scan runs in every fast and PR plan | No accepted advisories (cross-spawn moved to 6.0.10 and 7.1.2 by override on 2026-12-24); high-severity advisories are reported, not blocking; SBOM only on release |
 | PC-12 Subprocessors | **Drafted** | Register with a CI check that SDK imports are declared | Owner and counsel confirmation |
 | PC-13 Evidence | **Done** | Freshness rule, recorder, sensitive operations; evidence recorded for 18 controls | Re-record every 30 days (`operational_records`: `control-evidence-refresh`) |
 | PC-14 Framework mapping | **Done (GDPR)** | `gdpr_article_mapping` on every control | SOC 2 criteria mapping; `services/compliance/` retirement by 2027-06-30 |
@@ -158,8 +158,10 @@ internal (validators run in this repository), not an external assessment.
 2. **Privacy contact.** Appoint one; decide whether a DPO is required.
 3. **Policies and records.** Adopt (or edit) the six policies; perform and
    record the access review, training, restore drill and breach tabletop.
-4. **PC-06 and PC-03.** Provision a versioned (ideally object-locked) bucket
-   and set `STORAGE_OBJECT_BUCKET`, so the erasure journal and audit exports
-   are kept outside the primary database.
+4. **PC-06.** Apply the Terraform that provisions the versioned object store
+   (`aws_s3_bucket.object_store`) and sets `STORAGE_OBJECT_BUCKET`, so the
+   erasure journal is kept outside the primary database. **PC-03** still
+   needs its own write-once (object-locked) copy of the audit ledger; this
+   bucket is not locked, because erasure must be able to delete from it.
 5. **Impact assessments.** Review and sign off each draft.
 6. **Evidence.** Re-record control evidence every 30 days.

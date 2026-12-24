@@ -67,9 +67,14 @@ subprocessors:
     activation: always
     sdk_modules: [boto3, botocore, gremlin_python, redis, aiokafka, clickhouse_connect]
     region: unconfirmed
+    # What the repository deploys to, for the owner to confirm (not a
+    # confirmation): the Terraform default aws_region, both deployment
+    # profiles' budget region and the deploy workflow's AWS_REGION are all
+    # us-east-1, and neither profile overrides it.
+    configured_region: us-east-1
     transfer_mechanism: unconfirmed
     owner_confirmed: false
-    evidence: [infra/aws/terraform, services/api/shared/email/email_service.py]
+    evidence: [infra/aws/terraform, services/api/shared/email/email_service.py, .github/workflows/deploy.yml]
   - id: auth0
     name: Auth0
     service: Sign-in for customer staff and operators
@@ -292,4 +297,4 @@ open_items:
   - Adopt the proposed 30-day subprocessor change notice in the DPA.
   - Create a dedicated security@ alias; vulnerability reports go to the shared team address for now.
   - Review and sign off each draft impact assessment.
-  - Provision a versioned object storage bucket (STORAGE_OBJECT_BUCKET) in staging and production so the erasure journal is kept outside the primary database.
+  - Apply the Terraform that provisions the versioned object store (aws_s3_bucket.object_store, which sets STORAGE_OBJECT_BUCKET) in staging and production, so the erasure journal is kept outside the primary database. Until it is applied, the posture reports erasure_journal not_configured.

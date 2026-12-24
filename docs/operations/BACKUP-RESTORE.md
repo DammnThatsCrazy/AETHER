@@ -49,8 +49,13 @@ in-memory (no backup needed); staging/production back the managed services.
    idempotent: if a run stops partway, run it again. It finishes any request
    it recreated but could not enqueue (`requests_resumed`).
 
-   **Open gap:** no deployment sets `STORAGE_OBJECT_BUCKET` yet. Until a
-   versioned bucket is provisioned, erasures proceed without a journal entry
+   **Until it is applied:** Terraform now provisions the bucket
+   (`aws_s3_bucket.object_store`, `<project>-<environment>-object-store`:
+   private, encrypted, TLS only, versioned; non-current versions expire after
+   30 days) and sets `STORAGE_OBJECT_BUCKET` on the API and worker tasks, with
+   object access to that bucket only. It is in effect in an environment once
+   `terraform apply` has run there. It is not object-locked: erasure has to
+   be able to delete objects. Where it is not applied, erasures proceed without a journal entry
    (a warning and the `erasure_journal_unconfigured_total` metric record
    each one), `GET /v1/policy/posture` reports `erasure_journal:
    not_configured`, and this step falls back to the `DATA_SUBJECT_REQUEST`
