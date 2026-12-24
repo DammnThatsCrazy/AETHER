@@ -228,15 +228,26 @@ describe('approving what an agent proposed', () => {
     expect(screen.queryByText('Batch not found')).not.toBeInTheDocument();
   });
 
-  it('writes an approved change that a stop held back', async () => {
+  it.each([
+    ['approved', 'that a stop held back'],
+    ['failed_commit', 'whose write failed'],
+  ])('writes a change (%s) %s', async status => {
     batchStatus = 'quarantined';
-    changeStatus = 'approved';
+    changeStatus = status;
     show('/review/review_1');
     await screen.findByText(/USER u1/);
     why('the stop is lifted');
     await press('Write approved changes');
     await stays('Approved. 1 of 1 changes written to the graph.');
     expect(screen.queryByRole('button', { name: 'Decline' })).not.toBeInTheDocument();
+  });
+
+  it('offers no write for a change held on its own', async () => {
+    batchStatus = 'quarantined';
+    changeStatus = 'quarantined';
+    show('/review/review_1');
+    await screen.findByText(/USER u1/);
+    expect(screen.queryByRole('button', { name: 'Write approved changes' })).not.toBeInTheDocument();
   });
 
   it('offers the sign-in when that is all that is missing', async () => {

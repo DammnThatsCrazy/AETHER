@@ -79,8 +79,8 @@ function Reviews({ tenantId }: { readonly tenantId: string }) {
   });
 
   if (error) return <ErrorState title="Proposed changes unavailable" message={error} />;
-  if (!data) return isLoading ? <LoadingState lines={5} /> : null;
-  if (data.total === 0) {
+  if (isLoading && !data) return <LoadingState lines={5} />;
+  if (!data || data.total === 0) {
     return <EmptyState title="Nothing is waiting" description="No agent has proposed a change for this tenant." />;
   }
   const selected = listed ?? one.data?.batches.find(b => b.batch_id === open);
@@ -145,7 +145,7 @@ function Batch({ tenantId, batch, refreshKeys, outcome, onDone }: {
     invalidateKeys: refreshKeys,
   });
   const waiting = batch.status === 'pending';
-  const unwritten = !waiting && batch.mutations.some(m => m.status === 'approved');
+  const unwritten = !waiting && batch.mutations.some(m => ['approved', 'failed_commit'].includes(m.status));
   const blocked = decide.isLoading || !reason.trim();
 
   return (
