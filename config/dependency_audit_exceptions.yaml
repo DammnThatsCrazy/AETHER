@@ -8,14 +8,7 @@
 # =============================================================================
 
 schema_version: 1
-exceptions:
-  - package: cross-spawn
-    advisories: [GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f]
-    reason: >
-      Windows-only command and argument injection. cross-spawn reaches the
-      tree only through build and CLI tooling (Expo CLI, react-native CLI,
-      glob/foreground-child); no Aether service or browser bundle spawns
-      processes with it, and builds run on Linux. Overriding it churns the
-      whole lockfile, so it waits for the Expo upgrade.
-    owner: platform
-    expires: "2027-03-31"
+# cross-spawn (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) was
+# listed here until 2026-12-24, when package.json overrides moved it to 6.0.10
+# and 7.1.2. Nothing is accepted now.
+exceptions: []
