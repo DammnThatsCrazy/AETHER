@@ -38,6 +38,9 @@ import type {
 // ─── Auth grant shapes (trust-plane sessions vs legacy API keys) ─────────────
 
 /** Durable, revocable trust-plane session issued by the backend on human auth. */
+
+/** Which location records a geography count uses: current associations, or every association recorded in the window. */
+export type GeoBasis = 'current' | 'observed_in_window';
 export interface HumanSessionGrant {
   session_id: string;
   /** Opaque "sess_..." token — server-tracked, NOT a reusable API key. */
@@ -2174,31 +2177,44 @@ export const api = {
   // ── Geographic Intelligence ─────────────────────────────────────────────────
   geo: {
     /** Aggregate geographic summary for the tenant's entity pool at a given level. */
-    summary: (params?: { level?: string; geo_id?: string; window?: string }) =>
+    summary: (params?: { level?: string; geo_id?: string; window?: string; basis?: GeoBasis; role?: string }) =>
       restClient.get(`/v1/geo/summary${buildQS({ ...params })}`, wrap(unknownSchema))
         .then(r => r.data as {
           level: string;
           geo_id: string | null;
           geo_name: string | null;
-          /** Distinct subjects; 'suppressed' when the place is below the minimum group size. */
+          /** Distinct subjects with a location association; 'suppressed' below the minimum group size. */
           entity_count: number | 'suppressed';
+          measure?: string;
+          basis?: GeoBasis;
+          /** The location roles the counts mix (residence, billing, network, ...). */
+          roles?: string[];
+          roles_mixed?: boolean;
+          /** Always false: a count never says where anyone is now. */
+          current_presence_asserted?: boolean;
+          /** Subjects counted in more than one child place. */
+          subjects_in_multiple_children?: number | 'suppressed';
           tier_distribution: Record<string, number>;
           avg_edges_per_entity: number | null;
           conversion_rate: number | null;
-          anomaly_flags: number;
+          /** null when not evaluated for places (see unavailable_metrics); never a stand-in zero. */
+          anomaly_flags: number | null;
+          unavailable_metrics?: Record<string, string>;
           children: Array<{
             geo_id: string;
             geo_name: string;
+            /** The child's own level (a metro area is never a city). */
+            geo_level?: string | null;
             entity_count: number;
             conversion_rate: number | null;
-            anomaly_flags: number;
+            anomaly_flags: number | null;
           }>;
           computed_at: string | null;
           suppression?: { k: number; suppressed_buckets: number; rule: string };
         }),
 
     /** Entities at a specific geographic location, paginated. */
-    entities: (params: { level: string; geo_id: string; window?: string; limit?: number; offset?: number }) =>
+    entities: (params: { level: string; geo_id: string; window?: string; basis?: GeoBasis; role?: string; limit?: number; offset?: number }) =>
       restClient.get(`/v1/geo/entities${buildQS({ ...params })}`, wrap(unknownSchema))
         .then(r => r.data as {
           entities: Array<{
@@ -2208,6 +2224,9 @@ export const api = {
             ltv: number | null;
             risk_score: number | null;
             last_active_at: string | null;
+            /** When the location association was last recorded. */
+            last_recorded_at?: string | null;
+            association_roles?: string[];
           }>;
           /** 'suppressed' when the place is below the minimum group size (nobody is listed). */
           total: number | 'suppressed';

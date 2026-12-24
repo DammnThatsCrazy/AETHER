@@ -5,6 +5,15 @@ Serves ``/v1/geo/summary`` and ``/v1/geo/entities`` from the location store
 "not provisioned" stub. Every count is distinct subjects. A bucket below the
 minimum group size reads ``suppressed``, never zero, and its members are never
 listed. When several roles are mixed, the strictest role floor applies.
+
+A count is of subjects with an eligible location association, in the roles
+the response lists; it never asserts where anyone is now. One subject can
+hold associations in several places, so bucket counts can add up to more
+than the distinct subjects in scope. ``basis`` says which records count:
+``current`` (active associations last recorded in the window) or
+``observed_in_window`` (every association recorded in the window, including
+ones a later record superseded). Conversion and anomaly figures are not
+computed here, and say so rather than reading zero.
 """
 
 from __future__ import annotations
@@ -16,7 +25,12 @@ from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
 from graph.geo.location_authority import freshness_state
-from graph.geo.location_facts import LOCATION_FACT_ACTIVE, LocationFactRepository, location_fact_repo
+from graph.geo.location_facts import (
+    LOCATION_FACT_ACTIVE,
+    LOCATION_FACT_SUPERSEDED,
+    LocationFactRepository,
+    location_fact_repo,
+)
 from graph.geo.location_policy import (
     TenantLocationPolicy,
     TenantLocationPolicyRepository,
@@ -24,15 +38,27 @@ from graph.geo.location_policy import (
 )
 from shared.common.common import utc_now
 
-LEVELS = ("global", "country", "admin_region", "city")
-# The web geo page drills global -> country -> state -> metro -> city.
-_LEVEL_ALIASES = {"state": "admin_region", "region": "admin_region", "metro": "city"}
+LEVELS = ("global", "country", "admin_region", "metro", "city")
+# A metro area is its own level: it is never a city. A metro bucket holds only
+# associations recorded at metro precision; cities are not rolled up into
+# metros because no city-to-metro membership is recorded.
+_LEVEL_ALIASES = {"state": "admin_region", "region": "admin_region", "metro_area": "metro"}
+BASES = ("current", "observed_in_window")
 
 
-def normalize_level(level: Optional[str]) -> str:
+def normalize_level(level: Optional[str], geo_id: Optional[str] = None) -> str:
     value = _LEVEL_ALIASES.get(level or "global", level or "global")
     if value not in LEVELS:
-        raise ValueError(f"level must be one of global, country, state, metro, city")
+        raise ValueError("level must be one of global, country, state, metro, city")
+    if value == "metro" and (geo_id or "").startswith("geo:city:"):
+        return "city"  # a city id reached through an older metro drill link
+    return value
+
+
+def normalize_basis(basis: Optional[str]) -> str:
+    value = basis or "current"
+    if value not in BASES:
+        raise ValueError("basis must be current or observed_in_window")
     return value
 _SCAN_LIMIT = 100_000
 _WINDOW = re.compile(r"^(\d{1,4})d$")
@@ -59,14 +85,17 @@ def _region_chain(region: dict) -> dict[str, Optional[str]]:
     chain: dict[str, Optional[str]] = {
         "country": f"geo:country:{country}" if country else None,
         "admin_region": None,
+        "metro": None,
         "city": None,
     }
     if rtype == "admin_region":
         chain["admin_region"] = rid
     elif rtype in ("city", "metro_area"):
-        chain["city"] = rid
+        chain["city" if rtype == "city" else "metro"] = rid
         if parent and parent.startswith("geo:admin_region:"):
             chain["admin_region"] = parent
+        elif parent and parent.startswith("geo:metro"):
+            chain["metro"] = parent
     return chain
 
 
@@ -76,28 +105,53 @@ def _in_scope(chain: dict, level: str, geo_id: Optional[str]) -> bool:
     return chain.get(level) == geo_id
 
 
-def _child_key(chain: dict, level: str, geo_id: Optional[str]) -> Optional[str]:
+def _child_key(chain: dict, level: str, geo_id: Optional[str]) -> Optional[tuple[str, str]]:
+    """The child bucket a record falls in below ``level``, with that child's level."""
     if level == "global":
-        return chain["country"]
+        return (chain["country"], "country") if chain["country"] else None
     if level == "country":
         if chain["country"] != geo_id:
             return None
-        return chain["admin_region"] or chain["city"]
+        if chain["admin_region"]:
+            return chain["admin_region"], "admin_region"
+        if chain["metro"]:
+            return chain["metro"], "metro"
+        return (chain["city"], "city") if chain["city"] else None
     if level == "admin_region":
-        return chain["city"] if chain["admin_region"] == geo_id else None
+        if chain["admin_region"] != geo_id:
+            return None
+        if chain["metro"]:
+            return chain["metro"], "metro"
+        return (chain["city"], "city") if chain["city"] else None
+    if level == "metro":
+        return (chain["city"], "city") if chain["metro"] == geo_id and chain["city"] else None
     return None
 
 
 async def _active_rows(store: LocationFactRepository, tenant_id: str, role: Optional[str],
-                       window: Optional[str]) -> tuple[list[dict], bool]:
-    filters: dict[str, Any] = {"tenant_id": tenant_id, "lifecycle_state": LOCATION_FACT_ACTIVE}
-    if role:
-        filters["role"] = role
-    rows = await store.find_many(filters=filters, limit=_SCAN_LIMIT)
+                       window: Optional[str], basis: str = "current") -> tuple[list[dict], bool]:
+    """Records that count under ``basis``.
+
+    ``current``: active associations last recorded in the window. ``observed_in
+    _window``: active and superseded associations recorded in the window, so a
+    person seen in Miami, then London, then Dubai counts in all three. Revoked
+    records never count. A record with no recorded time counts only without a
+    window.
+    """
+    states = (LOCATION_FACT_ACTIVE,) if basis == "current" else (LOCATION_FACT_ACTIVE, LOCATION_FACT_SUPERSEDED)
+    rows: list[dict] = []
+    truncated = False
+    for state in states:
+        filters: dict[str, Any] = {"tenant_id": tenant_id, "lifecycle_state": state}
+        if role:
+            filters["role"] = role
+        found = await store.find_many(filters=filters, limit=_SCAN_LIMIT)
+        truncated = truncated or len(found) >= _SCAN_LIMIT
+        rows.extend(found)
     since = _since(window)
     if since is not None:
-        rows = [r for r in rows if (_seen_at(r) or since) >= since]
-    return rows, len(rows) >= _SCAN_LIMIT
+        rows = [r for r in rows if (seen := _seen_at(r)) is not None and seen >= since]
+    return rows, truncated
 
 
 def _strictest_k(roles: set[str], tenant_subjects: int, policy: TenantLocationPolicy) -> int:
@@ -112,16 +166,19 @@ async def place_summary(
     geo_id: Optional[str] = None,
     role: Optional[str] = None,
     window: Optional[str] = None,
+    basis: Optional[str] = None,
     store: Optional[LocationFactRepository] = None,
     policies: Optional[TenantLocationPolicyRepository] = None,
 ) -> dict[str, Any]:
-    level = normalize_level(level)
+    level = normalize_level(level, geo_id)
+    basis = normalize_basis(basis)
     store = store or location_fact_repo
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
-    rows, truncated = await _active_rows(store, tenant_id, role, window)
+    rows, truncated = await _active_rows(store, tenant_id, role, window, basis)
 
     tenant_subjects = len({r.get("subject_id") for r in rows if r.get("subject_id")})
     members: dict[str, set[str]] = defaultdict(set)
+    child_levels: dict[str, str] = {}
     names: dict[str, str] = {}
     scope_subjects: set[str] = set()
     roles: set[str] = set()
@@ -135,8 +192,9 @@ async def place_summary(
             continue
         scope_subjects.add(subject)
         roles.add(str(row.get("role") or ""))
-        key = _child_key(chain, level, geo_id)
-        if key:
+        child = _child_key(chain, level, geo_id)
+        if child:
+            key, child_levels[child[0]] = child
             members[key].add(subject)
             if key == region.get("region_id"):
                 names[key] = region.get("name") or key
@@ -152,16 +210,38 @@ async def place_summary(
             suppressed += 1
             continue
         children.append({"geo_id": key, "geo_name": names.get(key) or key.rsplit(":", 1)[-1],
-                         "entity_count": n, "conversion_rate": None, "anomaly_flags": 0})
+                         "geo_level": child_levels.get(key),
+                         "entity_count": n, "conversion_rate": None, "anomaly_flags": None})
+    # A subject with associations in several child places is in each bucket.
+    bucket_count: dict[str, int] = defaultdict(int)
+    for key, subjects in members.items():
+        for subject in subjects:
+            bucket_count[subject] += 1
+    multi = sum(1 for n in bucket_count.values() if n > 1)
+    role_list = sorted(r for r in roles if r)
     return {
         "level": level,
         "geo_id": geo_id,
         "geo_name": names.get(geo_id or "") if geo_id else None,
         "entity_count": scope_count,
+        "measure": "distinct_subjects_with_location_association",
+        "basis": basis,
+        "window_basis": ("active_association_last_recorded_in_window" if basis == "current"
+                         else "association_recorded_in_window_including_superseded"),
+        "roles": role_list,
+        "roles_mixed": len(role_list) > 1,
+        "current_presence_asserted": False,
+        # Subjects counted in more than one child bucket (so shares of the
+        # distinct total can add up to more than 100%).
+        "subjects_in_multiple_children": multi if (multi == 0 or multi >= k) else "suppressed",
         "tier_distribution": {},
         "avg_edges_per_entity": None,
         "conversion_rate": None,
-        "anomaly_flags": 0,
+        "anomaly_flags": None,
+        "unavailable_metrics": {
+            "conversion_rate": "not_computed_for_places",
+            "anomaly_flags": "not_evaluated_for_places",
+        },
         "children": children,
         "suppression": {"k": k, "suppressed_buckets": suppressed,
                         "rule": "role floor, rising with tenant size, tenant may raise"},
@@ -180,14 +260,16 @@ async def place_entities(
     window: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    basis: Optional[str] = None,
     store: Optional[LocationFactRepository] = None,
     policies: Optional[TenantLocationPolicyRepository] = None,
 ) -> dict[str, Any]:
-    """Subjects located in one place; nobody is listed when the place is below k."""
-    level = normalize_level(level)
+    """Subjects with an association in one place; nobody is listed below k."""
+    level = normalize_level(level, geo_id)
+    basis = normalize_basis(basis)
     store = store or location_fact_repo
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
-    rows, truncated = await _active_rows(store, tenant_id, role, window)
+    rows, truncated = await _active_rows(store, tenant_id, role, window, basis)
     tenant_subjects = len({r.get("subject_id") for r in rows if r.get("subject_id")})
     found: dict[str, dict] = {}
     roles: set[str] = set()
@@ -202,18 +284,25 @@ async def place_entities(
         roles.add(str(row.get("role") or ""))
         seen = _seen_at(row)
         prev = found.get(subject)
-        if prev is None or (seen and (prev["last_active_at"] or "") < seen.isoformat()):
+        role_name = str(row.get("role") or "")
+        if prev is None or (seen and (prev["last_recorded_at"] or "") < seen.isoformat()):
             found[subject] = {"entity_id": subject, "display_name": None, "tier": None,
                               "ltv": None, "risk_score": None,
+                              # When the association was last recorded, not
+                              # when the subject was last active.
+                              "last_recorded_at": seen.isoformat() if seen else None,
                               "last_active_at": seen.isoformat() if seen else None,
+                              "association_roles": sorted({role_name, *(prev or {}).get("association_roles", [])} - {""}),
                               "freshness": freshness_state(row)}
+        elif role_name:
+            prev["association_roles"] = sorted({role_name, *prev["association_roles"]})
     k = _strictest_k(roles, tenant_subjects, policy)
+    meta = {"suppression": {"k": k}, "truncated": truncated, "basis": basis,
+            "roles": sorted(r for r in roles if r), "current_presence_asserted": False}
     if len(found) < k:
-        return {"entities": [], "total": "suppressed", "suppression": {"k": k},
-                "truncated": truncated}
+        return {"entities": [], "total": "suppressed", **meta}
     ordered = sorted(found.values(), key=lambda e: e["entity_id"])
-    return {"entities": ordered[offset: offset + limit], "total": len(ordered),
-            "suppression": {"k": k}, "truncated": truncated}
+    return {"entities": ordered[offset: offset + limit], "total": len(ordered), **meta}
 
 
-__all__ = ["LEVELS", "normalize_level", "place_entities", "place_summary"]
+__all__ = ["BASES", "LEVELS", "normalize_basis", "normalize_level", "place_entities", "place_summary"]

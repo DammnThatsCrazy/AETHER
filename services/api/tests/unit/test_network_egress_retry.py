@@ -238,3 +238,26 @@ async def test_continued_activity_never_fills_the_timezone_read(monkeypatch):
         assert len(await assertions.for_location("t-busy", "loc-busy")) == 2
     finally:
         reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_fields", [
+    {"agent_id": "agent-7"},
+    {"validated_agent_deployment": {"agent_id": "agent-7", "deployment_id": "dep-1"}},
+])
+async def test_an_event_an_agent_sent_is_not_the_persons_place_or_risk(wired, monkeypatch, agent_fields):
+    """An agent running in a datacenter for the person is expected infrastructure."""
+    import intelligence.risk360.assessment_producer as producer
+
+    assessed = []
+
+    async def _assess(**kwargs):
+        assessed.append(kwargs)
+
+    monkeypatch.setattr(producer, "assess_network_egress_risk", _assess)
+    wired["entity"] = "entity-1"
+    payload = {**_payload("evt-agent"), **agent_fields}
+    payload["server_context"] = {**payload["server_context"], "datacenter_likelihood": 0.9,
+                                 "enrichment_state": "ready"}
+    assert await producers.record_network_egress(payload, "t1") is None
+    assert wired["recorded"] == [] and assessed == []

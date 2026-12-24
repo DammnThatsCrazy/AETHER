@@ -61,6 +61,44 @@ function nextLevel(current: GeoLevel): GeoLevel | null {
   return GEO_LEVELS[idx + 1] ?? null;
 }
 
+/** The page level for a child's own backend level. A metro area is never a city,
+ *  and a city under a state is a city, not a metro. */
+function pageLevelOf(geoLevel: unknown): GeoLevel | null {
+  switch (geoLevel) {
+    case 'country': return 'country';
+    case 'admin_region': return 'state';
+    case 'metro': return 'metro';
+    case 'city': return 'city';
+    default: return null;
+  }
+}
+
+const ROLE_LABEL: Record<string, string> = {
+  network_egress: 'network location',
+  agent_execution_region: 'agent execution region',
+  observed_presence: 'observed presence',
+  shipping_address: 'shipping address',
+  billing_address: 'billing address',
+  commercial_destination: 'commercial destination',
+  venue_association: 'venue',
+  trip_destination: 'trip destination',
+  organization_registered: 'organization registration',
+  workplace: 'workplace',
+  likely_residence: 'likely residence',
+  primary_residence: 'residence',
+  declared_address: 'declared address',
+};
+
+function roleList(roles: readonly string[] | undefined): string {
+  return (roles ?? []).map(r => ROLE_LABEL[r] ?? r.replace(/_/g, ' ')).join(', ');
+}
+
+type GeoBasisOption = 'current' | 'observed_in_window';
+const BASES: readonly SegmentOption<GeoBasisOption>[] = [
+  { value: 'current', label: 'Current' },
+  { value: 'observed_in_window', label: 'Seen in period' },
+];
+
 // ── Lens (metric) and window ───────────────────────────────────────────────────
 
 type GeoMetric = 'entity_count' | 'conversion_rate' | 'anomaly_flags';
@@ -92,6 +130,7 @@ interface GeoChild {
   readonly entity_count: number | null;
   readonly conversion_rate: number | null;
   readonly anomaly_flags: number | null;
+  readonly level: GeoLevel | null;
   readonly raw: Record<string, unknown>;
 }
 
@@ -200,6 +239,7 @@ export function GeoPage() {
   const currentGeoId = params.geoId ?? null;
 
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('30d');
+  const [basis, setBasis] = useState<GeoBasisOption>('current');
   const [metric, setMetric] = useState<GeoMetric>('entity_count');
   const [entityOffset, setEntityOffset] = useState(0);
   const [showExploration, setShowExploration] = useState(false);
@@ -208,12 +248,14 @@ export function GeoPage() {
     level: currentLevel,
     ...(currentGeoId ? { geo_id: currentGeoId } : {}),
     window: timeWindow,
+    basis,
   });
 
   const { data: entitiesData, isLoading: entitiesLoading, error: entitiesError, refetch: refetchEntities } = useGeoEntities({
     level: currentLevel,
     geo_id: currentGeoId ?? 'global',
     window: timeWindow,
+    basis,
     limit: 20,
     offset: entityOffset,
   });
@@ -227,11 +269,18 @@ export function GeoPage() {
       entity_count: n(c.entity_count),
       conversion_rate: n(c.conversion_rate),
       anomaly_flags: n(c.anomaly_flags),
+      level: pageLevelOf(c.geo_level),
       raw,
     };
   }), [summary]);
 
   const next = nextLevel(currentLevel);
+  // The levels the children are actually at (a state can hold metros and cities).
+  const childLevels = [...new Set(children.map(c => c.level ?? next).filter((l): l is GeoLevel => l !== null))];
+  const drillLabel = childLevels.length > 0 ? childLevels.map(l => LEVEL_LABEL[l]).join(' and ') : next ? LEVEL_LABEL[next] : null;
+  const unavailable = summary?.unavailable_metrics ?? {};
+  const distinctTotal = typeof summary?.entity_count === 'number' ? summary.entity_count : null;
+  const overlap = typeof summary?.subjects_in_multiple_children === 'number' ? summary.subjects_in_multiple_children : 0;
   const placeName = currentLevel === 'global' ? 'World' : summary?.geo_name ?? currentGeoId ?? 'World';
 
   function goTo(level: GeoLevel, geoId: string | null) {
@@ -239,14 +288,22 @@ export function GeoPage() {
     setEntityOffset(0);
   }
 
+  function childTarget(child: GeoChild): GeoLevel | null {
+    const level = child.level ?? next;
+    return level && level !== currentLevel ? level : null;
+  }
+
   function drill(child: GeoChild) {
-    if (!next) return;
-    goTo(next, child.geo_id);
+    const level = childTarget(child);
+    if (!level) return;
+    goTo(level, child.geo_id);
   }
 
   // Map markers: children that carry or resolve to a position.
   const lensMax = Math.max(0, ...children.map(c => lensValue(c, metric) ?? 0));
-  const lensTotal = children.reduce((n, c) => n + (lensValue(c, metric) ?? 0), 0);
+  // Shares are of the distinct people in this place, not of the bucket sum: one
+  // person can hold associations in several places.
+  const lensTotal = metric === 'entity_count' ? (distinctTotal ?? 0) : children.reduce((n, c) => n + (lensValue(c, metric) ?? 0), 0);
   const valueLabel = (v: number | null) => metric === 'conversion_rate' ? fmtPct(v) : v === null ? '—' : formatCount(v, timeCtx);
   const markers: MapMarker[] = [];
   let unplaced = 0;
@@ -260,7 +317,7 @@ export function GeoPage() {
       position,
       weight: lensMax > 0 && v !== null ? v / lensMax : 0,
       valueLabel: valueLabel(v),
-      ...(next ? { onSelect: () => drill(c) } : {}),
+      ...(childTarget(c) ? { onSelect: () => drill(c) } : {}),
     });
   }
   const focus = currentLevel === 'global'
@@ -296,6 +353,7 @@ export function GeoPage() {
         {/* Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedTabs label="Time window" options={WINDOWS} value={timeWindow} onChange={v => { setTimeWindow(v); setEntityOffset(0); }} />
+          <SegmentedTabs label="Location records" options={BASES} value={basis} onChange={v => { setBasis(v); setEntityOffset(0); }} />
           <SegmentedTabs label="Map lens" options={LENSES} value={metric} onChange={setMetric} />
           <button
             type="button"
@@ -359,7 +417,7 @@ export function GeoPage() {
           <div className="flex min-w-0 flex-col gap-3">
             {/* Drill list */}
             <GlassSection testId="geo-drill">
-              <Eyebrow>Drill: {next ? LEVEL_LABEL[next] : 'finest available precision'}</Eyebrow>
+              <Eyebrow>Drill: {drillLabel ?? 'finest available precision'}</Eyebrow>
               {currentLevel !== 'global' && (
                 <button type="button" onClick={() => goTo('global', null)} className="ae-focus flex justify-between rounded-xl px-2.5 py-2 text-left text-[14px] hover:bg-[var(--ae-glass-card)]">
                   <span>← World</span>
@@ -373,13 +431,13 @@ export function GeoPage() {
               )}
               {children.map(child => {
                 const v = lensValue(child, metric);
-                const share = metric !== 'conversion_rate' && lensTotal > 0 && v !== null ? `${((v / lensTotal) * 100).toFixed(1)}% · ` : '';
+                const share = metric === 'entity_count' && lensTotal > 0 && v !== null ? `${((v / lensTotal) * 100).toFixed(1)}% · ` : '';
                 return (
                   <button
                     key={child.geo_id}
                     type="button"
                     onClick={() => drill(child)}
-                    disabled={!next}
+                    disabled={!childTarget(child)}
                     className="ae-focus flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left text-[14px] hover:bg-[var(--ae-glass-card)] disabled:cursor-default"
                   >
                     <span className="flex min-w-0 items-center gap-2">
@@ -390,6 +448,11 @@ export function GeoPage() {
                   </button>
                 );
               })}
+              {metric === 'entity_count' && overlap > 0 && (
+                <span className="px-1 text-[12px]" data-testid="geo-overlap-note" style={{ color: 'var(--ae-mute)' }}>
+                  Shares are of the {distinctTotal === null ? 'distinct people' : formatCount(distinctTotal, timeCtx)} people here. {formatCount(overlap, timeCtx)} have a location in more than one place, so shares can add up to more than 100%.
+                </span>
+              )}
             </GlassSection>
 
             {/* Current place */}
@@ -402,10 +465,10 @@ export function GeoPage() {
               ) : summary ? (
                 <>
                   {([
-                    ['Entities', summary.entity_count == null ? '—' : summary.entity_count === 'suppressed' ? 'Suppressed (small group)' : formatCount(summary.entity_count, timeCtx)],
+                    ['People and entities with a location here', summary.entity_count == null ? '—' : summary.entity_count === 'suppressed' ? 'Suppressed (small group)' : formatCount(summary.entity_count, timeCtx)],
                     ['Avg edges / entity', summary.avg_edges_per_entity?.toFixed(1) ?? '—'],
-                    ['Conversion rate', fmtPct(summary.conversion_rate)],
-                    ['Anomaly flags', summary.anomaly_flags == null ? '—' : String(summary.anomaly_flags)],
+                    ['Conversion rate', unavailable.conversion_rate ? 'Not measured' : fmtPct(summary.conversion_rate)],
+                    ['Anomaly flags', unavailable.anomaly_flags ? 'Not evaluated' : summary.anomaly_flags == null ? '—' : String(summary.anomaly_flags)],
                   ] as const).map(([k, v]) => (
                     <div key={k} className="flex justify-between border-t py-1.5 text-[13px]" style={{ borderColor: 'var(--ae-edge-soft)' }}>
                       <span style={{ color: 'var(--ae-mute)' }}>{k}</span>
@@ -426,6 +489,13 @@ export function GeoPage() {
                   {summaryError ? 'Location figures are unavailable right now.' : 'No location figures yet.'}
                 </span>
               )}
+              {summary && (
+                <span className="pt-1 text-[12px] leading-relaxed" data-testid="geo-measure-note" style={{ color: 'var(--ae-mute)' }}>
+                  {(summary.roles?.length ?? 0) > 0 ? `Counts ${summary.roles_mixed ? 'combine' : 'use'} these kinds of location: ${roleList(summary.roles)}. ` : ''}
+                  {basis === 'current' ? 'Each person is counted by their current associations, last recorded in this period.' : 'Each person is counted in every place recorded for them in this period, including places they have since left.'}
+                  {' '}A location here does not mean the person is there now.
+                </span>
+              )}
               <span className="pt-1 text-[12px] leading-relaxed" style={{ color: 'var(--ae-mute)' }}>
                 Precision: {LEVEL_LABEL[currentLevel].toLowerCase()}. Aether does not show finer detail than the evidence supports.
               </span>
@@ -436,7 +506,7 @@ export function GeoPage() {
         {/* Entities at this level */}
         <GlassSection testId="geo-entities">
           <span className="flex flex-wrap items-baseline justify-between gap-2">
-            <Eyebrow>People and entities here</Eyebrow>
+            <Eyebrow>People and entities with a location here</Eyebrow>
             {entitiesData && typeof entitiesData.total === 'number' && entitiesData.total > 0 && (
               <span className="ae-mono text-[12px]" style={{ color: 'var(--ae-mute)' }}>{formatCount(entitiesData.total, timeCtx)} total</span>
             )}

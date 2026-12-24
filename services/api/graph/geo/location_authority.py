@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -36,6 +37,7 @@ from graph.geo.location_policy import (
     coarsen,
 )
 from shared.geo.models import LocationFact, Region
+from shared.temporal.instant import coerce_utc_lenient
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.geo.location_authority")
@@ -133,6 +135,17 @@ def location_id_for(tenant_id: str, subject_id: str, role: str, region_id: str) 
 
 # ── Outcome ──────────────────────────────────────────────────────────────────
 
+def _observed_instant(row: dict) -> Optional[datetime]:
+    """When a stored fact was observed, as an aware UTC instant (None when unknown)."""
+    raw = row.get("observed_at") or row.get("valid_from")
+    if not raw:
+        return None
+    try:
+        return coerce_utc_lenient(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class LocationRecordOutcome:
     recorded: bool
@@ -146,6 +159,10 @@ class LocationRecordOutcome:
     #: True when this write made the fact active (it was absent, revoked or
     #: superseded before), so whoever wrote it may later retract it.
     created: bool = False
+    #: Set when this observation is older than the subject's current value
+    #: for a single-valued role: it is kept as history (superseded by that
+    #: newer fact) instead of replacing it.
+    superseded_by: Optional[str] = None
 
 
 async def _consent_receipt(tenant_id: str, subject_id: str) -> Optional[str]:
@@ -304,8 +321,25 @@ async def record_location_fact(
     if fact.role in SINGLE_VALUED_ROLES:
         active = await store.active_facts_for_subject(
             tenant_id, fact.subject_type or "entity", subject_id)
-        replaced = [row for row in active
-                    if row.get("role") == fact.role and row.get("location_id") != location_id]
+        same_role = [row for row in active
+                     if row.get("role") == fact.role and row.get("location_id") != location_id]
+        incoming_at = _observed_instant(stored_fact.model_dump(mode="json"))
+        newer = [row for row in same_role
+                 if incoming_at is not None
+                 and (seen := _observed_instant(row)) is not None and seen > incoming_at]
+        if newer:
+            # A late-arriving observation older than the current value: keep
+            # it as history, superseded by the newest, and leave the current
+            # value (and its graph edges) alone.
+            newest = max(newer, key=lambda r: _observed_instant(r))
+            await store.supersede(location_id, superseded_by=newest["location_id"],
+                                  tenant_id=tenant_id)
+            await store.update(location_id, {"tenant_id": tenant_id,
+                                             "conflict_state": "late_observation"})
+            outcome.superseded_by = newest["location_id"]
+            outcome.unchanged = False
+            return outcome
+        replaced = same_role
         replaced_ids = {row["location_id"] for row in replaced}
         # Edges still needed by every fact that stays active (other roles, and
         # the new fact itself), so a shared edge is not revoked from under them.

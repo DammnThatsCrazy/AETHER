@@ -37,7 +37,7 @@ from graph.geo.location_policy import (
 )
 from shared.geo.coarse_address import coarse_address
 from shared.geo.models import LocationFact
-from shared.logger.logger import get_logger
+from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.geo.location_producers")
 
@@ -66,20 +66,23 @@ def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider:
 NETWORK_EGRESS_NORMALIZATION_VERSION = "network_egress_location_fact.v1"
 
 class _RecentSeen:
-    """Bounded per-process memory of (tenant, subject, place) seen recently.
+    """Bounded per-process memory of each subject's last stored place.
 
     A visitor's events mostly repeat one network place; the authority would
-    refresh the same row each time. This skips repeats for ``ttl`` seconds.
+    refresh the same row each time. This skips an event only when its place
+    is the subject's last stored place, seen within ``ttl`` seconds. A move
+    to another place, and a move back (A, B, A), is always recorded.
     """
 
     def __init__(self, size: int = 50_000, ttl: float = 3600.0) -> None:
-        self._data: OrderedDict[tuple, float] = OrderedDict()
+        self._data: OrderedDict[tuple, tuple[tuple, float]] = OrderedDict()
         self._size, self._ttl = size, ttl
 
     def seen(self, key: tuple) -> bool:
-        stamp = self._data.get(key)
-        if stamp is not None and time.monotonic() - stamp < self._ttl:
-            self._data.move_to_end(key)
+        subject, place = key[:2], key[2:]
+        entry = self._data.get(subject)
+        if entry is not None and entry[0] == place and time.monotonic() - entry[1] < self._ttl:
+            self._data.move_to_end(subject)
             return True
         return False
 
@@ -87,13 +90,25 @@ class _RecentSeen:
         """Remember ``key`` only once its place is stored, so an event that
         arrived before its person resolved (or was refused) does not hide the
         same place on the person's next event."""
-        self._data[key] = time.monotonic()
-        self._data.move_to_end(key)
+        subject, place = key[:2], key[2:]
+        self._data[subject] = (place, time.monotonic())
+        self._data.move_to_end(subject)
         while len(self._data) > self._size:
             self._data.popitem(last=False)
 
 
 _recent = _RecentSeen()
+
+
+def _acting_agent(payload: dict) -> Optional[str]:
+    """The agent that sent this event on the person's behalf, when it says so."""
+    marker = payload.get("validated_agent_deployment")
+    if isinstance(marker, dict):
+        for key in ("agent_id", "agentId"):
+            if isinstance(marker.get(key), str) and marker[key].strip():
+                return marker[key].strip()
+    agent = payload.get("agent_id")
+    return agent.strip() if isinstance(agent, str) and agent.strip() else None
 
 
 async def record_network_egress(payload: dict, tenant_id: str) -> Optional[LocationRecordOutcome]:
@@ -109,6 +124,12 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
     policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
     if SOURCE_NETWORK_EGRESS not in policy.enabled_sources:
         return None  # cheap exit before identity and consent reads
+    if _acting_agent(payload):
+        # An agent acting for the person sent this event: the network place is
+        # the agent's infrastructure (often a datacenter), not where the person
+        # is, so it is neither the person's network place nor their risk.
+        metrics.increment("location_network_egress_skipped_total", labels={"reason": "agent_actor"})
+        return None
     key = (tenant_id, user_id, coarse["country"], coarse["region"], coarse["city"])
     if _recent.seen(key):
         return None
