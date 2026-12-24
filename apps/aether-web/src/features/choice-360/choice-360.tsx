@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Button, DataTable, EmptyState, ErrorState, LoadingState, Select, formatDateTime, useTimeContext,
+  Button, DataTable, EmptyState, ErrorState, LoadingState, Select, formatDateTime, useTimeContext, queryCache,
 } from '@aether/ui';
 import { moments } from '../flight-recorder/model';
 import { SealCaseFile } from '../case-files/seal';
@@ -23,9 +23,13 @@ interface Choice360Props extends DecisionAddress {
 /** The chosen view has a strong outline and an underline, so it does not depend on color. */
 const PRESSED = 'aria-pressed:border-text-primary aria-pressed:underline aria-pressed:underline-offset-4';
 
+/** Where an answer is kept. */
+const keyOf = (address: DecisionAddress, asOf: string | null, people: People | null) =>
+  `choice-360:${pageOf(address)}:${asOf ?? 'now'}:${people ?? 'default'}`;
+
 const useDecision = (address: DecisionAddress, asOf: string | null, people: People | null = null) =>
   useRechecked<DecisionAnswer | 'gone' | 'not_allowed'>(
-    `choice-360:${pageOf(address)}:${asOf ?? 'now'}:${people ?? 'default'}`, () => fetchDecision(address, asOf, people));
+    keyOf(address, asOf, people), () => fetchDecision(address, asOf, people));
 
 const cannotLoad = (retry: () => void) =>
   <ErrorState title="The decision could not be loaded" message="Try again in a moment." onRetry={retry} />;
@@ -95,7 +99,12 @@ function Decision({ asOf, ...address }: Choice360Props) {
           ceiling={answer.people_ceiling}
           value={people ?? answer.people}
           lowered={lowered}
-          onChange={next => { setLowered(false); setPeople(next); }}
+          onChange={next => {
+            const key = keyOf(address, null, next);
+            if (queryCache.get(key)?.data === 'not_allowed') queryCache.invalidate(key);      // it may be allowed by now
+            setLowered(false);
+            setPeople(next);
+          }}
         />
       )}
       <Explained decision={decision} cut={answer.source_truncated} group={answer.group} />

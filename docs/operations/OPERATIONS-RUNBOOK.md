@@ -46,7 +46,7 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; it adds no environment variable, flag, job or operational procedure.'}
 source_hashes:
   "infra/legacy-staging/bootstrap.sh": "sha256:33e18270618ab4ff6af6836c173d2b116fdcf700230cf040cae5ab06cd4b1e3a"
-  "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
+  "services/api/actions/agent/deployment_routes.py": "sha256:78680de26d3e8f31fa1b45e816d1133fa58b4f900509b8639e0330b484f6fac1"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"

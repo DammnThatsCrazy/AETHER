@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:a6cdbebacabc1513079bdab2f93448c42e2c35b8422bccf403c9e66f4470eaff"
-  "apps/kyber-web/src/": "sha256:3a17b44bed0713502380cbd2fb2a74716eeef21e8e65c7d6f7803a88aaab4858"
-  "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
+  "apps/aether-web/src/": "sha256:ec11dc7fc36d1729bec2ef7a91d4e1eac8d4d1b57f5ff71b98321442584253b8"
+  "apps/kyber-web/src/": "sha256:03697108863e019a96939cd2ab52dcb0972a97cdf47ea02825e6ff05564223ff"
+  "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -508,7 +508,7 @@ The agent leaderboard (`features/agent-leaderboard`, `/explore?view=leaderboard`
 each ranked agent's share of accepted work that held as a mark within its range, with a
 table of the same. Agents whose ranges overlap share a rank, and agents with too little
 work are listed without one. What came back to people is counted by kind of work, never
-by person. A tracked agent's decision page also has "What happened afterwards"
+by person, with the work that began too early to be counted named beside it. A tracked agent's decision page also has "What happened afterwards"
 (`features/choice-360/afterwards.tsx`): the decisions back from a failure or a taking
 back, the earliest one with another open option marked with a ring, and similar decisions
 on request.
@@ -1454,7 +1454,7 @@ Supporting components:
 | `EdgeDrawer` | `components/fraud/edge-drawer.tsx` | Slide-out showing transfer details and evidence for a graph edge |
 | `FraudEvidenceTray` | `components/fraud/fraud-evidence-tray.tsx` | Expandable evidence list with type badges |
 | `CaseAttachmentPanel` | `components/fraud/case-attachment-panel.tsx` | Open a case about this network or attach it to an existing case |
-| `ForTenant` | `components/fraud/for-tenant.tsx` | Draws the networks and flow trace pages for the tenant chosen in the top bar, or asks for a choice |
+| `ForTenant` | `components/fraud/for-tenant.tsx` | Draws the networks, flow trace and investigations pages for the tenant chosen in the top bar, or asks for a choice |
 | `FlowTracePaths` | `components/fraud/flow-trace-paths.tsx` | Path list with pattern tags, hop count, and risk score bar |
 
 All components use `useQuery` / `useMutation` from `@aether/ui`, the `api.fraudNetworks` and `api.flowTrace` domain objects from `endpoints.ts`, and the hooks in `features/fraud/use-fraud.ts`.

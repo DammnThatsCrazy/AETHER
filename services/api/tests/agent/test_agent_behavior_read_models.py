@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from shared.auth.auth import Role
+
 import actions.agent.deployment_routes as agent_routes
 from ingestion.silver import writer as silver_writer
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
@@ -111,8 +113,8 @@ def _routes(monkeypatch):
 
 def _request(tenant=T):
     t = SimpleNamespace(tenant_id=tenant, user_id="u", site_ids=[], require_permission=lambda _: None,
-                        has_permission=lambda _: True)
-    return SimpleNamespace(state=SimpleNamespace(tenant=t))
+                        has_permission=lambda _: True, role=Role.VIEWER, permissions=["read"])
+    return SimpleNamespace(state=SimpleNamespace(tenant=t), client=None, headers={})
 
 
 async def _persist(events):

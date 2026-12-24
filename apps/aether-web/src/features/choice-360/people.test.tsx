@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider, queryCache } from '@aether/ui';
@@ -144,6 +144,20 @@ describe('How people are shown in Choice 360', () => {
     expect(await screen.findByText(/Your admin now allows less/)).toBeInTheDocument();
     expect(await screen.findByText('Asked by: Someone in Operations → buyer')).toBeInTheDocument();
     expect(asked).toEqual([null, 'full', null]);
+  });
+
+  it('asks again for a setting that was refused before', async () => {
+    await open();
+    ceiling = 'groups';
+    await choose('Full');
+    await screen.findByText(/Your admin now allows less/);
+    await screen.findByText('Asked by: Someone in Operations → buyer');
+    ceiling = 'full';                       // the admin allows it again, and the page reads the decision again
+    fireEvent.focus(window);
+    await screen.findByText('Asked by: sam → buyer');
+    await choose('Full');
+    expect(await screen.findByText(/order opened/i)).toBeInTheDocument();
+    expect(dial()).toHaveDisplayValue('Full');
   });
 });
 

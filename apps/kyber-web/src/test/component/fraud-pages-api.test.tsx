@@ -23,6 +23,7 @@ vi.mock('@kyber/components/graph/graph-canvas', () => ({
 import { FlowTracePage } from '@kyber/pages/fraud/flow-trace-page';
 import { FraudNetworkDetailPage } from '@kyber/pages/fraud/fraud-network-detail-page';
 import { FraudNetworksPage } from '@kyber/pages/fraud/fraud-networks-page';
+import { InvestigationsPage } from '@kyber/pages/investigations';
 
 // Answers copied from the running routes (services/api/value/flow_trace/routes.py,
 // intelligence/fraud_networks/routes.py, governance/investigation/routes.py).
@@ -81,6 +82,8 @@ const missing = { detail: [{ type: 'missing', loc: ['query', 'tenant_id'], msg: 
 type Sent = { method: string; path: string; body: Record<string, unknown> | null };
 let sent: Sent[];
 let refuse: number | null;
+let status: string;
+let notes: unknown[];
 
 /** Answers as the routes do, and refuses a request that does not name the tenant. */
 function serve(method: string, url: URL, body: Record<string, unknown> | null): [number, unknown] {
@@ -104,6 +107,12 @@ function serve(method: string, url: URL, body: Record<string, unknown> | null): 
     case 'POST /v1/fraud/networks/net-1/open-investigation':
       return [200, { case_id: 'case-2', title: body?.title, status: 'open', created_at: '2026-12-23T03:40:59.568415+00:00' }];
     case 'GET /v1/investigations': return [200, [CASE]];
+    case 'POST /v1/investigations': return [200, { ...CASE, id: 'case-3', title: body?.title }];
+    case 'GET /v1/investigations/case-1': return [200, { ...CASE, status, evidence: [EVIDENCE], annotations: notes }];
+    case 'PATCH /v1/investigations/case-1/status': status = String(body?.status); return [200, { ...CASE, status }];
+    case 'POST /v1/investigations/case-1/annotations':
+      notes = [{ id: 'n-1', authorId: 'operator', body: body?.body, createdAt: '2026-12-23T03:40:59.568415+00:00' }];
+      return [200, { ...CASE, annotations: notes }];
     case 'POST /v1/investigations/case-1/fraud-network': return [200, { ...CASE, graphStateId: 'net-1', evidence: [EVIDENCE] }];
     default: return [404, { detail: 'Not Found' }];
   }
@@ -116,6 +125,8 @@ function show(path: string) {
         <Route path="/fraud-networks" element={<FraudNetworksPage />} />
         <Route path="/fraud-networks/flow-trace" element={<FlowTracePage />} />
         <Route path="/fraud-networks/flow-trace/:traceId" element={<FlowTracePage />} />
+        <Route path="/investigations" element={<InvestigationsPage />} />
+        <Route path="/investigations/:caseId" element={<InvestigationsPage />} />
         <Route path="/fraud-networks/:networkId" element={<FraudNetworkDetailPage />} />
       </Routes>
     </MemoryRouter>,
@@ -133,6 +144,8 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close ??= function close() { this.open = false; };
   sent = [];
   refuse = null;
+  status = 'open';
+  notes = [];
   toast.error.mockReset();
   toast.success.mockReset();
   canvas.mockReset();
@@ -309,5 +322,56 @@ describe('the fraud network pages against the real answers', () => {
       method: 'POST', path: '/v1/fraud/networks/net-1/open-investigation',
       body: { tenant_id: 't1', title: 'New case', created_by: 'operator' },
     }]);
+  });
+});
+
+describe('the investigations page against the real answers', () => {
+  it('lists the cases of the chosen tenant and opens one', async () => {
+    show('/investigations');
+    expect(await screen.findByText(/2026/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open ring case' }));
+    expect(await screen.findByText('aether.fraud.detector.circular')).toBeInTheDocument();
+    expect(screen.getAllByText(/2026/).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('asks for a tenant before it reads anything', () => {
+    setSelectedTenant(null);
+    show('/investigations');
+    expect(screen.getByText('Choose a tenant')).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('opens a case for the chosen tenant and reads the list again', async () => {
+    show('/investigations');
+    await screen.findByText('Open ring case');
+    fireEvent.click(screen.getByRole('button', { name: /New case/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Case title/), { target: { value: 'Second ring' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open case' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Case created'));
+    expect(sent.find(s => s.method === 'POST')?.body).toEqual({ tenantId: 't1', title: 'Second ring', createdBy: 'operator' });
+    await waitFor(() => expect(sent.filter(s => s.method === 'GET')).toHaveLength(2));
+  });
+
+  it('adds a note and changes the status, and shows both', async () => {
+    show('/investigations/case-1');
+    fireEvent.change(await screen.findByPlaceholderText('Add a note…'), { target: { value: 'Seen before' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Seen before')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Escalate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm escalated' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Case escalated'));
+    await waitFor(() => expect(screen.getByText('escalated')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Escalate' })).not.toBeInTheDocument();
+    expect(sent.filter(s => s.method !== 'GET').map(s => s.body?.tenantId)).toEqual(['t1', 't1']);
+  });
+
+  it('never says a refused change was made', async () => {
+    show('/investigations/case-1');
+    fireEvent.change(await screen.findByPlaceholderText('Add a note…'), { target: { value: 'Seen before' } });
+    refuse = 401;
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to add note'));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText('Add a note…')).toHaveValue('Seen before');
   });
 });

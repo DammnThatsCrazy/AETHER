@@ -531,7 +531,8 @@ async def inbox_mark_read(notification_id: str, request: Request):
         principal_id=request.state.tenant.user_id or tenant_id,
         change_type="notification_changed",
         resource_kind="notification_inbox",
-        resource_id=notification_id,
+        # The feed is shared by the workspace, and an alert to one person is not.
+        resource_id=None if row.get("recipient_id") else notification_id,
     )
     return APIResponse(data=row).to_dict()
 
@@ -547,7 +548,8 @@ async def inbox_archive(notification_id: str, request: Request):
         principal_id=request.state.tenant.user_id or tenant_id,
         change_type="notification_changed",
         resource_kind="notification_inbox",
-        resource_id=notification_id,
+        # The feed is shared by the workspace, and an alert to one person is not.
+        resource_id=None if row.get("recipient_id") else notification_id,
     )
     return APIResponse(data=row).to_dict()
 

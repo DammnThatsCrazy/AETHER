@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from intelligence.agent_behavior.facts import AgentFact
-from intelligence.agent_choice.held import works
+from intelligence.agent_choice.held import left_out, works
 from intelligence.agent_choice.leaderboard import board, effort
 
 DAY = datetime(2026, 3, 1, 9, tzinfo=timezone.utc)
@@ -252,3 +252,24 @@ def test_work_that_was_taken_back_without_an_acceptance_has_a_verdict():
 def test_work_whose_task_began_before_what_was_read_is_left_out():
     record = Record().job("a", "1").later()
     assert {work.agent for work in record.works(begun=frozenset({("a", "r-1", "1")}))} == {"other"} - {"a"}
+
+
+def test_one_correction_reported_twice_counts_once():
+    record = Record().job("a", "1", kind="mail")
+    record.add("agent_human_override_observed", "a", "1", 2, decision_ref="d-1")
+    record.add("agent_outcome_recorded", "a", "1", 2.1, decision_ref="d-1", human_override=True)
+    assert effort(record.works())["kinds"][0]["corrected"] == 1
+    record.add("agent_human_override_observed", "a", "1", 2.2, decision_ref="d-1")
+    assert effort(record.works())["kinds"][0]["corrected"] == 2
+
+
+def test_work_that_began_too_early_to_be_counted_is_counted_as_left_out():
+    record = Record().job("a", "old", accepted=1, back=12).job("a", "new", day=11, accepted=11.5).job("a", "quiet", accepted=1)
+    start = "2026-03-10T00:00:00Z"
+    facts = [f for f in record.facts if f.task_ref == "new" or f.occurred_at > "2026-03-12"]
+    begun = frozenset({("a", "r-old", "old")})
+    made = works(facts, start, END, begun=begun)
+    assert [work.task for work in made] == ["new"]
+    assert left_out(facts, start, END, made) == 1
+    # Read whole, but accepted before the period and reopened in it.
+    assert left_out(record.facts, start, END, works(record.facts, start, END)) == 1

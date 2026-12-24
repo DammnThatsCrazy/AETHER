@@ -56,8 +56,11 @@ def _named(fact: AgentFact) -> list[Dependency]:
         found.append(("rule", rule, code_of(fact.policy_version)))
     told = code_of(fact.attr("instructionRef", "instruction_ref"))
     if told:
-        version = fact.attr("instructionVersion", "instruction_version") or fact.attr("instructionDigest", "instruction_digest")
-        found.append(("instruction", told, code_of(version.removeprefix("sha256:") if isinstance(version, str) else version)))
+        version = code_of(fact.attr("instructionVersion", "instruction_version"))
+        digest = fact.attr("instructionDigest", "instruction_digest")
+        digest = code_of(digest.removeprefix("sha256:") if isinstance(digest, str) else digest)
+        # The text can change under the same version, so both name it.
+        found.append(("instruction", told, code_of(f"{version}+{digest[:12]}") if version and digest else version or digest))
     return found
 
 

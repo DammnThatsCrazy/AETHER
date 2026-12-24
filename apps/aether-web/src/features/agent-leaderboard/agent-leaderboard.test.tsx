@@ -13,7 +13,7 @@ const agent = (name: string, more = {}) => ({
 const none = { state: 'not_ranked', rank: null, adjusted: null, low: null, high: null };
 const BOARD = {
   window: { start: '2026-02-12T00:00:00Z', end: '2026-03-14T00:00:00Z' }, source_truncated: false, trust: 'reported_not_verified',
-  needed: 20, days: 7, kinds_recorded: 2,
+  needed: 20, days: 7, kinds_recorded: 2, began_earlier: 0,
   agents: [agent('support'), agent('billing', { adjusted: 0.8, low: 0.62, high: 0.91 }), agent('returns', { rank: 3, adjusted: 0.45, low: 0.27, high: 0.6, held: 11, share: 0.4583 }),
     agent('buyer', { ...none, reason: 'too_few', held: 3, followed_up: 4, share: 0.75 }), agent('idle', { ...none, reason: 'too_few', held: 0, followed_up: 0, share: null }),
     agent('lonely', { ...none, reason: 'nothing_to_compare' }), agent('foggy', { ...none, reason: 'unclear', held: 0, followed_up: 0, share: null, unclear: 25, rejected: 60 })],
@@ -114,5 +114,11 @@ describe('the agent leaderboard', () => {
     expect(await screen.findByText('The leaderboard could not be loaded', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(asked[0]!.get('from')).toBe('2026-03-01T00:00:00Z');
     expect(asked[0]!.has('view')).toBe(false);
+  });
+
+  it('says how much work began too early to be counted', async () => {
+    board = () => HttpResponse.json({ ...BOARD, began_earlier: 3 });
+    open();
+    expect(await screen.findByText(/3 pieces of work that ended or came back in this period/)).toBeVisible();
   });
 });

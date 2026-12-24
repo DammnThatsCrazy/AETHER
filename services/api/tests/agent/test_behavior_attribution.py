@@ -438,6 +438,7 @@ async def test_a_bound_agents_work_is_judged_against_grants_made_to_the_canonica
     monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
     monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
     monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+    _reads_people(monkeypatch)
     await DelegationRepository().insert("del-c", {
         **SAM_GRANT, "id": "del-c", "delegation_id": "del-c", "grantee_entity_id": "agent-canonical",
         "scope": {"max_amount": "10"}})
@@ -465,6 +466,7 @@ async def test_decision_detail_is_limited_to_the_bound_deployment(stores, monkey
     monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
     monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
     monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+    _reads_people(monkeypatch)
     await _bind("rt-1", "dep-1")
 
     async def read(decision_id):
@@ -488,6 +490,7 @@ async def test_a_decision_missing_from_a_cut_short_read_is_unknown_not_absent(st
     monkeypatch.setattr(behavior_read_model, "load_behavior_facts", load)
     monkeypatch.setattr(deployment_routes, "_require_registry_enabled", lambda: None)
     monkeypatch.setattr(deployment_routes, "_tenant", lambda request: SimpleNamespace(tenant_id=T))
+    _reads_people(monkeypatch)
 
     async def read(decision_id):
         return (await deployment_routes.agent_decision_detail("rt-1", decision_id, None))["data"]
@@ -520,3 +523,13 @@ async def test_noesis_states_an_ambiguous_binding_instead_of_no_behavior(stores)
     result = await agent_behavior(T, "agent-canonical")
     assert result["sufficient"] is False
     assert "several runtime references" in result["answer"]
+
+
+def _reads_people(monkeypatch):
+    """These tests call the route without a signed-in caller."""
+    from intelligence.agent_choice import routes
+
+    async def allowed(request, decision_ref):
+        return True
+
+    monkeypatch.setattr(routes, "may_read_people", allowed)

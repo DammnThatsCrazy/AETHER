@@ -239,3 +239,15 @@ describe('A case file that another workspace shares', () => {
     expect(await screen.findByText('The case file cannot be shown right now')).toBeInTheDocument();
   });
 });
+
+describe('A case file that cannot be read again', () => {
+  it.each([['/case-files/', FILE, 'The case file could not be loaded'], ['/shared-case/', RELEASE, 'The case file cannot be shown right now']])('is not shown from memory at %s', async (path, ref, words) => {
+    const first = visit(path + ref);
+    await screen.findByText(LIMIT);
+    first.unmount();
+    server.use(http.get(`${API}/*`, () => HttpResponse.json({}, { status: 503 })));
+    visit(path + ref);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(LIMIT)).not.toBeInTheDocument();
+  });
+});

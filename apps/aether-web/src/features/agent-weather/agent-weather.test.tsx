@@ -34,7 +34,7 @@ const SESSIONS = {
   dependencies: [{ kind: 'program', name: 'claude_code', version: '2.1.0', sessions: 3, not_ended: 1, calls: 40, failed_calls: 4, first_seen: '2026-03-04T10:00:00Z', last_seen: '2026-03-05T10:00:00Z' }],
 };
 
-let weather: () => Response;
+let weather: () => Response | Promise<Response>;
 let sessions: () => Response;
 let asked: URLSearchParams[];
 const server = setupServer(
@@ -203,5 +203,16 @@ describe('Agent Weather', () => {
     expect(own[1]).toHaveTextContent('CLAUDE.md ab12cd34');
     expect(screen.getByText(/2 of these sessions do not say which instructions/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/because/i);
+  });
+
+  it('does not say that a version was not used while its answer still loads', async () => {
+    const user = userEvent.setup();
+    weather = () => HttpResponse.json({ ...WEATHER, front: { state: 'not_observed' } });
+    open(weatherOf({ kind: 'provider', name: 'quiet', version: '1' }));
+    expect(await screen.findByText(/No agent here used quiet 1/)).toBeVisible();
+    weather = () => new Promise<Response>(() => {});
+    await user.click(within((await rowsOf('First used in this period'))[1]!).getByRole('link'));
+    expect(screen.queryByText(/No agent here used/)).not.toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'First used in this period' })).toBeVisible();
   });
 });

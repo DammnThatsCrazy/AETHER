@@ -171,6 +171,7 @@ function Replayed({ query, recipe }: { readonly query: URLSearchParams; readonly
       </>
     ) : <LoadingState lines={6} />;
   }
+  if (world === 'not_allowed' && waiting) return <LoadingState lines={6} />;
   if (world === 'not_allowed') return <EmptyState title="This what-if is gone" description="It was deleted, or this account may not see it." />;
   return (
     <>

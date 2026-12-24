@@ -113,6 +113,7 @@ def works(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, e
             continue
         work = Work(task.agent, task.run, task.ref, None, _ENDS.get(task.end.event_type) if task.end else None, at[task.facts[0].event_id],
                     doubts=doubts.get((task.agent, task.run, task.ref), set()), known_until=known_until)
+        fixed: dict[tuple, int] = defaultdict(int)  # by decision: corrections reported, and steps marked as corrected
         touched = [at[task.end.event_id]] if task.end else []
         for f in task.facts:
             work.kind = work.kind or code_of(f.attr(*_KIND))
@@ -122,15 +123,42 @@ def works(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, e
             elif outcome in TAKEN_BACK:
                 work.taken_back.append((outcome, at[f.event_id]))
             work.reviews += outcome in ("accepted", "rejected")
-            corrected = f.event_type == "agent_human_override_observed" or f.human_override
-            work.corrections += corrected
+            corrected = _corrects(f)
+            if corrected:
+                fixed[(f.decision_ref, f.event_type == "agent_human_override_observed")] += 1
             if corrected or outcome == "accepted" or outcome in TAKEN_BACK:
                 touched.append(at[f.event_id])
+        # A step marked as corrected is the same correction as the report of it.
+        work.corrections = sum(max(fixed[(ref, True)], fixed[(ref, False)]) for ref in {ref for ref, _ in list(fixed)})
         when = work.accepted_at or min(touched, default=work.began)
         if first <= when <= last:
             made.append(work)
     _ask_again(made)
     return made
+
+
+def left_out(facts: list[AgentFact], start: Optional[str], end: Optional[str], made: list[Work]) -> int:
+    """How many pieces of work ended, or were judged or corrected, in the period and are not in ``made``.
+
+    They began, or were accepted, too long before it for all of their record to have been read."""
+    first, last = coerce_utc_lenient(start), coerce_utc_lenient(end)
+    if first is None or last is None:
+        return 0
+    counted, missed = {(work.agent, work.run, work.task) for work in made}, set()
+    for task in place(sorted((f for f in facts if f.agent_ref), key=fact_order)).tasks:
+        key = (task.agent, task.run, task.ref)
+        if key not in counted and any(first <= at <= last for f in task.facts if _touches(f) and (at := coerce_utc_lenient(f.occurred_at))):
+            missed.add(key)
+    return len(missed)
+
+
+def _touches(fact: AgentFact) -> bool:
+    outcome = outcome_of(fact)
+    return fact.event_type in _ENDS or outcome == "accepted" or outcome in TAKEN_BACK or _corrects(fact)
+
+
+def _corrects(fact: AgentFact) -> bool:
+    return fact.event_type == "agent_human_override_observed" or bool(fact.human_override)
 
 
 def _ask_again(made: list[Work]) -> None:

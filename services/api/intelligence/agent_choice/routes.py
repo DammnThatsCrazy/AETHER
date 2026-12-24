@@ -63,13 +63,14 @@ async def people_rules_or_refuse(tenant_id: str) -> people_rule.PeopleRules:
         raise refuse(503, "people_rule_unavailable") from error
 
 
-async def _log(request: Request, event_type: str, *, resource_id: str, action: str, metadata: dict[str, Any]) -> None:
+async def _log(request: Request, event_type: str, *, resource_id: str, action: str, metadata: dict[str, Any],
+               outcome: Literal["allowed", "failed"] = "allowed") -> None:
     """Record it, or refuse: what is not logged does not happen."""
     actor = tenant_actor(request)
     try:
         await audit_ledger.record(
             actor_id=actor.actor_id, actor_type=actor.actor_type, event_type=event_type, resource_type="choice360_people",
-            action=action, outcome="allowed", tenant_id=actor.tenant_id, resource_id=resource_id,
+            action=action, outcome=outcome, tenant_id=actor.tenant_id, resource_id=resource_id,
             ip_address=actor.ip_address, user_agent=actor.user_agent, metadata=metadata)
     except Exception as error:  # noqa: BLE001
         logger.warning("choice360 could not write its audit entry (%s)", type(error).__name__)
@@ -188,7 +189,12 @@ async def change_people_rule(request: Request, body: PeopleRuleBody) -> dict[str
     if person_id is None:
         raise refuse(403, "person_required")
     rules = people_rule.PeopleRules(body.ceiling, body.group_floor)
-    await _log(request, "choice360.people_rule_changed", resource_id=tenant_id, action="update",
-               metadata={"ceiling": rules.ceiling, "group_floor": rules.group_floor})
-    await people_rule.save_people_rules(tenant_id, rules, actor_id=person_id)
+    change = {"resource_id": tenant_id, "action": "update", "metadata": {"ceiling": rules.ceiling, "group_floor": rules.group_floor}}
+    await _log(request, "choice360.people_rule_changed", **change)
+    try:
+        await people_rule.save_people_rules(tenant_id, rules, actor_id=person_id)
+    except Exception as error:  # noqa: BLE001 - the entry above says that it was allowed, so say that it was not done
+        logger.warning("choice360 people rule not saved (%s)", type(error).__name__)
+        await _log(request, "choice360.people_rule_changed", outcome="failed", **change)
+        raise refuse(503, "people_rule_not_saved") from error
     return _rule_answer(request, rules)

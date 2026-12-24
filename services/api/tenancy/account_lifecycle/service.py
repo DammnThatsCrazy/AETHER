@@ -280,6 +280,8 @@ class AccountLifecycleService:
         )
         workflow = await self._get_required(workflow_id, tenant_id=tenant_id)
         domains = (workflow.get("storage_results") or {}).get("domains", {})
+        for name, result in manifest_template().items():
+            domains.setdefault(name, result)        # a workflow can be older than a domain
         try:
             for domain in STORAGE_DOMAIN_REGISTRY:
                 result = domains[domain.name]
@@ -489,6 +491,14 @@ class AccountLifecycleService:
         if name == "webhook_delivery_attempts":
             from repositories.delivery_repos import DeliveryAttemptRepository
             count = await DeliveryAttemptRepository().delete_by_entity("tenant_id", tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
+        if name == "agent_choice_records":
+            from intelligence.agent_choice.case_files import CaseFileReleaseRepository, CaseFileRepository
+            from intelligence.agent_choice.world_recipes import WorldRecipeRepository
+            count = 0
+            for repository in (CaseFileReleaseRepository(), CaseFileRepository(), WorldRecipeRepository()):
+                count += await repository.delete_by_entity("tenant_id", tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
         if name in {"billing", "audit"}:

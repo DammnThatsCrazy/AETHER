@@ -46,7 +46,15 @@ export type Ground = Market['empty_ground'];
 export type SessionGhosts = z.infer<typeof sessionsSchema>;
 
 /** Ghost Market, for one option when one is given. */
-export const ghostsOf = (option?: string) => `/explore?${new URLSearchParams({ view: 'ghosts', ...(option ? { option } : {}) })}`;
+/** Ghost Market, for one option when one is given, for the same agent and period as `within`. */
+export function ghostsOf(option?: string, within?: URLSearchParams): string {
+  const query = new URLSearchParams({ view: 'ghosts', ...(option ? { option } : {}) });
+  for (const name of ['agent', 'from', 'to']) {
+    const value = within?.get(name);
+    if (value) query.set(name, value);
+  }
+  return `/explore?${query}`;
+}
 
 export async function allowed<T>(read: Promise<T>): Promise<T | 'not_allowed'> {
   try {

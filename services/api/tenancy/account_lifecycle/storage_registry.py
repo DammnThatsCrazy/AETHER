@@ -51,6 +51,12 @@ STORAGE_DOMAIN_REGISTRY: tuple[StorageDomain, ...] = (
         "tenant webhook delivery history is erased with the tenant",
     ),
     StorageDomain(
+        "agent_choice_records",
+        "agent_case_files,agent_case_file_releases,agent_world_recipes",
+        "erase",
+        "sealed case files, who they were shown to and saved what-ifs are erased with the tenant",
+    ),
+    StorageDomain(
         "billing",
         "tenant_billing_accounts",
         "retain_stub",
@@ -104,6 +110,9 @@ TENANT_SCOPED_REPOSITORY_REGISTRY: dict[str, str] = {
     "providers": "provider_credentials",
     "customer_webhook_delivery_claims": "webhook_delivery_claims",
     "delivery_attempts": "webhook_delivery_attempts",
+    "agent_case_files": "agent_choice_records",
+    "agent_case_file_releases": "agent_choice_records",
+    "agent_world_recipes": "agent_choice_records",
     "tenant_billing_accounts": "billing",
     "security_audit_events": "audit",
     "dsr_erasure_markers": "dsr_erasure_markers",

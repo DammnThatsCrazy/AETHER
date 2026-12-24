@@ -12,6 +12,7 @@ import { EntitiesPage } from '@kyber/pages/entities';
 import { ImportOpsDetailPage } from '@kyber/pages/imports-ops/import-detail-page';
 import { IntelligenceQualityPage } from '@kyber/pages/intelligence-quality';
 import { InvestigationsPage } from '@kyber/pages/investigations';
+import { setSelectedTenant } from '@kyber/features/tenant-switcher/selected-tenant';
 import { LivePage } from '@kyber/pages/live';
 import { MissionPage } from '@kyber/pages/mission';
 import { Profile360Page } from '@kyber/pages/profile360';
@@ -661,6 +662,7 @@ const cases: RouteStateCase[] = [
 
 describe('Kyber page route-state family', () => {
   beforeEach(() => {
+    setSelectedTenant('t1');
     Object.values(mocks).forEach(mock => mock.mockReset());
     state.connectors = 'empty';
     state.command = 'empty';

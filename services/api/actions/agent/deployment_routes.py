@@ -881,7 +881,10 @@ async def agent_decision_detail(
     tenant = _tenant(request)
     from actions.agent.agent360_provider import REASON_BEHAVIOR_TRUNCATED
     from actions.agent.behavior_read_model import load_decision_detail
+    from intelligence.agent_choice.routes import may_read_people, refuse
 
+    if not await may_read_people(request, decision_id):
+        raise refuse(403, "people_not_allowed")         # the answer names who the agent worked for
     detail, truncated = await load_decision_detail(
         tenant.tenant_id, agent_ref, decision_id, run_id=run, deployment_id=deployment)
     if detail is None:

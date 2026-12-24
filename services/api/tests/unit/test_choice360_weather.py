@@ -382,3 +382,11 @@ def test_own_sessions_list_their_instruction_files():
     assert {(r["name"], r["version"], r["sessions"]) for r in answer["dependencies"] if r["kind"] == "instruction"} == {
         ("CLAUDE.md", "a" * 32, 1), ("AGENTS.md", None, 1)}
     assert answer["instructions_not_recorded"] == 2         # none in its folder does not say that it had none
+
+
+def test_an_instruction_edited_under_the_same_version_is_a_change():
+    def told(task, minute, digest):
+        return step(task, minute, attributes={"instructionRef": "handbook", "instructionVersion": "3", "instructionDigest": f"sha256:{digest * 64}"})
+
+    seen = [c["version"] for c in weather([told("a", 1, "a"), told("b", 5, "b"), told("c", 6, "b")], START, END)["changes"]]
+    assert seen == ["3+bbbbbbbbbbbb", "3+aaaaaaaaaaaa"]

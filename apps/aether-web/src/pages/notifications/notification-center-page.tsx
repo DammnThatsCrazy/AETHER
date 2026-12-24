@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Badge,
@@ -128,6 +128,7 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
               size="sm"
               className="text-danger hover:bg-danger/10"
               disabled={isBusy}
+              aria-label={`Archive: ${notification.title}`}
               onClick={() => onArchive(notification.id)}
             >
               {isBusy ? '…' : <GlyphIcon glyph="[x]" />}
@@ -143,6 +144,7 @@ export function NotificationCenterPage() {
   const { toast } = useToast();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const severityId = useId();
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -204,7 +206,7 @@ export function NotificationCenterPage() {
     <div className="p-8 max-w-4xl">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <span className="text-sm font-mono text-text-muted">Notification Center</span>
+          <h1 className="text-lg font-semibold text-text-primary">Notification Center</h1>
           <Badge variant={unread > 0 ? 'accent' : 'default'} size="sm" className="font-mono">
             {unread} unread
           </Badge>
@@ -217,17 +219,12 @@ export function NotificationCenterPage() {
       {/* Filters */}
       <Card className="mb-4">
         <CardContent className="flex items-center gap-6 flex-wrap py-3">
-          <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
-            <Toggle checked={unreadOnly} onChange={() => setUnreadOnly(v => !v)} size="sm" />
-            Unread only
-          </label>
-          <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
-            <Toggle checked={showArchived} onChange={() => setShowArchived(v => !v)} size="sm" />
-            Show archived
-          </label>
+          <Toggle label="Unread only" checked={unreadOnly} onChange={() => setUnreadOnly(v => !v)} size="sm" />
+          <Toggle label="Show archived" checked={showArchived} onChange={() => setShowArchived(v => !v)} size="sm" />
           <div className="flex items-center gap-2">
-            <span className="text-xs text-text-secondary">Severity</span>
+            <label htmlFor={severityId} className="text-xs text-text-secondary">Severity</label>
             <Select
+              id={severityId}
               value={severityFilter}
               onChange={value => setSeverityFilter(value as SeverityFilter)}
               options={SEVERITY_OPTIONS.map(s => ({ value: s, label: s === 'all' ? 'All' : s }))}

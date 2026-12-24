@@ -54,6 +54,8 @@ def read_decision(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Opti
         return None
     place = {ref: n for n, ref in enumerate(envelope["evidence"])}
     stops, listed = envelope["opportunity"]["blocked"], envelope["candidates"]["candidates"]
+    # A refusal of something that is not on the list says nothing about what is.
+    whole = [ref for ref in stops.get("*", ()) if not by_id[ref].object_ref]
     rejected = {item["candidate"]: item["rejected"] for item in listed if item["rejected"]}
     chosen = {name: at for at, name in seen.chosen}
     if seen.pick:
@@ -79,7 +81,7 @@ def read_decision(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Opti
     used, dropped = [], []
     for option in seen.options:
         name = option["name"]
-        stopped = [*stops.get(name, ()), *stops.get("*", ())]
+        stopped = [*stops.get(name, ()), *whole]
         stopped_at = max((place[ref] for ref in stopped), default=-1)
         end_at, success = ended.get(name, (-1, False))
         taken = max(chosen.get(name, -1), ran.get(name, -1))
@@ -123,11 +125,15 @@ def read_decision(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Opti
 
 
 def _empty_ground(facts: list[AgentFact], read: list[dict[str, Any]], option: Optional[str], agent: Optional[str]) -> dict[str, Any]:
-    """Tasks that no option on record completed, by the reason where one was recorded.
+    """Tasks that no option on record completed, by the reason where one was recorded. One that a later run completed was.
 
     ``read`` is every decision: what completed a task may be an option, or an agent, that was not asked about."""
-    ends = {(f.agent_ref or "", f.run_id or "", f.task_ref): f.event_type for f in facts
+    ends = {(f.agent_ref or "", f.run_id or "", f.task_ref): f for f in facts
             if f.event_type in ("agent_task_completed", "agent_task_failed") and f.task_ref}
+    completed: dict[str, Any] = {}              # when each task was last completed, by any run
+    for (_, _, ref), end in ends.items():
+        if end.event_type == "agent_task_completed":
+            completed[ref] = max(moment(end.occurred_at), completed.get(ref, MIN_INSTANT))
     tasks: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for item in read:
         for task in item["tasks"]:
@@ -135,7 +141,9 @@ def _empty_ground(facts: list[AgentFact], read: list[dict[str, Any]], option: Op
     groups: dict[Optional[str], list[dict[str, Any]]] = defaultdict(list)
     for (by, run, ref), made in tasks.items():
         end = ends.get((by, run, ref))
-        if end == "agent_task_completed" or end is None and any(item["worked"] for item in made):
+        if end is None and any(item["worked"] for item in made):
+            continue
+        if ref in completed and completed[ref] >= moment(end.occurred_at if end else made[-1]["at"]):
             continue
         names = list(dict.fromkeys(name for item in made for name in item["options"]))
         if option is not None and option not in names or agent not in (None, by):

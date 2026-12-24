@@ -13,7 +13,7 @@ const kind = z.object({
 });
 const leaderboardSchema = z.object({
   window: z.object({ start: z.string().nullable(), end: z.string().nullable() }), source_truncated: z.boolean(),
-  agents: z.array(agent), needed: count, days: count, kinds_recorded: count, effort: z.object({ kinds: z.array(kind) }),
+  agents: z.array(agent), needed: count, days: count, kinds_recorded: count, began_earlier: count, effort: z.object({ kinds: z.array(kind) }),
 });
 const sessionsSchema = z.object({ sessions: count, more: z.boolean(), asked_further: count, further_requests: count });
 

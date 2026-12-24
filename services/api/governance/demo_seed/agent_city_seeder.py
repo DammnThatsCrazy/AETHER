@@ -11,6 +11,8 @@ import os
 import uuid
 from typing import Any
 
+from actions.agent_lineage.fleet import LineageFleetStatusRepository, LineageInvestigationRepository
+from actions.agent_lineage.repository import READ_MODEL_TABLES
 from governance.consent.authority import ConsentReceiptRepository
 from governance.demo_seed.agent_city import COMPANIES, DATA_ORIGIN, Company, city_events, city_grants, city_people
 from governance.demo_seed.errors import SeedSafetyError
@@ -19,13 +21,19 @@ from identity.population.registry import MembershipRepository, PopulationReposit
 from ingestion.silver import writer as silver
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
 from ingestion.silver.projectors.base import ProjectionResult
+from intelligence.agent_behavior.snapshot_store import BehaviorSnapshotRepository
+from intelligence.agent_choice.case_files import CaseFileReleaseRepository, CaseFileRepository
 from intelligence.agent_choice.people import PeopleRuleRepository
-from repositories.repos import AdminRepository, DelegationRepository, UserRepository, _EventStore, get_pool
+from intelligence.agent_choice.world_recipes import WorldRecipeRepository
+from repositories.repos import APIKeyRepository, AdminRepository, DelegationRepository, UserRepository, _EventStore, get_pool
 from shared.auth.password import hash_password, verify_password
 
 CONFIRMATION = "RESET agent-city"
 MIN_PASSWORD = 12
 FACTS = "silver_agent_execution_facts"
+#: Tables without a repository that holds rows by ID. The keys of ``job_events`` point to ``jobs``.
+_WORKED_OUT = (*READ_MODEL_TABLES, "agent_lineage_principal_bindings", "agent_lineage_adjudications", "agent_lineage_fold_checkpoints",
+               "job_events", "jobs", "job_schedules")
 _NAMES = uuid.UUID("0f5b1c1e-3a53-4c55-9a86-5a1d7f1f6c10")
 #: Enough to read this company's agents, and nothing that changes anything else.
 _PERMISSIONS = ["read", "agent:manage"]
@@ -91,10 +99,12 @@ class AgentCitySeeder:
             removed += await self._remove_facts(company)
             for kind, people in city_people(company.key).items():
                 for row in people:
-                    if await self.people[kind].find_by_id(row["id"]) is not None:
+                    stored = await self.people[kind].find_by_id(row["id"])
+                    if stored is not None and stored.get("tenant_id") == company.tenant_id:
                         await self.people[kind].delete(row["id"])
             for grant in city_grants(company.key):
                 await self.grants.delete(grant["delegation_id"])
+            await self._remove_what_was_made_of_it(company)
             await self.users.delete(visitor_id(company.key))
             # Last, so that a stopped reset can be run again.
             await self.tenants.delete(company.tenant_id)
@@ -181,6 +191,17 @@ class AgentCitySeeder:
             f"SELECT source_event_id FROM {FACTS} WHERE tenant_id = $1 "
             f"AND (payload->>'dataOrigin' IS NOT DISTINCT FROM $2) = $3", company.tenant_id, DATA_ORIGIN, ours)
         return {str(row["source_event_id"]) for row in rows}
+
+    async def _remove_what_was_made_of_it(self, company: Company) -> None:
+        """What visitors and background jobs stored in this company: keys, sealed files, what-ifs and worked-out lineage."""
+        for repo in (APIKeyRepository(), CaseFileReleaseRepository(), CaseFileRepository(), WorldRecipeRepository(),
+                     BehaviorSnapshotRepository(), LineageFleetStatusRepository(), LineageInvestigationRepository()):
+            for row in await repo.find_many(filters={"tenant_id": company.tenant_id}, limit=10_000):
+                await repo.delete(row["id"])
+        pool = await get_pool()
+        for table in _WORKED_OUT if pool is not None else ():
+            if await pool.fetchval("SELECT to_regclass($1)", table) is not None:
+                await pool.execute(f"DELETE FROM {table} WHERE tenant_id = $1", company.tenant_id)
 
     async def _remove_facts(self, company: Company) -> int:
         pool = await get_pool()

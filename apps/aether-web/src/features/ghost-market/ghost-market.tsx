@@ -153,6 +153,7 @@ const numbers = (row: OptionRow) => (
 );
 
 function Options({ data }: { readonly data: Market }) {
+  const [params] = useSearchParams();
   const [all, setAll] = useState(false);
   const { ref, width } = useWidth();
   const rows = all ? data.options : data.options.slice(0, FEW_OPTIONS);
@@ -168,7 +169,7 @@ function Options({ data }: { readonly data: Market }) {
         columns={[
           { key: 'name', header: 'Option', render: row => (
             <>
-              <Link className={`${link} break-all`} to={ghostsOf(row.name)}>{row.name}</Link>
+              <Link className={`${link} break-all`} to={ghostsOf(row.name, params)}>{row.name}</Link>
               {/* A phone has no room for the bar in a column of its own. */}
               <div className="mt-2 sm:hidden"><Bar row={row} most={most} width={bar} /></div>
             </>

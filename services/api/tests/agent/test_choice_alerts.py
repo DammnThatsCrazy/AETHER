@@ -421,3 +421,19 @@ async def test_every_alert_links_to_evidence_and_says_what_is_unknown(client, up
         assert len(row["title"]) <= 80
     # No message bus event, so no email, phone or webhook delivery can start from one.
     assert published == []
+
+
+async def test_the_shared_change_feed_does_not_name_a_private_alert(client, upload, monkeypatch):
+    from journeys.notification_intelligence import routes as notification_routes
+
+    told = []
+
+    async def feed(**change):
+        told.append(change.get("resource_id"))
+
+    monkeypatch.setattr(notification_routes, "enqueue_sync_change", feed)
+    upload(session(1, NOW - timedelta(hours=1), switches=3))
+    [alert] = inbox_of(client)
+    for act in ("read", "archive"):
+        assert client.post(f"/v1/notifications/inbox/{alert['id']}/{act}").status_code == 200
+    assert told == [None, None]

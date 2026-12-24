@@ -52,6 +52,11 @@ function Agents() {
         <Ranked rows={ranked} data={data} />
         <Unranked rows={data.agents.filter(row => !isRanked(row))} data={data} />
         <Effort kinds={data.effort.kinds} />
+        {data.began_earlier > 0 && (
+          <p className="text-text-secondary">
+            Not counted here: {plural(data.began_earlier, 'piece of work', 'pieces of work')} that ended or came back in this period but began, or was accepted, too long before it.
+          </p>
+        )}
       </div>
     </>
   );

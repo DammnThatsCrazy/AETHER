@@ -8,6 +8,7 @@ import {
   formatDateTime, useTimeContext, type TimeContext,
 } from '@aether/ui';
 import { api } from '@kyber/lib/api/endpoints';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { PermissionGate } from '@kyber/features/permissions';
 
 function asRec(v: unknown): Record<string, unknown> {
@@ -36,22 +37,22 @@ type CaseRow = Record<string, unknown>;
 
 // ── Case list ──────────────────────────────────────────────────────────────────
 
-function CaseListView() {
+function CaseListView({ tenantId }: { readonly tenantId: string }) {
   const navigate = useNavigate();
   const timeCtx = useTimeContext();
   const [createModal, setCreateModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const { toast } = useToast();
 
-  const { data, isLoading, error } = useQuery({
-    key: 'investigations:list',
-    fetcher: () => api.investigations.list(''),
+  const { data, isLoading, error, refetch } = useQuery({
+    key: `investigations:${tenantId}:list`,
+    fetcher: () => api.investigations.list(tenantId),
     staleTime: 20_000,
   });
 
   const createCase = useMutation({
     mutationFn: (title: string) =>
-      api.investigations.create({ tenantId: '', title, createdBy: 'operator' }),
+      api.investigations.create({ tenantId, title, createdBy: 'operator' }),
   });
 
   const rawList = asRec(data as unknown);
@@ -65,14 +66,14 @@ function CaseListView() {
 
   async function handleCreate() {
     if (!newTitle.trim()) return;
-    try {
-      await createCase.mutate(newTitle.trim());
-      toast.success('Case created');
-      setCreateModal(false);
-      setNewTitle('');
-    } catch {
+    if (await createCase.mutate(newTitle.trim()) === null) {
       toast.error('Failed to create case');
+      return;
     }
+    toast.success('Case created');
+    setCreateModal(false);
+    setNewTitle('');
+    refetch();
   }
 
   return (
@@ -131,7 +132,7 @@ function CaseListView() {
               },
             },
             { key: 'assignee', header: 'Assignee', render: c => <span className="text-xs font-mono text-text-muted">{fmt(c.assigned_to ?? c.assignee)}</span> },
-            { key: 'created', header: 'Created', render: c => <span className="text-xs text-text-muted">{fmtDate(c.created_at, timeCtx)}</span> },
+            { key: 'created', header: 'Created', render: c => <span className="text-xs text-text-muted">{fmtDate(c.createdAt ?? c.created_at, timeCtx)}</span> },
             {
               key: 'action',
               header: '',
@@ -176,35 +177,35 @@ function CaseListView() {
 
 // ── Case detail ────────────────────────────────────────────────────────────────
 
-function CaseDetailView({ caseId }: { caseId: string }) {
+function CaseDetailView({ caseId, tenantId }: { readonly caseId: string; readonly tenantId: string }) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const timeCtx = useTimeContext();
   const [noteText, setNoteText] = useState('');
   const [transitionModal, setTransitionModal] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useQuery({
-    key: `investigations:${caseId}`,
-    fetcher: () => api.investigations.get(caseId, ''),
+  const { data, isLoading, error, refetch } = useQuery({
+    key: `investigations:${tenantId}:case:${caseId}`,
+    fetcher: () => api.investigations.get(caseId, tenantId),
     staleTime: 20_000,
     enabled: !!caseId,
   });
 
   const addAnnotation = useMutation({
     mutationFn: (note: string) =>
-      api.investigations.addAnnotation(caseId, { tenantId: '', body: note, authorId: 'operator' }),
+      api.investigations.addAnnotation(caseId, { tenantId, body: note, authorId: 'operator' }),
   });
 
   const transitionStatus = useMutation({
     mutationFn: (status: string) =>
       api.investigations.transitionStatus(caseId, {
-        tenantId: '',
+        tenantId,
         status: status as 'open' | 'triage' | 'active' | 'escalated' | 'closed',
         reason: `Status changed to ${status} by operator`,
       }),
   });
 
-  if (isLoading) return <LoadingState lines={8} className="p-6" />;
+  if (isLoading && !data) return <LoadingState lines={8} className="p-6" />;
   if (error) return <ErrorState title="Investigation unavailable" message={error} />;
   if (!data) return <EmptyState title="Case not found" description={`No investigation with ID: ${caseId}`} />;
 
@@ -215,23 +216,23 @@ function CaseDetailView({ caseId }: { caseId: string }) {
 
   async function handleAddNote() {
     if (!noteText.trim()) return;
-    try {
-      await addAnnotation.mutate(noteText.trim());
-      toast.success('Note added');
-      setNoteText('');
-    } catch {
+    if (await addAnnotation.mutate(noteText.trim()) === null) {
       toast.error('Failed to add note');
+      return;
     }
+    toast.success('Note added');
+    setNoteText('');
+    refetch();
   }
 
   async function handleTransition(status: string) {
-    try {
-      await transitionStatus.mutate(status);
-      toast.success(`Case ${status}`);
-      setTransitionModal(null);
-    } catch {
+    if (await transitionStatus.mutate(status) === null) {
       toast.error('Status update failed');
+      return;
     }
+    toast.success(`Case ${status}`);
+    setTransitionModal(null);
+    refetch();
   }
 
   const statusActions: { label: string; status: string; variant: 'danger' | 'primary' }[] = [
@@ -258,7 +259,7 @@ function CaseDetailView({ caseId }: { caseId: string }) {
         </div>
         <PermissionGate requires="canApprove">
           <div className="flex gap-2">
-            {statusActions.map(a => (
+            {statusActions.filter(a => a.status !== d.status && d.status !== 'closed').map(a => (
               <Button key={a.status} variant={a.variant} size="sm" onClick={() => setTransitionModal(a.status)}>
                 {a.label}
               </Button>
@@ -272,8 +273,8 @@ function CaseDetailView({ caseId }: { caseId: string }) {
       {/* Metadata */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { label: 'Created', value: fmtDate(d.created_at, timeCtx) },
-          { label: 'Updated', value: fmtDate(d.updated_at, timeCtx) },
+          { label: 'Created', value: fmtDate(d.createdAt ?? d.created_at, timeCtx) },
+          { label: 'Updated', value: fmtDate(d.updatedAt ?? d.updated_at, timeCtx) },
           { label: 'Assignee', value: fmt(d.assigned_to ?? d.assignee) },
           { label: 'Evidence', value: String(evidence.length) },
         ].map(m => (
@@ -307,8 +308,8 @@ function CaseDetailView({ caseId }: { caseId: string }) {
                 return (
                   <div key={i} className="border border-border-subtle rounded px-3 py-2 text-xs font-mono flex items-center gap-3">
                     <Badge size="sm">{fmt(er.type ?? er.evidence_type)}</Badge>
-                    <span className="text-text-primary flex-1">{fmt(er.description ?? er.summary)}</span>
-                    <span className="text-text-muted">{fmtDate(er.added_at ?? er.created_at, timeCtx)}</span>
+                    <span className="text-text-primary flex-1">{fmt(er.description ?? er.summary ?? er.source)}</span>
+                    <span className="text-text-muted">{fmtDate(er.observedAt ?? er.added_at ?? er.created_at, timeCtx)}</span>
                   </div>
                 );
               })}
@@ -351,7 +352,7 @@ function CaseDetailView({ caseId }: { caseId: string }) {
                 return (
                   <div key={i} className="border border-border-subtle rounded px-3 py-2 text-xs font-mono">
                     <div className="text-text-primary">{fmt(ar.body ?? ar.note ?? ar.text)}</div>
-                    <div className="text-text-muted mt-1">{fmt(ar.author_id ?? ar.annotated_by ?? ar.author)} · {fmtDate(ar.created_at, timeCtx)}</div>
+                    <div className="text-text-muted mt-1">{fmt(ar.authorId ?? ar.author_id ?? ar.annotated_by ?? ar.author)} · {fmtDate(ar.createdAt ?? ar.created_at, timeCtx)}</div>
                   </div>
                 );
               })}
@@ -402,5 +403,9 @@ function CaseDetailView({ caseId }: { caseId: string }) {
 
 export function InvestigationsPage() {
   const { caseId } = useParams<{ caseId?: string }>();
-  return caseId ? <CaseDetailView caseId={caseId} /> : <CaseListView />;
+  return (
+    <ForTenant>
+      {tenantId => (caseId ? <CaseDetailView key={caseId} caseId={caseId} tenantId={tenantId} /> : <CaseListView tenantId={tenantId} />)}
+    </ForTenant>
+  );
 }

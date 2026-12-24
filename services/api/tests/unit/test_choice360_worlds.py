@@ -157,7 +157,8 @@ def test_an_open_option_without_a_price_in_that_currency_cannot_be_replayed(pric
 
 
 def test_a_closed_option_needs_no_price():
-    assert only([*saw("a", "b"), price("a", "90"), refused("no-b", "b"), chose("a"), ran("a")], limit("50"))["state"] == "closed"
+    assert only([*saw("a", "b"), price("a", "90"), refused("no-b", "b", codes=("region_blocked",)), chose("a"), ran("a")],
+                limit("50"))["state"] == "closed"
 
 
 def test_a_decision_that_records_no_spending_is_counted_apart():
@@ -302,3 +303,13 @@ def test_the_latest_price_counts_even_when_it_cannot_be_read():
     facts = [*saw("a", "b"), price("a", "90"), price("b", "40"), spoiled, chose("a"), ran("a")]
     answer = world(facts, limit("50"))
     assert (answer["not_replayable"]["price_not_recorded"], answer["decisions"]) == (1, [])
+
+
+def test_a_refusal_that_gives_no_reason_may_be_a_limit():
+    bought = [*saw("a", "b"), refused("no-b", "b"), price("a", 5), price("b", 50), chose("a"), ran("a")]
+    raised = world(bought, Change("limit", amount=Decimal(100), currency="USD"))
+    assert (raised["counts"]["not_replayable"], raised["not_replayable"]["rule_not_recorded"]) == (1, 1)
+    low = world(bought, Change("limit", amount=Decimal(10), currency="USD"))
+    assert low["counts"]["unchanged"] == 1          # too dear for the new limit either way
+    also = world([*bought, refused("also", "b", policy="region", codes=("region_blocked",))], Change("limit", amount=Decimal(100), currency="USD"))
+    assert also["counts"]["unchanged"] == 1         # another rule stops it anyway

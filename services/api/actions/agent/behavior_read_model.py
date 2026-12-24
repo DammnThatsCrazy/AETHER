@@ -243,6 +243,8 @@ async def load_tenant_facts(
         if not more or not cursor:
             truncated = False
             break
+    if first and last and end is None:
+        last = max(first, last)         # a period that starts after the newest fact ends where it starts
     if not found:
         return TenantFacts([], canonical_utc_timestamp(first) if first else None, canonical_utc_timestamp(last) if last else None, truncated)
     edge = first - _MARGIN

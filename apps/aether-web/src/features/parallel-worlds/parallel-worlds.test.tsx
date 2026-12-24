@@ -27,7 +27,7 @@ const CHOICES = {
 };
 const RECIPE = { recipe_ref: 'a'.repeat(32), saved_at: '2026-03-15T00:00:00Z', window: WORLD.window, asked: ASKED };
 
-let world: () => Response;
+let world: () => Response | Promise<Response>;
 let choices: () => Response;
 let recipes: unknown[];
 let canChange: boolean;
@@ -245,5 +245,16 @@ describe('Parallel Worlds', () => {
     choices = () => HttpResponse.json({ detail: 'no' }, { status: 403 });
     open();
     expect(await screen.findByText(/may not see the agents/i)).toBeVisible();
+  });
+
+  it('does not call the next question gone while it loads', async () => {
+    const user = userEvent.setup();
+    world = () => HttpResponse.json({ detail: 'no' }, { status: 403 });
+    open(RULE);
+    expect(await screen.findByText('This what-if is gone')).toBeVisible();
+    world = () => new Promise<Response>(() => {});
+    await user.selectOptions(screen.getByLabelText('What if'), 'option');
+    await user.type(screen.getByLabelText('Option'), 'copperline{Enter}');
+    expect(screen.queryByText('This what-if is gone')).not.toBeInTheDocument();
   });
 });

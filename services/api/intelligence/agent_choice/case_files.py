@@ -36,7 +36,6 @@ SEALED, OPENED = "choice360.case_file_sealed", "choice360.case_file_opened"
 MAX_FILES = 1000            # per workspace
 MAX_OPEN_RELEASES = 20      # per file
 MAX_LISTED = 50
-_MAX_OPENINGS = 1000
 _PAGE = 200
 _ERASED = "agent_case_file_person"    # the marker of an erased ID, for a file that is being sealed right now
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:?\d\d)?")
@@ -197,7 +196,9 @@ async def seal_of(row: dict[str, Any]) -> Seal:
         logger.warning("case file seal could not be checked (%s)", type(error).__name__)
         return "unchecked"
     if entry is None:
-        return "unchecked"
+        # Another entry for this file means that the row no longer points to its own. Without any, nobody can tell.
+        others = await SecurityAuditEventRepository().count({"tenant_id": row["tenant_id"], "event_type": SEALED, "resource_id": row["id"]})
+        return "changed" if others else "unchecked"
     same = (entry.get("tenant_id"), entry.get("event_type"), entry.get("resource_id"), (entry.get("metadata") or {}).get("digest"))
     return "intact" if same == (row["tenant_id"], SEALED, row["id"], row["digest"]) else "changed"
 
@@ -230,10 +231,12 @@ async def refuse_on_hold(row: dict[str, Any]) -> None:
 
 
 async def remove(row: dict[str, Any]) -> None:
-    # The file first: without it no release of it opens.
-    await CaseFileRepository().delete(row["id"])
-    for release in await releases_of(row):
-        await CaseFileReleaseRepository().delete(release["id"])
+    # The releases first: if one cannot be deleted, the file is still there to be deleted again.
+    for file in (row, None):
+        for release in await releases_of(row):      # again after the file, for one made meanwhile
+            await CaseFileReleaseRepository().delete(release["id"])
+        if file:
+            await CaseFileRepository().delete(file["id"])
 
 
 # ── Releases ─────────────────────────────────────────────────────────────────
@@ -263,9 +266,9 @@ async def withdraw(release_row: dict[str, Any]) -> None:
 
 async def openings(release_row: dict[str, Any]) -> dict[str, Any]:
     """How often it was opened, from the audit log: every opening is there before it shows anything."""
-    entries = await SecurityAuditEventRepository().find_many(filters={
-        "tenant_id": release_row["tenant_id"], "event_type": OPENED, "resource_id": release_row["id"]}, limit=_MAX_OPENINGS)
-    return {"openings": len(entries), "last_opened_at": max((entry["created_at"] for entry in entries), default=None)}
+    about, log = {"tenant_id": release_row["tenant_id"], "event_type": OPENED, "resource_id": release_row["id"]}, SecurityAuditEventRepository()
+    last = await log.find_many(filters=about, limit=1, sort_by="created_at")
+    return {"openings": await log.count(about) if last else 0, "last_opened_at": last[0]["created_at"] if last else None}
 
 
 async def for_outside_person(release_ref: str, *, user_id: str, tenant_id: str) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:

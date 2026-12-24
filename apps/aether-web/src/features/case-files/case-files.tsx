@@ -78,7 +78,7 @@ export function CaseFileView({ fileRef }: { readonly fileRef: string }) {
   const { data: file, error, refetch } = useQuery({ key, fetcher: () => fetchFile(fileRef), staleTime: 0 });
   const [deleted, setDeleted] = useState(false);
   if (deleted) return <p role="status" className="text-sm text-text-primary">The case file and its releases are deleted. <Link className="underline hover:no-underline" to="/case-files">All case files</Link></p>;
-  if (!file) return error ? <ErrorState title="The case file could not be loaded" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={5} />;
+  if (error || !file) return error ? <ErrorState title="The case file could not be loaded" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={5} />;
   if (file === 'gone') return gone;
   return (
     <div className="flex min-w-0 flex-col gap-4 text-sm">
@@ -212,7 +212,7 @@ export function AskFirst({ label, name, question, act, failed, onDone }: {
 export function SharedCaseFileView({ releaseRef }: { readonly releaseRef: string }) {
   const time = useTimeContext();
   const { data, error, refetch } = useQuery<SharedCaseFile | 'gone' | 'broken'>({ key: `shared-case:${releaseRef}`, fetcher: () => fetchShared(releaseRef), staleTime: 0 });
-  if (!data) return error ? <ErrorState title="The case file cannot be shown right now" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={5} />;
+  if (error || !data) return error ? <ErrorState title="The case file cannot be shown right now" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={5} />;
   if (data === 'gone') return gone;
   if (data === 'broken') return <EmptyState title="This file is not shown" description="It was changed after it was sealed. Ask the person who gave you this address." />;
   return (

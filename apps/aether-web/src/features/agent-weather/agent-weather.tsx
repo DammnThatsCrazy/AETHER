@@ -59,7 +59,8 @@ function Agents() {
     <>
       <p role="status" className="sr-only">{waiting ? 'Loading the next answer' : ''}</p>
       <div aria-busy={waiting} className={`flex min-w-0 flex-col gap-6 ${waiting ? 'opacity-60' : ''}`}>
-        {data.front && <OneChange front={data.front} asked={called({ name: params.get('name') ?? '', version: params.get('version') })} loose={params.get('kind') !== 'model' && !params.get('version')} />}
+        {/* An answer that names nothing would be read as one about the version that is still loading. */}
+        {data.front && (data.front.state === 'observed' || !waiting) && <OneChange front={data.front} asked={called({ name: params.get('name') ?? '', version: params.get('version') })} loose={params.get('kind') !== 'model' && !params.get('version')} />}
         <Period data={data} />
         {data.changes.length > 0 && <Changes data={data} />}
         {data.now.length > 0 && <Now data={data} />}

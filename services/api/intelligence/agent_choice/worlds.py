@@ -104,6 +104,12 @@ def _open_after(change: Change, options: list[str], before: list[str], stops: di
         if not any(f.event_type in ECONOMIC_EVENTS or f.action_type == "purchase" for f in group) and not any(map(_by_a_limit, refusals)):
             raise _NoSpending
         prices = _prices(group, change.currency)
+        for name in options:
+            against = [f for target in (name, "*") for f in stops.get(target, ())]
+            if name in left or not against or any(f.policy_reason_codes and not _by_a_limit(f) for f in against):
+                continue
+            if name not in prices or prices[name] <= change.amount:
+                raise _Unrecorded("rule_not_recorded")      # no reason is given, so it could be the limit
         if any(name not in prices for name in left):
             raise _Unrecorded("price_not_recorded")
         return [name for name in left if prices[name] <= change.amount]

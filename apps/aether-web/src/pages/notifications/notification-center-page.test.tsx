@@ -40,4 +40,14 @@ describe('NotificationCenterPage', () => {
     expect(screen.getByRole('link', { name: 'Open the decision' })).not.toHaveAttribute('target');
     expect(screen.getByText(/Not known: why\./)).toHaveClass('text-text-secondary');
   });
+
+  it('names every control and the page itself', () => {
+    render(<MemoryRouter><ToastProvider><NotificationCenterPage /></ToastProvider></MemoryRouter>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Notification Center' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Unread only' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show archived' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive: Export ready' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('degraded')).not.toBeInTheDocument();
+  });
 });

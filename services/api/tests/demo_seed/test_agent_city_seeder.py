@@ -230,3 +230,21 @@ async def test_a_seed_that_would_vanish_with_the_command_is_refused(monkeypatch)
     monkeypatch.delenv("AETHER_ALLOW_INMEMORY_SEED")
     with pytest.raises(SeedSafetyError, match="DATABASE_URL"):
         await seeder().seed(PASSWORD)
+
+
+async def test_reset_removes_what_visitors_made_and_no_row_of_another_workspace():
+    from intelligence.agent_choice.case_files import CaseFileRepository
+    from intelligence.agent_choice.world_recipes import WorldRecipeRepository
+    from repositories.repos import APIKeyRepository
+
+    await seeder().seed(PASSWORD)
+    (taken, *_) = await population_repo.find_many(filters={"tenant_id": PAYMENT_TENANT})
+    await population_repo.delete(taken["id"])
+    await population_repo.insert(taken["id"], {**taken, "tenant_id": "real"})
+    for repo in (APIKeyRepository(), CaseFileRepository(), WorldRecipeRepository()):
+        for tenant in (PAYMENT_TENANT, "real"):
+            await repo.insert(f"{repo.table_name}-{tenant}", {"tenant_id": tenant})
+    await seeder().reset(CONFIRMATION)
+    assert await population_repo.find_by_id(taken["id"])
+    for repo in (APIKeyRepository(), CaseFileRepository(), WorldRecipeRepository()):
+        assert [row["tenant_id"] for row in await repo.find_many(limit=10)] == ["real"]

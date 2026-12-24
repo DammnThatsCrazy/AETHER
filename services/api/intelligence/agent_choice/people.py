@@ -30,6 +30,7 @@ _NAMED_KINDS = frozenset({PopulationType.SEGMENT.value, PopulationType.COHORT.va
 _PERSON_TYPES = frozenset({"user", "person", "human"})
 _AROUND = timedelta(days=1)
 _MAX_EVENTS = 50
+_MAX_READ = 2000         # of the two days around the decision
 _MAX_MEMBERS = 10_000
 
 
@@ -129,7 +130,9 @@ async def person_journey(tenant_id: str, person_ref: Optional[str], *, may_read:
             return _journey("not_shared")
     rows = await AnalyticsRepository(get_cache()).query_events(tenant_id, {
         "canonical_entity_id": person_ref, "start_date": (moment - _AROUND).isoformat(),
-        "end_date": (moment + _AROUND).isoformat()}, limit=_MAX_EVENTS + 1)
-    events = sorted(({"kind": str(row.get("event_type") or "event"), "at": str(row["occurred_at"])}
-                     for row in rows[:_MAX_EVENTS]), key=lambda event: event["at"])
+        "end_date": (moment + _AROUND).isoformat()}, limit=_MAX_READ)
+    # When there are too many, those nearest to the decision stay.
+    near = sorted(rows, key=lambda row: abs((coerce_utc_lenient(row["occurred_at"]) or moment + _AROUND) - moment))[:_MAX_EVENTS]
+    events = sorted(({"kind": str(row.get("event_type") or "event"), "at": str(row["occurred_at"])} for row in near),
+                    key=lambda event: event["at"])
     return _journey("shown", events, len(rows) > _MAX_EVENTS)

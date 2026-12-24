@@ -324,10 +324,13 @@ def test_the_person_cannot_be_released_above_the_ceiling(app):
 
 
 @pytest.mark.parametrize("change, refusal", [
-    ({"digest": "0" * 64}, (409, "seal_broken")), ({"audit_event_id": "gone"}, (503, "seal_unchecked"))])
+    ({"digest": "0" * 64}, (409, "seal_broken")), ({"audit_event_id": "gone"}, (409, "seal_broken")), (None, (503, "seal_unchecked"))])
 def test_an_outside_person_never_sees_a_file_whose_seal_does_not_check(app, change, refusal):
     ref, shared = released(app)
-    run(FILE().update(ref, change))
+    if change is None:
+        run(SecurityAuditEventRepository().delete(run(FILE().find_by_id(ref))["audit_event_id"]))
+    else:
+        run(FILE().update(ref, change))
     outsider(app)
     assert code(app.get(f"{SHARED}/{shared}")) == refusal
 
@@ -544,3 +547,37 @@ def test_a_legal_hold_on_a_release_keeps_the_file(app, monkeypatch):
     monkeypatch.setattr(StorageLifecycle, "active_hold", active_hold)
     assert code(app.delete(f"{FILES}/{ref}")) == (409, "legal_hold")
     assert run(RELEASE().find_by_id(shared)) is not None
+
+
+def test_a_forged_file_that_names_no_audit_entry_is_still_caught(app):
+    ref = sealed(app)
+    content = run(FILE().find_by_id(ref))["content"].replace('"a"', '"b"')
+    run(FILE().update(ref, {"content": content, "digest": case_files.digest_of(content), "audit_event_id": "nowhere"}))
+    assert app.get(f"{FILES}/{ref}").json()["seal"] == "changed"
+
+
+def test_every_opening_is_counted(app, monkeypatch):
+    ref, shared = released(app)
+    monkeypatch.setattr(case_files, "_MAX_OPENINGS", 2, raising=False)
+    outsider(app)
+    for _ in range(4):
+        assert app.get(f"{SHARED}/{shared}").status_code == 200
+    owner(app)
+    (one,) = app.get(f"{FILES}/{ref}").json()["releases"]
+    assert one["openings"] == 4 and one["last_opened_at"] == max(event["created_at"] for event in events(case_files.OPENED))
+
+
+def test_a_deletion_that_stops_leaves_no_release_without_its_file(app, monkeypatch):
+    ref, shared = released(app)
+    real = RELEASE.delete
+
+    async def stuck(self, record_id):
+        raise OSError("no store")
+
+    monkeypatch.setattr(RELEASE, "delete", stuck)
+    with pytest.raises(OSError):
+        run(case_files.remove(run(FILE().find_by_id(ref))))
+    assert run(FILE().find_by_id(ref))              # so that it can be deleted again
+    monkeypatch.setattr(RELEASE, "delete", real)
+    run(case_files.remove(run(FILE().find_by_id(ref))))
+    assert run(FILE().find_by_id(ref)) is None and run(RELEASE().find_by_id(shared)) is None

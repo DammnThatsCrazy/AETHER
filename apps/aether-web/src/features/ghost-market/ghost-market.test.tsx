@@ -209,4 +209,9 @@ describe('Ghost Market', () => {
     await userEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
     expect(await screen.findByText('No agent decision is recorded yet')).toBeVisible();
   });
+
+  it('keeps the agent and the period when an option is opened', async () => {
+    open('/explore?view=ghosts&agent=buyer&from=2026-03-01T00%3A00%3A00Z&kind=blocked');
+    expect(within((await rowsOf('Options'))[0]!).getAllByRole('link')[0]).toHaveAttribute('href', '/explore?view=ghosts&option=brightforge&agent=buyer&from=2026-03-01T00%3A00%3A00Z');
+  });
 });

@@ -321,3 +321,38 @@ def test_a_frame_shows_nothing_when_the_rule_cannot_be_read(client, facts, monke
 
     monkeypatch.setattr(people.PeopleRuleRepository, "find_by_id", broken)
     assert {slot["state"] for slot in slots(frame(client)).values()} == {"degraded"}
+
+
+def test_a_long_journey_keeps_what_was_nearest_to_the_decision(full):
+    did("just_before", "2026-12-10T10:00:30.000000Z")
+    for minute in range(55):
+        did("much_later", f"2026-12-10T20:{minute:02d}.000000Z".replace("20:", "20:00:"))
+    journey = read(full, "full").json()["journey"]
+    assert (len(journey["events"]), journey["truncated"]) == (50, True)
+    assert [event["kind"] for event in journey["events"]][:2] == ["order_opened", "just_before"]
+
+
+def test_a_rule_change_that_was_not_saved_is_logged_as_failed(client, facts, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise OSError("no store")
+
+    act_as(client, permissions=ADMIN)
+    monkeypatch.setattr(people, "save_people_rules", broken)
+    answer = client.put(RULES, json={"ceiling": "full", "group_floor": 5})
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (503, "people_rule_not_saved")
+    from governance.security.repositories import SecurityAuditEventRepository
+    rows = run(SecurityAuditEventRepository().find_many(filters={"tenant_id": "t-1", "event_type": "choice360.people_rule_changed"}, limit=10))
+    assert sorted(row["outcome"] for row in rows) == ["allowed", "failed"]
+
+
+def test_an_agents_decision_needs_the_right_to_read_people(client, facts, monkeypatch):
+    from actions.agent import deployment_routes
+
+    client.app.include_router(deployment_routes.lineage_router)
+    act_as(client, permissions=["read", "agent:manage"])
+    path = next(route.path for route in deployment_routes.lineage_router.routes if route.path.endswith("/decisions/{decision_id}"))
+    path = path.replace("{agent_ref}", BOT).replace("{decision_id}", "d-1")
+    assert client.get(path).status_code == 200 and "sam" in client.get(path).text
+    hide_people(monkeypatch)
+    answer = client.get(path)
+    assert answer.status_code == 403 and "sam" not in answer.text

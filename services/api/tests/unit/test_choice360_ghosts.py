@@ -440,3 +440,25 @@ def test_older_work_is_looked_up_by_agent_run_and_reference(monkeypatch):
         row("t-1", 1, "d-1"), row("t-1", 5, "d-1", run="r-2"), row("t-1", 9, "d-2"), row("other", 1, "d-2"), row("t-1", 2), row("t-1", 3, "d-3", "t-2")])))
     look = AnalyticsRepository(None).agent_work_before("t-1", datetime(2026, 3, 5, tzinfo=timezone.utc), decisions=["d-1", "d-2"], tasks=["t-1", "t-2"])
     assert asyncio.run(look) == {("bot", "r-1", "d-1"), ("bot", "r-1", "t-1")}
+
+
+# ── Small corrections ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("again", [{"run": "run-2"}, {"run": "run-2", "agent": "other"}])
+def test_a_task_that_a_later_run_completed_is_not_empty_ground(again):
+    task = {"task_ref": "t-1"}
+    failed = [*saw("a", **task), chose("a", **task), ended("failed")]
+    assert market([*failed, *saw("a", decision="d-2", minute=11, **again, **task), ended("completed", 15, **again)])["empty_ground"]["groups"] == []
+    earlier = market([*failed, *saw("a", decision="d-2", minute=1, **again, **task), ended("completed", 2, **again)])["empty_ground"]
+    assert earlier["failed"] == 1                   # it failed after that, so nothing covers it
+
+
+def test_a_refusal_of_an_option_that_is_not_listed_blocks_no_other():
+    unlisted = rule("z")
+    assert "b" not in {g["option"] for g in market([*saw("a", "b"), unlisted])["ghosts"]}
+    assert found([*saw("a", "b"), unlisted, chose("a", 4), ran("a", minute=5)]) == {"b": ("passed_over", None, "a")}
+
+
+def test_a_window_that_starts_after_the_newest_fact_does_not_end_before_it(monkeypatch):
+    got = read(Silver(["2026-03-08T12:00:00Z"]), monkeypatch, start="2026-03-20T00:00:00Z")
+    assert (got.start, got.end) == ("2026-03-20T00:00:00.000000Z", "2026-03-20T00:00:00.000000Z") and got.facts == []

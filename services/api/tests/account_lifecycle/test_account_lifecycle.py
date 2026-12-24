@@ -209,3 +209,28 @@ async def test_completed_offboarding_issues_a_ledgered_receipt():
 
     tampered = dict(manifest, fully_erased=True)
     assert receipt_digest(tampered) != receipt["sha256"]
+
+
+@pytest.mark.asyncio
+async def test_closing_a_workspace_erases_its_case_files_releases_and_what_ifs():
+    from intelligence.agent_choice.case_files import CaseFileReleaseRepository, CaseFileRepository
+    from intelligence.agent_choice.world_recipes import WorldRecipeRepository
+
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    await principal()
+    repos = (CaseFileRepository(), CaseFileReleaseRepository(), WorldRecipeRepository())
+    for repo in repos:
+        assert TENANT_SCOPED_REPOSITORY_REGISTRY[repo.table_name] == "agent_choice_records"
+        for tenant in ("tenant-a", "tenant-b"):
+            await repo.insert(f"{repo.table_name}-{tenant}", {"tenant_id": tenant})
+    service = AccountLifecycleService(now_factory=lambda: start)
+    workflow = await service.request_deletion(
+        tenant_id="tenant-a", actor_id="user-a", idempotency_key="files", reauth_evidence=evidence(start))
+    # A closing that began before this domain existed gets it too.
+    stored = await service._workflow_repo.find_by_request_id(workflow["id"])
+    stored["storage_results"]["domains"].pop("agent_choice_records")
+    await service._workflow_repo.update_request(workflow["id"], {"storage_results": stored["storage_results"]})
+    done = await service.process_retry(workflow["id"], tenant_id="tenant-a", now=start + timedelta(days=31))
+    assert done["erasure_manifest"]["domains"]["agent_choice_records"]["records_affected"] == 3
+    for repo in repos:
+        assert [row["tenant_id"] for row in await repo.find_many(limit=10)] == ["tenant-b"]

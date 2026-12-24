@@ -18,7 +18,7 @@ from actions.agent_sessions.store import AgentSessionStore
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
 from intelligence.agent_choice.ghost_routes import Name, read_facts
-from intelligence.agent_choice.held import works
+from intelligence.agent_choice.held import left_out, works
 from intelligence.agent_choice.leaderboard import board, effort, session_effort
 from intelligence.agent_choice.rewind import echoes, rewind
 from intelligence.agent_choice.routes import refuse
@@ -60,7 +60,7 @@ async def _held(request: Request, start: Optional[datetime], end: Optional[datet
 
     def work() -> tuple[dict[str, Any], dict[str, Any]]:
         made = works(read.facts, read.start, read.end, earlier=read.earlier, begun=read.begun, as_of=_now())
-        return board(made), effort(made)
+        return board(made), {"effort": effort(made), "began_earlier": left_out(read.facts, read.start, read.end, made)}
 
     return read, *await asyncio.to_thread(work)
 
@@ -68,14 +68,14 @@ async def _held(request: Request, start: Optional[datetime], end: Optional[datet
 @router.get("/leaderboard")
 async def read_leaderboard(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
     read, ranked, returned = await _held(request, start, end)
-    return _answer(read, {**ranked, "effort": returned})
+    return _answer(read, {**ranked, **returned})
 
 
 @router.get("/held")
 async def read_held(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
     """The same answer as the leaderboard, with the ranking under ``board``."""
     read, ranked, returned = await _held(request, start, end)
-    return _answer(read, {"board": ranked, "effort": returned})
+    return _answer(read, {"board": ranked, **returned})
 
 
 @router.get("/leaderboard/sessions")

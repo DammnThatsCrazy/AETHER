@@ -58,3 +58,9 @@ def test_the_route_is_mounted_behind_choice360():
     source = open(held_routes.__file__.replace("intelligence/agent_choice/held_routes.py", "main.py")).read()
     block = source[source.index("if settings.choice360.enabled:"):source.index("if settings.agent_city.enabled:")]
     assert "held_routes import router" in block
+
+
+def test_it_says_how_much_work_began_too_early(monkeypatch):
+    client, _ = _client(monkeypatch)
+    monkeypatch.setattr(held_routes, "left_out", lambda facts, start, end, made: 4)
+    assert client.get("/v1/choice360/held").json()["began_earlier"] == client.get("/v1/choice360/leaderboard").json()["began_earlier"] == 4
