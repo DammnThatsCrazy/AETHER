@@ -5238,23 +5238,26 @@ recorded as independent counts as earned. A gap gives `unknown` with its reason.
 |---|---|---|
 | GET | `/v1/work-evidence/economics/reference` | `analytics`. Record kinds, gap codes, samples and what each payment standard can and cannot show |
 | GET | `/v1/work-evidence/economics/overview` | `analytics`. Every scope by period: money by source, costs by kind, the answer and its gaps |
-| GET | `/v1/work-evidence/economics/lenses/{operator\|seller\|buyer}?scope=` | `analytics`. One scope for a team that runs agents, a seller, or a buyer |
-| GET | `/v1/work-evidence/economics/explain?operation=` | `analytics`. The trail behind one amount: authority, account, order, payer, reports and refunds |
+| GET | `/v1/work-evidence/economics/lenses/{operator\|seller\|buyer\|platform}?scope=` | `analytics`. One scope for a team that runs agents, a seller, a buyer, or a wallet platform. `operator` has the earned cost ratio and a stricter checklist. `platform` names permissions that ended and are still open on an account |
+| GET | `/v1/work-evidence/economics/explain?operation=` | `analytics`. The trail behind one amount: authority, account, order, payer, reports, refunds and who chose it |
 | GET | `/v1/work-evidence/economics/next-evidence?scope=` | `analytics`. The missing records that would settle the most, each with what every answer would lead to |
 | POST | `/v1/work-evidence/economics/stress` | `analytics`. Up to 10 changes (`lose_payer`, `sponsor_leaves`, `cost_change`, `receipts_change`, `supplier_change`). Stores nothing |
 | GET | `/v1/work-evidence/economics/compare?scope=&then=` | `analytics`. The answer as known then and now, and the records that changed it |
-| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits, balances, credits and bills; roles on each account; patterns for a person to review |
+| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review |
+| GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |
 | GET | `/v1/work-evidence/economics/agents/{agent_ref}`, `.../tasks/{task_ref}`, `.../cases/{case_id}` | `analytics`. The records that name this exact agent, task or case |
 | GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
 | POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict` |
+| POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. After the first stored run, the daily worker repeats it |
 | POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
 | GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once) |
 | GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |
 | POST | `/v1/work-evidence/economics/export/signed` | `admin` and a named user. Signed totals for an organization or group, for one reader and purpose. No person or customer is named |
 | GET | `/v1/work-evidence/economics/casebook`, `.../casebook/{shared-wallet\|cross-chain}` | `analytics`. Two worked examples |
-| POST | `/v1/work-evidence/economics/sources/compare` | `analytics`. LayerZero packets against Dune rows. Stores nothing |
+| POST | `/v1/work-evidence/economics/sources/compare` | `analytics`. LayerZero packets against Dune rows, sent as `dune` or named by `source_tag` from a run this tenant already landed. Stores nothing |
 | GET, POST | `/v1/work-evidence/economics/pilot`, `.../pilot/{gates\|scorecard}` | `analytics`. Study questions, controls and release gates. Approves nothing |
-| GET | `/v1/work-evidence/economics/diagnostics` | `analytics`. Counts and codes only. Kyber reads this one for an open tenant |
+| GET | `/v1/work-evidence/economics/diagnostics` | `analytics`. Counts and codes only, with reporting delay, quiet sources and how many kept results still match. Kyber reads this one for an open tenant |
 
 ## Trading observability (WO-18)
 
