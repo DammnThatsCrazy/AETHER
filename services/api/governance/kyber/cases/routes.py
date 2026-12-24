@@ -136,7 +136,7 @@ def _author(context: KyberAccessContext) -> str:
 def _as(tenant_id: str, permission: str, author: Optional[str]) -> Any:
     """The request a tenant's own handler reads: this tenant, this one permission."""
     tenant = TenantContext(tenant_id=tenant_id, user_id=author, role=Role.VIEWER, permissions=[permission])
-    return SimpleNamespace(state=SimpleNamespace(tenant=tenant), headers={})
+    return SimpleNamespace(state=SimpleNamespace(tenant=tenant, kyber_operator=True), headers={})
 
 
 async def _answer(

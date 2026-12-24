@@ -676,6 +676,8 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261224_agent_session_erasures` creates `agent_session_erasures` (one hashed
   ID per agent session erased on request, and no other detail). It only stops the
   same file from being imported again.
+- `20261225_cis_hold_by_kyber` adds `held_by_kyber` to `cis_quarantine_records`,
+  so a change Kyber put on hold is released only by Kyber.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

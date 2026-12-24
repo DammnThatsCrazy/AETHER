@@ -39,6 +39,11 @@ def _require_tenant(request: Request) -> str:
     return tenant.tenant_id
 
 
+def _from_kyber(request: Request) -> bool:
+    """Whether Kyber's own route is asking. Only the server sets this, never a client."""
+    return getattr(request.state, "kyber_operator", False) is True
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Pydantic models
 # ─────────────────────────────────────────────────────────────────────────────
@@ -181,7 +186,10 @@ async def quarantine_mutation(
     mutation_id: str,
     body: QuarantineRequest,
 ) -> dict[str, Any]:
-    """Manually quarantine a mutation. A key may hold a change; only a person releases it."""
+    """Manually quarantine a mutation. A key may hold a change; only a person releases it.
+
+    A change Kyber holds stays Kyber's to release, whoever holds it again.
+    """
     tenant_id = _require_tenant(request)
     request.state.tenant.require_permission("write")
     reviewer_id = getattr(request.state.tenant, "user_id", "operator") or "operator"
@@ -191,8 +199,9 @@ async def quarantine_mutation(
         if pool:
             held = await pool.fetchrow(
                 "UPDATE cis_quarantine_records SET status='quarantined', "
-                "resolved_at=NULL WHERE mutation_id=$1 AND tenant_id=$2 RETURNING mutation_id",
-                mutation_id, tenant_id,
+                "resolved_at=NULL, held_by_kyber=(held_by_kyber OR $1) "
+                "WHERE mutation_id=$2 AND tenant_id=$3 RETURNING mutation_id",
+                _from_kyber(request), mutation_id, tenant_id,
             )
             if held is None:
                 raise HTTPException(status_code=404, detail="Mutation not found")
@@ -219,6 +228,7 @@ async def approve_mutation(
     """Approve a quarantined mutation, as a signed-in person with ``agent:approve``.
 
     Only one still quarantined: 409 for any other, such as one already refused.
+    One that Kyber holds is released only from Kyber: 403 here.
 
     A key or an agent could otherwise release the change it made itself.
     """
@@ -248,9 +258,10 @@ async def approve_mutation(
             async with pool.acquire() as conn, conn.transaction():
                 released = await conn.fetchrow(
                     "UPDATE cis_quarantine_records SET status='released', "
-                    "resolved_at=now(), resolved_by=$1, resolution_reason=$2 "
-                    "WHERE mutation_id=$3 AND tenant_id=$4 AND status='quarantined' RETURNING mutation_id",
-                    reviewer_id, body.reason, mutation_id, tenant_id,
+                    "resolved_at=now(), resolved_by=$1, resolution_reason=$2, held_by_kyber=FALSE "
+                    "WHERE (NOT held_by_kyber OR $3) AND mutation_id=$4 AND tenant_id=$5 "
+                    "AND status='quarantined' RETURNING mutation_id",
+                    reviewer_id, body.reason, _from_kyber(request), mutation_id, tenant_id,
                 )
                 if released is not None:
                     await conn.execute(
@@ -261,10 +272,12 @@ async def approve_mutation(
                     )
                     await get_producer().publish(event)
             if released is None:
-                await get_mutation(request, mutation_id)
+                found = await get_mutation(request, mutation_id)
+                if found["status"] == "quarantined" and found.get("held_by_kyber"):
+                    raise ForbiddenError("Kyber is holding this change, so only Kyber can release it")
                 raise ConflictError("This change is not being held")
         return {"mutation_id": mutation_id, "status": "approved"}
-    except (HTTPException, ConflictError):
+    except (HTTPException, ConflictError, ForbiddenError):
         raise
     except Exception as e:
         logger.error(f"POST /v1/cis/mutations/{mutation_id}/approve failed: {e}")
