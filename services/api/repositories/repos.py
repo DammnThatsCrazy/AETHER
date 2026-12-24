@@ -2488,9 +2488,16 @@ class _SessionStore(BaseRepository):
             "session_id": event["session_id"],
             "last_event_type": event.get("event_type"),
         }
-        for key in ("user_id", "anonymous_id"):
+        for key in ("user_id", "anonymous_id", "device_timezone"):
             if event.get(key):
                 fields[key] = event[key]
+        # The session's latest platform and device, so a session list read
+        # from rollups shows what an event-sampled one did.
+        props = event.get("properties") if isinstance(event.get("properties"), dict) else {}
+        for key in ("platform", "device_id"):
+            value = event.get(key) or props.get(key)
+            if isinstance(value, str) and value:
+                fields[key] = value[:256]
         return fields
 
     @staticmethod

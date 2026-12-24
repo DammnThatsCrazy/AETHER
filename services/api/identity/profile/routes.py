@@ -21,7 +21,7 @@ Endpoints:
     GET /v1/profile/{user_id}/pnl                         Realized + unrealized PNL
     GET /v1/profile/{user_id}/trading-profile             On-chain trading behavior
     GET /v1/profile/{user_id}/location-history            City-level location history
-    GET /v1/profile/{user_id}/temporal-heatmap            24x7 activity heatmap + streaks
+    GET /v1/profile/{user_id}/temporal-heatmap            weekday x hour activity, local + UTC
     GET /v1/profile/{user_id}/social-intelligence         Cross-platform social aggregation
     GET /v1/profile/{user_id}/journey-economics           Per-journey ROAS/CPA/LTV/retarget
     GET /v1/profile/{user_id}/device-performance          Conversion rate per device type
@@ -1148,7 +1148,7 @@ async def get_temporal_heatmap(
     window: str = Query(default="30d"),
     intel: IntelligenceAggregator = Depends(_get_intel_agg),
 ):
-    """24x7 activity density matrix + streak data in entity's primary timezone."""
+    """Weekday x hour activity in the subject's local time (each session's device zone) and in UTC, windowed on activity time."""
     tenant = request.state.tenant
     tenant.require_permission("read")
     _validate_window(window)

@@ -183,6 +183,7 @@ class IntelligenceAggregator:
         web3_daily_metrics_repo=None,
         governance_repo=None,
         consent_repo=None,
+        analytics_repo=None,
     ) -> None:
         # Lazy-import lake/repos so callers that inject their own collaborators
         # (e.g. tests) don't need FastAPI installed.
@@ -229,6 +230,19 @@ class IntelligenceAggregator:
         self._web3_metrics = web3_daily_metrics_repo if web3_daily_metrics_repo is not None else _gwdm
         self._governance = governance_repo if governance_repo is not None else _gg
         self._consent = consent_repo
+        self._analytics = analytics_repo
+
+    def _analytics_repo(self):
+        """The analytics store the session rollups live in (lazily, as the routes do)."""
+        if self._analytics is None:
+            try:
+                from dependencies.providers import get_cache
+                from repositories.repos import AnalyticsRepository
+
+                self._analytics = AnalyticsRepository(get_cache())
+            except Exception:  # noqa: BLE001 - no store means sessions are unavailable
+                return None
+        return self._analytics
 
     async def tier(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """Entity tier (Whale/Shark/Dolphin/Fish/Shrimp) + percentile rank."""
@@ -355,27 +369,63 @@ class IntelligenceAggregator:
         return _envelope(entity_id, tenant_id, "location_history", window, items, summary, ["gold_location_history"], limit=limit)
 
     async def temporal_heatmap(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
-        """24x7 activity density matrix + streak data."""
+        """Weekday x hour activity, in the subject's local time and in UTC.
+
+        Read from the profile's analytics session rollups: windowed on when
+        the activity happened, counted in event volume, and bucketed in each
+        session's device zone (see ``identity.profile.session_activity``).
+        When no session can be read, the older Gold place-observation counts
+        are returned, labelled as such: they are lifetime UTC counts of
+        recorded place observations, so no window applies to them.
+        """
+        from datetime import datetime as _dt
+
+        from identity.profile.session_activity import activity_heatmap, read_entity_sessions
+
         cutoff = _window_cutoff(window)
-        rows = _filter((await _safe("temporal_heatmap", self._temporal_heatmap.get_metrics(entity_id, tenant_id=tenant_id))).value_or([]), tenant_id, cutoff)
+        since = _dt.fromisoformat(cutoff) if cutoff else None
+        read = await read_entity_sessions(self._analytics_repo(), tenant_id, entity_id, since=since)
+        if read.available and read.user_id_count:
+            items, summary = activity_heatmap(read.rows)
+            summary.update({
+                "window_basis": "activity_time",
+                "complete": not read.truncated,
+                "data_points": len(items),
+            })
+            return _envelope(entity_id, tenant_id, "temporal_heatmap", window, items, summary, ["analytics_sessions"])
+
+        rows = _filter((await _safe("temporal_heatmap", self._temporal_heatmap.get_metrics(entity_id, tenant_id=tenant_id))).value_or([]), tenant_id, None)
         items = []
+        hour_totals: dict[int, int] = {}
         for r in rows:
             v, d = _val(r), _dims(r)
-            if isinstance(v, dict) and v:
-                items.append({**v, "computed_at": r.get("materialized_at")})
-            else:
-                items.append({
-                    "day_of_week": d.get("day_of_week"),
-                    "hour_utc": d.get("hour_utc"),
-                    "activity_count": d.get("activity_count", 0),
-                    # The subject's zone when the producer recorded one; null
-                    # means unknown, never an assumed UTC (hours are hour_utc).
-                    "timezone": d.get("timezone") or None,
-                    "streak_days": d.get("streak_days"),
-                    "computed_at": r.get("materialized_at"),
-                })
-        peak_hour = max(items, key=lambda x: x.get("activity_count") or 0).get("hour_utc") if items else None
-        summary = {"data_points": len(items), "peak_hour_utc": peak_hour}
+            src = v if isinstance(v, dict) and v else d
+            hour = src.get("hour_utc", d.get("hour_utc"))
+            count = src.get("activity_count", d.get("activity_count", 0)) or 0
+            items.append({
+                "basis": "utc",
+                "day_of_week": src.get("day_of_week", d.get("day_of_week")),
+                "hour": hour,
+                "activity_count": count,
+                "computed_at": r.get("materialized_at"),
+            })
+            if isinstance(hour, int) and isinstance(count, (int, float)):
+                hour_totals[hour] = hour_totals.get(hour, 0) + count
+        best = max(hour_totals.values()) if hour_totals else None
+        summary = {
+            "measure": "recorded_place_observations",
+            "sample_size": sum(hour_totals.values()),
+            "data_points": len(items),
+            "peak_hour_utc": min(h for h, c in hour_totals.items() if c == best) if hour_totals else None,
+            "peak_hour_local": None,
+            "timezone": None,
+            "timezone_known": False,
+            "aggregation_basis": "utc",
+            # Lifetime counters: the requested window cannot be applied.
+            "window_basis": "lifetime_not_windowed",
+            "complete": False,
+            "sessions_unavailable_reason": read.reason or "no_sdk_user_ids",
+        }
         return _envelope(entity_id, tenant_id, "temporal_heatmap", window, items, summary, ["gold_temporal_heatmap"])
 
     async def social_intelligence(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:

@@ -425,8 +425,54 @@ class Profile360Aggregator:
         return _envelope(entity_id, tenant_id, "wallets", items, summary, limit, ["entity_wallets"])
 
     async def sessions(self, entity_id: str, tenant_id: str, limit: int = 100) -> dict:
-        # Sessions live on the analytics event stream and on the identity
-        # graph as Session vertices. We read both and merge by session_id.
+        """The profile's most recently active sessions, ``limit`` sessions deep.
+
+        Read from the analytics session rollups of every SDK user id that
+        resolves to the profile, so ``limit`` counts sessions, not events. If
+        no rollup can be read, falls back to grouping a sample of events, and
+        says so in ``summary.basis``.
+        """
+        from identity.profile.session_activity import read_entity_sessions
+
+        read = await read_entity_sessions(self._analytics, tenant_id, entity_id)
+        if read.available and read.rows:
+            items = []
+            for row in read.rows[:limit]:
+                sid = str(row.get("session_id") or row.get("id"))
+                platform = row.get("platform")
+                device = row.get("device_id")
+                items.append({
+                    "id": sid,
+                    "session_id": sid,
+                    "type": "session",
+                    "displayLabel": sid,
+                    "eventCount": int(row.get("event_count") or 0),
+                    "pageViews": int(row.get("page_views") or 0),
+                    "durationSeconds": row.get("duration"),
+                    "platform": platform,
+                    "platforms": [platform] if platform else [],
+                    "devices": [device] if device else [],
+                    "userAgents": [],
+                    "deviceTimezone": row.get("device_timezone"),
+                    "started_at": row.get("first_seen_at"),
+                    "ended_at": row.get("last_seen_at"),
+                    "timestamps": {
+                        "firstSeen": row.get("first_seen_at"),
+                        "lastSeen": row.get("last_seen_at"),
+                    },
+                    "metadata": {},
+                    "links": {"timeline": f"/v1/profile/{entity_id}/timeline?session_id={sid}"},
+                })
+            summary = {
+                "session_count": len(read.rows),
+                "returned": len(items),
+                "total_events": sum(int(r.get("event_count") or 0) for r in read.rows),
+                "basis": "session_rollups",
+                "complete": not read.truncated,
+            }
+            return _envelope(entity_id, tenant_id, "sessions", items, summary, limit, ["analytics_sessions"])
+
+        # Fallback: group a bounded sample of the profile's events.
         events: list[dict] = []
         if self._analytics is not None:
             events = (await _safe("sessions.analytics", self._analytics.query_events(
@@ -489,6 +535,11 @@ class Profile360Aggregator:
         summary = {
             "session_count": len(items),
             "total_events": sum(i["eventCount"] for i in items),
+            # Grouped from at most ``limit`` events: sessions and their
+            # durations can be cut off, so this is never reported complete.
+            "basis": "event_sample",
+            "complete": len(events) < limit,
+            "sessions_unavailable_reason": read.reason,
         }
         return _envelope(entity_id, tenant_id, "sessions", items, summary, limit, ["analytics_events"])
 
