@@ -1,6 +1,6 @@
 """Reads about what became of agents' work, mounted only behind ``CHOICE360_ENABLED``.
 
-``GET /v1/choice360/leaderboard``, ``/rewind`` and ``/echoes`` need ``agent:manage`` and read the
+``GET /v1/choice360/leaderboard`` (and ``/held``, the same answer), ``/rewind`` and ``/echoes`` need ``agent:manage`` and read the
 workspace's own tracked agents. ``GET /v1/choice360/leaderboard/sessions`` reads the signed-in
 person's own imported sessions, whose files do not say whether work was accepted. All only read.
 """
@@ -55,15 +55,27 @@ def _answer(read: TenantFacts, found: dict[str, Any]) -> dict[str, Any]:
     return {"window": {"start": read.start, "end": read.end}, "source_truncated": read.truncated, "trust": "reported_not_verified", **found}
 
 
-@router.get("/leaderboard")
-async def read_leaderboard(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
+async def _held(request: Request, start: Optional[datetime], end: Optional[datetime]) -> tuple[TenantFacts, dict[str, Any], dict[str, Any]]:
     read = await read_facts(request, start, end, whole_tasks=True)
 
-    def work() -> dict[str, Any]:
+    def work() -> tuple[dict[str, Any], dict[str, Any]]:
         made = works(read.facts, read.start, read.end, earlier=read.earlier, begun=read.begun, as_of=_now())
-        return {**board(made), "effort": effort(made)}
+        return board(made), effort(made)
 
-    return _answer(read, await asyncio.to_thread(work))
+    return read, *await asyncio.to_thread(work)
+
+
+@router.get("/leaderboard")
+async def read_leaderboard(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
+    read, ranked, returned = await _held(request, start, end)
+    return _answer(read, {**ranked, "effort": returned})
+
+
+@router.get("/held")
+async def read_held(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
+    """The same answer as the leaderboard, with the ranking under ``board``."""
+    read, ranked, returned = await _held(request, start, end)
+    return _answer(read, {"board": ranked, "effort": returned})
 
 
 @router.get("/leaderboard/sessions")

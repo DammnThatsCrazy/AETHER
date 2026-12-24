@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:3fbe227dec6f7556b1b04af4765c85acd041c62040898e40fc51a5ee6d52369d"
+  "services/api/intelligence/": "sha256:a9dd466b022531e1c047cba33d36db16168f96cfaf873c65e59b24258941b93a"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:7a3bde8a3602127433ff191f9c5122ff23a07ff53d54f482e67a4e66a008330f"
@@ -5767,6 +5767,7 @@ Behind the same `CHOICE360_ENABLED`. All four routes only read. No answer names,
 | Route | What it answers | Needs |
 | --- | --- | --- |
 | `GET /v1/choice360/leaderboard` | The workspace's tracked agents by the share of accepted work that held, and what each kind of work returned to people (`effort`). `from` and `to` set the period | `agent:manage` |
+| `GET /v1/choice360/held` | The same answer as `leaderboard`, with the ranking under `board` | `agent:manage` |
 | `GET /v1/choice360/leaderboard/sessions` | How many of the caller's own imported sessions were asked for something more, and how often. At most 200 sessions; `more` says that some were left out. They are never ranked: a session file does not say whether work was accepted | `read`, signed-in person |
 | `GET /v1/choice360/rewind` | The way back from the failure or taking back of the work that one decision (`agent`, `decision`, and `run` where several share the name) was part of | `agent:manage` |
 | `GET /v1/choice360/echoes` | Other decisions of the workspace with the same options, refusals and path (`limit` default 20, at most 100) | `agent:manage` |

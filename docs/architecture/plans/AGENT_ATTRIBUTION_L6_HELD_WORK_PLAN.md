@@ -65,10 +65,10 @@ canonical_owner: backend@aether
 - `board(works, end) -> dict`: `agents [{agent, state: "ranked"|"not_ranked", rank, share, low, high, held, followed_up, accepted, not_over, rejected, no_verdict}]`, `needed: 20`, `days: 7`, `kinds_recorded`.
 - `effort(works) -> dict`: `kinds [{kind, works, reviews, rejected, reopened, corrected, asked_again}]`.
 
-- [ ] **Step 1: Write the failing tests:** every line of Review Focus on work; 19 and 20 pieces; overlap in a chain shares a rank and the next rank skips; an agent with only hard kinds is not put below one with easy kinds for that reason alone; counts add up; order of facts does not matter; no person or duration in any answer.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: rank agents by accepted work that held`
+- [x] **Step 1: Write the failing tests:** every line of Review Focus on work; 19 and 20 pieces; overlap in a chain shares a rank and the next rank skips; an agent with only hard kinds is not put below one with easy kinds for that reason alone; counts add up; order of facts does not matter; no person or duration in any answer.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: rank agents by accepted work that held`
 
 ### Task 2: Rewind and echoes
 
@@ -79,10 +79,10 @@ canonical_owner: backend@aether
 - `rewind(facts, agent, run, decision_ref, ...) -> dict`: `state: "observed"|"not_taken_back"|"unknown"`, `ended {outcome, at}`, `forks [{decision_ref, at, used, others, refused, list_complete, options_recorded}]` newest first, `earliest: decision_ref|None`, `not_known_before: bool`.
 - `echoes(facts, agent, run, decision_ref, limit=20) -> dict`: `state`, `shape {options, refused, path}`, `found [{decision_ref, agent, run, at, held}]`, `total`, `held`, `taken_back`, `no_verdict`.
 
-- [ ] **Step 1: Write the failing tests:** Harborlight's payment; several decisions in a task; the earliest one with a refused option only; options not recorded; a decision that began before what was read; echoes across agents; the decision itself is not its own echo; no answer says that an option would have worked.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: walk back from work that was taken back`
+- [x] **Step 1: Write the failing tests:** Harborlight's payment; several decisions in a task; the earliest one with a refused option only; options not recorded; a decision that began before what was read; echoes across agents; the decision itself is not its own echo; no answer says that an option would have worked.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: walk back from work that was taken back`
 
 ### Task 3: Instructions
 
@@ -90,10 +90,10 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** weather kind `instruction` (a tracked agent reports `instructionRef` with `instructionVersion` or `instructionDigest`); session record `instructions: [{name, digest}]`, optional; `session_weather` lists them.
 
-- [ ] **Step 1: Write the failing tests:** versions by version and by digest; two instructions in one run; older session files stay valid; a file name outside the two is refused; the recorder records digests, never text; a missing or unreadable file.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: link instruction versions to the runs that had them`
+- [x] **Step 1: Write the failing tests:** versions by version and by digest; two instructions in one run; older session files stay valid; a file name outside the two is refused; the recorder records digests, never text; a missing or unreadable file.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: link instruction versions to the runs that had them`
 
 ### Task 4: Routes and the city
 
@@ -101,22 +101,22 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** `GET /v1/choice360/leaderboard?from&to` (board, effort, window); `GET /v1/choice360/rewind?agent&decision&run`; `GET /v1/choice360/echoes?agent&decision&run&limit`; `GET /v1/choice360/leaderboard/sessions`. Each needs `agent:manage`, the last a signed-in person.
 
-- [ ] **Step 1: Write the failing tests:** permissions, isolation, switched off, unknown decision (404), an ambiguous one, facts not readable (503), the city's two agents ranked apart and the payment rewound.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve held work, rewind and echoes`
+- [x] **Step 1: Write the failing tests:** permissions, isolation, switched off, unknown decision (404), an ambiguous one, facts not readable (503), the city's two agents ranked apart and the payment rewound.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve held work, rewind and echoes`
 
 ### Task 5: The screens
 
 **Files:** Create `apps/aether-web/src/features/agent-leaderboard/`, `apps/aether-web/src/features/choice-360/afterwards.tsx`; modify `pages/explore/explore-page.tsx`, `pages/choice360/`, `features/agent-weather/`, `features/agent-city/`, the agent sessions page.
 
-- [ ] **Step 1: Write the failing tests:** ranked and not ranked with sample sizes; ranges drawn with a table; a shared rank; the effort table; rewind with the earliest fork marked and the words that nobody knows whether it would have worked; echoes; instructions in Agent Weather with "after", never "because"; loading, failure, empty and no permission.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement: light, dark, phone, keyboard.
-- [ ] **Step 4:** Run with `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw held work, rewind and echoes`
+- [x] **Step 1: Write the failing tests:** ranked and not ranked with sample sizes; ranges drawn with a table; a shared rank; the effort table; rewind with the earliest fork marked and the words that nobody knows whether it would have worked; echoes; instructions in Agent Weather with "after", never "because"; loading, failure, empty and no permission.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement: light, dark, phone, keyboard.
+- [x] **Step 4:** Run with `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw held work, rewind and echoes`
 
 ### Task 6: Evidence
 
-- [ ] Walk the city in a browser; screenshots at desktop and phone width, light and dark.
-- [ ] Docs as in L5; `make docs-check`.
+- [x] Walk the city in a browser; screenshots at desktop and phone width, light and dark.
+- [x] Docs as in L5; `make docs-check`.
 - [ ] One fresh review, one round of fixes, full verification.
