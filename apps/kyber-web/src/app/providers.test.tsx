@@ -21,6 +21,7 @@ vi.mock('@aether/ui', () => ({
   CapabilityProvider: ({ children }: { children: React.ReactNode }) => children,
   ThemeProvider: ({ children }: { children: React.ReactNode }) => children,
   TimeProvider: ({ children }: { children: React.ReactNode }) => children,
+  ToastProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock('@aether/ui/exploration', () => ({
   GraphContextProvider: (props: {

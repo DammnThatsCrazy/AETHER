@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:2db0358d9752f2821c1309274b93058d96faa77dbd7f5cd79347d5bca7ce3a38"
-  "apps/kyber-web/src/": "sha256:03697108863e019a96939cd2ab52dcb0972a97cdf47ea02825e6ff05564223ff"
+  "apps/kyber-web/src/": "sha256:7023f7578550bdc8ac9d06be11fb61a93e432d5caccb3c6d448e9c8a657062a1"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
@@ -1177,6 +1177,12 @@ the Mirror on it (`/tenant-mirror?tenant=`); Fleet health links back to the
 last tenant viewed. Selecting a tenant is navigation, never a grant: the
 backend's purpose-bound access scope still decides what a tenant read returns.
 The selection is remembered per browser (storage failures fall back to memory).
+
+Investigations, Fraud Networks and Flow Trace share `ForTenant`
+(`components/fraud/for-tenant.tsx`): it takes the tenant from the switcher or by
+ID, and until the operator's active scope is on that tenant it asks for a
+purpose and reason and sends no other request. `ToastProvider` is mounted in
+`app/providers.tsx`, so every console page can report the outcome of an action.
 
 The **Platform agent** page (`/platform-agent`, under Waiting on you) is where the
 owner approves or declines each change the agent asks for, connects it and cuts

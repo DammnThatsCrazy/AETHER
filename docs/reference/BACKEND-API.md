@@ -49,11 +49,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:b115463f42646a8e6ac91f87973d8c2a3814593fbfe37e60e0f5cbb331401f85"
+  "services/api/governance/": "sha256:8572254e2b8706fba2fc75d718d661de5f1ca8635677d723b09111528f14e1fd"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:1792a60749e2432b6d7c9c7a0bd7c2e313728eb660ce737292b04d3ed9d69e62"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:5860d818a5934f2b5cd4119f1b03b4d25c9005c33891fbafc27951815ca8c710"
+  "services/api/intelligence/": "sha256:4b8d68e5d92a4857469a7add9053cbefd0355dcf788475bdb6cb2afb98aa947f"
   "services/api/journeys/": "sha256:87b7321da8165c309a578a7e09161f7ebb158925e432c67a5eb956d8cbe13e02"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
@@ -4019,6 +4019,12 @@ Return the full audit trail of governance decisions for the authenticated tenant
 ### Investigations Service (v8.8.0)
 
 Case management for `InvestigationCase` records, including evidence and annotation workflows.
+
+These are the tenant's own routes. A Kyber operator uses
+`/v1/kyber/tenants/{tenant_id}/investigations`, `/fraud-networks` and
+`/flow-traces`, which require an open purpose-bound scope on that tenant and
+record the operator as the author. Every answer there is `{"data": …}` in the
+standard envelope.
 
 **`status` values:** `open` | `triage` | `active` | `escalated` | `closed`
 

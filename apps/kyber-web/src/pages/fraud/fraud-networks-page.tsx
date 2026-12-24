@@ -151,7 +151,7 @@ function FraudNetworks({ tenantId }: { readonly tenantId: string }) {
               Detected clusters of suspicious coordinated activity
             </p>
           </div>
-          <PermissionGate>
+          <PermissionGate capability="kyber.command.recompute">
             <Button onClick={() => setBuildModal(true)}>Build Network</Button>
           </PermissionGate>
         </div>

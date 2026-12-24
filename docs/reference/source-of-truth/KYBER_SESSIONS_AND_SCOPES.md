@@ -370,6 +370,23 @@ pair.
 No route widens a scope, changes its tenant, or extends it. A different tenant
 or a longer window means opening a new scope, which produces a new audit record.
 
+### `/v1/kyber/tenants/{tenant_id}` — cases, fraud networks and fund traces
+
+Each route requires an active scope on the tenant in the path, at `D3`.
+
+| Method | Path | Capability |
+|---|---|---|
+| GET | `/investigations`, `/investigations/{case_id}` | `kyber.tenant.mirror.read` |
+| GET | `/fraud-networks`, `/fraud-networks/{network_id}` and its `/graph`, `/members`, `/evidence` | `kyber.tenant.mirror.read` |
+| GET | `/flow-traces`, `/flow-traces/{trace_id}`, `/flow-traces/{trace_id}/paths` | `kyber.tenant.mirror.read` |
+| POST | `/investigations`, `/investigations/{case_id}/annotations`, `/investigations/{case_id}/fraud-network`, `/fraud-networks/{network_id}/open-investigation` | `kyber.incident.manage` |
+| PATCH | `/investigations/{case_id}/status` | `kyber.incident.manage` |
+| POST | `/fraud-networks`, `/flow-traces` | `kyber.command.recompute` |
+
+They run the tenant's own handlers in that tenant. The author of a change is
+`kyber:<operator_id>`, taken from the session; a body that names an author or a
+tenant is refused (422).
+
 ---
 
 ## 7. Configuration
