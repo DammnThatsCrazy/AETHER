@@ -11,8 +11,8 @@ canonical_owner: compliance@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "services/compliance/README.md": "sha256:539ff325c63e7b7ca24fd7df279cb926e432caa643bb4b062d2986540a2d49ae"
-  "services/compliance/gdpr/": "sha256:defe055e3f41644c22b4730345f1d4b37125a25ed16a25a9858a7da34f7d629e"
+  "services/compliance/README.md": "sha256:fbf28a494f07463deb08c64e9b55c5b27f3520072330b903e66368936fc24508"
+  "services/compliance/gdpr/": "sha256:e8bef3c1bb620cc2e8e2a90ba238370d9d61e6b9690bfa9c5a448065d43eac78"
   "services/compliance/main.py": "sha256:2b8ddf37aca8aa4b645e40abb4a80be50828046b41afa9e97ddb1d29bf8ee2b8"
   "services/compliance/policies/": "sha256:68c0713cd6d1b4ab6f25cab6d2874d9fb25c00804335367ce9dc897c150aed8a"
   "services/compliance/soc2/": "sha256:51589309e9b249d5feef95879586b196f95c8e8e318314729721f19b0b507d33"

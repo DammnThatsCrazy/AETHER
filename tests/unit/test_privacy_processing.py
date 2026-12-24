@@ -137,6 +137,20 @@ def test_security_contact_must_match_security_txt(sandbox: Path) -> None:
     assert any("Contact must be mailto:someone@example.org" in e for e in errors)
 
 
+def test_privacy_contact_is_required(sandbox: Path) -> None:
+    _edit(sandbox, lambda d: d.pop("privacy_contact"))
+    assert any("privacy_contact.email is required" in e for e in vpp.validate(sandbox))
+
+
+def test_a_page_naming_an_unknown_privacy_mailbox_fails(sandbox: Path) -> None:
+    page = sandbox / "apps/aether-web/src/pages/legal/retention.tsx"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text('<a href="mailto:privacy@example.org">privacy@example.org</a>')
+    assert any("retention.tsx: names privacy@example.org" in e for e in vpp.validate(sandbox))
+    page.write_text('<a href="mailto:team@olympuslabsml.com">write to us</a>')
+    assert not any("retention.tsx" in e for e in vpp.validate(sandbox))
+
+
 def test_expired_security_txt_fails(sandbox: Path) -> None:
     for rel in vpp.SECURITY_TXT:
         path = sandbox / rel

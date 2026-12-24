@@ -11,6 +11,9 @@ Checks:
      claimed by a subprocessor or a tenant-configured connector. A new vendor
      SDK cannot ship without a register entry.
   5. No text claims compliance or certification.
+  6. The security and privacy contacts are set, and every security, privacy or
+     DPO mailbox named on a customer page, a policy or a notification template
+     is one of them, so no page points at an address nobody reads.
 
 Usage: python scripts/validate_privacy_processing.py
 """
@@ -26,6 +29,16 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTER = "config/privacy_processing.yaml"
+# Where a security, privacy or DPO mailbox can be shown to someone outside.
+CONTACT_SURFACES = (
+    "apps/aether-web/src/pages/legal",
+    "packages/ui/marketing/content",
+    "services/compliance",
+    "docs/operations",
+    "SECURITY.md",
+)
+_ROLE_MAILBOX = re.compile(r"\b(?:privacy|dpo|security|data-?protection)@[a-z0-9.-]+\.[a-z]{2,}\b", re.I)
+_SURFACE_SUFFIXES = {".md", ".tsx", ".ts", ".py", ".txt", ".yaml", ".yml", ".json"}
 BACKEND = "services/api"
 FORBIDDEN = re.compile(r"\b(gdpr[- ]compliant|soc ?2[- ]compliant|certified|we are compliant)\b", re.I)
 ACTIVATIONS = {"always", "when_configured", "when_enabled"}
@@ -219,6 +232,22 @@ def _validate_contact(root: Path, reg: dict[str, Any], errors: list[str]) -> Non
     if not email or "@" not in str(email):
         errors.append(f"{REGISTER}: security_contact.email is required")
         return
+    privacy = (reg.get("privacy_contact") or {}).get("email")
+    if not privacy or "@" not in str(privacy):
+        errors.append(f"{REGISTER}: privacy_contact.email is required")
+    known = {str(email).lower(), str(privacy or "").lower()}
+    for rel in CONTACT_SURFACES:
+        base = root / rel
+        files = [base] if base.is_file() else sorted(base.rglob("*")) if base.is_dir() else []
+        for path in files:
+            if not path.is_file() or path.suffix not in _SURFACE_SUFFIXES:
+                continue
+            if {"node_modules", "dist", "__pycache__"} & set(path.parts):
+                continue
+            for found in set(_ROLE_MAILBOX.findall(path.read_text(encoding="utf-8", errors="ignore"))):
+                if found.lower() not in known:
+                    errors.append(f"{path.relative_to(root)}: names {found}, which is neither the security "
+                                  f"nor the privacy contact in {REGISTER}")
     if email not in (root / "SECURITY.md").read_text(encoding="utf-8"):
         errors.append(f"SECURITY.md does not name the security contact {email}")
     for rel in SECURITY_TXT:

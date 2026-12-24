@@ -246,7 +246,7 @@ class BreachHandler:
             "categories_of_data": incident.data_categories_affected,
             "approximate_number_of_subjects": incident.affected_users_count,
             "approximate_number_of_records": incident.affected_users_count * 50,
-            "dpo_contact": "dpo@olympuslabsml.com",
+            "dpo_contact": "team@olympuslabsml.com",  # privacy contact; no DPO appointed (config/privacy_processing.yaml)
             "likely_consequences": self._assess_consequences(incident),
             "measures_taken": incident.containment_actions,
             "measures_proposed": incident.remediation_actions or [
@@ -280,7 +280,7 @@ class BreachHandler:
 
         subject_notice = {
             "nature_of_breach": incident.description,
-            "dpo_contact": "dpo@olympuslabsml.com",
+            "dpo_contact": "team@olympuslabsml.com",  # privacy contact; no DPO appointed (config/privacy_processing.yaml)
             "likely_consequences": self._assess_consequences(incident),
             "measures_taken": incident.containment_actions,
             "recommended_actions": [
