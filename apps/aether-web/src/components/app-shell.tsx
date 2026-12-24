@@ -82,6 +82,7 @@ export const NAV_GROUPS: ReadonlyArray<readonly NavEntry[]> = [
     { kind: 'route', to: '/patterns', label: 'Patterns', icon: { name: 'scan-search' }, tint: 'ember', requirement: { flag: 'pattern_discovery_enabled' } },
     { kind: 'route', to: '/ai-visibility', label: 'AI visibility', icon: { name: 'radar' }, tint: 'ember', requirement: { flag: 'ai_visibility_enabled' } },
     { kind: 'route', to: '/work-evidence', label: 'Case evidence', icon: { name: 'list-checks' }, tint: 'ember', requirement: { flag: 'work_evidence_enabled' } },
+    { kind: 'route', to: '/agent-economics', label: 'Agent economics', icon: { name: 'badge-dollar-sign' }, tint: 'sage', requirement: { flag: 'agent_economics_enabled' } },
     { kind: 'route', to: '/settings/integrations/trading-platforms', label: 'Trading', icon: { name: 'chart-candlestick' }, tint: 'ember', requirement: { flag: 'trading_observability_enabled' } },
   ],
   [

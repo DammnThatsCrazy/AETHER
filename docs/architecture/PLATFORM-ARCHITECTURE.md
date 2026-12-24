@@ -2113,7 +2113,7 @@ Three additive service modules mount conditionally via `main.py` behind feature 
 | `services/api/intelligence/pattern_discovery` | `AETHER_PATTERN_DISCOVERY_ENABLED` | `/v1/intelligence/patterns`, `/v1/kyber/patterns` |
 | `services/api/tenancy/surfaces` | `FEATURE_TENANT_SURFACES` | `/v1/tenant-surfaces` |
 | `services/api/actions/agent_communication` | `FEATURE_AGENT_COMMUNICATIONS` | `/v1/agent-communications` |
-| `services/api/intelligence/work_evidence` | `FEATURE_WORK_EVIDENCE` (`FEATURE_WORK_EVIDENCE_MARKETPLACE`, `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`) | `/v1/work-evidence` |
+| `services/api/intelligence/work_evidence` | `FEATURE_WORK_EVIDENCE` (`FEATURE_WORK_EVIDENCE_MARKETPLACE`, `FEATURE_WORK_EVIDENCE_CHAIN_CHECKS`, `FEATURE_WORK_EVIDENCE_ECONOMICS` with `WORK_EVIDENCE_ECONOMICS_TENANTS`) | `/v1/work-evidence` |
 | `services/api/connectors/external_account_observability` (trading) | `FEATURE_TRADING_OBSERVABILITY` (`FEATURE_TRADING_PLATFORM_LABELS`) | `/v1/observability/external-accounts/trading-observations`, `/v1/web3/trading-platforms`, `/v1/web3/classify/trading-platform`, `/v1/integrations/connectors/dune/platform-feed`, `/v1/profile/{id}/trading-activity`, `/v1/profile/{id}/agent/trading`, `/v1/admin/trading-platforms` |
 
 These services are fully additive — they add no startup overhead when their flags are disabled. They share the graph client, event producer, and investigation repository with existing services. The `FraudIntelligenceConfig` dataclass in `config/settings.py` owns the fraud-intelligence flags and tuning parameters (`max_network_depth`, `max_flow_trace_hops`).

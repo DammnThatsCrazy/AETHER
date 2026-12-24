@@ -5,13 +5,20 @@ only be worked out against the hash it was registered under. Every denominator
 keeps the failed, unobserved and inactive cases, because dropping them makes
 any method look better than it is. Nothing here reads a store or a clock.
 
+Run it from ``services/api`` with ``python -m intelligence.work_evidence.economics.study``:
+``controls``, ``register QUESTION --cutoff DATE`` or ``score PROTOCOL.json CASES.json --digest DIGEST``.
+
 Rates and intervals are floats. Money is an int inside and an atomic string outside.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import math
+import sys
 from collections import Counter, defaultdict
 from datetime import timedelta
+from pathlib import Path
 from statistics import NormalDist
 from typing import Any, Callable, Iterable, Literal, Mapping, Optional, Sequence, Union
 
@@ -560,7 +567,44 @@ def aggregate_export(per_tenant: Iterable[Mapping[str, Any]], *, rights: Mapping
     return {"at": iso(parse_time(at, "at")), "minimum_tenants": minimum_tenants, "cells": out}
 
 
+# ------------------------------------------------------------------ command line
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Print one JSON answer. Exit 1 on a refusal or a control that failed."""
+    parser = argparse.ArgumentParser(description="Run the agent economics study protocol.")
+    steps = parser.add_subparsers(dest="step", required=True)
+    steps.add_parser("controls", help="run every negative control")
+    fix = steps.add_parser("register", help="fix a question and its cutoff, and print the digest")
+    fix.add_argument("question", choices=[q.key for q in QUESTIONS])
+    fix.add_argument("--cutoff", required=True, help="end of the freeze window, as an ISO date and time")
+    score = steps.add_parser("score", help="score the holdout against the registered protocol")
+    score.add_argument("protocol", type=Path, help="the output of register")
+    score.add_argument("cases", type=Path, help="a JSON list of cases")
+    score.add_argument("--digest", required=True, help="the digest written down when the protocol was registered")
+    args = parser.parse_args(argv)
+    try:
+        if args.step == "controls":
+            found = run_negative_controls()
+            print(json.dumps(found, indent=2))
+            return int(any(c["state"] == "failed" for c in found))
+        if args.step == "register":
+            chosen = next(q for q in QUESTIONS if q.key == args.question)
+            out = register(Protocol.model_validate({**chosen.model_dump(), "cutoff": args.cutoff}))
+        else:
+            held = Protocol.model_validate(json.loads(args.protocol.read_text(encoding="utf-8"))["protocol"])
+            out = evaluate(json.loads(args.cases.read_text(encoding="utf-8")), protocol=held, digest=args.digest)
+    except (StudyError, ValueError, KeyError, OSError) as exc:
+        print(json.dumps({"state": "refused", "reason": str(exc)}))
+        return 1
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
 __all__ = ["Answer", "Case", "KNOWN_BIAS", "METHODS", "Protocol", "QUESTIONS", "SIMPLE_BASELINES", "StudyError",
            "aggregate_export", "check_registered", "clopper_pearson_lower", "cohen_kappa", "effective_sample",
-           "evaluate", "needed_clean_sample", "negative_controls", "register", "run_negative_controls", "split",
+           "evaluate", "main", "needed_clean_sample", "negative_controls", "register", "run_negative_controls", "split",
            "wilson"]

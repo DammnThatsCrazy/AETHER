@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentTelemetryPage } from '@kyber/pages/agent-telemetry';
+import { AuthHarness } from '@kyber/test/kyber-auth-doubles';
 
 const mocks = vi.hoisted(() => ({
   isFeatureEnabled: vi.fn(() => true),
@@ -103,12 +104,12 @@ beforeEach(() => {
 describe('Kyber Agent Telemetry page', () => {
   it('shows loading while the fleet request is pending', () => {
     mocks.agentTelemetryDeployments.mockReturnValue(new Promise(() => undefined));
-    const { container } = render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    const { container } = render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     expect(container.querySelectorAll('.animate-pulse, .aether-skeleton').length).toBeGreaterThan(0);
   });
 
   it('renders fleet aggregates and the per-deployment table', async () => {
-    render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Agent Telemetry')).toBeInTheDocument());
     expect(screen.getByText('Total deployments')).toBeInTheDocument();
     expect(screen.getByText('Deployments by status')).toBeInTheDocument();
@@ -120,7 +121,7 @@ describe('Kyber Agent Telemetry page', () => {
   });
 
   it('opens the diagnostics drawer when a deployment row is clicked', async () => {
-    render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Support Bot — Discord')).toBeInTheDocument());
     await userEvent.click(screen.getByText('Support Bot — Discord'));
     await waitFor(() => expect(screen.getByText('Deployment diagnostics')).toBeInTheDocument());
@@ -137,20 +138,20 @@ describe('Kyber Agent Telemetry page', () => {
       counts_by_platform: {},
       deployments: [],
     });
-    render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('No external agent deployments')).toBeInTheDocument());
   });
 
   it('shows the error state when the fleet request fails', async () => {
     mocks.agentTelemetryDeployments.mockRejectedValue(new Error('fleet unavailable'));
-    render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Unable to load agent telemetry')).toBeInTheDocument());
     expect(screen.getByText('fleet unavailable')).toBeInTheDocument();
   });
 
   it('shows the flag-off state and does not fetch when the feature is disabled', async () => {
     mocks.isFeatureEnabled.mockReturnValue(false);
-    render(<MemoryRouter><AgentTelemetryPage /></MemoryRouter>);
+    render(<MemoryRouter><AuthHarness><AgentTelemetryPage /></AuthHarness></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('External agent telemetry is disabled')).toBeInTheDocument());
     expect(mocks.agentTelemetryDeployments).not.toHaveBeenCalled();
   });

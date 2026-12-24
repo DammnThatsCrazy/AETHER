@@ -64,7 +64,7 @@ Code is under `services/api/intelligence/work_evidence/economics/`.
 | EC-08 | `cash.py`: nested caps, commitments, liquid balances, days to depletion per asset | |
 | EC-09 | `engine.py`, `lenses.py`: mandate, actor, organization and group views | |
 | EC-10 | `store.py`: revisions, snapshots, replay check, purge; migration | |
-| EC-11 | Agent Economics page, Agent 360, Execution 360 and case panels, Kyber diagnostics | |
+| EC-11 | Agent Economics page, Agent 360, run evidence and Case Evidence panels, record counts on Kyber's agent telemetry page | |
 | EC-12 | `study.py`: pre-registration, blinded comparison, intervals, negative controls | Consenting participants |
 | EC-13 | Flag, allowlist, `rehearsal.py` over the controls | The staging rehearsal and one shadow pilot |
 | EC-14 | `gates.py`: each release gate, and what is missing | Legal, pilot and security sign-off |
@@ -103,3 +103,25 @@ including past ones.
 - No cross-tenant view exists. A group joins organizations inside one tenant.
 - Only aggregates from tenants with a live `aggregate_research` right enter a study.
 - The result describes the declared period. It does not predict solvency.
+- Independence is declared by a source. One person behind many payers, or sponsor
+  money reported only as a sale, is counted as earned until a record says otherwise.
+- A bill nobody reported cannot be seen. A period reads `covered` only when a
+  source states that its costs are complete.
+
+`python -m intelligence.work_evidence.economics.study controls` runs these cases
+from `services/api` and names the ones that are known limits.
+
+## Turning it on and off
+
+1. Apply the migration. Set `FEATURE_WORK_EVIDENCE` and
+   `FEATURE_WORK_EVIDENCE_ECONOMICS`.
+2. Put tenant ids in `WORK_EVIDENCE_ECONOMICS_TENANTS`, separated by commas. In
+   staging, set it under `task_settings` in
+   `config/release/feature_flags/staging.yaml`. No Terraform change is needed.
+3. Run `python -m intelligence.work_evidence.economics.rehearsal` from
+   `services/api` against that environment. It uses its own tenant and removes its rows.
+4. To stop, take the tenant off the list or turn the flag off, then restart the
+   service. Every route answers 404 and the page leaves the menu. Records stay, and
+   erasure and retention still run.
+5. Roll the code back before the migration. The downgrade drops both tables, so
+   export first what a tenant needs.

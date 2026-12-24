@@ -2195,7 +2195,8 @@ async def erase_work_evidence_plane(subject: ErasureSubject) -> dict[str, Receip
 
     Cases, verdicts, events and grants stay countable for the tenant's
     scorecard; who made them does not survive, and a verdict's note goes with
-    its reviewer. An active legal hold for any subject ref on any table the
+    its reviewer. Economic records naming the subject are rewritten too, and a
+    kept result that used one is emptied. An active legal hold for any subject ref on any table the
     plane rewrites skips the whole plane.
     """
     from intelligence.work_evidence.store import erase_subject_refs, held_tables

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState, formatInstant, useTimeContext } from '@aether/ui';
 import type { TimeContext } from '@aether/ui';
+import { AgentEconomicsHealth } from '@kyber/features/agent-economics/evidence-health';
 import { PageWrapper } from '@kyber/components/layout';
 import { api } from '@kyber/lib/api';
 import { isFeatureEnabled } from '@kyber/lib/featureFlags';
@@ -204,6 +205,7 @@ export function AgentTelemetryPage() {
           title="External agent telemetry is disabled"
           description='Enable the "enableExternalAgentTelemetry" feature flag (VITE_FEATURE_FLAGS) to view fleet-wide external agent deployment observability.'
         />
+        <AgentEconomicsHealth />
       </PageWrapper>
     );
   }
@@ -282,6 +284,8 @@ export function AgentTelemetryPage() {
           )}
         </CardContent>
       </Card>
+
+      <AgentEconomicsHealth />
 
       {selected && (
         <DeploymentDetailDrawer

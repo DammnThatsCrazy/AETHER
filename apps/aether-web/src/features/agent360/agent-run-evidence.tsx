@@ -8,6 +8,7 @@ import { useAgent360Deployments, useAgentRecentRuns, useAgentRunEvidence } from 
 import type { AgentDeploymentRecord } from '@aether-app/features/deployments';
 import { RunCommunicationSequence } from '@aether-app/features/agent-communication';
 import { RunWorkEvidence } from '@aether-app/features/work-evidence';
+import { TaskEconomics } from '@aether-app/features/agent-economics';
 
 type ValueRecord = Record<string, unknown>;
 
@@ -514,6 +515,8 @@ export function AgentRunEvidence({ agentId }: { agentId: string }) {
                   <RunCommunicationSequence runId={evidence.run_id} />
                 </section>
                 <RunWorkEvidence runId={evidence.run_id} />
+                {[...new Set((evidence.evidence ?? []).map(e => e.task_ref).filter((t): t is string => typeof t === 'string' && t !== ''))]
+                  .slice(0, 5).map(t => <TaskEconomics key={t} taskRef={t} />)}
                 <p className="rounded border border-border-subtle bg-surface-raised p-3 text-xs text-text-secondary">
                   {evidence.explanation_boundary ?? 'Observed references establish sequence and attribution only; they do not establish hidden reasoning or independently verify source claims.'}
                 </p>

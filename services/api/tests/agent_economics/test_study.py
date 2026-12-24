@@ -1,6 +1,7 @@
 """The study: registration, exact statistics, a clean split, blinding, controls and safe aggregates."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -271,3 +272,18 @@ def test_unsafe_exports_are_refused():
     with pytest.raises(StudyError, match="label_names_a_tenant"):
         study.aggregate_export([{"tenant": "tenant-0", "cell": "tenant-0/agents", "measure": "spend", "amount": "1",
                                  "asset": "USD", "decimals": 2}], rights={"tenant-0": [_right("tenant-0")]}, at=AT)
+
+
+def test_the_command_registers_scores_and_refuses(tmp_path, capsys):
+    assert study.main(["controls"]) == 0
+    assert "known_limit" in capsys.readouterr().out
+    assert study.main(["register", "cost_coverage", "--cutoff", "2026-04-01T00:00:00Z"]) == 0
+    held = capsys.readouterr().out
+    protocol, cases = tmp_path / "protocol.json", tmp_path / "cases.json"
+    protocol.write_text(held)
+    cases.write_text("[]")
+    digest = json.loads(held)["digest"]
+    assert study.main(["score", str(protocol), str(cases), "--digest", digest]) == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "insufficient_evidence"
+    assert study.main(["score", str(protocol), str(cases), "--digest", "sha256:0"]) == 1
+    assert "protocol_not_registered" in capsys.readouterr().out

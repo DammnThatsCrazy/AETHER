@@ -96,6 +96,14 @@ server's state, verdicts, tally and accepted share as returned. The client
 computes no rates and treats an unreviewed attempt as unreviewed, not rejected.
 Nothing is read while `work_evidence_enabled` is off.
 
+The Agent economics page and its panels (`features/agent-economics/`) read
+`/v1/work-evidence/economics/*`. The server classifies every amount and decides
+each answer. The client adds whole periods of one unit for the agent panel and
+draws the rest as returned. `unknown` keeps its own label and is never shown as
+zero or as a pass. Samples carry a notice on every tab. The Kyber agent telemetry
+page reads `/diagnostics` for the open tenant, which holds counts and codes only.
+Nothing is read while `agent_economics_enabled` is off.
+
 The trading panels (`features/trading/trading-panels.tsx`) and the Trading
 platforms page read `/v1/profile/{id}/trading-activity`,
 `/v1/profile/{id}/agent/trading`, `/v1/profile/{id}/trading-reconciliation`
