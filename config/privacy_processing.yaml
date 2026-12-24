@@ -67,9 +67,14 @@ subprocessors:
     activation: always
     sdk_modules: [boto3, botocore, gremlin_python, redis, aiokafka, clickhouse_connect]
     region: unconfirmed
+    # What the repository deploys to, for the owner to confirm (not a
+    # confirmation): the Terraform default aws_region, both deployment
+    # profiles' budget region and the deploy workflow's AWS_REGION are all
+    # us-east-1, and neither profile overrides it.
+    configured_region: us-east-1
     transfer_mechanism: unconfirmed
     owner_confirmed: false
-    evidence: [infra/aws/terraform, services/api/shared/email/email_service.py]
+    evidence: [infra/aws/terraform, services/api/shared/email/email_service.py, .github/workflows/deploy.yml]
   - id: auth0
     name: Auth0
     service: Sign-in for customer staff and operators
