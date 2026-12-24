@@ -234,6 +234,39 @@ async def test_a_stop_whose_switch_was_never_recorded_can_still_be_released(name
     assert await _stopped(tenant) is False
 
 
+async def _stopped_by_kyber_before_it_had_its_own_record() -> str:
+    tenant, control = tenant_id(), _runtime_repo.control
+    await _stop_from_containment(tenant)
+    await control.set(f"kill_switch:{tenant}", await control.get(f"kyber_kill_switch:{tenant}"))
+    await control.delete(f"kyber_kill_switch:{tenant}")
+    return tenant
+
+
+async def test_kyber_releases_a_stop_from_before_it_had_its_own_record():
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record()
+    assert await _stopped(tenant) is True
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
+@pytest.mark.parametrize("engage_first", [True, False])
+async def test_a_tenant_cannot_release_a_kyber_stop_from_before_either(engage_first):
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record()
+    if engage_first:
+        await toggle_kill_switch(KillSwitchAction(action="engage", reason="ours"), FakeRequest(tenant))
+    await toggle_kill_switch(KillSwitchAction(action="release"), FakeRequest(tenant))
+    assert (await _runtime_repo.get_kill_switch(tenant))["scope"] == "kyber"
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
+async def test_stopping_again_by_command_takes_over_the_stop_from_before():
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record()
+    await _stop_by_command(tenant)
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
 async def test_a_release_that_names_a_target_never_lifts_the_fleet_stop():
     await dispatch.execute(_command(), SPEC)
     await _release(target="tenant-x")

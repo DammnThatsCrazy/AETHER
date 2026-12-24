@@ -1150,6 +1150,7 @@ class AgentRuntimeRepository:
 
     async def set_kill_switch(self, tenant_id: str, enabled: bool, actor_id: str, reason: str, request_id: str) -> dict[str, Any]:
         """The tenant's own stop. Kyber's is ``set_kyber_kill_switch``."""
+        await self._keep_older_kyber_stop(tenant_id)
         state = self._stop(tenant_id, enabled, actor_id, reason)
         await self.control.set(f"kill_switch:{tenant_id}", state)
         await self.append_event(tenant_id, "kill_switch.engaged" if enabled else "kill_switch.released", "governance", state, "", actor_id, request_id)
@@ -1162,6 +1163,7 @@ class AgentRuntimeRepository:
         it, and releasing it leaves a stop the tenant set for itself. The tenant
         reads its event, so that says neither who nor why.
         """
+        await self._keep_older_kyber_stop(tenant_id)
         state = self._stop(tenant_id, enabled, actor_id, reason)
         await self.control.set(self._kyber_stop_key(tenant_id), state)
         shown = state if tenant_id == FLEET_TENANT else self._kyber_stop_as_read(tenant_id, state)
@@ -1185,7 +1187,27 @@ class AgentRuntimeRepository:
 
     async def get_kyber_kill_switch(self, tenant_id: str) -> dict[str, Any]:
         """The stop Kyber set for exactly this tenant (or the fleet), with who and why."""
+        await self._keep_older_kyber_stop(tenant_id)
         return await self.control.get(self._kyber_stop_key(tenant_id)) or self._stop(tenant_id, False, None, "")
+
+    async def _keep_older_kyber_stop(self, tenant_id: str) -> None:
+        """Move a stop Kyber set while it still shared the tenant's record to its own.
+
+        It is Kyber's when the switch still up for the tenant names the same
+        operator. Left where it was, the tenant could lift it and Kyber could not.
+        """
+        own_key, kyber_key = f"kill_switch:{tenant_id}", self._kyber_stop_key(tenant_id)
+        if own_key == kyber_key:
+            return
+        stop = await self.control.get(own_key)
+        if not stop or not stop.get("enabled") or await self.control.get(kyber_key):
+            return
+        from governance.kyber.ops.containment import AGENT_CONTROL, containment_service
+
+        switches = await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id)
+        if any(switch.activated_by == stop.get("updated_by") for switch in switches):
+            await self.control.set(kyber_key, stop)
+            await self.control.delete(own_key)
 
     @staticmethod
     def _kyber_stop_key(tenant_id: str) -> str:

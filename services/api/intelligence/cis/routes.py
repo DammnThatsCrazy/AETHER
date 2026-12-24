@@ -230,23 +230,7 @@ async def approve_mutation(
     try:
         from repositories.repos import get_pool
         pool = await get_pool()
-        if pool:
-            released = await pool.fetchrow(
-                "UPDATE cis_quarantine_records SET status='released', "
-                "resolved_at=now(), resolved_by=$1, resolution_reason=$2 "
-                "WHERE mutation_id=$3 AND tenant_id=$4 AND status='quarantined' RETURNING mutation_id",
-                reviewer_id, body.reason, mutation_id, tenant_id,
-            )
-            if released is None:
-                await get_mutation(request, mutation_id)
-                raise ConflictError("This change is not being held")
-            await pool.execute(
-                "INSERT INTO cis_mutation_approvals "
-                "(mutation_id, tenant_id, decision, reviewer_id, reason) "
-                "VALUES ($1,$2,'approved',$3,$4)",
-                mutation_id, tenant_id, reviewer_id, body.reason,
-            )
-        await get_producer().publish(Event(
+        event = Event(
             topic=Topic.CIS_QUARANTINE_RELEASED,
             tenant_id=tenant_id,
             source_service="cis.routes",
@@ -255,7 +239,30 @@ async def approve_mutation(
                 "approved_by": reviewer_id,
                 "reason": body.reason,
             },
-        ))
+        )
+        if pool is None:
+            await get_producer().publish(event)
+        else:
+            # All or nothing, the event included: a change left half released
+            # would no longer be held, so approving it again would be refused.
+            async with pool.acquire() as conn, conn.transaction():
+                released = await conn.fetchrow(
+                    "UPDATE cis_quarantine_records SET status='released', "
+                    "resolved_at=now(), resolved_by=$1, resolution_reason=$2 "
+                    "WHERE mutation_id=$3 AND tenant_id=$4 AND status='quarantined' RETURNING mutation_id",
+                    reviewer_id, body.reason, mutation_id, tenant_id,
+                )
+                if released is not None:
+                    await conn.execute(
+                        "INSERT INTO cis_mutation_approvals "
+                        "(mutation_id, tenant_id, decision, reviewer_id, reason) "
+                        "VALUES ($1,$2,'approved',$3,$4)",
+                        mutation_id, tenant_id, reviewer_id, body.reason,
+                    )
+                    await get_producer().publish(event)
+            if released is None:
+                await get_mutation(request, mutation_id)
+                raise ConflictError("This change is not being held")
         return {"mutation_id": mutation_id, "status": "approved"}
     except (HTTPException, ConflictError):
         raise
