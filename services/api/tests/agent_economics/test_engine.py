@@ -1,0 +1,135 @@
+"""The engine: parity with the offline experiment, and the ways records can be wrong."""
+from __future__ import annotations
+
+import pytest
+
+from intelligence.work_evidence.economics import engine, synthetic
+from intelligence.work_evidence.economy import project as experiment
+from intelligence.work_evidence.economy_demo import CASES, scenario
+
+from .conftest import cut_of, raw
+
+SCOPES = {"role/": "mandate/", "actor/": "actor/", "org/": "org/"}
+
+
+def _named(name: str) -> str:
+    if name == "portfolio":
+        return synthetic.GROUP
+    prefix = next(p for p in SCOPES if name.startswith(p))
+    return SCOPES[prefix] + name[len(prefix):]
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_every_scope_and_period_matches_the_offline_experiment(case):
+    want = experiment(scenario(case), tenant="demo")
+    got = engine.project(cut_of(raw(case)))
+    assert set(got["views"]) == {_named(n) for n in want["views"]}
+    for name, expected in want["views"].items():
+        found = got["views"][_named(name)]
+        assert found["independent_coverage"] == {"covered_all_three": "covered_every_period"}.get(
+            expected["independent_coverage"], expected["independent_coverage"])
+        for a, b in zip(expected["periods"], found["periods"], strict=True):
+            for key in ("independent", "related", "unknown", "seed", "subsidy", "transfer", "prepay", "contract_income",
+                        "outsourced", "eliminated", "spend", "service_margin", "independent_margin",
+                        "without_largest_payer"):
+                assert b[key] == str(a[key]), (case, name, key)
+            assert b["costs"] == {k: str(v) for k, v in sorted(a["costs"].items())}
+            assert (b["coverage"], b["gaps"]) == (a["coverage"], a["gaps"])
+            assert sorted(b["operations"]) == sorted(a["operations"])
+    assert [c["period"] + 1 for c in got["hire_cycles"]] == want["hire_cycle_periods"]
+
+
+def test_the_same_records_in_any_order_give_the_same_digest():
+    rows = raw()
+    assert engine.project(cut_of(rows))["digest"] == engine.project(cut_of(rows[::-1]))["digest"]
+
+
+def _line(rows, operation):
+    return next(r for r in rows if r["kind"] == "line" and r["operation"] == operation)
+
+
+def _last(rows, scope=synthetic.GROUP, **options):
+    return engine.project(cut_of(rows, **options), [scope])["views"][scope]["periods"][-1]
+
+
+def test_two_reports_of_one_payment_count_once():
+    rows = raw()
+    rows.append({**_line(rows, "client-2"), "record_id": "webhook-again", "source_ref": "webhook-again"})
+    assert _last(rows)["independent"] == _last(raw())["independent"]
+
+
+def test_an_estimate_and_its_bill_are_one_cost():
+    rows = raw()
+    bill = _line(rows, "hosting-2")
+    rows.append({**bill, "record_id": "guess", "source_ref": "guess", "stage": "estimated",
+                 "money": {**bill["money"], "amount": "99999"}})
+    assert _last(rows)["costs"]["hosting"] == "2000"
+
+
+@pytest.mark.parametrize("change, gap", [
+    ({"payer": "someone-else"}, "quarantined_lines"),
+    ({"money": {"amount": "1", "asset": "USD", "decimals": 2}}, "quarantined_lines"),
+])
+def test_reports_that_disagree_are_set_aside(change, gap):
+    rows = raw()
+    rows.append({**_line(rows, "client-2"), "record_id": "other", "source_ref": "other", **change})
+    period = _last(rows)
+    assert period["coverage"] == "unknown" and gap in period["gaps"]
+    assert period["independent"] == "2000"
+
+
+def test_one_receipt_cannot_back_two_sales():
+    rows = raw()
+    rows.append({**_line(rows, "client-2"), "record_id": "copy", "operation": "copy"})
+    assert "quarantined_lines" in _last(rows)["gaps"]
+
+
+def test_a_claimed_sale_is_shown_and_never_earned():
+    rows = raw()
+    _line(rows, "client-2")["verification"] = "claimed"
+    period = _last(rows)
+    assert (period["independent"], period["unproven"]) == ("2000", "12000")
+    assert period["gaps"] == ["unproven_receipts"] and period["coverage"] == "unknown"
+
+
+def test_an_insider_cannot_be_called_independent():
+    rows = raw()
+    _line(rows, "client-2")["payer"] = "north"
+    period = _last(rows)
+    assert (period["independent"], period["related"]) == ("2000", "12000")
+
+
+def test_another_asset_needs_a_sourced_rate():
+    rows = raw()
+    sale = _line(rows, "client-2")
+    sale["money"] = {"amount": "120000000", "asset": "USDC", "decimals": 6}
+    assert "unsupported_valuation" in _last(rows)["gaps"]
+    sale["reporting"] = {"amount": "12000", "asset": "USD", "decimals": 2, "rate_ref": "desk-rate", "rate_at": sale["at"]}
+    assert _last(rows)["independent"] == "14000"
+
+
+@pytest.mark.parametrize("change", [{"original": "nothing"}, {"money": {"amount": "12001", "asset": "USD", "decimals": 2}}])
+def test_a_refund_must_fit_its_sale(change):
+    rows = raw("refund")
+    _line(rows, "reversal-2").update(change)
+    assert "quarantined_lines" in _last(rows)["gaps"]
+
+
+def test_borrowed_money_is_not_income():
+    rows = raw("sponsor")
+    _line(rows, "grant-2")["line_kind"] = "debt"
+    period = _last(rows)
+    assert (period["debt"], period["independent"], period["coverage"]) == ("12000", "2000", "shortfall")
+
+
+def test_two_organizations_are_joined_only_with_a_group():
+    rows = [r for r in raw() if r["kind"] != "group"]
+    names = set(engine.scopes(cut_of(rows)))
+    assert "actor/atlas" not in names and {"actor/atlas@north", "actor/atlas@south", "actor/iris"} <= names
+
+
+def test_a_statement_that_bills_are_missing_beats_one_that_they_are_not():
+    rows = raw()
+    done = next(r for r in rows if r["record_id"] == "audit-2")
+    rows.append({**done, "record_id": "doubt", "bills_complete": False})
+    assert _last(rows)["gaps"] == ["missing_costs"]
