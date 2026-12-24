@@ -116,7 +116,9 @@ export function AgentEconomicsPage() {
         ))}
       </nav>
       {wide.includes(tab) ? <><WorkedExamples /><StandardsBlock /></> : (
-        <Loaded query={overview} what="Agent economics">{data => !scope ? (
+        <Loaded query={overview} what="Agent economics">{data => !scope && reading.knownAt ? (
+          <EmptyState title="Nothing was known by that date" description="No record had arrived yet. Pick a later date, or go back to today." />
+        ) : !scope ? (
           <EmptyState title="No records yet" description="Send mandates, payments and bills through the API, or open a sample to see how it reads."
             action={<SecondaryButton onClick={() => set({ sample: 'baseline', known_at: null })}>Open a sample</SecondaryButton>} />
         ) : (

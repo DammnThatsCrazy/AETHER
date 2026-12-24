@@ -55,7 +55,9 @@ evaluated case revision, keyed on the case and revision, so re-evaluating the
 same revision is never billed twice. It is a separate dimension from the
 economic meters, evaluation requires the tenant's `work_evidence.enabled`
 entitlement, and a monthly case allowance refuses evaluation before anything is
-stored.
+stored. Keeping an agent economics result records `agent_economics_snapshot` once
+per kept result, under the same entitlement. Reading, exporting and trying a
+scenario are not metered.
 
 Access Kit interaction accounting is a separate, visibility-only dimension
 (`access_interaction`). It is explicitly non-billable until a pricing contract

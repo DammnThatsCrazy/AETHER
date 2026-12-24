@@ -75,6 +75,14 @@ describe('Agent economics page', () => {
     expect(last('overview')?.query.get('sample')).toBe('baseline');
   });
 
+  it('does not call a workspace empty because the date is too early', async () => {
+    page('known_at=2020-01-01T23:59:59Z');
+    expect(await screen.findByText('Nothing was known by that date')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open a sample' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }));
+    expect(await screen.findByRole('button', { name: 'Open a sample' })).toBeInTheDocument();
+  });
+
   it('starts with the widest scope and draws every period', async () => {
     page();
     const answer = await screen.findByTestId('economics-answer');
