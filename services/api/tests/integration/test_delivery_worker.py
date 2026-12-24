@@ -296,3 +296,93 @@ async def test_worker_credential_reads_tenant_credential_store():
         assert await worker._resolve_credential(other) is None
     finally:
         InMemoryCredentialBackend.reset()
+
+
+# ── Quiet hours (checked at dispatch time) ───────────────────────────────────
+
+class _ConfigRepo:
+    def __init__(self, config=None, error=None):
+        self._config, self._error = config, error
+
+    async def find_by_id(self, tenant_id):
+        if self._error:
+            raise self._error
+        return self._config
+
+
+def _window_around_now(minutes_before: int, minutes_after: int) -> dict:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    fmt = lambda dt: dt.strftime("%H:%M")  # noqa: E731
+    return {"start": fmt(now - timedelta(minutes=minutes_before)), "end": fmt(now + timedelta(minutes=minutes_after))}
+
+
+async def _quiet_worker(config_repo):
+    job_repo, intent_repo = DeliveryJobRepository(), DeliveryIntentRepository()
+    adapter = SuccessAdapter()
+    worker = DeliveryWorker(
+        job_repo=job_repo, intent_repo=intent_repo,
+        attempt_repo=DeliveryAttemptRepository(), receipt_repo=ProviderReceiptRepository(),
+        resource_link_repo=ExternalResourceLinkRepository(), adapter_registry=_make_registry(adapter),
+        notification_config_repo=config_repo,
+    )
+    return worker, job_repo, intent_repo, adapter
+
+
+async def _notification_job(job_repo, intent_repo, severity="P2", source="notification") -> dict:
+    job = await _create_job(job_repo, intent_repo, "success")
+    job["payload"] = {"title": "Test", "priority": severity, "source": source}
+    await job_repo.insert(job["id"], job)
+    return job
+
+
+@pytest.mark.asyncio
+async def test_worker_holds_notification_inside_quiet_hours_until_window_ends():
+    from datetime import datetime, timezone
+
+    config = {"tenant_id": "t1", "quiet_hours": _window_around_now(60, 60), "timezone": "UTC"}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    job = await _notification_job(job_repo, intent_repo)
+
+    await worker._process_job(job)
+
+    held = await job_repo.find_by_id(job["id"])
+    assert adapter.calls == []
+    assert held["state"] == DeliveryJobState.QUEUED.value
+    assert held["attempt_count"] == 0  # holding is not a failed attempt
+    due = datetime.fromisoformat(held["next_attempt_at"])
+    minutes = (due - datetime.now(timezone.utc)).total_seconds() / 60
+    assert 55 <= minutes <= 61
+    # Not runnable again until the window ends.
+    assert await job_repo.lease_next_batch(worker_id="w2", batch_size=10, lease_seconds=60) == []
+
+
+@pytest.mark.asyncio
+async def test_worker_delivers_outside_quiet_hours():
+    config = {"tenant_id": "t1", "quiet_hours": _window_around_now(-120, 180), "timezone": "UTC"}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    job = await _notification_job(job_repo, intent_repo)
+    await worker._process_job(job)
+    assert len(adapter.calls) == 1
+    assert (await job_repo.find_by_id(job["id"]))["state"] == DeliveryJobState.DELIVERED.value
+
+
+@pytest.mark.asyncio
+async def test_worker_sends_p0_and_non_notification_jobs_through_quiet_hours():
+    config = {"tenant_id": "t1", "quiet_hours": _window_around_now(60, 60), "timezone": "UTC"}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    await worker._process_job(await _notification_job(job_repo, intent_repo, severity="P0"))
+    await worker._process_job(await _notification_job(job_repo, intent_repo, source="suggestion"))
+    assert len(adapter.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_worker_delivers_when_settings_cannot_be_read_or_belong_to_another_tenant():
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(error=RuntimeError("db down")))
+    await worker._process_job(await _notification_job(job_repo, intent_repo))
+
+    other = {"tenant_id": "t2", "quiet_hours": _window_around_now(60, 60), "timezone": "UTC"}
+    worker2, job_repo2, intent_repo2, adapter2 = await _quiet_worker(_ConfigRepo(other))
+    await worker2._process_job(await _notification_job(job_repo2, intent_repo2))
+    assert len(adapter.calls) == 1 and len(adapter2.calls) == 1

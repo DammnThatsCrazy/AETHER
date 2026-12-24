@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,6 +19,13 @@ const state = vi.hoisted(() => ({
   fleet: 'empty' as 'empty' | 'error' | 'populated',
   webhooks: 'empty' as 'empty' | 'error' | 'populated',
   prefs: 'ok' as 'ok' | 'error',
+  savePrefs: vi.fn(async (_patch: unknown) => ({})),
+  // One stable object, as a real query cache returns between renders.
+  prefsData: {
+    timezone: 'UTC',
+    quiet_hours: { start: '22:00', end: '08:00' },
+    digest: { enabled: true, frequency: 'daily', send_time: '08:00' },
+  },
 }));
 
 vi.mock('@aether-app/features/sdk', () => ({
@@ -75,16 +82,9 @@ vi.mock('@aether-app/features/notifications/use-notification-preferences', () =>
     if (state.prefs === 'error') {
       return { data: undefined, isLoading: false, error: new Error('prefs offline'), refetch: vi.fn() };
     }
-    return {
-      data: {
-        timezone: 'UTC',
-        quiet_hours: { start: '22:00', end: '08:00' },
-        digest: { enabled: true, frequency: 'daily', send_time: '08:00' },
-      },
-      isLoading: false, error: null, refetch: vi.fn(),
-    };
+    return { data: state.prefsData, isLoading: false, error: null, refetch: vi.fn() };
   },
-  useUpdateNotificationPreferences: () => ({ mutate: vi.fn(), isLoading: false }),
+  useUpdateNotificationPreferences: () => ({ mutate: state.savePrefs, isLoading: false }),
 }));
 
 function renderAt(section: ReactElement, route: string) {
@@ -156,5 +156,15 @@ describe('/settings/notification-preferences — NotificationPreferencesSection 
     state.prefs = 'error';
     renderAt(<NotificationPreferencesSection />, '/settings/notification-preferences');
     expect(await screen.findByText('Failed to load notification preferences')).toBeInTheDocument();
+  });
+
+  it('clearing quiet hours saves an explicit null so the saved window is removed', async () => {
+    state.prefs = 'ok';
+    state.savePrefs.mockClear();
+    renderAt(<NotificationPreferencesSection />, '/settings/notification-preferences');
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(state.savePrefs).toHaveBeenCalledTimes(1));
+    expect(state.savePrefs.mock.calls[0]?.[0]).toMatchObject({ quiet_hours: null });
   });
 });

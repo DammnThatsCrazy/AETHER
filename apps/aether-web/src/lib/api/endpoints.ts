@@ -1724,7 +1724,7 @@ export const api = {
       slack_channel_map?: Record<string, string>;
       rate_limit_per_minute?: number;
       operator_review_required?: string[];
-      quiet_hours?: { start?: string; end?: string; timezone?: string };
+      quiet_hours?: { start?: string; end?: string; timezone?: string } | null;
       timezone?: string;
       digest?: { enabled?: boolean; frequency?: string; send_time?: string };
     }) =>

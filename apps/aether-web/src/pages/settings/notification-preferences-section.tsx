@@ -92,6 +92,9 @@ export function NotificationPreferencesSection() {
     const patch: NotificationPreferencesPatch = { timezone };
     if (quietStart && quietEnd) {
       patch.quiet_hours = { start: quietStart, end: quietEnd };
+    } else if (!quietStart && !quietEnd) {
+      // Both fields emptied: clear the saved window (omitting it would keep it).
+      patch.quiet_hours = null;
     }
     patch.digest = {
       enabled: digestEnabled,
@@ -158,6 +161,10 @@ export function NotificationPreferencesSection() {
               </Button>
             )}
           </div>
+          <p className="text-[10px] text-text-muted font-mono">
+            Alerts due in this window are held until it ends, in the timezone above. P0 alerts and
+            webhook deliveries still go out immediately.
+          </p>
         </div>
 
         <div className="flex flex-col gap-1.5">

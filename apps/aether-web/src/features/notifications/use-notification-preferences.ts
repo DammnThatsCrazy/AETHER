@@ -14,7 +14,8 @@ export type NotificationPreferences = {
 };
 
 export type NotificationPreferencesPatch = {
-  quiet_hours?: { start?: string; end?: string; timezone?: string };
+  /** `null` clears the saved window; omitting the field keeps it. */
+  quiet_hours?: { start?: string; end?: string; timezone?: string } | null;
   timezone?: string;
   digest?: { enabled?: boolean; frequency?: string; send_time?: string };
 };
