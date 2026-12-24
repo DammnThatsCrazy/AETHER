@@ -1,6 +1,7 @@
 import { createContext, useContext, useReducer, useCallback, useEffect, type ReactNode } from 'react';
-import type { KyberNotification, NotificationState, Severity, NotificationChannel } from '@kyber/types';
+import type { KyberNotification, NotificationState, Severity } from '@kyber/types';
 import { api } from '@kyber/lib/api/endpoints';
+import { useKyberScope } from '@kyber/features/auth/hooks';
 
 interface NotificationContextValue extends NotificationState {
   addNotification: (notification: KyberNotification) => void;
@@ -56,15 +57,6 @@ function notifReducer(state: NotificationState, action: NotifAction): Notificati
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
-// Severity routing rules
-const SEVERITY_CHANNELS: Record<Severity, readonly NotificationChannel[]> = {
-  P0: ['in-app', 'browser', 'email', 'slack'],
-  P1: ['in-app', 'browser', 'email', 'slack'],
-  P2: ['in-app', 'slack'],
-  P3: ['in-app'],
-  info: ['in-app'],
-};
-
 // Throttle: max 1 notification per dedupeKey per 60s
 const throttleMap = new Map<string, number>();
 const THROTTLE_WINDOW_MS = 60_000;
@@ -77,34 +69,15 @@ function shouldThrottle(dedupeKey: string): boolean {
   return false;
 }
 
-function routeToExternalChannels(notification: KyberNotification): void {
-  const channels = SEVERITY_CHANNELS[notification.severity];
-
-  if (channels.includes('browser') && 'Notification' in window && Notification.permission === 'granted') {
+function showInBrowser(notification: KyberNotification): void {
+  if (notification.severity !== 'P0' && notification.severity !== 'P1') return;
+  if ('Notification' in window && Notification.permission === 'granted') {
     try {
       new Notification(notification.title, {
         body: notification.body,
         tag: notification.dedupeKey,
       });
     } catch { /* browser notification not available */ }
-  }
-
-  if (channels.includes('slack')) {
-    void api.notifications.createAlert({
-      name: notification.title,
-      condition: `severity:${notification.severity}`,
-      channels: ['slack'],
-      recipients: [],
-    }).catch(() => { /* Slack relay failure is non-blocking */ });
-  }
-
-  if (channels.includes('email')) {
-    void api.notifications.createAlert({
-      name: notification.title,
-      condition: `severity:${notification.severity}`,
-      channels: ['email'],
-      recipients: [],
-    }).catch(() => { /* Email relay failure is non-blocking */ });
   }
 }
 
@@ -122,11 +95,18 @@ export function NotificationProvider({ children }: { readonly children: ReactNod
     isConnected: false,
   });
 
-  // Load notifications from the backend. An unavailable backend remains
+  const { tenantId } = useKyberScope();
+
+  // The alerts are the open tenant's own. An unavailable backend remains
   // disconnected and never falls back to browser-manufactured alerts.
   useEffect(() => {
+    dispatch({ type: 'CLEAR_ALL' });
+    dispatch({ type: 'SET_CONNECTED', connected: false });
+    if (!tenantId) return;
+    let current = true;
     api.notifications.listAlerts()
       .then((alerts) => {
+        if (!current) return;
         const mapped: KyberNotification[] = alerts
           .filter((alert): alert is typeof alert & { id: string } => typeof alert.id === 'string')
           .map((raw) => {
@@ -153,17 +133,16 @@ export function NotificationProvider({ children }: { readonly children: ReactNod
         }
         dispatch({ type: 'SET_CONNECTED', connected: true });
       })
-      .catch(() => {
-        dispatch({ type: 'SET_CONNECTED', connected: false });
-      });
-  }, []);
+      .catch(() => { /* stays disconnected */ });
+    return () => { current = false; };
+  }, [tenantId]);
 
   const escalationTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const addNotification = useCallback((notification: KyberNotification) => {
     if (shouldThrottle(notification.dedupeKey)) return;
     dispatch({ type: 'ADD', notification });
-    routeToExternalChannels(notification);
+    showInBrowser(notification);
 
     const timer = startEscalationTimer(notification, (id) => {
       // Re-dispatch with elevated urgency

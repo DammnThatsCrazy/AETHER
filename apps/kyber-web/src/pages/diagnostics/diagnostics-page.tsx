@@ -1,16 +1,17 @@
 import { useMemo } from 'react';
 import {
   Card, CardHeader, CardTitle, CardContent,
-  Badge, SeverityBadge, StatusIndicator, Button,
+  Badge, SeverityBadge, StatusIndicator, Button, EmptyState,
   Tabs, TabsList, TabsTrigger, TabsContent,
-  DataTable, GlyphIcon, TerminalSeparator, Toggle,
+  DataTable, TerminalSeparator,
   ScrollArea,
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
 import { cn, formatRelativeTime, formatTimestamp } from '@kyber/lib/utils';
+import { ActionError } from '@kyber/features/auth';
 import { PermissionGate } from '@kyber/features/permissions';
 import { useDiagnosticsData } from '@kyber/features/diagnostics';
-import type { ErrorFingerprint, Severity, DependencyHealth, CircuitBreakerState, AdapterReadiness, EnvValidation, LagMetric } from '@kyber/types';
+import type { ErrorFingerprint, Severity, DependencyHealth, CircuitBreakerState, LagMetric } from '@kyber/types';
 
 const SEVERITY_ORDER: readonly Severity[] = ['P0', 'P1', 'P2', 'P3', 'info'];
 
@@ -24,16 +25,6 @@ const circuitBreakerBg: Record<string, string> = {
   closed: 'border-success/30',
   open: 'border-danger/30',
   'half-open': 'border-warning/30',
-};
-
-const depTypeIcon: Record<string, string> = {
-  database: 'db',
-  cache: 'cache',
-  queue: 'queue',
-  api: 'api',
-  graph: 'graph',
-  storage: 'storage',
-  analytics: 'analytics',
 };
 
 function LagCard({ title, lag }: { readonly title: string; readonly lag: LagMetric }) {
@@ -69,7 +60,7 @@ function LagCard({ title, lag }: { readonly title: string; readonly lag: LagMetr
 }
 
 export function DiagnosticsPage() {
-  const { health, isLoading, error, suppressError } = useDiagnosticsData();
+  const { health, isLoading, error, notShown, suppressError, suppressFailure } = useDiagnosticsData();
 
   const fingerprintColumns = useMemo(() => [
     {
@@ -117,20 +108,13 @@ export function DiagnosticsPage() {
       key: 'suppressed',
       header: 'Suppress',
       render: (row: ErrorFingerprint) => (
-        <PermissionGate
-          role="founder_operator"
-          fallback={
-            <span className={cn('text-xs font-mono', row.suppressed ? 'text-warning' : 'text-text-muted')}>
-              {row.suppressed ? 'suppressed' : '--'}
-            </span>
-          }
-        >
-          <Toggle
-            checked={row.suppressed}
-            onChange={() => suppressError(row.fingerprint)}
-            label={row.suppressed ? 'Suppressed' : 'Active'}
-          />
-        </PermissionGate>
+        row.suppressed ? (
+          <span className="text-xs font-mono text-warning">suppressed</span>
+        ) : (
+          <PermissionGate capability="kyber.incident.manage" fallback={<span className="text-xs font-mono text-text-muted">--</span>}>
+            <Button size="sm" variant="ghost" onClick={() => void suppressError(row.fingerprint)}>Suppress</Button>
+          </PermissionGate>
+        )
       ),
     },
   ], [suppressError]);
@@ -176,7 +160,7 @@ export function DiagnosticsPage() {
   return (
     <PageWrapper
       title="System Diagnostics"
-      subtitle="Infrastructure health, circuit breakers, error fingerprints, and environment validation"
+      subtitle="Infrastructure health, circuit breakers, and error fingerprints"
       actions={
         <Badge variant={overallStatus === 'healthy' ? 'success' : overallStatus === 'degraded' ? 'warning' : 'danger'}>
           {overallStatus.toUpperCase()}
@@ -201,52 +185,45 @@ export function DiagnosticsPage() {
         </CardContent>
       </Card>
 
+      {notShown && <p role="status" className="text-sm text-warning">{notShown}</p>}
+
       <Tabs defaultValue="dependencies">
         <TabsList>
-          <TabsTrigger value="dependencies">Dependencies</TabsTrigger>
+          <TabsTrigger value="dependencies">Services</TabsTrigger>
           <TabsTrigger value="breakers">Circuit Breakers</TabsTrigger>
           <TabsTrigger value="errors">Error Fingerprints</TabsTrigger>
           <TabsTrigger value="metrics">Lag Metrics</TabsTrigger>
-          <TabsTrigger value="adapters">Adapters & Connectivity</TabsTrigger>
-          <TabsTrigger value="env">Environment</TabsTrigger>
         </TabsList>
 
         {/* Dependencies Tab */}
         <TabsContent value="dependencies">
+          {health.dependencies.length === 0 && <EmptyState title={notShown ? 'No service to show' : 'No service has recorded an error'} />}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             {health.dependencies.map((dep: DependencyHealth) => (
               <Card key={dep.name}>
                 <CardHeader>
                   <CardTitle>
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <GlyphIcon glyph={depTypeIcon[dep.type] ?? 'default'} className="text-text-muted" />
-                        <span className="font-mono">{dep.name}</span>
-                      </div>
-                      <StatusIndicator status={dep.status.status} size="sm" />
+                      <span className="font-mono">{dep.name}</span>
+                      <StatusIndicator status={dep.status.status} size="sm" label={dep.status.status} />
                     </div>
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-text-secondary">Type</span>
-                      <Badge>{dep.type}</Badge>
+                      <span className="text-text-secondary">Errors</span>
+                      <span className="font-mono">{dep.errorCount ?? '—'}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-text-secondary">Latency</span>
-                      <span className={cn(
-                        'font-mono',
-                        dep.latencyMs === null ? 'text-text-muted' : dep.latencyMs < 0 ? 'text-danger' : dep.latencyMs > 30 ? 'text-warning' : 'text-success',
-                      )}>
-                        {dep.latencyMs === null ? 'Unavailable' : dep.latencyMs < 0 ? 'N/A' : `${dep.latencyMs}ms`}
-                      </span>
+                      <span className="text-text-secondary">Last error</span>
+                      <span className="font-mono">{dep.lastErrorAt ? formatRelativeTime(dep.lastErrorAt) : 'None recorded'}</span>
                     </div>
-                    {dep.status.message && (
-                      <div className="text-warning text-xs mt-1">{dep.status.message}</div>
-                    )}
-                    {dep.lastError && (
-                      <div className="text-danger text-xs mt-1 break-all">{dep.lastError}</div>
+                    {dep.latencyMs !== null && (
+                      <div className="flex justify-between">
+                        <span className="text-text-secondary">Latency</span>
+                        <span className="font-mono">{dep.latencyMs}ms</span>
+                      </div>
                     )}
                   </div>
                 </CardContent>
@@ -338,6 +315,7 @@ export function DiagnosticsPage() {
               <CardTitle>Error Fingerprints</CardTitle>
             </CardHeader>
             <CardContent>
+              <ActionError message={suppressFailure} />
               <ScrollArea maxHeight="400px">
                 <DataTable
                   columns={fingerprintColumns}
@@ -355,107 +333,6 @@ export function DiagnosticsPage() {
             <LagCard title="Event Processing Lag" lag={health.eventLag} />
             <LagCard title="Graph Synchronization Lag" lag={health.graphLag} />
           </div>
-        </TabsContent>
-
-        {/* Adapters & Connectivity Tab */}
-        <TabsContent value="adapters">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Connectivity Checks */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Connectivity</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {health.adapterReadiness
-                    .map((adapter: AdapterReadiness) => (
-                      <div key={adapter.name} className="flex items-center justify-between py-2 border-b border-border-subtle last:border-0">
-                        <div className="flex items-center gap-2">
-                          <StatusIndicator status={adapter.ready ? 'healthy' : 'unhealthy'} size="sm" />
-                          <span className="font-mono text-sm text-text-primary">{adapter.name}</span>
-                        </div>
-                        <Badge variant={adapter.ready ? 'success' : 'danger'}>
-                          {adapter.ready ? 'Ready' : 'Not Ready'}
-                        </Badge>
-                      </div>
-                    ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* All Adapter Readiness */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Adapter Readiness</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {health.adapterReadiness.map((adapter: AdapterReadiness) => (
-                    <div key={adapter.name} className="flex items-center justify-between py-2 border-b border-border-subtle last:border-0">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <StatusIndicator status={adapter.ready ? 'healthy' : 'unhealthy'} size="sm" />
-                          <span className="font-mono text-sm text-text-primary">{adapter.name}</span>
-                        </div>
-                        <div className="text-xs text-text-muted ml-5">
-                          Type: {adapter.type} | Checked: {formatRelativeTime(adapter.lastCheck)}
-                        </div>
-                      </div>
-                      <Badge variant={adapter.ready ? 'success' : 'danger'}>
-                        {adapter.ready ? 'Ready' : 'Error'}
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        {/* Environment Validation Tab */}
-        <TabsContent value="env">
-          <Card>
-            <CardHeader>
-              <CardTitle>Environment Variables</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ScrollArea maxHeight="500px">
-                <div className="space-y-2">
-                  {health.environmentValidation.map((env: EnvValidation) => (
-                    <div
-                      key={env.variable}
-                      className={cn(
-                        'flex items-center justify-between py-2 px-3 rounded border',
-                        env.valid
-                          ? 'border-border-subtle bg-surface-default'
-                          : env.required
-                            ? 'border-danger/30 bg-danger/5'
-                            : 'border-warning/30 bg-warning/5',
-                      )}
-                    >
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm text-text-primary">{env.variable}</span>
-                          {env.required && <Badge variant="warning">required</Badge>}
-                        </div>
-                        {env.message && (
-                          <div className="text-xs text-text-muted mt-0.5">{env.message}</div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 text-xs">
-                        <span className={cn('font-mono', env.present ? 'text-success' : 'text-danger')}>
-                          {env.present ? 'present' : 'missing'}
-                        </span>
-                        <span className={cn('font-mono', env.valid ? 'text-success' : 'text-danger')}>
-                          {env.valid ? 'valid' : 'invalid'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            </CardContent>
-          </Card>
         </TabsContent>
       </Tabs>
     </PageWrapper>

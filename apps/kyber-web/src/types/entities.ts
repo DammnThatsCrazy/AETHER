@@ -147,7 +147,10 @@ export interface GraphEdge {
   readonly source: string;
   readonly target: string;
   readonly type: string;
-  readonly weight: number;
+  /** Set where the server says that two nodes are linked, but not which way. */
+  readonly undirected?: true | undefined;
+  /** Absent where the server does not weigh the link. */
+  readonly weight?: number | undefined;
   readonly label?: string | undefined;
   readonly metadata: Record<string, unknown>;
 }

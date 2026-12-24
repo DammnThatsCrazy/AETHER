@@ -61,18 +61,6 @@ export const entitySchema = z.object({
   metadata: z.record(z.unknown()),
 });
 
-export const controllerSchema = z.object({
-  name: z.enum(['governance', 'char', 'intake', 'noesis', 'zeong', 'triage', 'verification', 'commit', 'recovery', 'chronicle', 'catalyst', 'relay']),
-  health: healthStatusSchema,
-  queueDepth: z.number(),
-  activeObjectives: z.number(),
-  blockedItems: z.number(),
-  lastActivity: z.string(),
-  uptime: z.string(),
-  stagedMutations: z.number(),
-  recoveryState: z.enum(['idle', 'active', 'pending']),
-});
-
 export const reviewItemSchema = z.object({
   id: z.string(),
   batchId: z.string(),

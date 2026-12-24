@@ -47,7 +47,9 @@ export function useFleetTenantEnvelope(tenantId: string | null) {
         setIsLoading(false);
       })
       .catch(err => {
-        setError(err instanceof Error ? err.message : 'Failed to load envelope');
+        // Health is read only in a tenant the operator has open.
+        setError((err as { status?: number }).status === 403 ? 'Enter this tenant to see its health'
+          : err instanceof Error ? err.message : 'Failed to load envelope');
         setIsLoading(false);
       });
   }, [tenantId]);

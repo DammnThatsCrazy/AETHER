@@ -108,11 +108,11 @@ function EdgeDetails({ edge }: { readonly edge: GraphEdge }) {
 
       <div className="space-y-2 text-xs">
         <div className="flex justify-between">
-          <span className="text-text-secondary">Source</span>
+          <span className="text-text-secondary">{edge.undirected ? 'Node' : 'Source'}</span>
           <span className="text-text-primary font-mono truncate max-w-[160px]">{edge.source}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-text-secondary">Target</span>
+          <span className="text-text-secondary">{edge.undirected ? 'Linked to' : 'Target'}</span>
           <span className="text-text-primary font-mono truncate max-w-[160px]">{edge.target}</span>
         </div>
         <div className="flex justify-between">
@@ -121,7 +121,7 @@ function EdgeDetails({ edge }: { readonly edge: GraphEdge }) {
         </div>
         <div className="flex justify-between">
           <span className="text-text-secondary">Weight</span>
-          <span className="font-mono text-text-primary">{edge.weight.toFixed(2)}</span>
+          <span className="font-mono text-text-primary">{edge.weight?.toFixed(2) ?? '—'}</span>
         </div>
       </div>
 

@@ -4,7 +4,6 @@ export * from './auth';
 export * from './entities';
 export * from './controllers';
 export * from './notifications';
-export * from './events';
 export * from './graph';
 export * from './health';
 export * from './profile360';

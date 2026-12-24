@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:3ff3f5ab114b5bfe6bdd7328e9d30260e4bc07c64550798a9c25c01913365eea"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:de60c0b66c8db337709b9c93992193e88da32772d386a5d393ae168849b7d45b"
+  "apps/kyber-web/": "sha256:f45b67f60f829c5ad35dd71961f0793f2cb3897f320031b16bf47fc993e39fc7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -202,6 +202,11 @@ Kyber's Agent Lineage page renders the lineage fleet and investigation cases as 
 Kyber's Review page (`/review`) renders the opened tenant's agent review batches
 as returned, with every proposed change. After an approval it reports the
 server's per-change commit results, or that nothing was written and why.
+
+Kyber's pages about one tenant read that tenant's own stored records through
+`/v1/kyber/tenants/{id}/read/`, and ask for the tenant to be opened before asking for
+any. A part that cannot be read says so beside the parts that can. A score the server
+does not send is shown as missing, never as zero.
 
 Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
 and the tenant read as returned: pass / fail, readiness and blocking reasons are

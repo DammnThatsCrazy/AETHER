@@ -13,8 +13,8 @@ canonical_owner: frontend@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "apps/kyber-web/src/components/profile360/": "sha256:64796c4c115d0a65eb35e0596ee7a7047eb8b8ba3149eae9c206a9fd1156eb05"
-  "apps/kyber-web/src/features/profile360/": "sha256:26520d09c04b0030078fdd8878d3028bef7dc639c9c6bc653101476afa40c4be"
+  "apps/kyber-web/src/components/profile360/": "sha256:0eb70ede7b928a88c6c802a2a5c4aeb31341db0bf2c2188fe16b45348d81f8f4"
+  "apps/kyber-web/src/features/profile360/": "sha256:d13ab77593c8838a47f0f13aa3f3ef63048975a6486825d93d267d5472fb50dc"
 ---
 # Aether Profile360 Frontend Architecture
 
@@ -27,9 +27,8 @@ This document records the incremental Profile360 migration for the existing Kybe
 - **Profile UI:** `apps/kyber-web/src/components/profile360/profile360-view.tsx` is the only profile view (section 11). An earlier `Entity360View` implementation in `components/entities/` was exported but never rendered once `Profile360View` took over, and it was deleted along with the components only it used.
 - **Entity cards/list:** `apps/kyber-web/src/components/entities/entity-list-table.tsx` provides compact operational scanning with trust/risk/anomaly/status indicators.
 - **Graph system:** `apps/kyber-web/src/components/graph/graph-canvas.tsx`, graph controls, toolbar, and inspector provide Cytoscape-backed graph rendering and selection.
-- **Temporal/event components:** `apps/kyber-web/src/components/timelines/*` and live event hooks provide existing timeline/event-feed patterns that Profile360 can reuse.
+- **Temporal/event components:** `apps/kyber-web/src/components/timelines/*` provide existing timeline/event-feed patterns that Profile360 can reuse.
 - **State primitives:** `apps/kyber-web/src/state/store.ts` exposes a small `useSyncExternalStore` helper suitable for normalized Profile360 slices without introducing a new state library.
-- **Realtime primitives:** `apps/kyber-web/src/hooks/use-websocket.ts` and `apps/kyber-web/src/lib/api/websocket/client.ts` provide reconnecting websocket subscriptions.
 - **Query system:** `apps/kyber-web/src/lib/api/endpoints.ts` centralizes REST/GraphQL queries for profile, analytics, intelligence, identity, and agent APIs.
 
 ## 2. Existing component analysis
@@ -70,7 +69,7 @@ Profile360 is implemented as progressive disclosure:
 EntitiesPage                      (pages/entities/entities-page.tsx)
 └─ Entity360Page                  (pages/entities/entity-360.tsx, thin wrapper)
    └─ Profile360View              (components/profile360/profile360-view.tsx)
-      ├─ useProfile360              (features/profile360, normalized store + websocket)
+      ├─ useProfile360              (features/profile360, normalized store)
       ├─ Profile360SectionGrid      (section tabs)
       ├─ Profile360 contextual panels
       ├─ Profile360TimelinePanel
@@ -114,15 +113,14 @@ The profile timeline is `Profile360TimelinePanel` (the "Causality timeline"):
 - `analyticsByEntityId`
 - `eventFeedsByEntityId`
 - `activeSessionIds`
-- `streamStatus`
 
-This shape is instantiated with `createStore` in `apps/kyber-web/src/features/profile360/profile360-store.ts` and hydrated by `useProfile360` from the profile API and entity websocket updates.
+This shape is instantiated with `createStore` in `apps/kyber-web/src/features/profile360/profile360-store.ts` and hydrated by `useProfile360` from the profile API.
 
 ## 9. Query architecture
 
 Current wiring remains:
 
-- GraphQL entity lists through `api.analytics.graphql`.
+- Entity lists through `/v1/entities`, one entity type at a time.
 - Full profile through `api.profile.full`.
 - Timeline through `api.profile.timeline`.
 - Graph through `api.profile.graph` and `api.identity.graphNeighborhood` as needed.
@@ -130,17 +128,11 @@ Current wiring remains:
 
 Future backend-specific endpoints can map directly into the normalized Profile360 types without changing presentational components.
 
-## 10. Websocket integration
+## 10. Keeping the profile current
 
-Use `useWebSocket` for entity-scoped subscriptions:
-
-- `/v1/realtime/ws?entity_id={id}` for profile deltas (real endpoint; `use-profile360.ts` connects here).
-- `/v1/profile/{id}/timeline/stream` for timeline append/prepend.
-- `/v1/profile/{id}/graph/stream` for graph node/edge mutations.
-- `/v1/wallet/{id}/balances/stream` for balance deltas.
-- `/v1/agent/{id}/execution/stream` for execution traces.
-
-Messages should upsert normalized records and leave components subscribed through selectors to avoid full rerenders.
+Profile360 opens no socket: the server's sockets do not admit a Kyber sign-in. The
+Refresh button reads every dimension again, and so does a change of time window. A
+dimension that could not be read is named on the page, beside those that were.
 
 ## 11. Current implementation
 
@@ -148,8 +140,8 @@ The following files implement the complete Profile360 frontend product:
 
 ### Core state and data layer
 
-- `apps/kyber-web/src/features/profile360/profile360-store.ts`: Normalized Profile360 store with `profile360Actions` covering payload upsert, drill stack, quality/consent/provenance upsert, loading/error/stale tracking, live message application with graph deduplication, and websocket status.
-- `apps/kyber-web/src/features/profile360/use-profile360.ts`: `useProfile360(type, id, window)` hook — fetches all Profile360 dimensions in parallel (19 simultaneous requests), builds normalized sections, subscribes to the entity websocket, and exposes filtered timeline. The `window` parameter (default `'30d'`) is passed to all window-aware API calls and is a `useEffect` dependency so changing `TimeWindowSelector` triggers a data refetch.
+- `apps/kyber-web/src/features/profile360/profile360-store.ts`: Normalized Profile360 store with `profile360Actions` covering payload upsert, drill stack, quality/consent/provenance upsert, and loading/error/stale tracking.
+- `apps/kyber-web/src/features/profile360/use-profile360.ts`: `useProfile360(type, id, window)` hook — fetches all Profile360 dimensions in parallel (19 simultaneous requests), builds normalized sections, names those that could not be read, and exposes filtered timeline. The `window` parameter (default `'30d'`) is passed to all window-aware API calls and is a `useEffect` dependency so changing `TimeWindowSelector` triggers a data refetch.
 - `apps/kyber-web/src/lib/api/endpoints.ts`: Complete API client with 50+ profile sub-routes including quality, consent, cluster, identity-confidence, merge/split history, attribution (window-aware), economic (all sub-routes), agent-executions, actions, events, outcomes, outcome-ledger, recommendations, data-freshness, activation-eligibility.
 
 ### Profile360 view layer (canonical)

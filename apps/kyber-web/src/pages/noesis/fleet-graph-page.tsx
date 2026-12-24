@@ -1,7 +1,7 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle,
-  EmptyState, LoadingState, Modal, ModalBody, ModalFooter, ModalHeader,
+  EmptyState, ErrorState, LoadingState, Modal, ModalBody, ModalFooter, ModalHeader,
   Skeleton, TerminalSeparator, useToast,
   formatCount, formatTime, useTimeContext,
 } from '@aether/ui';
@@ -12,13 +12,13 @@ import {
   useKyberOperatorEntry,
   type OperatorAccessPurpose,
 } from '@kyber/features/noesis';
-import { api } from '@kyber/lib/api/endpoints';
+import { useTenantList } from '@kyber/features/admin/use-tenant-admin';
 import { cn } from '@kyber/lib/utils';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface TenantRow {
-  tenant_id: string;
+  id: string;
   name?: string;
   [key: string]: unknown;
 }
@@ -45,15 +45,15 @@ function TenantEnvelopeRow({
   tenant: TenantRow;
   onEnterTenant: (tenantId: string, name: string) => void;
 }) {
-  const { envelope, isLoading } = useFleetTenantEnvelope(tenant.tenant_id);
+  const { envelope, isLoading, error } = useFleetTenantEnvelope(tenant.id);
   const timeCtx = useTimeContext();
 
   return (
     <div className="flex items-center justify-between border border-border-subtle rounded px-3 py-2.5 text-xs font-mono gap-3">
       {/* Tenant identity */}
       <div className="w-36 shrink-0">
-        <div className="text-text-primary font-medium truncate">{fmt(tenant.name ?? tenant.tenant_id)}</div>
-        <div className="text-text-muted truncate text-[10px]">{tenant.tenant_id}</div>
+        <div className="text-text-primary font-medium truncate">{fmt(tenant.name ?? tenant.id)}</div>
+        <div className="text-text-muted truncate text-[10px]">{tenant.id}</div>
       </div>
 
       {/* Health metrics */}
@@ -90,7 +90,7 @@ function TenantEnvelopeRow({
           </div>
         </>
       ) : (
-        <div className="flex-1 text-text-muted text-center">envelope unavailable</div>
+        <div className="flex-1 text-text-muted text-center">{error ?? 'No health reported'}</div>
       )}
 
       {/* Enter tenant action */}
@@ -98,7 +98,7 @@ function TenantEnvelopeRow({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => onEnterTenant(tenant.tenant_id, fmt(tenant.name ?? tenant.tenant_id))}
+          onClick={() => onEnterTenant(tenant.id, fmt(tenant.name ?? tenant.id))}
         >
           Enter [→]
         </Button>
@@ -237,24 +237,11 @@ function OperatorSessionBanner({
 
 export function FleetGraphPage() {
   const { toast } = useToast();
-  const [tenants, setTenants] = useState<TenantRow[]>([]);
-  const [isLoadingTenants, setIsLoadingTenants] = useState(true);
+  const { data, isLoading: isLoadingTenants, error: tenantsError } = useTenantList({ limit: 100 });
+  const tenants = (data?.tenants ?? []) as TenantRow[];
   const [entryTarget, setEntryTarget] = useState<{ tenantId: string; name: string } | null>(null);
 
   const { session, isEntering, isExiting, error: operatorError, enterTenant, exitTenant } = useKyberOperatorEntry();
-
-  // Load tenant list on mount
-  useEffect(() => {
-    api.admin.tenants.list({ limit: 100 })
-      .then((raw: { tenants: unknown[]; total: number }) => {
-        const list = Array.isArray(raw.tenants) ? (raw.tenants as TenantRow[]) : [];
-        setTenants(list);
-        setIsLoadingTenants(false);
-      })
-      .catch(() => {
-        setIsLoadingTenants(false);
-      });
-  }, []);
 
   const handleEnterTenant = useCallback((tenantId: string, name: string) => {
     setEntryTarget({ tenantId, name });
@@ -296,10 +283,12 @@ export function FleetGraphPage() {
         <CardContent>
           {isLoadingTenants ? (
             <LoadingState lines={6} />
+          ) : tenantsError ? (
+            <ErrorState title="Tenant list unavailable" message={tenantsError} />
           ) : tenants.length === 0 ? (
             <EmptyState
               title="No tenants found"
-              description="Tenant registry is empty or you lack permission to view it."
+              description="No tenant has been created yet."
             />
           ) : (
             <div className="space-y-1.5">
@@ -316,7 +305,7 @@ export function FleetGraphPage() {
               <TerminalSeparator />
               {tenants.map(t => (
                 <TenantEnvelopeRow
-                  key={t.tenant_id}
+                  key={t.id}
                   tenant={t}
                   onEnterTenant={handleEnterTenant}
                 />

@@ -49,12 +49,12 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:8fa7969984d16024e305551e5902dbf62f41fd6fc0e395109790536e8c11db66"
+  "services/api/governance/": "sha256:3038e38748d4f0410defac73470ee411fb843744ccb6d0d929ff27206b355f7a"
   "services/api/graph/": "sha256:128a90ccc1badf8b3c0c5341fd7232b1c7208613ad0f8ef42526220c7373e591"
-  "services/api/identity/": "sha256:49110a03ab1645113a085a1e969f5605273e696c37c2cfa892eed7a68c8c6a43"
+  "services/api/identity/": "sha256:04751146b35265eb1f819f661c00fcb6169fbb7fd0c951dbb61fdcb0c90c85d3"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:59df86e3fd03521fb0be68ed180f7ccadbbe1479f4116de27ba915588fdd1a55"
-  "services/api/journeys/": "sha256:c4ebe33c350c37103924847d6d59d16b78e930217f9ff16e4799dcc2875fb8b5"
+  "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
   "services/api/value/": "sha256:9f19ac2d332c7ef95835d21380bb9bd5a0f7f1b3659c901a622bdfb136edc027"
@@ -1798,7 +1798,7 @@ Persisted evaluation reads decode metric and sample-reference JSONB together.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/v1/diagnostics/health` | Quick health check (healthy/degraded/critical) |
-| GET | `/v1/diagnostics/errors` | List tracked errors with filters |
+| GET | `/v1/diagnostics/errors` | List tracked errors with filters; `suppressed` says whether alerts for it are off |
 | GET | `/v1/diagnostics/report` | Full diagnostics report with breakdowns |
 | POST | `/v1/diagnostics/errors/{fingerprint}/resolve` | Mark error as resolved |
 | POST | `/v1/diagnostics/errors/{fingerprint}/suppress` | Suppress alerts for known error |

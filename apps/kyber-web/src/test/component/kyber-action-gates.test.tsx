@@ -14,6 +14,7 @@ import { CisPage } from '@kyber/pages/cis';
 import { FleetGraphPage } from '@kyber/pages/noesis';
 import { PatternDiscoveryPage } from '@kyber/pages/pattern-discovery';
 import { ReviewPage } from '@kyber/pages/review';
+import { DeliveryOpsPage } from '@kyber/pages/delivery/delivery-ops';
 import { TenantsPage } from '@kyber/pages/tenants';
 import { AuthHarness, makePrincipal, makeScope, makeSession } from '@kyber/test/kyber-auth-doubles';
 
@@ -52,6 +53,8 @@ const held = (id: string, status: string) => ({
   proposed_changes: { trust: 1 }, initiated_at: '2026-12-24T02:00:00+00:00',
 });
 
+const deadJob = (id: string, tenant_id: string) => ({ id, tenant_id, provider_adapter: 'webhook', state: 'dead_letter', attempt_count: 5, max_attempts: 5 });
+
 /** Answers as the server does, including who it refuses and why. */
 function serve(method: string, path: string, body: Record<string, unknown> | null, query = new URLSearchParams()): [number, unknown] {
   if (path === '/v1/kyber/me') {
@@ -83,7 +86,9 @@ function serve(method: string, path: string, body: Record<string, unknown> | nul
     case `POST ${HELD}/m1/approve`: return [200, ok({ mutation_id: 'm1', status: 'approved' })];
     case `POST ${HELD}/m2/quarantine`: return [200, ok({ mutation_id: 'm2', status: 'quarantined' })];
     case 'GET /v1/kyber/patterns/queue': return [200, ok({ items: [], count: 0, total: 0 })];
-    case 'GET /v1/admin/tenants': return [200, ok({ tenants: [{ id: 't1', name: 'Acme', status: 'active' }], total: 1 })];
+    case 'GET /v1/kyber/tenants': return [200, ok({ tenants: [{ id: 't1', name: 'Acme', status: 'active' }], total: 1 })];
+    case 'GET /v1/admin/delivery/jobs': return [200, ok({ items: [deadJob('job-of-t1', 't1'), deadJob('job-of-t2', 't2')] })];
+    case 'POST /v1/kyber/tenants/t1/delivery/jobs/job-of-t1/replay': return [200, ok({ replayed: true, job: { ...deadJob('job-of-t1', 't1'), state: 'queued', attempt_count: 0 } })];
     case 'POST /v1/admin/tenants': return [200, ok({ id: 't9', ...body, status: 'active' })];
     case 'GET /v1/admin/tenants/t1': return [200, ok({ id: 't1', name: 'Acme', status: 'active' })];
     case 'GET /v1/admin/tenants/t1/api-keys': return [200, ok([{ id: 'abc123', name: 'ingest' }])];
@@ -103,6 +108,7 @@ function show(path: string) {
         <Route path="/cis" element={<CisPage />} />
         <Route path="/pattern-discovery" element={<PatternDiscoveryPage />} />
         <Route path="/fleet-graph" element={<FleetGraphPage />} />
+        <Route path="/delivery" element={<DeliveryOpsPage />} />
         <Route path="/tenants" element={<TenantsPage />} />
         <Route path="/tenants/:tenantId" element={<TenantsPage />} />
       </Routes>
@@ -374,5 +380,28 @@ describe('the fleet graph', () => {
     role = 'founder_operator';
     show('/fleet-graph');
     expect(await button(/^Enter/)).toBeInTheDocument();
+  });
+});
+
+describe('failed deliveries', () => {
+  it('replays only a job of the open tenant', async () => {
+    role = 'founder_operator';
+    holds = [...OPERATIONS, 'kyber.command.replay'];
+    show('/delivery');
+    fireEvent.click(await button('Dead-Letter'));
+    expect(await screen.findByText('Open this tenant to replay')).toBeInTheDocument();
+    fireEvent.click(await button('Replay'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Replay' }).at(-1)!);
+    expect(await screen.findByText(/confirmed queued/)).toBeInTheDocument();
+    expect(sent.filter(s => s.method === 'POST').map(s => s.path)).toEqual(['/v1/kyber/tenants/t1/delivery/jobs/job-of-t1/replay']);
+  });
+
+  it('offers no replay to a role that cannot', async () => {
+    role = 'founder_operator';
+    holds = READER;
+    show('/delivery');
+    fireEvent.click(await button('Dead-Letter'));
+    expect(await screen.findAllByText('webhook')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 });

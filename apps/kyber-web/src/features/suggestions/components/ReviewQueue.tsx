@@ -6,9 +6,10 @@ type AnyRecord = Record<string, any>;
 
 export interface ReviewQueueProps {
   readonly items: AnyRecord[];
-  onApprove: (id: string) => void;
-  onReject: (id: string, reason: string) => void;
-  onSuppress: (id: string, reason: string) => void;
+  /** Each decision is left out for a role the server would refuse. */
+  onApprove?: ((id: string) => void) | undefined;
+  onReject?: ((id: string, reason: string) => void) | undefined;
+  onSuppress?: ((id: string, reason: string) => void) | undefined;
   readonly loading?: boolean;
 }
 
@@ -71,15 +72,15 @@ export function ReviewQueue({ items, onApprove, onReject, onSuppress, loading }:
 
         const cardProps = {
           suggestion: item,
-          onApprove: () => onApprove(id),
-          ...(!isRejectPending ? { onReject: () => setPendingReject(id) } : {}),
-          ...(!isSuppressPending ? { onSuppress: () => setPendingSuppress(id) } : {}),
+          ...(onApprove ? { onApprove: () => onApprove(id) } : {}),
+          ...(onReject && !isRejectPending ? { onReject: () => setPendingReject(id) } : {}),
+          ...(onSuppress && !isSuppressPending ? { onSuppress: () => setPendingSuppress(id) } : {}),
         };
 
         return (
           <div key={id}>
             <SuggestionCard {...cardProps} />
-            {isRejectPending && (
+            {onReject && isRejectPending && (
               <ReasonPrompt
                 label="Reason for rejection"
                 onSubmit={(reason) => {
@@ -89,7 +90,7 @@ export function ReviewQueue({ items, onApprove, onReject, onSuppress, loading }:
                 onCancel={() => setPendingReject(null)}
               />
             )}
-            {isSuppressPending && (
+            {onSuppress && isSuppressPending && (
               <ReasonPrompt
                 label="Reason for suppression"
                 onSubmit={(reason) => {

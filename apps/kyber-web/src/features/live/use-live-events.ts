@@ -1,73 +1,64 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import type { LiveEvent, EventFilter } from '@kyber/types';
-import { useWebSocket } from '@kyber/hooks';
+import { useState, useEffect } from 'react';
 import { api } from '@kyber/lib/api/endpoints';
 
+/** The socket for this feed answers workspace credentials only, so Kyber asks again instead. */
+export const REFRESH_MS = 15_000;
+const KEPT = 200;
+
+/** A stored analytics event. It has no severity or controller, so none is shown. */
+export interface StoredEvent {
+  readonly id: string;
+  readonly name: string;
+  readonly about: string;
+  readonly timestamp: string;
+  readonly properties: Record<string, unknown>;
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+function toStoredEvent(row: unknown): StoredEvent[] {
+  const e = (row ?? {}) as Record<string, unknown>;
+  const id = text(e.event_id) || text(e.id);
+  if (!id) return [];
+  return [{
+    id,
+    name: text(e.event_type) || 'event',
+    about: [text(e.user_id) && `user ${text(e.user_id)}`, text(e.session_id) && `session ${text(e.session_id)}`].filter(Boolean).join(', '),
+    timestamp: text(e.occurred_at) || text(e.created_at),
+    properties: (e.properties ?? {}) as Record<string, unknown>,
+  }];
+}
+
 export function useLiveEvents() {
-  const [events, setEvents] = useState<LiveEvent[]>([]);
+  const [events, setEvents] = useState<StoredEvent[]>([]);
   const [isPaused, setIsPaused] = useState(false);
-  const [filter, setFilter] = useState<EventFilter>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const isPausedRef = useRef(isPaused);
-  isPausedRef.current = isPaused;
 
-  // Load the initial authoritative event page from the API.
   useEffect(() => {
-    setIsLoading(true);
-    setError(null);
-    api.analytics.queryEvents({ limit: 50 })
-      .then((resp) => {
-        const eventsData = resp as { data: unknown[]; pagination?: { total: number; limit: number; has_more: boolean } };
-        const seeded = (eventsData.data ?? []).filter(
-          (e): e is LiveEvent => typeof e === 'object' && e !== null && 'id' in e,
-        );
-        setEvents(seeded.slice(0, 200));
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        setEvents([]);
-        setError(err instanceof Error ? err.message : 'Failed to load live events');
-        setIsLoading(false);
-      });
-  }, []);
+    if (isPaused) return;
+    let active = true;
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const latest = (await api.analytics.queryEvents({ limit: 50 })).flatMap(toStoredEvent);
+        if (!active) return;
+        const ids = new Set(latest.map(e => e.id));
+        setEvents(prev => [...latest, ...prev.filter(e => !ids.has(e.id))].slice(0, KEPT));
+        setError(null);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Failed to load events');
+      } finally {
+        busy = false;
+        if (active) setIsLoading(false);
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    return () => { active = false; clearInterval(timer); };
+  }, [isPaused]);
 
-  const handleMessage = useCallback((data: unknown) => {
-    if (isPausedRef.current) return;
-    const event = data as LiveEvent;
-    if (event && typeof event === 'object' && 'id' in event) {
-      setEvents(prev => [event, ...prev].slice(0, 200));
-    }
-  }, []);
-
-  const { status: wsStatus } = useWebSocket({
-    path: '/ws/v1/analytics/events',
-    onMessage: handleMessage,
-    enabled: true,
-  });
-
-  const filteredEvents = events.filter(e => {
-    if (filter.types && filter.types.length > 0 && !filter.types.includes(e.type)) return false;
-    if (filter.severities && filter.severities.length > 0 && !filter.severities.includes(e.severity)) return false;
-    if (filter.controllers && filter.controllers.length > 0 && e.controller && !filter.controllers.includes(e.controller)) return false;
-    if (filter.search && !e.title.toLowerCase().includes(filter.search.toLowerCase()) && !e.description.toLowerCase().includes(filter.search.toLowerCase())) return false;
-    if (filter.pinnedOnly && !e.pinned) return false;
-    return true;
-  });
-
-  const pinnedEvents = events.filter(e => e.pinned);
-
-  return {
-    events: filteredEvents,
-    allEvents: events,
-    pinnedEvents,
-    isPaused,
-    setIsPaused,
-    filter,
-    setFilter,
-    wsStatus,
-    isLoading,
-    error,
-    totalCount: events.length,
-  };
+  return { events, isPaused, setIsPaused, isLoading, error };
 }

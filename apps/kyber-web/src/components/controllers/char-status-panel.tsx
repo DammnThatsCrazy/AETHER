@@ -1,5 +1,5 @@
 import type { CHARStatus } from '@kyber/types';
-import { Card, CardContent, Badge, TerminalSeparator, useTimeContext, useNow, formatRelative, formatDateTime } from '@aether/ui';
+import { Card, CardContent, Badge, TerminalSeparator } from '@aether/ui';
 import { cn } from '@kyber/lib/utils';
 
 interface CHARStatusPanelProps {
@@ -7,19 +7,18 @@ interface CHARStatusPanelProps {
   readonly className?: string;
 }
 
-const stateVariant: Record<CHARStatus['coordinationState'], 'success' | 'warning' | 'danger'> = {
+const stateVariant: Record<CHARStatus['coordinationState'], 'success' | 'warning' | 'danger' | 'default'> = {
   nominal: 'success',
   elevated: 'warning',
   critical: 'danger',
+  unknown: 'default',
 };
 
 export function CHARStatusPanel({ status, className }: CHARStatusPanelProps) {
-  const timeCtx = useTimeContext();
-  const now = useNow();
-  const { overallDirective, activePriorities, escalations, briefSummary, lastBriefAt, coordinationState } = status;
+  const { overallDirective, activePriorities, escalations, briefSummary, coordinationState } = status;
 
   return (
-    <Card className={cn('border-l-4', coordinationState === 'critical' ? 'border-l-danger' : coordinationState === 'elevated' ? 'border-l-warning' : 'border-l-success', className)}>
+    <Card className={cn('border-l-4', coordinationState === 'critical' ? 'border-l-danger' : coordinationState === 'elevated' ? 'border-l-warning' : coordinationState === 'nominal' ? 'border-l-success' : 'border-l-border-default', className)}>
       <CardContent className="space-y-3">
         {/* Header row */}
         <div className="flex items-center justify-between">
@@ -29,15 +28,6 @@ export function CHARStatusPanel({ status, className }: CHARStatusPanelProps) {
               {coordinationState.toUpperCase()}
             </Badge>
           </div>
-          {lastBriefAt ? (
-            <span className="text-[10px] text-text-muted font-mono" title={formatDateTime(lastBriefAt, timeCtx)}>
-              {formatRelative(lastBriefAt, timeCtx, now)}
-            </span>
-          ) : (
-            <span className="text-[10px] text-text-muted font-mono" title="No backend brief timestamp">
-              unavailable
-            </span>
-          )}
         </div>
 
         {/* Overall directive */}
@@ -51,22 +41,24 @@ export function CHARStatusPanel({ status, className }: CHARStatusPanelProps) {
           {briefSummary}
         </p>
 
-        <TerminalSeparator label="priorities" />
-
-        {/* Active priorities */}
-        <ul className="space-y-1">
-          {activePriorities.map((priority, i) => (
-            <li key={i} className="text-xs font-mono text-text-primary flex gap-2">
-              <span className="text-text-muted select-none shrink-0">{String(i + 1).padStart(2, '0')}.</span>
-              <span>{priority}</span>
-            </li>
-          ))}
-        </ul>
+        {activePriorities.length > 0 && (
+          <>
+            <TerminalSeparator label="active objectives" />
+            <ul className="space-y-1">
+              {activePriorities.map((priority, i) => (
+                <li key={i} className="text-xs font-mono text-text-primary flex gap-2">
+                  <span className="text-text-muted select-none shrink-0">{String(i + 1).padStart(2, '0')}.</span>
+                  <span>{priority}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
 
         {/* Escalations */}
         {escalations.length > 0 && (
           <>
-            <TerminalSeparator label="escalations" />
+            <TerminalSeparator label="blocked or failed" />
             <ul className="space-y-1">
               {escalations.map((esc, i) => (
                 <li key={i} className="text-xs font-mono text-danger flex gap-2">

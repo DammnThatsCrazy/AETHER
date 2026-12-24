@@ -4,11 +4,10 @@
  * Covers:
  * - profile360Store state mutations via profile360Actions
  * - toTimelineEvent normalizer
- * - applyLiveMessage deduplication and prepend behaviour
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { profile360Actions, profile360Store, toTimelineEvent } from '@kyber/features/profile360/profile360-store';
-import type { Profile360Payload, Profile360LiveMessage } from '@kyber/types';
+import type { Profile360Payload } from '@kyber/types';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -52,8 +51,6 @@ function resetStore() {
     drillStack: [],
     highlightedNodeIds: [],
     activeTimelineFilters: [],
-    websocketStatus: 'disconnected',
-    liveEvents: [],
     summariesById: {},
     clustersByEntityId: {},
     journeysByEntityId: {},
@@ -67,7 +64,6 @@ function resetStore() {
     qualityByEntityId: {},
     consentByEntityId: {},
     provenanceByEntityId: {},
-    streamStatusByEntityId: {},
     loadingByKey: {},
     errorsByKey: {},
     staleByKey: {},
@@ -206,54 +202,6 @@ describe('profile360Actions loading/error/stale', () => {
     profile360Actions.markStale('user-001:sessions');
     profile360Actions.clearStale('user-001:sessions');
     expect(profile360Store.getState().staleByKey['user-001:sessions']).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Store: applyLiveMessage
-// ---------------------------------------------------------------------------
-
-describe('profile360Actions.applyLiveMessage', () => {
-  beforeEach(() => {
-    resetStore();
-    profile360Actions.upsertPayload(makePayload('user-001'));
-  });
-
-  it('prepends timeline event for the matching entity', () => {
-    const event = { id: 'live-1', timestamp: new Date().toISOString(), type: 'login', title: 'Login', description: '', severity: 'info' as const, metadata: {} };
-    const message: Profile360LiveMessage = { entityId: 'user-001', event };
-    profile360Actions.applyLiveMessage(message);
-
-    const timeline = profile360Store.getState().timelines['user-001'];
-    expect(timeline?.[0]?.id).toBe('live-1');
-  });
-
-  it('dedupes graph nodes by id', () => {
-    const node = { id: 'wallet-x', type: 'wallet' as const, label: 'Wallet X', metadata: {} };
-    const message: Profile360LiveMessage = { entityId: 'user-001', node };
-    profile360Actions.applyLiveMessage(message);
-    profile360Actions.applyLiveMessage(message);
-
-    const nodes = profile360Store.getState().graphs['user-001']?.nodes ?? [];
-    const walletXCount = nodes.filter((n) => n.id === 'wallet-x').length;
-    expect(walletXCount).toBe(1);
-  });
-
-  it('dedupes graph edges by id', () => {
-    const edge = { id: 'edge-x', source: 'user-001', target: 'wallet-x', type: 'OWNS', weight: 1, label: 'owns', metadata: {} };
-    const message: Profile360LiveMessage = { entityId: 'user-001', edge };
-    profile360Actions.applyLiveMessage(message);
-    profile360Actions.applyLiveMessage(message);
-
-    const edges = profile360Store.getState().graphs['user-001']?.edges ?? [];
-    const edgeXCount = edges.filter((e) => e.id === 'edge-x').length;
-    expect(edgeXCount).toBe(1);
-  });
-
-  it('ignores message with no entityId', () => {
-    const before = profile360Store.getState().liveEvents.length;
-    profile360Actions.applyLiveMessage({ entityId: '' });
-    expect(profile360Store.getState().liveEvents.length).toBe(before);
   });
 });
 

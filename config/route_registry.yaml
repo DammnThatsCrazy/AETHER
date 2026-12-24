@@ -1039,6 +1039,80 @@ kyber_routes:
     disclosure: D2
     action_class: 0
 
+  # ── What a Kyber page reads that only an Aether route answers ─────────────
+  #
+  # services/api/governance/kyber/relay/reads.py. A closed list of Aether reads,
+  # asked inside the process as the opened tenant with one permission, or as the
+  # platform. `ask` is a POST only because the question has a body. The platform
+  # reads that name tenants also need the capability of the tenant list.
+  - route: "GET /v1/kyber/tenants"
+    capability: kyber.graph.entities.cross_tenant.read
+    disclosure: D2
+    action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/read/{path:path}"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/ask/{path:path}"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/kyber/platform/read/{path:path}"
+    capability: kyber.platform.health.read
+    disclosure: D1
+    action_class: 0
+
+  # Changes, one route each (services/api/governance/kyber/relay/changes.py).
+  # Approving a suggestion can send it to the customer, hence D4 and a step-up.
+  - route: "POST /v1/kyber/tenants/{tenant_id}/suggestions/{suggestion_id}/approve"
+    capability: kyber.command.rebuild
+    disclosure: D4
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/suggestions/{suggestion_id}/reject"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "POST /v1/kyber/tenants/{tenant_id}/suggestions/{suggestion_id}/suppress"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "POST /v1/kyber/tenants/{tenant_id}/delivery/jobs/{job_id}/replay"
+    capability: kyber.command.replay
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/attribution/backfills"
+    capability: kyber.command.recompute
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/journeys/{journey_id}/rebuild"
+    capability: kyber.command.rebuild
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/web3/transactions/verify"
+    capability: kyber.command.recompute
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/comms/admin/state/rebuild"
+    capability: kyber.command.rebuild
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/comms/admin/graph/reproject"
+    capability: kyber.command.rebuild
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/comms/admin/suppressions/reconcile"
+    capability: kyber.command.recompute
+    disclosure: D3
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/agent/briefings/generate"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "POST /v1/kyber/platform/diagnostics/errors/{fingerprint}/suppress"
+    capability: kyber.incident.manage
+    disclosure: D1
+    action_class: 1
+
   # ── One tenant's cases, fraud networks, fund traces and waiting changes ───
   #
   # services/api/governance/kyber/cases/routes.py. Every row needs an active scope

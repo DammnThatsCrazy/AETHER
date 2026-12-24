@@ -11,6 +11,8 @@ import {
   LoadingState,
   TerminalSeparator,
 } from '@aether/ui';
+import { Link } from 'react-router-dom';
+import { PermissionGate } from '@kyber/features/permissions';
 import { cn, formatRelativeTime } from '@kyber/lib/utils';
 import { api } from '@kyber/lib/api';
 import { isFeatureEnabled } from '@kyber/lib/featureFlags';
@@ -19,7 +21,7 @@ import { isFeatureEnabled } from '@kyber/lib/featureFlags';
  * One-Person Ops — live Agent Command Center panels.
  *
  * Additive panels for the Command page, gated on `enableAgentCommandCenter`:
- *  - worker/runtime health strip (+ kill switch state and confirmed action)
+ *  - worker/runtime health strip (+ kill switch state; the stop itself is on /kyber-commands)
  *  - run history with status filter, error display, and stuck highlighting
  *  - stuck runs panel
  *  - operator briefings feed with generate action
@@ -117,60 +119,8 @@ function OpsMetric({ label, value, tone, testId }: {
   );
 }
 
-function KillSwitchControl({ engaged, onChanged }: {
-  readonly engaged: boolean;
-  readonly onChanged: (engaged: boolean) => void;
-}) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const action = engaged ? 'release' : 'engage';
-
-  const run = () => {
-    setBusy(true);
-    setError(null);
-    api.agent.killSwitch(action, 'kyber operator action')
-      .then((d) => {
-        const stillEngaged = ((d as AnyRecord).kill_switch as boolean) ?? !engaged;
-        const state = (d as AnyRecord).state as { reason?: string } | undefined;
-        setNotice(action === 'release' && stillEngaged ? `Still stopped: ${state?.reason ?? 'another stop is in place'}` : null);
-        onChanged(stillEngaged);
-      })
-      .catch((e: unknown) => setError(errorMessage(e)))
-      .finally(() => {
-        setBusy(false);
-        setConfirming(false);
-      });
-  };
-
-  return (
-    <div className="flex items-center gap-2">
-      {!confirming ? (
-        <Button size="sm" variant={engaged ? 'secondary' : 'danger'} disabled={busy} onClick={() => setConfirming(true)}>
-          {engaged ? 'Release kill switch…' : 'Engage kill switch…'}
-        </Button>
-      ) : (
-        <>
-          <Button size="sm" variant="danger" disabled={busy} onClick={run}>
-            {busy ? 'Applying…' : `Confirm ${action}`}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-        </>
-      )}
-      {notice && <span role="status" className="text-xs text-warning font-mono">{notice}</span>}
-      {error && <span className="text-xs text-danger font-mono">Kill switch failed: {error}</span>}
-    </div>
-  );
-}
-
 function RuntimeHealthStrip() {
   const [health, setHealth] = useState<AnyRecord | null>(null);
-  const [killEngaged, setKillEngaged] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,15 +129,14 @@ function RuntimeHealthStrip() {
     api.agent.health()
       .then((d) => {
         if (cancelled) return;
-        const h = d as AnyRecord;
-        setHealth(h);
-        setKillEngaged((h.kill_switch as boolean | undefined) ?? false);
+        setHealth(d as AnyRecord);
       })
       .catch((e: unknown) => { if (!cancelled) setError(errorMessage(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
+  const killEngaged = typeof health?.kill_switch === 'boolean' ? health.kill_switch : null;
   const staleWorkers = Number(health?.stale_workers ?? 0);
   const failedRuns = Number(health?.failed_runs ?? 0);
   const stuckRuns = Number(health?.stuck_runs ?? 0);
@@ -205,7 +154,7 @@ function RuntimeHealthStrip() {
             ) : (
               <CapabilityStateBadge state="partner_live" label="kill switch clear" reason="agent kill switch is clear" />
             )}
-            <KillSwitchControl engaged={killEngaged === true} onChanged={setKillEngaged} />
+            <Link to="/kyber-commands" className="text-xs text-accent hover:underline">Stop or release agents</Link>
           </div>
         </div>
       </CardHeader>
@@ -438,9 +387,11 @@ function BriefingsSection() {
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardTitle>Operator briefings</CardTitle>
-          <Button size="sm" variant="secondary" disabled={generating} onClick={generate}>
-            {generating ? 'Generating…' : 'Generate briefing'}
-          </Button>
+          <PermissionGate capability="kyber.incident.manage">
+            <Button size="sm" variant="secondary" disabled={generating} onClick={generate}>
+              {generating ? 'Generating…' : 'Generate briefing'}
+            </Button>
+          </PermissionGate>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">

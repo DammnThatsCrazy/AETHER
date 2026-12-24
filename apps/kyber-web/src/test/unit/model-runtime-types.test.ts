@@ -9,8 +9,10 @@ import {
   type UsageResponse,
 } from '../../features/model-runtime/types';
 import * as modelRuntime from '../../features/model-runtime/index';
+import { setOpenTenant } from '../../lib/api/rest/kyber-path';
 
 afterEach(() => {
+  setOpenTenant(null);
   vi.unstubAllGlobals();
 });
 
@@ -90,6 +92,7 @@ describe('model-runtime admin types (ADR-008 D8/D9)', () => {
   });
 
   it('carries the HttpOnly session cookie (credentials: include) on all five admin calls', async () => {
+    setOpenTenant({ tenant_id: 't1', expires_at: null });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('{}', { status: 200 })),
@@ -104,7 +107,7 @@ describe('model-runtime admin types (ADR-008 D8/D9)', () => {
     const calls = vi.mocked(fetch).mock.calls;
     expect(calls).toHaveLength(5);
     for (const [url, init] of calls) {
-      expect(String(url)).toMatch(/\/v1\/model-runtime\/(registry|health|entitlements|usage|traces)$/);
+      expect(String(url)).toMatch(/\/v1\/kyber\/(platform\/read\/model-runtime\/(registry|health|usage)|tenants\/t1\/read\/model-runtime\/(entitlements|traces))$/);
       expect(init).toEqual(expect.objectContaining({ credentials: 'include' }));
     }
   });

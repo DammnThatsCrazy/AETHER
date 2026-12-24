@@ -1,8 +1,9 @@
 import type { ComponentType } from 'react';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider, ToastProvider } from '@aether/ui';
+import { renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 import { AttributionStudioPage } from '@kyber/pages/measurement/attribution-studio-page';
 import { CampaignIntelligencePage } from '@kyber/pages/measurement/campaign-intelligence-page';
 import { ConversionExplorerPage } from '@kyber/pages/measurement/conversion-explorer-page';
@@ -46,7 +47,7 @@ const cases: readonly [string, ComponentType, string][] = [
 
 describe('Kyber measurement successful-empty routes', () => {
   it.each(cases)('%s renders a successful empty state', async (route, Page, emptyText) => {
-    render(
+    renderWithAuth(
       <ThemeProvider>
         <ToastProvider>
           <MemoryRouter initialEntries={[route]}>

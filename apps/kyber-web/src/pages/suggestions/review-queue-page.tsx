@@ -1,25 +1,12 @@
+import { ErrorState } from '@aether/ui';
+import { ActionError } from '@kyber/features/auth';
 import { PageWrapper } from '@kyber/components/layout';
 import { useReviewQueue, useSuggestionActions } from '@kyber/features/suggestions';
 import { ReviewQueue } from '@kyber/features/suggestions/components/ReviewQueue';
 
 export function ReviewQueuePage() {
-  const { data, loading, refresh } = useReviewQueue();
-  const { approve, reject, suppress } = useSuggestionActions();
-
-  const handleApprove = async (id: string) => {
-    await approve(id);
-    refresh();
-  };
-
-  const handleReject = async (id: string, reason: string) => {
-    await reject(id, reason);
-    refresh();
-  };
-
-  const handleSuppress = async (id: string, reason: string) => {
-    await suppress(id, reason);
-    refresh();
-  };
+  const { data, loading, error, refresh } = useReviewQueue();
+  const { error: refusal, ...decisions } = useSuggestionActions(refresh);
 
   return (
     <PageWrapper
@@ -31,13 +18,8 @@ export function ReviewQueuePage() {
         </a>
       }
     >
-      <ReviewQueue
-        items={data}
-        loading={loading}
-        onApprove={handleApprove}
-        onReject={handleReject}
-        onSuppress={handleSuppress}
-      />
+      <ActionError message={refusal} />
+      {error ? <ErrorState title="Review queue unavailable" message={error} /> : <ReviewQueue items={data} loading={loading} {...decisions} />}
     </PageWrapper>
   );
 }

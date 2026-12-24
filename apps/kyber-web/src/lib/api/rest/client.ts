@@ -3,6 +3,7 @@ import { parseProblemDetails, type ProblemDetails } from '@aether/ui';
 import { CSRF_HEADER, readCsrfToken } from '@kyber/lib/auth';
 import { env, getEnvironment } from '@kyber/lib/env';
 import { log } from '@kyber/lib/logging';
+import { OpenTenantRequiredError, kyberPath } from './kyber-path';
 
 export class RestClientError extends Error {
   constructor(
@@ -64,7 +65,13 @@ async function request<T>(
 ): Promise<T> {
   const correlationId = generateCorrelationId();
   const baseUrl = resolveApiBaseUrl();
-  const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
+  let url: string;
+  try {
+    url = path.startsWith('http') ? path : `${baseUrl}${kyberPath(method, path)}`;
+  } catch (err) {
+    if (!(err instanceof OpenTenantRequiredError)) throw err;
+    throw new RestClientError(err.message, 0, 'TENANT_NOT_OPEN', correlationId);
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

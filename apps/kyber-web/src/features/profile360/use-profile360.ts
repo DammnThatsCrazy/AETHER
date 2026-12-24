@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@kyber/lib/api/endpoints';
-import { useWebSocket } from '@kyber/hooks/use-websocket';
-import type { Entity, EntityType, GraphEdge, GraphNode, Profile360EntityType, Profile360LiveMessage, Profile360Payload, Profile360Reference, Profile360Section } from '@kyber/types';
+import type { Entity, EntityType, GraphEdge, GraphNode, Profile360EntityType, Profile360Payload, Profile360Reference, Profile360Section } from '@kyber/types';
 import { profile360Actions, profile360Store, toTimelineEvent, useProfile360Store } from './profile360-store';
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -512,30 +511,34 @@ function buildSections(entity: Entity, raw: Record<string, unknown>): Profile360
 }
 
 async function fetchProfile360(type: Profile360EntityType, id: string, window = '30d'): Promise<Profile360Payload> {
+  const notShown: string[] = [];
+  /** One part of the profile the server will not answer does not hide the others. */
+  const part = <T,>(name: string, asking: Promise<T>): Promise<T | undefined> =>
+    asking.catch(() => { notShown.push(name); return undefined; });
   const [
     profile, timelineResponse, graphResponse, behavioral,
     sessions, devices, journeys, wallets, attributionJourney, signals,
     cluster, clusters, agents, consent, quality, recommendations, outcomes, intelligence, provenance,
   ] = await Promise.all([
     api.profile360.full(type, id).catch(() => api.profile.full(id)),
-    api.profile360.timeline(type, id, { limit: 250 }).catch(() => api.profile.timeline(id, { limit: 250 })),
-    api.profile360.graph(type, id, { limit: 750 }).catch(() => api.profile.graph(id)),
-    api.behavioral.entity(id),
-    api.profile.sessions(id, 30),
-    api.profile.devices(id),
-    api.profile.journeys(id),
-    api.profile.wallets(id),
-    api.profile.attribution(id, window).catch(() => api.attribution.journey(id)),
-    api.behavioral.signals(id),
-    api.profile.cluster(id),
-    api.profile.clusters(id),
-    api.profile.agents(id),
-    api.profile.consent(id),
-    api.profile.quality(id),
-    api.profile.recommendations(id),
-    api.profile.outcomes(id),
-    api.intelligence.entityCluster(id),
-    api.profile.provenance(id),
+    part('timeline', api.profile360.timeline(type, id, { limit: 250 }).catch(() => api.profile.timeline(id, { limit: 250 }))),
+    part('graph', api.profile360.graph(type, id, { limit: 750 }).catch(() => api.profile.graph(id))),
+    part('behavioral', api.behavioral.entity(id)),
+    part('sessions', api.profile.sessions(id, 30)),
+    part('devices', api.profile.devices(id)),
+    part('journeys', api.profile.journeys(id)),
+    part('wallets', api.profile.wallets(id)),
+    part('attribution', api.profile.attribution(id, window).catch(() => api.attribution.journey(id))),
+    part('signals', api.behavioral.signals(id)),
+    part('cluster', api.profile.cluster(id)),
+    part('clusters', api.profile.clusters(id)),
+    part('agents', api.profile.agents(id)),
+    part('consent', api.profile.consent(id)),
+    part('quality', api.profile.quality(id)),
+    part('recommendations', api.profile.recommendations(id)),
+    part('outcomes', api.profile.outcomes(id)),
+    part('intelligence', api.intelligence.entityCluster(id)),
+    part('provenance', api.profile.provenance(id)),
   ]);
 
   const extraDimensions = {
@@ -559,6 +562,7 @@ async function fetchProfile360(type: Profile360EntityType, id: string, window = 
       ...normalized,
       sections: buildSections(normalized.entity, mergedRaw),
       raw: mergedRaw,
+      notShown,
     };
   }
 
@@ -579,6 +583,7 @@ async function fetchProfile360(type: Profile360EntityType, id: string, window = 
       alignmentAudit: asRecord(graphRaw.alignment_audit ?? graphRaw.alignmentAudit),
     },
     raw,
+    notShown,
   };
 }
 
@@ -590,6 +595,8 @@ export function useProfile360(type: Profile360EntityType, id: string, window = '
   const activeTimelineFilters = useProfile360Store((state) => state.activeTimelineFilters);
   const [isLoading, setIsLoading] = useState(!payload);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState(0);
+  const refresh = useCallback(() => setAsked(n => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -606,18 +613,7 @@ export function useProfile360(type: Profile360EntityType, id: string, window = '
         if (!cancelled) setIsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [type, id, window]);
-
-  const ws = useWebSocket({
-    path: id ? `/v1/realtime/ws?entity_id=${id}` : '',
-    enabled: Boolean(id),
-    onMessage: (message) => profile360Actions.applyLiveMessage(message as Profile360LiveMessage),
-  });
-
-
-  useEffect(() => {
-    profile360Actions.setWebsocketStatus(ws.status);
-  }, [ws.status]);
+  }, [type, id, window, asked]);
 
   const filteredTimeline = useMemo(() => {
     const source = timeline ?? payload?.timeline ?? [];
@@ -634,7 +630,8 @@ export function useProfile360(type: Profile360EntityType, id: string, window = '
     highlightedNodeIds,
     isLoading,
     error,
-    websocketStatus: ws.status,
+    notShown: payload?.notShown ?? [],
+    refresh,
     actions: profile360Actions,
   };
 }

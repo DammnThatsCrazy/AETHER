@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [services/api/journeys/measurement/routes/kyber.py, services/api/journeys/traffic/repair.py, apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx, apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx]
 source_hashes:
   "apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx": "sha256:d4eefb1bd8be378b9648b5eab417465556d3c4f6adb371f37f71932d88f28241"
-  "apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx": "sha256:f0549cb401a7429d814a7fed00b4cb317cda3485adf5f9c84269fac6616443a9"
+  "apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx": "sha256:43979cee709902d025fa3a86d6a40872bd93db32fb8fdd76d18f0d76c26803ac"
   "services/api/journeys/measurement/routes/kyber.py": "sha256:35ef72b9b776c31a6d8fbb1767e653310ef47d23a43b9a674f1c8324ca0269bd"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
