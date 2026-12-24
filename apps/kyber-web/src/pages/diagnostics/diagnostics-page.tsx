@@ -8,7 +8,7 @@ import {
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
 import { cn, formatRelativeTime, formatTimestamp } from '@kyber/lib/utils';
-import { usePermissions, PermissionGate } from '@kyber/features/permissions';
+import { PermissionGate } from '@kyber/features/permissions';
 import { useDiagnosticsData } from '@kyber/features/diagnostics';
 import type { ErrorFingerprint, Severity, DependencyHealth, CircuitBreakerState, AdapterReadiness, EnvValidation, LagMetric } from '@kyber/types';
 
@@ -70,7 +70,6 @@ function LagCard({ title, lag }: { readonly title: string; readonly lag: LagMetr
 
 export function DiagnosticsPage() {
   const { health, isLoading, error, suppressError } = useDiagnosticsData();
-  const { canDiagnose } = usePermissions();
 
   const fingerprintColumns = useMemo(() => [
     {
@@ -119,7 +118,7 @@ export function DiagnosticsPage() {
       header: 'Suppress',
       render: (row: ErrorFingerprint) => (
         <PermissionGate
-          requires="canDiagnose"
+          role="founder_operator"
           fallback={
             <span className={cn('text-xs font-mono', row.suppressed ? 'text-warning' : 'text-text-muted')}>
               {row.suppressed ? 'suppressed' : '--'}
@@ -134,7 +133,7 @@ export function DiagnosticsPage() {
         </PermissionGate>
       ),
     },
-  ], [canDiagnose]);
+  ], [suppressError]);
 
   if (isLoading) {
     return (

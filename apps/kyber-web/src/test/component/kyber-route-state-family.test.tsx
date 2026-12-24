@@ -54,7 +54,6 @@ const state = vi.hoisted(() => ({
   profile: 'empty' as 'empty' | 'error',
   query: 'empty' as 'empty' | 'error',
   reliability: 'empty' as 'empty' | 'error',
-  review: 'empty' as 'empty' | 'error',
   security: 'empty' as 'empty' | 'error',
   securityChild: 'empty' as 'empty' | 'error',
 }));
@@ -203,19 +202,6 @@ vi.mock('@kyber/features/command', () => ({
   }),
 }));
 
-vi.mock('@kyber/features/review', () => ({
-  useReviewData: () => ({
-    auditTrail: [],
-    batches: [],
-    error: state.review === 'error' ? 'review backend offline' : null,
-    isLoading: false,
-    resolveItem: vi.fn(),
-    selectedBatch: null,
-    selectedBatchId: null,
-    setSelectedBatchId: vi.fn(),
-  }),
-}));
-
 vi.mock('@kyber/features/profile360', () => ({
   useProfile360: () => ({
     actions: {},
@@ -324,7 +310,10 @@ vi.mock('@kyber/features/auth', () => {
 });
 
 vi.mock('@kyber/features/permissions', () => ({
-  PermissionGate: ({ fallback }: { readonly fallback: React.ReactNode }) => fallback,
+  // Reading is allowed, so a page behind a read gate still shows its states; every action is refused.
+  PermissionGate: ({ capability, children, fallback }: {
+    readonly capability?: string; readonly children: React.ReactNode; readonly fallback: React.ReactNode;
+  }) => (capability === 'kyber.tenant.mirror.read' ? children : fallback),
   useCapabilities: () => ({
     capabilities: [],
     roleTemplateIds: [],
@@ -338,14 +327,6 @@ vi.mock('@kyber/features/permissions', () => ({
     canDisclose: () => false,
     checkAction: () => ({ allowed: false, requiresApproval: false }),
     checkDisclosure: () => ({ allowed: false, requiresApproval: false }),
-  }),
-  usePermissions: () => ({
-    canApprove: false,
-    canCommand: false,
-    canDiagnose: false,
-    canViewPII: false,
-    capabilities: [],
-    role: '',
   }),
 }));
 
@@ -469,10 +450,10 @@ const cases: RouteStateCase[] = [
     route,
     routePattern,
     Page: ReviewPage,
-    empty: () => { state.review = 'empty'; },
-    fail: () => { state.review = 'error'; },
-    emptyText: 'No Batch Selected',
-    errorText: 'review backend offline',
+    empty: () => { state.query = 'empty'; },
+    fail: () => { state.query = 'error'; },
+    emptyText: 'Nothing is waiting',
+    errorText: 'Proposed changes unavailable',
   })),
   {
     route: '/tenants',
@@ -679,7 +660,6 @@ describe('Kyber page route-state family', () => {
     state.profile = 'empty';
     state.query = 'empty';
     state.reliability = 'empty';
-    state.review = 'empty';
     state.security = 'empty';
     state.securityChild = 'empty';
   });

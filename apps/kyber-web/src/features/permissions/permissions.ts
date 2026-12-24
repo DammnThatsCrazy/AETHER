@@ -21,6 +21,8 @@
  *   - `canViewAll`: it was `true` for every role including `kyber_observer`,
  *     i.e. a privilege escalation dressed up as a flag. It is deleted. Every
  *     read gate must name a specific capability.
+ *   - `LEGACY_GATE_CAPABILITIES` (`canApprove`, `canCommand`, …): names for
+ *     capabilities the server never had, which hid every control behind them.
  */
 
 import type { ActionClass, CapabilityId } from '@kyber/types';
@@ -32,28 +34,6 @@ export interface PermissionCheck {
   readonly requiresApproval: boolean;
   readonly approvalClass?: ActionClass;
 }
-
-/**
- * Legacy boolean gate names mapped onto real capability identifiers.
- *
- * These exist so the pages already using `<PermissionGate requires="...">`
- * keep working while they migrate to explicit `capability=` props. New code
- * should pass a capability id directly.
- */
-export const LEGACY_GATE_CAPABILITIES = {
-  canApprove: 'kyber.approvals.decide',
-  canIntervene: 'kyber.controller.intervene',
-  canCommand: 'kyber.command.dispatch',
-  canDiagnose: 'kyber.diagnostics.run',
-  canRevert: 'kyber.action.revert',
-  canWriteNotes: 'kyber.notes.write',
-  canViewDiagnostics: 'kyber.diagnostics.read',
-  canExport: 'kyber.export.create',
-} as const;
-
-export type LegacyGate = keyof typeof LEGACY_GATE_CAPABILITIES;
-
-export const LEGACY_GATE_NAMES = Object.keys(LEGACY_GATE_CAPABILITIES) as readonly LegacyGate[];
 
 /** Pure predicate over a backend-supplied capability list. */
 export function hasCapability(
@@ -151,32 +131,5 @@ export function useCapabilities(): CapabilitySnapshot {
     canDisclose: (level) => checkDisclosureLevel(maxDisclosure, level).allowed,
     checkAction: (actionClass) => checkActionClass(maxActionClass, actionClass),
     checkDisclosure: (level) => checkDisclosureLevel(maxDisclosure, level),
-  };
-}
-
-export type PermissionsSnapshot = CapabilitySnapshot & {
-  /**
-   * Primary backend role template id, for DISPLAY only. This is not derived in
-   * the browser — it is `role_template_ids[0]` exactly as the server sent it.
-   * Prefer a capability check over comparing this string.
-   */
-  readonly role: string;
-} & { readonly [K in LegacyGate]: boolean };
-
-/**
- * Back-compatible view used by existing pages. The legacy boolean names are
- * now thin aliases over capability checks — there is no role table behind
- * them, and `canViewAll` no longer exists.
- */
-export function usePermissions(): PermissionsSnapshot {
-  const snapshot = useCapabilities();
-  const legacy = {} as { [K in LegacyGate]: boolean };
-  for (const gate of LEGACY_GATE_NAMES) {
-    legacy[gate] = snapshot.has(LEGACY_GATE_CAPABILITIES[gate]);
-  }
-  return {
-    ...snapshot,
-    ...legacy,
-    role: snapshot.roleTemplateIds[0] ?? '',
   };
 }

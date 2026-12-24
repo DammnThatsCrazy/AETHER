@@ -370,9 +370,10 @@ pair.
 No route widens a scope, changes its tenant, or extends it. A different tenant
 or a longer window means opening a new scope, which produces a new audit record.
 
-### `/v1/kyber/tenants/{tenant_id}` — cases, fraud networks and fund traces
+### `/v1/kyber/tenants/{tenant_id}` — cases, fraud networks, fund traces and waiting changes
 
-Each route requires an active scope on the tenant in the path, at `D3`.
+Each route requires an active scope on the tenant in the path, at `D3`. The two
+`approve` routes are declared `D4`, so they also need a fresh step-up.
 
 | Method | Path | Capability |
 |---|---|---|
@@ -382,10 +383,21 @@ Each route requires an active scope on the tenant in the path, at `D3`.
 | POST | `/investigations`, `/investigations/{case_id}/annotations`, `/investigations/{case_id}/fraud-network`, `/fraud-networks/{network_id}/open-investigation` | `kyber.incident.manage` |
 | PATCH | `/investigations/{case_id}/status` | `kyber.incident.manage` |
 | POST | `/fraud-networks`, `/flow-traces` | `kyber.command.recompute` |
+| GET | `/held-changes`, `/agent-reviews` | `kyber.tenant.mirror.read` |
+| POST | `/held-changes/{mutation_id}/approve`, `/agent-reviews/{batch_id}/approve` | `kyber.command.rebuild` |
+| POST | `/held-changes/{mutation_id}/quarantine`, `/agent-reviews/{batch_id}/reject` | `kyber.incident.manage` |
 
 They run the tenant's own handlers in that tenant. The author of a change is
 `kyber:<operator_id>`, taken from the session; a body that names an author or a
 tenant is refused (422).
+
+`held-changes` are graph changes the Cognitive Integrity System quarantined;
+only one still quarantined can be approved (409 otherwise). `agent-reviews` are
+batches of changes an agent proposed, each listed with every change in it.
+Approving a batch answers with `commit` (a result per change) or, when nothing
+was written, `commit_blocked` (`not_enabled` or `kill_switch_engaged`). A batch
+an emergency stop held back can be approved again to write what is left. The
+platform agent can never approve either kind, with or without the owner.
 
 ---
 

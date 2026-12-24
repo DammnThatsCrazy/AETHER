@@ -1539,7 +1539,10 @@ def _evaluate_kyber_capability(request: Request, path: str, pol) -> Optional[Aet
         if int(required) > context_max_disclosure(ctx):
             return _fail("disclosure_exceeded")
         if requires_step_up(required) and not context_is_stepped_up(ctx):
-            return _fail("step_up_required")
+            denial = _fail("step_up_required")
+            # Everything else is in order, so say what the operator can do about it.
+            return denial and ForbiddenError("A fresh step-up is required for this change",
+                                             details={"denial_reason": "step_up_required"})
     return None
 
 

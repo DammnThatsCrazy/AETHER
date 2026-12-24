@@ -41,7 +41,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from governance.security.request_context import require_kyber_operator
+from governance.security.request_context import require_kyber_operator, require_kyber_tenant_scope
 from shared.auth.auth import Permissions
 from shared.common.common import (
     APIResponse, BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError,
@@ -361,10 +361,12 @@ async def risk_patterns(subject_kind: str, subject_id: str, request: Request):
 
 # ── Kyber operator routes ────────────────────────────────────────────────────
 
-def _tenant_param(tenant_id: str) -> str:
+def _tenant_param(tenant_id: str, request: Request) -> str:
     tenant_id = (tenant_id or "").strip()
     if not tenant_id or len(tenant_id) > 200:
         raise BadRequestError("tenant_id is required")
+    # The tenant is not in the path, so the boundary saw only that some tenant is open.
+    require_kyber_tenant_scope(tenant_id, request)
     return tenant_id
 
 
@@ -380,20 +382,20 @@ async def kyber_queue(
     _operator(request)
     _validate_filters(status, kind)
     return _ok(await get_service().list_patterns(
-        _tenant_param(tenant_id), status=status, feed=status is None, kind=kind, limit=limit, offset=offset,
+        _tenant_param(tenant_id, request), status=status, feed=status is None, kind=kind, limit=limit, offset=offset,
     ))
 
 
 @kyber_router.get("/stats")
 async def kyber_stats(request: Request, tenant_id: str = Query(...)):
     _operator(request)
-    return _ok(await get_service().stats(_tenant_param(tenant_id)))
+    return _ok(await get_service().stats(_tenant_param(tenant_id, request)))
 
 
 @kyber_router.post("/runs")
 async def kyber_run(body: DiscoveryRunRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
-    return _ok(await _run(_tenant_param(tenant_id), body, f"kyber:{actor}"))
+    return _ok(await _run(_tenant_param(tenant_id, request), body, f"kyber:{actor}"))
 
 
 @kyber_router.get("/whats-new")
@@ -401,7 +403,7 @@ async def kyber_whats_new(request: Request, tenant_id: str = Query(...), scope: 
                           since: Optional[str] = Query(None, max_length=64)):
     actor = _operator(request)
     try:
-        return _ok(await get_service().whats_new(_tenant_param(tenant_id), viewer_id=f"kyber:{actor}",
+        return _ok(await get_service().whats_new(_tenant_param(tenant_id, request), viewer_id=f"kyber:{actor}",
                                                  scope=scope, since=since))
     except LifecycleError as exc:
         raise BadRequestError(str(exc))
@@ -411,7 +413,7 @@ async def kyber_whats_new(request: Request, tenant_id: str = Query(...), scope: 
 async def kyber_mark_seen(body: SeenRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
     try:
-        return _ok(await get_service().mark_seen(_tenant_param(tenant_id), viewer_id=f"kyber:{actor}",
+        return _ok(await get_service().mark_seen(_tenant_param(tenant_id, request), viewer_id=f"kyber:{actor}",
                                                  scope=body.scope, at=body.at))
     except LifecycleError as exc:
         raise BadRequestError(str(exc))
@@ -420,7 +422,7 @@ async def kyber_mark_seen(body: SeenRequest, request: Request, tenant_id: str = 
 @kyber_router.get("/{pattern_id}/graph")
 async def kyber_pattern_graph(pattern_id: str, request: Request, tenant_id: str = Query(...)):
     _operator(request)
-    graph = await get_service().pattern_graph(_tenant_param(tenant_id), pattern_id)
+    graph = await get_service().pattern_graph(_tenant_param(tenant_id, request), pattern_id)
     if graph is None:
         raise NotFoundError("pattern")
     return _ok(graph)
@@ -429,28 +431,28 @@ async def kyber_pattern_graph(pattern_id: str, request: Request, tenant_id: str 
 @kyber_router.get("/{pattern_id}")
 async def kyber_detail(pattern_id: str, request: Request, tenant_id: str = Query(...)):
     _operator(request)
-    return _ok(await _detail(_tenant_param(tenant_id), pattern_id))
+    return _ok(await _detail(_tenant_param(tenant_id, request), pattern_id))
 
 
 @kyber_router.post("/{pattern_id}/review")
 async def kyber_review(pattern_id: str, body: ReviewRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
-    return _ok(await _review(_tenant_param(tenant_id), pattern_id, body, f"kyber:{actor}"))
+    return _ok(await _review(_tenant_param(tenant_id, request), pattern_id, body, f"kyber:{actor}"))
 
 
 @kyber_router.post("/{pattern_id}/curate")
 async def kyber_curate(pattern_id: str, body: CurateRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
-    return _ok(await _curate(_tenant_param(tenant_id), pattern_id, body, f"kyber:{actor}"))
+    return _ok(await _curate(_tenant_param(tenant_id, request), pattern_id, body, f"kyber:{actor}"))
 
 
 @kyber_router.post("/{pattern_id}/promote")
 async def kyber_promote(pattern_id: str, body: PromoteRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
-    return _ok(await _promote(_tenant_param(tenant_id), pattern_id, body, f"kyber:{actor}"))
+    return _ok(await _promote(_tenant_param(tenant_id, request), pattern_id, body, f"kyber:{actor}"))
 
 
 @kyber_router.post("/{pattern_id}/deprecate")
 async def kyber_deprecate(pattern_id: str, body: DeprecateRequest, request: Request, tenant_id: str = Query(...)):
     actor = _operator(request)
-    return _ok(await _deprecate(_tenant_param(tenant_id), pattern_id, body, f"kyber:{actor}"))
+    return _ok(await _deprecate(_tenant_param(tenant_id, request), pattern_id, body, f"kyber:{actor}"))

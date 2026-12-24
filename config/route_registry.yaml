@@ -1039,12 +1039,13 @@ kyber_routes:
     disclosure: D2
     action_class: 0
 
-  # ── One tenant's cases, fraud networks and fund traces ────────────────────
+  # ── One tenant's cases, fraud networks, fund traces and waiting changes ───
   #
   # services/api/governance/kyber/cases/routes.py. Every row needs an active scope
   # matching {tenant_id}. Reads show what the tenant sees, so they take the
   # mirror's capability; writes to a case are annotations; building a network or
-  # running a trace is a bounded computation over the tenant's own records.
+  # running a trace is a bounded computation over the tenant's own records;
+  # releasing or approving a graph change is class 3 and needs a fresh step-up.
   - route: "GET /v1/kyber/tenants/{tenant_id}/investigations"
     capability: kyber.tenant.mirror.read
     disclosure: D3
@@ -1113,6 +1114,30 @@ kyber_routes:
     capability: kyber.tenant.mirror.read
     disclosure: D3
     action_class: 0
+  - route: "GET /v1/kyber/tenants/{tenant_id}/held-changes"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/held-changes/{mutation_id}/approve"
+    capability: kyber.command.rebuild
+    disclosure: D4
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/held-changes/{mutation_id}/quarantine"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
+  - route: "GET /v1/kyber/tenants/{tenant_id}/agent-reviews"
+    capability: kyber.tenant.mirror.read
+    disclosure: D3
+    action_class: 0
+  - route: "POST /v1/kyber/tenants/{tenant_id}/agent-reviews/{batch_id}/approve"
+    capability: kyber.command.rebuild
+    disclosure: D4
+    action_class: 3
+  - route: "POST /v1/kyber/tenants/{tenant_id}/agent-reviews/{batch_id}/reject"
+    capability: kyber.incident.manage
+    disclosure: D3
+    action_class: 1
 
   # ── Kyber operations: exceptions, incidents, commands, containment ────────
   #

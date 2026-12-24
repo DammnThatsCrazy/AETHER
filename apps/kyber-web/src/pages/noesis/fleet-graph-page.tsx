@@ -94,7 +94,7 @@ function TenantEnvelopeRow({
       )}
 
       {/* Enter tenant action */}
-      <PermissionGate requires="canCommand">
+      <PermissionGate actionClass={4}>
         <Button
           variant="ghost"
           size="sm"
