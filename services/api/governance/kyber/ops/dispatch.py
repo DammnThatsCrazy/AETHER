@@ -29,7 +29,7 @@ evidence, which is the failure mode this plane exists to prevent.
 
 Nothing here reimplements platform work. Every handler is an existing call —
 ``JobsService.retry``, ``JobsService.enqueue``,
-``AgentRuntimeRepository.set_kill_switch``, ``ContainmentService.activate``. The
+``AgentRuntimeRepository.set_kyber_kill_switch``, ``ContainmentService.activate``. The
 value added is that the call is now typed, argument-checked before it runs, and
 recorded.
 """

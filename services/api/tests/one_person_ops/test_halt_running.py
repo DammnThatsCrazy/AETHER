@@ -36,7 +36,7 @@ async def running(monkeypatch):
     worker = FakeRequest(request.state.tenant.tenant_id, {"agent:run_update"})
     await update_run_status(run["run_id"], RunStatusUpdate(status="running"), worker)
     yield worker, run["run_id"]
-    await _runtime_repo.set_kill_switch("*", False, "operator-1", "test over", "")
+    await _runtime_repo.set_kyber_kill_switch("*", False, "operator-1", "test over", "")
 
 
 async def _stop(tenant: str, enabled: bool = True) -> None:

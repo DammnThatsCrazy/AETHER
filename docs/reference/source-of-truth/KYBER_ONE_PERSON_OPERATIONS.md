@@ -58,8 +58,10 @@ Objectives created before claims existed are still found by scan.
   every tenant when none is named. A Kyber operator with
   `kyber.command.kill_switch` releases either one with `POST
   /v1/kyber/ops/containment/deactivate`: control `agent_runtime`, scope `global`
-  (or `tenant` with its id as the target). A tenant cannot lift a fleet-wide
-  stop, and sees that it is in place but not who engaged it or why.
+  (or `tenant` with its id as the target). A stop from Kyber is kept apart
+  from the tenant's own, so a tenant can neither lift it nor replace it, and
+  releasing it leaves a stop the tenant set. The tenant sees that it is in place
+  (`scope` is `fleet` or `kyber`) but not who engaged it or why.
   Any other `agent_runtime` switch, such as one for an environment or a region,
   is refused, because the agent would keep running under it.
 - **Hosted fail-closed:** a missing/unreachable broker raises
