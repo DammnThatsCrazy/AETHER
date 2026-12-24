@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:3ff3f5ab114b5bfe6bdd7328e9d30260e4bc07c64550798a9c25c01913365eea"
+  "apps/aether-web/": "sha256:41ad267bcdf72eb6a8120dd420eeaf68bacf1822565a023726b147518c2d55f0"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:f45b67f60f829c5ad35dd71961f0793f2cb3897f320031b16bf47fc993e39fc7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -173,7 +173,11 @@ Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and
 evidence count exactly as `POST /v1/experience360/frames` returns them; a
 surface that fails shows its own error without hiding the others, and slot
-content is never formatted in the client.
+content is never formatted in the client. A frame that breaks the frame
+contract (wrong subject, unrequested or missing slots, invalid or mismatched
+instants, a fresh slot from a future source, `ready` with an unusable required
+slot, content in a withheld slot) is shown as an error with its violation
+codes, never rendered.
 
 The user profile's identity confidence is the server's `overall_confidence`;
 when it is null (no scored identity cluster) the page shows "not scored", never

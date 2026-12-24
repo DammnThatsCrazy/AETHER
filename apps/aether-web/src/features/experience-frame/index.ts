@@ -8,3 +8,5 @@ export type { ExperienceFrameGroupFrame, ExperienceFrameGroupProps, ExperienceFr
 export { useExperienceFrame } from './use-experience-frame';
 export { experienceFrameSchema } from './experience-frame-types';
 export type { ExperienceFrame, ExperienceFrameRequest, ExperienceFrameSlot } from './experience-frame-types';
+export { frameContractViolationCodes, frameContractViolations, surfaceSlotIds } from './frame-contract';
+export type { FrameContractRequest, FrameContractViolation, FrameContractViolationCode } from './frame-contract';

@@ -100,19 +100,125 @@ export function buildExperience360FrameBody(input) {
   };
 }
 
+// ── Frame contract ──────────────────────────────────────────────────────
+// The guarantees the server makes about every frame, checked on receipt so an
+// agent never acts on a frame that breaks them. Nothing is recomputed: a slot
+// state the server chose is never questioned, only contradictions between the
+// frame and its request, its catalog, its own timestamps, and its own states.
+// The web app enforces the same rules (apps/aether-web/src/features/
+// experience-frame/frame-contract.ts); both are tested against the cases in
+// tests/fixtures/experience360/frame-contract-cases.json, which include real
+// frames from every surface and subject.
+
+const FUTURE_SOURCE_TOLERANCE_MS = 60_000;
+const WITHHELD_POLICY_STATES = new Set(['denied', 'redacted', 'unknown']);
+const WITHHELD_SLOT_STATES = new Set(['suppressed', 'not_applicable']);
+
+function instant(value) {
+  return typeof value === 'string' && isRealRfc3339(value) ? Date.parse(value) : undefined;
+}
+
+function usableForReady(slot) {
+  if (slot.state === 'empty') return true;
+  if (slot.state !== 'available') return false;
+  const freshness = slot.freshness?.state;
+  const quality = slot.quality?.state;
+  return (freshness === undefined || freshness === 'fresh' || freshness === 'not_applicable')
+    && (quality === undefined || quality === 'adequate' || quality === 'not_applicable')
+    && !WITHHELD_POLICY_STATES.has(slot.policyDisposition?.state);
+}
+
 /**
- * Structural check only. The frame is returned to the caller verbatim: slot
- * states, evidence, limitations, policy dispositions, and degradation are the
- * server's and are never rewritten, promoted, or synthesized here.
+ * Every way ``frame`` breaks the contract for the request ``body``, as
+ * ``{ code, slot? }``; empty when it keeps it. ``surfaceSlots``: the catalog's
+ * slot ids for the surface (default: the pinned catalog).
+ *
+ * Codes: ``frame_not_object``, ``surface_mismatch``, ``subject_mismatch``,
+ * ``generated_at_invalid``, ``as_of_invalid``, ``as_of_mismatch``,
+ * ``slots_not_array``, ``slot_malformed``, ``slot_id_duplicate``,
+ * ``slot_not_in_surface``, ``slot_not_requested``, ``requested_slot_missing``,
+ * ``withheld_slot_carries_content``, ``policy_withheld_slot_not_suppressed``,
+ * ``slot_fresh_with_future_source``, ``ready_with_unusable_required_slot``.
+ */
+export function frameContractViolations(frame, body, surfaceSlots = EXPERIENCE360_SURFACES[body.surfaceId]?.slots) {
+  if (!frame || typeof frame !== 'object' || Array.isArray(frame)) return [{ code: 'frame_not_object' }];
+  const out = [];
+  const add = (code, slot) => out.push(slot === undefined ? { code } : { code, slot });
+  if (frame.surfaceId !== body.surfaceId) add('surface_mismatch');
+  const subject = frame.subject;
+  if (!subject || typeof subject !== 'object'
+      || subject.kind !== body.subject.kind || subject.id !== body.subject.id) add('subject_mismatch');
+  const generatedAt = instant(frame.generatedAt);
+  if (generatedAt === undefined) add('generated_at_invalid');
+  if (frame.asOf !== undefined && frame.asOf !== null) {
+    const asOf = instant(frame.asOf);
+    if (asOf === undefined) add('as_of_invalid');
+    else if (body.asOf !== undefined && asOf !== Date.parse(body.asOf)) add('as_of_mismatch');
+  } else if (body.asOf !== undefined) {
+    add('as_of_mismatch'); // a requested asOf is always echoed
+  }
+  if (!Array.isArray(frame.slots)) {
+    add('slots_not_array');
+    return out;
+  }
+  const requested = Array.isArray(body.requestedSlotIds) ? body.requestedSlotIds : undefined;
+  const seen = new Set();
+  const slots = [];
+  for (const slot of frame.slots) {
+    if (!slot || typeof slot !== 'object' || typeof slot.id !== 'string') {
+      add('slot_malformed');
+      continue;
+    }
+    slots.push(slot);
+    if (seen.has(slot.id)) add('slot_id_duplicate', slot.id);
+    seen.add(slot.id);
+    if (surfaceSlots && !surfaceSlots.includes(slot.id)) add('slot_not_in_surface', slot.id);
+    else if (requested && !requested.includes(slot.id)) add('slot_not_requested', slot.id);
+    if (WITHHELD_SLOT_STATES.has(slot.state) && slot.content !== undefined && slot.content !== null) {
+      add('withheld_slot_carries_content', slot.id);
+    }
+    if (WITHHELD_POLICY_STATES.has(slot.policyDisposition?.state) && slot.state !== 'suppressed') {
+      add('policy_withheld_slot_not_suppressed', slot.id);
+    }
+    if (slot.freshness?.state === 'fresh') {
+      const source = instant(slot.freshness.sourceAsOf);
+      const reference = instant(slot.freshness.evaluatedAt) ?? generatedAt;
+      if (source !== undefined && reference !== undefined && source - reference > FUTURE_SOURCE_TOLERANCE_MS) {
+        add('slot_fresh_with_future_source', slot.id);
+      }
+    }
+  }
+  for (const id of requested ?? surfaceSlots ?? []) {
+    if (!seen.has(id)) add('requested_slot_missing', id);
+  }
+  if (frame.state === 'ready') {
+    const applicable = slots.filter((slot) => slot.state !== 'not_applicable');
+    const required = applicable.filter((slot) => slot.requirement === 'required');
+    const evaluated = required.length > 0 ? required : applicable;
+    if (evaluated.length === 0) add('ready_with_unusable_required_slot');
+    for (const slot of evaluated) {
+      if (!usableForReady(slot)) add('ready_with_unusable_required_slot', slot.id);
+    }
+  }
+  return out;
+}
+
+/** The distinct violation codes, sorted (what the error and the shared cases name). */
+export function frameContractViolationCodes(frame, body, surfaceSlots) {
+  return [...new Set(frameContractViolations(frame, body, surfaceSlots).map((v) => v.code))].sort();
+}
+
+/**
+ * Size limits plus the frame contract. The frame is returned to the caller
+ * verbatim: slot states, evidence, limitations, policy dispositions, and
+ * degradation are the server's and are never rewritten, promoted, or
+ * synthesized here.
  */
 export function isFrameForRequest(frame, body) {
   return Boolean(frame)
     && typeof frame === 'object' && !Array.isArray(frame)
-    && frame.surfaceId === body.surfaceId
-    && frame.subject && typeof frame.subject === 'object'
-    && frame.subject.kind === body.subject.kind
-    && frame.subject.id === body.subject.id
     && Array.isArray(frame.slots)
     && frame.slots.length <= MAX_EXPERIENCE360_FRAME_SLOTS
-    && Buffer.byteLength(JSON.stringify(frame), 'utf8') <= MAX_EXPERIENCE360_FRAME_BYTES;
+    && Buffer.byteLength(JSON.stringify(frame), 'utf8') <= MAX_EXPERIENCE360_FRAME_BYTES
+    && frameContractViolations(frame, body).length === 0;
 }

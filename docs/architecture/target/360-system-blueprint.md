@@ -196,6 +196,18 @@ freshness unknown); use verified inputs only (partial or degraded); stop
 do not use (suppressed or policy not allowing use). A consequential action is
 eligible only when every slot it depends on is usable.
 
+Clients enforce the frame contract on receipt: the web app
+(`features/experience-frame/frame-contract.ts`) and the Access Kit
+(`src/experience360.mjs`) reject a frame for another surface or subject, with a
+slot repeated, unrequested, outside the catalog or missing, with an invalid or
+mismatched `generatedAt`/`asOf`, with a slot called fresh from a future source,
+`ready` with an unusable required slot, or with content in a withheld slot or a
+policy-withheld slot left unsuppressed. Both run the same cases,
+`tests/fixtures/experience360/frame-contract-cases.json`, which hold real frames
+of every surface and subject (generated and checked by
+`services/api/tests/unit/test_experience360_frame_contract_fixture.py`) and one
+breach per rule with its exact codes.
+
 Of 205 required slots, 2 carry a build gap and 147 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
