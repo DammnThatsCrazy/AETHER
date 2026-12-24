@@ -227,7 +227,9 @@ async def test_every_product_surface_and_subject_runs_only_its_declared_provider
                     and slot.id in direct_account_slots
                 )
                 if not has_compatible_binding and not direct_identity_applies and not direct_account_applies:
-                    assert slot.state == "unknown", (
+                    # The slot does not apply to this subject kind: published
+                    # as not_applicable (do not retry), never as missing data.
+                    assert slot.state == "not_applicable", (
                         surface_id,
                         subject_kind,
                         slot.id,
@@ -240,6 +242,7 @@ async def test_every_product_surface_and_subject_runs_only_its_declared_provider
                     )
                 assert slot.state in {
                     "empty",
+                    "not_applicable",
                     "unknown",
                     "degraded",
                     "unavailable",

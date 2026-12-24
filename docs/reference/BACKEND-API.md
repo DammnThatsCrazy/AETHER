@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:49110a03ab1645113a085a1e969f5605273e696c37c2cfa892eed7a68c8c6a43"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:59df86e3fd03521fb0be68ed180f7ccadbbe1479f4116de27ba915588fdd1a55"
-  "services/api/journeys/": "sha256:20f9c62874868e373ecc2e6eacbc83c1e0fffd6c8d73a31f39f71038f7e94504"
+  "services/api/journeys/": "sha256:c4ebe33c350c37103924847d6d59d16b78e930217f9ff16e4799dcc2875fb8b5"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
   "services/api/value/": "sha256:9f19ac2d332c7ef95835d21380bb9bd5a0f7f1b3659c901a622bdfb136edc027"
@@ -7513,6 +7513,14 @@ Approving a delivery-eligible suggestion from a notification source hands it to 
   model version). When the scheduler's current window was skipped (truncated),
   the result is `current_assessment_unavailable` with the older comparison
   under `historical`, and it raises no risk signal.
+
+### 360 frames: applicability and readiness
+
+- A frame slot that no binding serves for the requested subject kind is
+  `not_applicable` with `slot_not_applicable_to_subject_kind`; it does not
+  count against frame readiness. Disclosed limitations never make a frame
+  `partial`. A slot's state no longer depends on which other slots were
+  requested in the same frame.
 
 ### Economic totals: currency, scope and lifecycle
 

@@ -57,6 +57,14 @@ Subject kinds: `entity`
 
 Governed account-level view composed from canonical entity, relationship, economic, and evidence authorities.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 11/11 | 4/4 | — |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -114,6 +122,15 @@ Contract status: `source_aligned`
 Subject kinds: `agent`, `entity`
 
 Governed view of an agent identity, actor attribution, authority and delegation, execution activity, communications, risk, evidence, and measured outcomes.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `agent` | 11/11 | 5/5 | — |
+| `entity` | 11/11 | 2/5 | `agent_behavior`, `business_outcomes`, `communications` |
 
 ### Domain slots
 
@@ -178,6 +195,14 @@ Subject kinds: `campaign`
 
 Governed view of canonical campaign identity, source classification, signals, touchpoints, journeys, conversions, attribution, cohorts, performance, anomalies, and evidence.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `campaign` | 11/11 | 0/0 | — |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -232,6 +257,14 @@ Subject kinds: `decision`
 
 One decision of a tracked agent: who asked, what was available and allowed, what was chosen, tried and replaced, and what is not known. Development only.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `decision` | 9/9 | 0/0 | — |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -281,6 +314,18 @@ Contract status: `source_aligned`
 Subject kinds: `entity`, `campaign`, `journey`, `product`, `offer`
 
 Governed view of commerce and payment facts, economic value, attributed outcomes, and supporting evidence.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 3/11 | 0/0 | `availability_price`, `campaign_links`, `cart_checkout`, `catalog_links`, `exposures`, `intent`, `product_offer_summary`, `risk` |
+| `campaign` | 4/11 | 0/0 | `availability_price`, `cart_checkout`, `catalog_links`, `exposures`, `intent`, `product_offer_summary`, `risk` |
+| `journey` | 3/11 | 0/0 | `availability_price`, `campaign_links`, `cart_checkout`, `catalog_links`, `exposures`, `intent`, `product_offer_summary`, `risk` |
+| `product` | 8/11 | 0/0 | `campaign_links`, `purchase`, `value` |
+| `offer` | 8/11 | 0/0 | `campaign_links`, `purchase`, `value` |
 
 ### Domain slots
 
@@ -334,6 +379,21 @@ Subject kinds: `message`, `thread`, `profile`, `campaign`, `episode`, `agent`, `
 
 Governed view of communication facts, delivery and engagement evidence, campaign and journey context, and applicable consent policy.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `message` | 10/11 | 0/0 | `risk_flags` |
+| `thread` | 10/11 | 0/0 | `risk_flags` |
+| `profile` | 11/11 | 0/0 | — |
+| `campaign` | 10/11 | 0/0 | `risk_flags` |
+| `episode` | 10/11 | 0/0 | `risk_flags` |
+| `agent` | 11/11 | 0/0 | — |
+| `journey` | 10/11 | 0/0 | `risk_flags` |
+| `source` | 11/11 | 0/0 | — |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -385,6 +445,16 @@ Contract status: `source_aligned`
 Subject kinds: `episode`, `entity`, `campaign`
 
 Governed time-bounded view of related events and journey activity, with entity context, evidence, and optional outcomes.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `episode` | 11/11 | 1/1 | — |
+| `entity` | 0/11 | 1/1 | `agent_handoffs`, `attribution_links`, `communications`, `conversion_events`, `episode_summary`, `evidence_trace`, `participants`, `risk_flags`, `sessions`, `timeline`, `touchpoints` |
+| `campaign` | 0/11 | 1/1 | `agent_handoffs`, `attribution_links`, `communications`, `conversion_events`, `episode_summary`, `evidence_trace`, `participants`, `risk_flags`, `sessions`, `timeline`, `touchpoints` |
 
 ### Domain slots
 
@@ -443,6 +513,18 @@ Subject kinds: `agent`, `entity`, `episode`, `execution`, `workflow_run`
 
 Governed view of one execution lifecycle, attributed actors and delegation, action/tool/resource activity, evidence, and outcomes.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `agent` | 11/11 | 0/0 | — |
+| `entity` | 11/11 | 0/0 | — |
+| `episode` | 11/11 | 0/0 | — |
+| `execution` | 11/11 | 0/0 | — |
+| `workflow_run` | 2/11 | 0/0 | `actor_attribution`, `approval_chain`, `authority_check`, `failures`, `inputs_outputs`, `latency_cost`, `plan_steps`, `risk_events`, `tool_calls` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -494,6 +576,16 @@ Contract status: `source_aligned`
 Subject kinds: `entity`, `agent`, `source`
 
 Governed view of resolved identities, source identifiers, actor bindings, relationships, and supporting evidence.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 10/10 | 3/3 | — |
+| `agent` | 10/10 | 2/3 | `relationship_identity_context` |
+| `source` | 10/10 | 0/3 | `actor_and_agent_binding`, `relationship_identity_context`, `resolved_subject_identity` |
 
 ### Domain slots
 
@@ -552,6 +644,16 @@ Subject kinds: `journey`, `episode`, `entity`
 
 Governed temporal view of journey state, stages, events, handoffs, and measured outcomes.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `journey` | 11/11 | 2/2 | — |
+| `episode` | 0/11 | 2/2 | `agent_interventions`, `attribution`, `communications`, `conversions`, `dropoffs`, `episodes`, `evidence_trace`, `journey_summary`, `recommended_actions`, `stages`, `touchpoints` |
+| `entity` | 0/11 | 2/2 | `agent_interventions`, `attribution`, `communications`, `conversions`, `dropoffs`, `episodes`, `evidence_trace`, `journey_summary`, `recommended_actions`, `stages`, `touchpoints` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -607,6 +709,16 @@ Contract status: `source_aligned`
 Subject kinds: `entity`, `population`, `source`
 
 Governed view of locations and geographic observations linked to entities, populations, and temporal context.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 11/11 | 4/4 | — |
+| `population` | 7/11 | 4/4 | `activity_density`, `journeys`, `profiles`, `value` |
+| `source` | 7/11 | 3/4 | `activity_density`, `journeys`, `population_context`, `profiles`, `value` |
 
 ### Domain slots
 
@@ -666,6 +778,15 @@ Subject kinds: `entity`, `semantic_entity`
 
 Governed temporal and evidentiary view of entity and agent history, episodes, and observed state; it does not own memory truth.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 10/10 | 0/0 | — |
+| `semantic_entity` | 10/10 | 0/0 | — |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -716,6 +837,15 @@ Contract status: `source_aligned`
 Subject kinds: `entity`, `agent`
 
 Governed entity-level contextual frame combining identity, observations, relationships, evidence, and optional risk and value context.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 13/13 | 6/6 | — |
+| `agent` | 3/13 | 4/6 | `communications`, `evidence_trace`, `identity_spine`, `journey_participation`, `known_unknown_resolution`, `likely_next_states`, `location_temporal`, `relationship_context`, `relationships`, `risk_context`, `session_history`, `syndicates` |
 
 ### Domain slots
 
@@ -781,6 +911,19 @@ Subject kinds: `entity`, `agent`, `source`, `contagion_path`, `relationship`, `c
 
 Governed view of risk findings, evidence, relationship and economic exposure, with explicit coverage and uncertainty.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 8/12 | 6/6 | `agent_amplification`, `financial_contagion`, `policy_flags`, `source_trust` |
+| `agent` | 8/12 | 6/6 | `financial_contagion`, `propagation_paths`, `social_contagion`, `source_trust` |
+| `source` | 7/12 | 0/6 | `agent_amplification`, `economic_exposure`, `execution_exposure`, `financial_contagion`, `fraud_and_social_patterns`, `policy_flags`, `propagation_paths`, `relationship_network_context`, `risk_assessment_state`, `risk_evidence_and_limitations`, `social_contagion` |
+| `contagion_path` | 6/12 | 0/6 | `agent_amplification`, `economic_exposure`, `execution_exposure`, `fraud_and_social_patterns`, `policy_flags`, `propagation_paths`, `relationship_network_context`, `risk_assessment_state`, `risk_evidence_and_limitations`, `risk_summary`, `social_contagion`, `source_trust` |
+| `relationship` | 6/12 | 4/6 | `agent_amplification`, `economic_exposure`, `execution_exposure`, `financial_contagion`, `policy_flags`, `propagation_paths`, `social_contagion`, `source_trust` |
+| `cluster` | 6/12 | 3/6 | `agent_amplification`, `economic_exposure`, `execution_exposure`, `financial_contagion`, `fraud_and_social_patterns`, `policy_flags`, `propagation_paths`, `social_contagion`, `source_trust` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -845,6 +988,19 @@ Subject kinds: `entity`, `signal`, `source`, `event`, `observation`, `stream`
 
 Governed view of risk, fraud, source, social, and outcome signals with evidence and freshness status.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 3/10 | 0/0 | `campaign_links`, `classification`, `linked_entities`, `normalization`, `quality`, `risk_flags`, `source_inventory` |
+| `signal` | 2/10 | 0/0 | `campaign_links`, `classification`, `evidence_trace`, `freshness`, `normalization`, `quality`, `signal_summary`, `source_inventory` |
+| `source` | 1/10 | 0/0 | `campaign_links`, `classification`, `evidence_trace`, `freshness`, `linked_entities`, `normalization`, `quality`, `signal_summary`, `source_inventory` |
+| `event` | 7/10 | 0/0 | `evidence_trace`, `freshness`, `signal_summary` |
+| `observation` | 7/10 | 0/0 | `evidence_trace`, `freshness`, `signal_summary` |
+| `stream` | 1/10 | 0/0 | `campaign_links`, `classification`, `evidence_trace`, `freshness`, `linked_entities`, `normalization`, `quality`, `signal_summary`, `source_inventory` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -895,6 +1051,17 @@ Contract status: `source_aligned`
 Subject kinds: `entity`, `relationship`, `source`, `population`
 
 Governed view of social observations, source-backed relationships, evidence, and optional population or geographic context.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `entity` | 10/10 | 5/5 | — |
+| `relationship` | 6/10 | 3/5 | `geographic_context`, `multi_hop_paths`, `population_context`, `social_contagion`, `syndicates`, `trust_edges` |
+| `source` | 3/10 | 4/5 | `influence_paths`, `multi_hop_paths`, `population_context`, `propagation`, `risk_edges`, `social_contagion`, `syndicates`, `trust_edges` |
+| `population` | 3/10 | 5/5 | `influence_paths`, `multi_hop_paths`, `propagation`, `risk_edges`, `social_contagion`, `syndicates`, `trust_edges` |
 
 ### Domain slots
 
@@ -956,6 +1123,21 @@ Subject kinds: `support_case`, `callback`, `conversation`, `ticket`, `entity`, `
 
 Governed support context composed from communications, episodes and journeys, entity identity, and evidence.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `support_case` | 10/10 | 0/6 | `entity_and_agent_context`, `measured_outcomes`, `risk_context`, `source_lineage_and_coverage`, `support_communications`, `support_episode_and_journey` |
+| `callback` | 1/10 | 0/6 | `agents`, `case_summary`, `conversation_history`, `entity_and_agent_context`, `evidence_trace`, `journey_links`, `measured_outcomes`, `participants`, `resolution`, `risk`, `risk_context`, `sla`, `source_lineage_and_coverage`, `support_communications`, `support_episode_and_journey` |
+| `conversation` | 10/10 | 0/6 | `entity_and_agent_context`, `measured_outcomes`, `risk_context`, `source_lineage_and_coverage`, `support_communications`, `support_episode_and_journey` |
+| `ticket` | 10/10 | 0/6 | `entity_and_agent_context`, `measured_outcomes`, `risk_context`, `source_lineage_and_coverage`, `support_communications`, `support_episode_and_journey` |
+| `entity` | 2/10 | 4/6 | `agents`, `callbacks`, `case_summary`, `journey_links`, `measured_outcomes`, `participants`, `resolution`, `risk`, `sla`, `source_lineage_and_coverage` |
+| `agent` | 0/10 | 2/6 | `agents`, `callbacks`, `case_summary`, `conversation_history`, `evidence_trace`, `journey_links`, `measured_outcomes`, `participants`, `resolution`, `risk`, `risk_context`, `sla`, `source_lineage_and_coverage`, `support_episode_and_journey` |
+| `episode` | 0/10 | 3/6 | `agents`, `callbacks`, `case_summary`, `conversation_history`, `entity_and_agent_context`, `evidence_trace`, `journey_links`, `participants`, `resolution`, `risk`, `risk_context`, `sla`, `source_lineage_and_coverage` |
+| `source` | 0/10 | 2/6 | `agents`, `callbacks`, `case_summary`, `conversation_history`, `entity_and_agent_context`, `evidence_trace`, `journey_links`, `measured_outcomes`, `participants`, `resolution`, `risk`, `risk_context`, `sla`, `support_episode_and_journey` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -974,7 +1156,7 @@ Governed support context composed from communications, episodes and journeys, en
 | `risk_context` | optional |  | `risk_outputs`, `bronze_sdk_events`, `computation`, `entity_graph`, `flow_trace_paths`, `flow_traces`, `graph`, `relationship_facts`, `risk_assessments`, `risk_intervention_records`, `risk_signals`, `social_relationship_evidence_events`, `transfers` | `risk360` (primary): subjects `entity`; `summary`, `findings`, `evidence` | — | — | Risk context from its governing projection, subject to policy. |
 | `sla` | required |  | `measurement_contract`, `support_case_context_events`, `support_cases`, `support_case_subjects` | `support360` (primary): subjects `support_case`, `ticket`, `conversation`; `support_sla` | — | Disclosed: 1 limitation(s) | Support service level contract, source timer state, and versioned explicit active elapsed timer comparison. |
 | `source_lineage_and_coverage` | optional |  | `source_provenance`, `source_coverage` | `source360` (primary): subjects `source`; `evidence`, `coverage` | — | — | Source provenance and coverage for support context. |
-| `support_communications` | optional |  | `communication_facts`, `evidence` | `support360` (primary): subjects `entity`, `agent`, `episode`, `source`; `summary`, `state`, `timeline`, `evidence`, `interactions`, `outcomes` | — | — | Communication events and interaction evidence. |
+| `support_communications` | optional |  | `communication_facts`, `episode_facts`, `evidence`, `identity`, `provider_connections`, `support_cases` | `support360` (primary): subjects `entity`, `agent`, `episode`, `source`; `summary`, `state`, `timeline`, `evidence`, `interactions`, `outcomes` | — | — | Communication events and interaction evidence. |
 | `support_episode_and_journey` | optional |  | `episode_facts`, `journeys`, `events` | `episode360` (primary): subjects `entity`, `episode`; `summary`, `state`, `timeline`, `evidence` | — | — | Episode and journey context for support interactions. |
 
 ### Projection provider bindings
@@ -1019,6 +1201,23 @@ Subject kinds: `profile`, `account`, `conversion`, `cluster`, `campaign`, `episo
 
 Governed view of economic facts, payment and commerce evidence, attribution, and measured outcomes; missing values remain explicit.
 
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `profile` | 6/11 | 1/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `financial_risk`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `temporal_context`, `value_summary`, `web2_value`, `web3_value` |
+| `account` | 6/11 | 0/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `financial_risk`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `reported_trading`, `temporal_context`, `value_summary`, `web2_value`, `web3_value` |
+| `conversion` | 5/11 | 0/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `financial_risk`, `ltv`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `reported_trading`, `temporal_context`, `value_summary`, `web2_value`, `web3_value` |
+| `cluster` | 7/11 | 0/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `reported_trading`, `temporal_context`, `value_summary`, `web2_value`, `web3_value` |
+| `campaign` | 10/11 | 4/6 | `financial_risk`, `reported_trading`, `temporal_context` |
+| `episode` | 3/11 | 4/6 | `confidence`, `conversion_inventory`, `financial_risk`, `ltv`, `reconciliation`, `reported_trading`, `revenue_events`, `temporal_context`, `web2_value`, `web3_value` |
+| `journey` | 10/11 | 3/6 | `campaign_and_attribution_context`, `financial_risk`, `reported_trading`, `temporal_context` |
+| `entity` | 11/11 | 2/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `measured_outcomes`, `payments_and_commerce_evidence` |
+| `agent` | 8/11 | 1/6 | `campaign_and_attribution_context`, `economic_facts_and_state`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `temporal_context`, `web2_value`, `web3_value` |
+| `source` | 4/11 | 0/6 | `campaign_and_attribution_context`, `confidence`, `conversion_inventory`, `economic_facts_and_state`, `ltv`, `measured_outcomes`, `payments_and_commerce_evidence`, `reconciliation`, `reported_trading`, `revenue_events`, `temporal_context`, `web2_value`, `web3_value` |
+
 ### Domain slots
 
 | Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |
@@ -1036,7 +1235,7 @@ Governed view of economic facts, payment and commerce evidence, attribution, and
 | `reconciliation` | required |  | `ai_execution_facts`, `commerce`, `currency_value_normalization`, `economic_facts`, `evidence`, `payments` | `economic360` (primary): subjects `campaign`, `entity`, `journey`; `value_reconciliation` | — | Disclosed: 1 limitation(s) | Purchase conversion rows reconciled to the commerce ledger by exact order and payment IDs, amount and currency, with unmatched rows and orphan ledger orders listed. |
 | `reported_trading` | optional |  | `ai_execution_facts`, `canonical_activity`, `evidence` | `economic360` (primary): subjects `agent`, `entity`, `profile`; `reported_trading` | — | Disclosed: 1 limitation(s) | Trading reported for a person or agent by brokers, exchanges and the tenant's own bots (WO-18): counts by kind and by mode, reported positions, fills and results. Backtest, practice, paper, live and unknown modes stay apart; nothing is summed across them and no return is computed. |
 | `revenue_events` | required |  | `ai_execution_facts`, `canonical_conversions`, `economic_facts`, `payments`, `revenue_adjustments` | `economic360` (primary): subjects `conversion`, `profile`, `account`, `cluster`, `campaign`, `entity`, `journey`, `agent`; `revenue_events` | — | Disclosed: 1 limitation(s) | Source-settled payment observations and append-only canonical conversion revenue-adjustment events with exact tenant-scoped joins and transaction evidence; adjustment event-time windows are queried against the exact unwindowed conversion subject or the returned conversion cohort, without a recognized revenue total. |
-| `temporal_context` | optional |  | `temporal_kernel` | `temporal360` (primary): subjects none; `state`, `timeline` | — | — | Temporal context for value facts and comparisons. |
+| `temporal_context` | optional |  | `temporal_kernel` | `temporal360` (primary): subjects `entity`; `state`, `timeline` | — | — | Temporal context for value facts and comparisons. |
 | `value_summary` | required |  | `ai_execution_facts`, `currency_value_normalization`, `economic_facts` | `economic360` (primary): subjects `agent`, `campaign`, `entity`, `episode`, `journey`, `source`; `summary` | — | Disclosed: 1 limitation(s) | Subject-scoped computed economic value with explicit missing, zero, and source currency states; no inferred attribution or AI cost aggregation. |
 | `web2_value` | required |  | `ai_execution_facts`, `canonical_activity`, `commerce`, `commerce_order_payment_ledger`, `journey_steps`, `payments` | `economic360` (primary): subjects `campaign`, `entity`, `journey`; `evidence` | — | Disclosed: 1 limitation(s) | Evidence-backed Web2 payment observations classified only after exact subject activity or journey-step association, tenant commerce-ledger order reference, and source payment evidence agree on a supported rail. |
 | `web3_value` | required |  | `ai_execution_facts`, `canonical_activity`, `commerce`, `commerce_order_payment_ledger`, `currency_value_normalization`, `journey_steps` | `economic360` (primary): subjects `campaign`, `entity`, `journey`; `evidence` | — | Disclosed: 1 limitation(s) | Evidence-backed Web3 native-asset payment observations with exact subject association and commerce-ledger order reference plus explicit flow, rail, chain, asset, amount, and transaction-hash evidence. |
@@ -1080,6 +1279,17 @@ Contract status: `source_aligned`
 Subject kinds: `workflow`, `automation`, `run`, `workflow_run`
 
 Governed operational view of agent executions, actions and tools, integration lifecycle, evidence, and optional outcomes.
+
+### Applicability by subject kind
+
+Which slots each subject kind can be answered for: a slot with no binding or direct provider for that kind is returned as `not_applicable` (do not retry, do not infer absence), never as missing data.
+
+| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |
+|---|---|---|---|
+| `workflow` | 1/11 | 0/0 | `actions`, `actors`, `agent_steps`, `approvals`, `evidence_trace`, `failures`, `outcomes`, `risk`, `runs`, `triggers` |
+| `automation` | 1/11 | 0/0 | `actions`, `actors`, `agent_steps`, `approvals`, `evidence_trace`, `failures`, `outcomes`, `risk`, `runs`, `triggers` |
+| `run` | 11/11 | 0/0 | — |
+| `workflow_run` | 11/11 | 0/0 | — |
 
 ### Domain slots
 

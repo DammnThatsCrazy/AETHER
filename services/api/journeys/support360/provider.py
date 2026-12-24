@@ -466,7 +466,7 @@ class RepositorySupport360Source:
                 scope_known=False,
                 reason=_REASON_PARTICIPANT_AUTHORITY_MISSING,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
 
         scoped_limit = min(max(int(limit), 1), _MAX_LIMIT)
@@ -484,7 +484,7 @@ class RepositorySupport360Source:
                 available=False,
                 reason=_REASON_SOURCE_UNAVAILABLE,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
 
         try:
@@ -516,7 +516,7 @@ class RepositorySupport360Source:
                 reason=_REASON_PARTICIPANT_AUTHORITY_UNAVAILABLE,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(exact_connection,),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "provider_connections", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "provider_connections", "support_cases", "evidence"),
             )
         selected_account_ids = {
             str(value).strip() for value in selected_accounts if isinstance(value, str) and value.strip()
@@ -529,7 +529,7 @@ class RepositorySupport360Source:
                 reason=_REASON_CASE_COMMUNICATION_SCOPE_MISMATCH,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(exact_connection,),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "provider_connections", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "provider_connections", "support_cases", "evidence"),
             )
 
         keys: set[tuple[str, str, str]] = set()
@@ -550,7 +550,7 @@ class RepositorySupport360Source:
                     scope_known=False,
                     reason=_REASON_CASE_COMMUNICATION_SCOPE_MISMATCH,
                     subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
-                    canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                    canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
                 )
             account = _safe_reference(_text(row.get("provider_account_id")))
             conversation = _safe_reference(_text(row.get("external_thread_id")))
@@ -565,7 +565,7 @@ class RepositorySupport360Source:
                     reason=_REASON_CASE_COMMUNICATION_SCOPE_MISMATCH,
                     subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                     join_reference_ids=(exact_connection, account),
-                    canonical_authority_refs=("communication_facts", "communication360_facts", "provider_connections", "support_cases", "evidence"),
+                    canonical_authority_refs=("communication_facts", "provider_connections", "support_cases", "evidence"),
                 )
             keys.add((exact_provider, account, conversation))
             if reference := _row_evidence(row):
@@ -591,7 +591,7 @@ class RepositorySupport360Source:
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(exact_connection,),
                 join_evidence_refs=tuple(_dedupe_evidence_refs(case_evidence)),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
 
         try:
@@ -625,7 +625,7 @@ class RepositorySupport360Source:
                 join_reference_ids=tuple(sorted({exact_connection, *(key[2] for key in keys)})),
                 join_evidence_refs=tuple(_dedupe_evidence_refs(case_evidence)),
                 conversation_scopes=tuple(sorted(keys)),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
         complete = next_cursor is None and not incomplete_case_links and participants_complete
         return SupportFactsRead(
@@ -638,7 +638,7 @@ class RepositorySupport360Source:
             join_reference_ids=tuple(sorted({exact_connection, *(key[2] for key in keys)})),
             join_evidence_refs=tuple(_dedupe_evidence_refs(case_evidence)),
             conversation_scopes=tuple(sorted(keys)),
-            canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+            canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
         )
 
     def _communication360_facts_repository(self) -> Any:
@@ -2774,7 +2774,7 @@ class Support360Provider(IntelligenceProjectionProvider):
                 scope_known=False,
                 reason=_REASON_PARTICIPANT_AUTHORITY_MISSING,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
         reader = getattr(self._source, "support_participants_for_case", None)
         if not callable(reader):
@@ -2784,7 +2784,7 @@ class Support360Provider(IntelligenceProjectionProvider):
                 reason=_REASON_PARTICIPANT_AUTHORITY_UNAVAILABLE,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(connection_id,),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
         try:
             result = await reader(
@@ -2801,7 +2801,7 @@ class Support360Provider(IntelligenceProjectionProvider):
                 reason=_REASON_PARTICIPANT_AUTHORITY_UNAVAILABLE,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(connection_id,),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
         if not isinstance(result, SupportFactsRead):
             return SupportFactsRead(
@@ -2810,7 +2810,7 @@ class Support360Provider(IntelligenceProjectionProvider):
                 reason=_REASON_PARTICIPANT_AUTHORITY_UNAVAILABLE,
                 subject_join="support_case_connection_source_case_to_provider_account_conversation_exact_match",
                 join_reference_ids=(connection_id,),
-                canonical_authority_refs=("communication_facts", "communication360_facts", "support_cases", "evidence"),
+                canonical_authority_refs=("communication_facts", "support_cases", "evidence"),
             )
         return result
 

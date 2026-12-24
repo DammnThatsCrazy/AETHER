@@ -6640,7 +6640,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                 "id": "support_communications",
                 "requirement": "optional",
                 "description": "Communication events and interaction evidence.",
-                "canonicalAuthorityRefs": ("communication_facts", "evidence"),
+                "canonicalAuthorityRefs": ("communication_facts", "episode_facts", "evidence", "identity", "provider_connections", "support_cases"),
                 "projectionBindings": [
                     {
                         "projectionId": "support360",
@@ -6995,7 +6995,7 @@ PRODUCT_360_SURFACE_DEFINITIONS: dict[str, dict] = {
                     {
                         "projectionId": "temporal360",
                         "role": "primary",
-                        "subjectKinds": [],
+                        "subjectKinds": ("entity",),
                         "sectionIds": ("state", "timeline")
                     }
                 ]
