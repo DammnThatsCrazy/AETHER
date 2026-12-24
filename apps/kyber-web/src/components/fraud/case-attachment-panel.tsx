@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, useToast } from '@aether/ui';
 import { useMutation, useQuery } from '@aether/ui';
+import { PermissionGate } from '@kyber/features/permissions';
 import { api } from '@kyber/lib/api/endpoints';
 
 interface CaseAttachmentPanelProps {
@@ -35,12 +36,12 @@ export function CaseAttachmentPanel({ networkId, tenantId }: CaseAttachmentPanel
 
   const createCase = useMutation({
     mutationFn: (t: string) =>
-      api.fraudNetworks.openInvestigation(tenantId, networkId, { title: t, created_by: 'operator' }),
+      api.fraudNetworks.openInvestigation(tenantId, networkId, { title: t }),
   });
 
   const attachNetwork = useMutation({
     mutationFn: (cId: string) =>
-      api.investigations.attachFraudNetwork(cId, { tenantId, network_id: networkId }),
+      api.investigations.attachFraudNetwork(tenantId, cId, { network_id: networkId }),
   });
 
   const caseList = Array.isArray(cases) ? cases as Record<string, unknown>[] : [];
@@ -76,14 +77,16 @@ export function CaseAttachmentPanel({ networkId, tenantId }: CaseAttachmentPanel
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-2">
-        <Button variant="secondary" size="sm" onClick={() => setMode('create')}>
-          Create Case
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setMode('attach')}>
-          Attach to Existing
-        </Button>
-      </div>
+      <PermissionGate capability="kyber.incident.manage">
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setMode('create')}>
+            Create Case
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setMode('attach')}>
+            Attach to Existing
+          </Button>
+        </div>
+      </PermissionGate>
 
       {mode === 'create' && (
         <Card>

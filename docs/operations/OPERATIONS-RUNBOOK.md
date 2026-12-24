@@ -63,7 +63,7 @@ source_hashes:
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:25a221713f99c8d5094175d5e896d626444e15ebf5f53c6eaa3a05b9c8b6a5ef"
+  "services/api/main.py": "sha256:15ef02b300e5be29f9cab881f90a2227dc828726674b730c440aef117b8c6ae6"
   "services/api/repositories/repos.py": "sha256:c7f13bc9083289fa5e17c263c923d20b2b81dd86183fc1df6defa85200c0c423"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"

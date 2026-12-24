@@ -19,6 +19,7 @@ Endpoints:
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -213,7 +214,8 @@ async def _run_detection_pipeline(
 
     # ── Hop-based entity expansion ───────────────────────────────────────────
     seen_entities: set[str] = set(anchor_entity_ids)
-    transfers: list[dict] = []
+    # By id: a transfer between two members is read once from each end.
+    transfers_by_id: dict[str, dict] = {}
     frontier = list(anchor_entity_ids)
 
     for _ in range(max_depth):
@@ -226,7 +228,7 @@ async def _run_detection_pipeline(
                 filters={"to_entity_id": eid, "tenant_id": tenant_id}, limit=200
             )
             for t in outbound + inbound:
-                transfers.append(t)
+                transfers_by_id[t["id"]] = t
                 for field_name in ("from_entity_id", "to_entity_id"):
                     neighbor = t.get(field_name, "")
                     if neighbor and neighbor not in seen_entities:
@@ -236,6 +238,7 @@ async def _run_detection_pipeline(
         if not frontier:
             break
 
+    transfers = list(transfers_by_id.values())
     entity_list = list(seen_entities)
 
     # ── Wallet links (for wallet-cluster detector) ───────────────────────────
@@ -355,6 +358,11 @@ async def build_network(
         else:
             inferred_type = "unknown"
 
+    transfer_counts = Counter(
+        (t["from_entity_id"], t["to_entity_id"])
+        for t in transfers if t.get("from_entity_id") and t.get("to_entity_id")
+    )
+
     network = {
         "id": network_id,
         "tenant_id": body.tenant_id,
@@ -364,7 +372,7 @@ async def build_network(
         "risk_score": risk_score,
         "confidence_score": confidence_score,
         "member_count": len(member_dicts),
-        "edge_count": len(transfers),
+        "edge_count": len(transfer_counts),
         "anchor_entity_ids": body.anchor_entity_ids,
         "evidence_refs": [e.model_dump() for e in evidence_refs],
         "detected_signals": signal_names,
@@ -400,6 +408,20 @@ async def build_network(
             "metadata": {},
         }
         await _members.create(member_row)
+
+    # Persist one edge for each direction money moved between two members
+    for (source, target), count in transfer_counts.items():
+        await _edges_repo.create({
+            "id": str(uuid.uuid4()),
+            "network_id": network_id,
+            "tenant_id": body.tenant_id,
+            "from_entity_id": source,
+            "to_entity_id": target,
+            "edge_type": "TRANSFERRED",
+            "risk_score": 40.0,
+            "transfer_count": count,
+            "metadata": {},
+        })
 
     # Project to graph (best-effort)
     try:

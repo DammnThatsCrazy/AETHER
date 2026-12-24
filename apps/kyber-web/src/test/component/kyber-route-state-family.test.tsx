@@ -317,7 +317,7 @@ vi.mock('@kyber/features/auth', () => {
     }),
     useKyberDevice: () => ({ mayApproveDevices: false }),
     useKyberPrincipal: () => null,
-    useKyberScope: () => ({ isActive: false, scope: null }),
+    useKyberScope: () => ({ isActive: false, scope: null, tenantId: 't1' }),
     useKyberSession: () => null,
     useKyberStepUp: () => null,
   };

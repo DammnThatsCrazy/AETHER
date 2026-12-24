@@ -13,6 +13,10 @@ vi.mock('@aether/ui', async (original) => ({
   ...(await original<typeof import('@aether/ui')>()),
   useToast: () => ({ toast: { error: vi.fn(), success: vi.fn() } }),
 }));
+vi.mock('@kyber/features/auth', async (original) => ({
+  ...(await original<typeof import('@kyber/features/auth')>()),
+  useKyberScope: () => ({ tenantId: 't1' }),
+}));
 vi.mock('@kyber/features/permissions', () => ({
   PermissionGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

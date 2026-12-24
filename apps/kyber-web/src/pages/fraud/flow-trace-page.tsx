@@ -93,64 +93,64 @@ function FlowTrace({ tenantId }: { readonly tenantId: string }) {
           </p>
         </div>
 
-        <Card>
-          <CardHeader><CardTitle>New Trace</CardTitle></CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-3 items-end">
-              <div>
-                <label htmlFor="trace-anchor" className="text-xs text-text-muted block">Anchor Entity ID</label>
-                <input
-                  id="trace-anchor"
-                  className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-48"
-                  value={form.anchor_entity_id}
-                  onChange={e => setForm(f => ({ ...f, anchor_entity_id: e.target.value }))}
-                  placeholder="e.g. entity-123"
-                />
-              </div>
-              <div>
-                <label htmlFor="trace-direction" className="text-xs text-text-muted block">Direction</label>
-                <select
-                  id="trace-direction"
-                  className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary"
-                  value={form.direction}
-                  onChange={e => setForm(f => ({ ...f, direction: e.target.value as Direction }))}
-                >
-                  <option value="downstream">Downstream</option>
-                  <option value="upstream">Upstream</option>
-                  <option value="both">Both</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="trace-hops" className="text-xs text-text-muted block">Max Hops</label>
-                <input
-                  id="trace-hops"
-                  type="number"
-                  min={1}
-                  max={10}
-                  className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-20"
-                  value={form.max_hops}
-                  onChange={e => setForm(f => ({ ...f, max_hops: Number(e.target.value) }))}
-                />
-              </div>
-              <div>
-                <label htmlFor="trace-amount" className="text-xs text-text-muted block">Min Amount USD</label>
-                <input
-                  id="trace-amount"
-                  type="number"
-                  min={0}
-                  className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-24"
-                  value={form.min_amount_usd}
-                  onChange={e => setForm(f => ({ ...f, min_amount_usd: Number(e.target.value) }))}
-                />
-              </div>
-              <PermissionGate>
+        <PermissionGate capability="kyber.command.recompute">
+          <Card>
+            <CardHeader><CardTitle>New Trace</CardTitle></CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-3 items-end">
+                <div>
+                  <label htmlFor="trace-anchor" className="text-xs text-text-muted block">Anchor Entity ID</label>
+                  <input
+                    id="trace-anchor"
+                    className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-48"
+                    value={form.anchor_entity_id}
+                    onChange={e => setForm(f => ({ ...f, anchor_entity_id: e.target.value }))}
+                    placeholder="e.g. entity-123"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="trace-direction" className="text-xs text-text-muted block">Direction</label>
+                  <select
+                    id="trace-direction"
+                    className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary"
+                    value={form.direction}
+                    onChange={e => setForm(f => ({ ...f, direction: e.target.value as Direction }))}
+                  >
+                    <option value="downstream">Downstream</option>
+                    <option value="upstream">Upstream</option>
+                    <option value="both">Both</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="trace-hops" className="text-xs text-text-muted block">Max Hops</label>
+                  <input
+                    id="trace-hops"
+                    type="number"
+                    min={1}
+                    max={10}
+                    className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-20"
+                    value={form.max_hops}
+                    onChange={e => setForm(f => ({ ...f, max_hops: Number(e.target.value) }))}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="trace-amount" className="text-xs text-text-muted block">Min Amount USD</label>
+                  <input
+                    id="trace-amount"
+                    type="number"
+                    min={0}
+                    className="mt-1 border border-border-default rounded px-2 py-1 text-sm bg-surface-raised text-text-primary w-24"
+                    value={form.min_amount_usd}
+                    onChange={e => setForm(f => ({ ...f, min_amount_usd: Number(e.target.value) }))}
+                  />
+                </div>
                 <Button onClick={handleCreate} disabled={createTrace.isLoading}>
                   {createTrace.isLoading ? 'Tracing…' : 'Trace'}
                 </Button>
-              </PermissionGate>
-            </div>
-          </CardContent>
-        </Card>
+              </div>
+            </CardContent>
+          </Card>
+        </PermissionGate>
 
         {traceId && (
           <Card>
@@ -212,7 +212,7 @@ function FlowTrace({ tenantId }: { readonly tenantId: string }) {
             ) : tracesError ? (
               <ErrorState title="Could not load traces" message={tracesError} onRetry={refetch} />
             ) : traceList.length === 0 ? (
-              <EmptyState title="No traces yet" description="Create a trace above." />
+              <EmptyState title="No traces yet" description="No trace has been run for this tenant." />
             ) : (
               <div className="flex flex-col gap-1">
                 {traceList.map((t, i) => (

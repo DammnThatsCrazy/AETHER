@@ -114,6 +114,17 @@ async def create_case(
 ) -> InvestigationCase:
     """Create a new investigation case with status 'open'."""
     _require(request, body.tenantId, "write")
+    case = await open_case(body, producer)
+    # Family seam: durable meter + evidence (advisory — no entitlement gate).
+    await meter_family_usage(
+        "investigations", case.tenantId, event_id=case.id,
+        enforce=False, raise_on_metering_error=False,
+    )
+    return case
+
+
+async def open_case(body: CreateCaseRequest, producer: EventProducer) -> InvestigationCase:
+    """Store a new open case and announce it. The caller has authorized it, and meters it."""
     now = _utc_now()
     case = InvestigationCase(
         id=str(uuid.uuid4()),
@@ -140,11 +151,6 @@ async def create_case(
         tenant_id=case.tenantId,
         payload={"case_id": case.id, "title": case.title, "status": case.status},
     ))
-    # Family seam: durable meter + evidence (advisory — no entitlement gate).
-    await meter_family_usage(
-        "investigations", case.tenantId, event_id=case.id,
-        enforce=False, raise_on_metering_error=False,
-    )
     return InvestigationCase(**result)
 
 

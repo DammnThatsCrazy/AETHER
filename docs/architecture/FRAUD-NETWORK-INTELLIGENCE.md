@@ -18,7 +18,7 @@ reviewed_source_commits:
   - commit: "2db88c7cc"
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "services/api/intelligence/fraud_networks/": "sha256:d5e8c0a0e46b89c971588b052c48eb357e6187f5d10b5863f902b1a5d77a4240"
+  "services/api/intelligence/fraud_networks/": "sha256:e0d6977eb506e7ce814508337717fe00929758436e9c71c23c5d959381fdaecf"
   "services/api/repositories/repos.py": "sha256:c7f13bc9083289fa5e17c263c923d20b2b81dd86183fc1df6defa85200c0c423"
 ---
 
@@ -96,7 +96,7 @@ from the binding store and rejects naive values in either form.
 | risk_score | float | 0–100 cluster risk |
 | confidence_score | float | 0–1 evidence confidence |
 | member_count | int | Members at last refresh |
-| edge_count | int | Edges at last refresh |
+| edge_count | int | Ordered pairs of members between which money moved, counted when the network was built |
 | anchor_entity_ids | string[] | Seed entities the build expanded from |
 | evidence_refs | EvidenceRef[] | Backing evidence |
 | detected_signals | string[] | Detector signal names that fired |
@@ -313,4 +313,4 @@ the full endpoint reference.
 - Evidence refs reference only data already held in the tenant's own transfer and session records.
 - No external enrichment sources are consulted during detection.
 - Suppressed networks remain stored but do not appear in active queries.
-- Operator access to another tenant's fraud networks requires break-glass escalation.
+- A Kyber operator reaches a tenant's fraud networks only through `/v1/kyber/tenants/{tenant_id}/fraud-networks`, with an open purpose-bound scope on that tenant.
