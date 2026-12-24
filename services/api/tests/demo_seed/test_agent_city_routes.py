@@ -345,3 +345,29 @@ def test_held_work_needs_the_permission_the_switch_and_a_known_decision(client, 
     monkeypatch.setattr(settings, "external_agent_telemetry",
                         dataclasses.replace(settings.external_agent_telemetry, registry_enabled=False, enabled=False))
     assert {held(client, "agent-city-harborlight", path, **ask).status_code for path in ("leaderboard", "rewind", "echoes")} == {404}
+
+
+def test_a_decision_older_than_the_usual_period_is_still_walked_back_or_said_to_be_unread(client, monkeypatch):
+    from datetime import timedelta
+
+    from actions.agent import behavior_read_model
+
+    monkeypatch.setattr(behavior_read_model, "TENANT_WINDOW", timedelta(days=1))
+    ask = {"decision": "d-refund-returns-1-form", "agent": "copperline-returns", "run": "r-refund-returns-1"}
+    old = held(client, "agent-city-copperline", "rewind", **ask).json()
+    assert (old["state"], len(old["forks"]), old["complete"]) == ("observed", 2, True) and old["window"]["start"].startswith("2026-03-0")
+    assert held(client, "agent-city-copperline", "echoes", **ask).json()["state"] == "observed"
+    monkeypatch.setattr(behavior_read_model, "WINDOW_FACT_MAX_PAGES", 1)
+    monkeypatch.setattr(behavior_read_model, "WINDOW_FACT_PAGE_LIMIT", 50)
+    for path in ("rewind", "echoes"):
+        unread = held(client, "agent-city-copperline", path, **ask)
+        assert (unread.status_code, unread.json()["state"], unread.json()["reason"]) == (200, "unknown", "not_read")
+        assert held(client, "agent-city-copperline", path, **{**ask, "decision": "d-nothing"}).status_code == 404
+
+
+def test_older_facts_of_a_task_are_looked_up_even_when_each_names_a_decision(client, city):
+    from actions.agent.behavior_read_model import load_tenant_facts
+
+    read = asyncio.run(load_tenant_facts("agent-city-copperline", "2026-03-04T13:00:00Z", None, whole_tasks=True))
+    assert ("copperline-returns", "r-refund-returns-1", "t-refund-returns-1") in read.begun
+    assert asyncio.run(load_tenant_facts("agent-city-copperline", "2026-03-04T13:00:00Z", None)).begun == frozenset()

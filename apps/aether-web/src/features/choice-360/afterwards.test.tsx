@@ -8,17 +8,17 @@ import { queryCache } from '@aether/ui';
 import { Afterwards } from './afterwards';
 
 const fork = (decision_ref: string, more = {}) => ({
-  decision_ref, at: '2026-03-04T10:00:00Z', known: true, used: ['ledgerly'], others: [], tried: [], refused: [], list_complete: false, ...more,
+  decision_ref, at: '2026-03-04T10:00:00Z', known: true, used: ['ledgerly'], others: [], tried: [], refused: [], unfit: [], list_complete: false, ...more,
 });
 const REWIND = {
-  state: 'observed', agent: 'returns', run: 'r-1', task: 't-1', ended: { outcome: 'reopened', at: '2026-03-06T10:00:00Z' },
-  forks: [fork('d-form', { used: ['formwise'] }), fork('d-middle', { known: false, used: [] }), fork('d-first', { others: ['notewell'], refused: ['slowly'], tried: ['quickly'] })],
+  state: 'observed', agent: 'returns', run: 'r-1', task: 't-1', ended: { outcome: 'reopened', at: '2026-03-06T10:00:00Z' }, accepted_later: null,
+  forks: [fork('d-form', { used: ['formwise'] }), fork('d-middle', { known: false, used: [] }), fork('d-first', { others: ['notewell'], refused: ['slowly'], unfit: ['weakly'], tried: ['quickly'] })],
   earliest: 'd-first', complete: true,
 };
 const ECHOES = {
   state: 'observed', shape: { options: ['ledgerly', 'notewell'], refused: [], tried: [], used: ['ledgerly'], worked: true },
   found: [{ decision_ref: 'd-9', agent: 'support', run: 'r-9', at: '2026-03-05T10:00:00Z', work: 'taken_back' }],
-  total: 12, counts: { held: 7, taken_back: 2, failed: 1, no_verdict: 2 },
+  total: 12, counts: { held: 7, taken_back: 2, failed: 1, not_over: 1, unclear: 0, no_verdict: 1 },
 };
 let rewind: () => Response;
 let echoes: () => Response;
@@ -46,7 +46,8 @@ describe('what happened afterwards', () => {
     expect(steps[0]).toHaveTextContent('This decision');
     expect(within(steps[0]!).queryByRole('link')).toBeNull();
     expect(steps[1]).toHaveTextContent('The options are not recorded');
-    expect(steps[2]).toHaveTextContent('Earliest decision with another open option');
+    expect(steps[2]).toHaveTextContent('Earliest decision with another open option on record');
+    expect(steps[2]).toHaveTextContent('Could not do it: weakly');
     expect(steps[2]).toHaveTextContent('Also open: notewell');
     expect(steps[2]).toHaveTextContent('Tried first: quickly');
     expect(steps[2]).toHaveTextContent('Refused: slowly');
@@ -54,6 +55,12 @@ describe('what happened afterwards', () => {
     expect(screen.getByText(/Nobody knows whether another option would have worked/)).toBeInTheDocument();
     expect(container.querySelectorAll('[data-earliest]')).toHaveLength(1);
     expect(container.textContent).not.toMatch(/because|caused/);
+  });
+
+  it('says that the work was accepted later', async () => {
+    rewind = () => HttpResponse.json({ ...REWIND, ended: { outcome: 'rejected', at: '2026-03-06T10:00:00Z' }, accepted_later: '2026-03-07T10:00:00Z' });
+    open();
+    expect(await screen.findByText(/It was accepted later/)).toBeInTheDocument();
   });
 
   it('says when no decision had another open option, and when older ones were not read', async () => {
@@ -66,6 +73,8 @@ describe('what happened afterwards', () => {
   it.each([
     [{ state: 'not_taken_back' }, /Nothing on record says that this work failed or was taken back/],
     [{ state: 'unknown', reason: 'task_not_recorded' }, /which task this decision belongs to/],
+    [{ state: 'unknown', reason: 'outcome_not_placed' }, /could be about other work/],
+    [{ state: 'unknown', reason: 'not_read' }, /older than the part of the record that is read here/],
     [{ state: 'ambiguous', runs: ['r-1', 'r-2'] }, /Several decisions have this name/],
   ])('answers %j in words', async (answer, words) => {
     rewind = () => HttpResponse.json(answer);
@@ -76,7 +85,8 @@ describe('what happened afterwards', () => {
   it('finds similar decisions only when asked, and counts what became of their work', async () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Find similar decisions' }));
-    expect(await screen.findByText(/12 other decisions/)).toHaveTextContent('7 held, 2 were taken back, 1 failed, 2 have no verdict on record');
+    expect(await screen.findByText(/12 other decisions/)).toHaveTextContent('7 held, 2 were taken back, 1 failed, 1 is accepted but its seven days are not over, 1 has no verdict on record');
+    expect(screen.getByRole('region', { name: 'Similar decisions' })).toHaveFocus();
     const row = within(screen.getByRole('table', { name: 'Similar decisions' })).getAllByRole('row')[1]!;
     expect(row).toHaveTextContent('Taken back');
     expect(within(row).getByRole('link')).toHaveAttribute('href', '/choice360/d-9?agent=support&run=r-9');

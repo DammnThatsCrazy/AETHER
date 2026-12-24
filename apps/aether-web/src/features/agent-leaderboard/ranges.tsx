@@ -3,7 +3,8 @@ import type { RankedRow } from './api';
 
 const ROW = 30;
 const DRAWN = 40;
-export const percent = (share: number) => `${Math.round(share * 100)}%`;
+/** All and none are said only when it is so. */
+export const percent = (share: number) => `${share === 0 || share === 1 ? share * 100 : Math.min(99, Math.max(1, Math.round(share * 100)))}%`;
 
 /** Each agent's share of work that held as a mark within the range that it can lie in. Ranges that overlap show no difference. The table says the same. */
 export function RangeDrawing({ rows }: { readonly rows: readonly RankedRow[] }) {

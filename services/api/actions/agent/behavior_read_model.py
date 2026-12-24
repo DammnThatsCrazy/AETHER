@@ -197,6 +197,8 @@ class TenantFacts:
     truncated: bool
     #: Agent, run and reference (of a decision, or of a task without one) of work that has older facts than these.
     earlier: frozenset[tuple[Optional[str], Optional[str], str]] = frozenset()
+    #: The same for every task with older facts, also where each names a decision. Looked up only on request.
+    begun: frozenset[tuple[Optional[str], Optional[str], str]] = frozenset()
 
 
 TENANT_WINDOW = timedelta(days=30)
@@ -205,7 +207,7 @@ _MARGIN = timedelta(days=1)
 
 
 async def load_tenant_facts(
-    tenant_id: str, start: Optional[str] = None, end: Optional[str] = None, *, analytics: Any = None,
+    tenant_id: str, start: Optional[str] = None, end: Optional[str] = None, *, analytics: Any = None, whole_tasks: bool = False,
 ) -> TenantFacts:
     """Facts of every agent of one tenant, newest first until the window is passed.
 
@@ -253,8 +255,21 @@ async def load_tenant_facts(
     earlier = await analytics.agent_work_before(
         tenant_id, edge, decisions={row["decision_ref"] for row in found if row.get("decision_ref")},
         tasks={row["task_ref"] for row in found if row.get("task_ref") and not row.get("decision_ref")})
+    begun = await analytics.agent_tasks_before(tenant_id, edge, {row["task_ref"] for row in found if row.get("task_ref")}) if whole_tasks else ()
     return TenantFacts(normalize_rows(found, tenant_id), canonical_utc_timestamp(first),
-                       canonical_utc_timestamp(last) if last else None, truncated, frozenset(earlier))
+                       canonical_utc_timestamp(last) if last else None, truncated, frozenset(earlier), frozenset(begun))
+
+
+async def agent_decision_began(tenant_id: str, agent_ref: str, decision_ref: str, run_id: Optional[str] = None) -> Optional[str]:
+    """When the oldest recorded fact of a decision happened, at any age, or None when there is none."""
+    from dependencies.providers import get_cache
+    from repositories.repos import AnalyticsRepository, canonical_utc_timestamp
+    from shared.temporal.instant import coerce_utc_lenient
+
+    rows, _, _ = await AnalyticsRepository(get_cache()).query_silver_page(
+        SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": agent_ref, "decision_ref": decision_ref, "run_id": run_id}, limit=1000)
+    at = [moment for row in rows if (moment := coerce_utc_lenient(row.get("occurred_at")))]
+    return canonical_utc_timestamp(min(at)) if at else None
 
 
 async def load_own_history(tenant_id: str, agent_ref: str) -> tuple[list[Any], bool]:

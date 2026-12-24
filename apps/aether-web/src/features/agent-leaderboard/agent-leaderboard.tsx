@@ -57,11 +57,17 @@ function Agents() {
   );
 }
 
+/** What stands beside the share and is not part of it. */
+function Beside({ row }: { readonly row: AgentRow }) {
+  const said = [row.rejected > 0 && `Rejected: ${row.rejected}`, row.unclear > 0 && `Unclear: ${row.unclear}`].filter(Boolean);
+  return said.length ? <span className="block text-text-secondary">{said.join(', ')}</span> : null;
+}
+
 const held = (row: AgentRow) => (row.followed_up ? `${row.held} of ${row.followed_up}` : 'None yet');
 
 function Ranked({ rows, data }: { readonly rows: readonly RankedRow[]; readonly data: Leaderboard }) {
   if (!rows.length) {
-    return <p role="status" className="rounded border border-border-default bg-surface-raised p-4">No agent can be ranked yet. At least two agents each need {data.needed} pieces of accepted work whose {data.days} days are over, of kinds that another agent did too.</p>;
+    return <p role="status" className="rounded border border-border-default bg-surface-raised p-4">No agent can be ranked yet. At least two agents each need {data.needed} pieces of accepted work whose {data.days} days are over, of kinds that others did often enough to compare.</p>;
   }
   const shared = (row: RankedRow) => rows.filter(other => other.rank === row.rank).length > 1;
   return (
@@ -69,13 +75,13 @@ function Ranked({ rows, data }: { readonly rows: readonly RankedRow[]; readonly 
       <h2 className="text-base font-semibold">Share of accepted work that held</h2>
       <RangeDrawing rows={rows} />
       <p className="text-text-secondary">
-        Each share is adjusted for the kinds of work an agent did, so it can differ from the plain count beside it. Agents whose ranges overlap share a rank: this much work does not show a difference between them. Harder work within one kind is not visible here.
+        Each share is adjusted for the kinds of work an agent did, so it can differ from the plain count beside it. Agents whose ranges overlap share a rank: this much work does not show a difference between them. Harder work within one kind is not visible here. Rejections are counted under the agent&apos;s name, because work that was never accepted is not part of the share.
       </p>
       <DataTable
         caption="Ranked agents"
         columns={[
           { key: 'rank', header: 'Rank', className: 'tabular-nums', render: row => `${row.rank}${shared(row) ? ', shared' : ''}` },
-          { key: 'agent', header: 'Agent', render: row => <><span className="break-all">{row.agent}</span><Narrow>{held(row)} held</Narrow></> },
+          { key: 'agent', header: 'Agent', render: row => <><span className="break-all">{row.agent}</span><Narrow>{held(row)} held</Narrow><Beside row={row} /></> },
           { key: 'share', header: 'Adjusted share', className: 'tabular-nums', render: row => <>{percent(row.adjusted)}<span className="block text-text-secondary">{percent(row.low)} to {percent(row.high)}</span></> },
           { key: 'held', header: 'Held', className: 'max-sm:hidden tabular-nums', render: row => <>{held(row)}{row.compared < row.followed_up && <span className="block text-text-secondary">{row.compared} compared</span>}</> },
           { key: 'open', header: 'Not over yet', className: 'max-sm:hidden tabular-nums', render: row => row.not_over },
@@ -92,7 +98,8 @@ function Unranked({ rows, data: { needed, days } }: { readonly rows: readonly Ag
   if (!rows.length) return null;
   const reasons = {
     too_few: `Fewer than ${needed} pieces of accepted work whose ${days} days are over`,
-    nothing_to_compare: 'Too little of its work is of a kind that another agent did too', nobody_to_rank_with: 'No other agent can be ranked beside it',
+    unclear: 'Unclear for too much of its work: the verdicts on record could belong to several pieces',
+    nothing_to_compare: `Too little of its work is of a kind that others did at least ${needed} times`, nobody_to_rank_with: 'No other agent can be ranked beside it',
   };
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -100,7 +107,7 @@ function Unranked({ rows, data: { needed, days } }: { readonly rows: readonly Ag
       <DataTable
         caption="Agents without a rank"
         columns={[
-          { key: 'agent', header: 'Agent', render: row => <><span className="break-all">{row.agent}</span><span className="block text-text-secondary">{row.reason && reasons[row.reason]}</span></> },
+          { key: 'agent', header: 'Agent', render: row => <><span className="break-all">{row.agent}</span><span className="block text-text-secondary">{row.reason && reasons[row.reason]}</span><Beside row={row} /></> },
           { key: 'held', header: 'Held', className: 'whitespace-nowrap tabular-nums', render: held },
           { key: 'open', header: 'Not over yet', className: 'max-sm:hidden tabular-nums', render: row => row.not_over },
           { key: 'finished', header: 'Finished without a verdict', className: 'max-sm:hidden tabular-nums', render: row => row.no_verdict },
@@ -141,6 +148,8 @@ function Effort({ kinds }: { readonly kinds: readonly KindRow[] }) {
   );
 }
 
+const MISSING = 'Sessions that were not imported cannot be counted here.';
+
 /** Read and shown apart from the workspace's agents, and never ranked. */
 function OwnSessions() {
   const { data, error, refetch } = useQuery({ key: 'leaderboard:sessions', fetcher: fetchSessionEffort });
@@ -151,9 +160,9 @@ function OwnSessions() {
       {data ? (data.sessions ? (
         <>
           <p>In {data.asked_further} of {plural(data.sessions, 'session', 'sessions')} the agent was asked for something more: {plural(data.further_requests, 'more request', 'more requests')} in all. What for is not recorded.{data.more && ' Older sessions were not read.'}</p>
-          <p className="text-text-secondary">Only you can see this. Session files do not say whether the work was accepted, so they are not ranked.</p>
+          <p className="text-text-secondary">Only you can see this. Session files do not say whether the work was accepted, so they are not ranked. {MISSING}</p>
         </>
-      ) : <p className="text-text-secondary">You have no imported session.</p>) : error
+      ) : <p className="text-text-secondary">You have no imported session. {MISSING}</p>) : error
         ? <ErrorState title="Your sessions could not be loaded" message="Try again in a moment." onRetry={refetch} />
         : <LoadingState lines={2} />}
     </section>

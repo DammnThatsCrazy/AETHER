@@ -204,6 +204,6 @@ describe('Agent city', () => {
       decision: { ref: 'd-1', agent: 'copperline-returns', run: 'r-1' }, leaderboard: true }] };
     open();
     expect(await screen.findByRole('link', { name: 'Look at the evidence' })).toHaveAttribute('href', '/explore?view=leaderboard');
-    expect(screen.getByRole('link', { name: 'Walk back from one that failed' })).toHaveAttribute('href', '/choice360/d-1?agent=copperline-returns&run=r-1');
+    expect(screen.getByRole('link', { name: 'Walk back from one that came back' })).toHaveAttribute('href', '/choice360/d-1?agent=copperline-returns&run=r-1');
   });
 });

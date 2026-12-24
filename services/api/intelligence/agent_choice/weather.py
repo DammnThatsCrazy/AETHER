@@ -312,7 +312,7 @@ def session_weather(summaries: Iterable[dict[str, Any]], *, more: bool = False) 
     for summary in summaries:
         sessions += 1
         told = summary.get("instructions")
-        silent += told is None
+        silent += not told         # none in its folder does not say that it had none
         for gap in summary["gaps"]:
             gaps[gap["kind"]] += gap["count"]
         used: list[Dependency] = [("program", summary["agent_product"], summary["agent_version"]),

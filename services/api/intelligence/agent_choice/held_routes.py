@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Callable, Optional
 
 from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime
 
-from actions.agent.behavior_read_model import TenantFacts
+from actions.agent.behavior_read_model import TenantFacts, agent_decision_began
 from actions.agent_sessions.store import AgentSessionStore
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
@@ -32,9 +32,23 @@ To = Annotated[Optional[AwareDatetime], Query(alias="to")]
 Known = Annotated[str, Query(min_length=1, max_length=256)]
 
 
-def _as_of(end: Optional[datetime]) -> str:
-    now = datetime.now(timezone.utc)
-    return min(end or now, now).isoformat()
+def _now() -> str:
+    """Facts after the period are read too, so what is known ends now and not with the period."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _around(ask: Callable[..., Optional[dict[str, Any]]], request: Request, agent: str, decision: str, run: Optional[str],
+                  start: Optional[datetime], end: Optional[datetime]) -> dict[str, Any]:
+    """The answer about one decision. Without a period, one that is older than the usual one is looked for where it began."""
+    read = await read_facts(request, start, end, whole_tasks=True)
+    found = await asyncio.to_thread(ask, read)
+    if found is None:
+        began = await agent_decision_began(active_tenant_id(request), agent, decision, run) if start is None and end is None else None
+        if began is None:
+            raise refuse(404, "decision_not_found")
+        read = await read_facts(request, datetime.fromisoformat(began), None, whole_tasks=True)
+        found = await asyncio.to_thread(ask, read) or {"state": "unknown", "reason": "not_read"}
+    return _answer(read, found)
 
 
 def _answer(read: TenantFacts, found: dict[str, Any]) -> dict[str, Any]:
@@ -43,10 +57,10 @@ def _answer(read: TenantFacts, found: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/leaderboard")
 async def read_leaderboard(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
-    read = await read_facts(request, start, end)
+    read = await read_facts(request, start, end, whole_tasks=True)
 
     def work() -> dict[str, Any]:
-        made = works(read.facts, read.start, read.end, earlier=read.earlier, as_of=_as_of(end))
+        made = works(read.facts, read.start, read.end, earlier=read.earlier, begun=read.begun, as_of=_now())
         return {**board(made), "effort": effort(made)}
 
     return _answer(read, await asyncio.to_thread(work))
@@ -72,19 +86,12 @@ async def read_session_effort(request: Request) -> dict[str, Any]:
 
 @router.get("/rewind")
 async def read_rewind(request: Request, agent: Known, decision: Known, run: Name = None, start: From = None, end: To = None) -> dict[str, Any]:
-    read = await read_facts(request, start, end)
-    found = await asyncio.to_thread(rewind, read.facts, read.start, read.end, agent, decision, run=run, earlier=read.earlier)
-    if found is None:
-        raise refuse(404, "decision_not_found")
-    return _answer(read, found)
+    return await _around(lambda read: rewind(read.facts, read.start, read.end, agent, decision, run=run, earlier=read.earlier, begun=read.begun),
+                         request, agent, decision, run, start, end)
 
 
 @router.get("/echoes")
 async def read_echoes(request: Request, agent: Known, decision: Known, run: Name = None, start: From = None, end: To = None,
                       limit: Annotated[int, Query(ge=1, le=100)] = 20) -> dict[str, Any]:
-    read = await read_facts(request, start, end)
-    found = await asyncio.to_thread(echoes, read.facts, read.start, read.end, agent, decision, run=run, limit=limit,
-                                    earlier=read.earlier, as_of=_as_of(end))
-    if found is None:
-        raise refuse(404, "decision_not_found")
-    return _answer(read, found)
+    return await _around(lambda read: echoes(read.facts, read.start, read.end, agent, decision, run=run, limit=limit, earlier=read.earlier,
+                                             begun=read.begun, as_of=_now()), request, agent, decision, run, start, end)

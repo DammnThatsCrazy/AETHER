@@ -16,7 +16,7 @@ const BOARD = {
   needed: 20, days: 7, kinds_recorded: 2,
   agents: [agent('support'), agent('billing', { adjusted: 0.8, low: 0.62, high: 0.91 }), agent('returns', { rank: 3, adjusted: 0.45, low: 0.27, high: 0.6, held: 11, share: 0.4583 }),
     agent('buyer', { ...none, reason: 'too_few', held: 3, followed_up: 4, share: 0.75 }), agent('idle', { ...none, reason: 'too_few', held: 0, followed_up: 0, share: null }),
-    agent('lonely', { ...none, reason: 'nothing_to_compare' })],
+    agent('lonely', { ...none, reason: 'nothing_to_compare' }), agent('foggy', { ...none, reason: 'unclear', held: 0, followed_up: 0, share: null, unclear: 25, rejected: 60 })],
   effort: { kinds: [{ kind: 'refund-request', works: 48, reviews: 48, rejected: 1, reopened: 15, reversed: 0, corrected: 2, asked_again: 3 },
     { kind: null, works: 300, reviews: 90, rejected: 0, reopened: 4, reversed: 1, corrected: 0, asked_again: 0 }] },
 };
@@ -50,6 +50,7 @@ describe('the agent leaderboard', () => {
     expect(rows[0]).toHaveTextContent('88%');
     expect(rows[0]).toHaveTextContent('70% to 95%');
     expect(container.querySelectorAll('[data-range]')).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Rejected: 1');
     expect(screen.getByText(/accepted and nobody took it back within 7 days/)).toBeInTheDocument();
   });
 
@@ -59,7 +60,10 @@ describe('the agent leaderboard', () => {
     expect(rows[0]).toHaveTextContent('3 of 4');
     expect(rows[0]).toHaveTextContent('Fewer than 20 pieces of accepted work whose 7 days are over');
     expect(rows[1]).toHaveTextContent('None yet');
-    expect(rows[2]).toHaveTextContent('Too little of its work is of a kind that another agent did too');
+    expect(rows[2]).toHaveTextContent('Too little of its work is of a kind that others did at least 20 times');
+    expect(rows[3]).toHaveTextContent('Unclear for too much of its work');
+    expect(rows[3]).toHaveTextContent('Unclear: 25');
+    expect(rows[3]).toHaveTextContent('Rejected: 60');
   });
 
   it('counts what each kind of work returned to people, and never a time or a person', async () => {
@@ -76,6 +80,18 @@ describe('the agent leaderboard', () => {
     const own = await screen.findByRole('region', { name: 'Your imported sessions' });
     expect(await within(own).findByText(/2 of 5 sessions/)).toHaveTextContent('6 more requests');
     expect(own).toHaveTextContent('do not say whether the work was accepted');
+    expect(own).toHaveTextContent('Sessions that were not imported cannot be counted');
+  });
+
+  it('says that other sessions cannot be counted when none is imported, and never rounds up to all', async () => {
+    sessions = () => HttpResponse.json({ ...SESSIONS, sessions: 0 });
+    board = () => HttpResponse.json({ ...BOARD, agents: [agent('near', { adjusted: 0.996, high: 0.999, low: 0.002 }), agent('all', { adjusted: 1, high: 1 })] });
+    open();
+    const own = await screen.findByRole('region', { name: 'Your imported sessions' });
+    expect(await within(own).findByText(/Sessions that were not imported cannot be counted/)).toBeInTheDocument();
+    const rows = await rowsOf('Ranked agents');
+    expect(rows[0]).toHaveTextContent('99%1% to 99%');
+    expect(rows[1]).toHaveTextContent('100%');
   });
 
   it('says so when nobody can be ranked, when nothing is there, and when it may not be seen', async () => {

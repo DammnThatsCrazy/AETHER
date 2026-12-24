@@ -381,4 +381,4 @@ def test_own_sessions_list_their_instruction_files():
     answer = session_weather([one, session("2.1.0", [], 1, 0), {**session("2.1.0", [], 1, 0), "instructions": []}])
     assert {(r["name"], r["version"], r["sessions"]) for r in answer["dependencies"] if r["kind"] == "instruction"} == {
         ("CLAUDE.md", "a" * 32, 1), ("AGENTS.md", None, 1)}
-    assert answer["instructions_not_recorded"] == 1
+    assert answer["instructions_not_recorded"] == 2         # none in its folder does not say that it had none

@@ -33,7 +33,7 @@ MAX_WORK = 2_000_000
 Name = Annotated[Optional[str], Query(min_length=1, max_length=256)]
 
 
-async def read_facts(request: Request, start: Optional[datetime], end: Optional[datetime]) -> TenantFacts:
+async def read_facts(request: Request, start: Optional[datetime], end: Optional[datetime], **more: bool) -> TenantFacts:
     """The facts of the caller's own agents in a window, or a refusal."""
     tenant_id = active_tenant_id(request)
     require_permission(request, "agent:manage")
@@ -43,7 +43,7 @@ async def read_facts(request: Request, start: Optional[datetime], end: Optional[
     if not (telemetry.enabled or telemetry.registry_enabled):
         raise refuse(404, "not_found")
     try:
-        return await load_tenant_facts(tenant_id, start.isoformat() if start else None, end.isoformat() if end else None)
+        return await load_tenant_facts(tenant_id, start.isoformat() if start else None, end.isoformat() if end else None, **more)
     except Exception as error:  # noqa: BLE001 - facts that were not read are not an empty workspace
         logger.warning("choice360 agent facts unavailable (%s)", type(error).__name__)
         raise refuse(503, "facts_unavailable") from error

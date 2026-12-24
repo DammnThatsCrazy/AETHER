@@ -1,7 +1,7 @@
 """A workspace's own agents, ranked by the share of accepted work that held, and what the work cost people.
 
-The share is adjusted for the kind of task: an agent is compared with what the workspace's share for
-the same kinds would give, by moving its odds, and only over kinds that another agent does too. Ranges that overlap, also
+The share is adjusted for the kind of task: an agent is compared with what the other agents' share for
+the same kinds would give, by moving its odds, and only over kinds that other agents do often enough. Ranges that overlap, also
 in a chain, share a rank. Below twenty comparable pieces an agent is not ranked.
 """
 from __future__ import annotations
@@ -55,16 +55,17 @@ def board(works: Iterable[Work]) -> dict[str, Any]:
     for work in works:
         by_agent[work.agent].append(work)
     followed = {agent: [work for work in made if work.state in ("held", "taken_back")] for agent, made in by_agent.items()}
-    doers: dict[Optional[str], set[str]] = defaultdict(set)
+    by_kind: dict[Optional[str], dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     of, held = Counter(), Counter()
     for agent, made in followed.items():
         for work in made:
-            doers[work.kind].add(agent)
+            by_kind[work.kind][agent][0] += work.state == "held"
+            by_kind[work.kind][agent][1] += 1
             of[work.kind] += 1
             held[work.kind] += work.state == "held"
-    shared = {kind for kind, agents in doers.items() if len(agents) > 1}
+    # Whoever does most of a kind still has enough work of others beside it. The same kinds count for everybody.
+    shared = [kind for kind, agents in by_kind.items() if of[kind] - max(all_of for _, all_of in agents.values()) >= NEEDED]
     total = sum(of[kind] for kind in shared)
-    overall = _near(sum(held[kind] for kind in shared), total)
     rows = []
     for agent, made in by_agent.items():
         states = Counter(work.state for work in made)
@@ -75,18 +76,21 @@ def board(works: Iterable[Work]) -> dict[str, Any]:
             "accepted": sum(work.accepted_at is not None for work in made), "not_over": states["not_over"], "unclear": states["unclear"],
             "finished": sum(work.end == "finished" for work in made), "failed": sum(work.end == "failed" for work in made),
             "rejected": sum(any(how == "rejected" for how, _ in work.taken_back) for work in made),
-            "no_verdict": sum(work.end == "finished" and not work.reviews for work in made),
+            "no_verdict": sum(work.end == "finished" and not (work.reviews or work.taken_back or work.doubts) for work in made),
         }
         if len(done) < NEEDED:
-            row["reason"] = "too_few"
+            row["reason"] = "unclear" if len(done) + states["unclear"] >= NEEDED else "too_few"
         elif len(compared) < NEEDED:
             row["reason"] = "nothing_to_compare"
         else:
             kept = sum(work.state == "held" for work in compared)
-            shift = _odds(overall) - _odds(sum(_near(held[work.kind], of[work.kind]) for work in compared) / len(compared))
+            # What the others' share for each kind gives over the workspace's mix of kinds, and over this agent's.
+            others = {kind: _near(held[kind] - by_kind[kind][agent][0], of[kind] - by_kind[kind][agent][1]) for kind in shared}
+            mine = Counter(work.kind for work in compared)
+            shift = _odds(sum(others[kind] * of[kind] for kind in shared) / total) - _odds(sum(others[kind] * mine[kind] for kind in shared) / len(compared))
             low, high = _range(kept, len(compared))
             # Moved, a clean sheet of easy work is no longer proof of a clean sheet.
-            share = _near(kept, len(compared)) if shift else kept / len(compared)
+            share = _near(kept, len(compared)) if abs(shift) > 1e-9 else kept / len(compared)
             row.update(state="ranked", adjusted=_move(share, shift), low=_move(low, shift), high=_move(high, shift))
         rows.append(row)
     ranked = [row for row in rows if row["state"] == "ranked"]

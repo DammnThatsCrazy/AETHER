@@ -115,7 +115,7 @@ function StoryCard({ story }: { readonly story: Story }) {
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <Button variant="secondary" size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide the answer' : 'Show the answer'}</Button>
         {evidence && <Link className="underline hover:no-underline" to={evidence}>Look at the evidence</Link>}
-        {leaderboard && page && <Link className="underline hover:no-underline" to={page}>Walk back from one that failed</Link>}
+        {leaderboard && page && <Link className="underline hover:no-underline" to={page}>Walk back from one that came back</Link>}
         {worlds && <Link className="underline hover:no-underline" to={worldsOf(worlds)}>Replay it without the rule</Link>}
       </div>
     </article>

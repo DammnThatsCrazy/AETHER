@@ -109,7 +109,7 @@ describe('Agent sessions page', () => {
     expect(within(found).getByText(/2 tool calls have no recorded result/)).toBeInTheDocument();
     expect(within(found).getByText(/built-in tools were available is not recorded/i)).toBeInTheDocument();
     expect(within(found).getByText('Models').nextSibling).toHaveTextContent('claude-haiku-5-5');
-    expect(within(found).getByText('Instruction files').nextSibling).toHaveTextContent('CLAUDE.md ab12cd34, AGENTS.md (could not be read)');
+    expect(within(found).getByText('Instruction files in its folder').nextSibling).toHaveTextContent('CLAUDE.md ab12cd34, AGENTS.md (could not be read)');
     expect(calls.map(call => call.method)).toEqual(['inspect']);
   });
 

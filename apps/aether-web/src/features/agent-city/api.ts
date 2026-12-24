@@ -22,7 +22,7 @@ const citySchema = z.object({
     weather: z.object({ kind: z.enum(['provider', 'model', 'rule']), name: z.string(), version: z.string() }).nullish(),
     /** A rule to replay the company's decisions without, in Parallel Worlds. */
     worlds: z.object({ change: z.literal('rule'), rule: z.string(), version: z.string() }).nullish(),
-    /** The story is about the leaderboard; `decision` is then one that failed. */
+    /** The story is about the leaderboard; `decision` is then one whose work came back. */
     leaderboard: z.boolean().optional(),
   })),
 });

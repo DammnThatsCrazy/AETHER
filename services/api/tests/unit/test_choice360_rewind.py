@@ -7,7 +7,7 @@ import random
 from intelligence.agent_choice.rewind import echoes, rewind
 
 from ..agent.test_behavior_attribution import BOT, fact
-from .test_choice360_ghosts import END, START, chose, ended, ran, saw
+from .test_choice360_ghosts import END, START, chose, ended, ran, rejected, saw
 from .test_choice360_worlds import refused
 
 
@@ -117,7 +117,7 @@ def test_an_echo_has_the_same_options_refusals_and_path():
     answer = echoes(facts, START, END, BOT, "d-1", run="r-1")
     assert answer["state"] == "observed"
     assert {(one["agent"], one["run"], one["work"]) for one in answer["found"]} == {("other", "r-2", "taken_back"), (BOT, "r-3", "held")}
-    assert answer["total"] == 2 and answer["counts"] == {"held": 1, "taken_back": 1, "failed": 0, "no_verdict": 0}
+    assert answer["total"] == 2 and answer["counts"] == {"held": 1, "taken_back": 1, "failed": 0, "not_over": 0, "unclear": 0, "no_verdict": 0}
     assert answer["shape"] == {"options": ["a", "b"], "refused": [], "tried": [], "used": ["a"], "worked": True}
 
 
@@ -142,3 +142,60 @@ def test_an_echo_whose_task_failed_says_so_and_does_not_wait_for_a_verdict():
     failed = [*facts, fact("end-2", "agent_task_failed", 5, run="r-2", task_ref="t-1")]
     assert [one["work"] for one in echoes(failed, START, END, BOT, "d-1", run="r-1")["found"]] == ["failed"]
     assert echoes(facts, START, END, BOT, "d-1", run="r-1")["counts"]["no_verdict"] == 1
+
+
+# ── What the review of this slice found ─────────────────────────────────────
+
+def said(*facts, **kw):
+    """What the echoes of the first decision say about the second."""
+    answer = echoes([*again(1, "a", "b"), *again(2, "a", "b"), *facts], START, END, BOT, "d-1", run="r-1", **kw)
+    return next(one["work"] for one in answer["found"] if one["run"] == "r-2")
+
+
+def test_an_echo_repeats_what_is_on_record_before_the_seven_days_are_over():
+    early = {"as_of": "2026-12-11T00:00:00Z"}
+    assert said(back("rejected", 10, run="r-2"), **early) == "taken_back"
+    assert said(back("accepted", 10, run="r-2"), back("reopened", 20, run="r-2"), **early) == "taken_back"
+    assert said(back("accepted", 10, run="r-2"), **early) == "not_over"
+    assert said(back("rejected", 10, run="r-2"), back("accepted", 20, run="r-2"), later()) == "held"
+    assert said(**early) == "no_verdict"
+
+
+def test_an_echo_of_a_decision_that_names_no_task_finds_the_only_task_of_its_run():
+    bare = [f if f.decision_ref is None or f.run_id != "r-2" else type(f)(**{**f.__dict__, "task_ref": None}) for f in again(2, "a", "b")]
+    facts = [*again(1, "a", "b"), fact("began", "agent_task_started", 0, run="r-2", task_ref="t-1"), *bare, back("accepted", 10, run="r-2"), later()]
+    assert [one["work"] for one in echoes(facts, START, END, BOT, "d-1", run="r-1")["found"]] == ["held"]
+
+
+def test_a_later_acceptance_is_said_beside_what_was_taken_back():
+    facts = [*made("a", "b", used="a", decision="d-1", minute=1), ended("completed", 5), back("rejected", 10)]
+    assert look(facts)["accepted_later"] is None
+    assert look([*facts, back("accepted", 20)])["accepted_later"] == back("accepted", 20).occurred_at
+
+
+def test_a_task_that_failed_and_then_finished_did_not_fail():
+    facts = [*made("a", "b", used="a", decision="d-1", minute=1), fact("try", "agent_task_failed", 5, run="run-1", task_ref="t-1")]
+    assert look([*facts, ended("completed", 9)])["state"] == "not_taken_back"
+    assert look([*facts, ended("completed", 4)])["ended"]["outcome"] == "failed"
+
+
+def test_a_taking_back_that_could_belong_to_several_runs_is_unknown():
+    facts = [*made("a", "b", used="a", decision="d-1", minute=1), *made("a", "b", used="a", decision="d-9", minute=2, run="run-2"),
+             fact("stray", "agent_outcome_recorded", 30, run=None, task_ref="t-1", outcome="reopened")]
+    assert (look(facts)["state"], look(facts)["reason"]) == ("unknown", "outcome_not_placed")
+
+
+def test_a_decision_just_before_the_period_is_part_of_the_way_back():
+    answer = rewind(THREE, made("x", used="x", decision="d-0", minute=4)[0].occurred_at, END, BOT, "d-3")
+    assert [fork["decision_ref"] for fork in answer["forks"]] == ["d-3", "d-2", "d-1"]
+
+
+def test_a_task_that_began_before_what_was_read_is_not_complete():
+    assert look(THREE, begun=frozenset({(BOT, "run-1", "t-1")}))["complete"] is False
+    assert look(THREE)["complete"] is True
+
+
+def test_an_option_that_was_not_permitted_or_could_not_do_it_was_not_open():
+    fork = look([*made("a", "b", "c", "d", used="a", decision="d-1", minute=1), rejected("b", "not_permitted", task_ref="t-1"),
+                 rejected("c", "missing_capability", task_ref="t-1"), back()])["forks"][0]
+    assert (fork["others"], fork["refused"], fork["unfit"]) == (["d"], ["b"], ["c"])

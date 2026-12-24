@@ -1911,6 +1911,25 @@ class AnalyticsRepository:
                     f"WHERE tenant_id = $1 AND {column} = ANY($2::text[]) AND occurred_at < $3 {extra}", tenant_id, refs, before)}
         return found
 
+    async def agent_tasks_before(self, tenant_id: str, before: datetime, tasks: Iterable[str]) -> set[tuple[Optional[str], Optional[str], str]]:
+        """Agent, run and reference of the named tasks that have any fact older than ``before``."""
+        from ingestion.silver import writer as silver_writer
+
+        table, named = "silver_agent_execution_facts", sorted(set(tasks))
+        if not tenant_id:
+            raise ValueError("a Silver query must be scoped to a tenant")
+        pool = await get_pool()
+        if pool is None:
+            wanted = set(named)
+            return {(row.get("agent_id"), row.get("run_id"), row["task_ref"]) for row in silver_writer._local_tables.get(table, {}).values()
+                    if str(row.get("tenant_id")) == tenant_id and row.get("task_ref") in wanted
+                    and (at := _as_utc_datetime(row.get("occurred_at"))) is not None and at < before}
+        if not named:
+            return set()
+        return {tuple(row) for row in await pool.fetch(
+            f"SELECT DISTINCT agent_id, run_id, task_ref FROM {table} "
+            "WHERE tenant_id = $1 AND task_ref = ANY($2::text[]) AND occurred_at < $3", tenant_id, named, before)}
+
     async def get_event(self, event_id: str, tenant_id: Optional[str] = None) -> dict:
         """Fetch one event.
 

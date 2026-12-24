@@ -109,13 +109,13 @@ def test_twenty_pieces_are_needed():
 
 def test_overlapping_ranges_share_a_rank_in_a_chain_and_the_next_rank_skips():
     record = Record().jobs("a", 36, 4).jobs("b", 31, 9).jobs("c", 26, 14).jobs("d", 4, 36).later().board()
-    assert record["a"]["low"] > record["c"]["high"] or record["a"]["low"] <= record["b"]["high"]
+    assert record["a"]["low"] <= record["b"]["high"] and record["b"]["low"] <= record["c"]["high"] and record["c"]["low"] > record["d"]["high"]
     assert [record[name]["rank"] for name in "abcd"] == [1, 1, 1, 4]
 
 
 def test_an_agent_with_only_hard_work_is_not_put_lower_for_that():
     record = Record()
-    for agent, easy, hard in (("easy", 38, 2), ("hard", 2, 38)):
+    for agent, easy, hard in (("easy", 38, 2), ("hard", 2, 38), ("both", 20, 20)):
         record.jobs(agent, round(easy * 0.95), easy - round(easy * 0.95), "easy").jobs(agent, round(hard * 0.5), hard - round(hard * 0.5), "hard")
     rows = record.later().board()
     assert rows["easy"]["share"] - rows["hard"]["share"] > 0.35
@@ -130,7 +130,7 @@ def test_a_kind_of_work_that_only_one_agent_does_compares_with_nothing():
 
 
 def test_one_agent_alone_is_not_ranked():
-    rows = Record().jobs("a", 25, 0).jobs("b", 3, 0).later().board()
+    rows = Record().jobs("a", 25, 0).jobs("b", 19, 0).jobs("c", 19, 0).later().board()
     assert (rows["a"]["state"], rows["a"]["reason"]) == ("not_ranked", "nobody_to_rank_with")
 
 
@@ -182,3 +182,73 @@ def test_an_adjusted_share_never_says_that_all_held_when_some_came_back():
     good, third = record.board()["good"], record.board()["third"]
     assert good["adjusted"] < 0.995 and good["low"] < good["adjusted"] < good["high"] < 1
     assert good["adjusted"] > good["share"] and third["low"] < third["adjusted"] < 1
+
+
+# ── What the review of this slice found ─────────────────────────────────────
+
+def test_a_kind_that_others_hardly_do_compares_with_nothing():
+    """One piece of tax work by somebody else said nothing, yet it lifted a poor agent to the first rank."""
+    record = Record().jobs("poor", 4, 36, "tax").jobs("b", 1, 0, "tax").jobs("e", 16, 24, "mail")
+    for agent in "bcd":
+        record.jobs(agent, 38, 2, "mail")
+    rows = record.later().board()
+    assert (rows["poor"]["state"], rows["poor"]["reason"]) == ("not_ranked", "nothing_to_compare")
+    assert [rows[name]["rank"] for name in "bcde"] == [1, 1, 1, 4] and rows["b"]["compared"] == 40
+
+
+def test_the_expected_share_comes_from_others_and_one_kind_of_work_needs_no_adjustment():
+    rows = Record().jobs("a", 59, 0).jobs("b", 20, 20).jobs("c", 30, 10).later().board()
+    assert [rows[name]["adjusted"] for name in "abc"] == [rows[name]["share"] for name in "abc"] == [1.0, 0.5, 0.75]
+
+
+def test_a_verdict_that_could_belong_to_several_pieces_of_work_makes_them_unclear():
+    no_task = Record().job("a", "1", accepted=None).job("a", "2", accepted=None)
+    no_task.facts = [f if not f.run_id else type(f)(**{**f.__dict__, "run_id": "one"}) for f in no_task.facts]
+    no_task.outcome("a", "1", "accepted", 1, run="one").outcome("a", "2", "accepted", 1, run="one").outcome("a", None, "reopened", 2, run="one")
+    assert counts(one(no_task)) == {"accepted": 2, "followed_up": 0, "held": 0, "not_over": 0, "unclear": 2}
+    elsewhere = Record().job("a", "1").outcome("a", "1", "reopened", 2, run="another")
+    assert counts(one(elsewhere)) == {"accepted": 1, "followed_up": 0, "held": 0, "not_over": 0, "unclear": 1}
+    by_a_reviewer = Record().job("a", "1", accepted=None).outcome("reviewer", "1", "accepted", 1, run="review").later().board()
+    assert (by_a_reviewer["a"]["unclear"], by_a_reviewer["a"]["no_verdict"]) == (1, 0) and "reviewer" not in by_a_reviewer
+    by_decision = Record().job("a", "1").job("a", "2")
+    by_decision.facts[0] = type(by_decision.facts[0])(**{**by_decision.facts[0].__dict__, "decision_ref": "d-1"})
+    by_decision.add("agent_outcome_recorded", "a", None, 2, run=None, outcome="reopened", decision_ref="d-1")
+    assert counts(one(by_decision)) == {"accepted": 2, "followed_up": 1, "held": 1, "not_over": 0, "unclear": 1}
+
+
+def test_enough_work_that_is_unclear_is_not_called_too_little():
+    record = Record()
+    for n in range(25):
+        record.job("a", str(n)).outcome("a", str(n), "reopened", 2, run="another")
+    row = one(record)
+    assert (row["followed_up"], row["unclear"], row["reason"]) == (0, 25, "unclear")
+
+
+def test_a_recurring_task_that_was_rejected_once_was_asked_again_once_and_reads_fast():
+    import time
+    record = Record().job("a", "daily", accepted=None, back=0.5, how="rejected")
+    for day in range(1, 28):
+        record.add("agent_task_started", "a", "daily", day, run=f"day-{day}").add("agent_task_completed", "a", "daily", day + 0.1, run=f"day-{day}")
+        record.outcome("a", "daily", "accepted", day + 0.2, run=f"day-{day}")
+    assert effort(record.works())["kinds"][0]["asked_again"] == 1
+    many = Record()
+    for n in range(10_000):
+        many.add("agent_task_started", "a", "t", n / 1000, run=f"r{n}").add("agent_task_completed", "a", "t", n / 1000 + 0.0001, run=f"r{n}")
+    began = time.monotonic()
+    many.works()
+    assert time.monotonic() - began < 4
+
+
+def test_a_fact_dated_ahead_does_not_end_anybodys_seven_days():
+    record = Record().job("a", "1", accepted=1).add("agent_task_started", "b", "x", 29)
+    assert [work.state for work in record.works(as_of="2026-03-04T00:00:00Z") if work.agent == "a"] == ["not_over"]
+
+
+def test_work_that_was_taken_back_without_an_acceptance_has_a_verdict():
+    row = one(Record().job("a", "1", accepted=None, back=2))
+    assert (row["finished"], row["no_verdict"]) == (1, 0)
+
+
+def test_work_whose_task_began_before_what_was_read_is_left_out():
+    record = Record().job("a", "1").later()
+    assert {work.agent for work in record.works(begun=frozenset({("a", "r-1", "1")}))} == {"other"} - {"a"}

@@ -4,7 +4,7 @@ import { allowed } from '../ghost-market/api';
 
 const count = z.number();
 const agent = z.object({
-  agent: z.string(), state: z.enum(['ranked', 'not_ranked']), reason: z.enum(['too_few', 'nothing_to_compare', 'nobody_to_rank_with']).nullable(),
+  agent: z.string(), state: z.enum(['ranked', 'not_ranked']), reason: z.enum(['too_few', 'unclear', 'nothing_to_compare', 'nobody_to_rank_with']).nullable(),
   rank: count.nullable(), share: count.nullable(), adjusted: count.nullable(), low: count.nullable(), high: count.nullable(),
   held: count, followed_up: count, compared: count, accepted: count, not_over: count, unclear: count, finished: count, failed: count, rejected: count, no_verdict: count,
 });
