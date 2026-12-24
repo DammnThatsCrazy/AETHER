@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:68401688561bfe430690f721d0d442c078e963bc96dd59263ae8e85863df2ea1"
-  "apps/kyber-web/src/": "sha256:c70c7fccd8e41b19d5938a866eb5b33071b5ffe36eceb90292dc4ac619b80932"
+  "apps/kyber-web/src/": "sha256:eb6b5068801c55651945f9606b15a5d2bced83c336240d9b35bdd7b221b18c93"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
@@ -1248,7 +1248,6 @@ These components exist and should be extended — not replaced.
 | Profile360 view | `apps/kyber-web/src/components/profile360/profile360-view.tsx` | The only Profile360 view (21 tabs, including Social and Financial); rendered by the Entity 360 page |
 | Entity list table | `apps/kyber-web/src/components/entities/entity-list-table.tsx` | Extend for new entity kinds; add kind badge column |
 | Timeline components | `apps/kyber-web/src/components/timelines/` | Reuse for Journey tab events |
-| WebSocket hook | `apps/kyber-web/src/hooks/use-websocket.ts` | Reuse for live freshness updates |
 | API endpoints | `apps/kyber-web/src/lib/api/endpoints.ts` | Extend with all new Profile360 sub-resource routes |
 
 Type contracts for all new sub-resources are in `packages/shared/`. The frontend imports from that package — do not duplicate types in `apps/kyber-web`.
