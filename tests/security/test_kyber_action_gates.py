@@ -11,6 +11,7 @@ import copy
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -54,6 +55,14 @@ class Pool:
             found = next((r for r in self.rows if (r["mutation_id"], r["tenant_id"]) == args[-2:]), None)
             if found is None or ("status='quarantined' RETURNING" in sql and found["status"] != "quarantined"):
                 return None
+            if "held_by_kyber" in sql:
+                kyber, held = args[-3], found.get("held_by_kyber", False)
+                if "status='released'" in sql:
+                    if held and not kyber:
+                        return None
+                    found["held_by_kyber"] = False
+                else:
+                    found["held_by_kyber"] = held or kyber
             found["status"] = re.search(r"status='(\w+)'", sql).group(1)
             return found
         if "COUNT" in sql:
@@ -67,6 +76,14 @@ class Pool:
             self.approvals.append(args)
             return
         raise AssertionError(sql)
+
+
+def tenant_as(permission: str) -> Any:
+    """A request from the tenant's own side, by a signed-in person."""
+    from shared.auth.auth import Role, TenantContext
+
+    tenant = TenantContext(tenant_id=TENANT, user_id="user-1", role=Role.VIEWER, permissions=[permission])
+    return SimpleNamespace(state=SimpleNamespace(tenant=tenant), headers={})
 
 
 @pytest.fixture
@@ -142,13 +159,12 @@ async def test_only_a_change_that_is_held_can_be_released(world: World, pool: Po
 @pytest.mark.asyncio
 async def test_the_tenants_own_side_acts_only_on_a_change_it_has(world: World, pool: Pool):
     """A refused change is not released by approving it, and holding nothing is not a hold."""
-    from governance.kyber.cases.routes import _as
     from intelligence.cis import routes as cis
     from shared.common.common import ConflictError
     from fastapi import HTTPException
 
     pool.rows.append({"mutation_id": "mut-4", "tenant_id": TENANT, "status": "rejected", "risk_band": "high"})
-    person, body = _as(TENANT, "agent:approve", "user-1"), cis.ApproveRequest(reason="checked")
+    person, body = tenant_as("agent:approve"), cis.ApproveRequest(reason="checked")
     for mutation in ("mut-2", "mut-4"):
         with pytest.raises(ConflictError):
             await cis.approve_mutation(person, mutation, body)
@@ -157,7 +173,7 @@ async def test_the_tenants_own_side_acts_only_on_a_change_it_has(world: World, p
             await cis.approve_mutation(person, mutation, body)
         assert refused.value.status_code == 404
         with pytest.raises(HTTPException) as refused:
-            await cis.quarantine_mutation(_as(TENANT, "write", "user-1"), mutation, cis.QuarantineRequest())
+            await cis.quarantine_mutation(tenant_as("write"), mutation, cis.QuarantineRequest())
         assert refused.value.status_code == 404
     assert pool.approvals == [] and [r["status"] for r in pool.rows] == [
         "quarantined", "released", "quarantined", "rejected"]
@@ -169,7 +185,6 @@ async def test_the_tenants_own_side_acts_only_on_a_change_it_has(world: World, p
 @pytest.mark.parametrize("failing", ["history", "event"])
 async def test_an_approval_that_fails_part_way_can_be_made_again(world: World, pool: Pool, failing, monkeypatch):
     from fastapi import HTTPException
-    from governance.kyber.cases.routes import _as
     from intelligence.cis import routes as cis
 
     told: list[str] = []
@@ -181,7 +196,7 @@ async def test_an_approval_that_fails_part_way_can_be_made_again(world: World, p
             told.append(event.payload["mutation_id"])
 
     monkeypatch.setattr(cis, "get_producer", Producer)
-    person, body = _as(TENANT, "agent:approve", "user-1"), cis.ApproveRequest(reason="checked")
+    person, body = tenant_as("agent:approve"), cis.ApproveRequest(reason="checked")
     pool.failing = failing
     with pytest.raises(HTTPException) as failed:
         await cis.approve_mutation(person, "mut-1", body)
@@ -204,6 +219,30 @@ async def test_a_change_can_be_held_again_and_a_reader_can_do_neither(world: Wor
     assert held.status_code == 200, held.text
     assert pool.rows[1]["status"] == "quarantined"
     assert (await world.call("ops", "POST", f"{HELD}/nope/quarantine", json={"reason": "x"})).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_change_kyber_holds_is_released_only_by_kyber(world: World, pool: Pool):
+    from intelligence.cis import routes as cis
+    from shared.common.common import ForbiddenError
+
+    person, writer = tenant_as("agent:approve"), tenant_as("write")
+    body = cis.ApproveRequest(reason="checked")
+    await world.enter("ops")
+    await confirm(world)
+    for mutation in ("mut-1", "mut-2"):  # one already held, one released before
+        held = await world.call("ops", "POST", f"{HELD}/{mutation}/quarantine", json={"reason": "looks wrong"})
+        assert held.status_code == 200, held.text
+        # Holding it again does not make the hold the tenant's own.
+        await cis.quarantine_mutation(writer, mutation, cis.QuarantineRequest())
+        with pytest.raises(ForbiddenError, match="Kyber"):
+            await cis.approve_mutation(person, mutation, body)
+    assert pool.approvals == [] and [r["status"] for r in pool.rows[:2]] == ["quarantined"] * 2
+    done = await world.call("ops", "POST", f"{HELD}/mut-1/approve", json={"reason": "checked"})
+    assert done.status_code == 200, done.text
+    # Once Kyber has released it, a hold the tenant places is the tenant's to lift.
+    await cis.quarantine_mutation(writer, "mut-1", cis.QuarantineRequest())
+    assert (await cis.approve_mutation(person, "mut-1", body))["status"] == "approved"
 
 
 async def stage(tenant: str = TENANT, vertex: str = "u1") -> dict[str, Any]:
