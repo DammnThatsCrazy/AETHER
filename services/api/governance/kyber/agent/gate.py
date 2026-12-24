@@ -70,6 +70,7 @@ _CHANGEABLE = ("/v1/kyber/", "/v1/admin/")
 _NEVER = re.compile(
     r"^/v1/kyber/(auth|workforce|devices|emergency|agent)(/|$)"
     r"|^/v1/kyber/ops/commands/[^/]+/approve$"
+    r"|^/v1/kyber/tenants/[^/]+/(agent-reviews|held-changes)/[^/]+/approve$"
     r"|api-keys?(/|$)|proof-keys?(/|$)|break-glass|credential|/webhook$"
     r"|/roles?(/|$)|/members?(/|$)"
 )

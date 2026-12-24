@@ -27,11 +27,12 @@ import governance.investigation.routes as tenant_cases  # noqa: E402
 ORIGIN = "http://localhost:3000"
 TENANT, OTHER = "ten_customer", "ten_other"
 BASE = f"/v1/kyber/tenants/{TENANT}"
-ROLES = {"ops": "operations_command", "auditor": "security_auditor", "observer": "observer"}
+ROLES = {"ops": "operations_command", "auditor": "security_auditor", "observer": "observer",
+         "owner": "founder_operator"}
 
 
 class World:
-    """The app with three signed-in operators, and the tenant's own API key."""
+    """The app with four signed-in operators, and the tenant's own API key."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -49,7 +50,8 @@ class World:
 
     async def enter(self, who: str, tenant: str = TENANT) -> None:
         opened = await self.call(who, "POST", "/v1/kyber/scopes", json={
-            "tenant_id": tenant, "purpose": "security_investigation", "reason": "a customer reported a ring"})
+            "tenant_id": tenant, "purpose": "security_investigation", "reason": "a customer reported a ring",
+            "disclosure_level": 3})  # what the web app asks for
         assert opened.status_code == 200, opened.text
 
 
@@ -74,6 +76,7 @@ async def world(monkeypatch: pytest.MonkeyPatch):
         (settings.route_registry, "route_registry_enforced", True),
         (settings.fraud_intelligence, "fraud_networks_enabled", True),
         (settings.fraud_intelligence, "flow_trace_enabled", True),
+        (settings.pattern_discovery, "enabled", True),
     ):
         saved.append((section, name, getattr(section, name)))
         object.__setattr__(section, name, value)

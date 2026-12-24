@@ -232,7 +232,17 @@ async def list_api_keys(tenant_id: str, request: Request):
 async def revoke_api_key(key_id: str, request: Request):
     request.state.tenant.require_permission("admin")
     require_platform_operator(request)
+    key = await _key_repo.find_by_id_or_fail(key_id)
+    # A cached key is trusted until it expires, so revoking has to drop it too:
+    # first, so a cache that is down stops the revoke while it can be retried,
+    # and again after, in case a request put the key back in between.
+    from dependencies.providers import get_registry
+    from shared.cache.cache import CacheKey
+
+    cache, cached = get_registry().cache, CacheKey.api_key(key.get("key_hash", ""))
+    await cache.delete(cached)
     await _key_repo.delete(key_id)
+    await cache.delete(cached)
     return APIResponse(data={"revoked": True}).to_dict()
 
 

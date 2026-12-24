@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PermissionGate } from './permission-gate';
-import { checkActionClass, checkDisclosureLevel, useCapabilities, usePermissions } from './permissions';
+import { checkActionClass, checkDisclosureLevel, useCapabilities } from './permissions';
 import { makePrincipal, renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 
 afterEach(() => {
@@ -23,24 +23,13 @@ function Snapshot() {
   );
 }
 
-function LegacySnapshot() {
-  const perms = usePermissions();
-  return (
-    <div>
-      <span data-testid="approve">{perms.canApprove ? 'yes' : 'no'}</span>
-      <span data-testid="command">{perms.canCommand ? 'yes' : 'no'}</span>
-      <span data-testid="role">{perms.role}</span>
-    </div>
-  );
-}
-
 describe('capability-gated rendering', () => {
   it('shows a control when the backend granted the capability', async () => {
     renderWithAuth(
-      <PermissionGate capability="kyber.approvals.decide">
+      <PermissionGate capability="kyber.incident.manage">
         <button type="button">Approve</button>
       </PermissionGate>,
-      { principal: makePrincipal({ capabilities: ['kyber.approvals.decide'] }) },
+      { principal: makePrincipal({ capabilities: ['kyber.incident.manage'] }) },
     );
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
   });
@@ -49,7 +38,7 @@ describe('capability-gated rendering', () => {
     renderWithAuth(
       <>
         <span data-testid="ready" />
-        <PermissionGate capability="kyber.approvals.decide">
+        <PermissionGate capability="kyber.incident.manage">
           <button type="button">Approve</button>
         </PermissionGate>
       </>,
@@ -61,7 +50,7 @@ describe('capability-gated rendering', () => {
 
   it('renders the fallback instead of the control when denied', async () => {
     renderWithAuth(
-      <PermissionGate capability="kyber.command.dispatch" fallback={<span>not permitted</span>}>
+      <PermissionGate capability="kyber.command.rebuild" fallback={<span>not permitted</span>}>
         <button type="button">Dispatch</button>
       </PermissionGate>,
       { principal: makePrincipal({ capabilities: [] }) },
@@ -77,6 +66,18 @@ describe('capability-gated rendering', () => {
       { principal: makePrincipal({ capabilities: ['kyber.b'] }) },
     );
     expect(await screen.findByText('visible')).toBeInTheDocument();
+  });
+
+  it('gates on a role template the backend sent', async () => {
+    renderWithAuth(
+      <>
+        <PermissionGate role="founder_operator"><span>owner only</span></PermissionGate>
+        <PermissionGate role="operations_command"><span>operations</span></PermissionGate>
+      </>,
+      { principal: makePrincipal({ role_template_ids: ['operations_command'] }) },
+    );
+    expect(await screen.findByText('operations')).toBeInTheDocument();
+    expect(screen.queryByText('owner only')).not.toBeInTheDocument();
   });
 
   it('gates on the backend action-class ceiling', async () => {
@@ -144,21 +145,6 @@ describe('useCapabilities', () => {
     renderWithAuth(<Snapshot />, { meStatus: 401 });
     await waitFor(() => expect(screen.getByTestId('count')).toHaveTextContent('0'));
     expect(screen.getByTestId('max-action')).toHaveTextContent('0');
-  });
-});
-
-describe('legacy gate aliases', () => {
-  it('maps legacy booleans onto capabilities, not onto a role table', async () => {
-    renderWithAuth(<LegacySnapshot />, {
-      principal: makePrincipal({
-        capabilities: ['kyber.approvals.decide'],
-        role_template_ids: ['kyber.role.support'],
-      }),
-    });
-    await waitFor(() => expect(screen.getByTestId('approve')).toHaveTextContent('yes'));
-    expect(screen.getByTestId('command')).toHaveTextContent('no');
-    // `role` is the backend's own template id, not a browser-derived label.
-    expect(screen.getByTestId('role')).toHaveTextContent('kyber.role.support');
   });
 });
 

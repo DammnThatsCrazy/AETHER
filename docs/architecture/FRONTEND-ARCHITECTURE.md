@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:2db0358d9752f2821c1309274b93058d96faa77dbd7f5cd79347d5bca7ce3a38"
-  "apps/kyber-web/src/": "sha256:7023f7578550bdc8ac9d06be11fb61a93e432d5caccb3c6d448e9c8a657062a1"
+  "apps/kyber-web/src/": "sha256:f877ff74bb6f59f230d7dd10b3077745c21315a462576859cc85e3c838240124"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
@@ -1196,6 +1196,25 @@ The Combined graph page (Kyber Graph) opens with **Find across tenants**: a
 search over every tenant's entities (`/v1/kyber/graph/entities/search`), with
 the notice that each search and each entity opened is recorded in History.
 A cut scan reads as "only the first N entities were searched", never as no match.
+
+### Kyber controls and permissions
+
+`PermissionGate` (`features/permissions`) hides a control the signed-in operator
+cannot use. It names what the route behind the control asks for: a `capability`
+the server grants, an `actionClass`, or a `role` template for `/v1/admin/`
+routes, which the server admits by role. `tests/security/test_kyber_action_gates.py`
+fails when a page names a capability the server does not define. Hiding is a
+convenience; the server decides every request.
+
+`ActionError` (`features/auth`) shows the server's reason for a refusal and,
+when a fresh step-up is what is missing, the button that signs in again.
+
+`/review` lists the changes agents proposed for the opened tenant, each in full
+and 50 batches to a page with those still waiting first,
+and states after approval how many were written to the graph. The Mutations tab
+of `/cis` lists that tenant's held changes. The Health, Drift and forensics views
+of `/cis` and the `/diagnostics` page call tenant routes that refuse Kyber
+sign-ins, so they show an error in a Kyber session.
 
 ## Existing Component Inventory (Kyber)
 

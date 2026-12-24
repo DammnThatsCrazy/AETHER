@@ -105,6 +105,9 @@ import type {
   SafeModeResult,
 } from '@kyber/features/kyber-ops';
 
+/** A command type the backend does not describe: nobody holds it, so its controls stay hidden. */
+const NO_CAPABILITY = '';
+
 const PAGE_SUBTITLE =
   'The governed command plane. A 200 is not success: a command is unverified until its postconditions are checked, and reach is shown before anything is dispatched.';
 
@@ -624,7 +627,7 @@ function CommandDetailPanel({
 
       {command.status === UNVERIFIED_STATUS && (
         <div className="space-y-1">
-          <PermissionGate capability={spec?.capability_id ?? 'kyber.command.dispatch'}>
+          <PermissionGate capability={spec?.capability_id ?? NO_CAPABILITY}>
             <Button
               size="sm"
               variant="secondary"
@@ -674,7 +677,7 @@ function CommandDetailPanel({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <PermissionGate capability={spec?.capability_id ?? 'kyber.command.dispatch'}>
+          <PermissionGate capability={spec?.capability_id ?? NO_CAPABILITY}>
             <Button
               size="sm"
               variant="secondary"
@@ -684,7 +687,7 @@ function CommandDetailPanel({
               Dry run
             </Button>
           </PermissionGate>
-          <PermissionGate capability={spec?.capability_id ?? 'kyber.command.dispatch'}>
+          <PermissionGate capability={spec?.capability_id ?? NO_CAPABILITY}>
             <Button
               size="sm"
               variant="secondary"
@@ -694,7 +697,7 @@ function CommandDetailPanel({
               Approve
             </Button>
           </PermissionGate>
-          <PermissionGate capability={spec?.capability_id ?? 'kyber.command.dispatch'}>
+          <PermissionGate capability={spec?.capability_id ?? NO_CAPABILITY}>
             <Button
               size="sm"
               variant="danger"
@@ -1044,7 +1047,7 @@ function RequestCommandCard({ specs }: { readonly specs: readonly CommandSpec[] 
         )}
 
         <PermissionGate
-          capability={spec?.capability_id ?? 'kyber.command.dispatch'}
+          capability={spec?.capability_id ?? NO_CAPABILITY}
           fallback={
             <div className="text-[11px] text-text-muted font-mono">
               You do not hold {spec?.capability_id ?? 'the capability'} for this command

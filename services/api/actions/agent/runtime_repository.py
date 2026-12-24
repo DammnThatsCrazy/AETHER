@@ -1017,7 +1017,8 @@ class AgentRuntimeRepository:
         return record["version"]
 
     async def reapprove_batch(
-        self, tenant_id: str, batch_id: str, reviewer: str, request_id: str, notes: str = ""
+        self, tenant_id: str, batch_id: str, reviewer: str, request_id: str, notes: str = "",
+        keep_quarantined: bool = False,
     ) -> dict[str, Any] | None:
         """Re-grant approval on a batch that already passed review.
 
@@ -1025,7 +1026,8 @@ class AgentRuntimeRepository:
         commit quarantined the batch): the operator re-approves, which re-stamps
         each still-pending mutation's approval fingerprint + timestamp so the
         commit gate accepts the current content. Already committed/rejected/
-        rolled_back mutations are left untouched.
+        rolled_back mutations are left untouched. With ``keep_quarantined`` a
+        change held on its own stays held.
         """
         batch = await self.review_batches.get(batch_id)
         if not batch or batch.get("tenant_id") != tenant_id:
@@ -1038,6 +1040,8 @@ class AgentRuntimeRepository:
             if not mutation or mutation.get("tenant_id") != tenant_id:
                 continue
             if mutation.get("status") in {"committed", "rejected", "rolled_back"}:
+                continue
+            if keep_quarantined and mutation.get("status") == "quarantined":
                 continue
             mutation["status"] = "approved"
             mutation["approved_at"] = now

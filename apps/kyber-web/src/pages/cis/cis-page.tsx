@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle,
-  DataTable, EmptyState, ErrorState, GlyphIcon, LoadingState, Modal,
+  DataTable, EmptyState, ErrorState, Input, LoadingState, Modal,
   ModalBody, ModalFooter, ModalHeader, ScrollArea, Skeleton, StatusIndicator,
   TerminalSeparator, useToast,
 } from '@aether/ui';
 import { useQuery, useMutation } from '@aether/ui';
 import { api } from '@kyber/lib/api/endpoints';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
+import { ActionError } from '@kyber/features/auth';
 import { PermissionGate } from '@kyber/features/permissions';
 
 function asRec(v: unknown): Record<string, unknown> {
@@ -71,93 +73,83 @@ function CisHealthPanel() {
 
 type MutationRow = Record<string, unknown>;
 
-function CisMutationsPanel() {
+function CisMutationsPanel({ tenantId }: { readonly tenantId: string }) {
   const { toast } = useToast();
   const [actionId, setActionId] = useState<{ id: string; action: 'quarantine' | 'approve' } | null>(null);
   const [reason, setReason] = useState('');
+  const key = `cis:mutations:${tenantId}`;
 
   const { data, isLoading, error } = useQuery({
-    key: 'cis:mutations',
-    fetcher: () => api.cis.getMutations({ limit: 50 }),
+    key,
+    fetcher: () => api.cis.getMutations(tenantId, { limit: 50 }),
     staleTime: 15_000,
   });
 
-  const quarantine = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.cis.quarantineMutation(id, reason),
-  });
-
-  const approve = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.cis.approveMutation(id, reason),
-  });
-
-  const mutations = Array.isArray(data) ? data as MutationRow[] : Array.isArray(asRec(data).mutations) ? asRec(data).mutations as MutationRow[] : [];
-
-  async function handleAction() {
-    if (!actionId) return;
-    try {
-      let result: unknown;
-      if (actionId.action === 'quarantine') {
-        result = await quarantine.mutate({ id: actionId.id, reason });
-      } else {
-        result = await approve.mutate({ id: actionId.id, reason });
-      }
-      if (result === null) {
-        toast.error(`${actionId.action === 'quarantine' ? 'Quarantine' : 'Approval'} failed`);
-      } else {
-        toast.success(actionId.action === 'quarantine' ? 'Mutation quarantined' : 'Mutation approved');
-      }
+  const act = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'quarantine' | 'approve' }) =>
+      (action === 'approve' ? api.cis.approveMutation : api.cis.quarantineMutation)(tenantId, id, reason.trim()),
+    onSuccess: (_, { action }) => {
+      toast.success(action === 'approve' ? 'Change released' : 'Change held again');
       setActionId(null);
-      setReason('');
-    } catch {
-      toast.error(`${actionId.action === 'quarantine' ? 'Quarantine' : 'Approval'} failed`);
-    }
+    },
+    invalidateKeys: [key],
+  });
+
+  const mutations = Array.isArray(asRec(data).mutations) ? asRec(data).mutations as MutationRow[] : [];
+
+  function ask(id: string, action: 'quarantine' | 'approve') {
+    act.reset();
+    setReason('');
+    setActionId({ id, action });
   }
 
-  if (isLoading) return <LoadingState lines={5} />;
   if (error) return <ErrorState title="CIS mutations unavailable" message={error} />;
-  if (mutations.length === 0) return <EmptyState title="No mutations" description="No active CIS mutations detected." />;
+  if (isLoading && !data) return <LoadingState lines={5} />;
+  if (mutations.length === 0) return <EmptyState title="No mutations" description="No graph change has been held for this tenant." />;
 
   return (
     <>
       <DataTable<MutationRow>
-        keyExtractor={m => String(m.mutation_id ?? m.id ?? `${m.entity_id ?? 'unknown'}:${m.created_at ?? 'undated'}`)}
+        keyExtractor={m => String(m.mutation_id)}
         data={mutations}
         emptyMessage="No mutations"
         columns={[
           {
             key: 'id',
             header: 'Mutation ID',
-            render: m => <span className="text-xs font-mono text-text-muted">{String(m.mutation_id ?? m.id ?? '—').slice(0, 12)}…</span>,
+            render: m => <span className="text-xs font-mono text-text-muted" title={fmt(m.mutation_id)}>{fmt(m.mutation_id).slice(0, 12)}</span>,
           },
-          { key: 'type', header: 'Type', render: m => <Badge size="sm">{fmt(m.mutation_type ?? m.type)}</Badge> },
+          { key: 'type', header: 'Type', render: m => <Badge size="sm">{fmt(m.entity_type)}</Badge> },
+          { key: 'entity', header: 'Changes', render: m => <span className="text-xs font-mono">{fmt(m.entity_id)}</span> },
           {
-            key: 'severity',
-            header: 'Severity',
-            render: m => <Badge variant={severityVariant(m.severity)} size="sm">{fmt(m.severity)}</Badge>,
+            key: 'risk',
+            header: 'Risk',
+            render: m => <Badge variant={severityVariant(m.risk_band)} size="sm">{fmt(m.risk_band)} {fmt(m.risk_score, '')}</Badge>,
           },
-          { key: 'node', header: 'Node', render: m => <span className="text-xs font-mono">{fmt(m.node_id ?? m.entity_id)}</span> },
           {
             key: 'status',
             header: 'Status',
             render: m => {
               const s = fmt(m.status);
-              return <Badge variant={s === 'quarantined' ? 'warning' : s === 'approved' ? 'success' : 'default'} size="sm">{s}</Badge>;
+              return <Badge variant={s === 'quarantined' ? 'warning' : s === 'released' ? 'success' : 'default'} size="sm">{s}</Badge>;
             },
           },
           {
             key: 'actions',
             header: '',
             render: m => (
-              <PermissionGate requires="canApprove">
-                <div className="flex gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => { setActionId({ id: String(m.mutation_id ?? m.id), action: 'quarantine' }); setReason(''); }}>
-                    Quarantine
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => { setActionId({ id: String(m.mutation_id ?? m.id), action: 'approve' }); setReason(''); }}>
-                    Approve
-                  </Button>
-                </div>
-              </PermissionGate>
+              <>
+                {m.status === 'quarantined' && (
+                  <PermissionGate capability="kyber.command.rebuild">
+                    <Button variant="ghost" size="sm" onClick={() => ask(String(m.mutation_id), 'approve')}>Approve</Button>
+                  </PermissionGate>
+                )}
+                {m.status === 'released' && (
+                  <PermissionGate capability="kyber.incident.manage">
+                    <Button variant="ghost" size="sm" onClick={() => ask(String(m.mutation_id), 'quarantine')}>Quarantine</Button>
+                  </PermissionGate>
+                )}
+              </>
             ),
           },
         ]}
@@ -169,22 +161,17 @@ function CisMutationsPanel() {
             <h2 className="font-mono text-sm font-medium capitalize">{actionId.action} mutation</h2>
           </ModalHeader>
           <ModalBody>
-            <p className="text-xs text-text-muted mb-3 font-mono">ID: {actionId.id}</p>
-            <input
-              className="w-full rounded border border-border-default bg-surface-raised px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
-              placeholder="Reason (required)"
-              value={reason}
-              onChange={e => setReason(e.target.value)}
-              autoFocus
-            />
+            <p className="text-xs text-text-muted mb-3 font-mono break-all">ID: {actionId.id}</p>
+            <Input label="Reason" value={reason} onChange={e => setReason(e.target.value)} autoFocus />
+            <ActionError message={act.error} />
           </ModalBody>
           <ModalFooter>
             <Button variant="ghost" size="sm" onClick={() => setActionId(null)}>Cancel</Button>
             <Button
               variant={actionId.action === 'quarantine' ? 'danger' : 'primary'}
               size="sm"
-              disabled={!reason.trim()}
-              onClick={() => void handleAction()}
+              disabled={!reason.trim() || act.isLoading}
+              onClick={() => void act.mutate(actionId)}
             >
               Confirm {actionId.action}
             </Button>
@@ -364,7 +351,7 @@ export function CisPage() {
       </div>
 
       {view === 'overview' && <CisHealthPanel />}
-      {view === 'mutations' && <CisMutationsPanel />}
+      {view === 'mutations' && <ForTenant>{tenantId => <CisMutationsPanel tenantId={tenantId} />}</ForTenant>}
       {view === 'drift' && <CisDriftPanel />}
     </div>
   );

@@ -3,6 +3,8 @@ import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, LoadingState, Select,
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
+import { ActionError } from '@kyber/features/auth';
 import { PermissionGate } from '@kyber/features/permissions';
 import {
   PATTERN_KINDS,
@@ -129,7 +131,7 @@ function CurationPanel({ tenantId, detail, onChanged }: {
         {detail.detector_title && detail.detector_title !== detail.title ? (
           <div className="text-xs font-mono text-text-muted">detector title: {detail.detector_title}</div>
         ) : null}
-        {curation.error ? <div className="text-xs text-status-danger font-mono">{curation.error}</div> : null}
+        <ActionError message={curation.error} />
       </CardContent>
     </Card>
   );
@@ -224,17 +226,19 @@ function ReviewPanel({ tenantId, detail, onChanged }: {
             onClick={() => after(actions.review(detail.pattern_id, verdict, reason.trim(), duplicateOf.trim() || undefined))}>
             Record verdict
           </Button>
-          <Button size="sm" variant="danger" disabled={!reasonOk || actions.busy || !promotable}
-            onClick={() => after(actions.promote(detail.pattern_id, reason.trim()))}
-            title={promotable ? 'Writes attributed Risk360 signals for resolvable subjects' : 'Confirm the pattern first'}>
-            Promote to risk
-          </Button>
+          <PermissionGate capability="kyber.command.rebuild">
+            <Button size="sm" variant="danger" disabled={!reasonOk || actions.busy || !promotable}
+              onClick={() => after(actions.promote(detail.pattern_id, reason.trim()))}
+              title={promotable ? 'Writes attributed Risk360 signals for resolvable subjects' : 'Confirm the pattern first'}>
+              Promote to risk
+            </Button>
+          </PermissionGate>
           <Button size="sm" variant="ghost" disabled={!reasonOk || actions.busy || detail.status === 'deprecated'}
             onClick={() => after(actions.deprecate(detail.pattern_id, reason.trim()))}>
             Deprecate
           </Button>
         </div>
-        {actions.error ? <div className="text-xs text-status-danger font-mono">{actions.error}</div> : null}
+        <ActionError message={actions.error} />
       </CardContent>
     </Card>
   );
@@ -306,9 +310,13 @@ function DetailPanel({ tenantId, patternId, onChanged }: {
           </CardContent>
         </Card>
       ) : null}
-      <CurationPanel tenantId={tenantId} detail={data} onChanged={() => { refresh(); onChanged(); }} />
+      <PermissionGate capability="kyber.incident.manage">
+        <CurationPanel tenantId={tenantId} detail={data} onChanged={() => { refresh(); onChanged(); }} />
+      </PermissionGate>
       <GraphPanel tenantId={tenantId} patternId={data.pattern_id} />
-      <ReviewPanel tenantId={tenantId} detail={data} onChanged={() => { refresh(); onChanged(); }} />
+      <PermissionGate capability="kyber.incident.manage">
+        <ReviewPanel tenantId={tenantId} detail={data} onChanged={() => { refresh(); onChanged(); }} />
+      </PermissionGate>
       {data.review_history.length > 0 ? (
         <Card>
           <CardHeader><CardTitle>Review history</CardTitle></CardHeader>
@@ -323,9 +331,7 @@ function DetailPanel({ tenantId, patternId, onChanged }: {
   );
 }
 
-function DiscoveryQueue() {
-  const [tenantInput, setTenantInput] = useState('');
-  const [tenantId, setTenantId] = useState('');
+function DiscoveryQueue({ tenantId }: { readonly tenantId: string }) {
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -338,14 +344,6 @@ function DiscoveryQueue() {
     <div className="space-y-4">
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3">
-          <label className="text-xs font-mono text-text-muted">
-            Tenant ID (required)
-            <Input aria-label="Tenant ID" value={tenantInput} placeholder="tenant identifier"
-              onChange={e => setTenantInput(e.target.value)} />
-          </label>
-          <Button size="sm" disabled={!tenantInput.trim()} onClick={() => { setTenantId(tenantInput.trim()); setSelected(null); }}>
-            Open feed
-          </Button>
           <Select label="Status" value={status} onChange={setStatus}
             options={PATTERN_STATUS_FILTERS.map(s => ({
               value: s,
@@ -353,14 +351,16 @@ function DiscoveryQueue() {
             }))} />
           <Select label="Kind" value={kind} onChange={setKind}
             options={[{ value: '', label: 'all kinds' }, ...PATTERN_KINDS.map(k => ({ value: k, label: humanize(k) }))]} />
-          <Button size="sm" variant="secondary" disabled={!tenantId || actions.busy}
-            onClick={async () => { if (await actions.run()) { queue.refresh(); fresh.refresh(); } }}>
-            {actions.busy ? 'Running discovery…' : 'Run discovery'}
-          </Button>
-          {actions.error ? <span className="text-xs text-status-danger font-mono">{actions.error}</span> : null}
+          <PermissionGate capability="kyber.command.recompute">
+            <Button size="sm" variant="secondary" disabled={actions.busy}
+              onClick={async () => { if (await actions.run()) { queue.refresh(); fresh.refresh(); } }}>
+              {actions.busy ? 'Running discovery…' : 'Run discovery'}
+            </Button>
+          </PermissionGate>
+          <ActionError message={actions.error} />
         </CardContent>
       </Card>
-      {tenantId && fresh.data && (fresh.data.new.length > 0 || fresh.data.changed.length > 0 || fresh.data.retired.length > 0) ? (
+      {fresh.data && (fresh.data.new.length > 0 || fresh.data.changed.length > 0 || fresh.data.retired.length > 0) ? (
         <Card data-testid="kyber-pattern-whats-new">
           <CardContent className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
@@ -382,9 +382,7 @@ function DiscoveryQueue() {
           </CardContent>
         </Card>
       ) : null}
-      {!tenantId ? (
-        <EmptyState title="Choose a tenant" description="Discovered patterns are per tenant; name one to open its feed." />
-      ) : queue.loading && !queue.data ? (
+      {queue.loading && !queue.data ? (
         <LoadingState lines={6} />
       ) : queue.error ? (
         <EmptyState title="Unable to load discovered patterns" description={queue.error} />
@@ -417,15 +415,15 @@ export function PatternDiscoveryPage() {
   return (
     <PageWrapper title="Pattern Discovery" subtitle={COPY}>
       <PermissionGate
-        requires="canApprove"
+        capability="kyber.tenant.mirror.read"
         fallback={
           <EmptyState
-            title="Operator approval permissions required"
-            description="Operator pattern curation is restricted to operators with approval permissions."
+            title="Tenant record access required"
+            description="Your Kyber role does not include reading a tenant's own records, which this page shows."
           />
         }
       >
-        <DiscoveryQueue />
+        <ForTenant>{tenantId => <DiscoveryQueue tenantId={tenantId} />}</ForTenant>
       </PermissionGate>
     </PageWrapper>
   );

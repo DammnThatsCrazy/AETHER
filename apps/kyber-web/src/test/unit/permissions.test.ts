@@ -14,8 +14,6 @@ import {
   hasAllCapabilities,
   hasAnyCapability,
   hasCapability,
-  LEGACY_GATE_CAPABILITIES,
-  LEGACY_GATE_NAMES,
 } from '@kyber/features/permissions';
 import type { ActionClass } from '@kyber/types';
 
@@ -57,30 +55,18 @@ describe('checkDisclosureLevel', () => {
 });
 
 describe('capability predicates', () => {
-  const granted = ['kyber.tenant.mirror.read', 'kyber.approvals.decide'];
+  const granted = ['kyber.tenant.mirror.read', 'kyber.incident.manage'];
 
   it('matches only exact capability ids', () => {
-    expect(hasCapability(granted, 'kyber.approvals.decide')).toBe(true);
-    expect(hasCapability(granted, 'kyber.approvals')).toBe(false);
-    expect(hasCapability([], 'kyber.approvals.decide')).toBe(false);
+    expect(hasCapability(granted, 'kyber.incident.manage')).toBe(true);
+    expect(hasCapability(granted, 'kyber.incident')).toBe(false);
+    expect(hasCapability([], 'kyber.incident.manage')).toBe(false);
   });
 
   it('supports any/all semantics', () => {
-    expect(hasAnyCapability(granted, ['kyber.nope', 'kyber.approvals.decide'])).toBe(true);
+    expect(hasAnyCapability(granted, ['kyber.nope', 'kyber.incident.manage'])).toBe(true);
     expect(hasAnyCapability(granted, ['kyber.nope'])).toBe(false);
     expect(hasAllCapabilities(granted, granted)).toBe(true);
     expect(hasAllCapabilities(granted, [...granted, 'kyber.nope'])).toBe(false);
-  });
-});
-
-describe('legacy gate aliases', () => {
-  it('maps every legacy name to a namespaced capability id', () => {
-    for (const gate of LEGACY_GATE_NAMES) {
-      expect(LEGACY_GATE_CAPABILITIES[gate]).toMatch(/^kyber\./);
-    }
-  });
-
-  it('no longer exposes canViewAll', () => {
-    expect(LEGACY_GATE_NAMES as readonly string[]).not.toContain('canViewAll');
   });
 });

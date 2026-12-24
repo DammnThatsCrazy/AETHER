@@ -9,7 +9,7 @@ since_version: "0.1.0"
 source_files:
   - services/api/intelligence/pattern_discovery/
 source_hashes:
-  "services/api/intelligence/pattern_discovery/": "sha256:76653cb347d21039594b8eac73f64dfa3cb37f5b831807dd32f5ba2090c425df"
+  "services/api/intelligence/pattern_discovery/": "sha256:7cd7c713152a2638354b72bf8d556d44af2f5e6dfbbae2dea6d0fbf147704173"
 ---
 
 # Pattern Discovery and Unstructured Evidence Intelligence
@@ -447,7 +447,9 @@ on the `pattern_discovery_enabled` capability.
 surfaced feed. It shows what is new since the operator last looked (with mark
 seen), evidence, competing explanations, the pattern graph, related and member
 patterns and review history. Operators can curate (pin, hide, rename), run
-discovery, record an optional verdict, promote and deprecate.
+discovery, record an optional verdict, promote and deprecate. The page works in
+the tenant the operator has opened: every Kyber pattern route refuses a
+`tenant_id` other than that of the active access scope.
 
 **Contracts.** `packages/shared/pattern-discovery.ts` is the frontend twin of
 the vocabularies. `tests/unit/test_pattern_discovery_contract_parity.py`
