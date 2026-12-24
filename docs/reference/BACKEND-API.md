@@ -57,7 +57,7 @@ source_hashes:
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
-  "services/api/value/": "sha256:9f19ac2d332c7ef95835d21380bb9bd5a0f7f1b3659c901a622bdfb136edc027"
+  "services/api/value/": "sha256:cbc304c90a77883fc47c477c3d8a06d3926ea7e48920a8e28758671f60d2f861"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -7532,7 +7532,9 @@ Approving a delivery-eligible suggestion from a notification source hands it to 
 - `GET /v1/profile/{id}/economic/campaigns` is the profile's own contribution
   (its credits, in the window, for `campaign_id` when given); the campaign-wide
   revenue over the same window is `campaign_attributed_revenue`, and `roas` is
-  the campaign's (`roas_scope: campaign`).
+  the campaign's (`roas_scope: campaign`). Both are `null`, with
+  `UNPRICED_CAMPAIGN_REVENUE` and `partial` quality, when any campaign credit
+  has no USD value.
 - `GET /v1/profile/{id}/economic/agentic` applies `window` to activity time and
   orders its timeline by instant.
 - `GET /v1/profile/{id}/financials` resolves settlement attempts per payment

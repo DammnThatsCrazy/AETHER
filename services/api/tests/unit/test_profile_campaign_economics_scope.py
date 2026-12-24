@@ -20,7 +20,8 @@ class _Tenant:
         return None
 
 
-def _call(monkeypatch, *, conversions, credits, campaign_total="100000", spend_rows=(), campaign_id="camp-1"):
+def _call(monkeypatch, *, conversions, credits, campaign_total="100000", spend_rows=(), campaign_id="camp-1",
+          campaign_unconverted=0):
     import journeys.measurement.repositories.attribution_run_repo as runs
     import journeys.measurement.repositories.conversion_repo as convs
     import journeys.measurement.repositories.spend_repo as spend
@@ -37,7 +38,8 @@ def _call(monkeypatch, *, conversions, credits, campaign_total="100000", spend_r
 
         async def campaign_credit_summary(self, tenant_id, campaign_id, **kw):
             seen["summary_kwargs"] = kw
-            return {"total_attributed_net_revenue": Decimal(campaign_total)}
+            return {"total_attributed_net_revenue": Decimal(campaign_total),
+                    "unconverted_credit_count": campaign_unconverted}
 
     class _Spend(spend.SpendRepository):
         async def list_by_campaign(self, tenant_id, campaign_id, **kw):
@@ -89,3 +91,13 @@ def test_without_a_campaign_no_spend_or_roas_is_invented(monkeypatch):
                     credits={"c1": [{"campaign_id": "x", "attributed_net_revenue": "75"}]}, campaign_id=None)
     assert data["attributed_revenue"]["usd_amount"] == 75.0
     assert data["spend"] is None and data["roas"] is None
+
+
+def test_unpriced_campaign_credits_withhold_campaign_revenue_and_roas(monkeypatch):
+    """Another profile's unpriced conversion makes the campaign total a subtotal."""
+    data, _ = _call(monkeypatch, conversions=[], credits={}, campaign_total="0",
+                    campaign_unconverted=1, spend_rows=[_usd("100")])
+    assert data["campaign_attributed_revenue"]["usd_amount"] is None
+    assert data["roas"] is None
+    assert data["quality"]["status"] == "partial"
+    assert any(w["code"] == "UNPRICED_CAMPAIGN_REVENUE" for w in data["quality"]["warnings"])

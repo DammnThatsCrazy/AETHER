@@ -426,14 +426,25 @@ async def get_entity_campaign_economic(
             spend = await spend_repo.spend_summary(tenant_id, campaign_id, period_start=period_start)
             campaign = await run_repo.campaign_credit_summary(tenant_id, campaign_id, start_date=period_start)
             campaign_revenue = Decimal(str(campaign.get("total_attributed_net_revenue") or "0"))
+            # Credits of any profile in the campaign with no USD value make the
+            # campaign total a partial subtotal: never stated as the revenue.
+            campaign_unpriced = int(campaign.get("unconverted_credit_count") or 0)
             spend_amount = EconomicAmountResponse(
                 usd_amount=None if spend["unpriced"] else float(spend["usd"]),
                 normalized_currency="USD",
                 price_source="spend_records_fx",
             )
             campaign_revenue_amount = EconomicAmountResponse(
-                usd_amount=float(campaign_revenue), normalized_currency="USD", price_source="attribution_credits",
+                usd_amount=None if campaign_unpriced else float(campaign_revenue),
+                normalized_currency="USD", price_source="attribution_credits",
             )
+            if campaign_unpriced:
+                warnings.append(EconomicWarningResponse(
+                    code="UNPRICED_CAMPAIGN_REVENUE",
+                    message=f"{campaign_unpriced} campaign credit(s) have revenue that could not be converted to USD; campaign revenue and ROAS are not stated.",
+                    severity="warning",
+                ))
+                quality_status = "partial"
             if spend["unpriced"]:
                 native = ", ".join(f"{amount} {cur}" for cur, amount in sorted(spend["unpriced"].items()))
                 warnings.append(EconomicWarningResponse(
@@ -449,7 +460,7 @@ async def get_entity_campaign_economic(
                     severity="warning",
                 ))
                 quality_status = "not_provisioned"
-            elif spend["usd"] > 0:
+            elif spend["usd"] > 0 and not campaign_unpriced:
                 # The campaign's return over the same window: campaign revenue
                 # over campaign spend, never one person's revenue over it.
                 roas = float(campaign_revenue / spend["usd"])
