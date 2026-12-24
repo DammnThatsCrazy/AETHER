@@ -3,6 +3,8 @@ authority: backend-reachability
 root: services/api
 entries:
   - main
+  # An operator runs it in the deployed image with `python -m`; it must ship with the service.
+  - intelligence.work_evidence.economics.rehearsal
 dynamic_packages:
   - path: alembic
     reason: alembic loads every revision from the versions directory by file
