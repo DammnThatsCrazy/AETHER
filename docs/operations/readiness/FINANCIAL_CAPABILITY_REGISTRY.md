@@ -29,8 +29,8 @@ reviewed_source_commits:
 source_hashes:
   "config/deployment_profiles.yaml": "sha256:6d4535fd98bebf72519f2e03c5d2dfca190bfe7da63e76140073db051e3b6a66"
   "config/founding_tenant_release.yaml": "sha256:d90fe5eb258ef25f87773f719e5f87b1f7c25a87b0bdb9506bfda3c7755162ec"
-  "config/route_registry.yaml": "sha256:cecff52e92a5563ecbc66d4fd4ec579d0fc67caf8a1d7d3cb11851e39ab39930"
-  "config/service_classification.yaml": "sha256:619e57dc7d43395c624beaf1178bdb0976d491eec216e5cde7695361570e42f0"
+  "config/route_registry.yaml": "sha256:fc0fb580fe3b4008715adb3a2353f2c80d3c412db433a08ac4d9a8596587c287"
+  "config/service_classification.yaml": "sha256:e559670e0aad55ae26633c8a02e4dc882de76eb9b1f375a661aecbe2e4ebd2ce"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"
   "scripts/validate_financial_capability_registry.py": "sha256:fb11972329f20b9e8eea683c83393ae8cc66e3af9a003723da5ac75f85cd2241"
