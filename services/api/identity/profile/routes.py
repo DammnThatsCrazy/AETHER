@@ -55,7 +55,7 @@ from repositories.repos import (
     TransferRepository,
 )
 from shared.cache.cache import CacheClient
-from shared.common.common import APIResponse, BadRequestError, NotFoundError
+from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
 from shared.graph.graph import GraphClient
 from shared.logger.logger import get_logger, metrics
 from shared.privacy.consent_enforcement import ConsentDeniedError, require_consent
@@ -868,25 +868,41 @@ async def get_unified_journey(
     agg: Profile360Aggregator = Depends(_get_aggregator),
     limit: int = Query(50, ge=1, le=200),
     family: Optional[str] = Query(None, description="Filter by activity family: web2,web3,campaign,commerce,agent,x402,outcome"),
-    after: Optional[str] = Query(None, description="ISO8601 timestamp — only steps after this time"),
-    before: Optional[str] = Query(None, description="ISO8601 timestamp — only steps before this time"),
+    after: Optional[str] = Query(None, description="ISO-8601 instant with an offset, or a YYYY-MM-DD date read in tz: only steps after it"),
+    before: Optional[str] = Query(None, description="ISO-8601 instant with an offset, or a YYYY-MM-DD date read in tz (inclusive): only steps before it"),
+    tz: Optional[str] = Query(None, description="IANA time zone for date-only bounds"),
+    cursor: Optional[str] = Query(None, description="next_cursor from the previous page"),
 ):
     """Unified canonical journey — interleaved Web2/Web3/campaign/agent/x402 steps.
 
     Sources from journey_steps produced by JourneyCompiler v2.0. Returns a
     not_provisioned state when no canonical journey has been compiled yet.
+    Paged by ``cursor`` (bound to the journey version; 409 once the journey is
+    rebuilt). A malformed, naive or zoneless date bound is a 400, never an
+    unfiltered read.
     """
+    from identity.profile.aggregator import JourneyCursorError
+    from shared.temporal.instant import TemporalError
+
     tenant = request.state.tenant
     tenant.require_permission("read")
-    return APIResponse(
-        data=await agg.unified_journey(
+    try:
+        data = await agg.unified_journey(
             user_id, tenant.tenant_id,
             steps_limit=limit,
             family=family,
             after=after,
             before=before,
+            cursor=cursor,
+            zone_id=tz,
         )
-    ).to_dict()
+    except TemporalError as exc:
+        raise BadRequestError(str(exc)) from exc
+    except JourneyCursorError as exc:
+        if exc.code == "journey_version_changed":
+            raise ConflictError(str(exc)) from exc
+        raise BadRequestError(str(exc)) from exc
+    return APIResponse(data=data).to_dict()
 
 
 @router.get("/{user_id}/rewards")

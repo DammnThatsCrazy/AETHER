@@ -10,7 +10,7 @@ source_files: [services/api/value/economic/routes.py, services/api/identity/prof
 related: [concepts/economic-value-framing, concepts/unified-economic-graph]
 source_hashes:
   "packages/shared/economic-metrics.ts": "sha256:f91cd055d9a191bda609447574e91fd47fb083e12c69da6b4c170b280ed9f16f"
-  "services/api/identity/profile/routes.py": "sha256:76863b3a26a41529233ea6774c1cb805fce4873e72c7019db741dcf95428bba2"
+  "services/api/identity/profile/routes.py": "sha256:999c555e227d9ae99843551c3221636ba94c2e4a5c54b33967df705eeb165ea7"
   "services/api/value/economic/routes.py": "sha256:b2f17f3ac154c0055a57e8a2db82d58c4126136610a02cc5d244bc936d711d63"
 ---
 

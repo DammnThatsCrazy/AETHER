@@ -113,10 +113,12 @@ class JourneyStepRepository:
                 rows = [r for r in rows if r.get("chain_id") == chain_id]
             if campaign_id:
                 rows = [r for r in rows if r.get("campaign_id") == campaign_id]
+            # Compare instants, not text, so the local store filters exactly
+            # as the SQL path does whatever offset a row was written with.
             if after:
-                rows = [r for r in rows if (r.get("occurred_at") or "") > _ts_str(after)]
+                rows = [r for r in rows if (seen := _instant(r.get("occurred_at"))) is not None and seen > _instant(after)]
             if before:
-                rows = [r for r in rows if (r.get("occurred_at") or "") < _ts_str(before)]
+                rows = [r for r in rows if (seen := _instant(r.get("occurred_at"))) is not None and seen < _instant(before)]
             rows.sort(key=lambda r: r.get("step_position", 0))
             if cursor is not None:
                 pos = _decode_pos_cursor(cursor)
@@ -508,6 +510,19 @@ def _parse_ts(value: Any) -> Optional[datetime]:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         return None
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    """An aware UTC instant from a datetime or ISO text (naive read as UTC), else None."""
+    if value is None or value == "":
+        return None
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _ts_str(dt: datetime) -> str:

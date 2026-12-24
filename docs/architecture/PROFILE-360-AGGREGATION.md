@@ -11,10 +11,10 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:c49ef1a4c3cb9dcf4fdc467e02dea1d241e5ea3abe3e95238a71da5bb76304a4"
-  "services/api/identity/profile/intelligence.py": "sha256:a615a4ae091f6398bf788020c8046e78f3b59928b852954e9542cd2e1e1c1f36"
+  "services/api/identity/profile/aggregator.py": "sha256:6bc685850fdbce524658cd0e214cfa21bd551832a77df93dbc297c9b1a59cb54"
+  "services/api/identity/profile/intelligence.py": "sha256:27072d885e27d6d82676c9dc95fd048e6d2beaf3d8dba5c25b1323afaa19f747"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:76863b3a26a41529233ea6774c1cb805fce4873e72c7019db741dcf95428bba2"
+  "services/api/identity/profile/routes.py": "sha256:999c555e227d9ae99843551c3221636ba94c2e4a5c54b33967df705eeb165ea7"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -144,8 +144,8 @@ Added after v8.8.0 (`services/api/identity/profile/routes.py`):
 | GET    | `/v1/profile/{id}/attribution`                      | Campaign touchpoints in `?window=` on event occurrence time: `first_touch` and `last_touch` chronologically, `most_frequent` separately, `complete: false` when the read reaches its bound |
 | GET    | `/v1/profile/{id}/consent`                          | Consent state, allowed/blocked use cases, DSR state       |
 | GET    | `/v1/profile/{id}/activation-eligibility`           | Whether the entity may be activated for a given use case  |
-| GET    | `/v1/profile/{id}/quality`                          | Profile completeness, freshness, and confidence scores    |
-| GET    | `/v1/profile/{id}/data-freshness`                   | Per-dimension freshness timestamps                        |
+| GET    | `/v1/profile/{id}/quality`                          | Profile completeness, freshness, and confidence scores. `freshness_by_dimension` gives each present dimension `fresh`, `aging`, `stale`, `unknown` (missing, unreadable or future time), `unavailable` (the read failed) or `not_applicable` (a wallet link or past transfer does not decay). Unknown or unavailable freshness gives `readiness_status: freshness_unknown`, never `ready` |
+| GET    | `/v1/profile/{id}/data-freshness`                   | Per-dimension freshness: `last_updated`, `freshness_state`, the dimension's own `freshness_sla_hours`, and `unknown_freshness_count` |
 | GET    | `/v1/profile/{id}/data-status`                      | Canonical per-dimension `DimensionEnvelope` (state + reason + freshness) with a worst-wins `overall_state` |
 | GET    | `/v1/profile/{id}/reconciliation`                   | Per-dimension expectation-vs-actual (declared min-events + freshness SLA against the actual reading), with `met` / `unmet_dimensions` |
 | GET    | `/v1/profile/{id}/recommendations`                  | Active intelligence recommendations                       |
@@ -168,9 +168,35 @@ explicitly ineligible source evidence remain auditable in canonical activity
 but are omitted from primary steps and counted in
 `meta.excluded_source_noise_count`.
 
+Paging and filters: `after` and `before` must carry a UTC offset; a date-only
+bound needs `tz` (an IANA zone) and is resolved to that local day's start (an
+end date covers the whole local day). A naive or unzoned bound is a 400. Each
+page returns `pagination.next_cursor`, `has_more` and `complete`; the cursor is
+tied to the journey version, so a version change between pages is a 409 and
+the client restarts at page 1. `meta.journey_bounds` gives the journey's first
+and last step whatever page is loaded, so "first" and "latest" never come from
+a partial page.
+
+### Summary activity
+
+`GET /v1/profile/{id}/summary` carries `snapshot.activity`, computed from the
+session rollups of every SDK user id that resolves to the profile:
+`sessions_7d`, `sessions_30d`, `active_days_30d` (UTC days), `events_30d`,
+`avg_session_duration_ms`, `first_seen_at` and `last_seen_at`. When the
+rollups cannot be read every count is null with `available: false`; a read
+that reached its bound has `complete: false` and its counts are lower bounds.
+The web profile page reads this and the other drill envelopes through
+`apps/aether-web/src/pages/user-profile/profile-contract.ts`, tested against
+fixtures regenerated from this aggregator
+(`tests/profile360/test_profile_contract_fixtures.py`).
+
 ### Economic intelligence endpoints
 
-All economic sub-routes accept `?window=30d|60d|90d|lifetime`:
+All economic sub-routes accept `?window=30d|60d|90d|lifetime`. Profile
+intelligence windows use when the measured activity happened (`occurred_at`,
+`observed_at`, `period_end`, `last_activity_at`, `last_seen_at`), falling back
+to the record's processing time only when it carries none, compared as UTC
+instants; a record with no readable time is outside a bounded window:
 
 | Method | Path                                                | Returns                                                   |
 |--------|-----------------------------------------------------|-----------------------------------------------------------|

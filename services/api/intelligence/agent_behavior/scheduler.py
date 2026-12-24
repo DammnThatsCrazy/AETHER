@@ -133,7 +133,9 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     else:
         await record_window(repo, tenant_id, agent_ref, window_facts, window)
         report.snapshots_recorded += 1
-    drift = await drift_over_stored_windows(repo, tenant_id, agent_ref)
+    # A skipped (truncated) window leaves older snapshots newest: that pair is
+    # reported as historical, and never fed to risk as today's drift.
+    drift = await drift_over_stored_windows(repo, tenant_id, agent_ref, expected_window_end=window[1])
     if drift.get("status") == "drift_detected":
         report.drift_detected += 1
 

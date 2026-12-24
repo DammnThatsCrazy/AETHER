@@ -125,8 +125,15 @@ def test_drift_needs_interval_separation_and_names_config_changes():
     assert drift["coincident_configuration_changes"] and "not a proven cause" in drift["explanation_note"]
     assert detect_drift(s1, s1)["status"] == "no_drift_detected"
     assert signals_from_drift(T, "a", drift)[0].claim_state.value == "inferred"
+    # Two observations against thirty compare nothing: unknown, not stable.
     tiny = snapshot(build_behavior_model(good[:2], "a"), ("x", "y"))
-    assert detect_drift(tiny, s2)["status"] == "no_drift_detected"
+    insufficient = detect_drift(tiny, s2)
+    assert insufficient["status"] == "insufficient_evidence"
+    assert insufficient["assessment"]["comparable_features"] == []
+    assert signals_from_drift(T, "a", insufficient) == []
+    stable = detect_drift(s1, s1)["assessment"]
+    assert stable["baseline_window"] == ["2026-10-22", "2026-10-22T23"]
+    assert stable["comparable_features"] == ["tool_success_rate"] and stable["model_version"] == "1"
 
 
 def test_adaptation_and_counterfactual():

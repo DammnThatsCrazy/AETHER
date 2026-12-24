@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:b9df13a22082cc6d78dbc233f45a369179b2aa19a846ca2fb5e9c294b7af3bc8"
+  "apps/aether-web/": "sha256:44e2a252503d8f9584284f027736926a3ff868856dbb8819768037a7752a7a5e"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:de60c0b66c8db337709b9c93992193e88da32772d386a5d393ae168849b7d45b"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -178,6 +178,17 @@ content is never formatted in the client.
 The user profile's identity confidence is the server's `overall_confidence`;
 when it is null (no scored identity cluster) the page shows "not scored", never
 0%.
+
+The profile page reads the summary, rewards, platforms, journeys, financials
+and wallets envelopes through `pages/user-profile/profile-contract.ts`, whose
+tests use fixtures regenerated from the backend aggregator, so a field the API
+does not send cannot read as empty data. Activity counts come from
+`snapshot.activity` and show "—" when the session rollups are unavailable (a
+bounded read's counts carry "+"); rewards show granted and available value per
+unit, never summed across units, and no tier or points the API does not
+report; financial totals are the USD summary, or say that some amounts have no
+USD rate; a journey chain or a journey still under way shows no completion
+rather than 0%.
 
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
 as returned: counts come from audit ledger rows and cover only the loaded pages

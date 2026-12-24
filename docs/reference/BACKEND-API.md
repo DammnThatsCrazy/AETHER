@@ -51,10 +51,10 @@ source_hashes:
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:8fa7969984d16024e305551e5902dbf62f41fd6fc0e395109790536e8c11db66"
   "services/api/graph/": "sha256:128a90ccc1badf8b3c0c5341fd7232b1c7208613ad0f8ef42526220c7373e591"
-  "services/api/identity/": "sha256:730e0a3ef312c40bec95273e4e02d449896aa2d5b795f9cc3c60864180bcd47c"
+  "services/api/identity/": "sha256:49110a03ab1645113a085a1e969f5605273e696c37c2cfa892eed7a68c8c6a43"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:37d2d3c96e23dfc88a000f70fa61e934de3594fffb6b97b9e4728376fcd985b1"
-  "services/api/journeys/": "sha256:6e23e2a706393ea6636c642485b359ed7e8c8185fb1ca25904675024f9eb90d9"
+  "services/api/intelligence/": "sha256:59df86e3fd03521fb0be68ed180f7ccadbbe1479f4116de27ba915588fdd1a55"
+  "services/api/journeys/": "sha256:20f9c62874868e373ecc2e6eacbc83c1e0fffd6c8d73a31f39f71038f7e94504"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
   "services/api/value/": "sha256:9f19ac2d332c7ef95835d21380bb9bd5a0f7f1b3659c901a622bdfb136edc027"
@@ -7489,6 +7489,30 @@ own linked subjects and never writes graph truth. Responses follow
 | GET | `/v1/kyber/aggregate/fleet` | Kyber operator | Cross-tenant operator snapshot: worker fleet health, credential slot states (no secrets), provider cursor and reconciliation roll-up, activation and readiness roll-ups, credential-audit count. Each roll-up reports `truncated` when it hit its row limit; a source with no signal reports `null`, never a fabricated zero |
 
 Approving a delivery-eligible suggestion from a notification source hands it to the delivery pipeline; recording a suggestion outcome runs the outcome loop to `closed` (see the suggestion intelligence source of truth).
+
+### Profile journeys, freshness and agent drift evidence
+
+- `GET /v1/profile/{id}/unified-journey` and `GET /v1/journeys/{id}/steps`
+  reject naive `after`/`before` bounds (400). The profile route also takes
+  `tz` for date-only bounds and `cursor` for the next page; a cursor from an
+  older journey version is a 409. Pages carry `next_cursor`, `has_more` and
+  `complete`, and `meta.journey_bounds` gives the true first and last step.
+  The in-memory step store filters by instant, as SQL does.
+- `GET /v1/profile/{id}/summary` adds `snapshot.activity` from session
+  rollups (counts null, not 0, when the rollups are unavailable).
+- `GET /v1/profile/{id}/quality` and `/data-freshness` report a freshness state
+  per dimension (`fresh`/`aging`/`stale`/`unknown`/`unavailable`/
+  `not_applicable`); unknown freshness never yields `readiness_status: ready`.
+- Journey stitcher output gives `completion_rate` null and
+  `completion_state: in_progress` for a journey still under way (1 completed,
+  0 abandoned).
+- Agent behavioral drift compares a feature only when each window has at least
+  10 observations of it. With no comparable feature the status is
+  `insufficient_evidence`, not `no_drift_detected`. Every result carries
+  `assessment` (both windows, sample sizes, comparable features, coverage,
+  model version). When the scheduler's current window was skipped (truncated),
+  the result is `current_assessment_unavailable` with the older comparison
+  under `historical`, and it raises no risk signal.
 
 ### Economic totals: currency, scope and lifecycle
 

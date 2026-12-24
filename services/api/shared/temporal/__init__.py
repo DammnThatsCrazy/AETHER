@@ -50,6 +50,7 @@ from shared.temporal.windows import (
     local_date_window_utc,
     local_day_window_utc,
     resolve_local_datetime,
+    resolve_filter_bound,
 )
 from shared.temporal.zones import (
     is_valid_iana_zone,
@@ -62,6 +63,7 @@ from shared.temporal.zones import (
 )
 
 __all__ = [
+    "resolve_filter_bound",
     # instant
     "TemporalError",
     "TemporalReasonCode",

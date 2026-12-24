@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:316224656f8eb8ae41a57a50ab5ab3d40154ff546c600bea82bdd8b369c4929f"
+  "apps/aether-web/src/": "sha256:975a8dc2023fba9f2234e987d1b3e2a2f6145a822ac928291d680cbb28e9b185"
   "apps/kyber-web/src/": "sha256:f877ff74bb6f59f230d7dd10b3077745c21315a462576859cc85e3c838240124"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
@@ -587,7 +587,10 @@ design elements without a backing read are omitted or empty-stated.
   and `graph` map to Network), with every earlier signal tab kept in a "More"
   menu beside the tabs (same `?tab=` values). The Network edge table resolves
   the other end of both edge contracts (`from_/to_entity_id` and
-  `source_/target_entity_id`) and never lists the profile itself. Both render
+  `source_/target_entity_id`) and never lists the profile itself. Profile
+  fields are read through `pages/user-profile/profile-contract.ts`, tested
+  against fixtures generated from the backend aggregator; a value the API does
+  not report is shown as not reported, never 0. Both render
   their own `GlassPage` (frameless routes).
 - **Campaigns** (`/campaigns`, `/campaign-intelligence`) shows campaign cards,
   platform KPIs, and Active / Paused / Ended / All / Review / Attribution /

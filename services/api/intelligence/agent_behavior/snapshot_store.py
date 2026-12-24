@@ -131,14 +131,32 @@ async def record_window(
 async def drift_over_stored_windows(
     repo: BehaviorSnapshotRepository, tenant_id: str, agent_ref: str,
     config_changes: Iterable[dict[str, Any]] = (),
+    *, expected_window_end: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Compare the two most recent stored windows; fewer than two means unknown."""
+    """Compare the two most recent stored windows; fewer than two means unknown.
+
+    ``expected_window_end``: the end of the window that should be the newest
+    (the scheduler's current window). When the newest stored window ends
+    earlier, today's snapshot is missing, so the current assessment is
+    unavailable; the comparison of the older windows is returned under
+    ``historical`` with its own periods, never as the current answer.
+    """
     rows = await repo.windows(tenant_id, agent_ref)
     if len(rows) < 2:
         return {"status": "insufficient_windows", "windows": len(rows),
                 "note": "drift needs at least two stored windows"}
     baseline, recent = rows[-2]["snapshot"], rows[-1]["snapshot"]
-    return detect_drift(baseline, recent, config_changes)
+    result = detect_drift(baseline, recent, config_changes)
+    if expected_window_end is not None:
+        newest = coerce_utc_lenient(rows[-1].get("window_end") or (recent.get("window") or [None, None])[1])
+        expected = coerce_utc_lenient(expected_window_end)
+        if newest is None or expected is None or newest < expected:
+            return {"status": "current_assessment_unavailable",
+                    "reason": "current_window_snapshot_missing",
+                    "expected_window_end": expected_window_end,
+                    "newest_window_end": rows[-1].get("window_end"),
+                    "historical": result}
+    return result
 
 
 async def calibration_over_stored_windows(

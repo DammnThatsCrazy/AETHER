@@ -207,6 +207,59 @@ def _step_display_label(step: dict) -> str:
     return f"{family_label}: {activity_type.replace('_', ' ')}"
 
 
+class JourneyCursorError(ValueError):
+    """A journey page cursor that cannot be used (malformed, or for another version)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def encode_journey_cursor(journey_version_id: str, step_position: int) -> str:
+    """An opaque page cursor bound to one journey version."""
+    import base64
+
+    raw = json.dumps({"jvid": journey_version_id, "pos": int(step_position)})
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_journey_cursor(cursor: str) -> tuple[str, int]:
+    """(journey_version_id, step_position) from a cursor, or ``JourneyCursorError``."""
+    import base64
+
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+        return str(data["jvid"]), int(data["pos"])
+    except Exception as exc:  # noqa: BLE001 - any unreadable cursor is the caller's error
+        raise JourneyCursorError("cursor_invalid", "the page cursor cannot be read") from exc
+
+
+async def _journey_bounds(step_repo: Any, tenant_id: str, journey_version_id: str, step_count: Any) -> dict:
+    """The journey's first and last steps, read by position, not from a page."""
+    out: dict[str, Any] = {"basis": "journey_wide", "first_step_id": None, "first_occurred_at": None,
+                           "last_step_id": None, "last_occurred_at": None, "available": False}
+    try:
+        count = int(step_count or 0)
+    except (TypeError, ValueError):
+        return out
+    if count <= 0:
+        return out
+    first = (await _safe("unified_journey.first_step", step_repo.list_by_version(
+        tenant_id, journey_version_id, limit=1))).value_or([])
+    last = (await _safe("unified_journey.last_step", step_repo.list_by_version(
+        tenant_id, journey_version_id, limit=1,
+        cursor=str(count - 2) if count >= 2 else None))).value_or([])
+    if first and last:
+        out.update({
+            "first_step_id": str(first[0].get("step_id")),
+            "first_occurred_at": str(first[0].get("occurred_at") or "") or None,
+            "last_step_id": str(last[-1].get("step_id")),
+            "last_occurred_at": str(last[-1].get("occurred_at") or "") or None,
+            "available": True,
+        })
+    return out
+
+
 def _parse_optional_ts(value: Optional[str]) -> Optional[datetime]:
     if value is None:
         return None
@@ -218,6 +271,40 @@ def _parse_optional_ts(value: Optional[str]) -> Optional[datetime]:
 
 # A dimension whose newest record is older than this is reported stale.
 _FRESHNESS_SLA_HOURS = 24.0
+
+
+# How long each dimension's newest record stays current. ``None``: the age of
+# the record says nothing about staleness (a wallet link or a past transfer is
+# a fact, not a measurement that decays), so freshness is not_applicable.
+_DIMENSION_FRESHNESS_SLA_HOURS: dict[str, Optional[float]] = {
+    "behavior": _FRESHNESS_SLA_HOURS,
+    "entity": 24.0 * 30,
+    "wallets": None,
+    "transfers": None,
+}
+
+
+def _freshness_state(ts_iso: Optional[str], sla_hours: Optional[float]) -> str:
+    """``fresh``, ``aging`` (past half the SLA), ``stale``, ``unknown`` or ``not_applicable``.
+
+    (``unavailable``, for a dimension whose read failed, is set by the caller.)
+
+    A missing, unparseable or future timestamp is ``unknown``: freshness that
+    cannot be established is never reported as fresh.
+    """
+    if sla_hours is None:
+        return "not_applicable"
+    parsed = _parse_optional_ts(ts_iso)
+    if parsed is None:
+        return "unknown"
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    age_hours = (datetime.now(timezone.utc) - parsed).total_seconds() / 3600.0
+    if age_hours < 0:
+        return "unknown"
+    if age_hours > sla_hours:
+        return "stale"
+    return "aging" if age_hours > sla_hours / 2 else "fresh"
 
 
 def _is_stale(ts_iso: Optional[str], sla_hours: float = _FRESHNESS_SLA_HOURS) -> bool:
@@ -749,14 +836,31 @@ class Profile360Aggregator:
         *,
         steps_limit: int = 50,
         family: Optional[str] = None,
-        after: Optional[str] = None,
-        before: Optional[str] = None,
+        after: Optional[Any] = None,
+        before: Optional[Any] = None,
+        cursor: Optional[str] = None,
+        zone_id: Optional[str] = None,
     ) -> dict:
         """Return the canonical unified journey for a profile (Web2+Web3 interleaved).
 
         Sources from journey_versions + journey_steps produced by JourneyCompiler v2.0.
         Falls back to a not_provisioned state when no journey version exists yet.
+
+        Pages are keyset pages over ``step_position``, bound to the journey
+        version: ``cursor`` is the ``next_cursor`` of the previous page, and a
+        cursor from another version raises ``JourneyCursorError`` (the journey
+        was rebuilt; start again). ``after``/``before`` are instants, or calendar
+        dates read in ``zone_id``; an unreadable bound raises ``TemporalError``
+        rather than widening the read to every step.
         """
+        from shared.temporal.windows import resolve_filter_bound
+
+        after_dt = after if isinstance(after, datetime) else resolve_filter_bound(after, zone_id=zone_id)
+        before_dt = before if isinstance(before, datetime) else resolve_filter_bound(before, zone_id=zone_id, end=True)
+        cursor_pos: Optional[int] = None
+        cursor_version: Optional[str] = None
+        if cursor:
+            cursor_version, cursor_pos = decode_journey_cursor(cursor)
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
             from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
@@ -778,6 +882,11 @@ class Profile360Aggregator:
         journey = versions[0]
         journey_id = str(journey.get("journey_id"))
         journey_version_id = str(journey.get("journey_version_id"))
+        if cursor_version is not None and cursor_version != journey_version_id:
+            raise JourneyCursorError(
+                "journey_version_changed",
+                "the journey was rebuilt since this page was read; start from the first page",
+            )
 
         # Determine quality status
         compiler_version = journey.get("compiler_version", "1.0")
@@ -787,23 +896,32 @@ class Profile360Aggregator:
             else "Journey was compiled before cross-rail activity was available. A rebuild will include Web3, agent, and x402 steps."
         )
 
-        # Parse time filters
-        after_dt = _parse_optional_ts(after)
-        before_dt = _parse_optional_ts(before)
         families = [family] if family else None
 
+        # One row past the page says whether another page exists.
         steps_read = await _safe(
             "unified_journey.steps",
             step_repo.list_by_version(
                 tenant_id,
                 journey_version_id,
-                limit=steps_limit,
+                limit=steps_limit + 1,
+                cursor=str(cursor_pos) if cursor_pos is not None else None,
                 families=families,
                 after=after_dt,
                 before=before_dt,
             ),
         )
         steps = steps_read.value_or([])
+        has_more = len(steps) > steps_limit
+        steps = steps[:steps_limit]
+        next_cursor = (
+            encode_journey_cursor(journey_version_id, int(steps[-1].get("step_position") or 0))
+            if has_more and steps else None
+        )
+
+        # Journey-wide first and last steps, independent of this page and its
+        # filters: steps are numbered 0..step_count-1 in time order.
+        bounds = await _journey_bounds(step_repo, tenant_id, journey_version_id, journey.get("step_count"))
 
         # Economic values are authoritative attribution-credit outputs, not
         # journey-step columns. Enrich the read model from active immutable
@@ -925,6 +1043,7 @@ class Profile360Aggregator:
             "ended_at": str(journey.get("ended_at") or ""),
             "converted_at": str(journey.get("converted_at") or "") or None,
             "excluded_source_noise_count": journey.get("excluded_source_noise_count", 0),
+            "journey_bounds": bounds,
             "data_quality": {
                 "status": quality_status,
                 "message": quality_message,
@@ -936,6 +1055,15 @@ class Profile360Aggregator:
             ["journey_versions", "journey_steps"],
         )
         envelope["pagination"]["step_count"] = journey.get("step_count", 0)
+        envelope["pagination"]["next_cursor"] = next_cursor
+        envelope["pagination"]["has_more"] = has_more
+        envelope["pagination"]["complete"] = steps_read.available
+        envelope["filters"] = {
+            "after": after_dt.isoformat() if after_dt else None,
+            "before": before_dt.isoformat() if before_dt else None,
+            "time_zone": zone_id,
+            "time_basis": "step_occurred_at",
+        }
         # Stable, flat contract for the existing unified-journey hook. Keep the
         # richer generic Profile360 items above for backward compatibility.
         envelope["steps"] = [
@@ -988,6 +1116,7 @@ class Profile360Aggregator:
             "compiler_version": compiler_version,
             "quality_status": quality_status,
             "excluded_source_noise_count": journey.get("excluded_source_noise_count", 0),
+            "journey_bounds": bounds,
         }
         # Served verbatim by GET /v1/profile/{id}/unified-journey — a consumer
         # can tell "attribution revenue is unknown" apart from "zero revenue".
@@ -1451,6 +1580,9 @@ class Profile360Aggregator:
         bx = behavior if isinstance(behavior, dict) and behavior.get("tenant_id") in (None, "", tenant_id) else None
         id_subject = identity_subject if isinstance(identity_subject, dict) else None
         canonical_entity_id = (id_subject or {}).get("canonical_entity_id") or entity_id
+        from identity.profile.session_activity import activity_totals, read_entity_sessions
+
+        activity = activity_totals(await read_entity_sessions(self._analytics, tenant_id, entity_id))
         snapshot = {
             "entity": _normalize_entity(entity, entity_id, tenant_id),
             "canonical_entity_id": canonical_entity_id,
@@ -1466,6 +1598,7 @@ class Profile360Aggregator:
                 "agent_executions": len(execs),
             },
             "financials": _summary_financials(summary_inflow_rollup, summary_outflow_rollup),
+            "activity": activity,
             "behavior": {
                 "automation_ratio": (bx or {}).get("automation_ratio"),
                 "decision_latency_ms": (bx or {}).get("decision_latency_ms"),
@@ -1810,17 +1943,24 @@ class Profile360Aggregator:
         risk_score = (behavior or {}).get("risk_score")
         anomaly_flags = (behavior or {}).get("anomaly_flags") or []
 
-        # Real freshness — a present dimension whose newest record is past the
-        # SLA is stale (was previously hardcoded to []).
-        stale_dimensions: list[str] = []
-        if entity and _is_stale(_ts(entity, "updated_at", "created_at")):
-            stale_dimensions.append("entity")
-        if behavior and _is_stale(_ts(behavior, "computed_at", "updated_at", "created_at")):
-            stale_dimensions.append("behavior")
-        if wallets and _is_stale(_ts(wallets[0], "linked_at", "created_at")):
-            stale_dimensions.append("wallets")
-        if transfers and _is_stale(_ts(transfers[0], "occurred_at", "created_at")):
-            stale_dimensions.append("transfers")
+        # Freshness per dimension, against that dimension's own expectation. A
+        # present dimension whose time cannot be read is unknown, not fresh.
+        freshness = {
+            name: _freshness_state(ts, _DIMENSION_FRESHNESS_SLA_HOURS[name])
+            for name, ts, present_dim in (
+                ("entity", _ts(entity, "updated_at", "created_at") if entity else None, bool(entity)),
+                ("behavior", _ts(behavior, "computed_at", "updated_at", "created_at") if behavior else None, bool(behavior)),
+                ("wallets", _ts(wallets[0], "linked_at", "created_at") if wallets else None, bool(wallets)),
+                ("transfers", _ts(transfers[0], "occurred_at", "created_at") if transfers else None, bool(transfers)),
+            )
+            if present_dim
+        }
+        # A dimension whose read failed has no freshness to report.
+        for name, read in (("entity", entity_read), ("behavior", behavior_read)):
+            if not read.available:
+                freshness[name] = "unavailable"
+        stale_dimensions = [k for k, v in freshness.items() if v == "stale"]
+        unknown_freshness = [k for k, v in freshness.items() if v in ("unknown", "unavailable")]
 
         # Behavior anomaly flags describe the subject (spending ten times more
         # than usual), not disagreeing sources, so they are counted as
@@ -1829,13 +1969,16 @@ class Profile360Aggregator:
         anomaly_count = len(anomaly_flags)
         contradiction_count: Optional[int] = None
 
-        # Staleness degrades readiness even when all dimensions are present.
-        if completeness >= 0.75 and not stale_dimensions:
-            readiness_status = "ready"
-        elif completeness >= 0.75 and stale_dimensions:
-            readiness_status = "stale"
-        else:
+        # Staleness, or freshness that cannot be established, degrades
+        # readiness even when all dimensions are present.
+        if completeness < 0.75:
             readiness_status = "incomplete"
+        elif stale_dimensions:
+            readiness_status = "stale"
+        elif unknown_freshness:
+            readiness_status = "freshness_unknown"
+        else:
+            readiness_status = "ready"
 
         return {
             "entity_id": entity_id,
@@ -1845,6 +1988,8 @@ class Profile360Aggregator:
             "present_dimensions": present,
             "missing_dimensions": missing,
             "stale_dimensions": stale_dimensions,
+            "unknown_freshness_dimensions": unknown_freshness,
+            "freshness_by_dimension": freshness,
             "contradiction_count": contradiction_count,
             "anomaly_count": anomaly_count,
             "risk_score": risk_score,
@@ -1885,7 +2030,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "entity",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["entity"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["entity"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["entity"]) == "stale",
                 "source": "entities",
             })
         if behavior:
@@ -1893,7 +2040,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "behavior",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["behavior"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["behavior"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["behavior"]) == "stale",
                 "source": "behavior_profiles",
             })
         if wallets:
@@ -1901,7 +2050,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "wallets",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["wallets"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["wallets"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["wallets"]) == "stale",
                 "source": "entity_wallets",
             })
         if transfers:
@@ -1909,7 +2060,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "transfers",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["transfers"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["transfers"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["transfers"]) == "stale",
                 "source": "transfers",
             })
 
@@ -1920,6 +2073,7 @@ class Profile360Aggregator:
             "dimensions": dims,
             "dimension_count": len(dims),
             "stale_count": sum(1 for d in dims if d.get("stale")),
+            "unknown_freshness_count": sum(1 for d in dims if d.get("freshness_state") == "unknown"),
             "dependency_status": {
                 read.label: {
                     "status": read.status,

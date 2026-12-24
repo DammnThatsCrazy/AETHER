@@ -633,7 +633,7 @@ export const api = {
     /** Canonical versioned journey used by Profile 360 and Journey Explorer. */
     unifiedJourney: (
       userId: string,
-      params?: { family?: string; after?: string; before?: string; limit?: number; cursor?: string },
+      params?: { family?: string; after?: string; before?: string; tz?: string; limit?: number; cursor?: string },
     ) =>
       restClient.get(
         `/v1/profile/${encodeURIComponent(userId)}/unified-journey${buildQS({ ...params })}`,

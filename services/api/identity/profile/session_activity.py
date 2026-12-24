@@ -183,3 +183,43 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
         "aggregation_basis": "subject_local" if dominant else "utc",
     }
     return items, summary
+
+
+def activity_totals(read: SessionRead, *, now: Optional[datetime] = None) -> dict[str, Any]:
+    """Session-based activity totals for a profile summary.
+
+    Counts come from session rollups: sessions and distinct active days (in
+    UTC) whose first event is in the last 7 or 30 days, events in sessions of
+    the last 30 days, mean session length, and first and last seen. When the
+    rollups cannot be read every count is ``None`` (unknown), never 0; when the
+    read was truncated ``complete`` is false and the counts are lower bounds.
+    """
+    from datetime import timedelta, timezone as _tz
+
+    if not read.available:
+        return {"available": False, "reason": read.reason or "session_rollups_unavailable",
+                "sessions_7d": None, "sessions_30d": None, "active_days_30d": None,
+                "events_30d": None, "avg_session_duration_ms": None,
+                "first_seen_at": None, "last_seen_at": None, "basis": "session_rollups",
+                "complete": False}
+    now = now or datetime.now(_tz.utc)
+    d7, d30 = now - timedelta(days=7), now - timedelta(days=30)
+    starts = [(row, _instant(row.get("first_seen_at"))) for row in read.rows]
+    in30 = [(row, t) for row, t in starts if t is not None and t >= d30]
+    durations = [float(row["duration"]) for row in read.rows
+                 if isinstance(row.get("duration"), (int, float)) and row["duration"] >= 0]
+    seen = [t for _, t in starts if t is not None]
+    last = [t for t in (_instant(r.get("last_seen_at")) for r in read.rows) if t is not None]
+    return {
+        "available": True,
+        "sessions_7d": sum(1 for _, t in in30 if t >= d7),
+        "sessions_30d": len(in30),
+        "active_days_30d": len({t.date() for _, t in in30}),
+        "events_30d": sum(int(row.get("event_count") or 0) for row, _ in in30),
+        "avg_session_duration_ms": (sum(durations) / len(durations) * 1000.0) if durations else None,
+        "first_seen_at": min(seen).isoformat() if seen and not read.truncated else None,
+        "last_seen_at": max(last).isoformat() if last else None,
+        "basis": "session_rollups",
+        "active_day_zone": "UTC",
+        "complete": not read.truncated,
+    }

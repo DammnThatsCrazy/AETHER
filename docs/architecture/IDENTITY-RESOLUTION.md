@@ -43,7 +43,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/identity/identity/": "sha256:4758aebe03386b8bd56c0be23cde7cdffc7a125c3a52a3d5c6325b6d02245917"
-  "services/api/identity/profile/aggregator.py": "sha256:c49ef1a4c3cb9dcf4fdc467e02dea1d241e5ea3abe3e95238a71da5bb76304a4"
+  "services/api/identity/profile/aggregator.py": "sha256:6bc685850fdbce524658cd0e214cfa21bd551832a77df93dbc297c9b1a59cb54"
   "services/api/identity/profile/composer.py": "sha256:7e042b4b53ff4926fcacbfa236ab0c997d9e9576654b16a2cc32cf25f9d8e6a1"
   "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"

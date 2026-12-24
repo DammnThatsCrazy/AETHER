@@ -51,11 +51,41 @@ def _window_cutoff(window: str) -> Optional[str]:
     return (utc_now() - timedelta(days=days)).isoformat()
 
 
+# When the measured activity happened, most specific first. A record that was
+# recomputed yesterday about activity six months ago belongs six months ago.
+_OCCURRENCE_KEYS = ("occurred_at", "observed_at", "period_end", "last_activity_at", "last_seen_at")
+_PROCESSING_KEYS = ("materialized_at", "updated_at", "created_at")
+
+
+def measurement_instant(record: dict) -> tuple[Optional[Any], str]:
+    """(instant, basis): the activity's own time, else processing time as a fallback."""
+    from shared.temporal.instant import coerce_utc_lenient
+
+    data = record.get("data") if isinstance(record.get("data"), dict) else {}
+    for key in _OCCURRENCE_KEYS:
+        for source in (record, data):
+            at = coerce_utc_lenient(source.get(key))
+            if at is not None:
+                return at, "occurred"
+    for key in _PROCESSING_KEYS:
+        at = coerce_utc_lenient(record.get(key))
+        if at is not None:
+            return at, "processed"
+    return None, "unknown"
+
+
 def _in_window(record: dict, cutoff: Optional[str]) -> bool:
+    """Whether the record's measured activity falls on or after ``cutoff``.
+
+    Compared as UTC instants (strings in different offsets order wrongly). A
+    record with no readable time is outside any bounded window."""
     if cutoff is None:
         return True
-    ts = record.get("materialized_at") or record.get("updated_at") or record.get("created_at") or ""
-    return ts >= cutoff
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at, _basis = measurement_instant(record)
+    bound = coerce_utc_lenient(cutoff)
+    return at is not None and bound is not None and at >= bound
 
 
 def _tenant_ok(record: dict, tenant_id: str) -> bool:

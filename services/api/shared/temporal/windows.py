@@ -145,3 +145,39 @@ __all__ = [
     "local_date_window_utc",
     "local_day_window_utc",
 ]
+
+
+def resolve_filter_bound(
+    value: Optional[str],
+    *,
+    zone_id: Optional[str] = None,
+    end: bool = False,
+) -> Optional[datetime]:
+    """A report filter bound as an exact UTC instant, or ``None`` when absent.
+
+    ``value`` is an ISO-8601 instant with ``Z`` or an offset, or a calendar date
+    (``YYYY-MM-DD``) read in ``zone_id``: the start of that local day, or the
+    start of the next local day when ``end`` (so an inclusive end date covers
+    the whole day). A date with no zone, a naive timestamp or a malformed value
+    raises ``TemporalError``: a filter that cannot be read is never silently
+    dropped, which would widen the report to every record.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    from shared.temporal.instant import parse_instant_strict
+
+    text = str(value).strip()
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        try:
+            day = date.fromisoformat(text)
+        except ValueError as exc:
+            raise TemporalError("timestamp_invalid", f"unparseable date: {value!r}") from exc
+        if not zone_id:
+            raise TemporalError(
+                "timezone_invalid",
+                f"a calendar date filter needs a time zone (tz=<IANA zone>): {value!r}",
+            )
+        if end:
+            day = day + timedelta(days=1)
+        return resolve_local_datetime(datetime.combine(day, time.min), zone_id)
+    return parse_instant_strict(text)

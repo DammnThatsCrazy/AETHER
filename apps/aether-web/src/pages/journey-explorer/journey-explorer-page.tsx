@@ -163,6 +163,8 @@ export function JourneyExplorerPage() {
   if (family) journeyParams.family = family;
   if (after) journeyParams.after = after;
   if (before) journeyParams.before = before;
+  // Date inputs are calendar days: read them in the viewer's display zone.
+  if (after || before) journeyParams.timeZone = timeCtx.timeZone;
   const { steps, meta, hasMore, loading, error, loadMore } = useUnifiedJourney(journeyParams);
   const [operationLinks, setOperationLinks] = useState<Array<Record<string, any>>>([]);
   const [operationLinksLoading, setOperationLinksLoading] = useState(false);

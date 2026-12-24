@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
+import { profileActivity, profileFinancials, profileJourneyChains, profilePlatforms, profileRewards, walletAddress } from './profile-contract';
 import type { ReactNode } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
@@ -372,27 +373,32 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
   const { data: timelineData, isLoading: tl, error: te } = useUserTimeline(userId, { limit: 50 });
 
   const s = asRecord(summary);
+  const act = profileActivity(summary);
   const i = asRecord(intel);
-  const pList = asList(asRecord(platforms).platforms ?? platforms);
-  const r = asRecord(rewardsData);
-  const journeys = asList(asRecord(journeysData).items ?? asRecord(journeysData).journeys ?? journeysData);
+  const pList = profilePlatforms(platforms);
+  const rw = profileRewards(rewardsData);
+  const chains = profileJourneyChains(journeysData);
   const network = useMemo(() => profileNetwork(graphData, userId), [graphData, userId]);
   const agents = network.nodes.filter(n => n.group === 'agents');
   const groups = identifierGroups(ids);
   const events = useMemo(() => timelineEvents(timelineData), [timelineData]);
 
+  // From session rollups (summary.snapshot.activity). A partial read's counts
+  // are lower bounds, marked with "+".
+  const atLeast = (n: number | null) => n === null ? null : `${fmt(n)}${act.complete ? '' : '+'}`;
   const activity: Array<[string, string | null]> = [
-    ['Sessions (7d)', s.sessions_7d == null ? null : fmt(s.sessions_7d)],
-    ['Sessions (30d)', s.sessions_30d == null ? null : fmt(s.sessions_30d)],
-    ['Active days (30d)', s.active_days_30d == null ? null : fmt(s.active_days_30d)],
-    ['Events (30d)', s.events_30d == null ? null : fmt(s.events_30d)],
-    ['Avg session', s.avg_session_duration_ms == null ? null : fmtDuration(s.avg_session_duration_ms as number)],
-    ['First seen', s.first_seen_at ? relTime(s.first_seen_at as string) : null],
-    ['Recency', s.last_seen_at ? relTime(s.last_seen_at as string) : null],
+    ['Sessions (7d)', atLeast(act.sessions7d)],
+    ['Sessions (30d)', atLeast(act.sessions30d)],
+    ['Active days (30d)', atLeast(act.activeDays30d)],
+    ['Events (30d)', atLeast(act.events30d)],
+    ['Avg session', act.avgSessionMs == null ? null : fmtDuration(act.avgSessionMs)],
+    ['First seen', act.firstSeenAt ? relTime(act.firstSeenAt) : null],
+    ['Recency', act.lastSeenAt ? relTime(act.lastSeenAt) : null],
   ];
   const reportedActivity = activity.filter(([, v]) => v !== null);
   const hasScores = ['trust_score', 'risk_score', 'anomaly_score'].some(k => i[k] !== undefined && i[k] !== null);
-  const hasRewards = ['tier', 'points_balance', 'rewards_earned', 'campaigns_participated'].some(k => r[k] !== undefined && r[k] !== null);
+  const hasRewards = (rw.rewardCount ?? 0) > 0;
+  const units = (pairs: ReadonlyArray<readonly [string, string]>) => pairs.length === 0 ? '—' : pairs.map(([u, a]) => `${a} ${u}`).join(' · ');
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="profile-overview">
@@ -432,30 +438,26 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
         <PatternSectionPanel surface="profile360" entityId={userId} />
 
         <Section
-          title={journeys.length > 0 ? `Journeys · ${journeys.length}` : 'Journeys'}
+          title={chains.length > 0 ? `Journeys · ${chains.length}` : 'Journeys'}
           loading={jl}
           error={je}
           action={<LinkButton onClick={() => onTab('journeys')}>All journeys →</LinkButton>}
           testId="profile-journeys-card"
         >
-          {journeys.length === 0 ? (
+          {chains.length === 0 ? (
             <Quiet>No cross-session journeys have been tracked for this profile yet.</Quiet>
           ) : (
             <div className="flex flex-col">
-              {journeys.slice(0, 3).map((j, ji) => {
-                const jr = asRecord(j);
-                const rate = jr.completion_rate == null ? null : Number(jr.completion_rate);
-                const status = str(jr.status);
+              {chains.slice(0, 3).map((jr, ji) => {
+                const rate = jr.completionRate;
                 return (
-                  <div key={ji} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-[13px] first:border-t-0" style={{ borderColor: 'var(--ae-edge)' }}>
+                  <div key={jr.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-[13px] first:border-t-0" style={{ borderColor: 'var(--ae-edge)' }} data-testid="profile-journey-chain">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span>Journey {ji + 1}</span>
-                      {!!jr.entry_channel && <TonePill tone="blue">{fmt(jr.entry_channel)}</TonePill>}
-                      {!!jr.converted && <TonePill tone="sage">converted</TonePill>}
-                      {status && <TonePill tone={status === 'completed' ? 'sage' : status === 'abandoned' ? 'ember' : 'amber'}>{status}</TonePill>}
+                      <span>Journey chain {ji + 1}</span>
+                      {jr.journeyCount !== null && <TonePill tone="blue">{fmt(jr.journeyCount)} journeys</TonePill>}
                     </span>
                     <span className="ae-mono text-[12px]" style={{ color: 'var(--ae-mute)' }}>
-                      {rate !== null && Number.isFinite(rate) ? `${Math.round(rate * 100)}% complete · ` : ''}{relTime(jr.started_at as string)}
+                      {rate !== null ? `${Math.round(rate * 100)}% complete · ` : ''}{jr.startedAt ? relTime(jr.startedAt) : 'start not reported'}
                     </span>
                   </div>
                 );
@@ -575,11 +577,11 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
 
         <Section title="Loyalty & rewards" loading={rl} error={rle}>
           {hasRewards ? (
-            <div className="grid grid-cols-2 gap-2.5">
-              <Stat label="Tier" value={r.tier ? <TonePill tone="solar">{fmt(r.tier)}</TonePill> : '—'} />
-              <Stat label="Points" value={fmt(r.points_balance)} />
-              <Stat label="Rewards earned" value={fmt(r.rewards_earned)} />
-              <Stat label="Campaigns" value={fmt(r.campaigns_participated)} />
+            <div className="grid grid-cols-2 gap-2.5" data-testid="profile-rewards">
+              <Stat label="Granted" value={units(rw.granted)} />
+              <Stat label="Available" value={units(rw.balance)} />
+              <Stat label="Reward events" value={fmt(rw.rewardCount)} />
+              <Stat label="Campaigns" value={rw.campaigns === null ? '—' : fmt(rw.campaigns)} />
             </div>
           ) : (
             <Quiet>No loyalty or reward activity is reported for this profile.</Quiet>
@@ -591,13 +593,11 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
             {pList.length === 0
               ? <Quiet>No platform data</Quiet>
               : pList.map((p, pi) => {
-                  const pr = asRecord(p);
-                  const name = fmt(pr.platform ?? p);
                   return (
-                    <span key={pi} className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px]" style={{ border: '1px solid var(--ae-edge)' }}>
-                      <span className="font-medium">{name}</span>
-                      {pr.session_count !== undefined && (
-                        <span style={{ color: 'var(--ae-mute)' }}>{fmt(pr.session_count)} sessions</span>
+                    <span key={pi} data-testid="profile-platform" className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px]" style={{ border: '1px solid var(--ae-edge)' }}>
+                      <span className="font-medium">{p.name}</span>
+                      {p.eventCount !== null && (
+                        <span style={{ color: 'var(--ae-mute)' }}>{fmt(p.eventCount)} events</span>
                       )}
                     </span>
                   );
@@ -854,7 +854,8 @@ function JourneysTab({ userId }: { userId: string }) {
             const jr = asRecord(j);
             const steps = asList(jr.timeline ?? jr.steps);
             const handoffs = asList(jr.handoffs);
-            const pct = Math.round(Number(jr.completion_rate ?? 0) * 100);
+            // The chain envelope reports no completion: show none rather than 0%.
+            const pct = typeof jr.completion_rate === 'number' ? Math.round(jr.completion_rate * 100) : null;
             return (
               <Card key={ji} className="mb-4">
                 <CardHeader>
@@ -867,7 +868,7 @@ function JourneysTab({ userId }: { userId: string }) {
                       {jr.confidence !== undefined && <Badge variant={Number(jr.confidence) >= 0.8 ? 'success' : Number(jr.confidence) >= 0.6 ? 'warning' : 'danger'} size="sm">confidence {Math.round(Number(jr.confidence) * 100)}%</Badge>}
                     </div>
                     <div className="flex items-center gap-3 text-xs text-text-secondary">
-                      <span>{pct}% complete</span>
+                      <span>{pct === null ? 'completion not reported' : `${pct}% complete`}</span>
                       <span>{fmtDuration(jr.total_time_ms as number)}</span>
                       <span>{relTime(jr.started_at as string)}</span>
                       <span>{handoffs.length} handoffs</span>
@@ -875,7 +876,7 @@ function JourneysTab({ userId }: { userId: string }) {
                   </div>
                   {/* Completion bar */}
                   <div className="h-1 bg-surface-overlay rounded-full mt-2">
-                    <div className="h-1 bg-accent rounded-full transition-all" style={{ width: `${pct}%` }} />
+                    <div className="h-1 bg-accent rounded-full transition-all" style={{ width: `${pct ?? 0}%` }} />
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -945,7 +946,7 @@ function WalletsTab({ userId }: { userId: string }) {
                 <CardHeader>
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div>
-                      <code className="text-xs font-mono text-text-primary">{fmt(wr.wallet_address)}</code>
+                      <code className="text-xs font-mono text-text-primary">{fmt(walletAddress(wr))}</code>
                       {!!wr.ens_name && <span className="ml-2 text-sm text-accent">{fmt(wr.ens_name)}</span>}
                     </div>
                     <div className="flex items-center gap-2">
@@ -1057,6 +1058,8 @@ function FinancialsTab({ userId }: { userId: string }) {
   const timeCtx = useTimeContext();
   const { data, isLoading, error } = useUserFinancials(userId);
   const f = asRecord(data);
+  const usd = profileFinancials(data);
+  const usdText = (v: number | null) => v !== null ? `$${formatCount(v, timeCtx)}` : usd.unpricedCount > 0 ? 'no USD rate for some amounts' : '—';
   const web2 = asRecord(f.web2);
   const web3 = asRecord(f.web3);
   const counterparties = asList(f.top_counterparties ?? web3.top_counterparties ?? web2.top_counterparties);
@@ -1066,8 +1069,9 @@ function FinancialsTab({ userId }: { userId: string }) {
     <Section title="Financial profile (Web2 + Web3)" loading={isLoading} error={error}>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
         <Stat label="Lifetime value" value={f.lifetime_value_usd !== undefined ? `$${formatCount(Number(f.lifetime_value_usd), timeCtx)}` : '—'} />
-        <Stat label="Total inflow" value={f.total_inflow_usd !== undefined ? `$${formatCount(Number(f.total_inflow_usd), timeCtx)}` : web3.total_inflow_usd !== undefined ? `$${formatCount(Number(web3.total_inflow_usd), timeCtx)}` : '—'} />
-        <Stat label="Total outflow" value={f.total_outflow_usd !== undefined ? `$${formatCount(Number(f.total_outflow_usd), timeCtx)}` : web3.total_outflow_usd !== undefined ? `$${formatCount(Number(web3.total_outflow_usd), timeCtx)}` : '—'} />
+        <Stat label="Total inflow" value={usdText(usd.inflowUsd)} />
+        <Stat label="Total outflow" value={usdText(usd.outflowUsd)} />
+        <Stat label="Settled" value={usdText(usd.settledUsd)} />
         <Stat label="Web2 payments" value={fmt(web2.payment_count)} />
         <Stat label="Subscriptions" value={fmt(web2.subscription_count)} />
         <Stat label="On-chain tx" value={fmt(web3.transaction_count)} />
@@ -1210,17 +1214,20 @@ function SignalRowWithEvidence({ sig, severityVariant }: {
 // ── Attribution "Where" tab ───────────────────────────────────────────────────
 
 function AttributionTab({ userId }: { userId: string }) {
-  const { steps, loading, error } = useUnifiedJourney({ profileId: userId, limit: 100 });
+  const { steps, meta, hasMore, loading, error } = useUnifiedJourney({ profileId: userId, limit: 100 });
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
 
   type Row = Record<string, unknown>;
   const touchpoints = steps as unknown as Row[];
 
-  // Steps arrive ordered by step_position (ascending). First-touch is the
-  // earliest observed touch, latest-touch the most recent — used by the
-  // evidence inspector to place a touchpoint in the journey.
-  const firstTouchId = touchpoints.length > 0 ? String(touchpoints[0]?.step_id ?? '') : '';
-  const latestTouchId = touchpoints.length > 0 ? String(touchpoints[touchpoints.length - 1]?.step_id ?? '') : '';
+  // First and latest touch are journey-wide (from the API), not the edges of
+  // the 100 loaded steps: a longer journey's latest touch is past this page.
+  // Without the bounds, the last loaded step counts only when nothing is left.
+  const bounds = meta?.journey_bounds;
+  const firstTouchId = bounds?.available ? String(bounds.first_step_id ?? '')
+    : touchpoints.length > 0 ? String(touchpoints[0]?.step_id ?? '') : '';
+  const latestTouchId = bounds?.available ? String(bounds.last_step_id ?? '')
+    : touchpoints.length > 0 && !hasMore ? String(touchpoints[touchpoints.length - 1]?.step_id ?? '') : '';
   const selectedId = selected ? String(selected.step_id ?? '') : '';
 
   return (
