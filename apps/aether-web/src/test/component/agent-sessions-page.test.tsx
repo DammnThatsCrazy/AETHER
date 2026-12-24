@@ -26,6 +26,7 @@ const SUMMARY = {
   session_ref: REF, agent_product: 'claude_code', agent_version: '2.1.0', environment: 'cloud', repository: 'acme/shop',
   started_at: RECORD.started_at, last_event_at: RECORD.last_event_at, ended: false, event_count: 3,
   tools: [{ name: 'Bash', count: 7 }], programs: [{ name: 'pytest', count: 4 }], models: ['claude-haiku-5-5'], failures: 1,
+  instructions: [{ name: 'CLAUDE.md', digest: 'ab12cd34'.repeat(4) }, { name: 'AGENTS.md', digest: null }],
   after_failure: { same_tool: 1, other_tool: 0 }, permission_denied: 0, forks: { gave_up: 0, switched: 1 },
   test_results: { failed: 1, passed: 3, unknown: 0 }, pull_requests: [42], gaps: RECORD.gaps,
   expires_at: '2027-03-22T09:30:00.000Z',
@@ -108,6 +109,7 @@ describe('Agent sessions page', () => {
     expect(within(found).getByText(/2 tool calls have no recorded result/)).toBeInTheDocument();
     expect(within(found).getByText(/built-in tools were available is not recorded/i)).toBeInTheDocument();
     expect(within(found).getByText('Models').nextSibling).toHaveTextContent('claude-haiku-5-5');
+    expect(within(found).getByText('Instruction files').nextSibling).toHaveTextContent('CLAUDE.md ab12cd34, AGENTS.md (could not be read)');
     expect(calls.map(call => call.method)).toEqual(['inspect']);
   });
 

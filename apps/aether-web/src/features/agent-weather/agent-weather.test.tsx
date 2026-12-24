@@ -30,7 +30,7 @@ const WEATHER = {
   now_total: 2,
 };
 const SESSIONS = {
-  trust: 'reported_not_verified', sessions: 3, more: false, gaps: [{ kind: 'call_without_result', count: 3 }],
+  trust: 'reported_not_verified', sessions: 3, more: false, instructions_not_recorded: 0, gaps: [{ kind: 'call_without_result', count: 3 }],
   dependencies: [{ kind: 'program', name: 'claude_code', version: '2.1.0', sessions: 3, not_ended: 1, calls: 40, failed_calls: 4, first_seen: '2026-03-04T10:00:00Z', last_seen: '2026-03-05T10:00:00Z' }],
 };
 
@@ -135,7 +135,7 @@ describe('Agent Weather', () => {
     expect(await screen.findByText('Agent Weather could not be loaded')).toBeVisible();
     weather = () => HttpResponse.json({ ...WEATHER, changes: [], changes_total: 0, now: [], now_total: 0 });
     await userEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
-    expect(await screen.findByText(/No agent names a provider, model or rule/)).toBeVisible();
+    expect(await screen.findByText(/No agent names a provider, model, rule or instructions/)).toBeVisible();
     queryCache.clear();
     weather = () => HttpResponse.json({ detail: 'no' }, { status: 403 });
     open();
@@ -185,5 +185,23 @@ describe('Agent Weather', () => {
     open(RELAY);
     expect(await screen.findByText(/older work was not read/i)).toBeVisible();
     expect(screen.getByText('The first 3 of 130 tasks are listed.')).toBeVisible();
+  });
+
+  it('shows a change of instructions as "after", by name and digest, for agents and for own sessions', async () => {
+    const instruction = { kind: 'instruction', name: 'support-guide', version: 'ab12cd34ef56ab12cd34ef56ab12cd34' };
+    weather = () => HttpResponse.json({ ...WEATHER, front: { ...FRONT, ...instruction, previous: '99887766554433221100aabbccddeeff' },
+      changes: [{ ...WEATHER.changes[0], ...instruction, previous: '99887766554433221100aabbccddeeff' }], changes_total: 1 });
+    sessions = () => HttpResponse.json({ ...SESSIONS, instructions_not_recorded: 2,
+      dependencies: [...SESSIONS.dependencies, { ...SESSIONS.dependencies[0], kind: 'instruction', name: 'CLAUDE.md', version: 'ab12cd34ef56ab12cd34ef56ab12cd34' }] });
+    const { container } = open(weatherOf(instruction as never));
+    const rows = await rowsOf('First used in this period');
+    expect(rows[0]).toHaveTextContent('Instructions. After 99887766');
+    expect(rows[0]).toHaveTextContent('support-guide ab12cd34');
+    expect(rows[0]).not.toHaveTextContent('ab12cd34ef56');
+    expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', expect.stringContaining('ab12cd34ef56ab12cd34ef56ab12cd34'));
+    const own = await rowsOf('What your sessions shared');
+    expect(own[1]).toHaveTextContent('CLAUDE.md ab12cd34');
+    expect(screen.getByText(/2 of these sessions do not say which instructions/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/because/i);
   });
 });

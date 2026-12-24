@@ -1,7 +1,8 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Choice360 } from '@aether-app/features/choice-360';
+import { Afterwards, Choice360 } from '@aether-app/features/choice-360';
 import { worldsOf } from '@aether-app/features/parallel-worlds';
 import { weatherOf } from '@aether-app/features/agent-weather';
+import { leaderboardOf } from '@aether-app/features/agent-leaderboard';
 import { ghostsOf } from '@aether-app/features/ghost-market';
 
 const SESSION_DECISION = /^([0-9a-f]{32})-\d+$/;
@@ -30,10 +31,12 @@ export function Choice360Page() {
             <Link to={ghostsOf()} className="underline hover:no-underline">See what agents did not use</Link>
             <Link to={weatherOf()} className="underline hover:no-underline">See what agents depend on</Link>
             <Link to={worldsOf()} className="underline hover:no-underline">Replay decisions with one rule changed</Link>
+            <Link to={leaderboardOf()} className="underline hover:no-underline">See whose work held</Link>
           </p>
         )}
       </header>
       <Choice360 key={`${decisionRef}:${agent}:${run}`} decisionRef={decisionRef} agent={agent} run={run} />
+      {agent && <Afterwards key={`after:${decisionRef}:${agent}:${run}`} decisionRef={decisionRef} agent={agent} run={run} />}
     </div>
   );
 }

@@ -198,4 +198,12 @@ describe('Agent city', () => {
       '/explore?view=ghosts&option=copperline', '/explore?view=weather&kind=provider&name=relaybox&version=2']);
     expect(screen.getByRole('link', { name: 'Replay it without the rule' })).toHaveAttribute('href', '/explore?view=worlds&change=rule&rule=preferred&version=1');
   });
+
+  it('opens the leaderboard for the story about work that came back', async () => {
+    body = { ...CITY, stories: [{ key: 'held', title: 'The work that came back', question: 'Whose held?', answer: 'Support.',
+      decision: { ref: 'd-1', agent: 'copperline-returns', run: 'r-1' }, leaderboard: true }] };
+    open();
+    expect(await screen.findByRole('link', { name: 'Look at the evidence' })).toHaveAttribute('href', '/explore?view=leaderboard');
+    expect(screen.getByRole('link', { name: 'Walk back from one that failed' })).toHaveAttribute('href', '/choice360/d-1?agent=copperline-returns&run=r-1');
+  });
 });

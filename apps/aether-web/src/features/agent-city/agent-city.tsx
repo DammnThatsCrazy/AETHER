@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, DataTable, EmptyState, ErrorState, LoadingState, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { pageOf } from '../choice-360/api';
+import { leaderboardOf } from '../agent-leaderboard';
 import { weatherOf } from '../agent-weather';
 import { ghostsOf } from '../ghost-market';
 import { worldsOf } from '../parallel-worlds';
@@ -102,8 +103,9 @@ function Company({ city }: { readonly city: City }) {
 /** Asks first, so the visitor can look at the evidence before reading the answer. */
 function StoryCard({ story }: { readonly story: Story }) {
   const [shown, setShown] = useState(false);
-  const { decision, ghosts, weather, worlds } = story;
-  const evidence = decision ? pageOf({ decisionRef: decision.ref, agent: decision.agent, run: decision.run })
+  const { decision, ghosts, weather, worlds, leaderboard } = story;
+  const page = decision && pageOf({ decisionRef: decision.ref, agent: decision.agent, run: decision.run });
+  const evidence = leaderboard ? leaderboardOf() : page ? page
     : ghosts ? ghostsOf(ghosts.option) : weather ? weatherOf(weather) : null;
   return (
     <article className="rounded border border-border-default bg-surface-raised p-4">
@@ -113,6 +115,7 @@ function StoryCard({ story }: { readonly story: Story }) {
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <Button variant="secondary" size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide the answer' : 'Show the answer'}</Button>
         {evidence && <Link className="underline hover:no-underline" to={evidence}>Look at the evidence</Link>}
+        {leaderboard && page && <Link className="underline hover:no-underline" to={page}>Walk back from one that failed</Link>}
         {worlds && <Link className="underline hover:no-underline" to={worldsOf(worlds)}>Replay it without the rule</Link>}
       </div>
     </article>

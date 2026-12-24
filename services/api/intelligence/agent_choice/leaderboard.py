@@ -1,7 +1,7 @@
 """A workspace's own agents, ranked by the share of accepted work that held, and what the work cost people.
 
 The share is adjusted for the kind of task: an agent is compared with what the workspace's share for
-the same kinds would give, and only over kinds that another agent does too. Ranges that overlap, also
+the same kinds would give, by moving its odds, and only over kinds that another agent does too. Ranges that overlap, also
 in a chain, share a rank. Below twenty comparable pieces an agent is not ranked.
 """
 from __future__ import annotations
@@ -23,8 +23,19 @@ def _range(held: int, of: int) -> tuple[float, float]:
     return (middle - reach) / (1 + z2 / of), (middle + reach) / (1 + z2 / of)
 
 
-def _clip(share: float) -> float:
-    return round(min(1.0, max(0.0, share)), 4)
+def _near(held: float, of: int) -> float:
+    """A share that is never exactly none or all, so that it has odds."""
+    return (held + 0.5) / (of + 1)
+
+
+def _odds(share: float) -> float:
+    return math.log(share / (1 - share))
+
+
+def _move(share: float, shift: float) -> float:
+    """The share with its odds moved. It stays between none and all, however far it is moved."""
+    share = min(1.0, max(0.0, share))
+    return round(share if share in (0.0, 1.0) else 1 / (1 + math.exp(-_odds(share) - shift)), 4)
 
 
 def _rank(rows: list[dict[str, Any]]) -> None:
@@ -53,7 +64,7 @@ def board(works: Iterable[Work]) -> dict[str, Any]:
             held[work.kind] += work.state == "held"
     shared = {kind for kind, agents in doers.items() if len(agents) > 1}
     total = sum(of[kind] for kind in shared)
-    overall = sum(held[kind] for kind in shared) / total if total else 0.0
+    overall = _near(sum(held[kind] for kind in shared), total)
     rows = []
     for agent, made in by_agent.items():
         states = Counter(work.state for work in made)
@@ -72,9 +83,11 @@ def board(works: Iterable[Work]) -> dict[str, Any]:
             row["reason"] = "nothing_to_compare"
         else:
             kept = sum(work.state == "held" for work in compared)
-            shift = overall - sum(held[work.kind] / of[work.kind] for work in compared) / len(compared)
+            shift = _odds(overall) - _odds(sum(_near(held[work.kind], of[work.kind]) for work in compared) / len(compared))
             low, high = _range(kept, len(compared))
-            row.update(state="ranked", adjusted=_clip(kept / len(compared) + shift), low=_clip(low + shift), high=_clip(high + shift))
+            # Moved, a clean sheet of easy work is no longer proof of a clean sheet.
+            share = _near(kept, len(compared)) if shift else kept / len(compared)
+            row.update(state="ranked", adjusted=_move(share, shift), low=_move(low, shift), high=_move(high, shift))
         rows.append(row)
     ranked = [row for row in rows if row["state"] == "ranked"]
     if len(ranked) == 1:

@@ -117,7 +117,7 @@ def test_an_echo_has_the_same_options_refusals_and_path():
     answer = echoes(facts, START, END, BOT, "d-1", run="r-1")
     assert answer["state"] == "observed"
     assert {(one["agent"], one["run"], one["work"]) for one in answer["found"]} == {("other", "r-2", "taken_back"), (BOT, "r-3", "held")}
-    assert answer["total"] == 2 and answer["counts"] == {"held": 1, "taken_back": 1, "no_verdict": 0}
+    assert answer["total"] == 2 and answer["counts"] == {"held": 1, "taken_back": 1, "failed": 0, "no_verdict": 0}
     assert answer["shape"] == {"options": ["a", "b"], "refused": [], "tried": [], "used": ["a"], "worked": True}
 
 
@@ -135,3 +135,10 @@ def test_the_list_is_cut_and_the_counts_are_not_and_order_does_not_matter():
     shuffled = facts[:]
     random.Random(1).shuffle(shuffled)
     assert echoes(shuffled, START, END, BOT, "d-1", run="r-0", limit=5) == answer
+
+
+def test_an_echo_whose_task_failed_says_so_and_does_not_wait_for_a_verdict():
+    facts = [*again(1, "a", "b"), *again(2, "a", "b"), later()]
+    failed = [*facts, fact("end-2", "agent_task_failed", 5, run="r-2", task_ref="t-1")]
+    assert [one["work"] for one in echoes(failed, START, END, BOT, "d-1", run="r-1")["found"]] == ["failed"]
+    assert echoes(facts, START, END, BOT, "d-1", run="r-1")["counts"]["no_verdict"] == 1

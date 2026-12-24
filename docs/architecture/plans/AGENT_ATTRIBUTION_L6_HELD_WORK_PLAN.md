@@ -36,7 +36,7 @@ canonical_owner: backend@aether
 
 1. **Work held** when it was accepted and no `rejected`, `reopened`, `reversed`, `refunded` or `charged_back` is recorded within seven days after its first acceptance. A partial refund counts. Work whose seven days are not over at the end of the period is left out and counted.
 2. **The kind of task** is the `taskType` or `objectiveType` that the agent reports. Without one the kind is `not recorded`, which is its own kind.
-3. **The adjustment** compares an agent with what the workspace's share for the same kinds of task would give, and moves its share by that difference. The range is a 95 percent Wilson range, moved the same way. Ranges that overlap in a chain all share a rank.
+3. **The adjustment** compares an agent with what the workspace's share for the same kinds of task would give, and moves its share by that difference in odds, so that it always stays between none and all. The range is a 95 percent Wilson range, moved the same way. Ranges that overlap in a chain all share a rank.
 4. **Our own sessions cannot be ranked.** No session file records whether work was accepted. The page says how many there are and that sessions which were not imported cannot be counted.
 5. **Effort counts five things per kind of work:** reviews, rejections, reopenings, corrections by a person, and work asked for again (a new run of the same task after it was taken back). In own sessions it counts only further requests, and says that their reason is not recorded.
 6. **An echo** has the same recorded options, the same ones refused, the same path (used, failed, switched) and the same end of that path. A decision without recorded options has no echoes.

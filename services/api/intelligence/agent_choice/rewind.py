@@ -92,13 +92,13 @@ def echoes(facts: list[AgentFact], start: Optional[str], end: Optional[str], age
         return {"state": "unknown", "reason": "options_not_recorded"}
     shape = _shape(found[0])
     same = [one for one in made if one is not found[0] and _known(one) and _shape(one) == shape]
-    states = {(work.agent, work.run, work.task): work.state for work in works(facts, start, end, earlier=earlier, as_of=as_of)}
+    states = {(work.agent, work.run, work.task): "failed" if work.end == "failed" and work.state == "not_accepted" else work.state for work in works(facts, start, end, earlier=earlier, as_of=as_of)}
     rows = []
     for envelope, _, read in same:
         ends = {states.get((by or None, name or None, task)) for by, name, task in read["tasks"]}
-        work = "taken_back" if "taken_back" in ends else "held" if ends == {"held"} else "no_verdict"
+        work = next((state for state in ("taken_back", "failed") if state in ends), "held" if ends == {"held"} else "no_verdict")
         rows.append({"decision_ref": envelope["decision_id"], "agent": read["agent"], "run": read["run"], "at": read["at"], "work": work})
     rows.sort(key=lambda row: (moment(row["at"]), row["agent"] or "", row["run"] or "", row["decision_ref"]), reverse=True)
     count = Counter(row["work"] for row in rows)
     return {"state": "observed", "shape": shape, "found": rows[:limit], "total": len(rows),
-            "counts": {name: count[name] for name in ("held", "taken_back", "no_verdict")}}
+            "counts": {name: count[name] for name in ("held", "taken_back", "failed", "no_verdict")}}

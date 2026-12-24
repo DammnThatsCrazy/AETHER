@@ -8,10 +8,12 @@ import { ENDS, fetchSessionWeather, fetchWeather, weatherOf, type Dependency, ty
 import { END_NAMES, EndWords, FrontDrawing, share } from './front';
 
 const PASSED_ON = ['kind', 'name', 'version', 'from', 'to'];
-const KIND_NAMES = { provider: 'Provider', model: 'Model', rule: 'Rule' };
+const KIND_NAMES = { provider: 'Provider', model: 'Model', rule: 'Rule', instruction: 'Instructions' };
+/** A digest names a version of a text without the text. Its first characters are enough to tell two apart. */
+const brief = (version: string) => (/^[0-9a-f]{32,}$/.test(version) ? version.slice(0, 8) : version);
 const link = 'text-text-primary underline hover:no-underline';
 
-const called = ({ name, version }: { readonly name: string; readonly version: string | null }) => (version ? `${name} ${version}` : name);
+const called = ({ name, version }: { readonly name: string; readonly version: string | null }) => (version ? `${name} ${brief(version)}` : name);
 const some = (names: readonly string[], total: number, shown = 3) =>
   `${names.slice(0, shown).join(', ')}${total > shown ? ` and ${total - Math.min(shown, names.length)} more` : ''}`;
 
@@ -26,7 +28,7 @@ export function AgentWeather() {
       <header>
         <h1 className="text-lg font-semibold">Agent Weather</h1>
         <p className="text-text-secondary">
-          What agents&apos; tasks shared: a provider, a model or a rule. A task that used it was exposed to it. It does not say why a task ended as it did.
+          What agents&apos; tasks shared: a provider, a model, a rule or instructions. A task that used it was exposed to it. It does not say why a task ended as it did.
           This is reported by the agents. Aether did not verify it.
         </p>
       </header>
@@ -51,7 +53,7 @@ function Agents() {
   }
   if (data === 'not_allowed') return <EmptyState title="Nothing here for this account" description="You may not see the agents of this workspace, or no agent is connected." />;
   if (!data.front && !data.source_truncated && !data.changes_total && !data.now_total) {
-    return <EmptyState title="No agent names a provider, model or rule in this period" description="Something appears here once an agent reports what it used." />;
+    return <EmptyState title="No agent names a provider, model, rule or instructions in this period" description="Something appears here once an agent reports what it used." />;
   }
   return (
     <>
@@ -99,7 +101,7 @@ function Changes({ data }: { readonly data: Weather }) {
             <>
               <Named of={row} />
               <span className="block text-text-secondary">
-                {KIND_NAMES[row.kind]}{row.kind !== 'model' && `. ${row.previous ? `After ${row.previous}` : 'No earlier version on record'}`}
+                {KIND_NAMES[row.kind]}{row.kind !== 'model' && `. ${row.previous ? `After ${brief(row.previous)}` : 'No earlier version on record'}`}
               </span>
               <Narrow>{plural(row.agents, 'agent', 'agents')}</Narrow>
             </>
@@ -139,7 +141,7 @@ function OneChange({ front, asked, loose }: { readonly front: NonNullable<Weathe
       </div>
       <p>
         {plural(exposed.tasks, 'task', 'tasks')} by {plural(exposed.agents, 'agent', 'agents')} used it{front.before === 'no' ? <>, first on <When at={front.first_seen} />.</> : `. ${IN_USE[front.before]}`}
-        {front.kind !== 'model' && (front.version === null ? ' Its version is not recorded, so this may not be a change.' : front.previous ? ` The version before was ${front.previous}.` : ' No earlier version is on record here, so this may not be a change.')}
+        {front.kind !== 'model' && (front.version === null ? ' Its version is not recorded, so this may not be a change.' : front.previous ? ` The version before was ${brief(front.previous)}.` : ' No earlier version is on record here, so this may not be a change.')}
       </p>
       <FrontDrawing tasks={exposed.list} />
       <Compared front={front} />
@@ -261,7 +263,7 @@ function Sessions({ data }: { readonly data: SessionWeather }) {
         columns={[
           { key: 'name', header: 'What', render: row => (
             <span className="break-all">{called({ ...row, name: row.kind === 'program' ? productName(row.name) : row.name })}
-              {row.kind === 'program' && !row.version && <span className="block text-text-secondary">Version not recorded</span>}</span>
+              {row.kind !== 'model' && !row.version && <span className="block text-text-secondary">Version not recorded</span>}</span>
           ) },
           { key: 'sessions', header: 'Sessions', className: 'tabular-nums', render: row => `${row.sessions}${row.not_ended ? `, ${row.not_ended} without an end` : ''}` },
           { key: 'failed', header: 'Failed tool calls', className: 'tabular-nums', render: row => `${row.failed_calls} of ${row.calls}` },
@@ -270,6 +272,7 @@ function Sessions({ data }: { readonly data: SessionWeather }) {
         data={data.dependencies}
         keyExtractor={row => JSON.stringify([row.kind, row.name, row.version])}
       />
+      {data.instructions_not_recorded > 0 && <p className="text-text-secondary">{data.instructions_not_recorded} of these sessions {data.instructions_not_recorded === 1 ? 'does' : 'do'} not say which instructions the agent had.</p>}
       {gaps.length > 0 && (
         <details>
           <summary className="cursor-pointer">Not recorded in these sessions</summary>

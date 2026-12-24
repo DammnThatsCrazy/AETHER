@@ -21,6 +21,8 @@ const summarySchema = z.object({
   tools: countedSchema,
   programs: countedSchema,
   models: z.array(z.string()),
+  /** Which instruction files the agent had, by digest and never their text. Null: the file does not say. */
+  instructions: z.array(z.object({ name: z.string(), digest: z.string().nullable() })).nullish(),
   failures: z.number(),
   after_failure: z.object({ same_tool: z.number(), other_tool: z.number() }),
   permission_denied: z.number(),

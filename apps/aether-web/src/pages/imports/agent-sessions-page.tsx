@@ -89,6 +89,9 @@ function Facts({ summary, time }: { readonly summary: SessionSummary; readonly t
       <Fact label="Tools used">{listed(summary.tools)}</Fact>
       <Fact label="Programs run">{listed(summary.programs)}</Fact>
       <Fact label="Models">{summary.models.join(', ') || 'None named'}</Fact>
+      <Fact label="Instruction files">
+        {summary.instructions ? summary.instructions.map(({ name, digest }) => `${name} ${digest?.slice(0, 8) ?? '(could not be read)'}`).join(', ') || 'None' : 'Not recorded'}
+      </Fact>
       <Fact label="Failed calls">
         {summary.failures === 0 ? 'None' : `${summary.failures}; next used the same tool ${next.same_tool}, another tool ${next.other_tool}`}
       </Fact>

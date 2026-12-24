@@ -175,3 +175,10 @@ def test_the_seven_days_end_by_the_clock_and_not_by_the_next_event():
     quiet = Record().job("a", "1", accepted=1)
     states = [work.state for at in ("2026-03-08T00:00:00Z", "2026-03-10T00:00:00Z", None) for work in quiet.works(as_of=at)]
     assert states == ["not_over", "held", "not_over"]
+
+
+def test_an_adjusted_share_never_says_that_all_held_when_some_came_back():
+    record = Record().jobs("good", 33, 3, "hard").jobs("poor", 14, 22, "hard").jobs("poor", 30, 0, "easy").jobs("third", 30, 0, "easy").later()
+    good, third = record.board()["good"], record.board()["third"]
+    assert good["adjusted"] < 0.995 and good["low"] < good["adjusted"] < good["high"] < 1
+    assert good["adjusted"] > good["share"] and third["low"] < third["adjusted"] < 1

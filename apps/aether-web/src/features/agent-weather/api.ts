@@ -4,7 +4,7 @@ import { allowed } from '../ghost-market/api';
 
 export const ENDS = ['finished', 'recovered', 'failed', 'stalled', 'open'] as const;
 export type End = (typeof ENDS)[number];
-const kind = z.enum(['provider', 'model', 'rule']);
+const kind = z.enum(['provider', 'model', 'rule', 'instruction']);
 const dependency = z.object({ kind, name: z.string(), version: z.string().nullable() });
 const ends = z.object({ finished: z.number(), recovered: z.number(), failed: z.number(), stalled: z.number(), open: z.number() });
 const gaps = z.array(z.object({ kind: z.string(), count: z.number() }));
@@ -38,9 +38,9 @@ const weatherSchema = z.object({
   ]).nullable(),
 });
 const sessionsSchema = z.object({
-  sessions: z.number(), more: z.boolean(), gaps,
+  sessions: z.number(), more: z.boolean(), gaps, instructions_not_recorded: z.number(),
   dependencies: z.array(z.object({
-    kind: z.enum(['program', 'model']), name: z.string(), version: z.string().nullable(), sessions: z.number(), not_ended: z.number(),
+    kind: z.enum(['program', 'model', 'instruction']), name: z.string(), version: z.string().nullable(), sessions: z.number(), not_ended: z.number(),
     calls: z.number(), failed_calls: z.number(), first_seen: z.string(), last_seen: z.string(),
   })),
 });
