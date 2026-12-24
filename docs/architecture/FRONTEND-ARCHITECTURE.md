@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:a83533dd3a1231318e88793ee548dfc21e1e61b93c28d425672657d1c435a4ba"
+  "apps/aether-web/src/": "sha256:316224656f8eb8ae41a57a50ab5ab3d40154ff546c600bea82bdd8b369c4929f"
   "apps/kyber-web/src/": "sha256:f877ff74bb6f59f230d7dd10b3077745c21315a462576859cc85e3c838240124"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
@@ -1035,7 +1035,7 @@ Every Profile360 panel maps to a backend sub-resource endpoint. The frontend bin
 | Protocol metrics | `GET /v1/profile/{id}/protocol-metrics` | Yes |
 | Governance activity | `GET /v1/profile/{id}/governance-activity` | Yes |
 | Intelligence | `GET /v1/profile/{id}/intelligence` | No |
-| Geographic summary | `GET /v1/geo/summary` | Yes |
+| Geographic summary (shares of the distinct people in a place; location kinds named; Current / Seen in period; unevaluated metrics shown as such) | `GET /v1/geo/summary` | Yes |
 | Path query | `POST /v1/graph/paths` | No |
 | Node expansion | `POST /v1/graph/paths/expand` | No |
 | Path explanation | `POST /v1/graph/paths/explain` | No |

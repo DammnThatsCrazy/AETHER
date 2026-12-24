@@ -50,7 +50,7 @@ source_hashes:
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:8fa7969984d16024e305551e5902dbf62f41fd6fc0e395109790536e8c11db66"
-  "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
+  "services/api/graph/": "sha256:128a90ccc1badf8b3c0c5341fd7232b1c7208613ad0f8ef42526220c7373e591"
   "services/api/identity/": "sha256:730e0a3ef312c40bec95273e4e02d449896aa2d5b795f9cc3c60864180bcd47c"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:37d2d3c96e23dfc88a000f70fa61e934de3594fffb6b97b9e4728376fcd985b1"
@@ -2968,7 +2968,8 @@ slot cites the conversion id, never the amount, which stays with Economic360.
 A recorded network-egress place on a datacenter network (datacenter
 likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
-residential networks produce nothing. The signal id includes that event, so a
+residential networks produce nothing, and neither does an event an agent sent
+for the person (its datacenter is the agent's infrastructure). The signal id includes that event, so a
 second place on the same network class never replaces the first place's signal.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
@@ -4652,8 +4653,8 @@ is refused, does not hide the same place on that person's next event.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/geo/summary?level=&geo_id=&window=&role=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city`; `geo_id` (a `geo:` place id) is required below `global`. Returns `entity_count` (number or `suppressed`), `children` (only buckets at or above `k`), `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
-| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&limit=&offset=` | `read`. Subjects located in one place. `total` is `suppressed` and the list is empty when the place is below `k`. |
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&basis=&limit=&offset=` | `read`. Subjects with a location association in one place, each with `association_roles` and `last_recorded_at`. `total` is `suppressed` and the list is empty when the place is below `k`. |
 | GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
 | POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
