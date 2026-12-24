@@ -23,9 +23,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:d1bac90a7dd644f3bcd3154a8cc3b490c568f583fe2f31b94001d90d4a080996"
+  "apps/aether-web/": "sha256:f8317ff7485586b3005f756efcf989edb57f00bdbd0b69b636727509225b4116"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:77f57ee1ef3512a6965575d56740660b71709c2327722e6a3af0913da36f43a9"
+  "apps/kyber-web/": "sha256:bc44376b2274884bc284f3efec12e9732f25492d7ddc1da153ea6027ea9de619"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -100,7 +100,9 @@ The Agent economics page and its panels (`features/agent-economics/`) read
 `/v1/work-evidence/economics/*`. The server classifies every amount and decides
 each answer. The client adds whole periods of one unit for the agent panel and
 draws the rest as returned. `unknown` keeps its own label and is never shown as
-zero or as a pass. Samples carry a notice on every tab. The Kyber agent telemetry
+zero or as a pass. Samples carry a notice on every tab. The Add records
+tab shows the server's dry run first, with every skipped source and unreadable row,
+and stores only on a second click. The Kyber agent telemetry
 page reads `/diagnostics` for the open tenant, which holds counts and codes only.
 Nothing is read while `agent_economics_enabled` is off.
 
