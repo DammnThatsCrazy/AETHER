@@ -126,17 +126,17 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/profile360/:type/:id` | Profile360 and evidence | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/command` | workers, runs, alerts, kill switch | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/diagnostics` | queues and dependencies | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/review` | review batches | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/review/:batchId` | review batch detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/review` | review batches | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
+| `/review/:batchId` | review batch detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/lab` | observed experiments | no | I | — | — | — | I | gap |
-| `/tenants` | tenant fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/tenants/:tenantId` | tenant detail, keys, billing, usage | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/tenants` | tenant fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
+| `/tenants/:tenantId` | tenant detail, keys, billing, usage | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/imports` | import operations | yes | I | A | A | A | I | `imports-ops-page.test.tsx` |
 | `/imports/:importId` | import operation detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/ingestion-ops` | ingestion observability, /v1/health/pipeline, SDK fleet + version tiers, replay (Kyber operator, default-OFF flag) | no | I | A | I | I | A | `ingestion-ops-page.test.tsx` |
 | `/implementation` | implementation readiness | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
 | `/implementation/:tenantId` | tenant implementation | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
-| `/cis` | CIS health, mutation, drift | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/cis` | CIS health, mutation, drift | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/cis/forensics/:nodeId` | CIS node forensics | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/investigations` | investigations | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/investigations/:caseId` | investigation detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |

@@ -212,7 +212,10 @@ check it enforces the declared capability:
 
 Denials use the distinct code `ROUTE_POLICY_KYBER_CAPABILITY_REQUIRED`
 (separate from `ROUTE_POLICY_KYBER_OPERATOR_REQUIRED`, so the two failure modes
-are distinguishable in logs and dashboards). This is what carries capability
+are distinguishable in logs and dashboards). When a fresh step-up is all that is
+missing, the refusal says so instead ("A fresh step-up is required for this
+change", `denial_reason: step_up_required`), and Kyber offers the sign-in beside
+the control. This is what carries capability
 authority to ~158 existing `require_kyber_operator` call sites without editing
 them.
 

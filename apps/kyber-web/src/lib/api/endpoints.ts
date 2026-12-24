@@ -27,6 +27,34 @@ const kyberTenantPath = (tenantId: string, ...parts: string[]) =>
 // ─── Common primitives ───────────────────────────────────────────────────────
 const unknownSchema = z.unknown();
 
+const agentReviewsSchema = z.object({
+  total: z.number(),
+  batches: z.array(z.object({
+    batch_id: z.string(),
+    objective_id: z.string().nullish(),
+    status: z.string(),
+    created_at: z.string(),
+    reviewed_by: z.string().nullish(),
+    review_notes: z.string().nullish(),
+    mutations: z.array(z.object({
+      mutation_id: z.string(),
+      mutation_class: z.number(),
+      operation: z.string(),
+      status: z.string(),
+      target: z.record(z.unknown()),
+      diff: z.record(z.unknown()),
+    })),
+  })),
+});
+export type AgentReviewBatch = z.infer<typeof agentReviewsSchema>['batches'][number];
+
+/** `commit` is null when approving wrote nothing; `commit_blocked` then says why. */
+const agentReviewApprovalSchema = z.object({
+  commit: z.object({ results: z.array(z.object({ mutation_id: z.string(), status: z.string() })) }).nullable(),
+  commit_blocked: z.string().nullable(),
+});
+export type AgentReviewApproval = z.infer<typeof agentReviewApprovalSchema>;
+
 const demoSeedStatusSchema = z.object({
   seeded: z.boolean(),
   is_demo_tenant: z.boolean(),
@@ -739,14 +767,14 @@ export const api = {
     dispatch: (objectiveId: string, controller = 'nous') =>
       restClient.post('/v1/agent/dispatch', wrap(unknownSchema), { objective_id: objectiveId, controller }).then(r => r.data),
 
-    reviewBatches: (status?: string, limit = 100) =>
-      restClient.get(`/v1/agent/review-batches${buildQS({ status, limit })}`, wrap(unknownSchema)).then(r => r.data),
+    reviewBatches: (tenantId: string, params: { limit: number; offset: number } | { batch_id: string }) =>
+      restClient.get(`${kyberTenantPath(tenantId, 'agent-reviews')}${buildQS({ ...params })}`, wrap(agentReviewsSchema)).then(r => r.data),
 
-    approveReviewBatch: (batchId: string, notes = '') =>
-      restClient.post(`/v1/agent/review-batches/${batchId}/approve`, wrap(unknownSchema), { notes }).then(r => r.data),
+    approveReviewBatch: (tenantId: string, batchId: string, reason: string) =>
+      restClient.post(kyberTenantPath(tenantId, 'agent-reviews', batchId, 'approve'), wrap(agentReviewApprovalSchema), { reason }).then(r => r.data),
 
-    rejectReviewBatch: (batchId: string, notes = '') =>
-      restClient.post(`/v1/agent/review-batches/${batchId}/reject`, wrap(unknownSchema), { notes }).then(r => r.data),
+    rejectReviewBatch: (tenantId: string, batchId: string, reason: string) =>
+      restClient.post(kyberTenantPath(tenantId, 'agent-reviews', batchId, 'reject'), wrap(unknownSchema), { reason }).then(r => r.data),
 
     events: (params?: { objectiveId?: string; limit?: number }) =>
       restClient.get(`/v1/agent/events${buildQS({ objective_id: params?.objectiveId, limit: params?.limit })}`, wrap(unknownSchema)).then(r => r.data),
@@ -1837,7 +1865,7 @@ export const api = {
       list: (params?: { limit?: number; offset?: number; plan?: string; status?: string }) =>
         restClient.get(`/v1/admin/tenants${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data as { tenants: unknown[]; total: number }),
       create: (tenant: { name: string; plan: string; contact_email: string; settings?: Record<string, unknown> }) =>
-        restClient.post('/v1/admin/tenants', wrap(unknownSchema), tenant).then(r => r.data),
+        restClient.post('/v1/admin/tenants', wrap(z.object({ id: z.string() })), tenant).then(r => r.data),
       get: (tenantId: string) =>
         restClient.get(`/v1/admin/tenants/${tenantId}`, wrap(unknownSchema)).then(r => r.data),
       update: (tenantId: string, updates: Record<string, unknown>) =>
@@ -1849,7 +1877,7 @@ export const api = {
     },
     apiKeys: {
       create: (tenantId: string, key: { name: string; scopes?: string[] }) =>
-        restClient.post(`/v1/admin/tenants/${tenantId}/api-keys`, wrap(unknownSchema), key).then(r => r.data),
+        restClient.post(`/v1/admin/tenants/${tenantId}/api-keys`, wrap(z.object({ api_key: z.string() })), key).then(r => r.data),
       list: (tenantId: string) =>
         restClient.get(`/v1/admin/tenants/${tenantId}/api-keys`, wrap(z.array(unknownSchema))).then(r => r.data),
       revoke: (keyId: string) =>
@@ -2602,17 +2630,14 @@ export const api = {
     getGlobalHealth: () =>
       restClient.get('/v1/cis/health/global', wrap(unknownSchema)).then(r => r.data),
 
-    getMutations: (params?: { status?: string; agent_id?: string; risk_band?: string; limit?: number; offset?: number }) =>
-      restClient.get(`/v1/cis/mutations${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+    getMutations: (tenantId: string, params?: { status?: string; limit?: number; offset?: number }) =>
+      restClient.get(`${kyberTenantPath(tenantId, 'held-changes')}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
-    getMutation: (mutationId: string) =>
-      restClient.get(`/v1/cis/mutations/${mutationId}`, wrap(unknownSchema)).then(r => r.data),
+    quarantineMutation: (tenantId: string, mutationId: string, reason: string) =>
+      restClient.post(kyberTenantPath(tenantId, 'held-changes', mutationId, 'quarantine'), wrap(unknownSchema), { reason }).then(r => r.data),
 
-    quarantineMutation: (mutationId: string, reason?: string) =>
-      restClient.post(`/v1/cis/mutations/${mutationId}/quarantine`, wrap(unknownSchema), { reason }),
-
-    approveMutation: (mutationId: string, reason?: string) =>
-      restClient.post(`/v1/cis/mutations/${mutationId}/approve`, wrap(unknownSchema), { reason }),
+    approveMutation: (tenantId: string, mutationId: string, reason: string) =>
+      restClient.post(kyberTenantPath(tenantId, 'held-changes', mutationId, 'approve'), wrap(unknownSchema), { reason }).then(r => r.data),
 
     getContamination: () =>
       restClient.get('/v1/cis/contamination', wrap(unknownSchema)).then(r => r.data),

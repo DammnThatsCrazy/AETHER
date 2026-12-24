@@ -24,16 +24,7 @@ vi.mock('@kyber/lib/env', async (importOriginal) => {
 // Backend-shaped principal: capabilities and ceilings come from the server,
 // never from a decoded token.
 const authState = vi.hoisted(() => ({
-  capabilities: [
-    'kyber.approvals.decide',
-    'kyber.controller.intervene',
-    'kyber.command.dispatch',
-    'kyber.diagnostics.run',
-    'kyber.diagnostics.read',
-    'kyber.action.revert',
-    'kyber.notes.write',
-    'kyber.export.create',
-  ] as string[],
+  capabilities: ['kyber.platform.health.read'] as string[],
 }));
 
 vi.mock('@kyber/features/auth', () => ({
@@ -144,16 +135,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 beforeEach(() => {
-  authState.capabilities = [
-    'kyber.approvals.decide',
-    'kyber.controller.intervene',
-    'kyber.command.dispatch',
-    'kyber.diagnostics.run',
-    'kyber.diagnostics.read',
-    'kyber.action.revert',
-    'kyber.notes.write',
-    'kyber.export.create',
-  ];
+  authState.capabilities = ['kyber.platform.health.read'];
   requestLog.fleetHealth = 0;
   requestLog.reviewQueue = 0;
 });
@@ -249,11 +231,11 @@ describe('Kyber Semantic Operations page', () => {
     );
   });
 
-  it('gates the page behind operator approval permissions and never fetches when denied', async () => {
+  it('gates the page behind platform health access and never fetches when denied', async () => {
     authState.capabilities = [];
     renderPage();
     await waitFor(() =>
-      expect(screen.getByText('Operator approval permissions required')).toBeInTheDocument(),
+      expect(screen.getByText('Platform health access required')).toBeInTheDocument(),
     );
     expect(screen.queryByText('Enabled tenants')).toBeNull();
     expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();

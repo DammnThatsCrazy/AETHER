@@ -240,6 +240,7 @@ async def commit_approved_mutations(
     gateway = GraphMutationGateway(graph_client=client)
     validator = GraphWriteValidator()
     results: list[dict[str, Any]] = []
+    still_held = False
 
     for mutation_id in batch.get("mutation_ids", []):
         mutation = await repo.staged_mutations.get(mutation_id)
@@ -253,6 +254,7 @@ async def commit_approved_mutations(
         if status != "approved":
             # rejected / staged / rolled_back / quarantined mutations never
             # commit from here — approval is per-mutation, not just per-batch.
+            still_held = still_held or status == "quarantined"
             results.append(_result(mutation_id, "skipped_not_approved", f"status={status}"))
             continue
 
@@ -459,7 +461,8 @@ async def commit_approved_mutations(
         # Expired/changed approval, a stale version, or a stop part-way through.
         "blocked": sum(1 for r in results if r["status"] in _blocked_statuses),
     }
-    clean = counts["quarantined"] == 0 and counts["failed"] == 0 and counts["blocked"] == 0
+    # A batch that still holds a quarantined change is not a written batch.
+    clean = not still_held and counts["quarantined"] == 0 and counts["failed"] == 0 and counts["blocked"] == 0
     batch_status = "committed" if clean else "quarantined"
     batch["status"] = batch_status
     batch["updated_at"] = utc_now()

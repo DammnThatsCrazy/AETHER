@@ -8,7 +8,7 @@
 
 import { useCallback, useState } from 'react';
 import { Badge, Button, DataTable } from '@aether/ui';
-import { buildGoogleStepUpUrl } from '@kyber/features/auth';
+import { ActionError } from '@kyber/features/auth';
 import {
   createAgentKey,
   decideAgentAction,
@@ -75,7 +75,6 @@ export function PlatformAgentPage() {
 
   const { waiting, past } = actions.data ?? { waiting: [], past: [] };
   const live = (keys.data ?? []).filter((k) => !k.revoked_at);
-  const needsSignIn = error !== null && /step-up/i.test(error);
 
   return (
     <SecurityPageShell
@@ -87,16 +86,7 @@ export function PlatformAgentPage() {
         </Button>
       }
     >
-      {error !== null && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-xs text-danger">
-          <span>{needsSignIn ? 'Sign in with Google again to confirm it is you, then try once more.' : error}</span>
-          {needsSignIn && (
-            <Button size="sm" onClick={() => window.location.assign(buildGoogleStepUpUrl('/platform-agent'))}>
-              Confirm it is me
-            </Button>
-          )}
-        </div>
-      )}
+      <ActionError message={error} />
 
       <AsyncSection
         isLoading={actions.isLoading && actions.data === null}

@@ -25,7 +25,7 @@ reviewed_source_commits:
 source_hashes:
   "apps/aether-web/": "sha256:a8ae5a180d95ab846145bc2952bcd4dbe2fc05f580dce4eb12ecaf2a87cd4a02"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:d2795b0658003f666798530b405bf399e8f3b07421b18e044ae28be0395cc02a"
+  "apps/kyber-web/": "sha256:de60c0b66c8db337709b9c93992193e88da32772d386a5d393ae168849b7d45b"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -187,6 +187,10 @@ after it, so totals never mix two snapshots), and tool names are shown as what e
 reported about itself.
 
 Kyber's Agent Lineage page renders the lineage fleet and investigation cases as returned: a failed reconcile shows its error, a hypothesis shows the engine's state beside any reviewer conclusion, and a conclusion is labelled with its reviewer, never shown as verified attribution.
+
+Kyber's Review page (`/review`) renders the opened tenant's agent review batches
+as returned, with every proposed change. After an approval it reports the
+server's per-change commit results, or that nothing was written and why.
 
 Kyber's Graph History page (`/graph-history`) renders `GET /v1/kyber/graph-history`
 and the tenant read as returned: pass / fail, readiness and blocking reasons are

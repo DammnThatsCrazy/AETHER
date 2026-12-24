@@ -56,21 +56,30 @@ export function useTenantInvoices(tenantId: string) {
   });
 }
 
-export function useProvisionKey() {
+export function useCreateTenant() {
   return useMutation({
-    mutationFn: ({ tenantId, name, scopes }: { tenantId: string; name: string; scopes?: string[] }) =>
-      api.admin.apiKeys.create(tenantId, scopes ? { name, scopes } : { name }),
+    mutationFn: (tenant: { name: string; contact_email: string; plan: string }) => api.admin.tenants.create(tenant),
   });
 }
 
-export function useRevokeKey() {
+/** Resolves to the new key, which the server shows only this once. */
+export function useProvisionKey(tenantId: string) {
+  return useMutation({
+    mutationFn: (name: string) => api.admin.apiKeys.create(tenantId, { name }),
+    invalidateKeys: [`admin:tenant:${tenantId}:api-keys`],
+  });
+}
+
+export function useRevokeKey(tenantId: string) {
   return useMutation({
     mutationFn: (keyId: string) => api.admin.apiKeys.revoke(keyId),
+    invalidateKeys: [`admin:tenant:${tenantId}:api-keys`],
   });
 }
 
-export function useDeactivateTenant() {
+export function useDeactivateTenant(tenantId: string) {
   return useMutation({
-    mutationFn: (tenantId: string) => api.admin.tenants.deactivate(tenantId),
+    mutationFn: (_: void) => api.admin.tenants.deactivate(tenantId),
+    invalidateKeys: [`admin:tenant:${tenantId}`],
   });
 }

@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:7c0db6007c37004581e196027c738117a65c4b8b8b7b35d11bfbe1d59741dadf"
+  "services/api/actions/": "sha256:73202ec2bbfb78bd5da0e79e7a0540eccbe34ed3b2a5c05dd361dae54d24ef58"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:8572254e2b8706fba2fc75d718d661de5f1ca8635677d723b09111528f14e1fd"
+  "services/api/governance/": "sha256:6fb0485c2d4c807f7be6ad4d356401704d5e18c72c973dd84d1fe91b3b0722f7"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:1792a60749e2432b6d7c9c7a0bd7c2e313728eb660ce737292b04d3ed9d69e62"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:4b8d68e5d92a4857469a7add9053cbefd0355dcf788475bdb6cb2afb98aa947f"
+  "services/api/intelligence/": "sha256:37d2d3c96e23dfc88a000f70fa61e934de3594fffb6b97b9e4728376fcd985b1"
   "services/api/journeys/": "sha256:5a6f7b5c1f2c3083f3209414baef2dbe2314ac68e0f72e08bcc7fd02085731f6"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
@@ -483,6 +483,7 @@ operators can verify cleanup.
 |---|---|---|
 | `/v1/admin/tenants/{tenant_id}/deactivate` | POST | Soft-deactivate tenant (suspends new requests; preserves data) |
 | `/v1/admin/tenants/{tenant_id}` | DELETE | Hard-delete tenant (GDPR; cascading) |
+| `/v1/admin/api-keys/{key_id}` | DELETE | Revoke one tenant API key (platform operator). The cached key is dropped with the row, so it stops working at once; an unknown key is a 404 |
 
 ### SDK utilities (`/sdk/*`, API key required)
 
@@ -5621,7 +5622,7 @@ Discovers patterns nobody defined in advance from raw and semi-structured eviden
 - `POST /v1/intelligence/patterns/{id}/review` — `write`. `{verdict: valid|malicious|benign|duplicate|unresolved, reason (>=10 chars), duplicate_of?}`. Recorded as analyst feedback that calibrates the kind and, with five or more verdicts, tunes its detector threshold. A `duplicate` verdict merges the pattern into `duplicate_of`.
 - `POST /v1/intelligence/patterns/{id}/promote` — `admin`. Only from `confirmed_valid` / `confirmed_malicious` with unchanged evidence. On an already-promoted pattern it makes no second transition and re-runs only incomplete risk or graph projections (`promotion.projection_retries`). Writes `attributed` Risk360 signals for canonical, consented subjects (others reported as `unresolved_subject` / `consent_withheld`) and a governed `RiskCluster` vertex with `MEMBER_OF_CLUSTER` edges for those subjects (`AETHER_PATTERN_RISK_PROMOTION_ENABLED`, `AETHER_PATTERN_GRAPH_PROMOTION_ENABLED`).
 - `POST /v1/intelligence/patterns/{id}/deprecate` — `write`. A promoted pattern's graph memberships are soft-revoked; its Risk360 signals remain.
-- Kyber operator routes `GET /v1/kyber/patterns/queue` (the surfaced feed unless `status` is given), `GET /v1/kyber/patterns/stats`, `GET /v1/kyber/patterns/whats-new`, `POST /v1/kyber/patterns/whats-new/seen`, `GET /v1/kyber/patterns/{id}`, `GET /v1/kyber/patterns/{id}/graph`, `POST /v1/kyber/patterns/runs`, `POST /v1/kyber/patterns/{id}/review|curate|promote|deprecate` take `tenant_id` as a query parameter and record the operator as `kyber:<actor>` in review history.
+- Kyber operator routes `GET /v1/kyber/patterns/queue` (the surfaced feed unless `status` is given), `GET /v1/kyber/patterns/stats`, `GET /v1/kyber/patterns/whats-new`, `POST /v1/kyber/patterns/whats-new/seen`, `GET /v1/kyber/patterns/{id}`, `GET /v1/kyber/patterns/{id}/graph`, `POST /v1/kyber/patterns/runs`, `POST /v1/kyber/patterns/{id}/review|curate|promote|deprecate` take `tenant_id` as a query parameter and record the operator as `kyber:<actor>` in review history. The tenant must be the one named by the operator's open access scope (403 otherwise).
 - Durable job `pattern_discovery.run` (enqueued per tenant by the `pattern_discovery_sweep` worker when `PATTERN_DISCOVERY_SCHEDULER_ENABLED`, default on) runs one pass with the configured window. A pass that surfaces high or critical patterns raises one in-app notification per tenant per day (`AETHER_PATTERN_NOTIFICATIONS_ENABLED`).
 
 ## Agentic Observability Layer

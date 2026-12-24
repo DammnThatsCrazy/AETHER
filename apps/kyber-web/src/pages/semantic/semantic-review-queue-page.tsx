@@ -227,11 +227,11 @@ export function SemanticReviewQueuePage() {
   return (
     <PageWrapper title="Semantic Operations" subtitle={SEMANTIC_COPY}>
       <PermissionGate
-        requires="canApprove"
+        capability="kyber.platform.health.read"
         fallback={
           <EmptyState
-            title="Operator approval permissions required"
-            description="The semantic review queue is restricted to operators with approval permissions."
+            title="Platform health access required"
+            description="Your Kyber role does not include reading platform health, which this page shows."
           />
         }
       >

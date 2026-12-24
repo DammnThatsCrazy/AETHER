@@ -41,6 +41,8 @@ export {
   ActiveScopeBanner,
 } from './session-banners';
 
+export { ActionError } from './action-error';
+
 export {
   fetchPrincipal,
   fetchSession,

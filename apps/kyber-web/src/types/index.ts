@@ -6,6 +6,5 @@ export * from './controllers';
 export * from './notifications';
 export * from './events';
 export * from './graph';
-export * from './review';
 export * from './health';
 export * from './profile360';

@@ -1,29 +1,25 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSelectedTenant } from '@kyber/features/tenant-switcher/selected-tenant';
 import { PatternDiscoveryPage } from '@kyber/pages/pattern-discovery';
 
 const authState = vi.hoisted(() => ({
-  capabilities: ['kyber.approvals.decide', 'kyber.diagnostics.read'] as string[],
+  capabilities: [] as string[],
 }));
+const ANALYST = [
+  'kyber.tenant.mirror.read', 'kyber.incident.manage', 'kyber.command.recompute', 'kyber.command.rebuild',
+];
 
-vi.mock('@kyber/features/auth', () => ({
+vi.mock('@kyber/features/auth', async (original) => ({
+  ...(await original<typeof import('@kyber/features/auth')>()),
+  useKyberScope: () => ({ tenantId: 'tenant-pd' }),
   useAuth: () => ({
-    status: 'authenticated' as const,
     isAuthenticated: true,
-    isLoading: false,
-    error: null,
-    session: null,
-    lastSyncedAt: Date.now(),
     principal: {
-      operator_id: 'op_001', email: 'operator@aether.dev', display_name: 'Operator',
-      employment_status: 'active', environment: 'local', session_id: 'sess_001', session_status: 'active',
-      authentication_strength: 'device_bound', device_id: 'dev_001', device_approval_state: 'approved',
-      role_template_ids: ['kyber.role.engineering'], capabilities: authState.capabilities,
-      max_disclosure: 5, max_action_class: 5, presence_expires_at: null, authority_expires_at: null,
-      idle_expires_at: null, step_up_expires_at: null, active_scope: null, may_approve_devices: true,
+      role_template_ids: ['operations_command'], capabilities: authState.capabilities,
+      max_disclosure: 5, max_action_class: 5,
     },
-    login: vi.fn(), logout: vi.fn(), refresh: vi.fn(),
   }),
 }));
 
@@ -91,6 +87,8 @@ vi.mock('@kyber/lib/api', () => ({ api: { admin: { kyber: api } } }));
 describe('Pattern Discovery queue', () => {
   beforeEach(() => {
     Object.values(api).forEach(fn => fn.mockReset());
+    authState.capabilities = ANALYST;
+    setSelectedTenant('tenant-pd');
     api.patternQueue.mockResolvedValue({ items: [SUMMARY], count: 1, total: 1 });
     api.patternDetail.mockResolvedValue(DETAIL);
     api.reviewPattern.mockResolvedValue({ ...DETAIL, status: 'confirmed_malicious' });
@@ -104,6 +102,7 @@ describe('Pattern Discovery queue', () => {
   });
 
   it('asks for a tenant before loading anything', () => {
+    setSelectedTenant(null);
     render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
     expect(screen.getByText('Choose a tenant')).toBeInTheDocument();
     expect(api.patternQueue).not.toHaveBeenCalled();
@@ -111,8 +110,6 @@ describe('Pattern Discovery queue', () => {
 
   it('opens the queue, shows evidence and competing explanations, and records a verdict', async () => {
     render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Tenant ID'), { target: { value: 'tenant-pd' } });
-    fireEvent.click(screen.getByText('Open feed'));
     await waitFor(() => expect(api.patternQueue).toHaveBeenCalledWith('tenant-pd', { status: undefined, kind: undefined, limit: 100 }));
     fireEvent.click((await screen.findAllByText(SUMMARY.title))[0]!);
     await waitFor(() => expect(api.patternDetail).toHaveBeenCalledWith('tenant-pd', SUMMARY.pattern_id));
@@ -133,8 +130,6 @@ describe('Pattern Discovery queue', () => {
 
   async function openQueue() {
     render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Tenant ID'), { target: { value: 'tenant-pd' } });
-    fireEvent.click(screen.getByText('Open feed'));
   }
 
   it('shows loading while the queue is pending', async () => {
@@ -156,22 +151,25 @@ describe('Pattern Discovery queue', () => {
     expect(screen.getByText('operator gate closed')).toBeInTheDocument();
   });
 
-  it('refuses operators without approval permission', () => {
-    const saved = [...authState.capabilities];
-    authState.capabilities.splice(0, authState.capabilities.length, 'kyber.diagnostics.read');
-    try {
-      render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
-      expect(screen.getByText('Operator approval permissions required')).toBeInTheDocument();
-      expect(screen.queryByLabelText('Tenant ID')).not.toBeInTheDocument();
-    } finally {
-      authState.capabilities.splice(0, authState.capabilities.length, ...saved);
-    }
+  it('refuses a role that cannot read tenant records', () => {
+    authState.capabilities = ['kyber.platform.health.read'];
+    render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
+    expect(screen.getByText('Tenant record access required')).toBeInTheDocument();
+    expect(api.patternQueue).not.toHaveBeenCalled();
+  });
+
+  it('lets a reader read a pattern without the controls that change it', async () => {
+    authState.capabilities = ['kyber.tenant.mirror.read'];
+    render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
+    fireEvent.click((await screen.findAllByText(SUMMARY.title))[0]!);
+    expect(await screen.findByText(/One upstream cause/)).toBeInTheDocument();
+    expect(screen.queryByText('Promote to risk')).not.toBeInTheDocument();
+    expect(screen.queryByText('Run discovery')).not.toBeInTheDocument();
+    expect(screen.queryByText('Record verdict')).not.toBeInTheDocument();
   });
 
   it('runs discovery for the chosen tenant and refreshes the queue', async () => {
     render(<MemoryRouter><PatternDiscoveryPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Tenant ID'), { target: { value: 'tenant-pd' } });
-    fireEvent.click(screen.getByText('Open feed'));
     await screen.findAllByText(SUMMARY.title);
     fireEvent.click(screen.getByText('Run discovery'));
     await waitFor(() => expect(api.runPatternDiscovery).toHaveBeenCalledWith('tenant-pd'));
