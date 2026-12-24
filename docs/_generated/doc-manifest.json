@@ -2621,6 +2621,19 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_L6_HELD_WORK_PLAN.md",
+      "title": "Rewind, Echoes, Leaderboard, Effort and Instructions — Slice L6 Implementation Plan",
+      "slug": "plans/agent-attribution-l6-held-work-plan",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AGENT_ATTRIBUTION_MILESTONE_1_PLAN.md",
       "title": "Whose Work Is It — Milestone 1 Implementation Plan",
       "slug": "plans/agent-attribution-milestone-1-plan",

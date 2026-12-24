@@ -38,7 +38,7 @@ _QUIET = timedelta(days=1)
 _at = lru_cache(maxsize=65536)(moment)
 
 
-def _code(value: Any) -> Optional[str]:
+def code_of(value: Any) -> Optional[str]:
     """A version or a rule's name. Longer text is the agent's own and is not repeated."""
     text = str(value) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ""
     return text if _CODE.fullmatch(text) else None
@@ -47,12 +47,12 @@ def _code(value: Any) -> Optional[str]:
 def _named(fact: AgentFact) -> list[Dependency]:
     found: list[Dependency] = []
     if fact.tool_name and fact.event_type not in _ONLY_NAMED:
-        found.append(("provider", fact.tool_name, _code(fact.attr(*_VERSION))))
+        found.append(("provider", fact.tool_name, code_of(fact.attr(*_VERSION))))
     if fact.model_id:
         found.append(("model", fact.model_id, None))
-    rule = _code(fact.policy_id)
+    rule = code_of(fact.policy_id)
     if rule:
-        found.append(("rule", rule, _code(fact.policy_version)))
+        found.append(("rule", rule, code_of(fact.policy_version)))
     return found
 
 
@@ -74,7 +74,7 @@ class _Task:
         return {version for each, called, version in self.met if (each, called) == (kind, name)}
 
 
-def _tasks(facts: list[AgentFact], named: dict[str, list[Dependency]]) -> list[_Task]:
+def tasks_of(facts: list[AgentFact], named: Optional[dict[str, list[Dependency]]] = None) -> list[_Task]:
     """The facts of each task. A step that leaves out its run or its task belongs to the only one it can.
 
     A run that names no task is one when it names something that it used."""
@@ -96,7 +96,7 @@ def _tasks(facts: list[AgentFact], named: dict[str, list[Dependency]]) -> list[_
             continue                    # it could belong to several
         task = tasks.setdefault((f.agent_ref, run, ref), _Task(f.agent_ref, run, ref))
         task.facts.append(f)
-        for dependency in named[f.event_id]:
+        for dependency in named[f.event_id] if named else ():
             task.met.setdefault(dependency, f.occurred_at)
     return [task.close() for task in tasks.values() if task.ref or task.met]
 
@@ -116,9 +116,9 @@ def _problem_with(fact: AgentFact, wanted: Dependency) -> bool:
     if not _troubled(fact) or fact.event_type == "agent_tool_switched":
         return False
     if _blocked(fact):
-        return kind == "rule" and (fact.policy_id, _code(fact.policy_version)) == (name, version)
+        return kind == "rule" and (fact.policy_id, code_of(fact.policy_version)) == (name, version)
     if fact.tool_name:
-        return kind == "provider" and fact.tool_name == name and _code(fact.attr(*_VERSION)) in (None, version)
+        return kind == "provider" and fact.tool_name == name and code_of(fact.attr(*_VERSION)) in (None, version)
     return kind == "model" and fact.model_id == name
 
 
@@ -275,7 +275,7 @@ def weather(facts: list[AgentFact], start: Optional[str], end: Optional[str], *,
         return {"changes": [], "changes_total": 0, "now": [], "now_total": 0, "front": {"state": "not_observed"} if front else None}
     facts = sorted((f for f in facts if f.agent_ref), key=fact_order)
     named = {f.event_id: _named(f) for f in facts}
-    tasks = _tasks(facts, named)
+    tasks = tasks_of(facts, named)
     until_end = [f for f in facts if _at(f.occurred_at) <= _at(end)]
     seen: dict[Dependency, list[str]] = defaultdict(list)
     for f in until_end:
