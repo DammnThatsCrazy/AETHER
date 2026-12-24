@@ -932,42 +932,33 @@ def test_a_dense_sender_is_scanned_in_linear_time():
 def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():
     # Many senders with no prior contacts against a full baseline: no pattern,
     # and the baseline is indexed once rather than rescanned per sender.
-    import gc
-    import time
-
+    # String scans of baseline pairs are counted rather than timed, so a busy
+    # machine changes nothing.
     from intelligence.pattern_discovery.detectors import communications as det
 
-    def timed(n):
-        frame = SimpleNamespace(baseline={"agent_peer_pairs": [f"known{i}|peer{i}" for i in range(n)]})
-        messages = [(T0, f"fresh{i}", f"other{i}", {}) for i in range(n)]
-        best, out = None, None
-        for _ in range(5):  # best of five keeps scheduler noise out of the ratio
-            start = time.perf_counter()
-            out, _learned = det._new_peers(frame, messages)
-            took = time.perf_counter() - start
-            best = took if best is None else min(best, took)
-        return best, out
+    scanned = 0
 
-    # Sizes large enough that the small run is not a few milliseconds of noise.
-    # A collector pause or a busy shared runner can stretch one measurement
-    # window, so the comparison gets up to three independent windows with the
-    # collector paused. The bound stays at 24x: a per-sender baseline rescan is
-    # ~64x at 8x the input and fails every window.
-    ratios = []
-    was_enabled = gc.isenabled()
-    gc.disable()
-    try:
-        for _ in range(3):
-            small, out = timed(2_000)
-            large, _ = timed(16_000)
-            assert out == []
-            ratios.append(large / max(small, 0.002))
-            if ratios[-1] < 24:
-                break
-    finally:
-        if was_enabled:
-            gc.enable()
-    assert ratios[-1] < 24, ratios  # 8x the input, far from 64x the time
+    class Counted(str):
+        """A baseline pair. Counts each scan of its text."""
+
+    def counting(name):
+        def scan(self, *args, **kwargs):
+            nonlocal scanned
+            scanned += 1
+            return getattr(str, name)(self, *args, **kwargs)
+        return scan
+
+    for name in ("find", "index", "rfind", "startswith", "endswith", "split", "rsplit",
+                 "partition", "rpartition", "__getitem__", "__contains__", "__iter__"):
+        setattr(Counted, name, counting(name))
+
+    n = 2_000
+    frame = SimpleNamespace(baseline={"agent_peer_pairs": [Counted(f"known{i}|peer{i}") for i in range(n)]})
+    messages = [(T0, f"fresh{i}", f"other{i}", {}) for i in range(n)]
+    out, _learned = det._new_peers(frame, messages)
+    assert out == []
+    assert scanned > 0                     # the baseline was read through the counted pairs
+    assert scanned <= 8 * n, scanned       # a rescan per sender would need about n * n
 
 
 def test_new_peer_contact_counts_known_peers_for_refs_containing_the_separator():
