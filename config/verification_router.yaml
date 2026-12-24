@@ -214,6 +214,7 @@ domains:
       services/api/governance/kyber/ops/**: [one-person-ops]
       services/api/governance/consent/**: [dsr-erasure]
       services/api/governance/dsr_propagation/**: [dsr-erasure]
+      services/api/tests/agent_economics/**: [agent-correlation-journeys]
       services/api/tests/agent_sessions/**: [agent-correlation-journeys]
       services/api/actions/agent_sessions/**: [agent-correlation-journeys]
       services/api/tests/demo_seed/**: [agent-correlation-journeys]

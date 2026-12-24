@@ -835,8 +835,8 @@ suites:
     evidence_artifact: "ci-evidence/suites/root-baseline-contracts.json"
     quarantine: null
 
-  # Cross-role agent correlation (WO-13) and the seeded work-evidence journey
-  # (WO-17): public routes end to end, in-memory stores, no network.
+  # Cross-role agent correlation (WO-13), the seeded work-evidence journey and
+  # agent economics (WO-17): public routes end to end, in-memory stores, no network.
   - id: agent-correlation-journeys
     suite_role: component
     subsystem: backend
@@ -851,8 +851,8 @@ suites:
     profiles: [local, ci, release]
     expected_runtime_seconds: 120
     hard_runtime_budget_seconds: 600
-    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_sessions", "services/api/tests/demo_seed"]
-    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "--workers", "4"]
+    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "--workers", "4"]
     requires:
       python_packages: []
       services: []
@@ -998,6 +998,7 @@ suites:
       "tests/unit/test_validate_frontend_data_truth.py",
       "tests/unit/test_validate_frontmatter.py",
       "tests/unit/test_validate_meter_names.py",
+      "tests/unit/test_validate_temporal_integrity.py",
       "tests/unit/test_validate_sdk_import_boundary.py",
       "tests/unit/test_verification_disposition.py",
       "tests/unit/test_verification_execution_plan.py",
@@ -1364,6 +1365,7 @@ suites:
       "python",
       "scripts/run_pytest_files.py",
       "tests/unit/test_agent_choice_trust_check.py",
+      "tests/unit/test_agent_economics_baseline.py",
       "tests/unit/test_agent_session_recorder.py",
       "tests/unit/test_aws_deployment_runtime.py",
       "tests/unit/test_aws_operational_fail_closed.py",
