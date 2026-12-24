@@ -21,7 +21,7 @@ from dependencies.providers import get_clickhouse, get_cis_hub, get_producer
 from shared.logger.logger import get_logger
 from shared.events.events import Event, Topic
 from shared.auth.auth import signed_in_person
-from shared.common.common import ForbiddenError
+from shared.common.common import ConflictError, ForbiddenError
 from governance.security.request_context import (
     is_platform_operator_request,
     require_platform_operator,
@@ -189,11 +189,13 @@ async def quarantine_mutation(
         from repositories.repos import get_pool
         pool = await get_pool()
         if pool:
-            await pool.execute(
+            held = await pool.fetchrow(
                 "UPDATE cis_quarantine_records SET status='quarantined', "
-                "resolved_at=NULL WHERE mutation_id=$1 AND tenant_id=$2",
+                "resolved_at=NULL WHERE mutation_id=$1 AND tenant_id=$2 RETURNING mutation_id",
                 mutation_id, tenant_id,
             )
+            if held is None:
+                raise HTTPException(status_code=404, detail="Mutation not found")
         await get_producer().publish(Event(
             topic=Topic.CIS_QUARANTINE_INITIATED,
             tenant_id=tenant_id,
@@ -201,6 +203,8 @@ async def quarantine_mutation(
             payload={"mutation_id": mutation_id, "initiated_by": reviewer_id},
         ))
         return {"mutation_id": mutation_id, "status": "quarantined"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"POST /v1/cis/mutations/{mutation_id}/quarantine failed: {e}")
         raise HTTPException(status_code=500, detail="Quarantine failed")
@@ -214,6 +218,8 @@ async def approve_mutation(
 ) -> dict[str, Any]:
     """Approve a quarantined mutation, as a signed-in person with ``agent:approve``.
 
+    Only one still quarantined: 409 for any other, such as one already refused.
+
     A key or an agent could otherwise release the change it made itself.
     """
     tenant_id = _require_tenant(request)
@@ -225,12 +231,15 @@ async def approve_mutation(
         from repositories.repos import get_pool
         pool = await get_pool()
         if pool:
-            await pool.execute(
+            released = await pool.fetchrow(
                 "UPDATE cis_quarantine_records SET status='released', "
                 "resolved_at=now(), resolved_by=$1, resolution_reason=$2 "
-                "WHERE mutation_id=$3 AND tenant_id=$4",
+                "WHERE mutation_id=$3 AND tenant_id=$4 AND status='quarantined' RETURNING mutation_id",
                 reviewer_id, body.reason, mutation_id, tenant_id,
             )
+            if released is None:
+                await get_mutation(request, mutation_id)
+                raise ConflictError("This change is not being held")
             await pool.execute(
                 "INSERT INTO cis_mutation_approvals "
                 "(mutation_id, tenant_id, decision, reviewer_id, reason) "
@@ -248,6 +257,8 @@ async def approve_mutation(
             },
         ))
         return {"mutation_id": mutation_id, "status": "approved"}
+    except (HTTPException, ConflictError):
+        raise
     except Exception as e:
         logger.error(f"POST /v1/cis/mutations/{mutation_id}/approve failed: {e}")
         raise HTTPException(status_code=500, detail="Approval failed")

@@ -494,6 +494,16 @@ async def _set_agent_stop(
         await repo.set_kyber_kill_switch(tenant_id, enabled, actor_id, reason, "")
 
 
+async def _agent_stopped(scope: str, target: Optional[str], control: str) -> bool:
+    """Whether Kyber's own stop is on for exactly what this switch names."""
+    if control != AGENT_CONTROL or (scope, bool(target)) not in (("global", False), ("tenant", True)):
+        return False
+    from actions.agent.runtime_repository import FLEET_TENANT, get_agent_runtime_repository
+
+    state = await get_agent_runtime_repository().get_kyber_kill_switch(target or FLEET_TENANT)
+    return bool(state["enabled"])
+
+
 class ContainmentService:
     """Activate, deactivate and query scoped pauses, including safe mode."""
 
@@ -618,6 +628,13 @@ class ContainmentService:
     ) -> Optional[ContainmentSwitch]:
         """Flip a scoped pause off. Returns ``None`` when none was active."""
         switch = await self._find_active(scope, target, control)
+        if switch is None and await _agent_stopped(scope, target, control):
+            # A stop whose switch was never recorded. Only Kyber can lift it, so
+            # record it now and release it like any other.
+            switch = await self.activate(
+                scope=scope, target=target, control=control, actor_id=actor_id,
+                reason=reason or "releasing a stop whose switch was never recorded",
+            )
         if switch is None:
             return None
         # The agent first: if this fails the switch still shows, and can be retried.

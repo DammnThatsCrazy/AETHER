@@ -219,6 +219,27 @@ async def test_a_failed_release_leaves_the_switch_up_to_try_again(monkeypatch):
     assert await _stopped(tenant_id()) is False
 
 
+@pytest.mark.parametrize("named", [True, False])
+async def test_a_stop_whose_switch_was_never_recorded_can_still_be_released(named, monkeypatch):
+    tenant = tenant_id()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("store down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(containment_service), "activate", broken)
+        execution = await dispatch.execute(_command(tenant) if named else _command(), SPEC)
+    assert "follow_up_failed" in execution.error and await _stopped(tenant) is True
+    await _release(**(_switch(tenant) if named else {}))
+    assert await _stopped(tenant) is False
+
+
+async def test_a_release_that_names_a_target_never_lifts_the_fleet_stop():
+    await dispatch.execute(_command(), SPEC)
+    await _release(target="tenant-x")
+    assert await _stopped(tenant_id()) is True
+
+
 async def test_a_tenant_stop_ordered_during_a_fleet_stop_outlives_it():
     tenant = tenant_id()
     switch = {"scope": "tenant", "target": tenant, "control": "agent_runtime"}
