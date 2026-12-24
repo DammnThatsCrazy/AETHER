@@ -114,7 +114,7 @@ is what is documented below.
 | GET    | `/v1/profile/{id}/platforms`                               | Platform attribution                               |
 | GET    | `/v1/profile/{id}/protocols`                               | Protocol interactions                              |
 | GET    | `/v1/profile/{id}/devices`                                 | Devices (deterministic + observed)                 |
-| GET    | `/v1/profile/{id}/sessions`                                | Sessions with rollups                              |
+| GET    | `/v1/profile/{id}/sessions`                                | The most recently active sessions, read per session from the analytics rollups of every SDK user id resolving to the profile (`limit` counts sessions); `summary.basis` is `session_rollups`, or `event_sample` when no rollup can be read |
 | GET    | `/v1/profile/{id}/financials`                              | Inflow/outflow/settlement summary                  |
 | GET    | `/v1/profile/{id}/delegations`                             | Granted / received delegations                     |
 | GET    | `/v1/profile/{id}/external-deployments`                    | External agent deployment activity (flag-gated: `AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED`) |
@@ -245,7 +245,7 @@ When no Gold data exists for an entity they return an empty `items` list — nev
 | GET    | `/v1/profile/{id}/trading-activity`               | Reported trading observations (WO-18, flag-gated)           |
 | GET    | `/v1/profile/{id}/agent/trading`                  | Agent trading decisions, strategy, desk roles (WO-18)       |
 | GET    | `/v1/profile/{id}/location-history`               | City-level location history with classification             |
-| GET    | `/v1/profile/{id}/temporal-heatmap`               | 24×7 activity density matrix + streak data                  |
+| GET    | `/v1/profile/{id}/temporal-heatmap`               | Weekday × hour activity, see below                          |
 | GET    | `/v1/profile/{id}/social-intelligence`            | Cross-platform social (Twitter/Farcaster/Lens/Discord/GH)   |
 | GET    | `/v1/profile/{id}/journey-economics`              | Per-journey ROAS, CPA, LTV, retarget score                  |
 | GET    | `/v1/profile/{id}/device-performance`             | Conversion rate + avg value per device type                 |
@@ -636,3 +636,34 @@ the complete tenant population—not the first N rows. Responses report populati
 size, method, seed version, and per-dimension Wilson confidence intervals.
 Coverage is nullable for an empty or unavailable sampling frame; it is never
 invented as zero.
+
+## Activity heatmap and sessions
+
+`GET /v1/profile/{id}/temporal-heatmap` and `/sessions` read the profile's
+analytics session rollups (`identity/profile/session_activity.py`), not raw
+events and not the Gold place counters:
+
+- **Window.** A session counts when it began inside `window`
+  (`window_basis: activity_time`); a long-lived session touched recently does
+  not pull its whole history in.
+- **Measure.** Each session adds its `event_count` to the weekday and hour
+  its first event fell in (`measure: session_event_volume`).
+- **Time zone.** Ingestion keeps the SDK's device zone (`context.timezone`)
+  on an event only when it is a valid IANA zone, and the session rollup
+  carries it. Each session is bucketed in its own zone, with DST resolved for
+  the instant, so a person who travels keeps their local hours. Items carry
+  `basis: utc` and `basis: subject_local`; the summary gives the dominant
+  zone, `timezone_known`, `timezone_source: device_reported`,
+  `timezone_confidence` (its share of the activity), `timezones_observed` and
+  `local_coverage`. No zone is assumed: with none, `peak_hour_local` is null
+  and `aggregation_basis` is `utc`.
+- **Peaks.** `peak_hour_*` comes from each hour's total across weekdays, not
+  from the single biggest cell; ties go to the earliest hour.
+- **Completeness.** A read that reaches its per-user bound or the SDK user id
+  limit is `complete: false`; an identity that cannot be resolved is reported
+  as unavailable, not as an empty profile.
+
+When no session can be read the heatmap returns the older Gold
+`temporal_heatmap` rows, labelled `measure: recorded_place_observations`,
+`window_basis: lifetime_not_windowed` and UTC-only: they are lifetime counts
+of recorded place observations, which no window applies to.

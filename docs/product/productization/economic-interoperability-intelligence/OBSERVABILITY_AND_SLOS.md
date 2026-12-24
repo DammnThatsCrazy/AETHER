@@ -27,6 +27,10 @@ source_hashes:
   (logged as `notification_dropped_no_tenant`, counted in
   `aether_notifications_dropped_total{reason="missing_tenant"}`) instead of
   fanning it out to channels.
+- A duplicate or rate-limited notification is not stored; it is counted in
+  `aether_notifications_suppressed_total{reason}`. A stored notification
+  keeps `delivery_routing`: the channels the policy selected for its
+  severity, the channels that got jobs, and each channel left out and why.
 - Operator health surfaces: Kyber ops pages expose checkpoint lag,
   open gaps, unresolved variances, correlation health, and policy drift.
 

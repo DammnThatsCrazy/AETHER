@@ -180,7 +180,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 |-------|-----------------|---------|
 | `profiles` | `IdentityRepository` | Identity service |
 | `events` | `AnalyticsRepository` | Analytics service, Profile 360 timeline — one row per processed SDK event, written by the `analytics_event_recorder` stream projector |
-| `sessions` | `AnalyticsRepository` (rows with `record_type = analytics_session`), `SessionRepository` (fraud) | Analytics session rollup written by `analytics_event_recorder`; fraud detectors read their own rows by `entity_id` |
+| `sessions` | `AnalyticsRepository` (rows with `record_type = analytics_session`), `SessionRepository` (fraud) | Analytics session rollup written by `analytics_event_recorder` (with the session's `user_id`, `anonymous_id`, valid IANA `device_timezone`, latest `platform` and `device_id`); fraud detectors read their own rows by `entity_id` |
 | `campaigns` | `CampaignRepository` | Campaign service |
 | `consent_records` | `ConsentRepository` | Consent service |
 | `webhooks` | `WebhookRepository` | Notification service (legacy) |

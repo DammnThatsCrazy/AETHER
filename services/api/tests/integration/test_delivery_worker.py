@@ -401,3 +401,50 @@ async def test_worker_holds_replayed_notification_inside_quiet_hours():
     assert adapter.calls == []
     assert held["state"] == DeliveryJobState.QUEUED.value
     assert held["attempt_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_worker_holds_a_low_priority_notification_for_the_digest_and_records_why():
+    from datetime import datetime, timedelta, timezone
+
+    send = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%H:%M")
+    config = {"tenant_id": "t1", "timezone": "UTC", "digest": {"enabled": True, "frequency": "daily", "send_time": send}}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    job = await _notification_job(job_repo, intent_repo, severity="P3")
+
+    await worker._process_job(job)
+
+    held = await job_repo.find_by_id(job["id"])
+    assert adapter.calls == []
+    assert held["state"] == DeliveryJobState.QUEUED.value
+    assert held["delivery_decision"]["outcome"] == "held"
+    assert held["delivery_decision"]["reason"] == "digest"
+    assert held["delivery_decision"]["until"] == held["next_attempt_at"]
+
+
+@pytest.mark.asyncio
+async def test_worker_sends_urgent_notifications_through_the_digest_and_records_why():
+    from datetime import datetime, timedelta, timezone
+
+    send = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%H:%M")
+    config = {"tenant_id": "t1", "timezone": "UTC", "digest": {"enabled": True, "send_time": send}}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    job = await _notification_job(job_repo, intent_repo, severity="P1")
+
+    await worker._process_job(job)
+
+    sent = await job_repo.find_by_id(job["id"])
+    assert len(adapter.calls) == 1
+    assert sent["state"] == DeliveryJobState.DELIVERED.value
+    assert sent["delivery_decision"]["outcome"] == "sent"
+    assert sent["delivery_decision"]["digest"] == "not_digested_severity"
+
+
+@pytest.mark.asyncio
+async def test_worker_honours_a_tenant_exemption_through_quiet_hours():
+    config = {"tenant_id": "t1", "quiet_hours": _window_around_now(60, 60), "timezone": "UTC",
+              "quiet_hours_exemptions": {"severities": ["P1"]}}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    await worker._process_job(await _notification_job(job_repo, intent_repo, severity="P1"))
+    await worker._process_job(await _notification_job(job_repo, intent_repo, severity="P2"))
+    assert len(adapter.calls) == 1  # P1 exempted, P2 still held

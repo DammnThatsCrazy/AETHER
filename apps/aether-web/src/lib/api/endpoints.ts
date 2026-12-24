@@ -1726,7 +1726,7 @@ export const api = {
       operator_review_required?: string[];
       quiet_hours?: { start?: string; end?: string; timezone?: string } | null;
       timezone?: string;
-      digest?: { enabled?: boolean; frequency?: string; send_time?: string };
+      digest?: { enabled?: boolean; frequency?: string; send_time?: string; day?: string };
     }) =>
       restClient.put(`/v1/notifications/config${buildQS({ tenantId })}`, wrap(unknownSchema), body).then(r => r.data),
   },

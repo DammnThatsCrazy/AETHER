@@ -67,6 +67,12 @@ Journey360 and Risk360 revalidate those bindings before reporting
 was observed, not a successful business outcome or complete provider coverage.
 Other adapters remain unsupported for independent read-back verification.
 
+Before dispatch, the worker checks notification jobs (first sends and replays)
+against the tenant's current quiet hours and digest schedule. A held job is
+re-queued for the end of the hold without spending an attempt, and every
+gated job records why it was held or sent in `delivery_decision`; the same
+record stays on the job when it is delivered.
+
 ## Controls
 
 Integration actions require tenant write permission, tenant `dispatch`

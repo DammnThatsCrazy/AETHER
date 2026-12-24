@@ -167,4 +167,19 @@ describe('/settings/notification-preferences — NotificationPreferencesSection 
     await waitFor(() => expect(state.savePrefs).toHaveBeenCalledTimes(1));
     expect(state.savePrefs.mock.calls[0]?.[0]).toMatchObject({ quiet_hours: null });
   });
+
+  it('a weekly digest saves the day it goes out', async () => {
+    state.prefs = 'ok';
+    state.savePrefs.mockClear();
+    renderAt(<NotificationPreferencesSection />, '/settings/notification-preferences');
+    const frequency = (await screen.findAllByRole('combobox')).find(el => (el as HTMLSelectElement).value === 'daily');
+    fireEvent.change(frequency!, { target: { value: 'weekly' } });
+    fireEvent.change(screen.getByLabelText('Digest day'), { target: { value: 'friday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    await waitFor(() => expect(state.savePrefs).toHaveBeenCalledTimes(1));
+    expect(state.savePrefs.mock.calls[0]?.[0]).toMatchObject({
+      digest: { enabled: true, frequency: 'weekly', send_time: '08:00', day: 'friday' },
+    });
+    expect(screen.getByText(/held and sent together at this time/)).toBeInTheDocument();
+  });
 });
