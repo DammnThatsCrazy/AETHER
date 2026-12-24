@@ -49,7 +49,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:c176bb85c07e4c7252040f7a83973e58be8c0a49c257ed736f4a262dc809aa09"
+  "services/api/governance/": "sha256:bb61c16bd6a6e383aed14c8ce88c78d50ace402a33fdc289837a1c87412f47e8"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
@@ -965,7 +965,9 @@ as the trust pack (`npm run compliance:trust-pack`).
 **Permission**: `consent:manage` (admins hold every permission). Body:
 `{ "fence": "vault"|"electric"|"wrought_iron"|"picket", "tenant_surface_id"?: str, "reason"?: str }`.
 Raises the category's fence. **400** for an unknown category or fence, or for a
-fence looser than the floor. Every attempt, allowed or refused, writes a
+fence looser than the floor. The raise is stored first and then the tenant's
+revocation epoch advances; if the epoch cannot be advanced, the raise is undone
+and the request fails, so no export built before it stays downloadable. Every attempt, allowed or refused, writes a
 `data_boundary.fence_raise` audit-ledger event.
 
 ### DELETE /v1/policy/fences/{data_category}
@@ -1970,7 +1972,8 @@ Recorded events carry identifiers, event type/family, canonical UTC
 An absent or unknown jurisdiction gets the shortest general deadline, one
 calendar month. `GET /v1/consent/dsr` adds `overdue` and `days_remaining` to
 each row; `?overdue=true` lists only the late ones. Requests stored before
-deadlines existed show `overdue: null`.
+deadlines existed show `overdue: null`. A request whose erasure attempt failed stays on
+the clock while it is retried; only `completed` and `rejected` stop it.
 
 Two routes need `consent:manage`:
 
@@ -7124,16 +7127,19 @@ repairs an already projected same-commit edge without adding a duplicate.
 | POST | `/v1/data-exchange/transfers/{artifact_id}/upload-complete` | Server-side size/hash/prefix verification | `write`. |
 | GET | `/v1/data-exchange/transfers/{artifact_id}/download-url` | Short-TTL presigned GET URL | `admin`; mirrors the canonical export-download audit. An egress artifact made before a fence raise or an erasure request answers **409**; generate it again. |
 
-**Exports after a revocation.** A tenant fence raise, an erasure request, a
-consent denial or withdrawal, or a tenant deletion advances the tenant's
-revocation epoch. An export artifact built under an older
+**Exports after a revocation.** A tenant fence raise, an erasure request (and
+again when its erasure job finishes), a consent denial or withdrawal, or a
+tenant deletion advances the tenant's revocation epoch. An export artifact built under an older
 epoch is refused: `GET /v1/exports/{artifact_id}/download` and the egress
 download URL answer **409** ("Generate it again"), and **503** when the epoch
 cannot be read. An export job whose epoch moves while it runs fails with
 `revoked_during_generation` and writes no artifact. Every export manifest also
 records the exporter's declared `purpose` (a consent-registry purpose, an
 Aether controller activity, or `tenant-instruction`) and its `data_use`
-(`{use: "export", rights_rollout}`).
+(`{use: "export", rights_rollout}`). The same request repeated within the hour
+returns the same job unless the epoch has moved since, so "generate it again"
+after a **409** always builds a new artifact. `POST /v1/exports` answers **503**
+when the epoch cannot be read.
 
 ### Artifact history (read)
 

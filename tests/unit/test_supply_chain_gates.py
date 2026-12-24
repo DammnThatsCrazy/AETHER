@@ -68,3 +68,13 @@ def test_a_new_advisory_on_an_accepted_package_still_fails():
 def test_high_severity_is_reported_not_failed():
     errors, notes = audit.evaluate({"vulnerabilities": _vuln("x", "high", "GHSA-h")}, [], date(2026, 12, 23))
     assert errors == [] and notes == ["high: x"]
+
+
+def test_a_failed_audit_response_is_not_a_clean_report():
+    """Codex review: npm prints its own errors as JSON; that must not pass."""
+    today = date(2026, 12, 23)
+    failed = {"error": {"code": "ENOAUDIT", "summary": "audit endpoint returned an error"}}
+    errors, _ = audit.evaluate(failed, [], today)
+    assert errors and "no report" in errors[0] and "ENOAUDIT" not in errors[0]
+    assert audit.evaluate({"auditReportVersion": 2}, [], today)[0]
+    assert audit.evaluate({"vulnerabilities": {}}, [], today)[0] == []

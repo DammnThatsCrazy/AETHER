@@ -254,3 +254,33 @@ async def test_measurement_receipt_counts_tombstoned_activity(monkeypatch):
     status = await DSRPropagationService().status(dsr["propagation_request_id"], tenant_id=TENANT)
     step = next(c for c in status["components"] if c["component"] == MEASUREMENT_COMPONENT)
     assert step["records_impacted"] == 3 + 2 + 4
+
+
+async def test_a_finished_erasure_advances_the_revocation_epoch_again():
+    """Codex review: an export built while the erasure was pending is refused too."""
+    from governance.policy.revocation_epoch import revocation_epochs
+
+    dsr = await _submit_erasure()
+    at_request = await revocation_epochs.current(TENANT)
+    assert at_request > 0
+    assert await JobWorker().run_once() is True
+    assert await revocation_epochs.current(TENANT) > at_request
+    row = await ConsentRepository().find_by_id(f"dsr_{dsr['dsr_id']}")
+    assert (row["status"], bool(row.get("completed_at"))) == ("completed", True)
+
+
+async def test_a_failed_erasure_attempt_is_not_stamped_completed(monkeypatch):
+    """Codex review: a retried attempt stays on the deadline clock."""
+    from governance.policy.revocation_epoch import revocation_epochs
+
+    monkeypatch.setattr(
+        privacy_mod._conversion_repo,
+        "tombstone_for_profile",
+        AsyncMock(side_effect=RuntimeError("conversion store down")),
+    )
+    dsr = await _submit_erasure()
+    at_request = await revocation_epochs.current(TENANT)
+    assert await JobWorker().run_once() is True
+    row = await ConsentRepository().find_by_id(f"dsr_{dsr['dsr_id']}")
+    assert row["status"] == "failed" and not row.get("completed_at")
+    assert await revocation_epochs.current(TENANT) == at_request

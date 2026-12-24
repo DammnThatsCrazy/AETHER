@@ -72,6 +72,14 @@ def test_overdue_and_closed_annotation():
     assert dsr_deadlines.annotate(legacy, now)["overdue"] is None
 
 
+def test_a_failed_erasure_attempt_stays_on_the_clock():
+    """Codex review: a failed attempt is retried, so it is not an answer."""
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    failed = {"status": "failed", "deadline": (now - timedelta(days=1)).isoformat()}
+    assert dsr_deadlines.annotate(failed, now)["overdue"] is True
+    assert "failed" not in dsr_deadlines.TERMINAL_STATUSES
+
+
 # --- the routes ------------------------------------------------------------------
 
 async def test_submitted_requests_carry_a_deadline():

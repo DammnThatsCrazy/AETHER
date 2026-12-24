@@ -46,7 +46,8 @@ in-memory (no backup needed); staging/production back the managed services.
    again (refusing exports built before it), recreates any erasure request
    the restore lost and enqueues its erasure job. It lists tenants deleted
    after the restore point; re-run the account deletion for each. Replay is
-   idempotent.
+   idempotent: if a run stops partway, run it again. It finishes any request
+   it recreated but could not enqueue (`requests_resumed`).
 
    **Open gap:** no deployment sets `STORAGE_OBJECT_BUCKET` yet. Until a
    versioned bucket is provisioned, erasures proceed without a journal entry

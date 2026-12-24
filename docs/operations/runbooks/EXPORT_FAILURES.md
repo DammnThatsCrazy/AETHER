@@ -111,7 +111,10 @@ request builds a new artifact.
 ### Download returns 409 "Generate it again"
 The artifact was built before the tenant raised a fence or before an erasure
 request, so it may hold data that can no longer leave. This is expected and must
-not be worked around. Re-request the export. A **503 "export freshness cannot be
+not be worked around. Re-request the export: the revocation epoch is part of
+the request's idempotency key, so the same parameters within the same hour start
+a new job instead of returning the refused one. The job drops its cached fences
+after noting its epoch, so it reads the raised boundary. A **503 "export freshness cannot be
 checked"** means the revocation epoch store is unreadable; the download stays
 refused until it is readable again.
 

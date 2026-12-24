@@ -961,20 +961,35 @@ def register_consent_erasure_handler() -> None:
                 )
             )
 
+        if not errors:
+            # An export that started after the request but before the data was
+            # gone holds the newer epoch and the subject's data. Advance once
+            # more now the erasure is done, so such exports are refused too
+            # (PC-05). A failed advance fails the attempt, which is retried.
+            from governance.policy.revocation_epoch import revocation_epochs
+
+            try:
+                await revocation_epochs.advance(
+                    ctx.tenant_id, reason="erasure_completed", actor_id="consent.erasure",
+                )
+            except Exception as exc:  # noqa: BLE001 - any failure keeps the job retrying
+                errors.append(f"revocation_epoch: {exc}")
+
         if dsr_id:
             repo = ConsentRepository()
             record_id = f"dsr_{dsr_id}"
             dsr_row = await repo.find_by_id(record_id)
             if dsr_row is not None and dsr_row.get("tenant_id") == ctx.tenant_id:
-                await repo.update(
-                    record_id,
-                    {
-                        "status": "failed" if errors else "completed",
-                        "completed_at": utc_now().isoformat(),
-                        "erasure_result": result,
-                        "propagation_request_id": propagation_request_id,
-                    },
-                )
+                update = {
+                    "status": "failed" if errors else "completed",
+                    "erasure_result": result,
+                    "propagation_request_id": propagation_request_id,
+                }
+                if not errors:
+                    # Only an erasure that finished answers the request; a
+                    # failed attempt is retried and stays on the deadline clock.
+                    update["completed_at"] = utc_now().isoformat()
+                await repo.update(record_id, update)
 
         await ctx.emit_event(
             "consent.erasure.measurement",

@@ -135,18 +135,20 @@ async def replay(since: str, *, store: Any = None) -> dict[str, Any]:
                                      submitted_at=entry["submitted_at"])
         await revocation_epochs.advance(tenant_id, reason="erasure_requested", actor_id="erasure_journal")
         report["subjects"] += 1
-        if await dsr_repo.find_by_id(f"dsr_{entry['dsr_id']}") is None:
+        row = await dsr_repo.find_by_id(f"dsr_{entry['dsr_id']}")
+        if row is None:
             await _recreate_request(dsr_repo, entry)
             report["requests_recreated"] += 1
+        elif row.get("status") not in ("completed", "rejected") and not row.get("erasure_job_id"):
+            # An earlier replay stored the row but stopped before its job was
+            # enqueued: finish it, under the same idempotency key.
+            await _enqueue_erasure(dsr_repo, entry, row.get("propagation_request_id"))
+            report["requests_resumed"] = report.get("requests_resumed", 0) + 1
     logger.info("erasure journal replayed since=%s report=%s", since, report)
     return report
 
 
 async def _recreate_request(dsr_repo: Any, entry: dict) -> None:
-    from governance.consent.erasure_jobs import ERASURE_JOB_TYPE
-    from governance.dsr_propagation.service import dsr_propagation_service
-    from workers.jobs.service import get_jobs_service
-
     tenant_id, dsr_id = entry["tenant_id"], entry["dsr_id"]
     await dsr_repo.insert(f"dsr_{dsr_id}", {
         "tenant_id": tenant_id, "dsr_id": dsr_id, "user_id": entry.get("user_id"),
@@ -154,7 +156,18 @@ async def _recreate_request(dsr_repo: Any, entry: dict) -> None:
         "details": "recreated from the erasure journal after a restore",
         "status": "pending", "submitted_at": entry["submitted_at"],
     })
-    propagation_request_id = await dsr_propagation_service.open_request(tenant_id, entry.get("user_id"), "erasure")
+    await _enqueue_erasure(dsr_repo, entry, None)
+
+
+async def _enqueue_erasure(dsr_repo: Any, entry: dict, propagation_request_id: Optional[str]) -> None:
+    from governance.consent.erasure_jobs import ERASURE_JOB_TYPE
+    from governance.dsr_propagation.service import dsr_propagation_service
+    from workers.jobs.service import get_jobs_service
+
+    tenant_id, dsr_id = entry["tenant_id"], entry["dsr_id"]
+    if not propagation_request_id:
+        propagation_request_id = await dsr_propagation_service.open_request(tenant_id, entry.get("user_id"), "erasure")
+        await dsr_repo.update(f"dsr_{dsr_id}", {"propagation_request_id": propagation_request_id})
     job = await get_jobs_service().enqueue(
         tenant_id, ERASURE_JOB_TYPE,
         {"dsr_id": dsr_id, "user_id": entry.get("user_id"), "anonymous_id": entry.get("anonymous_id"),

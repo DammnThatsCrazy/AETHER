@@ -31,6 +31,13 @@ def _ghsa(via: Any) -> str | None:
 
 def evaluate(audit: dict, exceptions: list[dict], today: date) -> tuple[list[str], list[str]]:
     errors, notes = [], []
+    # npm prints its own failures as JSON too (an "error" object, no report).
+    # That is not an audit with nothing found: refuse it.
+    if not isinstance(audit, dict) or audit.get("error") or not isinstance(audit.get("vulnerabilities"), dict):
+        detail = audit.get("error") if isinstance(audit, dict) else None
+        if isinstance(detail, dict):
+            detail = detail.get("summary") or detail.get("code")
+        return [f"npm audit returned no report{f': {detail}' if detail else ''}"], notes
     live = {}
     for exc in exceptions:
         expires = date.fromisoformat(str(exc["expires"]))

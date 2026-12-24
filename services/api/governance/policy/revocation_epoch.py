@@ -24,7 +24,9 @@ from typing import Optional
 from governance.security.contracts import now_iso
 from governance.security.repositories import _ScopedRepo
 
-REASONS = frozenset({"fence_raised", "erasure_requested", "consent_withdrawn", "tenant_offboarded"})
+REASONS = frozenset({
+    "fence_raised", "erasure_requested", "erasure_completed", "consent_withdrawn", "tenant_offboarded",
+})
 
 
 class RevocationEpochError(RuntimeError):
