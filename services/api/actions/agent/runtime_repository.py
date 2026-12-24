@@ -1193,8 +1193,11 @@ class AgentRuntimeRepository:
     async def _keep_older_kyber_stop(self, tenant_id: str) -> None:
         """Move a stop Kyber set while it still shared the tenant's record to its own.
 
-        It is Kyber's when the switch still up for the tenant names the same
-        operator. Left where it was, the tenant could lift it and Kyber could not.
+        Kyber writes its record before its switch, so a switch with no record is
+        from then, and the stop is Kyber's whoever touched it last. Left where it
+        was, the tenant could lift it and Kyber could not. Each step writes only
+        over what it read, so a slow caller undoes nothing newer, and a move that
+        was interrupted finishes on the next call.
         """
         own_key, kyber_key = f"kill_switch:{tenant_id}", self._kyber_stop_key(tenant_id)
         if own_key == kyber_key:
@@ -1206,14 +1209,12 @@ class AgentRuntimeRepository:
         if moved is None:
             from governance.kyber.ops.containment import AGENT_CONTROL, containment_service
 
-            switches = await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id)
-            if not any(switch.activated_by == stop.get("updated_by") for switch in switches):
+            if not await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id):
                 return
-            await self.control.set(kyber_key, stop)
-        elif moved != stop:
-            return
-        # Also when an earlier move got no further than the copy.
-        await self.control.delete(own_key)
+            moved = await self.control.atomic_update(kyber_key, lambda now: now or stop)
+        if moved == stop:
+            lifted = {**stop, "enabled": False, "reason": ""}
+            await self.control.atomic_update(own_key, lambda now: lifted if now in (None, stop) else now)
 
     @staticmethod
     def _kyber_stop_key(tenant_id: str) -> str:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from actions.agent.routes import (
@@ -234,10 +236,11 @@ async def test_a_stop_whose_switch_was_never_recorded_can_still_be_released(name
     assert await _stopped(tenant) is False
 
 
-async def _stopped_by_kyber_before_it_had_its_own_record() -> str:
+async def _stopped_by_kyber_before_it_had_its_own_record(last_by: str = "operator-1") -> str:
     tenant, control = tenant_id(), _runtime_repo.control
     await _stop_from_containment(tenant)
-    await control.set(f"kill_switch:{tenant}", await control.get(f"kyber_kill_switch:{tenant}"))
+    stop = await control.get(f"kyber_kill_switch:{tenant}")
+    await control.set(f"kill_switch:{tenant}", {**stop, "updated_by": last_by})
     await control.delete(f"kyber_kill_switch:{tenant}")
     return tenant
 
@@ -267,14 +270,51 @@ async def test_stopping_again_by_command_takes_over_the_stop_from_before():
     assert await _stopped(tenant) is False
 
 
+async def test_an_older_stop_is_kybers_whichever_operator_set_it_last():
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record("operator-2")
+    await toggle_kill_switch(KillSwitchAction(action="release"), FakeRequest(tenant))
+    assert (await _runtime_repo.get_kill_switch(tenant))["scope"] == "kyber"
+    await _release(**_switch(tenant))
+    assert await _stopped(tenant) is False
+
+
+@pytest.mark.parametrize("stopped_again", [True, False])
+async def test_a_slow_reader_moving_an_older_stop_undoes_nothing_newer(stopped_again, monkeypatch):
+    tenant = await _stopped_by_kyber_before_it_had_its_own_record()
+    looked, go_on = asyncio.Event(), asyncio.Event()
+    active = type(containment_service).active_switches
+
+    async def slow(self, **filters):
+        found = await active(self, **filters)
+        looked.set()
+        await go_on.wait()
+        return found
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(containment_service), "active_switches", slow)
+        reader = asyncio.create_task(_runtime_repo.get_kill_switch(tenant))
+        await looked.wait()
+    await _release(**_switch(tenant))
+    if stopped_again:
+        await toggle_kill_switch(KillSwitchAction(action="engage", reason="ours"), FakeRequest(tenant))
+    go_on.set()
+    await reader
+    state = await _runtime_repo.get_kill_switch(tenant)
+    assert (state["enabled"], state["reason"]) == ((True, "ours") if stopped_again else (False, ""))
+
+
 async def test_moving_an_older_stop_finishes_if_it_was_interrupted(monkeypatch):
     tenant = await _stopped_by_kyber_before_it_had_its_own_record()
 
-    async def broken(key):
-        raise RuntimeError("store down")
+    update = _runtime_repo.control.atomic_update
+
+    async def broken(key, mutate, **options):
+        if key == f"kill_switch:{tenant}":
+            raise RuntimeError("store down")
+        return await update(key, mutate, **options)
 
     with monkeypatch.context() as patch:
-        patch.setattr(_runtime_repo.control, "delete", broken)
+        patch.setattr(_runtime_repo.control, "atomic_update", broken)
         with pytest.raises(RuntimeError):
             await _runtime_repo.get_kill_switch(tenant)
         with pytest.raises(RuntimeError):
