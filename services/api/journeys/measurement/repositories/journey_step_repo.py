@@ -514,15 +514,11 @@ def _parse_ts(value: Any) -> Optional[datetime]:
 
 def _instant(value: Any) -> Optional[datetime]:
     """An aware UTC instant from a datetime or ISO text (naive read as UTC), else None."""
+    from shared.temporal.instant import coerce_utc_lenient
+
     if value is None or value == "":
         return None
-    try:
-        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    return coerce_utc_lenient(value)
 
 
 def _ts_str(dt: datetime) -> str:

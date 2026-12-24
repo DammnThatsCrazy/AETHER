@@ -55,8 +55,17 @@ def _add(start: datetime, rule: tuple[str, int]) -> datetime:
 
 
 def _parse(value: str) -> datetime:
-    at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    """A stored DSR instant as aware UTC (naive legacy values are UTC).
+
+    Uses the temporal kernel's sanctioned lenient rule; an unreadable value
+    still raises, as before, rather than silently moving a legal deadline.
+    """
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at = coerce_utc_lenient(value)
+    if at is None:
+        raise ValueError(f"invalid DSR instant: {value!r}")
+    return at
 
 
 def initial_deadline(submitted_at: str, jurisdiction: Optional[str], request_type: str) -> dict[str, Any]:

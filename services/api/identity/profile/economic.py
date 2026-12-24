@@ -44,17 +44,14 @@ def _top(counter: Counter[str], limit: int = 10) -> list[dict[str, Any]]:
     return [{"id": key, "count": count} for key, count in counter.most_common(limit) if key]
 
 
-_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+_EPOCH = datetime(1, 1, 1, tzinfo=timezone.utc)
 
 
 def _instant(value: Any) -> Optional[datetime]:
     """An ISO timestamp as an aware UTC instant (offsets compare correctly), or None."""
-    if not value:
-        return None
-    try:
-        return ensure_aware_utc(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
-    except (TypeError, ValueError):
-        return None
+    from shared.temporal.instant import coerce_utc_lenient
+
+    return coerce_utc_lenient(value) if value else None
 
 
 def _occurred(row: dict) -> Optional[datetime]:
