@@ -1,1 +1,1 @@
-export { useCommandData } from './use-command-data';
+export { needsSomeone, useCommandData } from './use-command-data';

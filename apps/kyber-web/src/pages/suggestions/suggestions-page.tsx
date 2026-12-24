@@ -1,12 +1,14 @@
 import {
   Card,
   CardContent,
+  ErrorState,
   LoadingState,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '@aether/ui';
+import { ActionError } from '@kyber/features/auth';
 import { PageWrapper } from '@kyber/components/layout';
 import {
   useReviewQueue,
@@ -35,32 +37,14 @@ function Metric({ label, value }: { readonly label: string; readonly value: unkn
 export function SuggestionsPage() {
   const [filters, setFilters] = useState<AnyRecord>({});
   const { data: suggestions, loading: feedLoading, error: feedError, refresh: refreshFeed } = useSuggestions(filters);
-  const { data: summary, loading: summaryLoading } = useSuggestionsSummary();
-  const { data: queue, loading: queueLoading, refresh: refreshQueue } = useReviewQueue();
-  const { approve, reject, suppress } = useSuggestionActions();
-
-  const handleApprove = async (id: string) => {
-    await approve(id);
-    refreshQueue();
-    refreshFeed();
-  };
-
-  const handleReject = async (id: string, reason: string) => {
-    await reject(id, reason);
-    refreshQueue();
-    refreshFeed();
-  };
-
-  const handleSuppress = async (id: string, reason: string) => {
-    await suppress(id, reason);
-    refreshQueue();
-    refreshFeed();
-  };
+  const { data: summary, loading: summaryLoading, refresh: refreshSummary } = useSuggestionsSummary();
+  const { data: queue, loading: queueLoading, error: queueError, refresh: refreshQueue } = useReviewQueue();
+  const { error: refusal, ...decisions } = useSuggestionActions(() => { refreshQueue(); refreshFeed(); refreshSummary(); });
 
   return (
     <PageWrapper
       title="OODA Suggestion Intelligence"
-      subtitle="Unified observe-orient-suggest-review-approve-execute-measure-learn lifecycle across all tenants."
+      subtitle="Unified observe-orient-suggest-review-approve-execute-measure-learn lifecycle for the open tenant."
     >
       {summaryLoading ? (
         <LoadingState lines={2} />
@@ -87,13 +71,8 @@ export function SuggestionsPage() {
         </TabsContent>
 
         <TabsContent value="review-queue">
-          <ReviewQueue
-            items={queue}
-            loading={queueLoading}
-            onApprove={handleApprove}
-            onReject={handleReject}
-            onSuppress={handleSuppress}
-          />
+          <ActionError message={refusal} />
+          {queueError ? <ErrorState title="Review queue unavailable" message={queueError} /> : <ReviewQueue items={queue} loading={queueLoading} {...decisions} />}
         </TabsContent>
 
         <TabsContent value="quality">

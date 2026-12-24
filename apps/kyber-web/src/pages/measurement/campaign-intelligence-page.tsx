@@ -29,7 +29,8 @@ export function CampaignIntelligencePage() {
   if (error) return <PageWrapper title="Campaign Intelligence"><ErrorState title="Unable to load campaign intelligence" message={error} /></PageWrapper>;
 
   const spend = data.spend as Row[];
-  const recon = data.reconciliation as Row;
+  const breakdown = data.reconciliation?.daily_breakdown;
+  const days = (Array.isArray(breakdown) ? breakdown : []) as Row[];
 
   const totalSpend = spend.reduce((s, r) => s + Number(r.total_cost ?? 0), 0);
   const totalImpressions = spend.reduce((s, r) => s + Number(r.impressions ?? 0), 0);
@@ -38,7 +39,7 @@ export function CampaignIntelligencePage() {
   return (
     <PageWrapper
       title="Campaign Intelligence"
-      subtitle="Actual spend ledger, ROAS from canonical attribution credits, and spend reconciliation."
+      subtitle="Actual spend ledger, ROAS from canonical attribution credits, and one campaign's spend by day."
     >
       <div className="flex gap-2 mb-4">
         <input value={campaignId} onChange={e => setCampaignId(e.target.value)}
@@ -65,15 +66,16 @@ export function CampaignIntelligencePage() {
         </CardContent></Card>
       </div>
 
-      {!!recon.days && (
+      {data.reconciliation && (
         <Card className="mb-4">
-          <CardHeader><CardTitle>Spend reconciliation</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Spend by day, last 30 days</CardTitle></CardHeader>
           <CardContent>
-            <div className="flex gap-4 text-sm text-text-secondary">
-              <span>Coverage: <strong>{String(recon.spend_coverage_pct ?? '—')}%</strong></span>
-              <span>Total days: <strong>{String(recon.total_days ?? '—')}</strong></span>
-              <span>Days with data: <strong>{String(recon.days_with_data ?? '—')}</strong></span>
-            </div>
+            {days.length === 0
+              ? <EmptyState title="No spend in this period" description="This campaign has no spend records in the last 30 days." />
+              : <DataTable data={days} keyExtractor={d => String(d.date)} columns={[
+                  { key: 'date', header: 'Day', render: d => String(d.date) },
+                  { key: 'spend', header: 'Spend', render: d => formatDecimal(Number(d.spend ?? 0), timeCtx, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+                ]} />}
           </CardContent>
         </Card>
       )}

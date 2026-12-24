@@ -1,113 +1,40 @@
 import { useState } from 'react';
-import type { ControllerObjective, ControllerDisplayMode, ControllerName } from '@kyber/types';
-import { CONTROLLER_FUNCTIONAL_NAMES, CONTROLLER_EXPRESSIVE_NAMES } from '@kyber/types';
+import type { ControllerObjective } from '@kyber/types';
 import { Badge, Select, DataTable, EmptyState } from '@aether/ui';
 import { cn } from '@kyber/lib/utils';
 
-interface ObjectiveBoardProps {
-  readonly objectives: readonly ControllerObjective[];
-  readonly displayMode: ControllerDisplayMode;
-  readonly className?: string | undefined;
-}
-
-type ObjectiveStatus = ControllerObjective['status'] | 'all';
-
-const STATUS_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: 'all', label: 'All Statuses' },
-  { value: 'active', label: 'Active' },
-  { value: 'blocked', label: 'Blocked' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'deferred', label: 'Deferred' },
-];
+const STATUSES = ['queued', 'active', 'paused', 'blocked', 'awaiting_review', 'completed', 'failed', 'cancelled'];
+const inWords = (status: string) => status.replace(/_/g, ' ');
+const STATUS_OPTIONS = [{ value: 'all', label: 'All statuses' }, ...STATUSES.map(value => ({ value, label: inWords(value) }))];
 
 const statusVariant: Record<string, 'success' | 'danger' | 'default' | 'warning'> = {
   active: 'success',
   blocked: 'danger',
-  completed: 'default',
-  deferred: 'warning',
+  failed: 'danger',
+  paused: 'warning',
+  awaiting_review: 'warning',
 };
 
-function controllerLabel(name: ControllerName, mode: ControllerDisplayMode): string {
-  switch (mode) {
-    case 'functional':
-      return CONTROLLER_FUNCTIONAL_NAMES[name];
-    case 'named':
-      return name.toUpperCase();
-    case 'expressive':
-      return CONTROLLER_EXPRESSIVE_NAMES[name];
-  }
-}
-
-export function ObjectiveBoard({ objectives, displayMode, className }: ObjectiveBoardProps) {
-  const [statusFilter, setStatusFilter] = useState<ObjectiveStatus>('all');
-
-  const filtered = statusFilter === 'all'
-    ? objectives
-    : objectives.filter((o) => o.status === statusFilter);
-
-  const sorted = [...filtered].sort((a, b) => a.priority - b.priority);
-
-  const columns = [
-    {
-      key: 'controller',
-      header: 'Controller',
-      render: (row: ControllerObjective) => (
-        <span className="font-mono">{controllerLabel(row.controller, displayMode)}</span>
-      ),
-      className: 'whitespace-nowrap',
-    },
-    {
-      key: 'title',
-      header: 'Title',
-      render: (row: ControllerObjective) => <span>{row.title}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (row: ControllerObjective) => (
-        <Badge variant={statusVariant[row.status] ?? 'default'}>{row.status}</Badge>
-      ),
-      className: 'whitespace-nowrap',
-    },
-    {
-      key: 'priority',
-      header: 'Priority',
-      render: (row: ControllerObjective) => (
-        <span className={cn('font-mono', row.priority <= 1 && 'text-warning font-bold')}>
-          P{row.priority}
-        </span>
-      ),
-      className: 'text-center',
-    },
-    {
-      key: 'blockedReason',
-      header: 'Blocked Reason',
-      render: (row: ControllerObjective) =>
-        row.blockedReason ? (
-          <span className="text-danger text-[10px]">{row.blockedReason}</span>
-        ) : (
-          <span className="text-text-muted">&mdash;</span>
-        ),
-    },
-  ] as const;
+export function ObjectiveBoard({ objectives }: { readonly objectives: readonly ControllerObjective[] }) {
+  const [status, setStatus] = useState('all');
+  const shown = objectives.filter(o => status === 'all' || o.status === status).sort((a, b) => a.priority - b.priority);
 
   return (
-    <div className={cn('space-y-3', className)}>
+    <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-text-primary font-mono">Objectives</h3>
-        <Select
-          options={STATUS_OPTIONS as { value: string; label: string }[]}
-          value={statusFilter}
-          onChange={(v) => setStatusFilter(v as ObjectiveStatus)}
-        />
+        <Select options={STATUS_OPTIONS} value={status} onChange={setStatus} aria-label="Objective status" />
       </div>
-      {sorted.length === 0 ? (
-        <EmptyState title="No objectives" description={`No objectives matching "${statusFilter}" filter`} />
-      ) : (
+      {shown.length === 0 ? <EmptyState title="No objectives" /> : (
         <DataTable
-          columns={columns}
-          data={sorted}
-          keyExtractor={(row) => row.id}
+          data={shown}
+          keyExtractor={o => o.id}
+          columns={[
+            { key: 'title', header: 'Goal', render: o => <span>{o.title}</span> },
+            { key: 'type', header: 'Type', render: o => <span className="font-mono">{inWords(o.type)}</span> },
+            { key: 'status', header: 'Status', render: o => <Badge variant={statusVariant[o.status] ?? 'default'}>{inWords(o.status)}</Badge> },
+            { key: 'priority', header: 'Priority', render: o => <span className={cn('font-mono', o.priority <= 1 && 'text-warning font-bold')}>P{o.priority}</span> },
+          ]}
         />
       )}
     </div>

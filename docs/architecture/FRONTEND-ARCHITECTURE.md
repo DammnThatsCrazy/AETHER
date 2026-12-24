@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:68401688561bfe430690f721d0d442c078e963bc96dd59263ae8e85863df2ea1"
-  "apps/kyber-web/src/": "sha256:f877ff74bb6f59f230d7dd10b3077745c21315a462576859cc85e3c838240124"
+  "apps/kyber-web/src/": "sha256:c70c7fccd8e41b19d5938a866eb5b33071b5ffe36eceb90292dc4ac619b80932"
   "packages/ui/core/src/": "sha256:41a06d226683881f59982068ab93cfccafcbf1d019850c52fce93b75c7e0b258"
 ---
 
@@ -180,26 +180,26 @@ the root.
 - **Continue-on-phone** — continuation creation, recent mobile activity, and resume surfaces backed by the `/v1/continuations` and `/v1/client-sync` planes (`features/continuation/`)
 
 **Kyber (internal operator console) contains:**
-- Mission dashboard — real-time system health across all tenants
+- Mission dashboard — platform health and diagnostics, then the open tenant's activity, alerts, agent controllers and automation insights
 - **Intelligence Operating System** (`/intelligence-os`) — graph-centric operator workspace that keeps relationship context, evidence, investigation memory, governed decisions, supervised actions, verification, and learning in one continuous surface
 - Noesis — operator graph view of cross-tenant entity relationships; graph explorer at `/noesis/graph`, fleet graph at `/noesis/fleet`
 - **Fleet Graph** (`/noesis/fleet`) — tenant portfolio comparison table showing per-tenant operational envelope (graph node count, fraud network count, SDK health score, status); privileged operator tenant-entry modal with access reason, purpose enum, and duration; active operator session banner with exit action; all actions immutably audited via `POST /v1/kyber/operator/tenant-entry`
-- Live event stream — raw event firehose for debugging
-- Entity admin — manage any entity across any tenant
-- Command center — controller management; behind `enableAgentCommandCenter`, one-person-ops live panels: worker/runtime health strip (queue depth, workers, stale, active/failed/stuck runs), run history with stuck highlighting, briefings feed with on-demand generation, compressed ops alerts, and a confirm-gated kill switch (`/v1/agent/health`, `/v1/agent/runs`, `/v1/agent/briefings`, `/v1/agent/ops/alerts`)
+- Live — the open tenant's latest stored events, asked for every 15 seconds
+- Entities — the open tenant's humans, agents, organizations and systems
+- Command center — controller management; behind `enableAgentCommandCenter`, one-person-ops live panels: worker/runtime health strip (queue depth, workers, stale, active/failed/stuck runs), run history with stuck highlighting, briefings feed with on-demand generation, compressed ops alerts, and a link to the emergency stop on `/kyber-commands` (`/v1/agent/health`, `/v1/agent/runs`, `/v1/agent/briefings`, `/v1/agent/ops/alerts`)
 - **Operator continuation panel** — operator-side continuation creation and recent mobile activity for governed action handoff (`features/continuation/`)
 - **Command receipts** — durable receipt visibility (`verified | executed_unverified | denied | failed | expired`) for governed mobile actions, surfaced on the commands page (`features/kyber-ops/command-receipts.tsx`)
 - Diagnostics — circuit breakers, error tracking, dependency health
 - Review / approval workflows — human-in-the-loop agent approvals; approval commits staged graph mutations when staged-mutation review is enabled (badge + submitting/error modal states)
-- **OODA Suggestion Command Center** — cross-tenant suggestion feed with evidence drawer, policy panel, and outcome tracker
+- **OODA Suggestion Command Center** — the open tenant's suggestion feed with evidence drawer, policy panel, and outcome tracker
 - **Suggestion review queue** — approve, reject, or suppress suggestions with reason capture
 - **Pattern discovery** (`/intelligence/patterns`, gated on the `pattern_discovery_enabled` capability) — per-tenant surfaced feed with what's new since the operator last looked, evidence, competing explanations, the pattern graph, related and member patterns, and review history; operators curate (pin, hide, rename), run discovery, record an optional verdict with a reason, promote a confirmed pattern to attributed Risk360 signals, or deprecate it (`features/pattern-discovery/`, `/v1/kyber/patterns/*`)
 - **ML Operations** — model fleet health, artifact status, and extraction defense monitoring
-- **Measurement Overview** — spend, attributed revenue, ROAS, data quality, and connector health across all tenants (`/measurement/overview`)
+- **Measurement Overview** — spend, attributed revenue, ROAS, data quality, and connector health in the open tenant (`/measurement/overview`)
 - **Attribution Studio** — per-conversion attribution runs, model selection, backfill controls; reads `?campaign_id=` URL param to pre-filter runs and surface a "Compare in Campaign 360 →" contextual link (`/measurement/attribution`)
 - **Journey Explorer** — chronological journey timeline with attribution weight annotations and an explicit backend RPC verification action for stored Web3 transaction observations; it keeps execution verification separate from payment settlement (`/measurement/journeys`)
 - **Conversion Explorer** — canonical conversion detail, revenue history, attribution drill-down (`/measurement/conversions`)
-- **Campaign Intelligence** — campaign hierarchy, performance metrics, spend/ROAS time-series (`/measurement/campaigns`)
+- **Campaign Intelligence** — spend records, and one chosen campaign's spend by day (`/measurement/campaigns`)
 - **Campaign 360** — full per-campaign drill-down: overview metrics, population funnel (observed→resolved→engaged→converted→attributed), identity clusters, entities, journeys, conversions, attribution model comparison, graph anchor, quality/freshness diagnostics (`/measurement/campaigns/:campaignId`); launched via "Campaign 360 →" links in Campaign Intelligence rows and Profile360 attribution panel. Also hosts **Outcome 360** / **Value 360** intelligence-projection tabs (`features/projection-360/`) rendering typed projection section states for the campaign focus — never recomputing projection content
 - **Campaign Registry** (v8.11.0+) — canonical campaign list with origin/platform/status filters, alias management, external references view (`/campaign-intelligence/registry`)
 - **Campaign Sources** (v8.11.0+) — connected advertising platform sources with sync controls and connection health indicators. Adding an advertising platform is consolidated under Settings → Integrations → Advertising (the canonical connect path); this page hosts the `?connect=<family>` connect flow the advertising-row deep links open and lists sources for management and sync once connected. The flow collects the catalog credential schema (secrets + the single account id, manual selection — no discovery) and drives connect with backend-derived states only; it never claims live capability without evidence. For an existing degraded/failed/stale, disabled, or secret-missing row the same flow offers an in-place Reconnect form (`POST /v1/campaign-sources/{connector_id}/reconnect`) that swaps the stored credential set on the same row and resets health to the never-synced baseline — never offered on a healthy row and never presented as a healthy sync (`/campaign-intelligence/sources`)
@@ -1212,9 +1212,30 @@ when a fresh step-up is what is missing, the button that signs in again.
 `/review` lists the changes agents proposed for the opened tenant, each in full
 and 50 batches to a page with those still waiting first,
 and states after approval how many were written to the graph. The Mutations tab
-of `/cis` lists that tenant's held changes. The Health, Drift and forensics views
-of `/cis` and the `/diagnostics` page call tenant routes that refuse Kyber
-sign-ins, so they show an error in a Kyber session.
+of `/cis` lists that tenant's held changes. Its Health tab is
+platform-wide; Drift and forensics read the open tenant.
+
+### Where a Kyber page's request goes
+
+The server admits a Kyber sign-in to `/v1/kyber/*` and, for the owner,
+`/v1/admin/*`, never to a tenant's own routes. Pages still name the Aether route
+that has the answer; `kyberPath` (`lib/api/rest/kyber-path.ts`) turns it into the
+Kyber route that asks it, for every call through `restClient`:
+
+- a platform-wide read goes to `/v1/kyber/platform/read/…`;
+- any other read goes to `/v1/kyber/tenants/{open tenant}/read/…`, or `/ask/…`
+  when the question needs a body;
+- a change goes to its own route under `/v1/kyber/tenants/{open tenant}/`.
+
+With no tenant open, `kyberPath` throws before anything is sent. A page about one
+tenant sits in `TenantPage` (`app/router.tsx`), which offers to open the tenant
+first; a page that is partly about one wraps that part in `ForTenant`. Cached
+answers are cleared when the open tenant changes. A new tenant read must be added
+to the server's list in `services/api/governance/kyber/relay/reads.py`; anything
+not listed answers 404.
+
+Kyber opens no sockets. `/live` asks for the latest stored events every 15
+seconds, and Profile 360 has a Refresh button.
 
 ## Existing Component Inventory (Kyber)
 

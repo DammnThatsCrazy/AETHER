@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mapGraphqlNodeToEntity, mapProfileToEntity } from '@kyber/features/entities/use-entity-data';
+import { mapProfileToEntity, mapRowToEntity } from '@kyber/features/entities/use-entity-data';
 import { mapToSystemHealth } from '@kyber/features/diagnostics/use-diagnostics-data';
 
 describe('Kyber entity and diagnostics data truth', () => {
   it('does not manufacture entity timestamps, scores, or conclusions', () => {
     vi.setSystemTime(new Date('2035-01-01T00:00:00Z'));
     const profile = mapProfileToEntity({ user_id: 'entity-a' }, 'entity-a');
-    const graph = mapGraphqlNodeToEntity({ id: 'entity-b', type: 'customer' });
+    const listed = mapRowToEntity({ entity_id: 'entity-b', entity_type: 'human' });
 
-    for (const entity of [profile, graph]) {
+    for (const entity of [profile, listed]) {
       expect(entity.createdAt).toBeUndefined();
       expect(entity.updatedAt).toBeUndefined();
       expect(entity.health.lastChecked).toBeUndefined();

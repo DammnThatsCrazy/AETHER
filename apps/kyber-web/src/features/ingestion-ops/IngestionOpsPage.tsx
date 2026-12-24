@@ -33,6 +33,7 @@ import {
 } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
 import { api } from '@kyber/lib/api/endpoints';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { SdkFleetMonitor } from '@kyber/components/sdk-monitoring';
 import type {
   FunnelRollup,
@@ -653,7 +654,7 @@ export function IngestionOpsPage() {
           <CardTitle>SDK fleet</CardTitle>
         </CardHeader>
         <CardContent>
-          <SdkFleetMonitor />
+          <ForTenant>{() => <SdkFleetMonitor />}</ForTenant>
         </CardContent>
       </Card>
 

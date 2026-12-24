@@ -377,6 +377,8 @@ from governance.kyber.access.routes import emergency_router as kyber_emergency_r
 from governance.kyber.graph.routes import router as kyber_graph_router
 from governance.kyber.mirror.routes import router as kyber_mirror_router
 from governance.kyber.cases.routes import router as kyber_cases_router
+from governance.kyber.relay.changes import router as kyber_changes_router
+from governance.kyber.relay.reads import router as kyber_reads_router
 from governance.kyber.agent.routes import router as kyber_agent_router
 from governance.kyber.ops.routes import router as kyber_ops_router
 from governance.kyber.ops.mobile_actions import mobile_actions_router
@@ -944,6 +946,8 @@ def create_app() -> FastAPI:
     # diagnostics without recomputing a single tenant-visible number.
     app.include_router(kyber_mirror_router)
     app.include_router(kyber_cases_router)                   # /v1/kyber/tenants/{tenant_id}/{investigations,fraud-networks,flow-traces}
+    app.include_router(kyber_changes_router)                 # /v1/kyber/tenants/{tenant_id}/…: one route per operator change
+    app.include_router(kyber_reads_router)                   # /v1/kyber/tenants, /v1/kyber/tenants/{tenant_id}/{read,ask}, /v1/kyber/platform/read
     # Exceptions, incidents and the governed command plane. The four command
     # lifecycle routes authorize twice on purpose — see _authorize_command in
     # services/api/governance/kyber/ops/routes.py: a command's capability and action class come

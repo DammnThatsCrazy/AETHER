@@ -5,6 +5,7 @@ import { AppShell } from '@kyber/components/layout';
 import { isFeatureEnabled } from '@kyber/lib/featureFlags';
 import { LoadingState } from '@aether/ui';
 import { CallbackPage } from '@kyber/pages/callback';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { ErrorBoundary } from './error-boundary';
 
 const MissionPage = lazy(() => import('@kyber/pages/mission').then(m => ({ default: m.MissionPage })));
@@ -123,6 +124,11 @@ function PageSuspense({ children }: { readonly children: React.ReactNode }) {
   );
 }
 
+/** A page that is wholly about one tenant, drawn once the operator has opened it. */
+function TenantPage({ children }: { readonly children: React.ReactNode }) {
+  return <PageSuspense><ForTenant>{() => children}</ForTenant></PageSuspense>;
+}
+
 export function AppRouter() {
   return (
     <Routes>
@@ -141,14 +147,14 @@ export function AppRouter() {
               <Routes>
                 <Route path="/" element={<Navigate to="/mission" replace />} />
                 <Route path="/mission" element={<PageSuspense><MissionPage /></PageSuspense>} />
-                <Route path="/live" element={<PageSuspense><LivePage /></PageSuspense>} />
-                <Route path="/noesis" element={<PageSuspense><NoesisPage /></PageSuspense>} />
-                <Route path="/noesis/graph" element={<PageSuspense><NoesisGraphExplorerPage /></PageSuspense>} />
+                <Route path="/live" element={<TenantPage><LivePage /></TenantPage>} />
+                <Route path="/noesis" element={<TenantPage><NoesisPage /></TenantPage>} />
+                <Route path="/noesis/graph" element={<TenantPage><NoesisGraphExplorerPage /></TenantPage>} />
                 <Route path="/noesis/fleet" element={<PageSuspense><FleetGraphPage /></PageSuspense>} />
-                <Route path="/entities" element={<PageSuspense><EntitiesPage /></PageSuspense>} />
-                <Route path="/entities/:type/:id" element={<PageSuspense><EntitiesPage /></PageSuspense>} />
-                <Route path="/profile360/:type/:id" element={<PageSuspense><Profile360Page /></PageSuspense>} />
-                <Route path="/command" element={<PageSuspense><CommandPage /></PageSuspense>} />
+                <Route path="/entities" element={<TenantPage><EntitiesPage /></TenantPage>} />
+                <Route path="/entities/:type/:id" element={<TenantPage><EntitiesPage /></TenantPage>} />
+                <Route path="/profile360/:type/:id" element={<TenantPage><Profile360Page /></TenantPage>} />
+                <Route path="/command" element={<TenantPage><CommandPage /></TenantPage>} />
                 <Route path="/diagnostics" element={<PageSuspense><DiagnosticsPage /></PageSuspense>} />
                 <Route path="/review" element={<PageSuspense><ReviewPage /></PageSuspense>} />
                 <Route path="/review/:batchId" element={<PageSuspense><ReviewPage /></PageSuspense>} />
@@ -160,7 +166,7 @@ export function AppRouter() {
                 <Route path="/implementation" element={<PageSuspense><ImplementationPage /></PageSuspense>} />
                 <Route path="/implementation/:tenantId" element={<PageSuspense><ImplementationPage /></PageSuspense>} />
                 <Route path="/cis" element={<PageSuspense><CisPage /></PageSuspense>} />
-                <Route path="/cis/forensics/:nodeId" element={<PageSuspense><CisPage /></PageSuspense>} />
+                <Route path="/cis/forensics/:nodeId" element={<TenantPage><CisPage /></TenantPage>} />
                 <Route path="/investigations" element={<PageSuspense><InvestigationsPage /></PageSuspense>} />
                 <Route path="/investigations/:caseId" element={<PageSuspense><InvestigationsPage /></PageSuspense>} />
                 <Route path="/packages" element={<PageSuspense><SolutionPackagesPage /></PageSuspense>} />
@@ -193,8 +199,8 @@ export function AppRouter() {
                 <Route path="/security/audit" element={<PageSuspense><AuditPage /></PageSuspense>} />
                 <Route path="/rewards" element={<PageSuspense><RewardsHealthPage /></PageSuspense>} />
                 <Route path="/rewards/:tenantId" element={<PageSuspense><RewardsDrilldownPage /></PageSuspense>} />
-                <Route path="/intelligence/suggestions" element={<PageSuspense><SuggestionsPage /></PageSuspense>} />
-                <Route path="/intelligence/suggestions/review" element={<PageSuspense><ReviewQueuePage /></PageSuspense>} />
+                <Route path="/intelligence/suggestions" element={<TenantPage><SuggestionsPage /></TenantPage>} />
+                <Route path="/intelligence/suggestions/review" element={<TenantPage><ReviewQueuePage /></TenantPage>} />
                 <Route path="/intelligence/semantic-review" element={<PageSuspense><SemanticReviewQueuePage /></PageSuspense>} />
                 <Route path="/intelligence/patterns" element={<PageSuspense><PatternDiscoveryPage /></PageSuspense>} />
                 <Route path="/ml" element={<PageSuspense><MLAdminPage /></PageSuspense>} />
@@ -202,14 +208,14 @@ export function AppRouter() {
                 <Route path="/fraud-networks/flow-trace" element={<PageSuspense><FlowTracePage /></PageSuspense>} />
                 <Route path="/fraud-networks/flow-trace/:traceId" element={<PageSuspense><FlowTracePage /></PageSuspense>} />
                 <Route path="/fraud-networks/:networkId" element={<PageSuspense><FraudNetworkDetailPage /></PageSuspense>} />
-                <Route path="/fraud-networks/risk-360" element={<PageSuspense><Risk360Page /></PageSuspense>} />
-                <Route path="/fraud-networks/fraud-360" element={<PageSuspense><Fraud360Page /></PageSuspense>} />
-                <Route path="/measurement" element={<PageSuspense><MeasurementOverviewPage /></PageSuspense>} />
-                <Route path="/measurement/attribution" element={<PageSuspense><AttributionStudioPage /></PageSuspense>} />
-                <Route path="/measurement/journeys" element={<PageSuspense><JourneyExplorerPage /></PageSuspense>} />
-                <Route path="/measurement/conversions" element={<PageSuspense><ConversionExplorerPage /></PageSuspense>} />
-                <Route path="/measurement/campaigns" element={<PageSuspense><CampaignIntelligencePage /></PageSuspense>} />
-                <Route path="/measurement/campaigns/:campaignId" element={<PageSuspense><Campaign360Page /></PageSuspense>} />
+                <Route path="/fraud-networks/risk-360" element={<TenantPage><Risk360Page /></TenantPage>} />
+                <Route path="/fraud-networks/fraud-360" element={<TenantPage><Fraud360Page /></TenantPage>} />
+                <Route path="/measurement" element={<TenantPage><MeasurementOverviewPage /></TenantPage>} />
+                <Route path="/measurement/attribution" element={<TenantPage><AttributionStudioPage /></TenantPage>} />
+                <Route path="/measurement/journeys" element={<TenantPage><JourneyExplorerPage /></TenantPage>} />
+                <Route path="/measurement/conversions" element={<TenantPage><ConversionExplorerPage /></TenantPage>} />
+                <Route path="/measurement/campaigns" element={<TenantPage><CampaignIntelligencePage /></TenantPage>} />
+                <Route path="/measurement/campaigns/:campaignId" element={<TenantPage><Campaign360Page /></TenantPage>} />
                 <Route path="/measurement/ops" element={<PageSuspense><KyberMeasurementOpsPage /></PageSuspense>} />
                 <Route path="/measurement/traffic-intelligence" element={<PageSuspense><KyberTrafficIntelligenceOpsPage /></PageSuspense>} />
                 <Route path="/stablecoins/ops" element={<PageSuspense><KyberStablecoinsOpsPage /></PageSuspense>} />
@@ -230,9 +236,9 @@ export function AppRouter() {
                   <>
                     <Route path="/model-runtime/registry" element={<PageSuspense><ModelRegistryPage /></PageSuspense>} />
                     <Route path="/model-runtime/health" element={<PageSuspense><ModelRuntimeHealthPage /></PageSuspense>} />
-                    <Route path="/model-runtime/entitlements" element={<PageSuspense><EntitlementsPage /></PageSuspense>} />
+                    <Route path="/model-runtime/entitlements" element={<TenantPage><PageSuspense><EntitlementsPage /></PageSuspense></TenantPage>} />
                     <Route path="/model-runtime/usage" element={<PageSuspense><UsagePage /></PageSuspense>} />
-                    <Route path="/model-runtime/traces" element={<PageSuspense><TracesPage /></PageSuspense>} />
+                    <Route path="/model-runtime/traces" element={<TenantPage><PageSuspense><TracesPage /></PageSuspense></TenantPage>} />
                   </>
                 )}
                 {/* Ingestion control plane (WS-E) — flag-gated (default OFF). */}

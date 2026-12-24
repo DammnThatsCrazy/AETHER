@@ -3,10 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle,
   DataTable, EmptyState, ErrorState, Input, LoadingState, Modal,
-  ModalBody, ModalFooter, ModalHeader, ScrollArea, Skeleton, StatusIndicator,
-  TerminalSeparator, useToast,
+  ModalBody, ModalFooter, ModalHeader, TerminalSeparator, useToast,
 } from '@aether/ui';
 import { useQuery, useMutation } from '@aether/ui';
+import { formatRelativeTime } from '@kyber/lib/utils';
 import { api } from '@kyber/lib/api/endpoints';
 import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { ActionError } from '@kyber/features/auth';
@@ -31,41 +31,28 @@ function severityVariant(s: unknown): 'danger' | 'warning' | 'default' {
 // ── Health overview ────────────────────────────────────────────────────────────
 
 function CisHealthPanel() {
-  const { data, isLoading, error } = useQuery({
+  const { data, error } = useQuery({
     key: 'cis:health:global',
     fetcher: () => api.cis.getGlobalHealth(),
     staleTime: 15_000,
   });
 
-  if (isLoading) return <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[1,2,3,4].map(i => <Skeleton key={i} className="h-20" />)}</div>;
   if (error) return <ErrorState title="CIS health unavailable" message={error} />;
-  if (!data) return null;
-
-  const d = asRec(data);
-  const metrics = [
-    { label: 'Overall status', value: fmt(d.status ?? d.overall_status), isStatus: true },
-    { label: 'Active mutations', value: fmt(d.active_mutations ?? d.mutation_count ?? 0) },
-    { label: 'Drift alerts', value: fmt(d.drift_alert_count ?? d.drift_alerts ?? 0) },
-    { label: 'Contamination score', value: fmt(d.contamination_score ?? d.contamination ?? '—') },
-  ];
+  if (data === null) return <LoadingState lines={4} />;
+  if (data.tenants.length === 0) return <EmptyState title="No tenant has been scored yet" />;
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      {metrics.map(m => (
-        <Card key={m.label}>
-          <CardContent className="p-4">
-            <div className="text-[10px] uppercase text-text-muted font-mono">{m.label}</div>
-            {m.isStatus ? (
-              <div className="mt-1">
-                <StatusIndicator status={(() => { const s = String(d.status ?? 'unknown'); return (s === 'healthy' || s === 'degraded' || s === 'unhealthy' ? s : 'unknown') as 'healthy' | 'degraded' | 'unhealthy' | 'unknown'; })()} label={fmt(d.status ?? 'unknown')} />
-              </div>
-            ) : (
-              <div className="text-xl font-semibold font-mono text-text-primary mt-1">{m.value}</div>
-            )}
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+    <DataTable
+      keyExtractor={t => t.tenant_id}
+      data={data.tenants}
+      columns={[
+        { key: 'tenant', header: 'Tenant', render: t => <span className="font-mono text-xs">{t.tenant_id}</span> },
+        { key: 'health', header: 'Health (of 100)', render: t => <span className="font-mono">{fmt(t.health_score)}</span> },
+        { key: 'drift', header: 'Drift', render: t => <span className="font-mono">{fmt(t.drift_score)}</span> },
+        { key: 'contamination', header: 'Contamination', render: t => <span className="font-mono">{fmt(t.contamination_index)}</span> },
+        { key: 'computed', header: 'Computed', render: t => <span className="text-xs text-text-muted">{t.last_computed_at ? formatRelativeTime(t.last_computed_at) : '—'}</span> },
+      ]}
+    />
   );
 }
 
@@ -186,20 +173,18 @@ function CisMutationsPanel({ tenantId }: { readonly tenantId: string }) {
 
 function CisForensicsPanel({ nodeId }: { nodeId: string }) {
   const navigate = useNavigate();
-  const { data, isLoading, error } = useQuery({
+  const { data, error } = useQuery({
     key: `cis:forensics:${nodeId}`,
     fetcher: () => api.cis.getForensics(nodeId),
     staleTime: 60_000,
     enabled: !!nodeId,
   });
 
-  if (isLoading) return <LoadingState lines={6} className="pt-2" />;
   if (error) return <ErrorState title="CIS forensics unavailable" message={error} />;
-  if (!data) return <EmptyState title="Node not found" description={`No CIS forensics data for node ${nodeId}`} />;
-
-  const d = asRec(data);
-  const timeline = Array.isArray(d.timeline) ? d.timeline as unknown[] : [];
-  const signals = Array.isArray(d.signals) ? d.signals as unknown[] : [];
+  if (data === null) return <LoadingState lines={6} className="pt-2" />;
+  if (data.origin_nodes.length + data.unstable_agents.length + data.hallucination_chains.length === 0) {
+    return <EmptyState title="No contamination found" description={`Nothing recorded upstream of ${nodeId}.`} />;
+  }
 
   return (
     <div className="space-y-4 pt-2">
@@ -209,96 +194,66 @@ function CisForensicsPanel({ nodeId }: { nodeId: string }) {
         <span className="text-xs font-mono text-text-primary">{nodeId}</span>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         {[
-          { label: 'Node type', value: fmt(d.node_type ?? d.kind) },
-          { label: 'Trust score', value: fmt(d.trust_score) },
-          { label: 'Risk level', value: fmt(d.risk_level ?? d.risk) },
+          { label: 'Highest contamination', value: fmt(data.max_contamination_score) },
+          { label: 'Nodes affected', value: fmt(data.affected_nodes_count) },
         ].map(m => (
           <Card key={m.label}>
             <CardContent className="p-3">
-              <div className="text-[10px] uppercase text-text-muted font-mono">{m.label}</div>
+              <div className="text-xs text-text-muted">{m.label}</div>
               <div className="text-sm font-mono text-text-primary mt-0.5">{m.value}</div>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      {signals.length > 0 && (
-        <>
-          <TerminalSeparator label="integrity signals" />
-          <div className="space-y-2">
-            {signals.map((s, i) => {
-              const sr = asRec(s);
-              return (
-                <div key={i} className="flex items-center gap-3 border border-border-subtle rounded px-3 py-2 text-xs font-mono">
-                  <Badge variant={severityVariant(sr.severity)} size="sm">{fmt(sr.severity)}</Badge>
-                  <span className="text-text-primary">{fmt(sr.signal ?? sr.name ?? sr.type)}</span>
-                  <span className="text-text-muted ml-auto">{fmt(sr.score)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {timeline.length > 0 && (
-        <>
-          <TerminalSeparator label="event timeline" />
-          <ScrollArea maxHeight="300px">
-            <div className="space-y-1.5">
-              {timeline.map((e, i) => {
-                const er = asRec(e);
-                return (
-                  <div key={i} className="text-xs font-mono flex items-center gap-3 border border-border-subtle rounded px-2 py-1.5">
-                    <span className="text-text-muted">{fmt(er.ts ?? er.timestamp)}</span>
-                    <span className="text-text-secondary">{fmt(er.event ?? er.type ?? er.action)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </ScrollArea>
-        </>
-      )}
+      <NodeList label="Where it started" ids={data.origin_nodes.map(node => node.node_id)} />
+      <NodeList label="How it spread" ids={data.propagation_path} />
+      <NodeList label="Unstable agents" ids={data.unstable_agents} />
+      <NodeList label="Unsupported claims" ids={data.hallucination_chains.map(chain => (typeof chain === 'string' ? chain : JSON.stringify(chain)))} />
     </div>
+  );
+}
+
+function NodeList({ label, ids }: { readonly label: string; readonly ids: readonly string[] }) {
+  return (
+    <section>
+      <TerminalSeparator label={label} />
+      {ids.length === 0 ? <p className="text-xs text-text-muted">None found</p> : (
+        <ol className="flex flex-wrap gap-2">
+          {ids.map((id, i) => <li key={i} className="font-mono text-xs border border-border-subtle rounded px-2 py-1 break-all">{id}</li>)}
+        </ol>
+      )}
+    </section>
   );
 }
 
 // ── Drift panel ────────────────────────────────────────────────────────────────
 
-function CisDriftPanel() {
-  const { data, isLoading, error } = useQuery({
-    key: 'cis:drift',
-    fetcher: () => api.cis.getDrift({}),
+function CisDriftPanel({ tenantId }: { readonly tenantId: string }) {
+  const { data, error } = useQuery({
+    key: `cis:drift:${tenantId}`,
+    fetcher: () => api.cis.getDrift(),
     staleTime: 30_000,
   });
 
-  if (isLoading) return <LoadingState lines={4} />;
   if (error) return <ErrorState title="CIS drift unavailable" message={error} />;
-  const d = asRec(data);
-  const alerts = Array.isArray(d.alerts) ? d.alerts as unknown[] : Array.isArray(data) ? data as unknown[] : [];
-
-  if (alerts.length === 0) return <EmptyState title="No drift detected" description="All graph nodes are within expected parameters." />;
+  if (data === null) return <LoadingState lines={4} />;
+  if (data.clusters.length === 0) return <EmptyState title={`No drift recorded in the last ${data.window_hours} hours`} />;
 
   return (
-    <div className="space-y-2">
-      {alerts.map((a, i) => {
-        const ar = asRec(a);
-        return (
-          <Card key={i}>
-            <CardContent className="p-4 flex items-start gap-4">
-              <Badge variant={severityVariant(ar.severity)} size="sm" className="mt-0.5">{fmt(ar.severity)}</Badge>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-text-primary">{fmt(ar.title ?? ar.alert_type ?? ar.type)}</div>
-                <div className="text-xs text-text-muted mt-0.5">{fmt(ar.description ?? ar.detail)}</div>
-                {Boolean(ar.node_id) && <div className="text-[10px] font-mono text-text-muted mt-1">Node: {String(ar.node_id)}</div>}
-              </div>
-              <span className="text-[10px] font-mono text-text-muted whitespace-nowrap">{fmt(ar.detected_at ?? ar.ts)}</span>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </div>
+    <DataTable
+      keyExtractor={c => c.cluster_id}
+      data={data.clusters}
+      columns={[
+        { key: 'cluster', header: 'Cluster', render: c => <span className="font-mono text-xs">{c.cluster_id}</span> },
+        { key: 'max', header: 'Highest drift', render: c => <span className="font-mono">{fmt(c.max_drift)}</span> },
+        { key: 'avg', header: 'Average drift', render: c => <span className="font-mono">{fmt(c.avg_drift)}</span> },
+        { key: 'alerts', header: 'Alerts', render: c => <span className="font-mono">{c.alert_count}</span> },
+        { key: 'seen', header: 'Last seen', render: c => <span className="text-xs text-text-muted">{c.last_seen ? formatRelativeTime(c.last_seen) : '—'}</span> },
+      ]}
+    />
   );
 }
 
@@ -352,7 +307,7 @@ export function CisPage() {
 
       {view === 'overview' && <CisHealthPanel />}
       {view === 'mutations' && <ForTenant>{tenantId => <CisMutationsPanel tenantId={tenantId} />}</ForTenant>}
-      {view === 'drift' && <CisDriftPanel />}
+      {view === 'drift' && <ForTenant>{tenantId => <CisDriftPanel tenantId={tenantId} />}</ForTenant>}
     </div>
   );
 }

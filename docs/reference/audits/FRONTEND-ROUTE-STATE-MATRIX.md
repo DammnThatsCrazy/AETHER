@@ -116,16 +116,16 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 | Route | Primary API dependencies | Critical | L | E | R | P | G | Current test evidence |
 |---|---|---:|:---:|:---:|:---:|:---:|:---:|---|
-| `/mission` | mission rollups, dependencies, alerts | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/live` | live operational events | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/mission` | platform health, the open tenant's activity and alerts | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/live` | the open tenant's stored events | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/noesis` | operator Noesis | no | I | — | — | — | I | gap |
-| `/noesis/graph` | graph explorer | no | I | — | — | — | I | gap |
-| `/noesis/fleet` | fleet graph health | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` |
-| `/entities` | entity fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/entities/:type/:id` | entity detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/profile360/:type/:id` | Profile360 and evidence | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/command` | workers, runs, alerts, kill switch | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/diagnostics` | queues and dependencies | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/noesis/graph` | graph explorer | no | I | — | — | — | I | gap and `kyber-pages-open.test.tsx` |
+| `/noesis/fleet` | fleet graph health | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/entities` | the open tenant's entities | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/entities/:type/:id` | entity detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/profile360/:type/:id` | Profile360 and evidence | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/command` | the open tenant's controllers, objectives, runs, alerts | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/diagnostics` | platform services, breakers, errors, lag | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/review` | review batches | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/review/:batchId` | review batch detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/lab` | observed experiments | no | I | — | — | — | I | gap |
@@ -133,11 +133,11 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/tenants/:tenantId` | tenant detail, keys, billing, usage | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
 | `/imports` | import operations | yes | I | A | A | A | I | `imports-ops-page.test.tsx` |
 | `/imports/:importId` | import operation detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/ingestion-ops` | ingestion observability, /v1/health/pipeline, SDK fleet + version tiers, replay (Kyber operator, default-OFF flag) | no | I | A | I | I | A | `ingestion-ops-page.test.tsx` |
+| `/ingestion-ops` | ingestion observability, /v1/health/pipeline, SDK fleet + version tiers, replay (Kyber operator, default-OFF flag) | no | I | A | I | I | A | `ingestion-ops-page.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/implementation` | implementation readiness | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
 | `/implementation/:tenantId` | tenant implementation | no | I | A | — | — | I | `kyber-operations-empty-routes.test.tsx` |
-| `/cis` | CIS health, mutation, drift | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx` |
-| `/cis/forensics/:nodeId` | CIS node forensics | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/cis` | CIS health, mutation, drift | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-action-gates.test.tsx`, `kyber-pages-open.test.tsx` |
+| `/cis/forensics/:nodeId` | CIS node forensics | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/investigations` | investigations | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/investigations/:caseId` | investigation detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/packages` | solution packages | no | I | A | A | — | I | `kyber-catalog-route-states.test.tsx` |
@@ -173,8 +173,8 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/security/audit` | security audit | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/rewards` | reward health | no | A | A | A | A | I | `rewards-route-states.test.tsx` |
 | `/rewards/:tenantId` | reward tenant detail | no | A | A | A | A | I | `rewards-route-states.test.tsx` |
-| `/intelligence/suggestions` | suggestion fleet | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` |
-| `/intelligence/suggestions/review` | suggestion review | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` |
+| `/intelligence/suggestions` | suggestion fleet | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` and `kyber-pages-open.test.tsx` |
+| `/intelligence/suggestions/review` | suggestion review | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/intelligence/semantic-review` | semantic review | yes | A | A | A | A | A | `semantic-review-queue-page.test.tsx` |
 | `/intelligence/patterns` | `/v1/kyber/patterns/*` | no | A | A | A | A | A | `pattern-discovery-page.test.tsx` |
 | `/ml` | model registry and releases | no | I | — | — | — | I | gap |
@@ -188,12 +188,12 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/measurement/attribution` | attribution models and runs | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` |
 | `/measurement/journeys` | journey explorer | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` |
 | `/measurement/conversions` | conversion explorer | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` |
-| `/model-runtime/registry` | model-runtime provider registry | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/model-runtime/registry` | model-runtime provider registry | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/model-runtime/health` | model-runtime provider health | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/model-runtime/entitlements` | model-runtime tenant entitlements | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
+| `/model-runtime/entitlements` | model-runtime tenant entitlements | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/model-runtime/usage` | model-runtime usage meters | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/model-runtime/traces` | model-runtime provider traces | no | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/measurement/campaigns` | campaign fleet | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` |
+| `/measurement/campaigns` | campaign fleet | no | I | A | — | — | I | `kyber-measurement-empty-routes.test.tsx` and `kyber-pages-open.test.tsx` |
 | `/measurement/campaigns/:campaignId` | campaign detail | no | I | — | — | — | I | gap |
 | `/measurement/ops` | measurement operations | no | I | — | — | — | I | gap |
 | `/measurement/traffic-intelligence` | traffic intelligence | no | I | A | A | A | I | `traffic-intelligence-ops-page.test.tsx` |

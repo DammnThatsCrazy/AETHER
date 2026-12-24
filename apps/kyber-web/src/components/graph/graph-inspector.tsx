@@ -121,7 +121,7 @@ function EdgeDetails({ edge }: { readonly edge: GraphEdge }) {
         </div>
         <div className="flex justify-between">
           <span className="text-text-secondary">Weight</span>
-          <span className="font-mono text-text-primary">{edge.weight.toFixed(2)}</span>
+          <span className="font-mono text-text-primary">{edge.weight?.toFixed(2) ?? '—'}</span>
         </div>
       </div>
 

@@ -45,7 +45,6 @@ const state = vi.hoisted(() => ({
   entities: 'empty' as 'empty' | 'error',
   intelligence: 'empty' as 'empty' | 'error',
   live: 'empty' as 'empty' | 'error',
-  mission: 'empty' as 'empty' | 'error',
   modelEntitlements: 'empty' as 'empty' | 'error',
   modelHealth: 'empty' as 'empty' | 'error',
   modelRegistry: 'empty' as 'empty' | 'error',
@@ -62,8 +61,10 @@ vi.mock('@aether/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@aether/ui')>();
   return {
     ...actual,
-    useQuery: () => ({
-      data: null,
+    useQuery: ({ key }: { key: string }) => ({
+      data: state.query !== 'error' && key.startsWith('cis:forensics:')
+        ? { origin_nodes: [], propagation_path: [], affected_nodes_count: 0, hallucination_chains: [], unstable_agents: [], max_contamination_score: 0 }
+        : null,
       error: state.query === 'error' ? 'kyber backend offline' : null,
       isLoading: false,
       refetch: vi.fn(),
@@ -149,47 +150,36 @@ vi.mock('@kyber/features/model-runtime/types', () => {
   };
 });
 
-vi.mock('@kyber/features/mission', () => ({
-  useMissionData: () => ({
-    data: null,
-    isLoading: false,
-    error: state.mission === 'error' ? 'mission backend offline' : null,
-  }),
-}));
-
 vi.mock('@kyber/features/diagnostics', () => ({
   useDiagnosticsData: () => ({
     health: null,
     isLoading: false,
     error: state.diagnostics === 'error' ? 'diagnostics backend offline' : null,
+    notShown: null,
     suppressError: vi.fn(),
+    suppressFailure: null,
   }),
 }));
 
 vi.mock('@kyber/features/live', () => ({
+  REFRESH_MS: 15_000,
   useLiveEvents: () => ({
-    allEvents: [],
     error: state.live === 'error' ? 'live backend offline' : null,
     events: [],
-    filter: {},
     isLoading: false,
     isPaused: false,
-    pinnedEvents: [],
-    setFilter: vi.fn(),
     setIsPaused: vi.fn(),
-    totalCount: 0,
-    wsStatus: 'disconnected',
   }),
 }));
 
 vi.mock('@kyber/features/command', () => ({
+  needsSomeone: () => false,
   useCommandData: () => ({
     charStatus: state.command === 'error' ? null : {
       activePriorities: [],
       briefSummary: 'No runtime activity was returned.',
       coordinationState: 'nominal',
       escalations: [],
-      lastBriefAt: '',
       overallDirective: 'No directive returned',
     },
     controllers: [],
@@ -197,7 +187,6 @@ vi.mock('@kyber/features/command', () => ({
     error: state.command === 'error' ? 'command backend offline' : null,
     isLoading: false,
     objectives: [],
-    schedules: [],
     setDisplayMode: vi.fn(),
   }),
 }));
@@ -212,7 +201,8 @@ vi.mock('@kyber/features/profile360', () => ({
     isLoading: false,
     sections: {},
     timeline: [],
-    websocketStatus: 'disconnected',
+    notShown: [],
+    refresh: vi.fn(),
   }),
 }));
 
@@ -387,10 +377,10 @@ const cases: RouteStateCase[] = [
   {
     route: '/mission',
     Page: MissionPage,
-    empty: () => { state.mission = 'empty'; },
-    fail: () => { state.mission = 'error'; },
+    empty: () => { state.diagnostics = 'empty'; },
+    fail: () => { state.diagnostics = 'error'; },
     emptyText: 'No data available',
-    errorText: 'mission backend offline',
+    errorText: 'diagnostics backend offline',
   },
   {
     route: '/entities',
@@ -423,7 +413,7 @@ const cases: RouteStateCase[] = [
     Page: LivePage,
     empty: () => { state.live = 'empty'; },
     fail: () => { state.live = 'error'; },
-    emptyText: 'No events match filters',
+    emptyText: 'No events stored yet',
     errorText: 'Events unavailable',
   },
   {
@@ -496,7 +486,7 @@ const cases: RouteStateCase[] = [
     Page: CisPage,
     empty: () => { state.query = 'empty'; },
     fail: () => { state.query = 'error'; },
-    emptyText: 'Node not found',
+    emptyText: 'No contamination found',
     errorText: 'CIS forensics unavailable',
   },
   {
@@ -651,7 +641,6 @@ describe('Kyber page route-state family', () => {
     state.entities = 'empty';
     state.intelligence = 'empty';
     state.live = 'empty';
-    state.mission = 'empty';
     state.modelEntitlements = 'empty';
     state.modelHealth = 'empty';
     state.modelRegistry = 'empty';

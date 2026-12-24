@@ -147,7 +147,8 @@ export interface GraphEdge {
   readonly source: string;
   readonly target: string;
   readonly type: string;
-  readonly weight: number;
+  /** Absent where the server does not weigh the link. */
+  readonly weight?: number | undefined;
   readonly label?: string | undefined;
   readonly metadata: Record<string, unknown>;
 }

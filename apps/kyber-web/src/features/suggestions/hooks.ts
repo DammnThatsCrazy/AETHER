@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useCapabilities } from '@kyber/features/permissions';
 import {
   approveSuggestion,
   fetchReviewQueue,
@@ -22,7 +23,7 @@ export function useSuggestions(params?: AnyRecord) {
     fetchSuggestions(params)
       .then((res) => {
         if (!active) return;
-        setData(((res as AnyRecord)?.items ?? []) as AnyRecord[]);
+        setData(res as AnyRecord[]);
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => active && setLoading(false));
@@ -34,7 +35,7 @@ export function useSuggestions(params?: AnyRecord) {
   return { data, loading, error, refresh };
 }
 
-export function useSuggestionsSummary(tenantId?: string) {
+export function useSuggestionsSummary() {
   const [data, setData] = useState<AnyRecord>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,7 @@ export function useSuggestionsSummary(tenantId?: string) {
     let active = true;
     setLoading(true);
     setError(null);
-    fetchSuggestionsSummary(tenantId)
+    fetchSuggestionsSummary()
       .then((res) => {
         if (!active) return;
         setData((res as AnyRecord) ?? {});
@@ -51,11 +52,11 @@ export function useSuggestionsSummary(tenantId?: string) {
       .catch((e) => active && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
-  }, [tenantId]);
+  }, []);
 
   useEffect(() => load(), [load]);
 
-  return { data, loading, error };
+  return { data, loading, error, refresh: load };
 }
 
 export function useReviewQueue(limit?: number) {
@@ -70,7 +71,7 @@ export function useReviewQueue(limit?: number) {
     fetchReviewQueue(limit)
       .then((res) => {
         if (!active) return;
-        setData(((res as AnyRecord)?.items ?? []) as AnyRecord[]);
+        setData(res as AnyRecord[]);
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => active && setLoading(false));
@@ -82,48 +83,26 @@ export function useReviewQueue(limit?: number) {
   return { data, loading, error, refresh };
 }
 
-export function useSuggestionActions() {
-  const [loading, setLoading] = useState(false);
+/** What this role may decide about a suggestion. `onDone` runs after the server accepts. */
+export function useSuggestionActions(onDone: () => void) {
+  const { has } = useCapabilities();
   const [error, setError] = useState<string | null>(null);
 
-  const approve = useCallback(async (id: string, notes?: string): Promise<void> => {
-    setLoading(true);
+  const decide = async (change: Promise<unknown>) => {
     setError(null);
     try {
-      await approveSuggestion(id, notes);
+      await change;
+      onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      throw e;
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  };
+  const mayDecline = has('kyber.incident.manage');
 
-  const reject = useCallback(async (id: string, reason: string, notes?: string): Promise<void> => {
-    setLoading(true);
-    setError(null);
-    try {
-      await rejectSuggestion(id, reason, notes);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      throw e;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const suppress = useCallback(async (id: string, reason: string, hours?: number): Promise<void> => {
-    setLoading(true);
-    setError(null);
-    try {
-      await suppressSuggestion(id, reason, hours);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      throw e;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  return { approve, reject, suppress, loading, error };
+  return {
+    error,
+    onApprove: has('kyber.command.rebuild') ? (id: string) => void decide(approveSuggestion(id)) : undefined,
+    onReject: mayDecline ? (id: string, reason: string) => void decide(rejectSuggestion(id, reason)) : undefined,
+    onSuppress: mayDecline ? (id: string, reason: string) => void decide(suppressSuggestion(id, reason)) : undefined,
+  };
 }

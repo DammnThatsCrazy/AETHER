@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [services/api/journeys/measurement/engine/journey_compiler.py, services/api/journeys/measurement/routes/journeys.py, services/api/journeys/measurement/routes/kyber.py, services/api/alembic/versions/20261010_economic_operation_journey_refs.py, apps/aether-web/src/pages/journey-explorer/journey-explorer-page.tsx, apps/kyber-web/src/pages/measurement/journey-explorer-page.tsx]
 source_hashes:
   "apps/aether-web/src/pages/journey-explorer/journey-explorer-page.tsx": "sha256:0e849243710c8ebac6d61906811ccd02b48f62dac0e4e519ffdecaddbc48b6aa"
-  "apps/kyber-web/src/pages/measurement/journey-explorer-page.tsx": "sha256:c6a5887e51223aee851e1ed4b500f484e183d78d9565d0774819fe2d9093a362"
+  "apps/kyber-web/src/pages/measurement/journey-explorer-page.tsx": "sha256:f1f4b606e0e91dcfd88be2db3c07e74579d65fccd876798dd356aa867ecec08d"
   "services/api/alembic/versions/20261010_economic_operation_journey_refs.py": "sha256:78479dca594fb9ac8f2ce19f317de933afae3ed1211d8c0c45120c9b023ea87a"
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:046332f64607ae9386920c84823ce166f1c180eacb369c0a79a66f337a56b97e"
   "services/api/journeys/measurement/routes/journeys.py": "sha256:4203ba52b7e4c5aabc7b475e4ab21161ae6d1fddefa58472f5cd333db56e4ed7"

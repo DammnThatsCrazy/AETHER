@@ -402,6 +402,32 @@ an emergency stop held back can be approved again to write what is left; that
 renews an approval that has expired, and leaves a quarantined change held. The
 platform agent can never approve either kind, with or without the owner.
 
+### Reading and changing through Aether's own routes
+
+A signed-in operator is never admitted to a tenant's own routes. These routes ask
+one for them (`services/api/governance/kyber/relay/`). The inner request carries
+the tenant and the one permission that route needs, and no cookie, key or Kyber
+identity. Only listed routes can be asked; any other answers 404. A request that
+names a tenant other than the open one is refused (400).
+
+| Method | Path | Capability | Scope |
+|---|---|---|---|
+| GET | `/v1/kyber/tenants` | `kyber.graph.entities.cross_tenant.read` | none; id, name, plan, status and creation time only |
+| GET | `/v1/kyber/tenants/{tenant_id}/read/{path}` | `kyber.tenant.mirror.read` | open tenant |
+| POST | `/v1/kyber/tenants/{tenant_id}/ask/{path}` | `kyber.tenant.mirror.read` | open tenant; questions that take a body |
+| GET | `/v1/kyber/platform/read/{path}` | `kyber.platform.health.read` | none; reads that may name tenants also need `kyber.graph.entities.cross_tenant.read` |
+| POST | `/v1/kyber/tenants/{tenant_id}/suggestions/{suggestion_id}/approve` | `kyber.command.rebuild` | open tenant, fresh step-up |
+| POST | `/v1/kyber/tenants/{tenant_id}/suggestions/{suggestion_id}/reject`, `/suppress` | `kyber.incident.manage` | open tenant |
+| POST | `/v1/kyber/tenants/{tenant_id}/delivery/jobs/{job_id}/replay` | `kyber.command.replay` | open tenant |
+| POST | `/v1/kyber/tenants/{tenant_id}/attribution/backfills`, `/web3/transactions/verify`, `/comms/admin/suppressions/reconcile` | `kyber.command.recompute` | open tenant |
+| POST | `/v1/kyber/tenants/{tenant_id}/journeys/{journey_id}/rebuild`, `/comms/admin/state/rebuild`, `/comms/admin/graph/reproject` | `kyber.command.rebuild` | open tenant |
+| POST | `/v1/kyber/tenants/{tenant_id}/agent/briefings/generate` | `kyber.incident.manage` | open tenant |
+| POST | `/v1/kyber/platform/diagnostics/errors/{fingerprint}/suppress` | `kyber.incident.manage` | none |
+
+There is one route per change and no general way to write. The author is the
+signed-in operator; a body that names one is refused. Erasing a customer's
+communications has no Kyber route.
+
 ---
 
 ## 7. Configuration

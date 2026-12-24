@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { KyberPrincipalView, KyberSessionView } from '@kyber/types';
+import { setOpenTenant } from '@kyber/lib/api/rest/kyber-path';
 import { KyberAuthError, SESSION_EXPIRED_EVENT, describeAuthError } from '@kyber/lib/auth';
 import { endSession, fetchPrincipal, fetchSession, startLogin } from './session-client';
 
@@ -72,6 +73,7 @@ export function AuthProvider({ children, pollIntervalMs }: AuthProviderProps) {
 
   const applyLoggedOut = useCallback(() => {
     if (!mountedRef.current) return;
+    setOpenTenant(null);
     setPrincipal(null);
     setSession(null);
     setError(null);
@@ -99,6 +101,8 @@ export function AuthProvider({ children, pollIntervalMs }: AuthProviderProps) {
           nextSession = null;
         }
         if (!mountedRef.current) return;
+        // Before anything redraws: what a page asks next, it asks of this tenant.
+        setOpenTenant(nextPrincipal.active_scope?.status === 'active' ? nextPrincipal.active_scope : null);
         setPrincipal(nextPrincipal);
         setSession(nextSession);
         setError(null);
@@ -110,6 +114,7 @@ export function AuthProvider({ children, pollIntervalMs }: AuthProviderProps) {
           applyLoggedOut();
           return;
         }
+        setOpenTenant(null);
         setPrincipal(null);
         setSession(null);
         setError(describeAuthError(err));

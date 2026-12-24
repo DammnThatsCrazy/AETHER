@@ -1,131 +1,68 @@
-import { useState, useEffect } from 'react';
-import type { Controller, ControllerObjective, ControllerSchedule, CHARStatus, ControllerDisplayMode } from '@kyber/types';
+import { useState } from 'react';
+import { useQuery } from '@aether/ui';
+import type { CHARStatus, Controller, ControllerDisplayMode, ControllerObjective, HealthStatus } from '@kyber/types';
 import { api } from '@kyber/lib/api/endpoints';
 
-interface AgentStatusResponse {
-  active_workers?: number;
-  queued_tasks?: number;
-  completed_tasks?: number;
-  failed_tasks?: number;
-  kill_switch?: boolean;
-  workers?: {
-    worker_type: string;
-    status: string;
-    current_task?: string | null;
-    [key: string]: unknown;
-  }[];
-  [key: string]: unknown;
+type AgentStatus = Awaited<ReturnType<typeof api.agent.status>>;
+type Objectives = Awaited<ReturnType<typeof api.agent.objectives>>['objectives'];
+
+const NEEDS_SOMEONE = new Set(['blocked', 'failed']);
+export const needsSomeone = (objective: ControllerObjective) => NEEDS_SOMEONE.has(objective.status);
+
+/** `stale` is the server's word for a worker that has stopped reporting. */
+function toHealth(status: string): HealthStatus {
+  if (status === 'healthy' || status === 'degraded' || status === 'unhealthy') return { status };
+  if (status === 'stale') return { status: 'unhealthy', message: 'stale' };
+  return { status: 'unknown' };
 }
 
-interface AuditRecord {
-  task_id?: string;
-  worker_type?: string;
-  action?: string;
-  status?: string;
-  created_at?: string;
-  started_at?: string;
-  completed_at?: string;
-  priority?: string;
-  payload?: Record<string, unknown>;
-  result?: unknown;
-  [key: string]: unknown;
-}
-
-interface AuditResponse {
-  records: AuditRecord[];
-  total: number;
-}
-
-function mapToControllers(status: AgentStatusResponse): Controller[] {
-  const workers = status.workers ?? [];
-  return workers.map((w) => ({
-    name: w.worker_type as Controller['name'],
-    health: {
-      status: (w.status === 'active' || w.status === 'running' ? 'healthy' : 'degraded') as 'healthy' | 'degraded',
-      lastChecked: '',
-    },
-    queueDepth: 0,
-    activeObjectives: w.current_task ? 1 : 0,
-    blockedItems: 0,
-    lastActivity: '',
-    uptime: 'unknown',
-    stagedMutations: 0,
-    recoveryState: 'idle' as const,
-  }));
-}
-
-function mapToObjectives(audit: AuditResponse): ControllerObjective[] {
-  return audit.records
-    .filter((r): r is AuditRecord & { task_id: string } => !!r.task_id)
-    .slice(0, 20)
-    .map(r => ({
-      id: r.task_id,
-      controller: (r.worker_type ?? 'intake') as ControllerObjective['controller'],
-      title: r.action ?? r.worker_type ?? 'Task',
-      description: (r.payload?.description as string) ?? '',
-      status: (r.status === 'completed' ? 'completed' : r.status === 'failed' ? 'blocked' : r.status === 'running' ? 'active' : 'deferred') as ControllerObjective['status'],
-      priority: r.priority ? Number(r.priority) : 0,
-      createdAt: r.created_at ?? '',
-      updatedAt: r.completed_at ?? r.started_at ?? r.created_at ?? '',
-      blockedReason: r.status === 'failed' ? (r.result as string) ?? 'Unknown failure' : undefined,
-    }));
-}
-
-function mapToCHARStatus(status: AgentStatusResponse): CHARStatus {
-  const workerCount = status.active_workers ?? 0;
-  const queuedCount = status.queued_tasks ?? 0;
-  const failedCount = status.failed_tasks ?? 0;
-  const coordinationState: CHARStatus['coordinationState'] =
-    failedCount > 0 ? 'critical' : queuedCount > 10 ? 'elevated' : 'nominal';
-
+function toController(c: AgentStatus['controllers'][number]): Controller {
   return {
-    overallDirective: status.kill_switch ? 'KILL SWITCH ACTIVE — all operations halted' : 'Normal operations',
-    activePriorities: status.workers
-      ?.filter(w => w.current_task)
-      .map(w => `${w.worker_type}: ${w.current_task}`) ?? [],
-    escalations: failedCount > 0 ? [`${failedCount} failed task(s) require attention`] : [],
-    briefSummary: `${workerCount} active worker(s), ${queuedCount} queued task(s)`,
-    lastBriefAt: '',
-    coordinationState,
+    name: c.controller as Controller['name'],
+    health: toHealth(c.status),
+    queueDepth: c.queue_depth,
+    workerCount: c.worker_count,
+    // With no worker the server dates the row "now", which is not a report.
+    lastActivity: c.worker_count > 0 ? c.updated_at ?? undefined : undefined,
+  };
+}
+
+function toObjective(o: Objectives[number]): ControllerObjective {
+  return { id: o.objective_id, title: o.goal, type: o.type, status: o.status, priority: o.priority };
+}
+
+function toCHARStatus(stopped: boolean, controllers: readonly Controller[], objectives: readonly ControllerObjective[]): CHARStatus {
+  const reporting = controllers.filter(c => c.workerCount > 0);
+  const failing = reporting.filter(c => c.health.status !== 'healthy');
+  const waiting = objectives.filter(needsSomeone);
+  return {
+    overallDirective: stopped ? 'Agents are stopped' : 'Agents may run',
+    activePriorities: objectives.filter(o => o.status === 'active').slice(0, 5).map(o => o.title),
+    escalations: waiting.slice(0, 5).map(o => `${o.title} (${o.status})`),
+    briefSummary: `${reporting.length} of ${controllers.length} controllers have workers reporting`,
+    coordinationState: stopped ? 'critical' : failing.length > 0 || waiting.length > 0 ? 'elevated' : reporting.length === 0 ? 'unknown' : 'nominal',
   };
 }
 
 export function useCommandData() {
-  const [controllers, setControllers] = useState<Controller[]>([]);
-  const [objectives, setObjectives] = useState<ControllerObjective[]>([]);
-  const [schedules, setSchedules] = useState<ControllerSchedule[]>([]);
-  const [charStatus, setCharStatus] = useState<CHARStatus | null>(null);
   const [displayMode, setDisplayMode] = useState<ControllerDisplayMode>('functional');
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data, error } = useQuery({
+    key: 'command:overview',
+    fetcher: async () => {
+      const [status, listed] = await Promise.all([api.agent.status(), api.agent.objectives()]);
+      const controllers = status.controllers.map(toController);
+      const objectives = listed.objectives.map(toObjective);
+      return { controllers, objectives, charStatus: toCHARStatus(status.kill_switch, controllers, objectives) };
+    },
+  });
 
-  useEffect(() => {
-    setIsLoading(true);
-    setError(null);
-
-    Promise.all([
-      api.agent.status(),
-      api.agent.audit(),
-    ])
-      .then(([statusResp, auditResp]) => {
-        const status = statusResp as AgentStatusResponse;
-        const audit = auditResp as AuditResponse;
-
-        setControllers(mapToControllers(status));
-        setObjectives(mapToObjectives(audit));
-        setSchedules([]); // Schedules derived from audit records if available
-        setCharStatus(mapToCHARStatus(status));
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load command data');
-        setControllers([]);
-        setObjectives([]);
-        setSchedules([]);
-        setCharStatus(null);
-        setIsLoading(false);
-      });
-  }, []);
-
-  return { controllers, objectives, schedules, charStatus, displayMode, setDisplayMode, isLoading, error };
+  return {
+    controllers: data?.controllers ?? [],
+    objectives: data?.objectives ?? [],
+    charStatus: data?.charStatus ?? null,
+    displayMode,
+    setDisplayMode,
+    isLoading: data === null && error === null,
+    error,
+  };
 }

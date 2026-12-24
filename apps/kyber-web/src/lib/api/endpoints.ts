@@ -20,6 +20,15 @@ import type {
 const wrap = <T extends z.ZodType>(dataSchema: T) =>
   z.object({ data: dataSchema, status: z.string(), timestamp: z.string() });
 
+/** Aether's own lists carry their cursor beside the rows, with no status. */
+const listPageSchema = z.object({
+  data: z.array(z.unknown()),
+  pagination: z.object({ has_more: z.boolean(), next_cursor: z.string().nullish() }),
+});
+const toListPage = (page: z.infer<typeof listPageSchema>) => ({
+  items: page.data, has_more: page.pagination.has_more, next_cursor: page.pagination.next_cursor ?? null,
+});
+
 /** A Kyber route about one tenant. The server refuses it unless that tenant is open. */
 const kyberTenantPath = (tenantId: string, ...parts: string[]) =>
   ['/v1/kyber/tenants', ...[tenantId, ...parts].map(encodeURIComponent)].join('/');
@@ -209,10 +218,41 @@ const healthSchema = z.object({
   timestamp: z.string().optional(),
 }).passthrough();
 
+/** /v1/cis/* answers are bare, without the usual envelope. */
+const cisGlobalHealthSchema = z.object({
+  tenants: z.array(z.object({
+    tenant_id: z.string(),
+    health_score: z.number().nullish(),
+    drift_score: z.number().nullish(),
+    contamination_index: z.number().nullish(),
+    last_computed_at: z.string().nullish(),
+  }).passthrough()),
+}).passthrough();
+
+const cisDriftSchema = z.object({
+  window_hours: z.number(),
+  clusters: z.array(z.object({
+    cluster_id: z.string(),
+    avg_drift: z.number().nullish(),
+    max_drift: z.number().nullish(),
+    alert_count: z.number(),
+    last_seen: z.string().nullish(),
+  }).passthrough()),
+}).passthrough();
+
+const cisForensicsSchema = z.object({
+  origin_nodes: z.array(z.object({ node_id: z.string() }).passthrough()),
+  propagation_path: z.array(z.string()),
+  affected_nodes_count: z.number(),
+  hallucination_chains: z.array(z.unknown()),
+  unstable_agents: z.array(z.string()),
+  max_contamination_score: z.number(),
+}).passthrough();
+
 const errorEntrySchema = z.object({
   fingerprint: z.string(),
   message: z.string(),
-  count: z.number(),
+  occurrence_count: z.number(),
   first_seen: z.string(),
   last_seen: z.string(),
   severity: z.string(),
@@ -265,6 +305,7 @@ const agentOpsHealthSchema = z.object({
   status: z.string().optional(),
   kill_switch: z.union([z.boolean(), z.object({ enabled: z.boolean() }).passthrough()]).optional(),
   runs: z.object({
+    queued: z.number().optional(),
     running: z.number().optional(),
     failed: z.number().optional(),
     stuck: z.number().optional(),
@@ -281,10 +322,26 @@ const agentOpsHealthSchema = z.object({
   kill_switch: typeof health.kill_switch === 'object' ? health.kill_switch.enabled : health.kill_switch,
   worker_count: health.worker_count ?? health.workers?.count,
   stale_workers: health.stale_workers ?? health.workers?.stale,
+  queue_depth: health.queue_depth ?? health.runs?.queued,
   active_runs: health.active_runs ?? health.runs?.running,
   failed_runs: health.failed_runs ?? health.runs?.failed,
   stuck_runs: health.stuck_runs ?? health.runs?.stuck,
 }));
+
+const vertexSchema = z.object({
+  vertex_id: z.string(),
+  vertex_type: z.string().nullish(),
+  properties: z.record(z.unknown()).optional(),
+}).passthrough();
+export type GraphVertex = z.infer<typeof vertexSchema>;
+
+const agentObjectiveSchema = z.object({
+  objective_id: z.string(),
+  goal: z.string(),
+  type: z.string(),
+  status: z.string(),
+  priority: z.number(),
+}).passthrough();
 
 /** /v1/agent/runs — durable worker run records (snake_case per agent routes). */
 const agentRunSchema = z.object({
@@ -599,10 +656,11 @@ export const api = {
   analytics: {
     dashboardSummary: () =>
       restClient.get('/v1/analytics/dashboard/summary', wrap(z.object({
-        sessions_last_24h: z.number().optional(),
-        events_last_24h: z.number().optional(),
-        unique_users_last_24h: z.number().optional(),
-        top_events: z.array(z.object({ name: z.string(), count: z.number() })).optional(),
+        period: z.string(),
+        total_events: z.number(),
+        total_sessions: z.number(),
+        unique_users: z.number(),
+        top_event_types: z.array(z.object({ event_type: z.string(), count: z.number() })),
       }).passthrough())).then(r => r.data),
 
     queryEvents: (query: {
@@ -613,10 +671,7 @@ export const api = {
       session_id?: string;
       limit?: number;
     }) =>
-      restClient.post('/v1/analytics/events/query', wrap(z.object({
-        data: z.array(z.unknown()),
-        pagination: z.object({ total: z.number(), limit: z.number(), has_more: z.boolean() }).optional(),
-      }).passthrough()), query).then(r => r.data),
+      restClient.post('/v1/analytics/events/query', listPageSchema, query).then(page => page.data),
 
     getEvent: (eventId: string) =>
       restClient.get(`/v1/analytics/events/${eventId}`, wrap(unknownSchema)).then(r => r.data),
@@ -632,9 +687,6 @@ export const api = {
 
     exportStatus: (exportId: string) =>
       restClient.get(`/v1/analytics/export/${exportId}`, wrap(z.object({ export_id: z.string(), status: z.string(), download_url: z.string().optional() }))).then(r => r.data),
-
-    wsUrl: (params?: { tenant_id?: string; event_type?: string }) =>
-      `/v1/analytics/ws/events${buildQS({ ...params })}` as string,
 
     sources: () =>
       restClient.get('/v1/analytics/sources', wrap(unknownSchema)).then(r => r.data),
@@ -658,17 +710,15 @@ export const api = {
 
     report: () =>
       restClient.get('/v1/diagnostics/report', wrap(z.object({
-        health: healthSchema.optional(),
-        errors: z.array(errorEntrySchema).optional(),
-        circuit_breakers: circuitBreakerSchema.optional(),
-        services: z.record(z.unknown()).optional(),
+        generated_at: z.string(),
+        service_health: z.record(z.object({ status: z.string(), errors: z.number(), last_error: z.string().nullish() }).passthrough()),
       }).passthrough())).then(r => r.data),
 
     resolveError: (fingerprint: string) =>
       restClient.post(`/v1/diagnostics/errors/${fingerprint}/resolve`, wrap(z.object({ fingerprint: z.string(), resolved: z.boolean() }))),
 
     suppressError: (fingerprint: string) =>
-      restClient.post(`/v1/diagnostics/errors/${fingerprint}/suppress`, wrap(z.object({ fingerprint: z.string(), suppressed: z.boolean() }))),
+      restClient.post(`/v1/kyber/platform/diagnostics/errors/${encodeURIComponent(fingerprint)}/suppress`, wrap(z.object({ fingerprint: z.string(), suppressed: z.boolean() }))),
 
     circuitBreakers: () =>
       restClient.get('/v1/diagnostics/circuit-breakers', wrap(circuitBreakerSchema)).then(r => r.data),
@@ -696,25 +746,17 @@ export const api = {
   agent: {
     status: () =>
       restClient.get('/v1/agent/status', wrap(z.object({
-        active_workers: z.number().optional(),
-        queued_tasks: z.number().optional(),
-        completed_tasks: z.number().optional(),
-        failed_tasks: z.number().optional(),
-        kill_switch: z.boolean().optional(),
-        workers: z.array(z.object({ worker_type: z.string(), status: z.string(), current_task: z.string().optional().nullable() }).passthrough()).optional(),
+        kill_switch: z.boolean(),
+        controllers: z.array(z.object({
+          controller: z.string(), status: z.string(), queue_depth: z.number(), worker_count: z.number(), updated_at: z.string().nullish(),
+        }).passthrough()),
       }).passthrough())).then(r => r.data),
 
     getTask: (taskId: string) =>
       restClient.get(`/v1/agent/tasks/${taskId}`, wrap(taskSchema)).then(r => r.data),
 
-    audit: (limit = 50) =>
-      restClient.get(`/v1/agent/audit?limit=${limit}`, wrap(z.object({ records: z.array(z.unknown()), total: z.number() }))).then(r => r.data),
-
     submitTask: (workerType: string, priority: string, payload: Record<string, unknown>) =>
       restClient.post('/v1/agent/tasks', wrap(taskSchema), { worker_type: workerType, priority, payload }),
-
-    killSwitch: (action: string, reason = '') =>
-      restClient.post('/v1/agent/kill-switch', wrap(z.object({ kill_switch: z.boolean(), action: z.string(), state: z.unknown().optional() })), { action, reason }).then(r => r.data),
 
     health: () =>
       restClient.get('/v1/agent/health', wrap(agentOpsHealthSchema)).then(r => r.data),
@@ -750,7 +792,7 @@ export const api = {
       }).then(r => r.data),
 
     objectives: (status?: string, limit = 100) =>
-      restClient.get(`/v1/agent/objectives${buildQS({ status, limit })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/agent/objectives${buildQS({ status, limit })}`, wrap(z.object({ objectives: z.array(agentObjectiveSchema) }).passthrough())).then(r => r.data),
 
     objective: (objectiveId: string) =>
       restClient.get(`/v1/agent/objectives/${objectiveId}`, wrap(unknownSchema)).then(r => r.data),
@@ -1075,8 +1117,8 @@ export const api = {
 
   // ── Entities ───────────────────────────────────────────────────────────────
   entities: {
-    list: (params?: { type?: string; limit?: number; offset?: number }) =>
-      restClient.get(`/v1/entities${buildQS({ ...params })}`, wrap(z.object({ entities: z.array(z.unknown()), total: z.number(), has_more: z.boolean().optional() }))).then(r => r.data),
+    list: (params?: { entity_type?: string; limit?: number; offset?: number }) =>
+      restClient.get(`/v1/entities${buildQS({ ...params })}`, wrap(z.object({ entities: z.array(z.unknown()), count: z.number() }))).then(r => r.data),
 
     get: (entityId: string) =>
       restClient.get(`/v1/entities/${entityId}`, wrap(unknownSchema)).then(r => r.data),
@@ -1086,6 +1128,21 @@ export const api = {
 
     search: (query: string, type?: string, limit = 20) =>
       restClient.get(`/v1/entities/search${buildQS({ q: query, type, limit })}`, wrap(z.object({ results: z.array(z.unknown()), total: z.number() }))).then(r => r.data),
+  },
+
+  // ── Tenant graph ───────────────────────────────────────────────────────────
+  tenantGraph: {
+    vertices: (tenantId: string) =>
+      restClient.get(`/v1/kyber/graph/tenants/${encodeURIComponent(tenantId)}`, wrap(z.object({
+        tenantVisible: z.object({ vertices: z.array(vertexSchema), truncated: z.boolean() }).passthrough(),
+      }).passthrough())).then(r => r.data.tenantVisible),
+
+    around: (tenantId: string, vertexId: string) =>
+      restClient.get(`/v1/kyber/graph/tenants/${encodeURIComponent(tenantId)}/entities/${encodeURIComponent(vertexId)}`, wrap(z.object({
+        tenantVisible: z.object({
+          found: z.boolean(), anchor: vertexSchema.nullish(), neighbors: z.array(vertexSchema).optional(), truncated: z.boolean().optional(),
+        }).passthrough(),
+      }).passthrough())).then(r => r.data.tenantVisible),
   },
 
   // ── Notifications ──────────────────────────────────────────────────────────
@@ -1194,7 +1251,9 @@ export const api = {
       restClient.get(`/v1/automation/overview?hours=${hours}`, wrap(unknownSchema)).then(r => r.data),
 
     insights: () =>
-      restClient.get('/v1/automation/insights', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/automation/insights', z.array(z.object({
+        type: z.string(), severity: z.string(), message: z.string(), timestamp: z.string().nullish(),
+      }).passthrough())),
 
     report: (campaignId: string) =>
       restClient.post(`/v1/automation/report/${campaignId}`, wrap(unknownSchema)).then(r => r.data),
@@ -1544,10 +1603,9 @@ export const api = {
       restClient.get(`/v1/provider-connections/providers/${encodeURIComponent(identityKey)}`, wrap(unknownSchema)).then(r => r.data),
   },
 
-  // ── Realtime (returns URLs for EventSource / WebSocket) ────────────────────
+  // ── Realtime (returns URLs for EventSource) ────────────────────────────────
   realtime: {
     sseUrl: (entityId?: string) => `/v1/realtime/sse${entityId ? `?entity_id=${encodeURIComponent(entityId)}` : ''}`,
-    wsUrl: (entityId?: string) => `/v1/realtime/ws${entityId ? `?entity_id=${encodeURIComponent(entityId)}` : ''}`,
   },
 
   // ── Ingestion ──────────────────────────────────────────────────────────────
@@ -1862,8 +1920,9 @@ export const api = {
   // ── Admin (tenant / billing) ───────────────────────────────────────────────
   admin: {
     tenants: {
-      list: (params?: { limit?: number; offset?: number; plan?: string; status?: string }) =>
-        restClient.get(`/v1/admin/tenants${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data as { tenants: unknown[]; total: number }),
+      /** For every role that may open a tenant; the rest of this group is the owner's. */
+      list: (params?: { limit?: number; offset?: number }) =>
+        restClient.get(`/v1/kyber/tenants${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data as { tenants: unknown[]; total: number }),
       create: (tenant: { name: string; plan: string; contact_email: string; settings?: Record<string, unknown> }) =>
         restClient.post('/v1/admin/tenants', wrap(z.object({ id: z.string() })), tenant).then(r => r.data),
       get: (tenantId: string) =>
@@ -2194,18 +2253,12 @@ export const api = {
         restClient.get(`/v1/admin/dune-feeder/gold${sourceTag ? `?source_tag=${encodeURIComponent(sourceTag)}` : ''}`, wrap(unknownSchema)).then(r => r.data),
 
       // ── OODA Suggestion Intelligence (operator view) ───────────────────
-      suggestionsList: (params?: { tenant_id?: string; status?: string; priority?: string; limit?: number; offset?: number }) =>
-        restClient.get(`/v1/admin/kyber/suggestions${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
-      suggestionsSummary: (tenantId?: string) =>
-        restClient.get(`/v1/admin/kyber/suggestions/summary${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema)).then(r => r.data),
+      suggestionsList: (params?: { status?: string; priority?: string; limit?: number; offset?: number }) =>
+        restClient.get(`/v1/suggestions${buildQS({ ...params })}`, wrap(z.array(z.unknown()))).then(r => r.data),
+      suggestionsSummary: () =>
+        restClient.get('/v1/suggestions/summary', wrap(unknownSchema)).then(r => r.data),
       suggestionsReviewQueue: (limit = 50) =>
-        restClient.get(`/v1/admin/kyber/suggestions/review-queue${buildQS({ limit })}`, wrap(unknownSchema)).then(r => r.data),
-      suggestionsQuality: () =>
-        restClient.get('/v1/admin/kyber/suggestions/quality', wrap(unknownSchema)).then(r => r.data),
-      suggestionsOutcomes: (tenantId?: string) =>
-        restClient.get(`/v1/admin/kyber/suggestions/outcomes${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema)).then(r => r.data),
-      suggestion: (suggestionId: string) =>
-        restClient.get(`/v1/admin/kyber/suggestions/${suggestionId}`, wrap(unknownSchema)).then(r => r.data),
+        restClient.get(`/v1/suggestions/review-queue${buildQS({ limit })}`, wrap(z.array(z.unknown()))).then(r => r.data),
       approveSuggestion: (suggestionId: string, body: { notes?: string } = {}) =>
         restClient.post(`/v1/suggestions/${suggestionId}/approve`, wrap(unknownSchema), body).then(r => r.data),
       rejectSuggestion: (suggestionId: string, body: { reason: string; notes?: string }) =>
@@ -2249,7 +2302,7 @@ export const api = {
       listDeliveryJobs: (params?: Record<string, string | number | undefined>) =>
         restClient.get(`/v1/admin/delivery/jobs${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
       replayDeliveryJob: (jobId: string, tenantId: string) =>
-        restClient.post(`/v1/delivery/jobs/${encodeURIComponent(jobId)}/replay?tenantId=${encodeURIComponent(tenantId)}`, wrap(unknownSchema), {}).then(r => r.data),
+        restClient.post(kyberTenantPath(tenantId, 'delivery', 'jobs', jobId, 'replay'), wrap(unknownSchema), {}).then(r => r.data),
     },
   },
 
@@ -2625,10 +2678,10 @@ export const api = {
   // ── Cognitive Integrity System (CIS) ──────────────────────────────────────
   cis: {
     getHealth: (tenantId?: string) =>
-      restClient.get(`/v1/cis/health${tenantId ? buildQS({ tenant_id: tenantId }) : ''}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/health${tenantId ? buildQS({ tenant_id: tenantId }) : ''}`, unknownSchema),
 
     getGlobalHealth: () =>
-      restClient.get('/v1/cis/health/global', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/cis/health/global', cisGlobalHealthSchema),
 
     getMutations: (tenantId: string, params?: { status?: string; limit?: number; offset?: number }) =>
       restClient.get(`${kyberTenantPath(tenantId, 'held-changes')}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
@@ -2640,24 +2693,23 @@ export const api = {
       restClient.post(kyberTenantPath(tenantId, 'held-changes', mutationId, 'approve'), wrap(unknownSchema), { reason }).then(r => r.data),
 
     getContamination: () =>
-      restClient.get('/v1/cis/contamination', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/cis/contamination', unknownSchema),
 
     getForensics: (nodeId: string) =>
-      restClient.get(`/v1/cis/forensics/${nodeId}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/forensics/${encodeURIComponent(nodeId)}`, cisForensicsSchema),
 
     getDrift: (params?: { window?: string; cluster_id?: string; limit?: number }) =>
-      restClient.get(`/v1/cis/drift${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/drift${buildQS({ ...params })}`, cisDriftSchema),
 
     getRetrieval: (params?: { window?: string; model_name?: string; limit?: number }) =>
-      restClient.get(`/v1/cis/retrieval${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/retrieval${buildQS({ ...params })}`, unknownSchema),
 
     getReasoning: (params?: { chain_id?: string; limit?: number }) =>
-      restClient.get(`/v1/cis/reasoning${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/reasoning${buildQS({ ...params })}`, unknownSchema),
 
     getTenantGovernance: (tenantId: string) =>
-      restClient.get(`/v1/cis/tenants/${tenantId}/governance`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/cis/tenants/${tenantId}/governance`, unknownSchema),
 
-    wsUrl: () => '/v1/cis/ws/stream' as string,
   },
 
   // ── Commerce ───────────────────────────────────────────────────────────────
@@ -2734,18 +2786,18 @@ export const api = {
   ingestionOps: {
     versionTiers: () =>
       restClient.get('/v1/config/sdk/versions', wrap(unknownSchema)).then(r => r.data),
+    // These answer with the bare body, not the usual envelope.
     observabilityStatus: () =>
-      restClient.get('/v1/kyber/ingest/observability', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/kyber/ingest/observability', unknownSchema),
     funnel: () =>
-      restClient.get('/v1/kyber/ingest/observability/funnel', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/kyber/ingest/observability/funnel', unknownSchema),
     trace: (eventId: string, tenantId: string) =>
       restClient
-        .get(`/v1/kyber/ingest/observability/traces/${encodeURIComponent(eventId)}${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
-        .then(r => r.data),
+        .get(`/v1/kyber/ingest/observability/traces/${encodeURIComponent(eventId)}${buildQS({ tenant_id: tenantId })}`, unknownSchema),
     recentTraces: (limit = 50) =>
-      restClient.get(`/v1/kyber/ingest/observability/traces${buildQS({ limit })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/kyber/ingest/observability/traces${buildQS({ limit })}`, unknownSchema),
     replayStatus: () =>
-      restClient.get('/v1/kyber/ingest/replay/status', wrap(unknownSchema)).then(r => r.data),
+      restClient.get('/v1/kyber/ingest/replay/status', unknownSchema),
   },
 
   measurement: {
@@ -2791,9 +2843,6 @@ export const api = {
     commsReprojectGraph: (body: { tenant_id: string; campaign_id: string; limit?: number }) =>
       restClient.post('/v1/comms/admin/graph/reproject', wrap(unknownSchema), body).then(r => r.data),
 
-    commsDsrErase: (body: { tenant_id: string; entity_id: string; confirm: boolean }) =>
-      restClient.post('/v1/comms/admin/dsr/erase', wrap(unknownSchema), body).then(r => r.data),
-
     // Communications Intelligence — durable sync-run history (§12.4)
     commsSyncRuns: (tenantId: string, limit = 100) =>
       restClient.get(`/v1/comms/admin/sync-runs?tenant_id=${encodeURIComponent(tenantId)}&limit=${limit}`, wrap(unknownSchema)).then(r => r.data),
@@ -2805,7 +2854,7 @@ export const api = {
 
   conversions: {
     list: (params: { profile_id?: string; campaign_id?: string; cluster_id?: string; attribution_run_id?: string; channel?: string; creative_id?: string; conversion_type?: string; status?: string; include_unattributed?: boolean; limit?: number; cursor?: string }) =>
-      restClient.get(`/v1/conversions${buildQS(params)}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/conversions${buildQS(params)}`, listPageSchema).then(toListPage),
     get: (id: string) =>
       restClient.get(`/v1/conversions/${id}`, wrap(unknownSchema)).then(r => r.data),
     attribution: (id: string) =>
@@ -2818,13 +2867,13 @@ export const api = {
 
   journeysMeasurement: {
     list: (params: { profile_id?: string; campaign_id?: string; limit?: number; cursor?: string }) =>
-      restClient.get(`/v1/journeys${buildQS(params)}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/journeys${buildQS(params)}`, listPageSchema).then(toListPage),
     get: (id: string) =>
       restClient.get(`/v1/journeys/${id}`, wrap(unknownSchema)).then(r => r.data),
     versions: (id: string) =>
       restClient.get(`/v1/journeys/${id}/versions`, wrap(unknownSchema)).then(r => r.data),
     steps: (id: string, params?: { family?: string; status?: string; session_id?: string; wallet_id?: string; chain_id?: string; campaign_id?: string; after?: string; before?: string; limit?: number; cursor?: string }) =>
-      restClient.get(`/v1/journeys/${id}/steps${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/journeys/${id}/steps${buildQS({ ...params })}`, listPageSchema.passthrough()),
     step: (journeyId: string, stepId: string, params?: { include_activity?: boolean }) =>
       restClient.get(`/v1/journeys/${journeyId}/steps/${stepId}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
     transitions: (id: string) =>
@@ -2849,12 +2898,12 @@ export const api = {
 
   attributionRuns: {
     list: (params: { campaign_id?: string; conversion_id?: string; model_type?: string; status?: string; limit?: number }) =>
-      restClient.get(`/v1/attribution/runs${buildQS(params)}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/attribution/runs${buildQS(params)}`, listPageSchema).then(toListPage),
     get: (id: string) =>
       restClient.get(`/v1/attribution/runs/${id}`, wrap(unknownSchema)).then(r => r.data),
     create: (params: { conversion_id: string; model_config_id?: string }) =>
       restClient.post('/v1/attribution/runs', wrap(unknownSchema), params).then(r => r.data),
-    backfill: (params: { start_date: string; end_date: string; model_config_id?: string }) =>
+    backfill: (params: { start_at: string; end_at: string; model_type?: string }) =>
       restClient.post('/v1/attribution/backfills', wrap(unknownSchema), params).then(r => r.data),
     compare: (params: { model_a_id: string; model_b_id: string; conversion_ids: string[] }) =>
       restClient.get(`/v1/attribution/model-comparisons${buildQS({ model_a_id: params.model_a_id, model_b_id: params.model_b_id })}`, wrap(unknownSchema)).then(r => r.data),
@@ -2862,10 +2911,10 @@ export const api = {
 
   spend: {
     list: (params: { campaign_id?: string; platform?: string; limit?: number; cursor?: string }) =>
-      restClient.get(`/v1/spend${buildQS(params)}`, wrap(unknownSchema)).then(r => r.data),
+      restClient.get(`/v1/spend${buildQS(params)}`, listPageSchema).then(toListPage),
     import: (records: unknown[]) =>
       restClient.post('/v1/spend/imports', wrap(unknownSchema), { records }).then(r => r.data),
-    reconciliation: (params: { campaign_id?: string; period_start: string; period_end: string }) =>
+    reconciliation: (params: { campaign_id: string; period_start: string; period_end: string }) =>
       restClient.get(`/v1/spend/reconciliation${buildQS(params)}`, wrap(unknownSchema)).then(r => r.data),
   },
 

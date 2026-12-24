@@ -6,20 +6,12 @@ export function fetchSuggestions(params?: AnyRecord): Promise<unknown> {
   return api.admin.kyber.suggestionsList(params);
 }
 
-export function fetchSuggestionsSummary(tenantId?: string): Promise<unknown> {
-  return api.admin.kyber.suggestionsSummary(tenantId);
+export function fetchSuggestionsSummary(): Promise<unknown> {
+  return api.admin.kyber.suggestionsSummary();
 }
 
 export function fetchReviewQueue(limit?: number): Promise<unknown> {
   return api.admin.kyber.suggestionsReviewQueue(limit);
-}
-
-export function fetchQuality(): Promise<unknown> {
-  return api.admin.kyber.suggestionsQuality();
-}
-
-export function fetchOutcomes(tenantId?: string): Promise<unknown> {
-  return api.admin.kyber.suggestionsOutcomes(tenantId);
 }
 
 export function approveSuggestion(id: string, notes?: string): Promise<unknown> {

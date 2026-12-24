@@ -77,6 +77,11 @@ async def world(monkeypatch: pytest.MonkeyPatch):
         (settings.fraud_intelligence, "fraud_networks_enabled", True),
         (settings.fraud_intelligence, "flow_trace_enabled", True),
         (settings.pattern_discovery, "enabled", True),
+        (settings.intelligence_graph, "enable_agent_layer", True),
+        (settings.one_person_ops, "command_center_enabled", True),
+        (settings.one_person_ops, "worker_bridge_enabled", True),
+        (settings.cis, "enabled", True),
+        (settings.suggestions, "enabled", True),
     ):
         saved.append((section, name, getattr(section, name)))
         object.__setattr__(section, name, value)
