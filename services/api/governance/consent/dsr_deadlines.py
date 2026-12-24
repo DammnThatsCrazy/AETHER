@@ -21,7 +21,9 @@ import calendar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-TERMINAL_STATUSES = frozenset({"completed", "rejected", "failed"})
+#: Answered requests. A ``failed`` erasure attempt is not among them: the job is
+#: retried (or waits for an operator), so the request stays on the clock.
+TERMINAL_STATUSES = frozenset({"completed", "rejected"})
 
 #: jurisdiction -> (base rule, extension rule). A rule is ("months", n) or ("days", n).
 _RULES: dict[str, tuple[tuple[str, int], tuple[str, int]]] = {

@@ -95,6 +95,31 @@ async def test_replay_after_a_restore_recreates_lost_requests_markers_and_epoch(
     assert again["requests_recreated"] == 0
 
 
+async def test_a_replay_that_stopped_before_the_enqueue_is_resumed(store, monkeypatch):
+    """Codex review: a recreated request without its job is finished on the next replay."""
+    from workers.jobs import service as jobs_service
+
+    dsr = await _erase()
+    reset_in_memory_stores()
+    real = jobs_service.get_jobs_service()
+
+    class _Down:
+        async def enqueue(self, *a, **k):
+            raise RuntimeError("queue down")
+
+    monkeypatch.setattr(jobs_service, "get_jobs_service", lambda: _Down())
+    with pytest.raises(RuntimeError):
+        await erasure_journal.replay("2000-01-01T00:00:00Z")
+    stuck = await ConsentRepository().find_by_id(f"dsr_{dsr['dsr_id']}")
+    assert stuck["status"] == "pending" and not stuck.get("erasure_job_id")
+
+    monkeypatch.setattr(jobs_service, "get_jobs_service", lambda: real)
+    report = await erasure_journal.replay("2000-01-01T00:00:00Z")
+    assert (report["requests_recreated"], report.get("requests_resumed")) == (0, 1)
+    resumed = await ConsentRepository().find_by_id(f"dsr_{dsr['dsr_id']}")
+    assert resumed["status"] == "queued" and resumed["erasure_job_id"]
+
+
 async def test_replay_skips_erasures_before_the_restore_point(store):
     await _erase()
     report = await erasure_journal.replay("2999-01-01T00:00:00Z")
