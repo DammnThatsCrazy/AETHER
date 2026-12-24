@@ -72,5 +72,6 @@ happened, not a final investigation. The clock starts then.
 
 - Exercise this runbook in a tabletop and record the result as evidence for
   the `IR-incident-response` control.
-- Name the supervisory authority and the internal decision-maker once the
-  privacy contact is appointed.
+- Name the supervisory authority and the internal decision-maker. The privacy
+  contact is the shared team address (`privacy_contact` in
+  `config/privacy_processing.yaml`); no DPO is appointed.

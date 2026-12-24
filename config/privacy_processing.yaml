@@ -183,6 +183,17 @@ security_contact:
   acknowledge_within_days: 3
   policy: SECURITY.md
 
+# Who data subjects, customers and authorities write to about privacy
+# (requests, questions, breach contact). The shared team address for now
+# (owner decision, 2026-12-24); no DPO is appointed and whether one is
+# required (GDPR Art. 37) is still open. Every page and template that names a
+# privacy contact must use this address (checked by the validator).
+privacy_contact:
+  email: team@olympuslabsml.com
+  dedicated_alias: false
+  dpo: undecided
+  decided_at: "2026-12-24"
+
 # Automated decision-making (GDPR Art. 22). A purpose needs an entry when its
 # data categories include one of these, because its output can feed a
 # decision with legal or similarly significant effect on a person.
@@ -291,10 +302,10 @@ breach_notification:
 open_items:
   - Confirm each subprocessor's processing region and transfer mechanism (SCCs or adequacy) with the deployed setup.
   - Set controller-activity retention periods.
-  - Appoint a privacy contact; decide whether a DPO is required.
+  - Decide whether a DPO is required (GDPR Art. 37); privacy contact is the shared team address until then.
   - Have counsel review the DPA template (packages/ui/marketing/content/shared/dpa.md) before any customer signs it.
   - Exercise the breach notification runbook in a tabletop; the incident response control is designed, not exercised.
   - Adopt the proposed 30-day subprocessor change notice in the DPA.
-  - Create a dedicated security@ alias; vulnerability reports go to the shared team address for now.
+  - Create dedicated security@ and privacy@ aliases; both go to the shared team address for now (owner decision, 2026-12-24).
   - Review and sign off each draft impact assessment.
   - Apply the Terraform that provisions the versioned object store (aws_s3_bucket.object_store, which sets STORAGE_OBJECT_BUCKET) in staging and production, so the erasure journal is kept outside the primary database. Until it is applied, the posture reports erasure_journal not_configured.

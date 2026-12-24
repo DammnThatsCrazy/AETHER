@@ -100,6 +100,7 @@ def static_posture(root: Path = ROOT) -> dict[str, Any]:
         "subprocessor_changes": list(proc.get("subprocessor_changes") or []),
         "change_notice": proc.get("change_notice") or {},
         "security_contact": (proc.get("security_contact") or {}).get("email"),
+        "privacy_contact": (proc.get("privacy_contact") or {}).get("email"),
         "automated_decisions": [
             {k: d.get(k) for k in ("purpose", "output", "aether_decides", "human_review",
                                    "explanation", "tenant_obligations")}

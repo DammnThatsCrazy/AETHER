@@ -62,10 +62,10 @@ export function DataRetentionPage() {
             <p className="text-xs text-text-secondary">
               For data privacy inquiries:{' '}
               <a
-                href="mailto:privacy@olympuslabsml.com"
+                href="mailto:team@olympuslabsml.com"
                 className="text-accent underline"
               >
-                privacy@olympuslabsml.com
+                team@olympuslabsml.com
               </a>
             </p>
           </section>

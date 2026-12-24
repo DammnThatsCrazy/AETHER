@@ -165,6 +165,7 @@ def render_markdown(pack: dict) -> str:
     w(f"- As processor: {b['processor_notice']}.")
     w(f"- As controller: the supervisory authority within {b['controller_deadline_hours']} hours where required.")
     w(f"- Report a vulnerability or incident: {pack['security_contact']}")
+    w(f"- Privacy questions and data subject requests: {pack['privacy_contact']}")
     w("")
 
     w("## Policies\n")
@@ -260,6 +261,8 @@ def questionnaire(pack: dict) -> list[dict]:
          "Aether returns scores (for example fraud) with reason codes; the customer decides and provides human review. Details per purpose in the trust pack."),
         ("DSP-05", "Privacy", "What is your GDPR status?",
          f"Not claimed. GDPR: {frameworks.get('GDPR', {}).get('state', 'not_started')}. Aether is preparing (records of processing, DSR deadlines, DPIAs, breach runbook); counsel review is pending."),
+        ("DSP-06", "Privacy", "Who can I contact about privacy?",
+         f"{pack['privacy_contact']}. No data protection officer is appointed; whether one is required is under review."),
     ]
     return [{"id": i, "category": c, "question": q, "answer": a} for i, c, q, a in rows]
 

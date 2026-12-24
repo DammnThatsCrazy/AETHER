@@ -155,7 +155,8 @@ internal (validators run in this repository), not an external assessment.
 
 1. **PC-09 and PC-12.** Owner and counsel confirm subprocessor regions and
    transfer mechanisms, adopt the change notice in the DPA, and review the DPA.
-2. **Privacy contact.** Appoint one; decide whether a DPO is required.
+2. **DPO.** Decide whether one is required. The privacy and security contacts
+   are the shared team address for now; create dedicated aliases later.
 3. **Policies and records.** Adopt (or edit) the six policies; perform and
    record the access review, training, restore drill and breach tabletop.
 4. **PC-06.** Apply the Terraform that provisions the versioned object store
