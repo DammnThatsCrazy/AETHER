@@ -288,7 +288,7 @@ _CATALOG: tuple[CommandSpec, ...] = (
         title="Activate a kill switch",
         capability_id="kyber.command.kill_switch",
         action_class=5,
-        handler="actions.agent.runtime_repository.AgentRuntimeRepository.set_kill_switch",
+        handler="actions.agent.runtime_repository.AgentRuntimeRepository.set_kyber_kill_switch",
         verification_checks=(
             "kill_switch_engaged", "containment_switch_active",
             "blast_radius_within_declared",

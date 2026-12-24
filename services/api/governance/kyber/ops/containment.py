@@ -488,10 +488,20 @@ async def _set_agent_stop(
     if not tenant_id:
         return
     repo = get_agent_runtime_repository()
-    # Its own record, not what a fleet stop makes it read as: a tenant stopped
+    # Kyber's own record for it, not what the tenant reads: a tenant stopped
     # during a fleet stop must stay stopped when the fleet is released.
-    if bool((await repo.get_own_kill_switch(tenant_id))["enabled"]) != enabled:
-        await repo.set_kill_switch(tenant_id, enabled, actor_id, reason, "")
+    if bool((await repo.get_kyber_kill_switch(tenant_id))["enabled"]) != enabled:
+        await repo.set_kyber_kill_switch(tenant_id, enabled, actor_id, reason, "")
+
+
+async def _agent_stopped(scope: str, target: Optional[str], control: str) -> bool:
+    """Whether Kyber's own stop is on for exactly what this switch names."""
+    if control != AGENT_CONTROL or (scope, bool(target)) not in (("global", False), ("tenant", True)):
+        return False
+    from actions.agent.runtime_repository import FLEET_TENANT, get_agent_runtime_repository
+
+    state = await get_agent_runtime_repository().get_kyber_kill_switch(target or FLEET_TENANT)
+    return bool(state["enabled"])
 
 
 class ContainmentService:
@@ -618,6 +628,13 @@ class ContainmentService:
     ) -> Optional[ContainmentSwitch]:
         """Flip a scoped pause off. Returns ``None`` when none was active."""
         switch = await self._find_active(scope, target, control)
+        if switch is None and await _agent_stopped(scope, target, control):
+            # A stop whose switch was never recorded. Only Kyber can lift it, so
+            # record it now and release it like any other.
+            switch = await self.activate(
+                scope=scope, target=target, control=control, actor_id=actor_id,
+                reason=reason or "releasing a stop whose switch was never recorded",
+            )
         if switch is None:
             return None
         # The agent first: if this fails the switch still shows, and can be retried.

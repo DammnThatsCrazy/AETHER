@@ -352,7 +352,7 @@ SEAMS: tuple[Seam, ...] = (
         caller="governance.kyber.ops.dispatch.execute",
         module="actions.agent.runtime_repository",
         singleton="AgentRuntimeRepository",
-        attribute="set_kill_switch",
+        attribute="set_kyber_kill_switch",
         positional=5,
         why="The broadest action Kyber can take, and therefore the most "
             "heavily gated.",
@@ -393,7 +393,7 @@ SEAMS: tuple[Seam, ...] = (
         caller="governance.kyber.ops.verification.kill_switch_engaged",
         module="actions.agent.runtime_repository",
         singleton="AgentRuntimeRepository",
-        attribute="get_kill_switch",
+        attribute="get_kyber_kill_switch",
         positional=1,
         why="Read back from the runtime's own control store; the setter's "
             "return value is not confirmation.",
@@ -402,7 +402,7 @@ SEAMS: tuple[Seam, ...] = (
         caller="governance.kyber.ops.containment._set_agent_stop",
         module="actions.agent.runtime_repository",
         singleton="AgentRuntimeRepository",
-        attribute="set_kill_switch",
+        attribute="set_kyber_kill_switch",
         positional=5,
         why="An agent switch flipped or released on the containment plane must "
             "reach the record the agent actually reads.",

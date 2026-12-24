@@ -6,6 +6,8 @@ a fresh sign-in is what is missing, and a revoked key stops working at once.
 """
 from __future__ import annotations
 
+import contextlib
+import copy
 import re
 import sys
 from pathlib import Path
@@ -29,23 +31,42 @@ class Pool:
             {"mutation_id": "mut-3", "tenant_id": OTHER, "status": "quarantined", "risk_band": "high"},
         ]
         self.approvals: list[tuple[Any, ...]] = []
+        self.failing = ""
+
+    @contextlib.asynccontextmanager
+    async def acquire(self):
+        yield self
+
+    @contextlib.asynccontextmanager
+    async def transaction(self):
+        before = copy.deepcopy((self.rows, self.approvals))
+        try:
+            yield
+        except BaseException:
+            self.rows, self.approvals = before
+            raise
 
     async def fetch(self, _sql: str, tenant: str, *_: Any) -> list[dict[str, Any]]:
         return [r for r in self.rows if r["tenant_id"] == tenant]
 
     async def fetchrow(self, sql: str, *args: Any) -> Any:
+        if sql.startswith("UPDATE"):
+            found = next((r for r in self.rows if (r["mutation_id"], r["tenant_id"]) == args[-2:]), None)
+            if found is None or ("status='quarantined' RETURNING" in sql and found["status"] != "quarantined"):
+                return None
+            found["status"] = re.search(r"status='(\w+)'", sql).group(1)
+            return found
         if "COUNT" in sql:
             return {"cnt": len(await self.fetch(sql, *args))}
         return next((r for r in self.rows if (r["mutation_id"], r["tenant_id"]) == args), None)
 
     async def execute(self, sql: str, *args: Any) -> None:
+        if self.failing == "history":
+            raise OSError("database down")
         if sql.startswith("INSERT INTO cis_mutation_approvals"):
             self.approvals.append(args)
             return
-        status = re.search(r"status='(\w+)'", sql).group(1)
-        for row in self.rows:
-            if (row["mutation_id"], row["tenant_id"]) == args[-2:]:
-                row["status"] = status
+        raise AssertionError(sql)
 
 
 @pytest.fixture
@@ -116,6 +137,59 @@ async def test_only_a_change_that_is_held_can_be_released(world: World, pool: Po
         got = await world.call("ops", "POST", f"{HELD}/{mutation}/approve", json={"reason": "checked"})
         assert got.status_code == code, (mutation, got.text)
     assert pool.approvals == []
+
+
+@pytest.mark.asyncio
+async def test_the_tenants_own_side_acts_only_on_a_change_it_has(world: World, pool: Pool):
+    """A refused change is not released by approving it, and holding nothing is not a hold."""
+    from governance.kyber.cases.routes import _as
+    from intelligence.cis import routes as cis
+    from shared.common.common import ConflictError
+    from fastapi import HTTPException
+
+    pool.rows.append({"mutation_id": "mut-4", "tenant_id": TENANT, "status": "rejected", "risk_band": "high"})
+    person, body = _as(TENANT, "agent:approve", "user-1"), cis.ApproveRequest(reason="checked")
+    for mutation in ("mut-2", "mut-4"):
+        with pytest.raises(ConflictError):
+            await cis.approve_mutation(person, mutation, body)
+    for mutation in ("missing", "mut-3"):
+        with pytest.raises(HTTPException) as refused:
+            await cis.approve_mutation(person, mutation, body)
+        assert refused.value.status_code == 404
+        with pytest.raises(HTTPException) as refused:
+            await cis.quarantine_mutation(_as(TENANT, "write", "user-1"), mutation, cis.QuarantineRequest())
+        assert refused.value.status_code == 404
+    assert pool.approvals == [] and [r["status"] for r in pool.rows] == [
+        "quarantined", "released", "quarantined", "rejected"]
+    assert (await cis.approve_mutation(person, "mut-1", body))["status"] == "approved"
+    assert pool.approvals == [("mut-1", TENANT, "user-1", "checked")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["history", "event"])
+async def test_an_approval_that_fails_part_way_can_be_made_again(world: World, pool: Pool, failing, monkeypatch):
+    from fastapi import HTTPException
+    from governance.kyber.cases.routes import _as
+    from intelligence.cis import routes as cis
+
+    told: list[str] = []
+
+    class Producer:
+        async def publish(self, event: Any) -> None:
+            if pool.failing == "event":
+                raise OSError("queue down")
+            told.append(event.payload["mutation_id"])
+
+    monkeypatch.setattr(cis, "get_producer", Producer)
+    person, body = _as(TENANT, "agent:approve", "user-1"), cis.ApproveRequest(reason="checked")
+    pool.failing = failing
+    with pytest.raises(HTTPException) as failed:
+        await cis.approve_mutation(person, "mut-1", body)
+    assert failed.value.status_code == 500
+    assert pool.rows[0]["status"] == "quarantined" and pool.approvals == [] and told == []
+    pool.failing = ""
+    assert (await cis.approve_mutation(person, "mut-1", body))["status"] == "approved"
+    assert pool.rows[0]["status"] == "released" and len(pool.approvals) == 1 and told == ["mut-1"]
 
 
 @pytest.mark.asyncio

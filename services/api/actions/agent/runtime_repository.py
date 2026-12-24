@@ -1149,27 +1149,88 @@ class AgentRuntimeRepository:
         return task
 
     async def set_kill_switch(self, tenant_id: str, enabled: bool, actor_id: str, reason: str, request_id: str) -> dict[str, Any]:
-        state = {"tenant_id": tenant_id, "enabled": enabled, "reason": sanitize_payload({"reason": reason}).get("reason", ""), "updated_at": utc_now(), "updated_by": actor_id}
+        """The tenant's own stop. Kyber's is ``set_kyber_kill_switch``."""
+        await self._keep_older_kyber_stop(tenant_id)
+        state = self._stop(tenant_id, enabled, actor_id, reason)
         await self.control.set(f"kill_switch:{tenant_id}", state)
         await self.append_event(tenant_id, "kill_switch.engaged" if enabled else "kill_switch.released", "governance", state, "", actor_id, request_id)
         return state
 
-    async def get_kill_switch(self, tenant_id: str) -> dict[str, Any]:
-        """Whether this tenant's agent is stopped, by its own stop or the fleet's.
+    async def set_kyber_kill_switch(self, tenant_id: str, enabled: bool, actor_id: str, reason: str, request_id: str) -> dict[str, Any]:
+        """Kyber's stop, for one tenant or for all of them (``FLEET_TENANT``).
 
-        Tenants read this, so a fleet stop does not say which operator engaged it
+        It has a record of its own, so a tenant can neither lift it nor replace
+        it, and releasing it leaves a stop the tenant set for itself. The tenant
+        reads its event, so that says neither who nor why.
+        """
+        await self._keep_older_kyber_stop(tenant_id)
+        state = self._stop(tenant_id, enabled, actor_id, reason)
+        await self.control.set(self._kyber_stop_key(tenant_id), state)
+        shown = state if tenant_id == FLEET_TENANT else self._kyber_stop_as_read(tenant_id, state)
+        await self.append_event(
+            tenant_id, "kill_switch.engaged" if enabled else "kill_switch.released", "governance", shown, "",
+            actor_id if tenant_id == FLEET_TENANT else "kyber", request_id)
+        return state
+
+    async def get_kill_switch(self, tenant_id: str) -> dict[str, Any]:
+        """Whether this tenant's agent is stopped, by its own stop or Kyber's.
+
+        Tenants read this, so a Kyber stop does not say which operator engaged it
         or why: the reason may name another customer.
         """
-        fleet = await self.control.get(f"kill_switch:{FLEET_TENANT}")
-        if tenant_id != FLEET_TENANT and fleet and fleet.get("enabled"):
-            return {"tenant_id": tenant_id, "enabled": True, "scope": "fleet",
-                    "reason": "Stopped for every tenant by a Kyber operator",
-                    "updated_at": fleet.get("updated_at"), "updated_by": None}
-        return await self.get_own_kill_switch(tenant_id)
+        if tenant_id != FLEET_TENANT:
+            for stopped_for in (FLEET_TENANT, tenant_id):
+                stop = await self.get_kyber_kill_switch(stopped_for)
+                if stop["enabled"]:
+                    return self._kyber_stop_as_read(tenant_id, stop)
+        return await self.control.get(f"kill_switch:{tenant_id}") or self._stop(tenant_id, False, None, "")
 
-    async def get_own_kill_switch(self, tenant_id: str) -> dict[str, Any]:
-        """The stop set for exactly this tenant, whatever the fleet's says."""
-        return await self.control.get(f"kill_switch:{tenant_id}") or {"tenant_id": tenant_id, "enabled": False, "reason": "", "updated_at": None, "updated_by": None}
+    async def get_kyber_kill_switch(self, tenant_id: str) -> dict[str, Any]:
+        """The stop Kyber set for exactly this tenant (or the fleet), with who and why."""
+        await self._keep_older_kyber_stop(tenant_id)
+        return await self.control.get(self._kyber_stop_key(tenant_id)) or self._stop(tenant_id, False, None, "")
+
+    async def _keep_older_kyber_stop(self, tenant_id: str) -> None:
+        """Move a stop Kyber set while it still shared the tenant's record to its own.
+
+        Kyber writes its record before its switch, so a switch with no record is
+        from then, and the stop is Kyber's whoever touched it last. Left where it
+        was, the tenant could lift it and Kyber could not. Each step writes only
+        over what it read, so a slow caller undoes nothing newer, and a move that
+        was interrupted finishes on the next call.
+        """
+        own_key, kyber_key = f"kill_switch:{tenant_id}", self._kyber_stop_key(tenant_id)
+        if own_key == kyber_key:
+            return
+        stop = await self.control.get(own_key)
+        if not stop or not stop.get("enabled"):
+            return
+        moved = await self.control.get(kyber_key)
+        if moved is None:
+            from governance.kyber.ops.containment import AGENT_CONTROL, containment_service
+
+            if not await containment_service.active_switches(scope="tenant", control=AGENT_CONTROL, target=tenant_id):
+                return
+            moved = await self.control.atomic_update(kyber_key, lambda now: now or stop)
+        if moved == stop:
+            lifted = {**stop, "enabled": False, "reason": ""}
+            await self.control.atomic_update(own_key, lambda now: lifted if now in (None, stop) else now)
+
+    @staticmethod
+    def _kyber_stop_key(tenant_id: str) -> str:
+        return f"kill_switch:{FLEET_TENANT}" if tenant_id == FLEET_TENANT else f"kyber_kill_switch:{tenant_id}"
+
+    @staticmethod
+    def _stop(tenant_id: str, enabled: bool, actor_id: str | None, reason: str) -> dict[str, Any]:
+        return {"tenant_id": tenant_id, "enabled": enabled, "reason": sanitize_payload({"reason": reason}).get("reason", ""),
+                "updated_at": utc_now() if actor_id else None, "updated_by": actor_id}
+
+    @staticmethod
+    def _kyber_stop_as_read(tenant_id: str, stop: dict[str, Any]) -> dict[str, Any]:
+        fleet = stop["tenant_id"] == FLEET_TENANT
+        by = "Stopped for every tenant by a Kyber operator" if fleet else "Stopped by a Kyber operator"
+        return {"tenant_id": tenant_id, "enabled": stop["enabled"], "scope": "fleet" if fleet else "kyber",
+                "reason": by if stop["enabled"] else "", "updated_at": stop.get("updated_at"), "updated_by": None}
 
 
 _repo: AgentRuntimeRepository | None = None

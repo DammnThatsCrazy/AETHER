@@ -12,7 +12,7 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "services/api/actions/agent/mutation_commit.py": "sha256:a587ac381368c7704e3e86067c41b59c02d0671302daef419799e88ec263aecc"
-  "services/api/actions/agent/runtime_repository.py": "sha256:1a017757631c9b80fd1e3d7a9fe04e4d856102ed5fc70137d22b1057261341ef"
+  "services/api/actions/agent/runtime_repository.py": "sha256:0035988559608fbacd6fdd9a67cf83183deab1d301118bc545a47a7ac11a2d8e"
 ---
 
 # Agent Runtime & Mutation Review Runbook
@@ -49,7 +49,8 @@ review disabled, `commit_approved_mutations`/`rollback_mutation` refuse
    mutation, never silent.
    A stop engaged part-way through a batch halts the remaining writes
    (`kill_switch_engaged`). They stay approved: release the stop, then
-   re-approve the batch, which commits what is left.
+   re-approve the batch, which commits what is left. A stop from Kyber can only
+   be released in Kyber.
    Kyber's Review page does this with **Write approved changes**, which also
    renews an expired approval. A change quarantined on its own stays held, and
    so does the status of its batch.
