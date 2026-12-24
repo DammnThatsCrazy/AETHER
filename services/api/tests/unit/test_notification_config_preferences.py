@@ -139,3 +139,45 @@ def test_inbox_route_default_excludes_archived():
     # FastAPI Query(False) — compare via the resolved default.
     resolved = default.default if hasattr(default, "default") else default
     assert resolved is False
+
+
+# ── Clearing quiet hours ─────────────────────────────────────────────────────
+
+
+class _MemConfigRepo:
+    def __init__(self, record):
+        self.record = record
+
+    async def find_by_id(self, tenant_id):
+        return dict(self.record) if self.record else None
+
+    async def upsert(self, tenant_id, data):
+        self.record = dict(data)
+        return dict(data)
+
+
+def _put_config(monkeypatch, record, body):
+    repo = _MemConfigRepo(record)
+    monkeypatch.setattr(ni_routes, "_config_repo", repo)
+    monkeypatch.setattr(ni_routes, "_require", lambda *a, **k: None)
+
+    async def _no_sync(**_kwargs):
+        return None
+
+    monkeypatch.setattr(ni_routes, "enqueue_sync_change", _no_sync)
+    request = _req()
+    request.state.tenant.user_id = "p-1"
+    _run(ni_routes.update_config(UpdateConfigRequest(**body), request, tenantId="tenant-a"))
+    return repo.record
+
+
+def test_explicit_null_clears_quiet_hours(monkeypatch):
+    saved = {"tenant_id": "tenant-a", "quiet_hours": {"start": "22:00", "end": "07:00"}}
+    assert _put_config(monkeypatch, saved, {"quiet_hours": None})["quiet_hours"] is None
+
+
+def test_omitted_quiet_hours_keeps_the_saved_window(monkeypatch):
+    saved = {"tenant_id": "tenant-a", "quiet_hours": {"start": "22:00", "end": "07:00"}}
+    record = _put_config(monkeypatch, saved, {"timezone": "Europe/London"})
+    assert record["quiet_hours"] == {"start": "22:00", "end": "07:00"}
+    assert record["timezone"] == "Europe/London"

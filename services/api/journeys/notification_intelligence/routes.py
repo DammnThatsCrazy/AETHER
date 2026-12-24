@@ -593,6 +593,10 @@ async def update_config(body: UpdateConfigRequest, request: Request, tenantId: s
 
     config_dict = config.model_dump()
     config_dict.update(update_data)
+    # An explicit ``"quiet_hours": null`` clears the window; an omitted field
+    # keeps it. (exclude_none above cannot tell the two apart.)
+    if "quiet_hours" in body.model_fields_set and body.quiet_hours is None:
+        config_dict["quiet_hours"] = None
     config_dict["id"] = tenantId
     config_dict["tenant_id"] = tenantId
     result = await _config_repo.upsert(tenantId, config_dict)

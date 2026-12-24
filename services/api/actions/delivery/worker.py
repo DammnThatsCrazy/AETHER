@@ -41,6 +41,11 @@ def _compute_next_attempt_at(attempt_number: int) -> str:
     return at.isoformat()
 
 
+# Job sources that carry a notification to a person: the consumer's first
+# send and an operator replay (journeys/notification_intelligence/routes.py).
+_QUIET_HOURS_SOURCES = frozenset({"notification", "notification-replay"})
+
+
 class DeliveryWorker:
     """Polls DeliveryJob queue and dispatches via ProviderAdapterRegistry."""
 
@@ -53,6 +58,7 @@ class DeliveryWorker:
         resource_link_repo: Any = None,
         adapter_registry: Any = None,
         *,
+        notification_config_repo: Any = None,
         worker_id: Optional[str] = None,
         batch_size: int = _DEFAULT_BATCH_SIZE,
         lease_seconds: int = _DEFAULT_LEASE_SECONDS,
@@ -64,6 +70,7 @@ class DeliveryWorker:
         self._receipt_repo = receipt_repo
         self._resource_link_repo = resource_link_repo
         self._registry = adapter_registry
+        self._notification_config_repo = notification_config_repo
         self._worker_id = worker_id or f"worker-{uuid.uuid4().hex[:8]}"
         self._batch_size = batch_size
         self._lease_seconds = lease_seconds
@@ -146,6 +153,9 @@ class DeliveryWorker:
             f"attempt={attempt_number} tenant={tenant_id!r}"
         )
 
+        if await self._held_for_quiet_hours(job):
+            return
+
         start_ms = _now_ms()
         receipt_raw = None
         try:
@@ -173,6 +183,60 @@ class DeliveryWorker:
                 f"Persistence error after successful provider call job={job_id!r}: {exc}",
                 exc_info=True,
             )
+
+    async def _held_for_quiet_hours(self, job: dict[str, Any]) -> bool:
+        """Hold a notification job inside the tenant's quiet hours.
+
+        Read at dispatch time, so the tenant's current settings decide. A held
+        job goes back to the queue due when the window ends; it keeps its
+        attempt count (holding is not a failed attempt). Only notification
+        jobs, first sends and replays alike, are gated; any other delivery
+        (suggestions, rewards) is not.
+        """
+        payload = job.get("payload") or {}
+        if payload.get("source") not in _QUIET_HOURS_SOURCES:
+            return False
+        from actions.delivery.models import DeliveryJobState
+        from journeys.notification_intelligence.quiet_hours import evaluate_quiet_hours
+
+        tenant_id = job.get("tenant_id", "")
+        try:
+            if self._notification_config_repo is None:
+                from repositories.repos import TenantNotificationConfigRepository
+                self._notification_config_repo = TenantNotificationConfigRepository()
+            config = await self._notification_config_repo.find_by_id(tenant_id) or {}
+        except Exception as exc:
+            # Unknown settings never hold a notification indefinitely.
+            logger.warning(f"quiet_hours_config_unavailable job={job.get('id')!r} tenant={tenant_id!r}: {exc}")
+            return False
+        if config.get("tenant_id") not in (None, "", tenant_id):
+            return False
+
+        decision = evaluate_quiet_hours(
+            config,
+            severity=str(payload.get("priority") or ""),
+            channel=str(job.get("provider_adapter") or job.get("channel") or ""),
+            now=datetime.now(timezone.utc),
+        )
+        if decision.reason == "invalid_config":
+            logger.warning(
+                f"quiet_hours_unreadable job={job.get('id')!r} tenant={tenant_id!r} zone={decision.zone!r}: delivering"
+            )
+        if not decision.held:
+            return False
+
+        hold_until = decision.hold_until.astimezone(timezone.utc).isoformat()  # type: ignore[union-attr]
+        await self._job_repo.release_job(job["id"], self._worker_id, {
+            "state": DeliveryJobState.QUEUED.value,
+            "next_attempt_at": hold_until,
+            "leased_by": None,
+            "lease_expires_at": None,
+            "updated_at": _now_iso(),
+        })
+        logger.info(
+            f"Delivery HELD job={job.get('id')!r} tenant={tenant_id!r} quiet hours until {hold_until} ({decision.zone})"
+        )
+        return True
 
     async def _on_success(
         self, job: dict[str, Any], receipt_raw: Any,

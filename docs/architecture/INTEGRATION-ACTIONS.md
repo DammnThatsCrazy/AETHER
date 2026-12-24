@@ -15,7 +15,7 @@ toc_depth: 3
 source_hashes:
   "services/api/actions/agent/action_delivery_evidence.py": "sha256:2885ba7a495362dc813263ad3135c967eaa669306d8e88888e838bbbe938a376"
   "services/api/actions/delivery/adapters/jira.py": "sha256:c8d4dcc9e02158e39d7c808b3fb81d3e46abda8547f009be31a1519d7d3dc051"
-  "services/api/actions/delivery/worker.py": "sha256:caec7adc3a0025043b5c1567356f075050fdfdb42f1541cb8fac4f10a0e61fc2"
+  "services/api/actions/delivery/worker.py": "sha256:1213afad5eaf97344aafb50b57ccdc7826b94f02b8c63e8b161474baa3ce5177"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:fa7574a7f99bcebb21ff58d6cd61ffbb761a58b0022b5a247a13387c8c9853d8"
   "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
 ---
