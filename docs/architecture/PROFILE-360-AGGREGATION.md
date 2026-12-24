@@ -11,8 +11,8 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:f0e239dffeefd9b4f4d141a802ac65e256a005f8e6b48739eeb47f7ba8c61577"
-  "services/api/identity/profile/intelligence.py": "sha256:f703a9370ba8c06d43ba5a9da4a442eb4ab85bcdbec963432dbbd4b1467e0016"
+  "services/api/identity/profile/aggregator.py": "sha256:c49ef1a4c3cb9dcf4fdc467e02dea1d241e5ea3abe3e95238a71da5bb76304a4"
+  "services/api/identity/profile/intelligence.py": "sha256:a615a4ae091f6398bf788020c8046e78f3b59928b852954e9542cd2e1e1c1f36"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:76863b3a26a41529233ea6774c1cb805fce4873e72c7019db741dcf95428bba2"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
@@ -110,12 +110,12 @@ is what is documented below.
 | GET    | `/v1/profile/{id}/unified-journey`                         | Current typed-identity journey, ordered steps, source evidence, and quality metadata |
 | GET    | `/v1/profile/{id}/behavior`                                | Latest derived behavior snapshot                   |
 | GET    | `/v1/profile/{id}/predictions`                             | Predicted next + anomaly flags                     |
-| GET    | `/v1/profile/{id}/rewards`                                 | Rewards earned                                     |
+| GET    | `/v1/profile/{id}/rewards`                                 | Reward events by lifecycle step (evaluated, eligible, granted, claimed, expired, revoked), summed per unit, with an available balance; `total_value` is the granted value in a single unit |
 | GET    | `/v1/profile/{id}/platforms`                               | Platform attribution                               |
 | GET    | `/v1/profile/{id}/protocols`                               | Protocol interactions                              |
 | GET    | `/v1/profile/{id}/devices`                                 | Devices (deterministic + observed)                 |
 | GET    | `/v1/profile/{id}/sessions`                                | The most recently active sessions, read per session from the analytics rollups of every SDK user id resolving to the profile (`limit` counts sessions); `summary.basis` is `session_rollups`, or `event_sample` when no rollup can be read |
-| GET    | `/v1/profile/{id}/financials`                              | Inflow/outflow/settlement summary                  |
+| GET    | `/v1/profile/{id}/financials`                              | Inflow/outflow/settlement summary; settlement attempts resolve per payment intent (retries are one operation, reversals leave settled value), with each actor's share in `by_actor` |
 | GET    | `/v1/profile/{id}/delegations`                             | Granted / received delegations                     |
 | GET    | `/v1/profile/{id}/external-deployments`                    | External agent deployment activity (flag-gated: `AETHER_AGENT_DEPLOYMENT_PROFILE360_ENABLED`) |
 | GET    | `/v1/profile/{id}/payment-rails`                           | Funding-session rollup: counts by provider/rail/status/reconciliation + per-currency native totals (flag-gated: `AETHER_PAYMENT_RAILS_ENABLED`) |
@@ -141,7 +141,7 @@ Added after v8.8.0 (`services/api/identity/profile/routes.py`):
 | GET    | `/v1/profile/{id}/identity-confidence`              | Confidence breakdown by identifier type. `overall_confidence` is null, not 0, when no cluster is scored; `evidence_state` is `no_identity_clusters`, `unscored`, `partially_scored` or `scored`, with `scored_cluster_count`. An unscored cluster is unknown, not 1.0. |
 | GET    | `/v1/profile/{id}/merge-history`                    | Historical merge events (pagination supported)            |
 | GET    | `/v1/profile/{id}/split-history`                    | Historical split events (pagination supported)            |
-| GET    | `/v1/profile/{id}/attribution`                      | Multi-touch attribution; supports `?window=`              |
+| GET    | `/v1/profile/{id}/attribution`                      | Campaign touchpoints in `?window=` on event occurrence time: `first_touch` and `last_touch` chronologically, `most_frequent` separately, `complete: false` when the read reaches its bound |
 | GET    | `/v1/profile/{id}/consent`                          | Consent state, allowed/blocked use cases, DSR state       |
 | GET    | `/v1/profile/{id}/activation-eligibility`           | Whether the entity may be activated for a given use case  |
 | GET    | `/v1/profile/{id}/quality`                          | Profile completeness, freshness, and confidence scores    |
@@ -247,10 +247,10 @@ When no Gold data exists for an entity they return an empty `items` list — nev
 | GET    | `/v1/profile/{id}/location-history`               | City-level location history with classification             |
 | GET    | `/v1/profile/{id}/temporal-heatmap`               | Weekday × hour activity, see below                          |
 | GET    | `/v1/profile/{id}/social-intelligence`            | Cross-platform social (Twitter/Farcaster/Lens/Discord/GH)   |
-| GET    | `/v1/profile/{id}/journey-economics`              | Per-journey ROAS, CPA, LTV, retarget score                  |
+| GET    | `/v1/profile/{id}/journey-economics`              | Per-journey ROAS, CPA, LTV, retarget score; the summary gives the per-journey mean (`avg_roas`) and the spend-weighted `aggregate_roas`, each with its sample size, over every journey in the window |
 | GET    | `/v1/profile/{id}/device-performance`             | Conversion rate + avg value per device type                 |
-| GET    | `/v1/profile/{id}/funnel`                         | Staged funnel (Impression→Click→Visit→Connect→Swap→LP)      |
-| GET    | `/v1/profile/{id}/time-to-convert`                | Median + P90 time between funnel stage transitions          |
+| GET    | `/v1/profile/{id}/funnel`                         | Staged funnel (Impression→Click→Visit→Connect→Swap→LP); empty stages are kept, each rate is from the stage just before, and a stage after an empty one has no rate (`after_empty_stage`) |
+| GET    | `/v1/profile/{id}/time-to-convert`                | Median + nearest-rank P90 time between funnel stage transitions |
 | GET    | `/v1/profile/{id}/retarget-recommendations`       | Pending/historical retargeting recommendations              |
 | GET    | `/v1/profile/{id}/web2`                           | TradFi portfolio + credit signals (requires `credit` consent) |
 | GET    | `/v1/profile/{id}/protocol-metrics`               | Protocol TVL, volume, fee revenue (DAO/DEX entity types)    |
@@ -316,7 +316,10 @@ returns a single `snapshot` object with:
 - `counts` — pre-computed counts for every Profile 360 dimension
 - `financials` — currency-safe inflow / outflow / net values. USD-first fields
   (`inflow_usd`, `outflow_usd`, `net_usd`, `settled_usd`, `rollup_status`,
-  `by_native_currency`, `unpriced_count`) are canonical; legacy scalar fields
+  `by_native_currency`, `unpriced_count`) are canonical. Settled value counts
+  each payment intent once, at its furthest lifecycle state, and only when it
+  ended settled and not reversed (`settlement_lifecycle`); owned agents' share
+  is in `by_actor`. Legacy scalar fields
   (`inflow_total`, etc.) are deprecated and populated only for a single native
   currency (null when mixed — see
   [`FINANCIAL_VALUE_SEMANTICS.md`](../reference/source-of-truth/FINANCIAL_VALUE_SEMANTICS.md))

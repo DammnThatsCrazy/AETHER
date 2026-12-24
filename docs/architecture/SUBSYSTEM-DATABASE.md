@@ -83,7 +83,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
-  "services/api/repositories/repos.py": "sha256:8d69d223f1f107b95d684cf8d8471f171ba9592c1e6c5ef66e1da5ba45d8eb23"
+  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
@@ -251,6 +251,10 @@ does not claim that either has been applied.
 - `SettlementEventRepository.list_for_intent(intent_id, tenant_id)`
 - `DelegationRepository.active_for(grantee_entity_id, tenant_id)`
 - `DelegationRepository.history_for(grantee_entity_id, tenant_id)` (every grant, including expired and revoked, for judging historical actions)
+
+These list methods return newest first by the instant in `occurred_at`
+(`instant_sort_key`), so timestamps written with different UTC offsets order
+correctly.
 
 `EntityRepository.find_many_for_tenant_entity_ids(tenant_id, entity_ids)` is a
 bounded exact lookup used to resolve Agent360 delegation parties. It filters

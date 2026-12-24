@@ -15,7 +15,7 @@ related:
   - concepts/kyber-economic-observability
 source_hashes:
   "packages/shared/economic-metrics.ts": "sha256:f91cd055d9a191bda609447574e91fd47fb083e12c69da6b4c170b280ed9f16f"
-  "services/api/value/economic/routes.py": "sha256:18b48e6c4ceff27d862910ca3538e272478885ff4d9e681ed1e7463019690847"
+  "services/api/value/economic/routes.py": "sha256:b2f17f3ac154c0055a57e8a2db82d58c4126136610a02cc5d244bc936d711d63"
 ---
 
 # Aether — Economic Value Framing

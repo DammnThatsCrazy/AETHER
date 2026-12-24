@@ -51,13 +51,13 @@ source_hashes:
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:8fa7969984d16024e305551e5902dbf62f41fd6fc0e395109790536e8c11db66"
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
-  "services/api/identity/": "sha256:e200990341c6b25aa94a6952a8683207518bfc3b806d3ee059ae0a7b451f8714"
+  "services/api/identity/": "sha256:730e0a3ef312c40bec95273e4e02d449896aa2d5b795f9cc3c60864180bcd47c"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:37d2d3c96e23dfc88a000f70fa61e934de3594fffb6b97b9e4728376fcd985b1"
-  "services/api/journeys/": "sha256:bafbb8f3797691b802490a840ffa28013d705c1b0d0328d3722d14f504269133"
+  "services/api/journeys/": "sha256:6e23e2a706393ea6636c642485b359ed7e8c8185fb1ca25904675024f9eb90d9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
-  "services/api/value/": "sha256:2b31fd720a1cf31a949edb27b8fd7a4df62f939bf21bee4a9fa5f62e3c4fa45f"
+  "services/api/value/": "sha256:9f19ac2d332c7ef95835d21380bb9bd5a0f7f1b3659c901a622bdfb136edc027"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -7488,3 +7488,19 @@ own linked subjects and never writes graph truth. Responses follow
 | GET | `/v1/kyber/aggregate/fleet` | Kyber operator | Cross-tenant operator snapshot: worker fleet health, credential slot states (no secrets), provider cursor and reconciliation roll-up, activation and readiness roll-ups, credential-audit count. Each roll-up reports `truncated` when it hit its row limit; a source with no signal reports `null`, never a fabricated zero |
 
 Approving a delivery-eligible suggestion from a notification source hands it to the delivery pipeline; recording a suggestion outcome runs the outcome loop to `closed` (see the suggestion intelligence source of truth).
+
+### Economic totals: currency, scope and lifecycle
+
+- `GET /v1/economic/overview` sums spend in USD only from rows with an
+  evidenced rate and never counts an unpriced credit as $0; an incomplete total
+  is `null` with `UNPRICED_SPEND` or `UNPRICED_REVENUE`, and `TRUNCATED` marks a
+  read past 5000 rows.
+- `GET /v1/profile/{id}/economic/campaigns` is the profile's own contribution
+  (its credits, in the window, for `campaign_id` when given); the campaign-wide
+  revenue over the same window is `campaign_attributed_revenue`, and `roas` is
+  the campaign's (`roas_scope: campaign`).
+- `GET /v1/profile/{id}/economic/agentic` applies `window` to activity time and
+  orders its timeline by instant.
+- `GET /v1/profile/{id}/financials` resolves settlement attempts per payment
+  intent and reports each actor's share; `/rewards` sums lifecycle steps apart,
+  per unit; `/attribution` orders touches by occurrence time within the window.

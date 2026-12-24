@@ -11,7 +11,7 @@ related: [concepts/economic-value-framing, concepts/unified-economic-graph]
 source_hashes:
   "packages/shared/economic-metrics.ts": "sha256:f91cd055d9a191bda609447574e91fd47fb083e12c69da6b4c170b280ed9f16f"
   "services/api/identity/profile/routes.py": "sha256:76863b3a26a41529233ea6774c1cb805fce4873e72c7019db741dcf95428bba2"
-  "services/api/value/economic/routes.py": "sha256:18b48e6c4ceff27d862910ca3538e272478885ff4d9e681ed1e7463019690847"
+  "services/api/value/economic/routes.py": "sha256:b2f17f3ac154c0055a57e8a2db82d58c4126136610a02cc5d244bc936d711d63"
 ---
 
 # Aether — Kyber Economic Observability
@@ -96,6 +96,24 @@ native currency is converted to USD through the FX seam, never summed 1:1; if
 any currency has no rate the USD total is `null` and a `MISSING_PRICE` warning
 names it. `service_call_count` is the agent's execution count only; when that
 is absent it stays `null` instead of borrowing the payment-intent count.
+`window` (`24h`, `7d`, `30d`, `90d`, `1y`; default `lifetime`) keeps only
+activity that occurred inside it, and the timeline is ordered by instant, so
+timestamps in different offsets sort correctly.
+
+`/economic/campaigns` reports the profile's own contribution: credits on its
+eligible conversions in the window, only for the named campaign when
+`campaign_id` is given (`attributed_revenue`). With `campaign_id` it also
+reports the campaign's revenue across every profile in the same window
+(`campaign_attributed_revenue`), the campaign's spend and `roas` (campaign
+revenue over campaign spend, `roas_scope: campaign`); without it, spend and
+ROAS are `null`. Spend counts only with an evidenced USD rate; otherwise it is
+`null` with `UNPRICED_SPEND`, and unpriced credits give `UNPRICED_REVENUE`.
+
+`/v1/economic/overview` follows the same rules for the tenant: spend is summed
+in USD only from rows with an evidenced rate, credits with no priced revenue
+are not counted as $0, a total missing either is `null` with `UNPRICED_SPEND`
+or `UNPRICED_REVENUE` (naming the unpriced native amounts), and a read past
+5000 spend records or conversions adds `TRUNCATED`.
 
 ## Implementation
 
