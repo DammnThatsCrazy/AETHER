@@ -234,6 +234,8 @@ async def test_approving_again_renews_an_expired_approval_but_not_a_held_change(
             row = await repo.staged_mutations.get(one["mutation_ids"][0])
             assert row["approved_by"] == f"kyber:{world.operators['ops']}"
             assert (await repo.staged_mutations.get(f"held-{status}"))["status"] == "quarantined"
+            # Something in it is still held, so the batch is not called written.
+            assert done.json()["data"]["batch"]["status"] == "quarantined", done.text
     finally:
         object.__setattr__(settings.one_person_ops, "staged_mutation_review_enabled", saved)
 
