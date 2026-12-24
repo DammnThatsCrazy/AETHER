@@ -10,6 +10,9 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
+from datetime import datetime, timezone
+
+from shared.temporal.instant import ensure_aware_utc
 
 from repositories.repos import (
     AgentEconomicIdentityRepository,
@@ -41,6 +44,23 @@ def _top(counter: Counter[str], limit: int = 10) -> list[dict[str, Any]]:
     return [{"id": key, "count": count} for key, count in counter.most_common(limit) if key]
 
 
+_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    """An ISO timestamp as an aware UTC instant (offsets compare correctly), or None."""
+    if not value:
+        return None
+    try:
+        return ensure_aware_utc(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _occurred(row: dict) -> Optional[datetime]:
+    return _instant(row.get("occurred_at") or row.get("created_at"))
+
+
 class AgentProfile360EconomicComposer:
     """Composes graph-derived economic, delegation, trust, and temporal slices.
 
@@ -66,11 +86,21 @@ class AgentProfile360EconomicComposer:
         self._delegations = delegations or DelegationRepository()
         self._behavior_profiles = behavior_profiles or BehaviorProfileRepository()
 
-    async def compose(self, agent_id: str, tenant_id: str, limit: int = 100) -> dict[str, Any]:
+    async def compose(
+        self, agent_id: str, tenant_id: str, limit: int = 100, since: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """``since`` keeps only activity that occurred at or after it (the
+        reporting window); records are ordered by instant, not by text."""
         intents = await self._payment_intents.list_for_agent(agent_id, tenant_id, limit=limit)
         settlements = await self._settlements.list_for_agent(agent_id, tenant_id, limit=limit)
         economic_identity = await self._economic_identities.find_for_agent(agent_id, tenant_id)
         executions = await self._executions.list_for_agent(agent_id, tenant_id, limit=limit)
+        read_complete = max(len(intents), len(settlements), len(executions)) < limit
+        if since is not None:
+            floor = ensure_aware_utc(since)
+            intents = [r for r in intents if _occurred(r) is not None and _occurred(r) >= floor]
+            settlements = [r for r in settlements if _occurred(r) is not None and _occurred(r) >= floor]
+            executions = [r for r in executions if _occurred(r) is not None and _occurred(r) >= floor]
         active_delegations = await self._delegations.active_for(agent_id, tenant_id)
         behavior = await self._behavior_profiles.find_for_entity(tenant_id, agent_id)
 
@@ -126,7 +156,7 @@ class AgentProfile360EconomicComposer:
                 }
                 for s in settlements
             ],
-            key=lambda row: row.get("timestamp") or "",
+            key=lambda row: _instant(row.get("timestamp")) or _EPOCH,
             reverse=True,
         )[:limit]
 
@@ -168,6 +198,8 @@ class AgentProfile360EconomicComposer:
                 "provider_preference_stability": _top(provider_counts, limit=3),
             },
             "temporal": {
+                "window_start": ensure_aware_utc(since).isoformat() if since is not None else None,
+                "read_complete": read_complete,
                 "timeline": timeline,
                 "first_seen_at": timeline[-1]["timestamp"] if timeline else None,
                 "last_seen_at": timeline[0]["timestamp"] if timeline else None,

@@ -17,6 +17,7 @@ in-band for the /web2 endpoint.
 from __future__ import annotations
 
 import functools
+import math
 import statistics
 
 import asyncio
@@ -472,10 +473,31 @@ class IntelligenceAggregator:
                     "campaign_id": d.get("campaign_id"),
                     "computed_at": r.get("materialized_at"),
                 })
-        items = items[:limit]
+        total_journeys = len(items)
+        # The summary covers every journey in the window, not just the page.
         roas_values = [float(i["roas"]) for i in items if i.get("roas") is not None]
         avg_roas = round(sum(roas_values) / len(roas_values), 4) if roas_values else None
-        summary = {"journey_count": len(items), "avg_roas": avg_roas}
+        # Aggregate return: total revenue over total spend, over journeys that
+        # report both. Spend-weighted, unlike the per-journey average.
+        both = [
+            (float(i["revenue_attributed_usd"]), float(i["ad_spend_usd"]))
+            for i in items
+            if i.get("revenue_attributed_usd") is not None and i.get("ad_spend_usd") is not None
+        ]
+        total_spend = sum(sp for _, sp in both)
+        aggregate_roas = round(sum(rev for rev, _ in both) / total_spend, 4) if total_spend > 0 else None
+        summary = {
+            "journey_count": total_journeys,
+            "returned": min(total_journeys, limit),
+            # Mean of each journey's own ROAS: how a typical journey performs.
+            "avg_roas": avg_roas,
+            "avg_roas_sample_size": len(roas_values),
+            # Combined return across journeys: what the money as a whole made.
+            "aggregate_roas": aggregate_roas,
+            "aggregate_roas_sample_size": len(both),
+            "aggregate_spend_usd": round(total_spend, 2) if both else None,
+        }
+        items = items[:limit]
         return _envelope(entity_id, tenant_id, "journey_economics", window, items, summary, ["gold_journey_economics", "gold_ad_spend"], limit=limit)
 
     @_fenced("device")
@@ -531,16 +553,32 @@ class IntelligenceAggregator:
             stage = d.get("funnel_stage") or d.get("stage")
             if stage in stage_counts:
                 stage_counts[stage] += 1
+        # Every stage is kept, zeros included, and each rate is measured from
+        # the stage immediately before it. A stage after an empty one has no
+        # rate (``after_empty_stage``): reaching it without the stage before
+        # is a tracking gap or another path, not a conversion from further up.
         items = []
-        prev_count: Optional[int] = None
-        for stage in stage_order:
+        gaps: list[str] = []
+        for idx, stage in enumerate(stage_order):
             count = stage_counts[stage]
-            conversion_rate = round(count / prev_count, 4) if (prev_count and prev_count > 0 and count > 0) else None
-            items.append({"stage": stage, "count": count, "conversion_rate": conversion_rate})
-            if count > 0:
-                prev_count = count
+            prev = stage_counts[stage_order[idx - 1]] if idx else None
+            after_empty = prev == 0 and count > 0
+            if after_empty:
+                gaps.append(stage)
+            conversion_rate = round(count / prev, 4) if prev else None
+            items.append({
+                "stage": stage,
+                "count": count,
+                "conversion_rate": conversion_rate,
+                "from_stage": stage_order[idx - 1] if idx else None,
+                "after_empty_stage": after_empty,
+            })
         active = [i for i in items if i["count"] > 0]
-        summary = {"stages_with_data": len(active), "top_stage_count": max((i["count"] for i in items), default=0)}
+        summary = {
+            "stages_with_data": len(active),
+            "top_stage_count": max((i["count"] for i in items), default=0),
+            "stages_after_an_empty_stage": gaps,
+        }
         return _envelope(entity_id, tenant_id, "funnel", window, items, summary, ["gold_journey_economics", "event_extension"])
 
     async def time_to_convert(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
@@ -565,7 +603,7 @@ class IntelligenceAggregator:
             sorted_times = sorted(times)
             n = len(sorted_times)
             median = statistics.median(sorted_times) if n else None
-            p90 = sorted_times[int(n * 0.9)] if n else None
+            p90 = sorted_times[math.ceil(n * 0.9) - 1] if n else None  # nearest rank
             items.append({
                 "from_stage": from_stage,
                 "to_stage": to_stage,

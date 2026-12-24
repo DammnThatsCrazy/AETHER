@@ -125,7 +125,11 @@ def _make_aggregator(*, tenant="t-a", entity="user-1"):
         {"id": "i-2", "intent_id": "i-2", "tenant_id": tenant, "agent_id": entity, "protocol": "stripe", "amount": "10"},
     ])
     settlements = _Repo([
-        {"id": "s-1", "settlement_id": "s-1", "tenant_id": tenant, "agent_id": entity, "amount": "9.50"},
+        {"id": "s-1", "settlement_id": "s-1", "tenant_id": tenant, "agent_id": entity, "amount": "9.50",
+         "intent_id": "pi-1", "status": "settled", "occurred_at": "2026-01-01T00:02:00Z"},
+        # An earlier failed attempt at the same payment: one operation, not two.
+        {"id": "s-0", "settlement_id": "s-0", "tenant_id": tenant, "agent_id": entity, "amount": "9.50",
+         "intent_id": "pi-1", "status": "failed", "occurred_at": "2026-01-01T00:01:00Z"},
     ])
     execs = _Repo([
         {"id": "e-1", "execution_id": "e-1", "tenant_id": tenant, "agent_id": entity, "status": "completed"},
@@ -229,8 +233,12 @@ def test_financials_aggregates_inflow_outflow_and_settlements():
     assert out["summary"]["inflow_total"] == 100.0
     assert out["summary"]["outflow_total"] == 40.0
     assert out["summary"]["net"] == 60.0
-    assert out["summary"]["settlement_count"] == 1
-    assert abs(out["summary"]["settled_total"] - 9.5) < 1e-6
+    assert out["summary"]["settlement_count"] == 2  # attempts
+    assert out["summary"]["settlement_lifecycle"]["operations"] == 1
+    actors = out["summary"]["by_actor"]
+    assert sum(a["settled_operations"] for a in actors.values()) == 1
+    assert all(a["role"] in ("self", "owned_agent") for a in actors.values())
+    assert abs(out["summary"]["settled_total"] - 9.5) < 1e-6  # not 19.00
     assert all(i["type"] == "transfer" for i in out["items"])
 
 

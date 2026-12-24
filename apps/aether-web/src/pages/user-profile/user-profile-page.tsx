@@ -1741,7 +1741,10 @@ function FunnelTab({ userId, window }: { userId: string; window: string }) {
   const { data: devices, isLoading: dl, error: de } = useUserDevicePerformance(userId, window);
 
   const funnelEnv = asRecord(funnel);
-  const stages = (asList(funnelEnv.items ?? funnel) as SimpleRow[]).filter(s => Number(s.count ?? 0) > 0);
+  // Every stage is shown, zeros included: hiding an empty stage would make the
+  // next one look like a conversion from further up the funnel.
+  const allStages = asList(funnelEnv.items ?? funnel) as SimpleRow[];
+  const stages = allStages.some(s => Number(s.count ?? 0) > 0) ? allStages : [];
   const ttcList = asList(asRecord(ttc).items ?? ttc) as SimpleRow[];
   const econList = asList(asRecord(economics).items ?? economics) as SimpleRow[];
   const deviceList = asList(asRecord(devices).items ?? devices) as SimpleRow[];
@@ -1753,14 +1756,17 @@ function FunnelTab({ userId, window }: { userId: string; window: string }) {
           ? <EmptyState title="No funnel data" />
           : <div className="space-y-2">
               {stages.map((s, i) => {
-                const pct = s.conversion_rate == null ? (i === 0 ? 100 : 0) : Number(s.conversion_rate) * 100;
+                const rate = s.conversion_rate == null ? null : Number(s.conversion_rate) * 100;
+                const label = i === 0
+                  ? `${fmt(s.count)}`
+                  : rate != null ? `${Math.round(rate)}%` : s.after_empty_stage ? 'no prior stage' : '—';
                 return (
-                  <div key={i} className="flex items-center gap-3">
-                    <span className="text-xs text-text-secondary w-24 shrink-0">{fmt(s.stage)}</span>
+                  <div key={i} className="flex items-center gap-3" data-testid="funnel-stage">
+                    <span className="text-xs text-text-secondary w-24 shrink-0">{fmt(s.stage)} · {fmt(s.count)}</span>
                     <div className="flex-1 bg-surface-raised rounded-full h-2">
-                      <div className="bg-accent h-2 rounded-full" style={{ width: `${pct}%` }} />
+                      <div className="bg-accent h-2 rounded-full" style={{ width: `${i === 0 ? 100 : Math.min(rate ?? 0, 100)}%` }} />
                     </div>
-                    <span className="text-xs text-text-secondary w-12 text-right">{Math.round(pct)}%</span>
+                    <span className="text-xs text-text-secondary w-24 text-right">{label}</span>
                     {s.drop_off_pct !== undefined && (
                       <span className="text-xs text-danger w-16 text-right">-{fmt(s.drop_off_pct)}%</span>
                     )}

@@ -194,6 +194,21 @@ describe('Profile 360', () => {
     expect(within(tl).getAllByRole('listitem')).toHaveLength(1);
   });
 
+  it('shows an empty funnel stage instead of hiding it', () => {
+    s.reads.useUserFunnel = settled({
+      items: [
+        { stage: 'Impression', count: 100, conversion_rate: null, after_empty_stage: false },
+        { stage: 'Click', count: 0, conversion_rate: 0, after_empty_stage: false },
+        { stage: 'Visit', count: 20, conversion_rate: null, after_empty_stage: true },
+      ],
+    });
+    renderProfile('/users/u1?tab=funnel');
+    const rows = screen.getAllByTestId('funnel-stage');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent('0%');
+    expect(rows[2]).toHaveTextContent('no prior stage');
+  });
+
   it('keeps the journey explorer reachable from the Journeys tab', () => {
     renderProfile('/users/u1?tab=journeys');
     expect(screen.getByTestId('profile-journey-explorer-link')).toHaveAttribute('href', '/users/u1/journey');

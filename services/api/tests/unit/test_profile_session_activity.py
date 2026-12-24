@@ -245,3 +245,48 @@ async def test_heatmap_fallback_is_labelled_lifetime_utc_place_counts(monkeypatc
     assert s["window_basis"] == "lifetime_not_windowed"
     assert s["peak_hour_utc"] == 9  # 8 across weekdays beats the single 6 cell
     assert s["timezone_known"] is False and s["peak_hour_local"] is None
+
+
+@pytest.mark.asyncio
+async def test_journey_economics_separates_average_from_aggregate_roas():
+    gold = [
+        {"tenant_id": "t1", "value": {"journey_id": "a", "roas": 10.0, "revenue_attributed_usd": 100.0, "ad_spend_usd": 10.0}},
+        {"tenant_id": "t1", "value": {"journey_id": "b", "roas": 1.0, "revenue_attributed_usd": 1000.0, "ad_spend_usd": 1000.0}},
+    ]
+    from identity.profile.intelligence import IntelligenceAggregator
+
+    stub = _Gold([])
+    agg = IntelligenceAggregator(
+        entity_tiers_repo=stub, asset_composition_repo=stub, pnl_repo=stub, trading_profile_repo=stub,
+        location_history_repo=stub, temporal_heatmap_repo=stub, social_intelligence_repo=stub,
+        journey_economics_repo=_Gold(gold), ad_spend_repo=stub, credit_signals_repo=stub, tradfi_portfolio_repo=stub,
+        web3_daily_metrics_repo=stub, governance_repo=stub, consent_repo=object(),
+    )
+    out = await agg.journey_economics("e1", "t1", window="lifetime", limit=1)
+    s = out["summary"]
+    assert s["avg_roas"] == 5.5
+    assert s["aggregate_roas"] == round(1100 / 1010, 4)  # 1.09x, not 5.5x
+    assert s["journey_count"] == 2 and s["returned"] == 1  # summary covers both, page has one
+
+
+@pytest.mark.asyncio
+async def test_funnel_keeps_zero_stages_and_never_skips_one_for_a_rate():
+    def stage(name, n):
+        return [{"tenant_id": "t1", "dimensions": {"funnel_stage": name}} for _ in range(n)]
+
+    from identity.profile.intelligence import IntelligenceAggregator
+
+    stub = _Gold([])
+    agg = IntelligenceAggregator(
+        entity_tiers_repo=stub, asset_composition_repo=stub, pnl_repo=stub, trading_profile_repo=stub,
+        location_history_repo=stub, temporal_heatmap_repo=stub, social_intelligence_repo=stub,
+        journey_economics_repo=_Gold(stage("Impression", 100) + stage("Visit", 20)), ad_spend_repo=stub,
+        credit_signals_repo=stub, tradfi_portfolio_repo=stub, web3_daily_metrics_repo=stub,
+        governance_repo=stub, consent_repo=object(),
+    )
+    out = await agg.funnel("e1", "t1", window="lifetime")
+    by = {i["stage"]: i for i in out["items"]}
+    assert by["Click"]["count"] == 0 and by["Click"]["conversion_rate"] == 0.0
+    # Visit is not 20% of impressions: the stage before it is empty.
+    assert by["Visit"]["conversion_rate"] is None and by["Visit"]["after_empty_stage"] is True
+    assert out["summary"]["stages_after_an_empty_stage"] == ["Visit"]

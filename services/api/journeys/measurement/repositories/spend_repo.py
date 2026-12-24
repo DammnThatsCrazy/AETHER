@@ -219,16 +219,51 @@ class SpendRepository:
         period_end: Optional[datetime] = None,
         currency: str = "USD",
     ) -> Decimal:
-        """Sum normalized total_cost for a campaign within a period."""
+        """Sum of a campaign's spend in USD within a period (rows with no USD rate are left out).
+
+        ``spend_summary`` says what was left out; use it where a partial
+        total must be disclosed.
+        """
+        summary = await self.spend_summary(
+            tenant_id, campaign_id, period_start=period_start, period_end=period_end,
+        )
+        return summary["usd"]
+
+    async def spend_summary(
+        self,
+        tenant_id: str,
+        campaign_id: str,
+        *,
+        period_start: Optional[datetime] = None,
+        period_end: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """A campaign's spend in a period: the USD total of rows with an evidenced
+        rate, and the native amounts (by currency) of rows without one.
+
+        Native amounts are never added across currencies.
+        """
         rows = await self.list_by_campaign(
             tenant_id, campaign_id,
             period_start=period_start,
             period_end=period_end,
             limit=10000,
         )
-        return sum(
-            (_to_decimal(r.get("total_cost")) or Decimal("0")) for r in rows
-        )
+        usd = Decimal("0")
+        unpriced: dict[str, Decimal] = {}
+        for r in rows:
+            amount = (
+                normalized_spend_amount(r, "total_cost")
+                if str(r.get("normalized_currency") or "USD").upper() == "USD"
+                else None
+            )
+            if amount is not None:
+                usd += amount
+                continue
+            native = _to_decimal(r.get("total_cost"))
+            if native is not None:
+                currency = str(r.get("billing_currency") or "unknown").upper()
+                unpriced[currency] = unpriced.get(currency, Decimal("0")) + native
+        return {"usd": usd, "unpriced": unpriced, "row_count": len(rows), "truncated": len(rows) >= 10000}
 
     async def reconciliation_report(
         self,

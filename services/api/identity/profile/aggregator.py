@@ -1003,32 +1003,75 @@ class Profile360Aggregator:
             events = (await _safe("rewards.analytics", self._analytics.query_events(
                 tenant_id, {"canonical_entity_id": entity_id}, limit=limit * 3,
             ))).value_or([])
+        # Each reward event is one lifecycle step. Steps are summed apart, per
+        # unit (currency or points), never together: evaluating, granting and
+        # claiming the same 100 points is 100 points earned, not 300.
         items = []
-        total_value = 0.0
+        by_stage: dict[str, dict[str, Decimal]] = {}
+        unclassified = 0
         for e in events:
             et = (e.get("event_type") or "").lower()
             if not et.startswith("reward") and "reward" not in et:
                 continue
             props = e.get("properties") or {}
-            value = props.get("value") or props.get("amount") or 0
-            try:
-                total_value += float(value)
-            except (TypeError, ValueError):
-                pass
+            value = props.get("value") if props.get("value") is not None else props.get("amount")
+            stage = _reward_stage(et, props)
+            unit = str(props.get("currency") or props.get("unit") or "points")
+            if stage is None:
+                unclassified += 1
+            elif value is not None:
+                try:
+                    amount = Decimal(str(value))
+                except Exception:  # noqa: BLE001 - an unreadable amount is not counted
+                    amount = None
+                if amount is not None:
+                    by_stage.setdefault(stage, {})
+                    by_stage[stage][unit] = by_stage[stage].get(unit, Decimal("0")) + amount
             items.append({
                 "id": e.get("id") or e.get("event_id"),
                 "type": "reward",
+                "stage": stage or "unclassified",
                 "displayLabel": props.get("reason") or et,
                 "value": value,
                 "currency": props.get("currency"),
-                "timestamps": {"awardedAt": e.get("created_at") or e.get("timestamp")},
+                "unit": unit,
+                "timestamps": {"occurredAt": e.get("occurred_at") or e.get("timestamp") or e.get("created_at")},
                 "metadata": props,
                 "links": {"event": f"/v1/profile/{entity_id}/timeline"},
             })
         items = items[:limit]
+
+        def _totals(stage: str) -> dict[str, str]:
+            return {u: format(v, "f") for u, v in sorted(by_stage.get(stage, {}).items())}
+
+        granted = by_stage.get("granted", {})
+        units = set(granted) | set(by_stage.get("claimed", {})) | set(by_stage.get("expired", {})) | set(by_stage.get("revoked", {}))
+        balance = {
+            u: format(
+                granted.get(u, Decimal("0"))
+                - by_stage.get("claimed", {}).get(u, Decimal("0"))
+                - by_stage.get("expired", {}).get(u, Decimal("0"))
+                - by_stage.get("revoked", {}).get(u, Decimal("0")),
+                "f",
+            )
+            for u in sorted(units)
+        }
         summary = {
             "reward_count": len(items),
-            "total_value": total_value,
+            # Granted value when every grant is in one unit; never a sum of
+            # lifecycle steps or of different units.
+            "total_value": float(next(iter(granted.values()))) if len(granted) == 1 else None,
+            "total_value_basis": "granted",
+            "evaluated": _totals("evaluated"),
+            "eligible": _totals("eligible"),
+            "granted": _totals("granted"),
+            "claimed": _totals("claimed"),
+            "expired": _totals("expired"),
+            "revoked": _totals("revoked"),
+            # Granted less claimed, expired and revoked, per unit, from the events read.
+            "available_balance": balance,
+            "unclassified_count": unclassified,
+            "complete": len(events) < limit * 3,
         }
         return _envelope(entity_id, tenant_id, "rewards", items, summary, limit, ["analytics_events"])
 
@@ -1059,7 +1102,9 @@ class Profile360Aggregator:
             if tid and tid not in seen:
                 seen.add(tid)
                 merged.append(r)
-        merged.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        from repositories.repos import instant_sort_key
+
+        merged.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return merged[:limit]
 
     async def financials(
@@ -1098,6 +1143,23 @@ class Profile360Aggregator:
             settlements.extend(_tenant_filter(batch, tenant_id))
         intents = intents[:limit]
         settlements = settlements[:limit]
+        # Who did what: the profile itself, and each agent it owns. The
+        # owner-level totals below include owned agents, so each actor's share
+        # is reported beside them.
+        by_actor: dict[str, dict] = {}
+        for aid in agent_ids_to_query:
+            mine = _resolve_settlement_lifecycle([r for r in settlements if r.get("agent_id") == aid])
+            by_actor[aid] = {
+                "role": "self" if aid == entity_id else "owned_agent",
+                "payment_intent_count": sum(1 for r in intents if r.get("agent_id") == aid),
+                "settlement_attempts": sum(1 for r in settlements if r.get("agent_id") == aid),
+                "settled_operations": len(mine["settled"]),
+                "settled_usd": _profile_rollup(
+                    mine["settled"],
+                    reporting_asset_id=reporting_asset_id,
+                    amount_in_reporting_asset=amount_in_reporting_asset,
+                )["total_usd"],
+            }
 
         # Canonical, currency-safe rollups. Mixed native currencies are NEVER
         # summed into one scalar; unknown/unpriced values are never coerced to 0.
@@ -1113,8 +1175,17 @@ class Profile360Aggregator:
             reporting_asset_id=reporting_asset_id,
             amount_in_reporting_asset=amount_in_reporting_asset,
         )
+        # One economic operation per payment intent: its attempts (submitted,
+        # failed, retried) resolve to the furthest state reached, and only
+        # intents that ended settled, and not reversed, count as settled value.
+        lifecycle = _resolve_settlement_lifecycle(settlements)
         settled_rollup = _profile_rollup(
-            settlements,
+            lifecycle["settled"],
+            reporting_asset_id=reporting_asset_id,
+            amount_in_reporting_asset=amount_in_reporting_asset,
+        )
+        reversed_rollup = _profile_rollup(
+            lifecycle["reversed"],
             reporting_asset_id=reporting_asset_id,
             amount_in_reporting_asset=amount_in_reporting_asset,
         )
@@ -1141,6 +1212,15 @@ class Profile360Aggregator:
             payment_intent_count=len(intents),
             settlement_count=len(settlements),
         )
+        summary["by_actor"] = by_actor
+        summary["includes_owned_agents"] = len(agent_ids) > 0
+        summary["settlement_lifecycle"] = {
+            "basis": "payment_intent",
+            "operations": lifecycle["operations"],
+            "attempts": len(settlements),
+            "by_status": {k: len(v) for k, v in lifecycle.items() if k != "operations"},
+            "reversed_usd": reversed_rollup["total_usd"],
+        }
         return _envelope(
             entity_id, tenant_id, "financials", recent_items, summary, limit,
             ["transfers", "payment_intents", "settlement_events"],
@@ -1624,20 +1704,76 @@ class Profile360Aggregator:
     # ── Attribution Method ────────────────────────────────────────────
 
     async def attribution(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
-        """Multi-touch attribution touchpoints, first/last touch, and conversion chain."""
-        campaigns_data = await self.campaigns(entity_id, tenant_id, limit=50)
-        items = campaigns_data.get("items", [])
-        first_touch = items[-1] if items else None
-        last_touch = items[0] if items else None
+        """Campaign touchpoints in ``window``: first and last touch by when they happened.
+
+        First touch is the campaign of the earliest event, last touch the
+        campaign of the latest, both on the event's occurrence time; the most
+        frequent campaign is reported on its own. A read that reaches its bound
+        is ``complete: false``: the earliest touch may lie beyond it.
+        """
+        from datetime import timedelta as _td
+
+        days = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365}.get(window)
+        start = (utc_now() - _td(days=days)).isoformat() if days else None
+        read_limit = 1000
+        events: list[dict] = []
+        available = self._analytics is not None
+        if available:
+            params: dict[str, Any] = {"canonical_entity_id": entity_id}
+            if start:
+                params["start_date"] = start
+            read = await _safe("attribution.analytics", self._analytics.query_events(tenant_id, params, limit=read_limit))
+            available = read.available
+            events = read.value_or([])
+
+        touches: dict[str, dict] = {}
+        for e in events:
+            campaign = (e.get("properties") or {}).get("campaign_id") or e.get("campaign_id")
+            at = e.get("occurred_at") or e.get("timestamp") or e.get("created_at")
+            if not campaign or not at:
+                continue
+            if start and _instant_key(at) < _instant_key(start):
+                continue
+            t = touches.setdefault(campaign, {"count": 0, "first": at, "last": at})
+            t["count"] += 1
+            t["first"] = min(t["first"], at, key=_instant_key)
+            t["last"] = max(t["last"], at, key=_instant_key)
+
+        def _item(campaign: str) -> dict:
+            t = touches[campaign]
+            return {
+                "id": campaign,
+                "type": "campaign",
+                "displayLabel": campaign,
+                "interactionCount": t["count"],
+                "timestamps": {"firstSeen": t["first"], "lastSeen": t["last"]},
+                "metadata": {},
+                "links": {"timeline": f"/v1/profile/{entity_id}/timeline?campaign_id={campaign}"},
+            }
+
+        # Chronological order of first contact; ties broken by campaign id.
+        ordered = sorted(touches, key=lambda c: (_instant_key(touches[c]["first"]), c))
+        items = [_item(c) for c in ordered]
+        first_touch = _item(ordered[0]) if ordered else None
+        last_touch = _item(max(touches, key=lambda c: (_instant_key(touches[c]["last"]), c))) if touches else None
+        most_frequent = (
+            _item(max(touches, key=lambda c: (touches[c]["count"], -_instant_key(touches[c]["first"]).timestamp())))
+            if touches else None
+        )
         return {
             "entity_id": entity_id,
             "tenant_id": tenant_id,
             "kind": "attribution",
             "window": window,
+            "window_start": start,
+            "window_basis": "event_occurred_at",
             "first_touch": first_touch,
             "last_touch": last_touch,
+            "most_frequent": most_frequent,
             "touchpoints": items,
             "touchpoint_count": len(items),
+            "available": available,
+            "complete": available and len(events) < read_limit,
             "computed_at": utc_now().isoformat(),
             "provenance": {"sources": ["analytics_events"]},
         }
@@ -1998,6 +2134,75 @@ def _summary_financials(inflow_rollup: dict, outflow_rollup: dict) -> dict:
         "net_usd": net_usd,
         "rollup_status": _combine_rollup_status(inflow_rollup, outflow_rollup),
     }
+
+
+def _instant_key(value: Any) -> datetime:
+    """An event time as an aware UTC instant for ordering (equal instants in
+    different offsets compare equal; unparseable values sort first)."""
+    from shared.temporal.instant import ensure_aware_utc
+
+    try:
+        return ensure_aware_utc(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+_REWARD_STAGES = (
+    ("revoked", ("revoked", "reversed", "clawback", "clawed_back", "cancelled", "canceled")),
+    ("expired", ("expired",)),
+    ("claimed", ("claimed", "redeemed")),
+    ("granted", ("granted", "awarded", "earned", "issued", "credited")),
+    ("eligible", ("eligible", "qualified")),
+    ("evaluated", ("evaluated", "evaluation", "assessed")),
+)
+
+
+def _reward_stage(event_type: str, props: dict) -> Optional[str]:
+    """The lifecycle step a reward event records, or None when it says none."""
+    stated = str(props.get("lifecycle_stage") or props.get("status") or "").lower()
+    for stage, words in _REWARD_STAGES:
+        if stated in words or stated == stage:
+            return stage
+    for stage, words in _REWARD_STAGES:
+        if any(w in event_type for w in words):
+            return stage
+    return None
+
+
+_SETTLEMENT_ORDER = {"pending": 10, "submitted": 20, "failed": 30, "timeout": 30, "settled": 40, "reversed": 50}
+
+
+def _resolve_settlement_lifecycle(events: list[dict]) -> dict:
+    """Group settlement events by payment intent and keep each intent's furthest state.
+
+    Retries of one payment are one operation: submitted, failed then settled
+    is one settled payment, not three. Returns the representative event per
+    intent, by resolved status (``settled``, ``reversed``, ``failed``,
+    ``pending``), and the number of operations. An event with no intent id is
+    its own operation.
+    """
+    best: dict[str, dict] = {}
+    for i, event in enumerate(events):
+        key = str(event.get("intent_id") or f"_event:{event.get('settlement_event_id') or event.get('id') or i}")
+        rank = _SETTLEMENT_ORDER.get(str(event.get("status") or "").lower(), -1)
+        current = best.get(key)
+        current_rank = _SETTLEMENT_ORDER.get(str((current or {}).get("status") or "").lower(), -1)
+        if current is None or rank > current_rank or (
+            rank == current_rank and str(event.get("occurred_at") or "") > str(current.get("occurred_at") or "")
+        ):
+            best[key] = event
+    out: dict = {"settled": [], "reversed": [], "failed": [], "pending": [], "operations": len(best)}
+    for event in best.values():
+        status = str(event.get("status") or "").lower()
+        if status == "settled":
+            out["settled"].append(event)
+        elif status == "reversed":
+            out["reversed"].append(event)
+        elif status in ("failed", "timeout"):
+            out["failed"].append(event)
+        else:
+            out["pending"].append(event)
+    return out
 
 
 def _financials_summary(
