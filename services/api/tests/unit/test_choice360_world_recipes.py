@@ -136,6 +136,14 @@ def test_a_legal_hold_keeps_it(app, monkeypatch):
     assert app.get(f"{RECIPES}/{ref}").status_code == 200
 
 
+def test_an_erasure_does_not_delete_what_is_held_for_somebody_else(app, monkeypatch):
+    app.found += [*saw("a", "b", run="r-2", agent="sam-bot"), chose("a", run="r-2", agent="sam-bot")]
+    ref = save(app, change="option", rule=None, option="sam", agent="sam-bot")
+    hold(monkeypatch, "sam")
+    assert erase("sam-bot").status == "skipped_legal_hold"
+    assert app.get(f"{RECIPES}/{ref}").status_code == 200
+
+
 async def test_the_list_says_whether_this_account_may_change_it(app: TestClient) -> None:
     assert app.get(RECIPES).json()["can_change"] is True
     act_as(app, tenant_id="t-1", permissions=["read", "agent:manage"])

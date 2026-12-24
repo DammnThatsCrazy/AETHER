@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { queryCache } from '@aether/ui';
 import { ParallelWorlds, worldsOf } from '.';
+import { recipePage } from './api';
 
 const ASKED = { change: 'rule', rule: 'preferred', version: '1', option: null, allowed: null, amount: null, currency: null, agent: null };
 const LOCKED = { state: 'locked', reason: 'few_contestable', scored: 68, needed: 30, score: 0.5, baseline: 0.382, estimated: 0, not_estimated: 12, shares: [] };
@@ -17,7 +18,7 @@ const WORLD = {
   opened: [{ option: 'copperline', decisions: 12 }],
   fork: [{ option: 'copperline', used: 0, opened: 12, shut: 0, stayed: 0 }, { option: 'brightforge', used: 12, opened: 0, shut: 0, stayed: 0 }],
   decisions: [{ decision_ref: 'd-1', agent: 'buyer', run: 'r-1', at: '2026-03-04T10:00:00Z', state: 'contestable', used: 'brightforge',
-    open_before: ['brightforge'], open_after: ['brightforge', 'copperline'], opened: ['copperline'], shut: [], list_complete: false }],
+    also_used: [], open_before: ['brightforge'], open_after: ['brightforge', 'copperline'], opened: ['copperline'], shut: [], list_complete: false }],
   decisions_total: 12, estimate: LOCKED, evidence: { facts: 90, digest: 'x' },
 };
 const CHOICES = {
@@ -110,6 +111,35 @@ describe('Parallel Worlds', () => {
     expect(container.textContent).not.toMatch(/would have chosen|likely|caused/i);
   });
 
+  it('names every option that was used', async () => {
+    world = () => HttpResponse.json({ ...WORLD, decisions: [{ ...WORLD.decisions[0], also_used: ['airfield'] }] });
+    open(RULE);
+    expect((await rowsOf('Decisions that would have been different'))[0]).toHaveTextContent('airfield, brightforge');
+  });
+
+  it('keeps the focus on the form after a replay', async () => {
+    open();
+    const button = await screen.findByRole('button', { name: 'Replay' });
+    await userEvent.click(button);
+    await rowsOf('Decisions that would have been different');
+    expect(screen.getByRole('button', { name: 'Replay' })).toHaveFocus();
+  });
+
+  it('fills the form from an open recipe, with its period', async () => {
+    recipes = [RECIPE];
+    choices = () => HttpResponse.json({ ...CHOICES, rules: [{ rule: 'other', version: null, decisions: 20 }, ...CHOICES.rules] });
+    open(recipePage(RECIPE.recipe_ref));
+    await waitFor(() => expect(screen.getByLabelText('Rule')).toHaveDisplayValue('preferred, version 1'));
+    await userEvent.click(screen.getByRole('button', { name: 'Replay' }));
+    await waitFor(() => expect(last()).toEqual({ change: 'rule', rule: 'preferred', version: '1', from: WORLD.window.start, to: WORLD.window.end }));
+  });
+
+  it('keeps the period when it starts again', async () => {
+    world = () => HttpResponse.json({ detail: 'no' }, { status: 503 });
+    open(`${RULE}&from=2026-03-01T00%3A00%3A00Z`);
+    expect(await screen.findByRole('link', { name: 'Start again' })).toHaveAttribute('href', worldsOf({ from: '2026-03-01T00:00:00Z' }));
+  });
+
   it('always says how many decisions could not be replayed, and why', async () => {
     const first = open(RULE);
     expect(await screen.findByText(/8 decisions could not be replayed/)).toHaveTextContent('5 have no recorded options, and 3 were refused by a rule without a recorded name');
@@ -123,7 +153,9 @@ describe('Parallel Worlds', () => {
   it('says when nothing would have been different, not observed or unknown', async () => {
     const none = { ...WORLD, counts: { ...WORLD.counts, contestable: 0, unchanged: 392 }, opened: [], fork: [], decisions: [], decisions_total: 0 };
     for (const [answer, words] of [
-      [none, 'No decision would have been open to anything else.'],
+      [none, 'None of the 392 decisions that could be replayed would have been open to anything else.'],
+      [{ ...none, counts: { ...none.counts, decisions: 392, not_replayable: 0 } }, 'No decision would have been open to anything else.'],
+      [{ ...none, counts: { ...none.counts, decisions: 8, unchanged: 0 } }, 'Unknown. None of these decisions could be replayed.'],
       [{ ...none, state: 'not_observed' }, 'Not observed. No agent decision is recorded in this period.'],
       [{ ...none, state: 'unknown' }, 'Unknown. The part of the record that was read holds no whole decision.'],
     ] as const) {

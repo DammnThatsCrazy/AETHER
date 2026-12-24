@@ -23,7 +23,7 @@ const world = {
   fork: z.array(z.object({ option: z.string(), used: z.number(), opened: z.number(), shut: z.number(), stayed: z.number() })),
   decisions: z.array(z.object({
     decision_ref: z.string(), agent: z.string().nullable(), run: z.string().nullable(), at: z.string().nullable(),
-    state: z.enum(['contestable', 'narrowed', 'closed']), used: z.string().nullable(), opened: z.array(z.string()), shut: z.array(z.string()), list_complete: z.boolean(),
+    state: z.enum(['contestable', 'narrowed', 'closed']), used: z.string().nullable(), also_used: z.array(z.string()), opened: z.array(z.string()), shut: z.array(z.string()), list_complete: z.boolean(),
   })),
   decisions_total: z.number(),
   estimate: z.object({

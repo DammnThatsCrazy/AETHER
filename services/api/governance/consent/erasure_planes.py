@@ -2151,11 +2151,12 @@ async def erase_agent_case_file_plane(subject: ErasureSubject) -> dict[str, Rece
 
 
 async def erase_agent_world_recipe_plane(subject: ErasureSubject) -> dict[str, Receipt]:
-    """Delete saved what-ifs that name the subject. An active legal hold for any subject ref skips the plane."""
-    from intelligence.agent_choice.world_recipes import TABLE, erase_subject
+    """Delete saved what-ifs that name the subject. An active legal hold for any subject ref, or for
+    another ID in one of those what-ifs, skips the plane."""
+    from intelligence.agent_choice.world_recipes import TABLE, erase_subject, names_beside
     from shared.storage.lifecycle import StorageLifecycle
 
-    for ref in sorted(subject.refs):
+    for ref in sorted({*subject.refs, *await names_beside(subject.tenant_id, subject.refs)}):
         hold = await StorageLifecycle().active_hold(subject.tenant_id, TABLE, ref)
         if hold is not None:
             return {AGENT_WORLD_RECIPE_COMPONENT: Receipt(

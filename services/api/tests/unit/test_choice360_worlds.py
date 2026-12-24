@@ -254,7 +254,8 @@ def test_the_estimate_learns_from_what_was_open_and_used():
     answer = world(facts, NO_RULE)
     assert answer["counts"]["contestable"] == 20
     assert answer["estimate"]["state"] == "unlocked"
-    assert answer["estimate"]["shares"] == [{"option": "b", "share": 1.0}]
+    b, a = answer["estimate"]["shares"]
+    assert (b["option"], a["option"]) == ("b", "a") and 0.95 < b["share"] < 1
 
 
 def test_the_fork_counts_what_each_option_was_and_would_have_been():
@@ -264,3 +265,40 @@ def test_the_fork_counts_what_each_option_was_and_would_have_been():
                               {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]
     gone = world(facts, Change("option", option="a"))["fork"]
     assert gone == [{"option": "a", "used": 1, "opened": 0, "shut": 2, "stayed": 0}, {"option": "c", "used": 1, "opened": 0, "shut": 0, "stayed": 0}]
+
+
+# ── From the review ──────────────────────────────────────────────────────────
+
+def test_the_counts_of_an_option_seen_once_are_numbers():
+    assert "true" not in json.dumps(world(KEPT_OUT, NO_RULE)["fork"])
+
+
+def test_a_refusal_of_an_option_that_is_not_listed_is_not_a_refusal_of_them_all():
+    """Which of the listed options were closed is not known then."""
+    facts = [*saw("a", "b"), refused("no-c", "c"), chose("a"), ran("a")]
+    for change in (NO_RULE, Change("permission", option="c", allowed=True), Change("option", option="b")):
+        answer = world(facts, change)
+        assert (answer["not_replayable"]["options_not_recorded"], answer["decisions"]) == (1, [])
+
+
+def test_a_refusal_without_a_version_could_be_the_version_asked_about():
+    facts = [*saw("a", "b"), refused("no-b", "b", version=None), chose("a"), ran("a")]
+    answer = world(facts, Change("rule", rule="preferred", version="1"))
+    assert (answer["counts"]["unchanged"], answer["not_replayable"]["rule_not_recorded"]) == (0, 1)
+    assert only(facts, NO_RULE)["opened"] == ["b"]
+    assert world(facts, Change("rule", rule="other", version="1"))["counts"]["unchanged"] == 1
+
+
+def test_every_option_that_was_used_counts_as_used():
+    both = [*saw("a", "b", "c"), refused("no-c", "c"), chose("a"), ran("a"), ran("b", minute=6)]
+    answer = world(both, NO_RULE)
+    roles = {row["option"]: row for row in answer["fork"]}
+    assert (roles["a"]["used"], roles["a"]["stayed"], roles["b"]["used"]) == (1, 0, 1)
+    assert (answer["decisions"][0]["used"], answer["decisions"][0]["also_used"]) == ("b", ["a"])
+
+
+def test_the_latest_price_counts_even_when_it_cannot_be_read():
+    spoiled = replace(price("a", "90", minute=6), amount=Decimal("NaN"))
+    facts = [*saw("a", "b"), price("a", "90"), price("b", "40"), spoiled, chose("a"), ran("a")]
+    answer = world(facts, limit("50"))
+    assert (answer["not_replayable"]["price_not_recorded"], answer["decisions"]) == (1, [])

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button, DataTable, EmptyState, ErrorState, Input, LoadingState, Select, formatDateTime, queryCache, useMutation, useQuery, useTimeContext,
@@ -60,6 +60,7 @@ function Worlds() {
   const period = String(new URLSearchParams([...params].filter(([name, value]) => (name === 'from' || name === 'to') && value)));
   const { data: choices, error, refetch } = useQuery({ key: `worlds:choices:${period}`, fetcher: () => fetchChoices(period) });
   const recipe = params.get('recipe');
+  const { data: saved } = useQuery({ key: SAVED, fetcher: fetchRecipes });
   const query = new URLSearchParams(FIELDS.flatMap(name => (params.get(name) ? [[name, params.get(name)!]] : [])));
   const asks = recipe !== null || query.has('change');
   if (!choices) return error ? <ErrorState title="Parallel Worlds could not be loaded" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={8} />;
@@ -67,14 +68,19 @@ function Worlds() {
   if (!choices.options_total && !choices.rules.length && !asks) {
     return <><EmptyState title="No agent decision is recorded yet" description="A decision can be replayed here once its options are recorded." /><Saved /></>;
   }
+  const opened = saved && saved !== 'not_allowed' ? saved.recipes.find(one => one.recipe_ref === recipe) : undefined;
   return (
     <>
-      <Ask key={String(params)} choices={choices} params={params} />
+      <Ask choices={choices} params={opened ? questionOf(opened) : params} />
       {asks && <Replayed query={query} recipe={recipe} />}
       <Saved />
     </>
   );
 }
+
+/** What a saved what-if asked, as an address says it. */
+const questionOf = ({ asked, window }: Recipe) => new URLSearchParams(
+  Object.entries({ ...asked, from: window.start, to: window.end }).flatMap(([name, value]) => (value === null ? [] : [[name, String(value)]])));
 
 const asWhatIf = (params: URLSearchParams): WhatIf => {
   const change = params.get('change');
@@ -94,6 +100,19 @@ function Ask({ choices, params }: { readonly choices: Choices; readonly params: 
   const [amount, setAmount] = useState(params.get('amount') ?? '');
   const [currency, setCurrency] = useState(params.get('currency') ?? choices.currencies[0] ?? '');
   const [agent, setAgent] = useState(params.get('agent') ?? '');
+  // The form follows the address and stays in place, so a replay keeps the focus.
+  const address = String(params);
+  const [shown, setShown] = useState(address);
+  useEffect(() => {
+    if (shown === address) return;
+    setShown(address);
+    setWhatIf(asWhatIf(params));
+    setRule(JSON.stringify(given ?? rules[0] ?? null));
+    setOption(params.get('option') ?? '');
+    setAmount(params.get('amount') ?? '');
+    setCurrency(params.get('currency') ?? choices.currencies[0] ?? '');
+    setAgent(params.get('agent') ?? '');
+  });
   const [listId, optionId, amountId, currencyId] = [useId(), useId(), useId(), useId()];
   const agents = agent && !choices.agents.includes(agent) ? [agent, ...choices.agents] : choices.agents;
   const ofRule = whatIf === 'rule';
@@ -148,7 +167,7 @@ function Replayed({ query, recipe }: { readonly query: URLSearchParams; readonly
     return error ? (
       <>
         <ErrorState title="This could not be replayed" message="The question may not be complete, or the record could not be read. Try again in a moment." onRetry={refetch} />
-        <Link className={link} to={worldsOf()}>Start again</Link>
+        <Link className={link} to={worldsOf({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined })}>Start again</Link>
       </>
     ) : <LoadingState lines={6} />;
   }
@@ -192,13 +211,19 @@ function Answer({ world }: { readonly world: World }) {
 }
 
 function Headline({ counts, changed }: { readonly counts: World['counts']; readonly changed: number }) {
-  if (!changed) return <p className="font-medium">No decision would have been open to anything else.</p>;
-  const { contestable, narrowed, closed, decisions } = counts;
+  const { contestable, narrowed, closed, decisions, not_replayable: left } = counts;
+  if (!changed) {
+    return <p className="font-medium">{
+      !left ? 'No decision would have been open to anything else.'
+        : left === decisions ? 'Unknown. None of these decisions could be replayed.'
+          : `None of the ${plural(decisions - left, 'decision', 'decisions')} that could be replayed would have been open to anything else.`
+    }</p>;
+  }
   return (
     <div>
       {contestable > 0 && <p className="font-medium">{contestable} of {plural(decisions, 'decision', 'decisions')} would have been open to another choice. Which option the agents would have used then is unknown.</p>}
       {closed > 0 && <p className={contestable ? undefined : 'font-medium'}>In {plural(closed, 'decision', 'decisions')} nothing would have been left open.</p>}
-      {narrowed > 0 && <p className={contestable || closed ? undefined : 'font-medium'}>In {plural(narrowed, 'decision', 'decisions')} an option that was not used would have been closed.</p>}
+      {narrowed > 0 && <p className={contestable || closed ? undefined : 'font-medium'}>In {plural(narrowed, 'decision', 'decisions')} the option that was used last would have stayed open, with fewer beside it.</p>}
       <p className="mt-1 text-text-secondary">Each decision is replayed on its own. This does not say how any of them would have ended.</p>
     </div>
   );
@@ -285,7 +310,7 @@ function Decisions({ world: { decisions, decisions_total: total } }: { readonly 
               <span className="block text-text-secondary sm:hidden"><When at={one.at} /></span>
             </>
           ) },
-          { key: 'used', header: 'Used', render: one => <span className="break-all">{one.used ?? 'None'}</span> },
+          { key: 'used', header: 'Used', render: one => <span className="break-all">{[...one.also_used, ...(one.used ? [one.used] : [])].join(', ') || 'None'}</span> },
           { key: 'then', header: 'With the change', render: then },
           { key: 'at', header: 'When', className: 'max-sm:hidden', render: one => <When at={one.at} /> },
         ]}

@@ -193,10 +193,11 @@ function Options({ data }: { readonly data: Market }) {
 /** Why it was not used and, for a named rule, a way to see what is open without it. */
 function Why({ ghost }: { readonly ghost: Ghost }) {
   const rule = ghost.kind === 'blocked' && ghost.rule?.policy;
+  const [params] = useSearchParams();
   return (
     <span className="flex flex-col">
       <span>{whyWords(ghost)}</span>
-      {rule && <Link className={link} to={worldsOf({ change: 'rule', rule })}>Replay without this rule</Link>}
+      {rule && <Link className={link} to={worldsOf({ change: 'rule', rule, from: params.get('from') ?? undefined, to: params.get('to') ?? undefined })}>Replay without this rule</Link>}
     </span>
   );
 }

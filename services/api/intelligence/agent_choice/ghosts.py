@@ -113,6 +113,7 @@ def read_decision(envelope: dict[str, Any], by_id: dict[str, AgentFact]) -> Opti
     return {
         "decision_ref": envelope["decision_id"], "agent": envelope["decision_actor"].get("value"), "run": scope["run_id"],
         "at": envelope["opened_at"], "options": [option["name"] for option in seen.options], "used": [name for _, name in sorted(used)],
+        "used_at": by_id[envelope["evidence"][max(used)[0]]].occurred_at if used else None,
         "dropped": dropped, "winner": max(used)[1] if used else None, "settled": bool(used) or len(dropped) == len(seen.options),
         "worked": worked, "lacking": any(f.event_type == "agent_candidate_rejected" and f.attr("reason", "rejectionReason") == "missing_capability"
                                          for f in group),

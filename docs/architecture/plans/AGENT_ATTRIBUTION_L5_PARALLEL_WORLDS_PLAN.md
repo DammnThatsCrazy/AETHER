@@ -63,10 +63,10 @@ canonical_owner: backend@aether
 - `replay(facts, start, end, change, *, agent=None, limit=50, truncated=False, earlier=frozenset()) -> dict` with `counts {decisions, unchanged, contestable, narrowed, closed, not_replayable, not_about_spending}`, `not_replayable {options_not_recorded, rule_not_recorded, price_not_recorded}`, `opened [{option, decisions}]`, `decisions[]` (each `decision_ref, agent, run, at, state, used, open_before, open_after, opened, shut, list_complete`), `evidence {facts, digest}`.
 - `choices(facts, ...)`: the rules, refused options and currencies on record that a change can name.
 
-- [ ] **Step 1: Write the failing tests:** each of the four changes; the counts add up to the decisions; two rules; a whole-decision refusal; no options; an unnamed rule; prices missing, corrected or in another currency; the used option shut; nothing left open; order of facts does not matter; no field names a pick or a result.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: replay past decisions with one rule changed`
+- [x] **Step 1: Write the failing tests:** each of the four changes; the counts add up to the decisions; two rules; a whole-decision refusal; no options; an unnamed rule; prices missing, corrected or in another currency; the used option shut; nothing left open; order of facts does not matter; no field names a pick or a result.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: replay past decisions with one rule changed`
 
 ### Task 2: Estimates
 
@@ -74,10 +74,10 @@ canonical_owner: backend@aether
 
 **Interfaces — Consumes:** the decisions of Task 1. **Produces:** `estimate(past, contested) -> dict` with `state: "locked"|"unlocked"`, `reason: "too_few"|"not_better"|None`, `scored`, `needed`, `score`, `baseline`, `shares [{option, share}]` (only when unlocked).
 
-- [ ] **Step 1: Write the failing tests:** locked with too few; locked when the agents choose at random; locked when it only ties; unlocked when agents have steady habits that differ from the workspace's; only decisions with two open options and a known choice are scored; nothing newer than a scored decision is learned from; the same facts give the same answer.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass. Commit: `feat: estimate a choice only where that beats a baseline`
+- [x] **Step 1: Write the failing tests:** locked with too few; locked when the agents choose at random; locked when it only ties; unlocked when agents have steady habits that differ from the workspace's; only decisions with two open options and a known choice are scored; nothing newer than a scored decision is learned from; the same facts give the same answer.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass. Commit: `feat: estimate a choice only where that beats a baseline`
 
 ### Task 3: Routes, recipes and erasure
 
@@ -85,22 +85,22 @@ canonical_owner: backend@aether
 
 **Interfaces — Produces:** `GET /v1/choice360/worlds/choices`; `GET /v1/choice360/worlds?change=…&rule&version&option&allowed&amount&currency&agent&from&to&limit`; `GET|POST /v1/choice360/worlds/recipes`; `GET|DELETE /v1/choice360/worlds/recipes/{ref}`. A saved recipe answers with `evidence_changed: true|false`.
 
-- [ ] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, wrong or incomplete changes (422), the city's invisible default (twelve decisions open to Copperline), save, open after new facts, delete, the limit on recipes, erasure.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve Parallel Worlds`
+- [x] **Step 1: Write the failing tests:** permissions, tenant isolation, switched off, wrong or incomplete changes (422), the city's invisible default (twelve decisions open to Copperline), save, open after new facts, delete, the limit on recipes, erasure.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run. Expected: pass, within 2 seconds from Postgres. Commit: `feat: serve Parallel Worlds`
 
 ### Task 4: The screen
 
 **Files:** Create `apps/aether-web/src/features/parallel-worlds/`; modify `pages/explore/explore-page.tsx`, `features/ghost-market/` (a blocked option links to its rule here), `features/agent-city/`.
 
-- [ ] **Step 1: Write the failing tests:** choosing each change; the fork drawn with what was used solid and what the change opens hollow, with the same in a table; the words "the choice between them is unknown"; not replayable always shown; nothing opened; the estimate locked and unlocked with both scores; save, open with changed evidence, delete; loading, failure, empty and no permission.
-- [ ] **Step 2:** Run. Expected: fail.
-- [ ] **Step 3:** Implement: light, dark, phone, keyboard.
-- [ ] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Parallel Worlds`
+- [x] **Step 1: Write the failing tests:** choosing each change; the fork drawn with what was used solid and what the change opens hollow, with the same in a table; the words "the choice between them is unknown"; not replayable always shown; nothing opened; the estimate locked and unlocked with both scores; save, open with changed evidence, delete; loading, failure, empty and no permission.
+- [x] **Step 2:** Run. Expected: fail.
+- [x] **Step 3:** Implement: light, dark, phone, keyboard.
+- [x] **Step 4:** Run with the whole web suite and `npx tsc --noEmit -p .`. Expected: pass. Commit: `feat: draw Parallel Worlds`
 
 ### Task 5: Evidence
 
-- [ ] Walk the city as Meridian in a browser; screenshots at desktop and phone width, light and dark.
-- [ ] Docs as in L4; `make docs-check`.
+- [x] Walk the city as Meridian in a browser; screenshots at desktop and phone width, light and dark.
+- [x] Docs as in L4; `make docs-check`.
 - [ ] One fresh review, one round of fixes, full verification.

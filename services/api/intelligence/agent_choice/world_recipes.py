@@ -53,6 +53,13 @@ async def remove(row: dict[str, Any]) -> None:
     await WorldRecipeRepository().delete(row["id"])
 
 
+async def names_beside(tenant_id: str, refs: Iterable[str]) -> set[str]:
+    """Every ID in the recipes that name one of ``refs``: deleting those would take these with them."""
+    wanted = set(refs)
+    rows = await WorldRecipeRepository().find_many(filters={"tenant_id": tenant_id}, limit=2 * MAX_RECIPES)
+    return {row[key] for row in rows if wanted & {row[key] for key in _NAMES} for key in _NAMES if row[key]}
+
+
 async def erase_subject(tenant_id: str, refs: Iterable[str]) -> int:
     """Delete every recipe that names one of the IDs. There are at most ``MAX_RECIPES``, give or take two saved at once."""
     wanted, deleted = set(refs), 0

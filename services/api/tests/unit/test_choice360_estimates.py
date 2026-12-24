@@ -8,8 +8,9 @@ from itertools import product
 from intelligence.agent_choice.estimates import MIN_SCORED, MIN_SHARED, estimate
 
 
-def decided(n, agent, used, open_=("a", "b"), at=None):
-    return {"at": at or f"2026-12-{1 + n // 24:02d}T{n % 24:02d}:00:00Z", "agent": agent, "open": list(open_), "used": used}
+def decided(n, agent, used, open_=("a", "b"), at=None, used_at=None):
+    at = at or f"2026-12-{1 + n // 24:02d}T{n % 24:02d}:00:00Z"
+    return {"at": at, "used_at": used_at or at, "agent": agent, "open": list(open_), "used": used}
 
 
 def habits(count=160):
@@ -24,7 +25,8 @@ def test_steady_habits_that_differ_from_the_workspace_unlock_it():
     answer = estimate(habits(), CONTESTED)
     assert (answer["state"], answer["reason"], answer["score"]) == ("unlocked", None, 1.0)
     assert answer["baseline"] < 0.6 and answer["scored"] >= MIN_SCORED
-    assert answer["shares"] == [{"option": "a", "share": 0.75}, {"option": "b", "share": 0.25}]
+    assert [share["option"] for share in answer["shares"]] == ["a", "b"]
+    assert abs(answer["shares"][0]["share"] - 0.75) < 0.02 and abs(sum(share["share"] for share in answer["shares"]) - 1) < 0.002
     assert (answer["estimated"], answer["not_estimated"]) == (12, 0)
 
 
@@ -77,3 +79,25 @@ def test_the_order_of_the_facts_changes_nothing():
     first = json.dumps(estimate(past, CONTESTED))
     random.Random(1).shuffle(past)
     assert json.dumps(estimate(past, CONTESTED[::-1])) == first
+
+
+def test_a_share_is_no_larger_than_the_habit_behind_it():
+    """An agent that uses b in 6 of 10 decisions does not get 100 percent."""
+    past = [decided(n, "ann", "a" if n % 10 else "b") if n % 2 else decided(n, "bob", "b" if n // 2 % 10 < 6 else "a") for n in range(600)]
+    past = [{**one, "at": f"2026-12-{1 + n // 24:02d}T{n % 24:02d}:00:00Z"} for n, one in enumerate(past)]
+    answer = estimate(past, [{"agent": "bob", "open": ["a", "b"]}] * 12)
+    assert answer["state"] == "unlocked"
+    share = {row["option"]: row["share"] for row in answer["shares"]}
+    assert 0.55 < share["b"] < 0.65
+
+
+def test_a_habit_among_three_options_keeps_its_size():
+    past = [decided(n, ("ann", "bob")[n % 2], ("a", "b")[n % 2], ("a", "b", "c")) for n in range(400)]
+    answer = estimate(past, [{"agent": "ann", "open": ["a", "b", "c"]}] * 12)
+    assert answer["shares"][0]["option"] == "a" and answer["shares"][0]["share"] > 0.9
+
+
+def test_a_choice_made_after_the_scored_decisions_is_not_learned_from():
+    late = [decided(n, ("ann", "bob")[n % 2], ("a", "b")[n % 2], used_at="2026-12-28T00:00:00Z") for n in range(112)]
+    answer = estimate([*late, *habits()[112:]], CONTESTED)
+    assert (answer["scored"], answer["reason"]) == (48, "not_better")

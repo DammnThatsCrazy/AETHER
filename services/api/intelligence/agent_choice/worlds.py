@@ -2,7 +2,8 @@
 
 Each decision is replayed on its own, with one change. The replay stops at the fork: it
 says which options would have been open, never which one an agent would have used or how
-that would have ended. ``estimates`` may add shares over many decisions, where it earned that. Which options were open, and which was used, comes from
+that would have ended. ``estimates`` may add shares over many decisions, where it earned
+that. Which options were open, and which were used, comes from
 ``ghosts.read_decision``, so the screens cannot disagree. A decision whose rule, price or
 options were not recorded is not replayed and is counted. Nothing here names a person,
 and nothing is stored.
@@ -69,9 +70,10 @@ def _decisions(facts: list[AgentFact], start: Optional[str], end: Optional[str],
 
 
 def _prices(group: list[AgentFact], currency: Optional[str]) -> dict[str, Decimal]:
-    """The latest price recorded for each option. Money that came back later is not one."""
-    return {f.object_ref: f.amount for f in group if f.event_type in ECONOMIC_EVENTS and f.object_ref and f.amount is not None
-            and f.amount.is_finite() and f.amount >= 0 and f.currency == currency}
+    """The latest price recorded for each option in this currency, unless it cannot be read. Money that came back later is not one."""
+    latest = {f.object_ref: f.amount for f in group if f.event_type in ECONOMIC_EVENTS and f.object_ref and f.amount is not None
+              and f.currency == currency}
+    return {name: amount for name, amount in latest.items() if amount.is_finite() and amount >= 0}
 
 
 def _by_a_limit(refusal: AgentFact) -> bool:
@@ -82,7 +84,9 @@ def _open_after(change: Change, options: list[str], before: list[str], stops: di
                 group: list[AgentFact]) -> list[str]:
     """The options that are open with the change. ``stops`` holds the refusals of each option, ``*`` those of them all."""
     refusals = {f.event_id: f for found in stops.values() for f in found}.values()
-    if change.kind == "rule" and any(not f.policy_id for f in refusals):
+    if any(f.object_ref for f in stops.get("*", ())):
+        raise _Unrecorded("options_not_recorded")       # it refused something that is not on the list
+    if change.kind == "rule" and any(not f.policy_id or f.policy_id == change.rule and change.version and not f.policy_version for f in refusals):
         raise _Unrecorded("rule_not_recorded")          # it could be this very rule
 
     def lifted(refusal: AgentFact, target: str) -> bool:
@@ -107,6 +111,7 @@ def _open_after(change: Change, options: list[str], before: list[str], stops: di
 
 
 def _state(used: Optional[str], before: list[str], after: list[str]) -> str:
+    """``used`` is the option that was used last. An earlier one that is closed only makes the list shorter."""
     if after == before:
         return "unchanged"
     if not after:
@@ -131,9 +136,10 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
         options, used = read["options"], read["winner"]
         blocked = {ghost["option"] for ghost in read["dropped"] if ghost["kind"] == "blocked"}
         before = [name for name in options if name not in blocked]
-        past.append({"at": read["at"], "agent": read["agent"], "open": before, "used": used})
         by_id = {f.event_id: f for f in group}
         stops = {target: [by_id[ref] for ref in refs] for target, refs in envelope["opportunity"]["blocked"].items()}
+        if not any(f.object_ref for f in stops.get("*", ())):
+            past.append({"at": read["at"], "used_at": read["used_at"], "agent": read["agent"], "open": before, "used": used})
         try:
             after = _open_after(change, options, before, stops, group)
         except _NoSpending:
@@ -150,12 +156,14 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
         new = [name for name in after if name not in before]
         opened.update(new)
         for name in {*before, *after}:
-            fork[name].update({"used": name == used, "opened": name in new, "shut": name not in after,
-                               "stayed": name != used and name in before and name in after})
+            was_used = name in read["used"]
+            fork[name].update({"used": int(was_used), "opened": int(name in new), "shut": int(name not in after),
+                               "stayed": int(not was_used and name in before and name in after)})
         if state == "contestable":
             contested.append({"agent": read["agent"], "open": after})
         changed.append({
             "decision_ref": read["decision_ref"], "agent": read["agent"], "run": read["run"], "at": read["at"], "state": state, "used": used,
+            "also_used": [name for name in read["used"] if name != used],
             "open_before": before, "open_after": after, "opened": new, "shut": [name for name in before if name not in after],
             "list_complete": envelope["opportunity"]["completeness"] == "complete"})
     changed.sort(key=lambda one: (moment(one["at"]), one["agent"] or "", one["run"] or "", one["decision_ref"]), reverse=True)

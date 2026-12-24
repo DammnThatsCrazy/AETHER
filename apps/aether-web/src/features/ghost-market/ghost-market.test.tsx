@@ -69,6 +69,11 @@ describe('Ghost Market', () => {
     expect(screen.getByText(/reported by the agents/i)).toBeVisible();
   });
 
+  it('replays without a rule over the same period', async () => {
+    open('/explore?view=ghosts&from=2026-03-01T00%3A00%3A00Z');
+    expect((await screen.findAllByRole('link', { name: 'Replay without this rule' }))[0]).toHaveAttribute('href', expect.stringContaining('from=2026-03-01T00%3A00%3A00Z'));
+  });
+
   it('shows each dropped option beside the one that was used, with its reason', async () => {
     open();
     const rows = await rowsOf('Options that were not used');
