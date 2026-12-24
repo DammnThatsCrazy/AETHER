@@ -80,6 +80,54 @@ def _blocking_reason_codes(slot: "Experience360FrameSlot") -> list[str]:
     return [code for code in slot.reasonCodes if code not in _DISCLOSURE_REASON_CODES]
 
 
+# Reason codes about freshness or quality evaluation itself, reported on their
+# own dimensions; they do not lower the evidence quality of a slot.
+_NON_QUALITY_REASON_CODES: frozenset[str] = frozenset({
+    "freshness_threshold_not_configured",
+    "freshness_source_timestamp_missing",
+    "freshness_not_evaluated",
+    "slot_freshness_stale",
+    "quality_not_evaluated",
+})
+
+
+def _evidence_quality(
+    slot_state: str, *, claims: list, evidence_refs: list, provenance: list, reasons: list[str],
+) -> "Experience360Quality":
+    """Evidence quality of a composed slot, from what the slot actually carries.
+
+    ``adequate``: available, with provenance and evidence, every claim backed by
+    evidence, and no blocking reason (disclosed limitations and freshness are
+    reported on their own and do not count). ``partial``: degraded, a claim
+    without evidence, or a blocking reason. ``insufficient``: available content
+    without evidence or provenance. ``not_applicable`` for empty or
+    inapplicable slots; ``unknown`` otherwise. No numeric score is invented.
+    """
+    if slot_state in {"empty", "not_applicable"}:
+        return Experience360Quality(state="not_applicable")
+    if slot_state not in {"available", "degraded"}:
+        return Experience360Quality(state="unknown", reasonCodes=["quality_not_evaluated_for_slot_state"])
+    if not evidence_refs or not provenance:
+        return Experience360Quality(state="insufficient", reasonCodes=["slot_evidence_or_provenance_missing"])
+    unbacked = [claim for claim in claims if not getattr(claim, "evidenceRefs", None)]
+    blocking = sorted({
+        code for code in reasons
+        if code not in _DISCLOSURE_REASON_CODES and code not in _NON_QUALITY_REASON_CODES
+    })
+    quality_reasons: list[str] = []
+    if slot_state == "degraded":
+        quality_reasons.append("slot_degraded")
+    if unbacked:
+        quality_reasons.append("claim_without_evidence")
+    if blocking:
+        quality_reasons.append("slot_has_blocking_reasons")
+    return Experience360Quality(
+        state="partial" if quality_reasons else "adequate",
+        evidenceRefs=list(evidence_refs)[:20],
+        reasonCodes=quality_reasons or ["every_claim_evidence_backed"],
+    )
+
+
 _SAFE_SLOT_STATES = {"available", "empty"}
 _USEFUL_SLOT_STATES = {*_SAFE_SLOT_STATES, "partial"}
 _UNAVAILABLE_STATES = {"missing", "unknown", "suppressed", "unavailable"}
@@ -378,6 +426,12 @@ def compose_experience360_frame(
             # onStale: mark_affected_slots_stale. The content stays readable;
             # the stale verdict and this reason travel with it.
             reasons.append("slot_freshness_stale")
+
+        if slot_id not in per_slot_quality and quality_model.reasonCodes != ["policy_suppressed"]:
+            quality_model = _evidence_quality(
+                slot_state, claims=claims, evidence_refs=evidence_refs,
+                provenance=provenance, reasons=reasons,
+            )
 
         # The catalog is reconstructed from the previously reviewed SSOT and
         # awaits clause-by-clause source alignment. Surface this as metadata.

@@ -178,6 +178,14 @@ surface, subject and slot). Value 360 `temporal_context` is bound to Temporal
 (`support_cases`, `identity`, `episode_facts`, `provider_connections` beside
 `communication_facts` and `evidence`).
 
+Slot quality is evaluated from the evidence the slot carries when no caller
+supplies it: `adequate` when the slot is available with provenance and
+evidence, every claim is evidence-backed and no blocking reason applies
+(disclosures and freshness are reported on their own); `partial` when it is
+degraded, a claim lacks evidence or a blocking reason applies; `insufficient`
+without evidence or provenance; `not_applicable` for empty or inapplicable
+slots. No confidence score is invented.
+
 Of 205 required slots, 2 carry a build gap and 147 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it
 counts as accepted only when a seeded public-route scenario reads it available
