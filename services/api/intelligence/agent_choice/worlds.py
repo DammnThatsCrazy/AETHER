@@ -54,7 +54,7 @@ class _NoSpending(Exception):
     """The change is about spending, and the decision records none."""
 
 
-def _decisions(facts: list[AgentFact], start: Optional[str], end: Optional[str], agent: Optional[str],
+def decisions_in(facts: list[AgentFact], start: Optional[str], end: Optional[str], agent: Optional[str],
                earlier: frozenset) -> Iterator[tuple[dict[str, Any], list[AgentFact], Optional[dict[str, Any]]]]:
     """Every decision that began in the window, with its facts, and None where it lists no option."""
     by_id = {f.event_id: f for f in facts}
@@ -126,7 +126,7 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
     changed, evidence, seen = [], [], 0
     past, contested = [], []
     fork: dict[str, Counter] = defaultdict(Counter)
-    for envelope, group, read in _decisions(facts, start, end, agent, earlier):
+    for envelope, group, read in decisions_in(facts, start, end, agent, earlier):
         seen += 1
         evidence += envelope["evidence"]
         if read is None:
@@ -184,7 +184,7 @@ def replay(facts: list[AgentFact], start: Optional[str], end: Optional[str], cha
 def choices(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, earlier: frozenset = frozenset()) -> dict[str, Any]:
     """The rules, options, currencies and agents on record that a change can name."""
     rules, options, refused, currencies, agents = Counter(), Counter(), Counter(), set(), set()
-    for envelope, group, read in _decisions(facts, start, end, None, earlier):
+    for envelope, group, read in decisions_in(facts, start, end, None, earlier):
         by_id = {f.event_id: f for f in group}
         stopped = [by_id[ref] for refs in envelope["opportunity"]["blocked"].values() for ref in refs]
         rules.update({(f.policy_id, f.policy_version if CODE.fullmatch(f.policy_version or "") else None)
