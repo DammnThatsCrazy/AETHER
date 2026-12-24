@@ -52,8 +52,10 @@ export interface ProfileRewards {
   readonly rewardCount: number | null;
   /** Granted value per unit (currency or points), never summed across units. */
   readonly granted: ReadonlyArray<readonly [unit: string, amount: string]>;
-  /** Granted less claimed, expired and revoked, per unit. */
-  readonly balance: ReadonlyArray<readonly [unit: string, amount: string]>;
+  /** Granted less claimed, expired and revoked, per unit; null when not established. */
+  readonly balance: ReadonlyArray<readonly [unit: string, amount: string]> | null;
+  /** False when the server read only the latest events: totals are from that sample. */
+  readonly complete: boolean;
   readonly campaigns: number | null;
 }
 
@@ -69,7 +71,10 @@ export function profileRewards(rewards: unknown): ProfileRewards {
   return {
     rewardCount: num(s.reward_count),
     granted: perUnit(s.granted),
-    balance: perUnit(s.available_balance),
+    // A balance from a truncated read can be wrong (a grant outside the
+    // sample with its claim inside reads negative), so it is never shown.
+    balance: s.complete === true && s.available_balance != null ? perUnit(s.available_balance) : null,
+    complete: s.complete === true,
     campaigns: items.length > 0 ? campaigns.size : null,
   };
 }

@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:bd701fb0b3c90bc569c668ad0752b3ff43919b137906d74b5efcd8f4fa05787f"
+  "apps/aether-web/src/": "sha256:95865a5c6875939e1b97234a579e26e3358db0552b40f057817b100c1248f73d"
   "apps/kyber-web/src/": "sha256:9e941df99b081efe42e73b4f5f477d9b36c81eb5f369d4461861105e1a47b019"
   "packages/ui/core/src/": "sha256:5df2bd4f0958705f81c925c39d8e2ab8a19357d8d0d95343e3779b51996aa163"
 ---
@@ -590,7 +590,8 @@ design elements without a backing read are omitted or empty-stated.
   `source_/target_entity_id`) and never lists the profile itself. Profile
   fields are read through `pages/user-profile/profile-contract.ts`, tested
   against fixtures generated from the backend aggregator; a value the API does
-  not report is shown as not reported, never 0. Both render
+  not report is shown as not reported, never 0, and a reward balance from a
+  truncated history reads "Not established". Both render
   their own `GlassPage` (frameless routes).
 - **Campaigns** (`/campaigns`, `/campaign-intelligence`) shows campaign cards,
   platform KPIs, and Active / Paused / Ended / All / Review / Attribution /

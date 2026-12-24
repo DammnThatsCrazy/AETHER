@@ -27,6 +27,7 @@ from typing import Any, Optional
 from graph.geo.location_authority import freshness_state
 from graph.geo.location_facts import (
     LOCATION_FACT_ACTIVE,
+    LOCATION_FACT_REVOKED,
     LOCATION_FACT_SUPERSEDED,
     LocationFactRepository,
     location_fact_repo,
@@ -148,10 +149,49 @@ async def _active_rows(store: LocationFactRepository, tenant_id: str, role: Opti
         found = await store.find_many(filters=filters, limit=_SCAN_LIMIT)
         truncated = truncated or len(found) >= _SCAN_LIMIT
         rows.extend(found)
+    if basis != "current":
+        erased, erased_truncated = await _erased_before(store, tenant_id)
+        truncated = truncated or erased_truncated
+        rows = [r for r in rows if not _erased_history(r, erased)]
     since = _since(window)
     if since is not None:
         rows = [r for r in rows if (seen := _seen_at(r)) is not None and seen >= since]
     return rows, truncated
+
+
+async def _erased_before(store: LocationFactRepository, tenant_id: str) -> tuple[dict[tuple, datetime], bool]:
+    """Latest DSR erasure instant per subject.
+
+    Erasure now revokes superseded rows too; an erasure that ran before it did
+    left them superseded. Those rows were superseded before the erasure, so a
+    history read drops a superseded row whose subject was erased at or after
+    the moment it was superseded. Later places of the same subject still count.
+    """
+    from governance.consent.erasure_jobs import LOCATION_FACT_ERASURE_REASON
+
+    found = await store.find_many(
+        filters={"tenant_id": tenant_id, "lifecycle_state": LOCATION_FACT_REVOKED,
+                 "revoke_reason": LOCATION_FACT_ERASURE_REASON},
+        limit=_SCAN_LIMIT,
+    )
+    erased: dict[tuple, datetime] = {}
+    for row in found:
+        key = (row.get("subject_type") or "entity", row.get("subject_id"))
+        at = coerce_utc_lenient(row.get("revoked_at"))
+        if at is not None and (key not in erased or at > erased[key]):
+            erased[key] = at
+    return erased, len(found) >= _SCAN_LIMIT
+
+
+def _erased_history(row: dict, erased: dict[tuple, datetime]) -> bool:
+    if row.get("lifecycle_state") != LOCATION_FACT_SUPERSEDED:
+        return False
+    at = erased.get((row.get("subject_type") or "entity", row.get("subject_id")))
+    if at is None:
+        return False
+    superseded_at = coerce_utc_lenient(row.get("superseded_at"))
+    # No supersession instant: it cannot be shown to postdate the erasure.
+    return superseded_at is None or superseded_at <= at
 
 
 def _strictest_k(roles: set[str], tenant_subjects: int, policy: TenantLocationPolicy) -> int:

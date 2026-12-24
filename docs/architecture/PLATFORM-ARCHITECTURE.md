@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
   "services/api/main.py": "sha256:9a9055c44d487afd709ce3c385a9a14d885d2dff1bae425f5ad30c36a5137853"
-  "services/api/middleware/middleware.py": "sha256:44a1e3dc9ec032de35025bfff8069d0589689fe53836856c57d8ee9dd654016f"
+  "services/api/middleware/middleware.py": "sha256:193a1c563c9153d957202e19787b37506fc42d3ab370906fd6fbdeba6778c964"
   "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
@@ -259,7 +259,9 @@ For WO-18 trading observability it gets six reads that need `read` and are not
 offered to delegated MCP sessions: `trading.activity`, `trading.agent`,
 `trading.reconciliation` (reported orders reconciled with their fills, fees
 and protective stops over an optional window), `trading.coverage`,
-`trading.platforms` and `trading.classify` (read-semantic `POST`). Submitting
+`trading.platforms` and `trading.classify` (read-semantic `POST`). The governed
+360 frame read and its eligibility evaluation (`POST /v1/experience360/frames`
+and `/frames/eligibility`) are read-semantic too: `read` suffices. Submitting
 observations and changing the tenant registry or Dune label feed are not
 named and are refused the same way; Aether observes trading and never trades.
 

@@ -359,6 +359,7 @@
       "available_balance": {
         "USD": "5.0"
       },
+      "available_balance_state": "computed",
       "claimed": {},
       "complete": true,
       "eligible": {},

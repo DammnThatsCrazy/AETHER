@@ -49,9 +49,9 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:0288748ca463b2cf75b262e9e238787fd01686173ef5024659c61478fb4c98fc"
-  "services/api/graph/": "sha256:128a90ccc1badf8b3c0c5341fd7232b1c7208613ad0f8ef42526220c7373e591"
-  "services/api/identity/": "sha256:9d06f3c94b6283281b8dd8b1218c0dac08052e2f1dca35a56a172e726cbec3ae"
+  "services/api/governance/": "sha256:3b3783dcefc90b34af4ead438e699faa23f8afd79852874a1effa016c9cd943f"
+  "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
+  "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
   "services/api/intelligence/": "sha256:dec317b27253f6ced97b6473a460ef624477fc5a1bdaa703f994bfa6efdafc82"
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
@@ -2294,7 +2294,7 @@ providers; it does not create a separate truth store or write graph state.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
-| POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true) and optional `actionSlotIds` (default every required slot). Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty); an investigation may always read |
+| POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true) and optional `actionSlotIds` (default every required slot). Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty with no blocking reason: an empty read of a partly implemented slot is `do_not_infer`); an investigation may always read. Like the frame read, it is read-semantic: `read` permission suffices |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state, plus `records`: the Entity / Agent and Relationship Records, each with its route, Access Kit capability and the surfaces and slots it composes per subject kind |
 
 Frame slots carry a freshness verdict when the surface declares

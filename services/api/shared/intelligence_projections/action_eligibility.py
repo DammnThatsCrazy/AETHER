@@ -20,8 +20,11 @@ Per-slot use (the operating rules of the 360 measurement contract):
 ========================  ============================================
 
 An investigation may read anything; a consequential action is eligible only
-when every slot it requires is ``use`` (``empty`` counts as a real, evidenced
-absence and is also usable).
+when every slot it requires is ``use``. ``empty`` counts as a real, evidenced
+absence and is usable only when the slot carries no blocking reason: an empty
+read of a partly implemented slot (for example a join that does not exist yet)
+is not evidence that nothing is there, so it is ``do_not_infer``. Disclosed
+limitations are permanent qualifications, not blocking reasons.
 """
 
 from __future__ import annotations
@@ -59,6 +62,13 @@ def _field(obj: Any, name: str) -> Any:
     return getattr(obj, name, None)
 
 
+def _has_blocking_reason(slot: Any) -> bool:
+    from shared.intelligence_projections.composition import _DISCLOSURE_REASON_CODES
+
+    codes = _field(slot, "reasonCodes") or ()
+    return any(code not in _DISCLOSURE_REASON_CODES for code in codes)
+
+
 def slot_use(slot: Any) -> SlotUse:
     """What an agent may do with one composed frame slot."""
     state = _field(slot, "state")
@@ -76,7 +86,7 @@ def slot_use(slot: Any) -> SlotUse:
     if state == "stale":
         return "refresh_first"
     if state == "empty":
-        return "use"
+        return "do_not_infer" if _has_blocking_reason(slot) else "use"
     # available
     freshness = _field(_field(slot, "freshness") or {}, "state")
     if freshness not in {"fresh", "not_applicable"}:

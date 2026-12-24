@@ -55,6 +55,33 @@ async def test_an_event_before_identity_resolves_does_not_hide_the_place(wired):
     assert wired["recorded"] == ["evt-2"]
 
 
+def _place_payload(event_id: str, city: str, region: str, country: str = "US") -> dict:
+    payload = _payload(event_id)
+    payload["server_context"] = {"country_code": country, "region_code": region, "city": city,
+                                 "provider": "deterministic_test"}
+    return payload
+
+
+@pytest.mark.asyncio
+async def test_a_late_superseded_place_does_not_hide_a_real_return_to_it(wired, monkeypatch):
+    """London at t2, a delayed Miami from t1, then a genuine return to Miami at t3."""
+    async def _record(fact, *, source, consent_subject_ids):
+        wired["recorded"].append(fact.source_observation_id)
+        late = fact.source_observation_id == "evt-miami-late"
+        return SimpleNamespace(recorded=True, location_id=f"loc-{fact.source_observation_id}",
+                               superseded_by="loc-evt-london" if late else None)
+
+    monkeypatch.setattr(producers, "record_location_fact", _record)
+    wired["entity"] = "entity-1"
+    await producers.record_network_egress(_place_payload("evt-london", "London", "ENG", "GB"), "t1")
+    await producers.record_network_egress(_place_payload("evt-miami-late", "Miami", "FL"), "t1")
+    await producers.record_network_egress(_place_payload("evt-miami-back", "Miami", "FL"), "t1")
+    assert wired["recorded"] == ["evt-london", "evt-miami-late", "evt-miami-back"]
+    # London stays the current place until the return is recorded.
+    await producers.record_network_egress(_place_payload("evt-miami-again", "Miami", "FL"), "t1")
+    assert wired["recorded"][-1] == "evt-miami-back"
+
+
 @pytest.mark.asyncio
 async def test_a_recorded_place_assesses_its_network_risk_for_the_person(wired, monkeypatch):
     import intelligence.risk360.assessment_producer as producer

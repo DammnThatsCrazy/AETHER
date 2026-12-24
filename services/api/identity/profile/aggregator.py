@@ -1185,6 +1185,7 @@ class Profile360Aggregator:
             )
             for u in sorted(units)
         }
+        complete = len(events) < limit * 3
         summary = {
             "reward_count": len(items),
             # Granted value when every grant is in one unit; never a sum of
@@ -1197,10 +1198,14 @@ class Profile360Aggregator:
             "claimed": _totals("claimed"),
             "expired": _totals("expired"),
             "revoked": _totals("revoked"),
-            # Granted less claimed, expired and revoked, per unit, from the events read.
-            "available_balance": balance,
+            # Granted less claimed, expired and revoked, per unit. Only from a
+            # complete read: a grant outside the events read with its claim
+            # inside would show a negative balance, so a truncated read reports
+            # none and says why.
+            "available_balance": balance if complete else None,
+            "available_balance_state": "computed" if complete else "not_established_history_truncated",
             "unclassified_count": unclassified,
-            "complete": len(events) < limit * 3,
+            "complete": complete,
         }
         return _envelope(entity_id, tenant_id, "rewards", items, summary, limit, ["analytics_events"])
 

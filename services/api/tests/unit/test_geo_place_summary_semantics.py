@@ -103,3 +103,27 @@ def test_entities_report_their_association_roles_not_presence():
                               store=_Store(rows), policies=_Policies()))
     assert out["entities"][0]["association_roles"] == ["billing_address", "observed_presence"]
     assert out["current_presence_asserted"] is False
+
+
+def test_history_leaves_out_places_erased_before_erasure_covered_history():
+    """An erasure that ran before it revoked superseded rows left them superseded."""
+    from graph.geo.location_summary import place_entities
+
+    erased_at = utc_now() - timedelta(days=5)
+    miami = _group("p", "Miami", "US", state="superseded", days_ago=25)
+    for row in miami:
+        row["superseded_at"] = (erased_at - timedelta(days=10)).isoformat()
+    erasures = [{"tenant_id": "t1", "subject_id": row["subject_id"], "role": "observed_presence",
+                 "lifecycle_state": "revoked", "revoke_reason": "dsr_erasure",
+                 "revoked_at": erased_at.isoformat()} for row in miami]
+    history = _summary(miami + erasures, window="30d", basis="observed_in_window")
+    assert history["children"] == [] or all(c["geo_id"] != "geo:country:US" for c in history["children"])
+    entities = _run(place_entities("t1", level="city", geo_id="geo:city:US:miami", window="30d",
+                                   basis="observed_in_window", store=_Store(miami + erasures),
+                                   policies=_Policies()))
+    assert not entities.get("entities")
+    # A place superseded after the erasure (the person was tracked again) still counts.
+    for row in miami:
+        row["superseded_at"] = (erased_at + timedelta(days=1)).isoformat()
+    again = _summary(miami + erasures, window="30d", basis="observed_in_window")
+    assert {c["geo_id"] for c in again["children"]} == {"geo:country:US"}

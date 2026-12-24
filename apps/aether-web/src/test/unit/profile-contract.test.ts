@@ -19,6 +19,17 @@ describe('profile page adapters read the real Profile360 envelopes', () => {
     expect(rewards.rewardCount).toBe(1);
     expect(rewards.granted).toEqual([['USD', '5.0']]);
     expect(rewards.balance).toEqual([['USD', '5.0']]);
+    expect(rewards.complete).toBe(true);
+  });
+
+  it('a truncated reward history shows no available balance', () => {
+    const truncated = {
+      ...envelopes.rewards,
+      summary: { ...envelopes.rewards.summary, complete: false, available_balance: { points: '-100' } },
+    };
+    const rewards = profileRewards(truncated);
+    expect(rewards.complete).toBe(false);
+    expect(rewards.balance).toBeNull();
   });
 
   it('financial totals come from the USD summary', () => {

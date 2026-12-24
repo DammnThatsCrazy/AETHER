@@ -54,3 +54,17 @@ async def test_an_unrecognised_reward_event_is_listed_but_not_counted():
     s = out["summary"]
     assert s["unclassified_count"] == 1 and s["total_value"] == 10.0
     assert {i["stage"] for i in out["items"]} == {"unclassified", "granted"}
+
+
+@pytest.mark.asyncio
+async def test_a_truncated_history_reports_no_available_balance():
+    """A grant outside the events read with its claim inside must not read as -100."""
+    events = [_ev("rewards.claimed", 100)] + [_ev("page_view", 0) for _ in range(299)]
+    out = await _agg(events).rewards("p1", "t1")
+    s = out["summary"]
+    assert s["complete"] is False
+    assert s["available_balance"] is None
+    assert s["available_balance_state"] == "not_established_history_truncated"
+    full = await _agg([_ev("rewards.granted", 100), _ev("rewards.claimed", 100)]).rewards("p1", "t1")
+    assert full["summary"]["available_balance"] == {"points": "0"}
+    assert full["summary"]["available_balance_state"] == "computed"

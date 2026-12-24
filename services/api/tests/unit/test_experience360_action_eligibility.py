@@ -34,6 +34,10 @@ def _slot(sid, state, *, freshness="fresh", quality="adequate", policy="allowed"
     (_slot("a", "not_applicable"), "do_not_retry"),
     (_slot("a", "suppressed"), "do_not_use"),
     (_slot("a", "available", policy="redacted"), "do_not_use"),
+    # An empty read of a partly implemented slot is not evidenced absence.
+    ({**_slot("a", "empty"), "reasonCodes": ["slot_partial_implementation"]}, "do_not_infer"),
+    # A disclosed limitation qualifies the slot without blocking it.
+    ({**_slot("a", "empty"), "reasonCodes": ["slot_disclosed_limitations"]}, "use"),
 ])
 def test_slot_use_follows_the_operating_rules(slot, expected):
     assert slot_use(slot) == expected
@@ -85,3 +89,31 @@ async def test_eligibility_route_composes_the_frame_through_the_governed_path():
     with pytest.raises(HTTPException) as exc:
         await post_experience360_frame_eligibility(bad, request)
     assert exc.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_an_empty_partly_implemented_slot_never_makes_an_action_eligible(monkeypatch):
+    """choice360.fulfilled is unknown until delivery is joined, even when its read is empty."""
+    from types import SimpleNamespace
+
+    from config.settings import settings
+    from shared.intelligence_projections.routes import (
+        Experience360EligibilityBody,
+        post_experience360_frame_eligibility,
+    )
+    from tests.unit.test_experience360_surface_matrix import _AllowedPolicy, _EmptyProjectionRuntime
+
+    monkeypatch.setattr(settings, "choice360", SimpleNamespace(enabled=True))
+    events: list = []
+    app_state = type("S", (), {"experience360_policy_evaluator": _AllowedPolicy(events),
+                               "experience360_projection_runtime": _EmptyProjectionRuntime(events)})()
+    tenant = type("T", (), {"tenant_id": "tenant-eligibility",
+                            "require_permission": lambda _self, _p: None})()
+    request = type("R", (), {"state": type("RS", (), {"tenant": tenant})(),
+                             "app": type("A", (), {"state": app_state})()})()
+    body = Experience360EligibilityBody(surfaceId="choice360", subject={"kind": "decision", "id": "d-1"},
+                                        action="close_decision", actionSlotIds=["fulfilled"])
+    result = await post_experience360_frame_eligibility(body, request)
+    assert result["eligible"] is False
+    assert result["blockingSlots"] == ["fulfilled"]
+    assert result["slots"]["fulfilled"]["use"] == "do_not_infer"

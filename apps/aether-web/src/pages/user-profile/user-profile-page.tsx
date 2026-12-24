@@ -579,9 +579,14 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
           {hasRewards ? (
             <div className="grid grid-cols-2 gap-2.5" data-testid="profile-rewards">
               <Stat label="Granted" value={units(rw.granted)} />
-              <Stat label="Available" value={units(rw.balance)} />
+              <Stat label="Available" value={rw.balance === null ? 'Not established' : units(rw.balance)} />
               <Stat label="Reward events" value={fmt(rw.rewardCount)} />
               <Stat label="Campaigns" value={rw.campaigns === null ? '—' : fmt(rw.campaigns)} />
+              {!rw.complete && (
+                <p className="col-span-2 text-[12px]" style={{ color: 'var(--ae-mute)' }} data-testid="profile-rewards-incomplete">
+                  Only the latest reward events were read: totals cover those events, and the available balance is not established.
+                </p>
+              )}
             </div>
           ) : (
             <Quiet>No loyalty or reward activity is reported for this profile.</Quiet>

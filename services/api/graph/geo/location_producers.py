@@ -154,7 +154,10 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
     outcome = await record_location_fact(fact, source=SOURCE_NETWORK_EGRESS,
                                          consent_subject_ids=[user_id])
     if outcome is not None and outcome.recorded:
-        _recent.mark(key)
+        if not getattr(outcome, "superseded_by", None):
+            # A late observation is kept only as history: the current place is
+            # unchanged, so it must not stand in the cache as the last place.
+            _recent.mark(key)
         # The same server lookup can carry a datacenter indicator: once the
         # place is recorded under the tenant's policy and the person's consent,
         # that indicator becomes the person's geographic risk, citing this event.
