@@ -453,9 +453,9 @@ At the owner's request the next plans were written together:
 | [Ghost Market](AGENT_ATTRIBUTION_L3_GHOST_MARKET_PLAN.md) | L3 | Built 23 December 2026 |
 | [Agent Weather](AGENT_ATTRIBUTION_L4_AGENT_WEATHER_PLAN.md) | L4 | Built 23 December 2026 |
 | [Parallel Worlds](AGENT_ATTRIBUTION_L5_PARALLEL_WORLDS_PLAN.md) | L5 | Built 23 December 2026 |
-| [Rewind, Echoes, Leaderboard, Effort and Instructions](AGENT_ATTRIBUTION_L6_HELD_WORK_PLAN.md) | L6 | Being built |
+| [Rewind, Echoes, Leaderboard, Effort and Instructions](AGENT_ATTRIBUTION_L6_HELD_WORK_PLAN.md) | L6 | Built 24 December 2026 |
 
-The last slice, L6, is being built from [its plan](AGENT_ATTRIBUTION_L6_HELD_WORK_PLAN.md).
+The last slice, L6, is built from [its plan](AGENT_ATTRIBUTION_L6_HELD_WORK_PLAN.md).
 
 All four repairs are built. A lens shows a number only once the
 repair behind that number has landed.

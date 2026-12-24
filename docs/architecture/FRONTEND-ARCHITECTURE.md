@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:17ab121092d6e24fbd767312c300ad45221d0c067fb2eb65b0e76df02caf8e4b"
+  "apps/aether-web/src/": "sha256:26c637d89cc1ec3c4859310efbc645c50367f87340440ed362b912ca3a0e6371"
   "apps/kyber-web/src/": "sha256:3a17b44bed0713502380cbd2fb2a74716eeef21e8e65c7d6f7803a88aaab4858"
   "packages/ui/core/src/": "sha256:239204b1a9ca883dd8569cf1bfd227f1f822c50004379599d3909426124f3e3d"
 ---
@@ -370,6 +370,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=ghosts[&option=…]        → Ghost Market: what agents could use and did not
 /explore?view=weather[&kind=&name=&version=] → Agent Weather: what agents' tasks shared
 /explore?view=worlds[&change=…|&recipe=…] → Parallel Worlds: past decisions with one rule changed
+/explore?view=leaderboard[&from=&to=]  → Agent leaderboard: whose accepted work held
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -487,7 +488,7 @@ imported sessions stand in a section of their own and are never added to the
 workspace's numbers. It is reached from Choice 360 and from the agent city.
 
 Agent Weather (`features/agent-weather`, `/explore?view=weather`) lists each provider,
-model or rule version when it was first used, and what each agent depends on. One change
+model, rule or instructions version when it was first used, and what each agent depends on. One change
 is drawn as a line that crosses the tasks that used it, each with its own mark for how it
 ended, with a table of the same. Exposed tasks stand beside others at work in the same
 time, and unknown ones are counted apart. Links keep the period of the address. The page says `exposed` and never names a
@@ -502,6 +503,15 @@ says that the choice between them is unknown. What could not be replayed is alwa
 counted. An estimate stays locked, with both scores, until it beats the simple guess.
 An account that may write can save the question and delete it. It is reached from Choice
 360, from a rule in Ghost Market and from the agent city.
+
+The agent leaderboard (`features/agent-leaderboard`, `/explore?view=leaderboard`) draws
+each ranked agent's share of accepted work that held as a mark within its range, with a
+table of the same. Agents whose ranges overlap share a rank, and agents with too little
+work are listed without one. What came back to people is counted by kind of work, never
+by person. A tracked agent's decision page also has "What happened afterwards"
+(`features/choice-360/afterwards.tsx`): the decisions back from a failure or a taking
+back, the earliest one with another open option marked with a ring, and similar decisions
+on request.
 
 A person who may write can seal a tracked agent's decision from there. `/case-files`
 (development only, `features/case-files`) lists the workspace's sealed files, and

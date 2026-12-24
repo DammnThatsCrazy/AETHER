@@ -40,7 +40,7 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:b125e32836799b1328a97f99323432b3b61669bca50b10a7b41688aaee3c2077"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:bb0208d1ec439d6b145c07cdf67f2cf3a71fb4124f824081a3c8936f53dfc91b"
-  "services/api/main.py": "sha256:7c0ca5c948a03e3b70974589f6ec7aa156077818f91f6277793539bc0973c675"
+  "services/api/main.py": "sha256:25a221713f99c8d5094175d5e896d626444e15ebf5f53c6eaa3a05b9c8b6a5ef"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"

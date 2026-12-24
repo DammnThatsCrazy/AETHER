@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:4e51970ed7749b48fa002c6d5a2f35c253ed3d3fcb87d3cce8299e1df1c0f9dd"
+  "packages/shared/": "sha256:9d1b89f2742f3f6f8574032cfacc48e4e73d4f2a624b1b5c856a1fc4b9b9f64f"
   "scripts/generate_feature_surface_manifest.py": "sha256:67c6e83ff685a4e38f41cb4849fef645ca9e9cb6de7b03e7d492a0ffa6dcc4c1"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:fc6ac1470ba29c30837e17c0ff30f1b3a9934d03b753fa4f003520109e2f9d2a"
@@ -114,7 +114,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:18e38dd680249366cea4dbf91295a3a15f985781544f9e6c610446d48f320a7f"
-  "services/api/main.py": "sha256:7c0ca5c948a03e3b70974589f6ec7aa156077818f91f6277793539bc0973c675"
+  "services/api/main.py": "sha256:25a221713f99c8d5094175d5e896d626444e15ebf5f53c6eaa3a05b9c8b6a5ef"
   "services/api/middleware/middleware.py": "sha256:36e3c56d407ba460eefc9f090fc9d6008b7bff8367ae09e6641bf59fb48143cc"
   "services/api/repositories/repos.py": "sha256:99ab2329cd6c094275cf622d562e1d04abc9126c870a2bdf74bba0c5757264b7"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -1080,13 +1080,18 @@ limited time to one named person of another workspace, who reads it signed in.
 decision of a workspace in a window and lists the options that were seen and not used.
 It uses the same option rules as Choice 360, stores nothing and never reads another
 workspace's record. `intelligence/agent_choice/weather.py` (the `agent_weather` lens)
-reads the same facts and groups tasks by the provider, model or rule version that they
+reads the same facts and groups tasks by the provider, model, rule or instructions version that they
 used. It sets exposed tasks beside others at work in the same time, counts the unknown
 ones apart and never names a cause. `intelligence/agent_choice/worlds.py` (the
 `parallel_worlds` lens) replays the same decisions with one recorded rule changed and stops
 at which options would have been open. `estimates.py` beside it speaks about the choice
 only where it beats a simple guess on past ones. A saved question (`world_recipes.py`)
-holds no answer and no user ID.
+holds no answer and no user ID. `intelligence/agent_choice/held.py` says for each piece of
+work whether it was accepted and nobody took it back within seven days. `leaderboard.py`
+(the `agent_leaderboard` lens) ranks agents by it, adjusted for the kind of work and never
+below twenty pieces, and counts what came back to people. `rewind.py` (the `rewind` lens)
+walks back from a failure or taking back to the earliest decision with another open option,
+and finds decisions with the same options, refusals and path. None of these stores anything.
 A suspicious-activity finding for a person (`actions/agent_attribution/finding.py`)
 composes the lineage investigation read, that timeline and each agent's Risk360
 signals into observations labelled only `unusual` or `unexplained`, each with
