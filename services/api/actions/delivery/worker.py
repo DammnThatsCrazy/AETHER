@@ -41,6 +41,11 @@ def _compute_next_attempt_at(attempt_number: int) -> str:
     return at.isoformat()
 
 
+# Job sources that carry a notification to a person: the consumer's first
+# send and an operator replay (journeys/notification_intelligence/routes.py).
+_QUIET_HOURS_SOURCES = frozenset({"notification", "notification-replay"})
+
+
 class DeliveryWorker:
     """Polls DeliveryJob queue and dispatches via ProviderAdapterRegistry."""
 
@@ -185,10 +190,11 @@ class DeliveryWorker:
         Read at dispatch time, so the tenant's current settings decide. A held
         job goes back to the queue due when the window ends; it keeps its
         attempt count (holding is not a failed attempt). Only notification
-        jobs are gated; any other delivery (suggestions, rewards) is not.
+        jobs, first sends and replays alike, are gated; any other delivery
+        (suggestions, rewards) is not.
         """
         payload = job.get("payload") or {}
-        if payload.get("source") != "notification":
+        if payload.get("source") not in _QUIET_HOURS_SOURCES:
             return False
         from actions.delivery.models import DeliveryJobState
         from journeys.notification_intelligence.quiet_hours import evaluate_quiet_hours

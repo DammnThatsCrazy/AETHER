@@ -386,3 +386,18 @@ async def test_worker_delivers_when_settings_cannot_be_read_or_belong_to_another
     worker2, job_repo2, intent_repo2, adapter2 = await _quiet_worker(_ConfigRepo(other))
     await worker2._process_job(await _notification_job(job_repo2, intent_repo2))
     assert len(adapter.calls) == 1 and len(adapter2.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_worker_holds_replayed_notification_inside_quiet_hours():
+    # Replays are queued with source "notification-replay" and must be held too.
+    config = {"tenant_id": "t1", "quiet_hours": _window_around_now(60, 60), "timezone": "UTC"}
+    worker, job_repo, intent_repo, adapter = await _quiet_worker(_ConfigRepo(config))
+    job = await _notification_job(job_repo, intent_repo, source="notification-replay")
+
+    await worker._process_job(job)
+
+    held = await job_repo.find_by_id(job["id"])
+    assert adapter.calls == []
+    assert held["state"] == DeliveryJobState.QUEUED.value
+    assert held["attempt_count"] == 0
