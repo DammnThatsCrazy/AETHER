@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
   "services/api/identity/": "sha256:acb73c801bf570b355425500fc7675e0228fd462c205e3147337fae8e897059f"
   "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:e78e4cd22a401a4dd855cbdad64255316e5f48684e9be202cdeec1152d98c389"
+  "services/api/intelligence/": "sha256:d83510af16db0a79ae673f8760eee2cdd88a7f3d6079baf6f846fc9dce2c37ed"
   "services/api/journeys/": "sha256:4d3dd99143824a4716a5ecd906774f2ae29bfc359630c56db9f8fd0c295671ae"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:7a3bde8a3602127433ff191f9c5122ff23a07ff53d54f482e67a4e66a008330f"
@@ -5741,6 +5741,18 @@ Behind the same `CHOICE360_ENABLED`. Both routes only read, and their answers ar
 - A step that leaves out its run or its task belongs to the only one that it can. If it could belong to several, it is left out.
 - The period, the limit on facts and the errors are those of Ghost Market. `kind` and `name` go together, and `version` needs both: otherwise `422 change_incomplete`. Without `version` the answer is about the use of that name with no version recorded.
 - No answer names a person or an amount. Everything is reported by agents and not verified.
+
+#### Work that held
+
+Behind the same `CHOICE360_ENABLED`. A piece of work is one task in one run; it
+*held* when it was accepted and nothing took it back (rejected, reopened,
+reversed, refunded or charged back) within seven days of its first acceptance.
+
+| Route | What it answers | Needs |
+| --- | --- | --- |
+| `GET /v1/choice360/held` | `board`: the workspace's tracked agents ranked by the share of their followed-up work that held, adjusted for the kinds of work each did, with a range; an agent with too little work, nothing comparable or nobody to rank against is `not_ranked` with a `reason`. `effort`: per kind of work, what came back to people (reviews, rejections, reopenings, reversals, corrections, repeated asks). `from` and `to` set the period | `agent:manage` |
+
+- It only reads and stores nothing. No answer names a person or how long somebody took. Everything is reported by agents and not verified (`trust: reported_not_verified`).
 
 #### Parallel Worlds
 
