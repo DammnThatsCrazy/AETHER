@@ -278,7 +278,7 @@ _FRESHNESS_SLA_HOURS = 24.0
 # a fact, not a measurement that decays), so freshness is not_applicable.
 _DIMENSION_FRESHNESS_SLA_HOURS: dict[str, Optional[float]] = {
     "behavior": _FRESHNESS_SLA_HOURS,
-    "entity": 24.0 * 30,
+    "entity": _FRESHNESS_SLA_HOURS,
     "wallets": None,
     "transfers": None,
 }

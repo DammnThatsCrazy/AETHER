@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:6bc685850fdbce524658cd0e214cfa21bd551832a77df93dbc297c9b1a59cb54"
+  "services/api/identity/profile/aggregator.py": "sha256:e8ba1f4f9cffbe3996dde6394958e44b2613cbee843e03991c5584faebefd635"
   "services/api/identity/profile/intelligence.py": "sha256:27072d885e27d6d82676c9dc95fd048e6d2beaf3d8dba5c25b1323afaa19f747"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:999c555e227d9ae99843551c3221636ba94c2e4a5c54b33967df705eeb165ea7"

@@ -28,7 +28,8 @@ def test_each_kind_of_evidence_has_its_own_expectation():
     assert _freshness_state(_ago(10_000), _DIMENSION_FRESHNESS_SLA_HOURS["wallets"]) == "not_applicable"
     assert _freshness_state(_ago(10_000), _DIMENSION_FRESHNESS_SLA_HOURS["transfers"]) == "not_applicable"
     assert _freshness_state(_ago(48), _DIMENSION_FRESHNESS_SLA_HOURS["behavior"]) == "stale"
-    assert _freshness_state(_ago(48), _DIMENSION_FRESHNESS_SLA_HOURS["entity"]) == "fresh"
+    # The entity record keeps the shared 24h SLA (tests/unit/test_profile_360_truth.py).
+    assert _freshness_state(_ago(48), _DIMENSION_FRESHNESS_SLA_HOURS["entity"]) == "stale"
 
 
 def test_a_failed_read_is_unavailable_and_blocks_readiness():
