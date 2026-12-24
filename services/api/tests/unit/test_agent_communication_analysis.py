@@ -984,31 +984,34 @@ def test_new_peer_contact_counts_known_peers_for_refs_containing_the_separator()
 def test_opaque_messages_after_a_long_tool_history_are_matched_in_log_time():
     # Every tool call precedes every opaque message, so none can follow one:
     # each message seeks its first eligible call instead of rescanning them all.
-    import time
-
+    # Comparisons are counted rather than timed, so a busy machine changes nothing.
     from intelligence.pattern_discovery.detectors import communications as det
 
-    def timed(n):
-        calls = [_row(f"t{i}", "w", ["tool:transfer_funds"], channel="tool_call", at=T0 + timedelta(seconds=i),
-                      resolved=("w",)) for i in range(n)]
-        late = T0 + timedelta(days=1)
-        opaque = [_row(f"o{i}", "a", ["w"], decode="opaque", kind="encrypted", shape="base64_like",
-                       at=late + timedelta(seconds=i), resolved=("a", "w")) for i in range(n)]
-        rows = calls + opaque
-        messages = det._messages(rows)
-        best, out = None, None
-        for _ in range(5):  # best of five keeps scheduler noise out of the ratio
-            start = time.perf_counter()
-            out = det._opaque_exchanges(None, rows, messages)
-            took = time.perf_counter() - start
-            best = took if best is None else min(best, took)
-        return best, out
+    compared = 0
 
-    # Sizes large enough that the small run is not a few milliseconds of noise.
-    small, out = timed(2_000)
-    large, _ = timed(16_000)
-    assert out == []
-    assert large < max(small, 0.002) * 24  # 8x the input, far from 64x the time
+    class Counted(datetime):
+        """The moment of a message. Counts each comparison with the moment of a call."""
+
+    def counting(name):
+        def compare(self, other):
+            nonlocal compared
+            compared += 1
+            return getattr(datetime, name)(self, other)
+        return compare
+
+    for name in ("__lt__", "__le__", "__gt__", "__ge__", "__eq__"):
+        setattr(Counted, name, counting(name))
+
+    n = 4_000
+    calls = [_row(f"t{i}", "w", ["tool:transfer_funds"], channel="tool_call", at=T0 + timedelta(seconds=i),
+                  resolved=("w",)) for i in range(n)]
+    late = T0 + timedelta(days=1)
+    opaque = [_row(f"o{i}", "a", ["w"], decode="opaque", kind="encrypted", shape="base64_like",
+                   at=late + timedelta(seconds=i), resolved=("a", "w")) for i in range(n)]
+    rows = calls + opaque
+    messages = [(Counted.combine(at.date(), at.timetz()), *rest) for at, *rest in det._messages(rows)]
+    assert det._opaque_exchanges(None, rows, messages) == []
+    assert n <= compared <= n * (n.bit_length() + 1)       # a rescan of the calls would need n * n
 
 
 def test_the_fanout_window_keeps_the_burst_with_the_most_recipients():
