@@ -140,7 +140,6 @@ function TenantListView() {
                 return <Badge variant={s === 'active' ? 'success' : s === 'suspended' ? 'warning' : 'danger'} size="sm">{s}</Badge>;
               },
             },
-            { key: 'email', header: 'Contact', render: t => <span className="text-xs font-mono text-text-muted">{fmt(t.contact_email ?? t.email)}</span> },
             { key: 'created', header: 'Created', render: t => <span className="text-xs text-text-muted">{fmtDate(t.created_at, timeCtx)}</span> },
             {
               key: 'action',

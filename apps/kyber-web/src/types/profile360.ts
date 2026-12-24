@@ -73,6 +73,8 @@ export interface Profile360Payload {
   readonly sections: Partial<Record<Profile360ViewId, readonly Profile360Section[]>>;
   readonly timeline: readonly TimelineEvent[];
   readonly graph: Profile360Graph;
+  /** Parts the server would not answer; empty when all of them were read. */
+  readonly notShown?: readonly string[] | undefined;
   readonly alignmentAudit?: Record<string, unknown>;
   readonly live?: Record<string, unknown>;
   readonly raw?: Record<string, unknown>;
@@ -86,8 +88,6 @@ export interface Profile360State {
   readonly drillStack: readonly Profile360PanelDrillItem[];
   readonly highlightedNodeIds: readonly string[];
   readonly activeTimelineFilters: readonly string[];
-  readonly websocketStatus: 'connecting' | 'connected' | 'disconnected' | 'error';
-  readonly liveEvents: readonly TimelineEvent[];
   // Extended dimension caches
   readonly summariesById: Record<string, Record<string, unknown>>;
   readonly clustersByEntityId: Record<string, Record<string, unknown>>;
@@ -102,20 +102,9 @@ export interface Profile360State {
   readonly qualityByEntityId: Record<string, Profile360Quality>;
   readonly consentByEntityId: Record<string, Profile360Consent>;
   readonly provenanceByEntityId: Record<string, Profile360Provenance>;
-  readonly streamStatusByEntityId: Record<string, Profile360StreamStatus>;
   readonly loadingByKey: Record<string, boolean>;
   readonly errorsByKey: Record<string, string | null>;
   readonly staleByKey: Record<string, boolean>;
-}
-
-export interface Profile360LiveMessage {
-  readonly entityId?: string;
-  readonly entityType?: Profile360EntityType;
-  readonly event?: TimelineEvent;
-  readonly node?: GraphNode;
-  readonly edge?: GraphEdge;
-  readonly patch?: Record<string, unknown>;
-  readonly type?: string;
 }
 
 export interface Profile360Quality {
@@ -173,10 +162,4 @@ export interface Profile360GraphNodePreview {
   };
   readonly quality?: Partial<Profile360Quality>;
   readonly consent?: Partial<Profile360Consent>;
-}
-
-export interface Profile360StreamStatus {
-  readonly status: 'connected' | 'connecting' | 'disconnected' | 'error' | 'stale';
-  readonly last_event_at: string | null;
-  readonly reconnect_count: number;
 }

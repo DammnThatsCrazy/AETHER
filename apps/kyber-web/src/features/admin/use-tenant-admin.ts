@@ -3,7 +3,7 @@ import { api } from '@kyber/lib/api/endpoints';
 
 const STALE = 30_000;
 
-export function useTenantList(params?: { limit?: number; offset?: number; plan?: string; status?: string }) {
+export function useTenantList(params?: { limit?: number; offset?: number }) {
   return useQuery({
     key: `admin:tenants:${JSON.stringify(params ?? {})}`,
     fetcher: () => api.admin.tenants.list(params),

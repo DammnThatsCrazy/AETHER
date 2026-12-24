@@ -1,5 +1,7 @@
 import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, EmptyState, ErrorState, LoadingState } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { ActionError } from '@kyber/features/auth';
+import { PermissionGate } from '@kyber/features/permissions';
 import { useAttributionStudio } from '@kyber/features/measurement';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -16,6 +18,8 @@ export function AttributionStudioPage() {
     ...(campaignId !== undefined ? { campaign_id: campaignId } : {}),
   });
   const [triggering, setTriggering] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [backfillDates, setBackfillDates] = useState({ start: '', end: '' });
 
   if (loading) return <PageWrapper title="Attribution Studio"><LoadingState lines={6} /></PageWrapper>;
@@ -26,8 +30,15 @@ export function AttributionStudioPage() {
   const handleBackfill = async () => {
     if (!backfillDates.start || !backfillDates.end) return;
     setTriggering(true);
+    setScheduled(false);
+    setRefusal(null);
     try {
-      await api.attributionRuns.backfill({ start_date: backfillDates.start, end_date: backfillDates.end });
+      await api.attributionRuns.backfill({
+        start_at: `${backfillDates.start}T00:00:00Z`, end_at: `${backfillDates.end}T23:59:59Z`,
+      });
+      setScheduled(true);
+    } catch (err) {
+      setRefusal(err instanceof Error ? err.message : String(err));
     } finally {
       setTriggering(false);
     }
@@ -86,18 +97,19 @@ export function AttributionStudioPage() {
         </CardContent>
       </Card>
 
+      <PermissionGate capability="kyber.command.recompute">
       <Card className="mt-4">
         <CardHeader><CardTitle>Schedule backfill</CardTitle></CardHeader>
         <CardContent>
           <div className="flex gap-3 items-end">
             <div>
-              <label className="text-xs text-text-muted block mb-1">Start date</label>
-              <input type="date" value={backfillDates.start} onChange={e => setBackfillDates(d => ({ ...d, start: e.target.value }))}
+              <label className="text-xs text-text-muted block mb-1" htmlFor="backfill-start">Start date</label>
+              <input id="backfill-start" type="date" value={backfillDates.start} onChange={e => setBackfillDates(d => ({ ...d, start: e.target.value }))}
                 className="text-sm bg-surface-secondary border border-border rounded px-2 py-1" />
             </div>
             <div>
-              <label className="text-xs text-text-muted block mb-1">End date</label>
-              <input type="date" value={backfillDates.end} onChange={e => setBackfillDates(d => ({ ...d, end: e.target.value }))}
+              <label className="text-xs text-text-muted block mb-1" htmlFor="backfill-end">End date</label>
+              <input id="backfill-end" type="date" value={backfillDates.end} onChange={e => setBackfillDates(d => ({ ...d, end: e.target.value }))}
                 className="text-sm bg-surface-secondary border border-border rounded px-2 py-1" />
             </div>
             <button onClick={handleBackfill} disabled={triggering || !backfillDates.start || !backfillDates.end}
@@ -105,9 +117,12 @@ export function AttributionStudioPage() {
               {triggering ? 'Scheduling…' : 'Schedule backfill'}
             </button>
           </div>
-          <p className="text-xs text-text-muted mt-2">Max 365 days. Runs attribution on all unprocessed conversions in the window.</p>
+          <p className="text-xs text-text-muted mt-2">Max 365 days. Runs attribution on all unprocessed conversions in the window. Days are UTC.</p>
+          {scheduled && <p role="status" className="text-xs text-success mt-2">Backfill scheduled.</p>}
+          <ActionError message={refusal} />
         </CardContent>
       </Card>
+      </PermissionGate>
     </PageWrapper>
   );
 }

@@ -1,6 +1,9 @@
 import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, EmptyState, ErrorState, LoadingState, formatCount, useTimeContext, type TimeContext } from '@aether/ui';
 import { SOURCE_CLASS_DEFAULTS, canonicalSourceClass, type SourceClass } from '@olympuslabs/aether-shared/traffic-source';
+import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { PageWrapper } from '@kyber/components/layout';
+import { ActionError } from '@kyber/features/auth';
+import { PermissionGate } from '@kyber/features/permissions';
 import { useMeasurementOps } from '@kyber/features/measurement';
 import { api } from '@kyber/lib/api';
 import { useEffect, useState } from 'react';
@@ -322,14 +325,13 @@ function CommsFleetHealthCard() {
                 { key: 'last', header: 'Last event', render: r => String(r.last_event_at ?? '—') },
               ]} />
         )}
-        <CommsOperatorActions />
+        <ForTenant>{tenantId => <CommsOperatorActions tenantId={tenantId} />}</ForTenant>
       </CardContent>
     </Card>
   );
 }
 
-function CommsOperatorActions() {
-  const [tenantId, setTenantId] = useState('');
+function CommsOperatorActions({ tenantId }: { readonly tenantId: string }) {
   const [entityId, setEntityId] = useState('');
   const [campaignId, setCampaignId] = useState('');
   // Registered comms providers (marketing category), fetched from the operator
@@ -338,6 +340,7 @@ function CommsOperatorActions() {
   const [commsProviders, setCommsProviders] = useState<Array<{ connector_type: string; label: string }>>([]);
   const [provider, setProvider] = useState('');
   const [result, setResult] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [syncRuns, setSyncRuns] = useState<Row[] | null>(null);
 
   useEffect(() => {
@@ -361,26 +364,22 @@ function CommsOperatorActions() {
   }, []);
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
+    setResult(null);
+    setFailure(null);
     try {
       const r = await fn();
       setResult(`${label}: ${JSON.stringify((r as Row) ?? {})}`);
     } catch (e) {
-      setResult(`${label} failed: ${e instanceof Error ? e.message : String(e)}`);
+      setFailure(`${label} failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
   return (
     <div className="mt-4 pt-4 border-t border-border space-y-3">
       <p className="text-xs text-text-muted">
-        Operator actions — audited. Rebuilds are idempotent recomputations from durable facts;
-        DSR erasure deletes an entity's communication facts and derived state (suppressions are retained).
+        Operator actions on {tenantId} — audited. Rebuilds are idempotent recomputations from durable facts.
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label className="text-xs text-text-muted block mb-1" htmlFor="comms-tenant">Tenant ID</label>
-          <input id="comms-tenant" type="text" value={tenantId} onChange={e => setTenantId(e.target.value)}
-                 className="w-full text-sm font-mono bg-surface-secondary border border-border rounded px-2 py-1" />
-        </div>
         <div>
           <label className="text-xs text-text-muted block mb-1" htmlFor="comms-entity">Entity ID</label>
           <input id="comms-entity" type="text" value={entityId} onChange={e => setEntityId(e.target.value)}
@@ -405,36 +404,32 @@ function CommsOperatorActions() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        <PermissionGate capability="kyber.command.rebuild">
         <ConfirmButton
           label="Rebuild entity state + journey"
-          disabled={!tenantId.trim() || !entityId.trim()}
-          onConfirm={() => run('Rebuild', () => api.measurement.commsRebuildState({ tenant_id: tenantId.trim(), entity_id: entityId.trim() }))}
+          disabled={!entityId.trim()}
+          onConfirm={() => run('Rebuild', () => api.measurement.commsRebuildState({ tenant_id: tenantId, entity_id: entityId.trim() }))}
         />
         <ConfirmButton
           label="Reproject campaign graph"
-          disabled={!tenantId.trim() || !campaignId.trim()}
-          onConfirm={() => run('Reproject', () => api.measurement.commsReprojectGraph({ tenant_id: tenantId.trim(), campaign_id: campaignId.trim() }))}
+          disabled={!campaignId.trim()}
+          onConfirm={() => run('Reproject', () => api.measurement.commsReprojectGraph({ tenant_id: tenantId, campaign_id: campaignId.trim() }))}
         />
         <ConfirmButton
           label="Reconcile suppressions"
-          disabled={!tenantId.trim() || !provider.trim()}
-          onConfirm={() => run('Reconcile', () => api.measurement.commsReconcileSuppressions({ tenant_id: tenantId.trim(), provider: provider.trim() }))}
+          disabled={!provider.trim()}
+          onConfirm={() => run('Reconcile', () => api.measurement.commsReconcileSuppressions({ tenant_id: tenantId, provider: provider.trim() }))}
         />
-        <ConfirmButton
-          label="DSR erase entity comms"
-          disabled={!tenantId.trim() || !entityId.trim()}
-          onConfirm={() => run('DSR erase', () => api.measurement.commsDsrErase({ tenant_id: tenantId.trim(), entity_id: entityId.trim(), confirm: true }))}
-        />
+        </PermissionGate>
         <button
           type="button"
-          disabled={!tenantId.trim()}
           onClick={() => {
             void (async () => {
               try {
-                const r = await api.measurement.commsSyncRuns(tenantId.trim(), 25) as { items?: Row[] };
+                const r = await api.measurement.commsSyncRuns(tenantId, 25) as { items?: Row[] };
                 setSyncRuns(r?.items ?? []);
               } catch (e) {
-                setResult(`Sync runs failed: ${e instanceof Error ? e.message : String(e)}`);
+                setFailure(`Sync runs failed: ${e instanceof Error ? e.message : String(e)}`);
               }
             })();
           }}
@@ -457,6 +452,7 @@ function CommsOperatorActions() {
           </div>
         </div>
       )}
+      <ActionError message={failure} />
       {result && <p className="text-xs font-mono text-text-secondary break-all" role="status">{result}</p>}
     </div>
   );

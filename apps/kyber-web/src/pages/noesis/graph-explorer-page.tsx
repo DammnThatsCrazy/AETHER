@@ -14,8 +14,9 @@ import { GraphCanvas } from '@kyber/components/graph/graph-canvas';
 import { GraphInspector } from '@kyber/components/graph/graph-inspector';
 import { GraphToolbar } from '@kyber/components/graph/graph-toolbar';
 import { GraphControls } from '@kyber/components/graph/graph-controls';
+import { useKyberScope } from '@kyber/features/auth';
 import { useGraphData } from '@kyber/features/noesis';
-import type { GraphNode, GraphEdge, GraphCluster, GraphLayer, EntityType, GraphInspectorData } from '@kyber/types';
+import type { GraphNode, GraphEdge, GraphLayer, EntityType, GraphInspectorData } from '@kyber/types';
 import { graphObjectRef, temporalForWindow } from '@kyber/features/profile360/profile360-context';
 
 // ---------------------------------------------------------------------------
@@ -24,6 +25,8 @@ import { graphObjectRef, temporalForWindow } from '@kyber/features/profile360/pr
 
 const HUMAN_TYPES: ReadonlySet<string> = new Set(['customer', 'wallet', 'protocol', 'contract', 'cluster', 'external']);
 const AGENT_TYPES: ReadonlySet<string> = new Set(['agent']);
+
+const MIXED: ReadonlySet<GraphLayer> = new Set(['h2a', 'a2h']);
 
 function classifyEdgeLayer(edge: GraphEdge, nodeMap: Map<string, GraphNode>): GraphLayer | null {
   const src = nodeMap.get(edge.source);
@@ -159,13 +162,11 @@ export function NoesisGraphExplorerPage() {
 
   // ---- Source data (hook manages layer, overlay, visibility, and selection state) ----
   const {
-    nodes, edges, clusters, isLoading, error,
+    nodes, edges, shownFirst, linksNotice, loadLinks, isLoading, error,
     activeLayer, setActiveLayer,
     activeOverlay, setActiveOverlay,
     visibleTypes, setVisibleTypes,
-    selectedNodeId, setSelectedNodeId,
-    selectedEdgeId, setSelectedEdgeId,
-  } = useGraphData();
+  } = useGraphData(useKyberScope().tenantId);
 
   // ---- Local UI state ----
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('30d');
@@ -198,6 +199,8 @@ export function NoesisGraphExplorerPage() {
     if (activeLayer === 'all') return edges;
     return edges.filter((e) => {
       const layer = classifyEdgeLayer(e, nodeMap);
+      // A link of unknown direction belongs to both mixed layers.
+      if (e.undirected && layer !== null && MIXED.has(layer)) return MIXED.has(activeLayer);
       return layer === activeLayer;
     });
   }, [edges, activeLayer, nodeMap]);
@@ -214,14 +217,6 @@ export function NoesisGraphExplorerPage() {
     return Array.from(ids);
   }, [inspectorData, edges]);
 
-  // ---- Cluster highlighting ----
-  const [highlightedClusterIds, setHighlightedClusterIds] = useState<string[] | null>(null);
-
-  const effectiveHighlightIds = useMemo(() => {
-    if (highlightedClusterIds) return highlightedClusterIds;
-    return highlightedNodeIds;
-  }, [highlightedClusterIds, highlightedNodeIds]);
-
   // ---- Get neighbors for a node ----
   const getNeighbors = useCallback((nodeId: string): GraphNode[] => {
     const neighborIds = new Set<string>();
@@ -232,25 +227,29 @@ export function NoesisGraphExplorerPage() {
     return nodes.filter((n) => neighborIds.has(n.id));
   }, [edges, nodes]);
 
+  // Links come one node at a time: ask for those of whichever node is in focus.
   useEffect(() => {
-    if (!deepLinkedNodeId || isLoading) return;
-    const node = nodes.find(n => n.id === deepLinkedNodeId);
+    if (deepLinkedNodeId) void loadLinks(deepLinkedNodeId);
+  }, [deepLinkedNodeId, loadLinks]);
+
+  // Once for each node a link leads to, as soon as that node is here.
+  const landedOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepLinkedNodeId || landedOn.current === deepLinkedNodeId) return;
+    const node = nodeMap.get(deepLinkedNodeId);
     if (!node) return;
-    setViewMode('graph');
-    setSelectedNodeId(node.id);
+    landedOn.current = node.id;
     const ref = graphObjectRef(graphContext.scope, node);
     graphActions.focusObject(ref);
     graphActions.selectObject(ref);
-    setHighlightedClusterIds(null);
-    setInspectorData({ type: 'node', data: node, neighbors: getNeighbors(node.id) });
-  }, [deepLinkedNodeId, graphActions, graphContext.scope, isLoading, nodes, getNeighbors, setSelectedNodeId]);
+    setInspectorData({ type: 'node', data: node });
+  }, [deepLinkedNodeId, graphActions, graphContext.scope, nodeMap]);
 
   // ---- Handle node selection ----
   const handleSelectNode = useCallback((node: GraphNode | null) => {
     if (!node) {
       if (!pathMode) {
         setInspectorData(null);
-        setHighlightedClusterIds(null);
       }
       return;
     }
@@ -274,7 +273,6 @@ export function NoesisGraphExplorerPage() {
         setInspectorData({
           type: 'node',
           data: node,
-          neighbors: getNeighbors(node.id),
           paths: [result.nodeIds],
         });
       }
@@ -282,13 +280,11 @@ export function NoesisGraphExplorerPage() {
     }
 
     // Normal mode
-    setHighlightedClusterIds(null);
     setInspectorData({
       type: 'node',
       data: node,
-      neighbors: getNeighbors(node.id),
     });
-  }, [pathMode, pathSource, edges, getNeighbors, graphActions, graphContext.scope]);
+  }, [pathMode, pathSource, edges, graphActions, graphContext.scope]);
 
   // ---- Handle edge selection ----
   const handleSelectEdge = useCallback((edge: GraphEdge | null) => {
@@ -296,14 +292,7 @@ export function NoesisGraphExplorerPage() {
       setInspectorData(null);
       return;
     }
-    setHighlightedClusterIds(null);
     setInspectorData({ type: 'edge', data: edge });
-  }, []);
-
-  // ---- Handle cluster click from sidebar ----
-  const handleClusterClick = useCallback((cluster: GraphCluster) => {
-    setHighlightedClusterIds([...cluster.nodeIds]);
-    setInspectorData({ type: 'cluster', data: cluster });
   }, []);
 
   // ---- Toggle entity type ----
@@ -319,7 +308,6 @@ export function NoesisGraphExplorerPage() {
   // ---- Close inspector ----
   const handleCloseInspector = useCallback(() => {
     setInspectorData(null);
-    setHighlightedClusterIds(null);
     setPathResult(null);
     setPathSource(null);
   }, []);
@@ -447,6 +435,12 @@ export function NoesisGraphExplorerPage() {
         onPathModeChange={handlePathModeChange}
       />
 
+      <p className="text-xs text-text-muted" role="status">
+        {shownFirst !== null && `Only the first ${shownFirst} are shown. `}
+        A node’s links appear when you choose it, and paths follow only the links shown. The server does not say which way a link points.
+        {linksNotice !== null && ` ${linksNotice}`}
+      </p>
+
       {/* Main Content Area */}
       <div className="flex gap-3" style={{ minHeight: '600px' }}>
         {/* Left: Graph/Table + Clusters */}
@@ -469,7 +463,7 @@ export function NoesisGraphExplorerPage() {
                 nodes={filteredNodes}
                 edges={filteredEdges}
                 overlay={activeOverlay}
-                highlightedNodeIds={effectiveHighlightIds}
+                highlightedNodeIds={highlightedNodeIds}
                 pathNodeIds={pathResult?.nodeIds}
                 pathEdgeIds={pathResult?.edgeIds}
                 onSelectNode={handleSelectNode}
@@ -508,66 +502,14 @@ export function NoesisGraphExplorerPage() {
             onScrub={setReplayProgress}
             currentTimestamp={replayTimestamp}
           />
-
-          {/* Cluster Overview */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Clusters</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {clusters.length === 0 ? (
-                <EmptyState title="No clusters detected" />
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {clusters.map((cluster) => (
-                    <button
-                      key={cluster.id}
-                      onClick={() => handleClusterClick(cluster)}
-                      className={cn(
-                        'text-left p-3 rounded border transition-colors',
-                        highlightedClusterIds && inspectorData?.type === 'cluster' && (inspectorData.data as GraphCluster).id === cluster.id
-                          ? 'border-accent bg-accent/10'
-                          : 'border-border-subtle bg-surface-default hover:border-accent/40',
-                      )}
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-sm font-mono text-text-primary">{cluster.label}</span>
-                        <Badge variant={cluster.anomalyCount > 0 ? 'danger' : 'success'}>
-                          {cluster.size} nodes
-                        </Badge>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 text-xs">
-                        <div>
-                          <span className="text-text-muted">Trust</span>
-                          <div className={cn('font-mono font-bold', cluster.avgTrustScore < 0.5 ? 'text-danger' : 'text-success')}>
-                            {cluster.avgTrustScore.toFixed(2)}
-                          </div>
-                        </div>
-                        <div>
-                          <span className="text-text-muted">Risk</span>
-                          <div className={cn('font-mono font-bold', cluster.avgRiskScore > 0.5 ? 'text-danger' : 'text-success')}>
-                            {cluster.avgRiskScore.toFixed(2)}
-                          </div>
-                        </div>
-                        <div>
-                          <span className="text-text-muted">Anomalies</span>
-                          <div className={cn('font-mono font-bold', cluster.anomalyCount > 0 ? 'text-danger' : 'text-text-primary')}>
-                            {cluster.anomalyCount}
-                          </div>
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
         {/* Right: Inspector (collapsible) */}
         {inspectorData && (
           <GraphInspector
-            data={inspectorData}
+            data={inspectorData.type === 'node'
+              ? { ...inspectorData, neighbors: getNeighbors((inspectorData.data as GraphNode).id) }
+              : inspectorData}
             onClose={handleCloseInspector}
           />
         )}

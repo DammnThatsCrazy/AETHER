@@ -101,11 +101,12 @@ const GRAPH_STYLE: StylesheetJson = [
       'opacity': 0.6,
     },
   },
+  { selector: 'edge.undirected', style: { 'target-arrow-shape': 'none' } },
   { selector: 'edge.highlighted', style: { 'line-color': '#4a6cf7', 'width': 2, 'opacity': 1 } },
   { selector: 'edge.path', style: { 'line-color': '#a855f7', 'width': 3, 'opacity': 1 } },
 ];
 
-function toElements(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): RuntimeElement[] {
+export function toElements(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): RuntimeElement[] {
   const nodeEls: RuntimeElement[] = nodes.map((n) => ({
     group: 'nodes',
     data: {
@@ -128,6 +129,7 @@ function toElements(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): R
       weight: e.weight,
       edgeType: e.type,
     },
+    classes: e.undirected ? 'undirected' : undefined,
   }));
   return [...nodeEls, ...edgeEls];
 }

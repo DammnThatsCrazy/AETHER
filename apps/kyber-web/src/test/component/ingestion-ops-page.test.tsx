@@ -21,6 +21,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ThemeProvider, ToastProvider } from '@aether/ui';
 import { Sidebar } from '@kyber/components/layout';
+import { renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 import { IngestionOpsPage } from '@kyber/features/ingestion-ops';
 
 const state = vi.hoisted(() => ({
@@ -180,7 +181,7 @@ function renderSidebar() {
 }
 
 function renderPage() {
-  return render(
+  return renderWithAuth(
     <ThemeProvider>
       <ToastProvider>
         <MemoryRouter>

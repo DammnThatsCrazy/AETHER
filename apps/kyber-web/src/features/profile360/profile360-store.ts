@@ -1,5 +1,5 @@
 import { createStore, useStore } from '@kyber/state';
-import type { Entity, Profile360PanelDrillItem, Profile360Graph, Profile360LiveMessage, Profile360Payload, Profile360State, Profile360Quality, Profile360Consent, Profile360Provenance, Profile360StreamStatus, TimelineEvent } from '@kyber/types';
+import type { Entity, Profile360PanelDrillItem, Profile360Graph, Profile360Payload, Profile360State, Profile360Quality, Profile360Consent, Profile360Provenance, TimelineEvent } from '@kyber/types';
 
 const initialState: Profile360State = {
   entities: {},
@@ -9,8 +9,6 @@ const initialState: Profile360State = {
   drillStack: [],
   highlightedNodeIds: [],
   activeTimelineFilters: [],
-  websocketStatus: 'disconnected',
-  liveEvents: [],
   summariesById: {},
   clustersByEntityId: {},
   journeysByEntityId: {},
@@ -24,7 +22,6 @@ const initialState: Profile360State = {
   qualityByEntityId: {},
   consentByEntityId: {},
   provenanceByEntityId: {},
-  streamStatusByEntityId: {},
   loadingByKey: {},
   errorsByKey: {},
   staleByKey: {},
@@ -76,9 +73,6 @@ export const profile360Actions = {
   setTimelineFilters(filters: readonly string[]) {
     profile360Store.setState((state) => ({ ...state, activeTimelineFilters: filters }));
   },
-  setWebsocketStatus(status: Profile360State['websocketStatus']) {
-    profile360Store.setState((state) => ({ ...state, websocketStatus: status }));
-  },
   upsertDimension(entityId: string, dimension: string, data: unknown) {
     const key = `${dimension}ByEntityId` as keyof typeof initialState;
     profile360Store.setState((state) => ({
@@ -128,47 +122,8 @@ export const profile360Actions = {
       staleByKey: { ...state.staleByKey, [key]: false },
     }));
   },
-  setStreamStatus(entityId: string, status: Profile360StreamStatus) {
-    profile360Store.setState((state) => ({
-      ...state,
-      streamStatusByEntityId: { ...state.streamStatusByEntityId, [entityId]: status },
-    }));
-  },
   resetDrillStack() {
     profile360Store.setState((state) => ({ ...state, drillStack: [] }));
-  },
-  applyLiveMessage(message: Profile360LiveMessage) {
-    profile360Store.setState((state) => {
-      const entityId = message.entityId;
-      const liveEvent = message.event;
-      const nextLiveEvents = liveEvent ? [liveEvent, ...state.liveEvents].slice(0, 200) : state.liveEvents;
-      if (!entityId) return { ...state, liveEvents: nextLiveEvents };
-
-      const currentTimeline = state.timelines[entityId] ?? [];
-      const nextTimelines = liveEvent
-        ? { ...state.timelines, [entityId]: [liveEvent, ...currentTimeline].slice(0, 1000) }
-        : state.timelines;
-
-      const currentGraph = state.graphs[entityId];
-      const nextGraph: Profile360Graph | undefined = currentGraph
-        ? {
-            ...currentGraph,
-            nodes: message.node && !currentGraph.nodes.some((node) => node.id === message.node?.id)
-              ? [...currentGraph.nodes, message.node]
-              : currentGraph.nodes,
-            edges: message.edge && !currentGraph.edges.some((edge) => edge.id === message.edge?.id)
-              ? [...currentGraph.edges, message.edge]
-              : currentGraph.edges,
-          }
-        : undefined;
-
-      return {
-        ...state,
-        liveEvents: nextLiveEvents,
-        timelines: nextTimelines,
-        graphs: nextGraph ? { ...state.graphs, [entityId]: nextGraph } : state.graphs,
-      };
-    });
   },
 };
 

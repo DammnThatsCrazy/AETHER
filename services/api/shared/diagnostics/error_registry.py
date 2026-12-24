@@ -468,7 +468,7 @@ class ErrorRegistry:
         }
         results.sort(key=lambda r: (severity_order.get(r.severity, 5), -r.occurrence_count))
 
-        return [r.to_dict() for r in results[:limit]]
+        return [{**r.to_dict(), "suppressed": r.fingerprint in self._suppressed} for r in results[:limit]]
 
     def get_report(self) -> dict:
         """Generate a comprehensive diagnostics report."""

@@ -147,15 +147,15 @@ export function NoesisPage() {
   return (
     <NoesisWorkspace
       title="Noesis Command"
-      subtitle="Ask cross-tenant, permission-gated questions about graph health, SDK telemetry, alerts, agents, tenants, rewards, orchestration, and investigations."
-      placeholder="Ask Noesis to inspect graph health, unresolved alerts, failing SDK telemetry, risky clusters, or a specific tenant/entity…"
+      subtitle="Ask about the open tenant: graph health, SDK telemetry, alerts, agents, rewards, orchestration and investigations."
+      placeholder="Ask Noesis to inspect graph health, unresolved alerts, failing SDK telemetry, risky clusters, or a specific entity…"
       suggestedPrompts={suggestedPrompts}
       messages={messages}
       isLoading={query.isLoading}
       error={query.error ?? capabilitiesError}
       surfaceTone="kyber"
       emptyTitle="Noesis is ready for operator intelligence"
-      emptyDescription="Use natural language to route into safe read-only graph, health, alert, tenant, agent, reward, and entity lookups."
+      emptyDescription="Use natural language to route into safe read-only graph, health, alert, agent, reward, and entity lookups."
       onSubmit={handleSubmit}
     />
   );

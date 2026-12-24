@@ -1,3 +1,4 @@
+import { kyberPath } from '@kyber/lib/api/rest/kyber-path';
 import { requestJson } from '@kyber/lib/auth';
 
 /**
@@ -121,7 +122,7 @@ function resolveModelRuntimeBase(): string {
  */
 async function modelRuntimeRequest<T>(resource: string): Promise<T> {
   const base = resolveModelRuntimeBase();
-  return requestJson<T>(`${base}/v1/model-runtime/${resource}`, (raw) => raw as T);
+  return requestJson<T>(`${base}${kyberPath('GET', `/v1/model-runtime/${resource}`)}`, (raw) => raw as T);
 }
 
 /**

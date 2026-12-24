@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, CapabilityStateBadge, EmptyState, LoadingState, formatInstant, resolveCapabilityState, useTimeContext } from '@aether/ui';
 import type { CapabilityState, TimeContext } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { ActionError, useKyberScope } from '@kyber/features/auth';
+import { useCapabilities } from '@kyber/features/permissions';
 import { api } from '@kyber/lib/api';
 
 type AnyRecord = Record<string, unknown>;
@@ -114,7 +116,10 @@ export function DeliveryOpsPage() {
   const [hasMore, setHasMore] = useState(false);
   const [replayTarget, setReplayTarget] = useState<AnyRecord | null>(null);
   const [replayMsg, setReplayMsg] = useState<string | null>(null);
+  const [replayFailure, setReplayFailure] = useState<string | null>(null);
   const [replaying, setReplaying] = useState(false);
+  const openTenant = useKyberScope().tenantId;
+  const mayReplay = useCapabilities().has('kyber.command.replay');
   const PAGE_SIZE = 20;
 
   function load(p: number) {
@@ -145,6 +150,7 @@ export function DeliveryOpsPage() {
       return;
     }
     setReplaying(true);
+    setReplayFailure(null);
     (api.admin.kyber.replayDeliveryJob(jobId, tenantId) as Promise<unknown>)
       .then((result) => {
         const postcondition = deliveryReplayPostcondition(result, jobId, tenantId);
@@ -158,8 +164,7 @@ export function DeliveryOpsPage() {
       })
       .catch((e: unknown) => {
         setReplayTarget(null);
-        setReplayMsg(`Replay failed: ${e instanceof Error ? e.message : String(e)}`);
-        setTimeout(() => setReplayMsg(null), 6000);
+        setReplayFailure(`Replay failed: ${e instanceof Error ? e.message : String(e)}`);
       })
       .finally(() => setReplaying(false));
   }
@@ -169,6 +174,7 @@ export function DeliveryOpsPage() {
       title="Delivery Operations"
       subtitle="Cross-tenant delivery job management. Secrets and credentials are never shown here."
     >
+      <ActionError message={replayFailure} />
       {replayMsg && (
         <div className="rounded border border-border-default px-3 py-2 text-sm bg-surface-subtle mb-2">
           {replayMsg}
@@ -256,13 +262,9 @@ export function DeliveryOpsPage() {
                               )}
                               {tab === 'dead_letter' && (
                                 <td className="py-1.5 px-2">
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => setReplayTarget(j)}
-                                  >
-                                    Replay
-                                  </Button>
+                                  {!mayReplay ? null : j.tenant_id === openTenant
+                                    ? <Button size="sm" variant="secondary" onClick={() => setReplayTarget(j)}>Replay</Button>
+                                    : <span className="text-text-muted">Open this tenant to replay</span>}
                                 </td>
                               )}
                             </tr>

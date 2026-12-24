@@ -1,5 +1,6 @@
 import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, EmptyState, ErrorState, LoadingState, formatDate, formatDateTime, useTimeContext } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
+import { PermissionGate } from '@kyber/features/permissions';
 import { useJourneyExplorer, useJourneySteps, useJourneyTransitions, useJourneyExplain, useJourneyHealth } from '@kyber/features/measurement';
 import { useState } from 'react';
 import { api } from '@kyber/lib/api';
@@ -94,6 +95,7 @@ function StepsPanel({ journeyId }: { journeyId: string }) {
               return r.activity_family === 'web3' && txHash ? (
                 <div className="flex flex-col items-start gap-1">
                   <span className="text-xs">{label}</span>
+                  <PermissionGate capability="kyber.command.recompute">
                   <button
                     type="button"
                     onClick={() => void verifyTransaction(r)}
@@ -102,6 +104,7 @@ function StepsPanel({ journeyId }: { journeyId: string }) {
                   >
                     {verifyingHash === txHash ? 'Checking…' : 'Verify on chain'}
                   </button>
+                  </PermissionGate>
                 </div>
               ) : '—';
             }},
@@ -396,10 +399,10 @@ export function JourneyExplorerPage() {
                   </button>
                 ))}
                 <div className="ml-auto">
-                  <RebuildButton
+                  <PermissionGate capability="kyber.command.rebuild"><RebuildButton
                     journeyId={selectedJourneyId}
                     onRebuilt={() => setRefreshKey(k => k + 1)}
-                  />
+                  /></PermissionGate>
                 </div>
               </div>
             </CardHeader>

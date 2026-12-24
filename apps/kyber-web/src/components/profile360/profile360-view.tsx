@@ -58,13 +58,6 @@ const views: { id: Profile360ViewId | 'social'; label: string }[] = [
   { id: 'debug', label: 'Debug' },
 ];
 
-function wsVariant(status: string) {
-  if (status === 'connected') return 'success';
-  if (status === 'connecting') return 'warning';
-  if (status === 'error') return 'danger';
-  return 'default';
-}
-
 export function Profile360View({ type, id, onBack }: Profile360ViewProps) {
   const navigate = useNavigate();
   const graph = useGraphContext();
@@ -72,7 +65,7 @@ export function Profile360View({ type, id, onBack }: Profile360ViewProps) {
   const graphActions = useGraphActions();
   const [activeView, setActiveView] = useState<Profile360ViewId | 'social'>('identity');
   const [timeWindow, setTimeWindow] = useState<TimeWindow>('30d');
-  const { entity, sections, timeline, graph: profileGraph, highlightedNodeIds, isLoading, error, websocketStatus, actions } = useProfile360(type, id, timeWindow);
+  const { entity, sections, timeline, graph: profileGraph, highlightedNodeIds, isLoading, error, notShown, refresh, actions } = useProfile360(type, id, timeWindow);
 
   const scopedRef = useCallback((ref: Profile360Reference) => refForEntity(graph.scope, ref.id, ref.type), [graph.scope]);
   const navigateWithContext = useCallback((path: string) => navigate(withGraphContext(path, graphApi.toQuery())), [graphApi, navigate]);
@@ -151,7 +144,7 @@ export function Profile360View({ type, id, onBack }: Profile360ViewProps) {
             {onBack && <Button variant="ghost" size="sm" onClick={onBack}><Icon name="arrow-left-right" size="xs" decorative className="mr-1" />Back</Button>}
             <Badge variant="accent">Profile 360</Badge>
             <Badge>{entity.type}</Badge>
-            <Badge variant={wsVariant(websocketStatus)}>{websocketStatus}</Badge>
+            <Button variant="ghost" size="sm" onClick={refresh}>Refresh</Button>
           </div>
           <div className="flex items-center gap-2">
             <EntityAvatar entityType={entity.type} name={entity.displayLabel} size={32} />
@@ -161,6 +154,7 @@ export function Profile360View({ type, id, onBack }: Profile360ViewProps) {
             <span>{entity.id}</span>
             <StatusIndicator status={entity.health.status} label={entity.health.status} />
           </div>
+          {notShown.length > 0 && <p role="status" className="mt-1 text-xs text-warning">Not shown, because they could not be read: {notShown.join(', ')}.</p>}
         </div>
         <div className="flex flex-col items-end gap-3">
           <TimeWindowSelector value={timeWindow} onChange={onTimeWindowChange} />

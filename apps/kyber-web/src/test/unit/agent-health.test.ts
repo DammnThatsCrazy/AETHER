@@ -1,6 +1,7 @@
 /** The health strip must read what GET /v1/agent/health actually sends. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@kyber/lib/api/endpoints';
+import { setOpenTenant } from '@kyber/lib/api/rest/kyber-path';
 
 /** Shape returned by `controller_health` in services/api/actions/agent/routes.py. */
 const SERVER_HEALTH = {
@@ -19,11 +20,13 @@ const SERVER_HEALTH = {
 };
 
 afterEach(() => {
+  setOpenTenant(null);
   vi.unstubAllGlobals();
 });
 
 describe('api.agent.health', () => {
   it('reads the stop and the counts from the server record', async () => {
+    setOpenTenant({ tenant_id: 't1', expires_at: null });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
       JSON.stringify({ data: SERVER_HEALTH, status: 'success', timestamp: '2026-12-22T10:00:00Z' }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },

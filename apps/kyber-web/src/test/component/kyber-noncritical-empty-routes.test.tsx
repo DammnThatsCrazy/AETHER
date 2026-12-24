@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider, ToastProvider } from '@aether/ui';
@@ -7,6 +7,7 @@ import { DeliveryOpsPage } from '@kyber/pages/delivery/delivery-ops';
 import { DuneFeederPage } from '@kyber/pages/dune-feeder/dune-feeder-page';
 import { FleetGraphPage } from '@kyber/pages/noesis/fleet-graph-page';
 import { ReviewQueuePage } from '@kyber/pages/suggestions/review-queue-page';
+import { renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 import { SuggestionsPage } from '@kyber/pages/suggestions/suggestions-page';
 
 const emptyApi = vi.hoisted(() => ({
@@ -83,7 +84,7 @@ const cases: readonly [string, ComponentType, string][] = [
 
 describe('Kyber noncritical successful-empty routes', () => {
   it.each(cases)('%s renders a successful empty state', async (route, Page, emptyText) => {
-    render(
+    renderWithAuth(
       <ThemeProvider>
         <ToastProvider>
           <MemoryRouter initialEntries={[route]}>

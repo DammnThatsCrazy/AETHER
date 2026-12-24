@@ -1,84 +1,71 @@
-import type { HealthStatus, Severity } from './common';
+import type { HealthStatus } from './common';
 
+/** `CONTROLLERS` in services/api/actions/agent/runtime_repository.py. */
 export type ControllerName =
   | 'governance'
-  | 'char'
+  | 'nous'
   | 'intake'
-  | 'noesis'
-  | 'zeong'
-  | 'triage'
+  | 'discovery'
+  | 'enrichment'
   | 'verification'
   | 'commit'
   | 'recovery'
-  | 'chronicle'
+  | 'kinesis'
   | 'catalyst'
-  | 'relay';
+  | 'cycle';
 
 export type ControllerDisplayMode = 'functional' | 'named' | 'expressive';
 
-export const CONTROLLER_FUNCTIONAL_NAMES: Record<ControllerName, string> = {
+const FUNCTIONAL_NAMES: Record<ControllerName, string> = {
   governance: 'Policy & Governance',
-  char: 'Top Orchestrator',
+  nous: 'Top Orchestrator',
   intake: 'Signal Intake',
-  noesis: 'Graph Topology',
-  zeong: 'Anomaly Watch',
-  triage: 'Priority Triage',
+  discovery: 'Discovery',
+  enrichment: 'Enrichment',
   verification: 'Evidence Verification',
   commit: 'Action Commit',
   recovery: 'Recovery & Rollback',
-  chronicle: 'Timeline & Memory',
+  kinesis: 'Continuity & Briefing',
   catalyst: 'Schedule & Catalysts',
-  relay: 'Notification Relay',
+  cycle: 'Continuation Runtime',
 };
 
-export const CONTROLLER_EXPRESSIVE_NAMES: Record<ControllerName, string> = {
+const EXPRESSIVE_NAMES: Record<ControllerName, string> = {
   governance: 'The Arbiter',
-  char: 'CHAR — The Red Comet',
+  nous: 'CHAR — The Red Comet',
   intake: 'The Gatekeeper',
-  noesis: 'Noesis — The Cartographer',
-  zeong: 'ZEONG — The Watcher',
-  triage: 'The Surgeon',
+  discovery: 'The Scout',
+  enrichment: 'The Scholar',
   verification: 'The Auditor',
   commit: 'The Executor',
   recovery: 'The Restorer',
-  chronicle: 'The Chronicler',
+  kinesis: 'The Chronicler',
   catalyst: 'The Clockmaker',
-  relay: 'The Herald',
+  cycle: 'The Wheel',
 };
+
+/** A controller this build has not heard of still shows, under its own name. */
+export function controllerLabel(name: ControllerName, mode: ControllerDisplayMode): string {
+  const known = mode === 'functional' ? FUNCTIONAL_NAMES[name] : mode === 'expressive' ? EXPRESSIVE_NAMES[name] : undefined;
+  return known ?? name.toUpperCase();
+}
 
 export interface Controller {
   readonly name: ControllerName;
   readonly health: HealthStatus;
   readonly queueDepth: number;
-  readonly activeObjectives: number;
-  readonly blockedItems: number;
-  readonly lastActivity: string;
-  readonly uptime: string;
-  readonly stagedMutations: number;
-  readonly recoveryState: 'idle' | 'active' | 'pending';
+  readonly workerCount: number;
+  /** Absent until a worker of this controller has reported. */
+  readonly lastActivity?: string | undefined;
 }
 
 export interface ControllerObjective {
   readonly id: string;
-  readonly controller: ControllerName;
   readonly title: string;
-  readonly description: string;
-  readonly status: 'active' | 'blocked' | 'completed' | 'deferred';
+  readonly type: string;
+  /** `OBJECTIVE_STATUSES` in services/api/actions/agent/runtime_repository.py. */
+  readonly status: string;
   readonly priority: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly blockedReason?: string | undefined;
-}
-
-export interface ControllerSchedule {
-  readonly id: string;
-  readonly controller: ControllerName;
-  readonly type: 'cron' | 'interval' | 'one-shot';
-  readonly expression: string;
-  readonly nextRun: string;
-  readonly lastRun?: string | undefined;
-  readonly enabled: boolean;
-  readonly missedFires: number;
 }
 
 export interface CHARStatus {
@@ -86,6 +73,5 @@ export interface CHARStatus {
   readonly activePriorities: readonly string[];
   readonly escalations: readonly string[];
   readonly briefSummary: string;
-  readonly lastBriefAt: string;
-  readonly coordinationState: 'nominal' | 'elevated' | 'critical';
+  readonly coordinationState: 'nominal' | 'elevated' | 'critical' | 'unknown';
 }

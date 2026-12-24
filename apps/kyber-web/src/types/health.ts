@@ -8,16 +8,14 @@ export interface SystemHealth {
   readonly severityDistribution: Record<Severity, number>;
   readonly eventLag: LagMetric;
   readonly graphLag: LagMetric;
-  readonly adapterReadiness: readonly AdapterReadiness[];
-  readonly environmentValidation: readonly EnvValidation[];
 }
 
 export interface DependencyHealth {
   readonly name: string;
-  readonly type: 'database' | 'cache' | 'queue' | 'api' | 'graph' | 'storage' | 'analytics';
   readonly status: HealthStatus;
   readonly latencyMs: number | null;
-  readonly lastError?: string | undefined;
+  readonly errorCount: number | null;
+  readonly lastErrorAt?: string | undefined;
 }
 
 export interface CircuitBreakerState {
@@ -43,20 +41,4 @@ export interface LagMetric {
   readonly avgMs: number | null;
   readonly maxMs: number | null;
   readonly trend: 'improving' | 'degrading' | 'stable' | 'unknown';
-}
-
-export interface AdapterReadiness {
-  readonly name: string;
-  readonly type: 'rest' | 'graphql' | 'websocket';
-  readonly ready: boolean;
-  readonly lastCheck: string;
-  readonly error?: string | undefined;
-}
-
-export interface EnvValidation {
-  readonly variable: string;
-  readonly required: boolean;
-  readonly present: boolean;
-  readonly valid: boolean;
-  readonly message?: string | undefined;
 }

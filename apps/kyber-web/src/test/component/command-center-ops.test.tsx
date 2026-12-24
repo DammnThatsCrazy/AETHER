@@ -1,8 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryCache } from '@aether/ui';
 import { CommandPage } from '@kyber/pages/command';
+import { makePrincipal, renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 
 const mocks = vi.hoisted(() => ({
   isFeatureEnabled: vi.fn(() => true),
@@ -12,9 +14,8 @@ const mocks = vi.hoisted(() => ({
   briefings: vi.fn(),
   generateBriefing: vi.fn(),
   opsAlerts: vi.fn(),
-  killSwitch: vi.fn(),
   status: vi.fn(),
-  audit: vi.fn(),
+  objectives: vi.fn(),
 }));
 
 vi.mock('@kyber/lib/featureFlags', () => ({
@@ -31,7 +32,6 @@ vi.mock('@kyber/lib/api', () => ({
       briefings: mocks.briefings,
       generateBriefing: mocks.generateBriefing,
       opsAlerts: mocks.opsAlerts,
-      killSwitch: mocks.killSwitch,
     },
   },
 }));
@@ -40,7 +40,7 @@ vi.mock('@kyber/lib/api/endpoints', () => ({
   api: {
     agent: {
       status: mocks.status,
-      audit: mocks.audit,
+      objectives: mocks.objectives,
     },
   },
 }));
@@ -146,11 +146,14 @@ const ALERTS_FIXTURE = {
 };
 
 function renderPage() {
-  return render(<MemoryRouter><CommandPage /></MemoryRouter>);
+  return renderWithAuth(<MemoryRouter><CommandPage /></MemoryRouter>, {
+    principal: makePrincipal({ capabilities: ['kyber.incident.manage'] }),
+  });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryCache.clear();
   mocks.isFeatureEnabled.mockReturnValue(true);
   mocks.health.mockResolvedValue(HEALTH_FIXTURE);
   mocks.runs.mockImplementation((params?: { status?: string }) => {
@@ -163,16 +166,8 @@ beforeEach(() => {
   mocks.briefings.mockResolvedValue(BRIEFINGS_FIXTURE);
   mocks.generateBriefing.mockResolvedValue({ generated: true });
   mocks.opsAlerts.mockResolvedValue(ALERTS_FIXTURE);
-  mocks.killSwitch.mockResolvedValue({ kill_switch: true, action: 'engage' });
-  mocks.status.mockResolvedValue({
-    active_workers: 1,
-    queued_tasks: 0,
-    completed_tasks: 0,
-    failed_tasks: 0,
-    kill_switch: false,
-    workers: [{ worker_type: 'nous', status: 'active', current_task: null }],
-  });
-  mocks.audit.mockResolvedValue({ records: [], total: 0 });
+  mocks.status.mockResolvedValue({ kill_switch: false, controllers: [] });
+  mocks.objectives.mockResolvedValue({ objectives: [], total: 0 });
 });
 
 describe('Command Center ops panels (enableAgentCommandCenter on)', () => {
@@ -228,7 +223,7 @@ describe('Command Center ops panels (enableAgentCommandCenter on)', () => {
     expect(screen.getByText('Objective obj_001 step completed')).toBeInTheDocument();
     expect(mocks.briefings).toHaveBeenCalledTimes(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Generate briefing' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate briefing' }));
 
     await waitFor(() => expect(mocks.generateBriefing).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText('Briefing generated')).toBeInTheDocument());
@@ -240,7 +235,7 @@ describe('Command Center ops panels (enableAgentCommandCenter on)', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Operator briefings')).toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Generate briefing' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate briefing' }));
 
     await waitFor(() =>
       expect(screen.getByText('Briefing generation failed: catalyst unavailable')).toBeInTheDocument(),
@@ -263,33 +258,11 @@ describe('Command Center ops panels (enableAgentCommandCenter on)', () => {
     expect(screen.queryByText('×1')).toBeNull();
   });
 
-  it('engages the kill switch only after confirmation and updates the indicator', async () => {
-    renderPage();
-    await waitFor(() => expect(screen.getByText('kill switch clear')).toBeInTheDocument());
-
-    await userEvent.click(screen.getByRole('button', { name: 'Engage kill switch…' }));
-    expect(mocks.killSwitch).not.toHaveBeenCalled();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm engage' }));
-
-    await waitFor(() => expect(mocks.killSwitch).toHaveBeenCalledWith('engage', 'kyber operator action'));
-    await waitFor(() => expect(screen.getByText('kill switch engaged')).toBeInTheDocument());
-  });
-
-  it('says why the agent is still stopped when a release leaves the fleet stop in place', async () => {
+  it('says when the agents are stopped, and sends the operator to where that is changed', async () => {
     mocks.health.mockResolvedValue({ ...HEALTH_FIXTURE, kill_switch: true });
-    mocks.killSwitch.mockResolvedValue({
-      kill_switch: true,
-      action: 'release',
-      state: { scope: 'fleet', reason: 'Stopped for every tenant by a Kyber operator' },
-    });
     renderPage();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Release kill switch…' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm release' }));
-
-    expect(await screen.findByText(/Still stopped: Stopped for every tenant/)).toBeInTheDocument();
-    expect(screen.getByText('kill switch engaged')).toBeInTheDocument();
+    expect(await screen.findByText('kill switch engaged')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Stop or release agents' })).toHaveAttribute('href', '/kyber-commands');
   });
 });
 
