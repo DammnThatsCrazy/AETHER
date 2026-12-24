@@ -175,6 +175,7 @@ async def test_a_tenant_sees_the_stop_on_it_but_not_who_or_why(stop):
     seen += str(await _runtime_repo.events_for_tenant(tenant))
     assert "Kyber operator" in seen and "kill_switch.engaged" in seen
     assert "operator-1" not in seen and "Acme" not in seen
+    await _release(**_switch(tenant))
 
 
 async def test_a_stop_naming_several_tenants_is_refused_rather_than_partly_done():
