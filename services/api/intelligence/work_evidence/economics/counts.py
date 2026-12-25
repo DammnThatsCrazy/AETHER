@@ -63,9 +63,11 @@ def _days(orders: Mapping[str, Any], done: set[str], rows: Iterable[Mapping[str,
         at = parse_time(r["recorded_at"], "recorded_at")
         if r["kind"] == "engagement" and held.get("delivered_at"):
             names, what = [r["natural_id"]], "delivered"
-        elif r["kind"] == "line" and held["stage"] in ("collected", "settled") and held["verification"] in SUPPORTED:
+        elif r["kind"] == "line" and held["line_kind"] in ("sale", "hire") and (
+                held["stage"] in ("collected", "settled") and held["verification"] in SUPPORTED):
             names = [a["order"] for a in held.get("allocations") or []] or [held.get("order")]
-            what = "paid"
+            seller = held["mandate"] if held["line_kind"] == "sale" else held["supplier"]
+            names, what = [n for n in names if n in done and orders[n].supplier == seller], "paid"
         else:
             continue
         for name in names:

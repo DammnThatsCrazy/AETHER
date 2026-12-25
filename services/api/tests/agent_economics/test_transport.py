@@ -273,3 +273,16 @@ def test_a_short_key_or_a_missing_value_is_refused():
         instrument_ref("t", "n", "a", None, key=b"short")
     with pytest.raises(ValueError, match="required"):
         instrument_ref("", "n", "a", None, key=KEY)
+
+
+def test_a_token_with_other_decimals_on_another_network_is_the_same_money():
+    wide = {**PAYOUT, "money": {"amount": str(10 ** 18), "asset": "USDC", "decimals": 18}}
+    assert route(DEPOSIT, wide)["state"] == route(DEPOSIT, PAYOUT)["state"] == "delivered"
+    again = {**wide, "record_id": "again", "source_system": "other", "source_ref": "again"}
+    assert route(DEPOSIT, PAYOUT, again)["state"] == "delivered"
+    rows = raw()
+    sale = next(r for r in rows if r["kind"] == "line" and r["operation"] == "client-2")
+    sale["money"] = PAYOUT["money"]
+    for paid, state in ((10 ** 18, "delivered"), (10 ** 18 + 1, "conflicting")):
+        [found] = routes(cut_of([*rows, DEPOSIT, {**wide, "money": {**wide["money"], "amount": str(paid)}}]))
+        assert found["state"] == state

@@ -179,3 +179,9 @@ def test_every_signal_is_complete_and_calls_nothing_fraud():
     assert found == seen(rows[::-1]) and "fraud" not in json.dumps(found).lower()
     for s in found:
         assert s["kind"] in KINDS and s["evidence"] and s["missing"] and s["review"] and s["first_seen"]
+
+
+def test_equal_charges_written_with_other_decimals_are_still_equal():
+    one, two = hire("one"), hire("two", at=day(11))
+    wide = {**two["money"], "amount": two["money"]["amount"] + "00", "decimals": two["money"]["decimals"] + 2}
+    assert kinds([mandate("ma", "a"), one, {**two, "money": wide}, order()]) == ["possible_duplicate_charge"]

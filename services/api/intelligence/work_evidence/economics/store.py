@@ -199,6 +199,13 @@ async def erase_economic_refs(tenant_id: str, refs: set[str]) -> int:
     return changed
 
 
+def retention_days(rows: Iterable[Mapping[str, Any]]) -> Optional[int]:
+    """The shortest retention the tenant set. None when it set none."""
+    limits = [r["body"].get("retention_days") for r in standing(rows)
+              if r["kind"] == "rights" and r["body"]["purpose"] == "reconciliation"]
+    return min((d for d in limits if d), default=None)
+
+
 async def purge_expired(now: Optional[datetime] = None) -> int:
     """Delete records past the retention their tenant set in a ``rights`` record. None set, nothing deleted.
 
@@ -210,9 +217,7 @@ async def purge_expired(now: Optional[datetime] = None) -> int:
     repo, moment, removed = EconomicRecordRepository(), now or parse_time(now_iso(), "now"), 0
     for tenant_id in await repo.distinct_tenant_ids():
         rows = await repo.list_all(tenant_id)
-        limits = [r["body"].get("retention_days") for r in standing(rows)
-                  if r["kind"] == "rights" and r["body"]["purpose"] == "reconciliation"]
-        days = min((d for d in limits if d), default=None)
+        days = retention_days(rows)
         if days is None or any([await lifecycle.active_hold(tenant_id, table) for table in TABLES]):
             continue
         cutoff = moment - timedelta(days=days)
@@ -234,4 +239,4 @@ def public_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = ["EconomicConflict", "EconomicRecordRepository", "EconomicSnapshotRepository", "KINDS", "REPOSITORIES", "TABLES",
            "as_records", "empty_snapshots", "erase_economic_refs", "iso", "keep_snapshot", "public_row",
-           "purge_expired", "read_rows", "standing"]
+           "purge_expired", "read_rows", "retention_days", "standing"]

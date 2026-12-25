@@ -12,6 +12,7 @@ decimals, so no amount is ever rounded or converted.
 """
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Annotated, Any, Literal, Mapping, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
@@ -57,6 +58,11 @@ class Money(_Model):
     @property
     def units(self) -> int:
         return int(self.amount)
+
+    @property
+    def exact(self) -> Fraction:
+        """The amount itself: one asset can be written with other decimals by another source or network."""
+        return Fraction(self.units, 10 ** self.decimals)
 
 
 class Reporting(Money):

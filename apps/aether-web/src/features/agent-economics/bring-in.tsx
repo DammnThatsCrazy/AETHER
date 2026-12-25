@@ -42,7 +42,7 @@ function FromAether() {
         {found?.dry_run && found.records + found.restated > 0 && <PrimaryButton disabled={bring.busy} onClick={() => { void run(false); }}>{found.records > 0 ? `Bring in ${found.records}` : `Update ${found.restated}`}</PrimaryButton>}
       </form>
       {bring.error && <InlineNotice tone="ember">{bring.error}</InlineNotice>}
-      {found && <Done>{found.records + found.restated === 0 ? 'There is nothing to bring in yet.' : found.dry_run ? `Ready: ${[...Object.entries(found.by_kind).map(([k, n]) => `${NAMES[k as keyof typeof NAMES] ?? words(k)} ${n}`), ...(found.restated ? [`AI costs that a case now reports, kept as estimates ${found.restated}`] : [])].join(', ')}. Nothing is stored yet.` : `Done: ${tally(found.outcomes, c => OUTCOME[c] ?? words(c))}.`}</Done>}
+      {found && <Done>{found.records + found.restated === 0 ? 'There is nothing to bring in yet.' : found.dry_run ? `Ready: ${[...Object.entries(found.by_kind).map(([k, n]) => `${NAMES[k as keyof typeof NAMES] ?? words(k)} ${n}`), ...(found.restated ? [`Costs that a newer figure replaces, kept as estimates ${found.restated}`] : [])].join(', ')}. Nothing is stored yet.` : `Done: ${tally(found.outcomes, c => OUTCOME[c] ?? words(c))}.`}</Done>}
       {found && found.skipped.length > 0 && (
         <Table label="Left out" rows={found.skipped} rowKey={s => `${s.source}-${s.reason}`} empty="" columns={[
           { head: 'Left out from', cell: s => words(s.source) }, { head: 'Why', cell: s => s.text }, { head: 'Count', num: true, cell: s => s.count },

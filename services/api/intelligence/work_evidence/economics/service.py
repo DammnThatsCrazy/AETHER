@@ -34,7 +34,7 @@ from . import (
 from .contracts import CONTRACT_VERSION, KINDS, parse_record
 from .store import (
     EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, empty_snapshots,
-    keep_snapshot, public_row, read_rows, standing,
+    keep_snapshot, public_row, read_rows, retention_days, standing,
 )
 
 USAGE_EVENT = "agent_economics_snapshot"
@@ -144,8 +144,12 @@ class AgentEconomicsService:
 
         Run it as often as needed: an unchanged source changes nothing, and a changed one is a correction.
         """
-        held = standing(await read_rows(tenant_id))
-        found = await _work(lambda s: intake.plan(s, held, organization=organization), await _sources(tenant_id))
+        rows = await read_rows(tenant_id)
+        held, days = standing(rows), retention_days(rows)
+        gone = {r["key"] for r in rows if r["state"] == "withdrawn"}
+        before = self.clock() - timedelta(days=days) if days else None
+        found = await _work(lambda s: intake.plan(s, held, organization=organization, withdrawn=gone, before=before),
+                            await _sources(tenant_id))
         out = {**found.show(), "dry_run": dry_run, "organization": organization}
         if dry_run:
             return {**out, "outcomes": {}}

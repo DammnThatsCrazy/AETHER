@@ -159,7 +159,7 @@ describe('Agent economics page', () => {
     page('tab=add');
     fireEvent.change(await screen.findByLabelText('Organization these agents belong to'), { target: { value: 'north' } });
     fireEvent.click(screen.getByRole('button', { name: 'Show what would come in' }));
-    expect(await screen.findByText('Ready: AI costs that a case now reports, kept as estimates 1. Nothing is stored yet.')).toBeInTheDocument();
+    expect(await screen.findByText('Ready: Costs that a newer figure replaces, kept as estimates 1. Nothing is stored yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update 1' })).toBeInTheDocument();
   });
 

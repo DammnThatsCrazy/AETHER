@@ -252,3 +252,10 @@ def test_output_is_json_and_does_not_depend_on_input_order():
     a, b = cut_of(rows), cut_of(rows[::-1])
     assert json.dumps([accounts(a, at=AT), changes(a), who_acted(a, "op")]) == json.dumps(
         [accounts(b, at=AT), changes(b), who_acted(b, "op")])
+
+
+@pytest.mark.parametrize("amount, label", [("500", "renewed"), ("501", "wider_authority")])
+def test_a_limit_written_with_other_decimals_is_compared_by_its_value(amount, label):
+    rows = [mandate("m1", "a", cap=cap(5)), mandate("m2", "a", cap={"amount": amount, "asset": "USDC", "decimals": 8}),
+            link("1", "a", mandate="m1"), link("2", "a", mandate="m2", valid_from=day(3))]
+    assert [c["label"] for c in changes(cut_of(rows))][-1] == label

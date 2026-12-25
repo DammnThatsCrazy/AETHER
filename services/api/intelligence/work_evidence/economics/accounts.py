@@ -311,8 +311,8 @@ def _label(cut: Cut, link: AccountLink, before: list[AccountLink]) -> str:
     same = [x for x in before if x.role == link.role and x.actor_ref == link.actor_ref and link.actor_ref]
     if same:
         old, new = _cap(cut, same[-1]), _cap(cut, link)
-        comparable = old and new and (old.asset, old.decimals) == (new.asset, new.decimals)
-        return "wider_authority" if comparable and new.units > old.units and link.role in _WIDER else "renewed"
+        comparable = old and new and old.asset == new.asset
+        return "wider_authority" if comparable and new.exact > old.exact and link.role in _WIDER else "renewed"
     if link.role == "payout_beneficiary":
         return "new_payee"
     return "new_signer" if link.role == "signer" else "wider_authority" if link.role in _WIDER else "new_role"

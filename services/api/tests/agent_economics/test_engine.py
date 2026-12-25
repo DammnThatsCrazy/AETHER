@@ -157,3 +157,30 @@ def test_a_claim_that_the_bills_are_complete_settles_nothing_but_a_claim_that_th
 
     assert [coverage("verified", True), coverage("claimed", True), coverage("claimed", False)] == [
         "covered_every_period", "unknown", "unknown"]
+
+
+def test_a_refund_with_other_decimals_is_the_same_money():
+    rows = raw()
+    sale = next(r for r in rows if r["kind"] == "line" and r["line_kind"] == "sale")
+    tenfold = {**sale["money"], "amount": sale["money"]["amount"] + "0", "decimals": sale["money"]["decimals"] + 1}
+    twice = {**sale, "record_id": "again", "source_system": "bank", "source_ref": "again", "money": tenfold}
+    base = {k: v for k, v in sale.items() if k not in ("payer", "relation", "order")}
+    back = {**base, "record_id": "back", "operation": "back", "source_ref": "back", "line_kind": "refund",
+            "original": sale["operation"]}
+    for one, other in ((sale["money"], tenfold), (tenfold, sale["money"])):
+        rest = [r for r in rows if r is not sale]
+        cut = cut_of([*rest, {**sale, "money": one}, {**back, "money": other}])
+        assert not cut.quarantined
+        paid = {x.operation: x for x in cut.lines}
+        assert paid["back"].value == paid[sale["operation"]].value
+    assert not cut_of([*rows, twice]).quarantined
+    over = {**tenfold, "amount": str(int(tenfold["amount"]) + 1)}
+    assert [q["reason"] for q in cut_of([*rows, {**back, "money": over}]).quarantined] == ["excess_refund"]
+
+
+def test_a_disputed_payer_is_unknown_whatever_the_reports_are_called():
+    rows = raw()
+    sale = next(r for r in rows if r["record_id"] == "client-2")
+    for name in ("a-report", "z-report"):
+        cut = cut_of([*rows, {**sale, "record_id": name, "source_system": "b", "source_ref": name, "relation": "related"}])
+        assert cut.relations[sale["payer"]] == "unknown"

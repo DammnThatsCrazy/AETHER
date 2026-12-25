@@ -62,7 +62,7 @@ def _resolve(reports: list[RouteLeg]) -> tuple[str, RouteLeg, list[RouteLeg]]:
     if not live:
         return "reorged", reports[-1], []
     states = {r.state for r in live}
-    amounts = {(r.money.amount, r.money.asset, r.money.decimals) for r in live if r.money}
+    amounts = {(r.money.asset, r.money.exact) for r in live if r.money}
     if len(amounts) > 1 or {"final", "failed"} <= states:
         return "conflicting", live[-1], live
     state = next(s for s in ("final", "failed", "held", "reported") if s in states)
@@ -84,10 +84,10 @@ def _against_sale(line: Optional[CutLine], payouts: list[RouteLeg]) -> Optional[
     if line is None or line.record.line_kind != "sale" or any(p.money is None for p in payouts):
         return None
     owed, paid = line.record.money, [p.money for p in payouts if p.money]
-    if any((m.asset, m.decimals) != (owed.asset, owed.decimals) for m in paid):
+    if any(m.asset != owed.asset for m in paid):
         return None
-    total = sum(m.units for m in paid)
-    return (total > owed.units) - (total < owed.units)
+    total, due = sum(m.exact for m in paid), owed.exact
+    return (total > due) - (total < due)
 
 
 def _state(line: Optional[CutLine], of: Mapping[tuple[str, str], list[RouteLeg]]) -> str:

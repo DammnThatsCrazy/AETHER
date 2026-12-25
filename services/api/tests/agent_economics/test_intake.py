@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from intelligence.work_evidence.contracts import parse_time
 from intelligence.work_evidence.economics import engine, intake
 from intelligence.work_evidence.economics.contracts import parse_record
 
@@ -148,3 +149,39 @@ def test_a_case_cost_that_arrives_after_its_call_is_not_added_to_it():
     cut = engine.build_cut([parse_record(r) for r in after], tenant="t", start=day(0))
     assert sum(x.record.money.units for x in cut.lines if x.record.stage == "settled") == 125 + 5
     assert run(after, **sources).restated == []  # the next run has nothing left to change
+
+
+def test_only_real_spending_on_the_case_replaces_a_billed_call():
+    call = {**CALL, "selected_cost": 1.25}
+    held = run(ai_calls=[call]).records
+    for change in ({"stage": "estimated"}, {"verification": "failed"}):
+        found = run(held, costs=[{**COST, "kind": "model", **change}], ai_calls=[call])
+        assert found.restated == [] and [r["stage"] for r in of(found, "ai:")] == ["incurred"]
+
+
+def test_a_cost_corrected_to_zero_stops_counting_and_can_come_back():
+    held = run(costs=[COST], ai_calls=[CALL]).records
+    zero = {"costs": [{**COST, "amount": "0"}], "ai_calls": [{**CALL, "selected_cost": 0}]}
+    found = run(held, **zero)
+    assert {(r["record_id"], r["stage"]) for r in found.restated} == {("cost:c1", "estimated"), ("ai:i1", "estimated")}
+    after = [r for r in held if r["kind"] == "mandate"] + found.restated
+    cut = engine.build_cut([parse_record(r) for r in after], tenant="t", start=day(0))
+    assert engine.tally(cut, ["g1"], 0).spend == 0 and run(after, **zero).restated == []
+    assert {r["stage"] for r in run(after, costs=[COST], ai_calls=[CALL]).records if r["kind"] == "line"} == {
+        "settled", "incurred"}
+
+
+def test_what_the_tenant_let_expire_or_took_out_does_not_come_back():
+    sources = {"grants": [GRANT, {**GRANT, "grant_id": "old", "revoked_at": day(3)}], "costs": [{**COST, "kind": "model"}],
+               "ai_calls": [{**CALL, "observed_at": day(8)}], "attempts": [ATTEMPT]}
+
+    def ids(held=(), **limits):
+        found = intake.plan(intake.Sources(**sources), [{"body": b} for b in held], organization="north", **limits)
+        return {r["record_id"] for r in found.records}, why(found)
+
+    late = parse_time(day(5), "at")
+    kept, reasons = ids(before=late)
+    assert kept == {"g1", "ai:i1"} and {("grants", "past_retention"), ("case_costs", "past_retention")} <= reasons
+    kept, reasons = ids(withdrawn={"line|cost:c1"})
+    assert "ai:i1" in kept and "cost:c1" not in kept and ("case_costs", "withdrawn") in reasons
+    assert "cost:c1" in ids(run(costs=[{**COST, "kind": "model"}]).records, before=late)[0]  # still held, so still corrected

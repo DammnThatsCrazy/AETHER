@@ -16,7 +16,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Collection, Iterable, Mapping, Optional
 
 from ..contracts import ContractError, parse_time
 from .contracts import SUPPORTED, parse_record
@@ -24,7 +24,7 @@ from .contracts import SUPPORTED, parse_record
 SYSTEM = "aether_work_evidence"
 AI_SYSTEM = "aether_ai_calls"
 REASON = "The source record changed."
-RESTATED = "The case now reports this cost, so the price of the call is only an estimate."
+RESTATED = "A newer figure replaces this cost, so it stays only as an estimate."
 MAX_DIGITS = 78  # as many as the largest amount a record can hold
 MAX_SHOWN = 20
 SKIPPED: dict[str, str] = {
@@ -41,6 +41,8 @@ SKIPPED: dict[str, str] = {
     "no_known_cost": "The source does not know the cost.",
     "already_reported": "Another record already reports the same cost.",
     "held_from_another_source": "The ledger already has this record or evidence from another source.",
+    "past_retention": "It is older than the time you keep records for.",
+    "withdrawn": "You took this record out.",
     "unreadable": "A required field is missing or cannot be read.",
 }
 # The case cost kinds, as ledger categories.
@@ -62,7 +64,16 @@ class Sources:
 class Plan:
     records: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
-    restated: list[dict[str, Any]] = field(default_factory=list)  # held AI costs that a case cost replaces
+    restated: list[dict[str, Any]] = field(default_factory=list)  # held costs that count for nothing now
+    held: Mapping[tuple[str, str], Mapping[str, Any]] = field(default_factory=dict)
+    withdrawn: Collection[str] = ()
+    before: Optional[datetime] = None  # nothing older than this may come in
+
+    def replaced(self, record_id: str, system: str) -> None:
+        """Keep a cost that intake stored earlier as an estimate, which is never counted as spending."""
+        old = self.held.get(("line", record_id))
+        if old and old["source_system"] == system and old["stage"] != "estimated":
+            self.restated.append({**{k: v for k, v in old.items() if v is not None}, "stage": "estimated"})
 
     def skip(self, source: str, ref: Any, reason: str) -> None:
         self.skipped.append({"source": source, "ref": str(ref), "reason": reason})
@@ -96,31 +107,44 @@ def money(value: Any, asset: Any, least: int = 2) -> dict[str, Any]:
             "decimals": places}
 
 
-def plan(sources: Sources, held: Iterable[Mapping[str, Any]], *, organization: str) -> Plan:
+def plan(sources: Sources, held: Iterable[Mapping[str, Any]], *, organization: str,
+         withdrawn: Collection[str] = (), before: Optional[datetime] = None) -> Plan:
     """The records these sources support, next to what the ledger already holds (``held`` rows)."""
-    out = Plan()
     bodies = [r["body"] for r in held if r.get("body")]
+    out = Plan(held={(b["kind"], b["record_id"]): b for b in bodies}, withdrawn=withdrawn, before=before)
     _permissions(out, sources, organization)
     by_attempt = {str(a["attempt_id"]): a for a in sources.attempts}
     mandates = {r["record_id"] for r in out.records} | {b["record_id"] for b in bodies if b["kind"] == "mandate"}
     told = _case_costs(out, sources, by_attempt, mandates)
-    _ai_calls(out, sources, mandates, told, bodies)
+    _ai_calls(out, sources, mandates, told)
     _orders(out, sources, bodies)
     _x402(out, sources, bodies)
-    out.records = _not_held(out, bodies)
+    out.records = _not_held(out)
     return out
 
 
 def _add(out: Plan, source: str, ref: Any, **record: Any) -> bool:
-    """Keep the record only if the ledger would accept it."""
+    """Keep the record only if the ledger would accept it and the tenant did not delete it or let it expire."""
     try:
         clean = {k: v for k, v in record.items() if v is not None}
         parse_record(clean)
+        name = (clean["kind"], clean["record_id"])
+        reason = ("withdrawn" if "|".join(name) in out.withdrawn
+                  else "past_retention" if name not in out.held and _expired(clean, out.before) else None)
+        if reason:
+            out.skip(source, ref, reason)
+            return False
         out.records.append(clean)
         return True
     except ContractError:
         out.skip(source, ref, "unreadable")
         return False
+
+
+def _expired(record: Mapping[str, Any], before: Optional[datetime]) -> bool:
+    """Whether the fact is older than ``before``. A permission that is still in force is a fact of today."""
+    ends = [record.get(f) for f in ("valid_to", "revoked_at")] if record["kind"] == "mandate" else [record["at"]]
+    return before is not None and any(parse_time(t, "at") < before for t in ends if t)
 
 
 def _permissions(out: Plan, sources: Sources, organization: str) -> None:
@@ -156,20 +180,21 @@ def _case_costs(out: Plan, sources: Sources, by_attempt: Mapping[str, Mapping[st
             out.skip("case_costs", key, "unreadable")
             continue
         if amount["amount"] == "0":
+            out.replaced(f"cost:{key}", SYSTEM)
             continue
-        kept = _add(out, "case_costs", key, kind="line", record_id=f"cost:{key}",
-                    operation=f"cost:{key}", line_kind="cost",
-             stage=c.get("stage") or "incurred", source_system=SYSTEM, source_ref=c.get("tx_ref") or f"cost:{key}",
-             verification=c.get("verification") or "claimed", mandate=grant, at=c.get("at"), money=amount,
-             category=_CATEGORY.get(c["kind"], c["kind"]), network=c.get("network"), task_ref=attempt.get("task_ref"))
-        if kept and c["kind"] in ("model", "retry"):
+        stage = c.get("stage") or "incurred"
+        kept = _add(
+            out, "case_costs", key, kind="line", record_id=f"cost:{key}", operation=f"cost:{key}", line_kind="cost",
+            stage=stage, source_system=SYSTEM, source_ref=c.get("tx_ref") or f"cost:{key}",
+            verification=c.get("verification") or "claimed", mandate=grant, at=c.get("at"), money=amount,
+            category=_CATEGORY.get(c["kind"], c["kind"]), network=c.get("network"), task_ref=attempt.get("task_ref"))
+        # An estimate, or a report that failed its check, is not spending and must not replace a bill.
+        if kept and c["kind"] in ("model", "retry") and stage != "estimated" and c.get("verification") != "failed":
             told |= {str(attempt[f]) for f in ("task_ref", "trace_id") if attempt.get(f)}
     return told
 
 
-def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str],
-              bodies: Iterable[Mapping[str, Any]]) -> None:
-    held = {b["record_id"]: b for b in bodies if b["kind"] == "line" and b["source_system"] == AI_SYSTEM}
+def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str]) -> None:
     grants: dict[str, set[str]] = defaultdict(set)
     for a in sources.attempts:
         for name in ("task_ref", "trace_id"):
@@ -178,9 +203,8 @@ def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str],
     for f in sources.ai_calls:
         key = f["invocation_id"]
         names = {str(f[n]) for n in ("task_id", "trace_id") if f.get(n)}
-        earlier = held.get(f"ai:{key}")
-        if earlier and names & told and earlier["stage"] != "estimated":  # an estimate is not spending
-            out.restated.append({**{k: v for k, v in earlier.items() if v is not None}, "stage": "estimated"})
+        if names & told:
+            out.replaced(f"ai:{key}", AI_SYSTEM)
         found = set().union(*(grants.get(n, set()) for n in names)) if names else set()
         reason = ("no_permission_named" if not found else "several_permissions" if len(found) > 1
                   else "permission_not_held" if not found <= mandates else "already_reported" if names & told
@@ -194,6 +218,7 @@ def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str],
             out.skip("ai_calls", key, "unreadable")
             continue
         if amount["amount"] == "0":
+            out.replaced(f"ai:{key}", AI_SYSTEM)
             continue
         real = f.get("cost_basis") in ("billed", "provider_reported")
         _add(out, "ai_calls", key, kind="line", record_id=f"ai:{key}", operation=f"ai:{key}", line_kind="cost",
@@ -285,17 +310,16 @@ def _holders(links: Iterable[Mapping[str, Any]], network: str, address: str, at:
             and all(at < parse_time(x[f], f) for f in ("valid_to", "withdrawn_at") if x.get(f))}
 
 
-def _not_held(out: Plan, bodies: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def _not_held(out: Plan) -> list[dict[str, Any]]:
     """Drop what another source already reported, so one payment never backs two operations.
 
     On a record that intake made earlier, whatever the tenant added since stays: a limit,
     a project, or who the payer is. The source still decides the fields it reports.
     """
-    ids = {(b["kind"], b["record_id"]): b for b in bodies}
-    evidence = {(b["source_system"], b["source_ref"]): b["record_id"] for b in ids.values() if b["kind"] == "line"}
+    evidence = {(b["source_system"], b["source_ref"]): b["record_id"] for b in out.held.values() if b["kind"] == "line"}
     kept = []
     for r in out.records:
-        held = ids.get((r["kind"], r["record_id"]))
+        held = out.held.get((r["kind"], r["record_id"]))
         proof = evidence.get((r["source_system"], r["source_ref"])) if r["kind"] == "line" else None
         if (held and held["source_system"] != r["source_system"]) or proof not in (None, r["record_id"]):
             out.skip(r["kind"], r["record_id"], "held_from_another_source")

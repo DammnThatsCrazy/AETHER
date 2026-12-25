@@ -123,6 +123,24 @@ def _material(line: Line) -> tuple[Any, ...]:
             tuple(sorted((a.order, a.amount) for a in line.allocations or ())))
 
 
+def _same_scale(lines: Iterable[Line]) -> list[Line]:
+    """Reports of one payment and its refunds with the same decimals, so "100.00" and "100.000" are one amount."""
+    lines, scale = list(lines), Counter[tuple[str, str]]()
+    for x in lines:
+        key = (x.original or x.operation, x.money.asset)
+        scale[key] = max(scale[key], x.money.decimals)
+    return [_scaled(x, scale[(x.original or x.operation, x.money.asset)] - x.money.decimals) for x in lines]
+
+
+def _scaled(line: Line, places: int) -> Line:
+    if not places:
+        return line
+    by = 10 ** places
+    parts = [a.model_copy(update={"amount": str(int(a.amount) * by)}) for a in line.allocations or ()]
+    money = {"amount": str(line.money.units * by), "decimals": line.money.decimals + places}
+    return line.model_copy(update={"money": line.money.model_copy(update=money), "allocations": parts or None})
+
+
 def orders_of(row: Line) -> list[str]:
     """Every order a line names, whether it names one or is split across several."""
     return [a.order for a in row.allocations] if row.allocations else [row.order] if row.order else []
@@ -181,7 +199,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
 
     dropped = _dropped(of["route_leg"])
     by_operation: dict[str, list[Line]] = defaultdict(list)
-    for line in of["line"]:
+    for line in _same_scale(of["line"]):
         if line.mandate not in mandates:
             set_aside(line, "unknown_mandate")
         elif line.verification == "failed":
@@ -193,6 +211,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
 
     evidence: dict[tuple[str, str], str] = {}
     winners: list[CutLine] = []
+    counted: list[Line] = []  # every report behind a winner: a dispute must not hang on which one is shown
     for operation, reports in sorted(by_operation.items()):
         stages: dict[str, set[tuple[Any, ...]]] = defaultdict(set)
         for line in reports:
@@ -215,11 +234,12 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
         first = min((x for x in reports if x.stage in ("incurred", best.stage)),
                     key=lambda x: (_RANK[x.stage], parse_time(x.at, "at")))
         at = parse_time((first if best.line_kind == "cost" else best).at, "at")
+        counted += reports
         winners.append(CutLine(best, _period(at, bounds), at, value_in(best, unit, decimals),
                                tuple(sorted(x.record_id for x in reports))))
 
     lines = _check_refunds(winners, set_aside)
-    relations = _relations(lines, mandates, {a.account_ref for a in of["account_link"] if a.actor_ref or a.mandate})
+    relations = _relations(counted, mandates, {a.account_ref for a in of["account_link"] if a.actor_ref or a.mandate})
     return Cut(
         tenant=tenant, unit=unit, decimals=decimals, bounds=bounds, mandates=mandates,
         lines=tuple(sorted(lines, key=lambda x: (x.at, x.record.line_kind == "refund", x.operation))),
@@ -252,7 +272,7 @@ def _check_refunds(lines: list[CutLine], set_aside: Any) -> list[CutLine]:
         if sale is None or sale.record.line_kind != "sale" or sale.record.mandate != row.mandate or line.at < sale.at:
             set_aside(row, "missing_original")
             continue
-        same = row.money.asset == sale.record.money.asset and row.money.decimals == sale.record.money.decimals
+        same = row.money.asset == sale.record.money.asset
         if not same or refunded[sale.operation] + row.money.units > sale.record.money.units:
             set_aside(row, "excess_refund" if same else "refund_in_another_asset")
             continue
@@ -261,7 +281,7 @@ def _check_refunds(lines: list[CutLine], set_aside: Any) -> list[CutLine]:
     return kept
 
 
-def _relations(lines: Iterable[CutLine], mandates: Mapping[str, Mandate], own: Iterable[str]) -> dict[str, str]:
+def _relations(reports: Iterable[Line], mandates: Mapping[str, Mandate], own: Iterable[str]) -> dict[str, str]:
     """One relationship per payer. An insider is related whatever a line says; a disagreement is unknown.
 
     A payer named by one of the team's own recorded accounts is never independent. An account
@@ -269,9 +289,9 @@ def _relations(lines: Iterable[CutLine], mandates: Mapping[str, Mandate], own: I
     """
     insiders = set(mandates) | {m.actor_ref for m in mandates.values()} | {m.organization for m in mandates.values()}
     said: dict[str, set[str]] = defaultdict(set)
-    for line in lines:
-        if line.record.payer and line.record.relation:
-            said[line.record.payer].add(line.record.relation)
+    for line in reports:
+        if line.payer and line.relation:
+            said[line.payer].add(line.relation)
     for payer in set(said) & set(own):
         said[payer].add("unknown")
     return {payer: "related" if payer in insiders else next(iter(values)) if len(values) == 1 else "unknown"

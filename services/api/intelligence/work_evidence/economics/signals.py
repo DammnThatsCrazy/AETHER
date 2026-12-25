@@ -172,7 +172,7 @@ def _duplicates(lines: list[CutLine]) -> list[dict[str, Any]]:
         if (row.line_kind in _CHARGE and row.stage in _FINAL and row.order and row.quantity is None
                 and line.operation not in undone):
             same[(row.order, row.line_kind, row.mandate, row.supplier or "", row.payer or "", row.category or "",
-                  row.money.asset, row.money.decimals, row.money.units)].append(line)
+                  row.money.asset, row.money.exact)].append(line)
     out = []
     for _, group in sorted(same.items()):
         if len(group) < 2:

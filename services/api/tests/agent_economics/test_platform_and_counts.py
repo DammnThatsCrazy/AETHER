@@ -109,6 +109,10 @@ def test_each_step_has_its_own_total_and_an_unseen_step_is_not_a_zero():
     assert {k: v for k, v in found["registry"].items() if k != "answered_reason"} == {
         "listed": 1, "answered": None, "finished_a_paid_job": 1, "had_a_repeat_buyer": 1}
     assert found["days_to_reconcile"] == {"orders": 2, "median": 10, "longest": 10}
+    early = [spend(f"c{i}", "shop", order=f"o{i}") for i in (1, 2)]  # the seller's own costs do not pay the order
+    before = [{"kind": "line", "natural_id": r["record_id"], "revision": 1, "body": r, "recorded_at": day(7)} for r in early]
+    late = [{**r, "recorded_at": day(8)} if r["kind"] == "engagement" else r for r in stored]
+    assert counts(cut_of([*rows, *early]), [*before, *late])["days_to_reconcile"]["median"] == 10
     assert found["accepted_without_an_address"] == {"count": 0, "of": 2}
     assert lag(stored)["longest_days"] == 10
 

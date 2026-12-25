@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
   "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:fea45a2c087ff9a8c0a1c498d6dd8267ea9e90502fb0ad73d94d618fa903f2fb"
+  "services/api/intelligence/": "sha256:65cbac7a0e8457c8d7371cb43cea7e8c9f3ee2215492d0d2d7a91d107b52a6df"
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
@@ -5255,7 +5255,7 @@ on every reading, including one for an earlier `known_at` and a kept result.
 | GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
 | POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict` |
 | POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
-| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored AI call costs that a case cost now replaces: they become estimates, so the spending counts once. After the first stored run, the daily worker repeats it |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. After the first stored run, the daily worker repeats it |
 | POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
 | GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once) |
 | GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |

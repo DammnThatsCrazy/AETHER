@@ -6,7 +6,7 @@ import csv
 import io
 import json
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -336,6 +336,31 @@ def test_intake_shows_first_stores_second_and_changes_nothing_the_third_time(wor
     [held] = client.get(f"{P}/records").json()["records"]
     assert (held["revision"], held["record"]["revoked_at"]) == (2, "2026-02-01T00:00:00Z")
     assert world.client("b").get(f"{P}/records").json()["total"] == 0
+
+
+def test_the_daily_refresh_does_not_undo_the_retention_a_tenant_set(world):
+    from intelligence.work_evidence.economics.store import purge_expired
+    from intelligence.work_evidence.store import AttemptRepository, CostRepository, GrantRepository
+
+    client = world.client()
+    grant = {"grant_id": "g1", "grantee_agent_ref": "atlas", "issued_at": "2026-01-01T00:00:00Z", "source_ref": "iam:1"}
+    asyncio.run(GrantRepository().put("a", "g1", grant))
+    asyncio.run(AttemptRepository().put("a", "t1", {"attempt_id": "t1", "grant_id": "g1"}))
+    asyncio.run(CostRepository().put("a", "c1", {"cost_id": "c1", "attempt_id": "t1", "kind": "tool", "amount": "1.25",
+                                                 "asset": "USD", "at": "2026-01-02T00:00:00Z"}))
+    client.post(f"{P}/intake", json={"organization": "north", "dry_run": False})
+
+    def held():
+        return {r["record_id"] for r in client.get(f"{P}/records").json()["records"]}
+
+    assert held() == {"g1", "cost:c1"}
+    later = datetime.now(timezone.utc) + timedelta(days=40)
+    load(client, [{"kind": "rights", "record_id": "use", "source_system": "t", "source_ref": "r", "granted_by": "user:1",
+                   "purpose": "reconciliation", "valid_from": synthetic.START, "retention_days": 30}])
+    assert asyncio.run(purge_expired(later)) == 2
+    service = AgentEconomicsService(clock=lambda: later)
+    asyncio.run(service.bring_in("a", "north", dry_run=False))
+    assert held() == {"g1", "use"}  # the permission is still in force, so it is a fact of today
 
 
 def test_nobody_is_refreshed_who_never_asked(world):
