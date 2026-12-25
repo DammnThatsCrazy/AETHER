@@ -137,6 +137,24 @@ async def test_a_renamed_model_keeps_its_old_name_pointing_at_the_new_one(catalo
     assert (await catalog.lookup("huggingface", "new-org/model", at=DAY))["revision"] == "b" * 40
 
 
+@pytest.mark.asyncio
+async def test_a_model_renamed_twice_points_only_at_its_newest_name(catalog):
+    async def named(new, at):
+        async def fetch(_model_id):
+            return {"id": new}
+
+        await om.refresh_hub(["org/original"], fetch=fetch, repo=catalog, at=at)
+
+    later = DAY + timedelta(days=1)
+    await named("org/middle", DAY)
+    await named("org/current", later)
+    now, then = [await catalog.lookup("huggingface", "org/original", at=at) for at in (later, DAY)]
+    assert (now["state"], now["listed_model"]) == ("listed", "org/current")
+    assert (then["state"], then["listed_model"]) == ("listed", "org/middle")
+    await named("org/middle", later + timedelta(days=1))
+    assert (await catalog.lookup("huggingface", "org/original", at=later + timedelta(days=1)))["listed_model"] == "org/middle"
+
+
 def test_the_refresh_worker_is_off_until_models_are_named():
     from config.settings import settings
     from workers.runtime.roles import ROLE_TO_SPEC_NAMES

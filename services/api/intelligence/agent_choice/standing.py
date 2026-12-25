@@ -32,42 +32,59 @@ def _scheduled(fact: AgentFact) -> bool:
     return fact.attr("triggerType", "trigger_type") in ("schedule", "scheduled", "cron")
 
 
-def _for(grants: list[dict[str, Any]], group: list[AgentFact]) -> list[dict[str, Any]]:
-    """The grants that can explain a run: one given to a bound Agent counts only in the deployment of that binding."""
-    places = {f.deployment_id for f in group}
-    return [g for g in grants if g.get("bound_deployment") is None or places == {g["bound_deployment"]}]
+def grants_for(grants: list[dict[str, Any]], group: list[AgentFact]) -> list[dict[str, Any]]:
+    """The grants that can explain a run: one given to a bound Agent counts only for the name and deployment bound to it."""
+    places, names = {f.deployment_id for f in group}, {f.agent_ref for f in group}
+    return [g for g in grants if g.get("bound_deployment") is None
+            or places == {g["bound_deployment"]} and names == {g["grantee_entity_id"]}]
+
+
+def _runs(facts: list[AgentFact]) -> dict[tuple, list[AgentFact]]:
+    """The facts by agent, run and deployment: two deployments may use the same run ID. A fact without a deployment
+    belongs to the only one its run has."""
+    places: dict[tuple, set[str]] = defaultdict(set)
+    for f in facts:
+        if f.deployment_id:
+            places[(f.agent_ref, f.run_id)].add(f.deployment_id)
+    runs: dict[tuple, list[AgentFact]] = defaultdict(list)
+    for f in facts:
+        if f.run_id:
+            of_run = places[(f.agent_ref, f.run_id)]
+            place = f.deployment_id or (next(iter(of_run)) if len(of_run) == 1 else None)
+            runs[(f.agent_ref, f.run_id, place)].append(f)
+    return runs
 
 
 def _instruction(name: str, runs: list[tuple[tuple, list[AgentFact]]], states: list[tuple[Any, str]],
                  grants: list[dict[str, Any]]) -> dict[str, Any]:
     listed = []
-    for (agent, run), group in runs:
+    for (agent, run, place), group in runs:
         first = group[0]
         began = moment(first.occurred_at)
         before = [state for at, state in states if at <= began]
         end = next((f for f in reversed(group) if f.event_type in _ENDS), None)
         listed.append({
-            "agent": agent, "run": run, "at": first.occurred_at, "task": first.task_ref,
+            "agent": agent, "run": run, "place": place, "at": first.occurred_at, "task": first.task_ref,
             "version": next((v for f in group if (v := code_of(f.attr(*_VERSION)))), None),
-            "trigger": next((str(t) for f in group if (t := f.attr(*_TRIGGER))), None),
-            "grant": decision_assignment(group, group, _for(grants, group))["grant"]["state"],
+            "trigger": next(((place, str(t)) for f in group if (t := f.attr(*_TRIGGER))), None),
+            "grant": decision_assignment(group, group, grants_for(grants, group))["grant"]["state"],
             "end": _ENDS[end.event_type] if end else None, "after_stop": bool(before) and before[-1] != "active",
         })
     listed.sort(key=lambda run: (moment(run["at"]), run["run"]), reverse=True)
     return {
         "name": name, "state": states[-1][1] if states else "not_recorded",
         "versions": sorted({run["version"] for run in listed if run["version"]}),
-        "triggers": len({run["trigger"] or (run["agent"], run["run"]) for run in listed}), "runs": len(listed),
+        "triggers": len({run["trigger"] or (run["agent"], run["run"], run["place"]) for run in listed}), "runs": len(listed),
         "grants": dict(sorted(Counter(run["grant"] for run in listed).items())),
         "after_stop": sum(run["after_stop"] for run in listed),
         "first": listed[-1]["at"] if listed else None, "last": listed[0]["at"] if listed else None,
-        "list": [{key: value for key, value in run.items() if key != "trigger"} for run in listed[:MAX_RUNS]],
+        "list": [{key: value for key, value in run.items() if key not in ("trigger", "place")} for run in listed[:MAX_RUNS]],
     }
 
 
 def _older(key: tuple, group: list[AgentFact], begun: frozenset) -> bool:
     """Whether the run has facts from before those that were read, so that its first one here did not open it."""
-    return any((*key, f.task_ref) in begun for f in group)
+    return any((*key[:2], f.task_ref) in begun for f in group)
 
 
 def _repeat(runs: dict[tuple, list[AgentFact]], begun: frozenset, first: Any, last: Any, now: Any) -> dict[str, Any]:
@@ -105,11 +122,9 @@ def standing(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
     """``begun``: agent, run and task of work with facts from before those given here."""
     facts, grants = sorted((f for f in facts if f.agent_ref), key=fact_order), list(grants)
     first, last = moment(start), moment(end)
-    runs: dict[tuple, list[AgentFact]] = defaultdict(list)
+    runs = _runs(facts)
     states: dict[str, list[tuple[Any, str]]] = defaultdict(list)
     for f in facts:
-        if f.run_id:
-            runs[(f.agent_ref, f.run_id)].append(f)
         name, state = code_of(f.attr(*_REF)), f.attr(*_STATE)
         if name and isinstance(state, str) and state in STATES:
             states[name].append((moment(f.occurred_at), state))

@@ -336,6 +336,9 @@ class ProfileComposer:
                 "timestamp": e.get("occurred_at") or e.get("created_at", ""),
                 "properties": e.get("properties", {}),
                 "source": "analytics",
+                # Who acted (shared.activity.actor); None on rows recorded
+                # before the block existed, never assumed human.
+                "actor": e.get("actor"),
             }
             for e in events
         ]
@@ -559,11 +562,20 @@ class ProfileComposer:
         limit: int = 100,
         offset: int = 0,
         event_type: Optional[str] = None,
+        automation: Optional[str] = None,
     ) -> list[dict]:
-        """Get paginated timeline for a user."""
+        """Get paginated timeline for a user.
+
+        ``automation`` keeps one automation class (``shared.activity.actor``),
+        matched in the event query itself, so ``limit`` counts only matching
+        events; ``"not_recorded"`` keeps rows written before the class was
+        stored.
+        """
         filters: dict = {"canonical_entity_id": user_id}
         if event_type:
             filters["event_type"] = event_type
+        if automation is not None:
+            filters["automation"] = None if automation == "not_recorded" else automation
         return await self._analytics.query_events(tenant_id, filters, limit=limit)
 
     async def get_provenance(

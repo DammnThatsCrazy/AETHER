@@ -1,6 +1,8 @@
 """How many people, tasks, agents and running copies there were, and which agents worked for several people."""
 from __future__ import annotations
 
+import dataclasses
+
 import json
 import random
 from collections import Counter
@@ -144,3 +146,14 @@ def test_work_of_before_the_period_is_counted_apart():
     facts = work("sam", 1, "a")
     found = assignments(facts, FROM, TO, begun=[("a", "run-sam-1", "task-sam-1")])
     assert (found["tasks"]["all"], found["tasks"]["began_earlier"], found["agents"]) == (0, 1, [])
+
+
+def test_two_agents_bound_to_one_agent_each_keep_its_grant():
+    from .test_choice_scenarios_work import SAM_GRANT, scheduled
+
+    first = scheduled(1)
+    other = [dataclasses.replace(f, event_id=f"{f.event_id}-2", agent_ref="second") for f in scheduled(2)]
+    grants = [{**SAM_GRANT, "grantee_entity_id": agent, "bound_deployment": first[0].deployment_id} for agent in (first[0].agent_ref, "second")]
+    for order in (grants, grants[::-1]):
+        found = assignments([*first, *other], FROM, TO, grants=order)
+        assert found["tasks"]["bound"] == 2

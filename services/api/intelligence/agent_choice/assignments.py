@@ -15,6 +15,7 @@ from typing import Any, Iterable, Optional
 from intelligence.agent_behavior.assignment import APPLIED, decision_assignment
 from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_choice.ghosts import moment
+from intelligence.agent_choice.standing import grants_for
 from intelligence.agent_choice.weather import tasks_of
 
 PAGE = 50               # agents, or tasks of one agent, in one answer
@@ -95,7 +96,7 @@ def assignments(facts: Iterable[AgentFact], start: Optional[str], end: Optional[
     people: dict[str, set[str]] = defaultdict(set)
     only: set[str] = set()                                              # agents that a permission in force keeps to one person
     for task in tasks:
-        found = decision_assignment(task.facts, given[task.ref] + passed, grants)
+        found = decision_assignment(task.facts, given[task.ref] + passed, grants_for(grants, task.facts))
         said[id(task)] = found["state"]
         of_agent[task.agent].append(task)
         if found["state"] == "bound":

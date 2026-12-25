@@ -226,12 +226,15 @@ class ObservedModelRepository(BaseRepository):
         return await self._write(owner, current, {**row, "removed": True}, _utc(at))
 
     async def rename(self, namespace: str, old_id: str, new_id: str, *, at: datetime) -> None:
-        """Keep the old name pointing at the model's new one."""
+        """Keep the old name pointing at the model's new one, and only at that."""
         at = _utc(at)
-        rows = await self._all({"tenant_id": _PLATFORM, "namespace": namespace, "external_id": old_id})
-        await self._write(_PLATFORM, self._latest(rows).get((old_id, new_id)), {
-            "namespace": namespace, "external_id": old_id, "listed_namespace": namespace,
-            "listed_model": new_id, "removed": False}, at)
+        latest = self._latest(await self._all({"tenant_id": _PLATFORM, "namespace": namespace, "external_id": old_id}))
+        for target in {target for _, target in latest if target is not None} | {new_id}:
+            row = latest.get((old_id, target))
+            if target == new_id or row["listed_namespace"] == namespace and not row["removed"]:
+                await self._write(_PLATFORM, row, {
+                    "namespace": namespace, "external_id": old_id, "listed_namespace": namespace,
+                    "listed_model": target, "removed": target != new_id}, at)
         await self.remove(namespace, old_id, at=at)
 
     async def lookup(self, namespace: str, external_id: str, *, at: datetime,

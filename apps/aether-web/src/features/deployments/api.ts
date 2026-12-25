@@ -42,6 +42,13 @@ export const agentDeploymentSchema = z.object({
   required_consent_purposes: z.array(z.string()),
   capability_scopes: z.array(z.string()),
   authorized_execution_countries: z.array(z.string()).optional(),
+  authorized_operating_window: z
+    .object({
+      timezone: z.string(),
+      ranges: z.array(z.object({ days: z.array(z.string()), start: z.string(), end: z.string() })),
+    })
+    .nullable()
+    .optional(),
   event_count_24h: z.number(),
   accepted_count_24h: z.number(),
   rejected_count_24h: z.number(),

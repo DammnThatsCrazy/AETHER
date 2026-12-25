@@ -1065,6 +1065,73 @@ def signal_from_geo_lookup(
 AGENT_EXECUTION_TERRITORY_SOURCE = "geo.agent_execution_territory"
 
 
+AGENT_OPERATING_WINDOW_SOURCE = "agent.operating_window"
+AGENT_OPERATING_WINDOW_DIMENSION = "agentic"
+
+
+def signal_from_agent_operating_window(
+    *,
+    tenant_id: str,
+    agent_id: str,
+    deployment_id: str,
+    window: Optional[dict],
+    observed_at: Optional[datetime],
+    source_event_id: Optional[str] = None,
+) -> list[RiskSignal]:
+    """An agent that acted outside its deployment's declared operating hours.
+
+    No window declared, or no event time, yields ``[]``: nothing to judge.
+    Inside the window yields ``[]``. Outside it, the agent (never its
+    principal) gets one ``inferred`` agentic signal: a backlog or a manual
+    run can explain it, so it marks a deviation to review, not misuse.
+    """
+    from actions.agent.operating_window import normalize_operating_window, within_operating_window
+
+    if not (tenant_id and agent_id and deployment_id and observed_at is not None):
+        return []
+    try:
+        declared = normalize_operating_window(window)
+    except ValueError:
+        return []
+    if declared is None or within_operating_window(declared, observed_at):
+        return []
+    refs = [EvidenceRef(
+        id=_evidence_id(
+            "agent_operating_window", tenant_id=tenant_id, deployment_id=deployment_id,
+            window=declared,
+        ),
+        type="entity",
+        source=AGENT_OPERATING_WINDOW_SOURCE,
+        uri=f"store://agent_deployments/{deployment_id}",
+        observedAt=_as_observed_at(observed_at),
+    )]
+    event_identity: dict[str, str] = {}
+    if isinstance(source_event_id, str) and source_event_id.strip():
+        refs.append(EvidenceRef(
+            id=source_event_id.strip(), type="event", source="ingestion.sdk_event",
+            observedAt=_as_observed_at(observed_at),
+        ))
+        event_identity["source_event_id"] = source_event_id.strip()
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="agent_operating_window", tenant_id=tenant_id,
+                subject_kind="agent", subject_id=agent_id, deployment_id=deployment_id,
+                observed_at=_as_observed_at(observed_at) or "", **event_identity,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="agent",
+            subject_id=agent_id,
+            risk_dimension=AGENT_OPERATING_WINDOW_DIMENSION,
+            claim_state=EpistemicStatus.INFERRED,
+            evidence_refs=refs,
+            source=AGENT_OPERATING_WINDOW_SOURCE,
+            observed_at=observed_at,
+            score=None,
+        )
+    ]
+
+
 def signal_from_agent_execution_territory(
     *,
     tenant_id: str,
@@ -1556,6 +1623,8 @@ __all__ = [
     "signal_from_geo_lookup",
     "AGENT_EXECUTION_TERRITORY_SOURCE",
     "signal_from_agent_execution_territory",
+    "AGENT_OPERATING_WINDOW_SOURCE",
+    "signal_from_agent_operating_window",
     "signal_from_trust_vector",
     "signals_from_evidence_bundle",
     "signals_from_fraud_network_evidence",

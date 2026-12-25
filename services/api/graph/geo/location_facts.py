@@ -30,6 +30,7 @@ Coordinates never leave this store as a rendered value: geographic360 echoes a
 
 from __future__ import annotations
 
+import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
@@ -41,6 +42,13 @@ from shared.freshness.source_watermarks import advances_watermark
 LOCATION_FACT_ACTIVE = "active"
 LOCATION_FACT_REVOKED = "revoked"
 LOCATION_FACT_SUPERSEDED = "superseded"
+
+#: How many source observations a fact row keeps (``observation_ids``,
+#: newest last). A re-record replaces ``source_observation_id`` with the
+#: newer event, so these keep each earlier event's link to the place it was
+#: observed at. Producers suppress unchanged repeats for an hour, so this
+#: covers weeks of one place's observations.
+LOCATION_FACT_OBSERVATION_LIMIT = 500
 
 # Default actor stamped on an internal ``record`` (an ingestion authority, not a
 # data subject). The DSR erasure stamps its own actor/reason at revoke time.
@@ -99,6 +107,7 @@ class LocationFactRepository(BaseRepository):
             # from upstream observed_at and from the source's own schema.
             data["normalization_timestamp"] = now
         existing = await self.find_by_id(fact.location_id)
+        data["observation_ids"] = _merge_observations(existing, data.get("source_observation_id"))
         if existing is not None:
             for key in _LIFECYCLE_KEYS + _SUPERSESSION_KEYS:
                 data.setdefault(key, None)
@@ -108,6 +117,98 @@ class LocationFactRepository(BaseRepository):
             return await self.update(fact.location_id, data)
         data["first_recorded_at"] = now
         return await self.insert(fact.location_id, data)
+
+    async def link_observation(self, location_id: str, observation_id: str, *, tenant_id: str) -> bool:
+        """Append one more source observation to an active fact row's ``observation_ids``.
+
+        For an observation the producer did not re-record because it repeated
+        the stored place: the fact is unchanged, only the link is added. It is
+        one conditional write of ``observation_ids`` alone, guarded on the
+        tenant and the active lifecycle at write time, so a revocation (a DSR
+        erasure) that commits first is never overwritten by a stale snapshot.
+        Returns whether the active row now links the observation.
+        """
+        if not (location_id and observation_id and tenant_id):
+            return False
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(location_id)
+            if row is None or row.get("tenant_id") != tenant_id or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+                return False
+            row["observation_ids"] = _merge_observations(row, observation_id)
+            return True
+        await self._ensure_table()
+        # ``base``: the kept observations (or, for a row stored before they were
+        # kept, its one source observation). The new id is appended unless it is
+        # already there, and only the newest LOCATION_FACT_OBSERVATION_LIMIT stay.
+        status = await pool.execute(
+            f"""
+            WITH cur AS (
+                SELECT id, CASE
+                    WHEN jsonb_typeof(data->'observation_ids') = 'array' THEN data->'observation_ids'
+                    WHEN COALESCE(data->>'source_observation_id', '') <> ''
+                        THEN jsonb_build_array(data->>'source_observation_id')
+                    ELSE '[]'::jsonb END AS base
+                FROM {self.table_name}
+                WHERE id = $1 AND tenant_id = $2 AND data->>'lifecycle_state' = $4
+                FOR UPDATE
+            )
+            UPDATE {self.table_name} AS t
+            SET data = jsonb_set(t.data, '{{observation_ids}}', (
+                    SELECT COALESCE(jsonb_agg(e.v ORDER BY e.o), '[]'::jsonb)
+                    FROM jsonb_array_elements(
+                        CASE WHEN cur.base ? $3 THEN cur.base ELSE cur.base || to_jsonb($3::text) END
+                    ) WITH ORDINALITY AS e(v, o)
+                    WHERE e.o > jsonb_array_length(
+                        CASE WHEN cur.base ? $3 THEN cur.base ELSE cur.base || to_jsonb($3::text) END
+                    ) - $5
+                )),
+                updated_at = NOW()
+            FROM cur
+            WHERE t.id = cur.id AND t.data->>'lifecycle_state' = $4
+            """,
+            location_id, tenant_id, observation_id, LOCATION_FACT_ACTIVE, LOCATION_FACT_OBSERVATION_LIMIT,
+        )
+        return str(status).endswith(" 1")
+
+    async def facts_for_observation(
+        self,
+        tenant_id: str,
+        observation_id: str,
+        *,
+        limit: int = 10,
+    ) -> list[dict]:
+        """Location facts one source observation (an event) was recorded into.
+
+        Matches the row's current ``source_observation_id`` or any it kept in
+        ``observation_ids``, so a later observation of the same place does not
+        sever an earlier event's link. Active and superseded rows are returned
+        (a superseded place was still where the event happened); revoked rows
+        never are.
+        """
+        if not tenant_id or not observation_id:
+            return []
+        states = (LOCATION_FACT_ACTIVE, LOCATION_FACT_SUPERSEDED)
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [
+                row for row in self._store.values()
+                if row.get("tenant_id") == tenant_id
+                and row.get("lifecycle_state") in states
+                and (row.get("source_observation_id") == observation_id
+                     or observation_id in (row.get("observation_ids") or ()))
+            ]
+            rows.sort(key=lambda row: str(row.get("location_id", "")))
+            return rows[:limit]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT data FROM {self.table_name} "
+            "WHERE tenant_id = $1 AND data->>'lifecycle_state' = ANY($2::text[]) "
+            "AND (data->>'source_observation_id' = $3 OR data->'observation_ids' ? $3) "
+            "ORDER BY id ASC LIMIT $4",
+            tenant_id, list(states), observation_id, limit,
+        )
+        return [json.loads(row["data"]) for row in rows]
 
     async def supersede(
         self,
@@ -230,9 +331,25 @@ location_fact_repo = LocationFactRepository()
 
 __all__ = [
     "LOCATION_FACT_ACTIVE",
+    "LOCATION_FACT_OBSERVATION_LIMIT",
     "LOCATION_FACT_RECORD_ACTOR",
     "LOCATION_FACT_REVOKED",
     "LOCATION_FACT_SUPERSEDED",
     "LocationFactRepository",
     "location_fact_repo",
 ]
+
+
+def _merge_observations(existing: Optional[dict], observation_id: Any) -> list[str]:
+    """The row's kept source observations with ``observation_id`` appended."""
+    kept: list[str] = []
+    if isinstance(existing, dict):
+        prior = existing.get("observation_ids")
+        if isinstance(prior, list):
+            kept = [str(item) for item in prior if isinstance(item, str) and item]
+        elif isinstance(existing.get("source_observation_id"), str) and existing["source_observation_id"]:
+            kept = [existing["source_observation_id"]]
+    if isinstance(observation_id, str) and observation_id:
+        kept = [item for item in kept if item != observation_id] + [observation_id]
+    return kept[-LOCATION_FACT_OBSERVATION_LIMIT:]
+

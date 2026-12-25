@@ -380,6 +380,13 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     from tenancy.surfaces.projection import analytics_surface_fields
 
     record.update(analytics_surface_fields(payload))
+    # Who acted, for whom, and whether a person or automation did it, from
+    # the server-validated deployment marker only (``shared.activity.actor``).
+    from shared.activity.actor import actor_block
+
+    record["actor"] = actor_block(payload, validated_marker=_validated_agent_deployment_marker(payload))
+    # Top level too, so a read filters by it in the query, before its limit.
+    record["automation"] = record["actor"]["automation"]
     return record
 
 
@@ -537,6 +544,9 @@ def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
     validated = {"deployment_id": deployment_id, "agent_id": agent_id}
     if marker.get("attested") is True:
         validated["attested"] = True
+    namespace = identifier("agent_source_namespace")
+    if namespace is not None:
+        validated["agent_source_namespace"] = namespace.lower()
     territory = marker.get("authorized_execution_countries")
     if isinstance(territory, list):
         codes = [
@@ -545,6 +555,16 @@ def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
         ]
         if codes:
             validated["authorized_execution_countries"] = codes
+    window = marker.get("authorized_operating_window")
+    if isinstance(window, dict):
+        from actions.agent.operating_window import normalize_operating_window
+
+        try:
+            normalized_window = normalize_operating_window(window)
+        except ValueError:
+            normalized_window = None
+        if normalized_window:
+            validated["authorized_operating_window"] = normalized_window
     return validated
 
 

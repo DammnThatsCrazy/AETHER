@@ -71,6 +71,7 @@ SOURCE_CONFIDENCE: dict[str, float] = {
     "context_capsule": 0.6,
     "commerce_address": 0.8,
     "declared_address": 0.9,
+    "agent_execution": 0.5,
 }
 
 # How long a fact of each role stays "fresh" after it was last seen (days).
@@ -255,8 +256,13 @@ async def record_location_fact(
     gateway: Any = None,
     policies: Optional[TenantLocationPolicyRepository] = None,
     consent_subject_ids: Optional[list[str]] = None,
+    agent_deployment_id: Optional[str] = None,
 ) -> LocationRecordOutcome:
     """Gate, coarsen, store, supersede and project one location observation.
+
+    ``agent_deployment_id``: for an agent subject recorded by the
+    ``agent_execution`` source, the validated deployment whose registration
+    stands in for consent (an agent is not a data subject).
 
     ``consent_subject_ids`` are extra identifiers the subject's ``location``
     consent may be recorded under (an SDK user id that resolves to the
@@ -272,14 +278,26 @@ async def record_location_fact(
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
     if source not in policy.enabled_sources:
         return LocationRecordOutcome(False, "source_not_enabled")
-    consent_ids = [subject_id, *[i for i in (consent_subject_ids or []) if i and i != subject_id]]
-    rights_ref = None
-    for cid in consent_ids:
-        rights_ref = await _consent_receipt(tenant_id, cid)
-        if rights_ref:
-            break
-    if not rights_ref:
-        return LocationRecordOutcome(False, "location_consent_missing")
+    from graph.geo.location_policy import SOURCE_AGENT_EXECUTION
+
+    if fact.subject_type == "agent" or source == SOURCE_AGENT_EXECUTION:
+        # A registered agent's execution place is infrastructure, not a
+        # person's location: no person's consent applies, and the right to
+        # record it is the tenant's own deployment registration. This path
+        # writes only agent subjects in the agent execution role.
+        if (fact.subject_type != "agent" or source != SOURCE_AGENT_EXECUTION
+                or fact.role != "agent_execution_region" or not agent_deployment_id):
+            return LocationRecordOutcome(False, "agent_location_not_authorized")
+        rights_ref = f"agent_deployment:{agent_deployment_id}"
+    else:
+        consent_ids = [subject_id, *[i for i in (consent_subject_ids or []) if i and i != subject_id]]
+        rights_ref = None
+        for cid in consent_ids:
+            rights_ref = await _consent_receipt(tenant_id, cid)
+            if rights_ref:
+                break
+        if not rights_ref:
+            return LocationRecordOutcome(False, "location_consent_missing")
     fact = fact.model_copy(update={
         "confidence": fact.confidence if fact.confidence is not None else SOURCE_CONFIDENCE.get(source),
         "observation_semantics": fact.observation_semantics or OBSERVATION_SEMANTICS.get(fact.role),
