@@ -254,3 +254,40 @@ async def test_a_delegation_is_matched_in_the_subjects_own_namespace():
     # The same id in another namespace is not what the principal delegated.
     entity = await _run("entity")
     assert entity["unmet"] == ["current_delegation"]
+
+
+@pytest.mark.asyncio
+async def test_a_caller_cannot_relax_a_consequential_preset(monkeypatch):
+    """schedule_outreach with consequential=false and denied consent is still ineligible."""
+    from shared.intelligence_projections import action_eligibility, action_requirements, routes
+
+    async def _frame(body, request):
+        return {"slots": [], "surfaceId": "profile360", "state": "ready",
+                "policyDisposition": {"state": "allowed"}}
+
+    seen = {}
+
+    def _eligible(frame, **kwargs):
+        seen.update(kwargs)
+        return {"action": kwargs["action"], "eligible": not kwargs["consequential"], "verdict": "use"}
+
+    monkeypatch.setattr(routes, "_compose_governed_frame", _frame)
+    monkeypatch.setattr(action_eligibility, "evaluate_action_eligibility", _eligible)
+    monkeypatch.setattr(action_requirements, "default_providers", lambda: _providers(consent=False, grants=[_grant()]))
+    monkeypatch.setattr(routes, "_tenant_id_for_read", lambda request: "t1")
+    actor = {"kind": "agent", "entityId": "agent-1", "principalEntityId": "person-1"}
+    body = routes.Experience360EligibilityBody(
+        surfaceId="profile360", subject={"kind": "entity", "id": "person-1"}, action="schedule_outreach",
+        consequential=False, actor=actor,
+    )
+    out = await routes.post_experience360_frame_eligibility(body, request=None)
+    assert seen["consequential"] is True
+    assert out["eligible"] is False and out["consequential_source"] == "action_preset"
+    assert "consent:marketing" in out["requirements"]["unmet"]
+    # A non-consequential preset may still be read as an investigation.
+    body = routes.Experience360EligibilityBody(
+        surfaceId="profile360", subject={"kind": "entity", "id": "person-1"}, action="flag_suspicious",
+        consequential=False, actor=actor,
+    )
+    out = await routes.post_experience360_frame_eligibility(body, request=None)
+    assert seen["consequential"] is False and out["eligible"] is True

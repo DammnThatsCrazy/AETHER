@@ -184,10 +184,19 @@ async def post_experience360_frame_eligibility(
         if set(body.actionSlotIds) - known:
             raise HTTPException(status_code=422, detail="action names an unknown 360 slot")
     frame = await _compose_governed_frame(body, request)
+    from shared.intelligence_projections.action_requirements import ACTION_PRESETS
+
+    # A known action's own classification is the floor: a caller may treat an
+    # action as consequential, never relax one the preset calls consequential
+    # (outreach without consent must not read as eligible).
+    preset = ACTION_PRESETS.get(str(body.action)) or {}
+    consequential = bool(body.consequential) or bool(preset.get("consequential"))
     decision = evaluate_action_eligibility(
         frame, action=body.action, required_slot_ids=body.actionSlotIds,
-        consequential=body.consequential,
+        consequential=consequential,
     )
+    if consequential and not body.consequential:
+        decision["consequential_source"] = "action_preset"
     # Usable data is not enough: the action's own prerequisites (timezone,
     # consent, the principal's delegation in force now) are checked too.
     from shared.intelligence_projections.action_requirements import (
@@ -218,7 +227,7 @@ async def post_experience360_frame_eligibility(
         )
         requirements["evaluated"] = True
     decision["requirements"] = requirements
-    if body.consequential and not requirements["met"]:
+    if consequential and not requirements["met"]:
         decision["eligible"] = False
     return decision
 
