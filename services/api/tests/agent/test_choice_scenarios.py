@@ -207,6 +207,23 @@ def test_s03_a_claim_of_a_free_choice_does_not_outweigh_a_refusal():
     assert rate(facts, "b")["denominator"] == 0
 
 
+@pytest.mark.parametrize("about", ["a", None])
+def test_s03_a_refusal_after_the_choice_does_not_rewrite_what_could_be_chosen(about):
+    target = {"candidate_ref": about} if about else {}
+    late = fact("late-no", "agent_policy_evaluated", 30, run="r3", decision_ref="d", policy_decision="deny", **target)
+    facts = [*three_runs(), late]
+    assert basis(facts, "r3") == basis(three_runs(), "r3")
+    assert rate(facts, "b") == rate(three_runs(), "b")
+
+
+@pytest.mark.parametrize("deployment, checker, confirmed", [
+    ("d1", "child", False), ("d1", "bot/child", False), ("d1", "bot", True), ("d1", "shop", True), (None, "child", True)])
+def test_a_sub_agent_cannot_confirm_its_own_work_under_its_short_name(deployment, checker, confirmed):
+    done = dataclasses.replace(fact("ok", "agent_execution_succeeded", 9, run="r3", decision_ref="d", candidate_ref="b"),
+                               agent_ref="bot/child", deployment_id=deployment, attributes={"verifiedBy": checker})
+    assert (done.other_checker is not None) is confirmed
+
+
 def test_s04_incomplete_evidence_shows_what_was_seen_and_withholds_the_rate():
     started = [opened("r1"), *listed("r1", "a", "b")]
     unproven = [opened("r2"), *listed("r2", "a", "b", proven=False), picked("r2", "a", **FREE), closed("r2")]

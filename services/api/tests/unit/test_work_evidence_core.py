@@ -444,6 +444,14 @@ def test_a_case_tool_verdict_after_evaluation_reaches_the_scorecard_and_csv():
     assert record["review_verdict"] == "accepted" and record["review_source"] == "case_tool"
 
 
+def test_a_case_nobody_ever_reported_about_is_not_left_open_for_ever():
+    svc = _seeded(World())
+    opened = run(svc.cases.list_all(TENANT))[0]["opened_at"]
+    assert opened.startswith("2026-12-01")
+    states = [run(svc.scorecard(TENANT, as_of=day))["durable"]["cases"][0]["state"] for day in ("2026-12-14T00:00:00Z", "2026-12-20T00:00:00Z")]
+    assert states == ["open", "not_accepted"]
+
+
 def test_actions_replayed_after_evaluation_reach_the_scope_gates():
     w = World()
     svc = _seeded(w)

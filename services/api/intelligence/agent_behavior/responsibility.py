@@ -252,8 +252,8 @@ def observed_influence(facts: Iterable[AgentFact]) -> list[InfluenceEdge]:
             add(f"policy:{f.policy_id}" if f.policy_id else "policy:unidentified", f.agent_ref, "blocked", "observed", f.event_id)
         elif f.event_type == "agent_action_selected" and f.attr("recommendedBy", "recommended_by"):
             add(f.attr("recommendedBy", "recommended_by"), f.agent_ref, "recommended", "declared", f.event_id)
-        elif f.event_type in {"agent_execution_succeeded"} and f.attr("verifiedBy", "verified_by"):
-            add(f.attr("verifiedBy", "verified_by"), f.agent_ref, "verified", "declared", f.event_id)
+        elif f.event_type in {"agent_execution_succeeded"} and f.other_checker:
+            add(f.other_checker, f.agent_ref, "verified", "declared", f.event_id)
     return list(edges.values())
 
 
