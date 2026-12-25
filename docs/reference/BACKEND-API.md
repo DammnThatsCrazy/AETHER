@@ -1937,6 +1937,7 @@ credential slot must be ACTIVE, entitlement must approve).
 | GET | `/v1/intelligence/entity/{id}/cluster` | Identity cluster via graph relationships |
 | GET | `/v1/intelligence/alerts` | Anomaly alerts from Gold tier |
 | GET | `/v1/intelligence/wallet/{address}/profile` | Full wallet intelligence profile |
+| GET | `/v1/intelligence/agent-intelligence?window=30d` | Runs of the workspace's agents, with their success, escalation and override rates. A rate is null without runs, and cost per outcome is null without a success. `truncated` when older runs in the window were not counted. A window that is not a number of days is `400` |
 | GET | `/v1/intelligence/commerce/lifecycle/{challenge_id}` | Full payment lifecycle trace: requirement → policy → approval → settlement → entitlement (`x402:read`) |
 
 **Permissions:** `read` for intelligence endpoints; `x402:read` for commerce lifecycle trace.
@@ -5815,6 +5816,21 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 - `causal_claim` is always `counterfactual_estimate`. The period, the limit on facts and the errors are those of Ghost Market. A change without what it needs, or with something it does not take, is `422 change_incomplete`. Imported sessions are not replayed: their files hold no rules.
 - A saved question holds no user ID. No answer names a person. Everything is reported by agents and not verified.
 
+#### Patterns
+
+`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only.
+
+| `about` | What it answers |
+| --- | --- |
+| `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`) and fulfilled |
+| `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests on later days, never retries |
+| `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
+| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off |
+| `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
+
+- Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.
+- `source_truncated` is true when not every fact was read; no rate is shown then. `503 grants_unavailable` when permissions could not be read.
+
 #### Leaderboard, Rewind and Echoes
 
 Behind the same `CHOICE360_ENABLED`. All four routes only read. No answer names, ranks or times a person, and none says why work was taken back.
@@ -5892,7 +5908,7 @@ Origin attribution (Workstream B; `docs/architecture/ORIGIN-ATTRIBUTION.md`) mou
 | `GET` | `/account-mappings` | admin | Lists the tenant's account mappings. |
 | `DELETE` | `/account-mappings/{mapping_ref}` | admin | Revokes a mapping (audited as `origin.account_mapping.revoked`); `404` when it does not exist. Initiations that named it stop binding a person on the next read. |
 | `GET` | `/requests/{request_ref}/explain` | read | One request's origin chain (by request ID, which may contain `/`, entry record ID or receipt ID): `hops`, `effects`, `summary` and `gaps` (`dangling_ref`, `cycle`, `hop_limit`, `read_budget`, `candidates_truncated`), each field with its own state (`confirmed`, `reported`, `candidate`, `conflicting`, `unknown`, `withheld`). At most 64 hops and 2,000 store reads. Records at the same hop that disagree on the user or caller make that field `conflicting`. `404` when nothing in this workspace matches. The user (mapped or claimed) is withheld from non-admins. |
-| `GET` | `/coverage` | read | Per-hop state counts for `from`/`to` (default 7 days, at most 31; a bad window is `422`), plus `no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed`, `chains_truncated` and `unknown_labels`; hops a truncated chain never reached count as `unresolved`, not `missing`. Resolves at most 5,000 entries and 250,000 store reads, and sets `sampled` beyond either. |
+| `GET` | `/coverage` | read | Per-hop state counts for `from`/`to` (default 7 days, at most 31; a bad window is `422`), plus `no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed`, `chains_truncated` and `unknown_labels`; hops a truncated chain never reached count as `unresolved`, not `missing`. Resolves at most 5,000 entries and 250,000 store reads, and sets `sampled` beyond either. `reporting` says whether origins still arrive while agents work: `reporting`, `quiet` (no work either), `silent` (work, and no origin at all), `stopped` or `unknown` (the work could not be read, so its count is null). |
 
 Every allowed, recorded Access Kit call returns an `X-Aether-Origin-Receipt` header (exposed through CORS) bound to the authenticated principal by a keyed fingerprint, and records its receipt ID on the audit row. The Access Kit names the two origin reads as query capabilities, `origins.explain.read` and `origins.coverage.read`, valid for delegated MCP OAuth tokens; recording origins and declaring account mappings are refused for CLI- or MCP-marked calls (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 

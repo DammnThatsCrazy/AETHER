@@ -357,6 +357,11 @@ A repeated delivery stores nothing new, but it does retry the graph
 projection of every linked verdict for that observation whose checkpoint is
 incomplete, so a transient graph outage does not lose a proven link.
 
+Neither needs a second delivery. A repair pass in the `maintenance` role
+(`actions/agent_correlation/repair.py`) finishes observations that were saved but not
+joined, and links not yet written to the graph. A link that keeps failing is set aside
+as `dead_letter`, which the `AgentCorrelationLinkSetAside` alert reports.
+
 The chain view lists, for each role, a gap message when no observation of that
 role is linked. An answer never implies coverage it does not have.
 

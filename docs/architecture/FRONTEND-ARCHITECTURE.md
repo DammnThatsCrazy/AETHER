@@ -372,6 +372,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=weather[&kind=&name=&version=] → Agent Weather: what agents' tasks shared
 /explore?view=worlds[&change=…|&recipe=…] → Parallel Worlds: past decisions with one rule changed
 /explore?view=leaderboard[&from=&to=]  → Agent leaderboard: whose accepted work held
+/explore?view=choices[&about=]           → Agent patterns: choices, instructions, corrections, shared causes, commitments
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -504,6 +505,11 @@ says that the choice between them is unknown. What could not be replayed is alwa
 counted. An estimate stays locked, with both scores, until it beats the simple guess.
 An account that may write can save the question and delete it. It is reached from Choice
 360, from a rule in Ghost Market and from the agent city.
+
+Agent patterns (`features/agent-patterns`, `/explore?view=choices`) answers one of five
+questions at a time (`about`): how options were selected and replaced, what standing
+instructions did, which work relied on a corrected version, what many tasks share, and
+how work agreed with somebody outside went. A withheld rate says why it is withheld.
 
 The agent leaderboard (`features/agent-leaderboard`, `/explore?view=leaderboard`) draws
 each ranked agent's share of accepted work that held as a mark within its range, with a

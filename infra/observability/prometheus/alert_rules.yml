@@ -848,3 +848,44 @@ groups:
         annotations:
           summary: "Agent contacted a peer outside its declared run tree"
           description: "Tenant {{ $labels.tenant_id }}: {{ $value }} off-roster agent contact(s) in 15m. Review the contact assessments in the latest agent communication analysis; the contact is not blocked."
+
+  # Agent attribution: work that stopped part way or stopped being reported.
+  - name: aether_agent_attribution
+    rules:
+      - alert: AgentCorrelationLinkSetAside
+        expr: max(agent_correlation_repair_links_set_aside) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "A proven agent link could not be written to the graph"
+          description: "{{ $value }} link(s) failed 12 repairs in the last pass and were set aside as dead_letter. Check the graph store, then reset them."
+      - alert: AgentCorrelationRecordsWaiting
+        expr: min_over_time(agent_correlation_repair_records_waiting[2h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "Agent records have waited two hours to be joined"
+          description: "{{ $value }} record(s) are saved but not joined. The maintenance role may have no AGENT_CORRELATION_TOKEN_KEYS."
+      - alert: AgentBehaviorDaysPending
+        expr: min_over_time(agent_behavior_job_missed_days_pending[3d]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "Daily agent behavior is not catching up"
+          description: "{{ $value }} agent day(s) have been unfilled through three days of passes."
+      # Counted when someone opens origin coverage, so a workspace nobody looks at raises nothing.
+      - alert: AgentOriginReportsStopped
+        expr: sum by (state) (increase(agent_origin_reports_missing_total[1h])) > 0
+        for: 0m
+        labels:
+          severity: info
+          plane: agent_attribution
+        annotations:
+          summary: "Agents are working but their origins are not reported"
+          description: "Origin coverage read {{ $labels.state }}: tasks continue while no source says where the work came from."

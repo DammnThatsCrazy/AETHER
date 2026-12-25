@@ -168,6 +168,10 @@ and shows every count beside them. "What happened afterwards" on a decision
 `/v1/choice360/echoes` when asked. The marked decision is the server's, and the client
 says that nobody knows whether another option would have worked.
 
+Agent patterns (`features/agent-patterns/`, `/explore?view=choices`) reads
+`/v1/choice360/patterns/{about}`. Every count, rate and reason for withholding one is the
+server's. The client puts them in words and says why a rate is withheld.
+
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The
 client counts the tasks that had started by the chosen moment and how each stood then.

@@ -1465,6 +1465,7 @@ suites:
       "tests/unit/test_runtime_readiness_gate.py",
       "tests/unit/test_runtime_roles.py",
       "tests/unit/test_runtime_topology.py",
+      "tests/unit/test_agent_attribution_alerts.py",
       "tests/unit/test_agent_fact_readers.py",
       "tests/unit/test_service_classification.py",
       "tests/unit/test_settings_flags.py",
