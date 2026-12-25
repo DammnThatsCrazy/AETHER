@@ -317,6 +317,13 @@ async def location_fact_recorder(event: Any) -> None:
         await record_network_egress(payload, tenant_id)
     except Exception as exc:  # noqa: BLE001 - location never fails ingestion
         logger.warning("location fact recording failed: %s", type(exc).__name__)
+    if isinstance(payload.get("validated_agent_deployment"), dict):
+        # A registered agent's own network place is infrastructure, not a
+        # person's location, so the person's location policy and consent do
+        # not gate it: it is compared with the deployment's declared territory.
+        from intelligence.risk360.assessment_producer import assess_agent_execution_territory
+
+        await assess_agent_execution_territory(tenant_id=tenant_id, payload=payload)
 
 
 # ── Commerce and declared addresses ─────────────────────────────────────────
