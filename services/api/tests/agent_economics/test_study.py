@@ -287,3 +287,8 @@ def test_the_command_registers_scores_and_refuses(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["state"] == "insufficient_evidence"
     assert study.main(["score", str(protocol), str(cases), "--digest", "sha256:0"]) == 1
     assert "protocol_not_registered" in capsys.readouterr().out
+
+
+def test_a_cohort_cannot_take_the_name_of_the_total():
+    with pytest.raises(ValueError, match="all"):
+        protocol(cohorts=("all", "human"))

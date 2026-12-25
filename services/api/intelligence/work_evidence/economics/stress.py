@@ -9,7 +9,6 @@ gap, so a scenario cannot turn ``unknown`` into an answer.
 """
 from __future__ import annotations
 
-from bisect import bisect_left
 from collections import Counter
 from dataclasses import replace
 from typing import Any, Iterable, Mapping, Optional
@@ -184,10 +183,14 @@ def _break_point(cut: Cut, keys: frozenset[str], period: Mapping[str, Any]) -> d
 
     # Rounding up can only bring this bound closer, so the answer is at or below it.
     bound = (earned - spent) * 100 // spent + 1
+    low, high = 1, bound
+    while low < high:  # the bound can be larger than a list index, so this does not use bisect
+        middle = (low + high) // 2
+        low, high = (low, middle) if short(middle) else (middle + 1, high)
     drop = next(p for p in range(1, 101) if sum(_scale(v, -p, up=False) for v in sales)
                 - sum(_scale(v, -p, up=True) for v in refunds) < spent)
     return {**head, "receipts_drop_percent": drop,
-            "cost_rise_percent": bisect_left(range(1, bound + 1), True, key=short) + 1, "reason": None}
+            "cost_rise_percent": low, "reason": None}
 
 
 __all__ = ["ERRORS", "LABEL", "MAX_SHOCKS", "ROUNDING", "stress"]

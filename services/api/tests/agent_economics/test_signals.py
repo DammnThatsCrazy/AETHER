@@ -185,3 +185,11 @@ def test_equal_charges_written_with_other_decimals_are_still_equal():
     one, two = hire("one"), hire("two", at=day(11))
     wide = {**two["money"], "amount": two["money"]["amount"] + "00", "decimals": two["money"]["decimals"] + 2}
     assert kinds([mandate("ma", "a"), one, {**two, "money": wide}, order()]) == ["possible_duplicate_charge"]
+
+
+def test_a_bill_does_not_date_the_action_behind_it():
+    reports = [{**hire(stage=stage, at=day(at)), "record_id": stage, "source_ref": stage}
+               for stage, at in (("billed", 10), ("settled", 20))]
+    assert kinds([REVOKED, *reports, order(ordered_at=day(7), delivered_at=day(9))]) == []
+    [found] = seen([REVOKED, *reports])
+    assert found["state"] == "pending_settlement"

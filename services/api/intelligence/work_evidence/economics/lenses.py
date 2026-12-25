@@ -107,7 +107,7 @@ def _who_paid(cut: Cut, keys: frozenset[str]) -> list[dict[str, Any]]:
             total.update(probe(cut, lines, keys, i).totals)
         unvalued: Counter[tuple[str, int]] = Counter()
         for x in lines:
-            if x.value is None and x.period in cut.periods and x.record.stage in ("collected", "settled"):
+            if x.value is None and x.period_for(keys) in cut.periods and x.record.stage in ("collected", "settled"):
                 unvalued[native(x)] += x.record.money.units * (-1 if x.record.line_kind == "refund" else 1)
         net = total["independent"] + total["related"] + total["unknown"] + total["contract_income"]
         if any((net, total["refunded"], total["unproven"], unvalued)):
@@ -254,14 +254,14 @@ def _no_order(cut: Cut, keys: frozenset[str], now: datetime) -> dict[str, Any]:
     for line in (part for x in cut.lines for part in shares(x, cut.unit, cut.decimals)):
         row = line.record
         if (row.line_kind, row.stage) not in (("sale", "collected"), ("hire", "settled")) or payee(line) not in keys \
-                or line.at > now or (row.line_kind == "hire" and row.mandate in keys):
+                or line.moved_at > now or (row.line_kind == "hire" and row.mandate in keys):
             continue
         order = cut.engagements.get(row.order or "")
         reason = ("no_order" if not row.order else "order_not_recorded" if order is None
                   else "order_names_another_supplier" if order.supplier != payee(line) else None)
         if reason is None:
             continue
-        rows.append({"operation": line.operation, "order": row.order, "reason": reason, "at": iso(line.at),
+        rows.append({"operation": line.operation, "order": row.order, "reason": reason, "at": iso(line.moved_at),
                      "payer": row.payer or row.mandate, "money": row.money.model_dump(),
                      "value": None if line.value is None else str(line.value), "verification": row.verification})
         total += line.value or 0 if line.proven else 0

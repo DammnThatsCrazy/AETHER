@@ -5,6 +5,7 @@ import pytest
 
 from intelligence.work_evidence.economics import engine, synthetic
 from intelligence.work_evidence.economics.contracts import parse_record
+from intelligence.work_evidence.economics.explain import explain
 from intelligence.work_evidence.economy import project as experiment
 from intelligence.work_evidence.economy_demo import CASES, scenario
 
@@ -203,3 +204,30 @@ def test_reports_that_disagree_on_a_rate_give_no_value_whichever_is_shown(ids):
 
     assert value("12000", "24000") is None
     assert value("12000", "12000") == value("12000", None) == 12000
+
+
+@pytest.mark.parametrize("verification", ["failed", "claimed"])
+def test_a_group_that_nothing_supports_joins_nobody(verification):
+    rows = [{**r, "verification": verification} if r["kind"] == "group" else r for r in raw()]
+    names = set(engine.scopes(cut_of(rows)))
+    assert "actor/atlas" not in names and not any(n.startswith("group/") for n in names)
+
+
+def test_paying_a_bill_late_moves_the_suppliers_income_and_not_the_buyers_expense():
+    rows = raw()
+    hire = next(r for r in rows if r.get("line_kind") == "hire" and r["mandate"] == "desk")
+    paid = {**hire, "record_id": "paid-late", "source_ref": "paid-late", "stage": "settled", "at": synthetic.day(45)}
+    owed = [{**r, "stage": "billed"} if r is hire else r for r in rows]
+    supplier = f"mandate/{hire['supplier']}"
+
+    def read(given):
+        views = engine.project(cut_of(given), ["mandate/desk", supplier, synthetic.GROUP])["views"]
+        return {n: [(p["spend"], p["contract_income"]) for p in v["periods"]] for n, v in views.items()}
+
+    before, after = read(owed), read([*owed, paid])
+    assert after["mandate/desk"] == before["mandate/desk"]
+    assert after[synthetic.GROUP] == before[synthetic.GROUP]
+    income = [int(b[1]) - int(a[1]) for a, b in zip(before[supplier], after[supplier])]
+    assert [i > 0 for i in income] == [False, True, False]
+    [counted] = [c for c in explain(cut_of([*owed, paid]), hire["operation"])["counted_in"] if c["scope"] == supplier]
+    assert counted["period"] == 1

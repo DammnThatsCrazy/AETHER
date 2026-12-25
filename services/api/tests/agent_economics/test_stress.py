@@ -140,3 +140,9 @@ def test_the_cut_given_is_left_alone():
     before = engine.project(cut)
     lab.stress(cut, GROUP, [{"kind": "lose_payer", "payer": "largest"}, {"kind": "sponsor_leaves"}, costs(100)])
     assert engine.project(cut) == before
+
+
+def test_a_break_point_can_be_larger_than_a_list_index():
+    rows = [{**r, "money": {**r["money"], "amount": str(10**30)}} if r.get("line_kind") == "sale" else r for r in raw()]
+    point = run([], rows=rows)["break_points"][0]
+    assert point["reason"] is None and point["cost_rise_percent"] > 10**20

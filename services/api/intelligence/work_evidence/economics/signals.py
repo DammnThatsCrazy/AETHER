@@ -130,10 +130,10 @@ def _after_revocation(cut: Cut, lines: list[CutLine]) -> list[dict[str, Any]]:
         if revoked is None or line.at <= revoked[0]:
             continue
         order = _order(cut, line)
-        # A settlement can come long after the action. Only the time a cost arose, or the hire's order, dates it.
-        arose = row.stage == "incurred" or line.at != parse_time(row.at, "at")
-        acted = (line.at if arose else parse_time(order.ordered_at, "ordered_at")
-                 if order and row.line_kind == "hire" else None)
+        # A bill or a settlement can come long after the action. Only the time a cost arose, or the hire's order, dates it.
+        arose = row.stage == "incurred" or line.at != line.moved_at
+        acted = ((parse_time(order.ordered_at, "ordered_at") if order else None) if row.line_kind == "hire"
+                 else line.at if arose else None)
         if acted is not None and acted <= revoked[0]:
             continue
         ended = f"The permission ended at {iso(revoked[0])}."
@@ -194,7 +194,8 @@ def _undelivered(cut: Cut, lines: list[CutLine], now: datetime,
     undone = _refunded(lines)
     for line in lines:
         row = line.record  # a cost on an order is what it took to fill it, not the price paid for it
-        if row.line_kind in ("hire", "sale") and row.stage in _FINAL and line.operation not in undone:
+        if row.line_kind in ("hire", "sale") and row.stage in _FINAL and line.moved_at <= now \
+                and line.operation not in undone:
             for order in orders_of(row):
                 paid[order].append(line)
     out = []
@@ -213,11 +214,11 @@ def _undelivered(cut: Cut, lines: list[CutLine], now: datetime,
         subject: dict[str, Any] = {"operation": line.operation, "order": key, "mandate": line.record.mandate,
                    "account_ref": line.record.account_ref, "source_system": order.source_system}
         if current:
-            out.append(_signal("paid_not_delivered", max(due, line.at),
+            out.append(_signal("paid_not_delivered", max(due, line.moved_at),
                                f"Delivery was due at {iso(due)}. The payment is final and no delivery is recorded.",
                                evidence, ["A delivery record from the supplier or the buyer."], **subject))
         else:
-            out.append(_signal("coverage_loss", max(due, line.at),
+            out.append(_signal("coverage_loss", max(due, line.moved_at),
                                f"Delivery was due at {iso(due)}. The source that would report it is not known to be "
                                "working, so this may be a missing record.",
                                evidence, [f"A working feed from {order.source_system} since the deadline."], **subject))

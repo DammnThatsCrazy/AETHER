@@ -58,7 +58,8 @@ class _Period:
     def __init__(self, cut: Cut, keys: frozenset[str], period: int) -> None:
         self.whole, self.keys, self.period = cut, keys, period
         self.known = cut.by_operation()
-        self.touching = [x for x in cut.lines if x.period == period and {x.record.mandate, x.record.supplier} & keys]
+        self.touching = [x for x in cut.lines
+                         if {x.record.mandate, x.record.supplier} & keys and x.period_for(keys) == period]
         wanted = {y.operation for x in self.touching for y in with_original(x, self.known)}
         # A smaller cut with the same reading: a refund still needs its sale.
         self.cut = replace(cut, lines=tuple(x for x in cut.lines if x.operation in wanted), inputs_digest="",

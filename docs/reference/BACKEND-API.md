@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
   "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:64ab013fd0feb7c8de2ed59f412e84158efdb291d4dabfff9c8b385f10bb0753"
+  "services/api/intelligence/": "sha256:5eaafe173fb9ed4d493b0a420d925ea53e00e536db4d7f2b72abaf30bcfa8ceb"
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
@@ -5243,7 +5243,7 @@ on every reading, including one for an earlier `known_at` and a kept result.
 | Method | Path | Authorization and behavior |
 |---|---|---|
 | GET | `/v1/work-evidence/economics/reference` | `analytics`. Record kinds, gap codes, samples and what each payment standard can and cannot show |
-| GET | `/v1/work-evidence/economics/overview` | `analytics`. Every scope by period: money by source, costs by kind, the answer and its gaps |
+| GET | `/v1/work-evidence/economics/overview` | `analytics`. Every scope by period: money by source, costs by kind, the answer and its gaps. A hire is the buyer's expense when it is billed and the supplier's income when it is paid. A group is read only when a provider reported or verified its record |
 | GET | `/v1/work-evidence/economics/lenses/{operator\|seller\|buyer\|platform}?scope=` | `analytics`. One scope for a team that runs agents, a seller, a buyer, or a wallet platform. `operator` has the earned cost ratio and a stricter checklist. `platform` names permissions that ended and are still open on an account |
 | GET | `/v1/work-evidence/economics/explain?operation=` | `analytics`. The trail behind one amount: authority, account, order, payer, reports, refunds and who chose it |
 | GET | `/v1/work-evidence/economics/next-evidence?scope=` | `analytics`. The missing records that would settle the most, each with what every answer would lead to |

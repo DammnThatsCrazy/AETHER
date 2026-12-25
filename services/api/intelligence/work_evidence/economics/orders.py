@@ -189,7 +189,7 @@ def by_order(cut: Cut, until: Optional[datetime] = None) -> Iterator[tuple[CutLi
     split: dict[str, list[CutLine]] = defaultdict(list)
     for line in cut.lines:
         sale = line if line.record.line_kind == "hire" else sale_of(line, known)
-        if sale is None or (until and line.at > until):
+        if sale is None or (until and line.moved_at > until):
             continue
         if not sale.record.allocations:
             yield line, sale, True

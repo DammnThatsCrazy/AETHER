@@ -153,7 +153,7 @@ def accounts(cut: Cut, *, at: datetime) -> list[dict[str, Any]]:
         links[(link.account_ref, link.network)].append(link)
     used: dict[str, list[str]] = defaultdict(list)
     for line in cut.lines:
-        if line.record.account_ref and line.at <= at:
+        if line.record.account_ref and line.moved_at <= at:
             used[line.record.account_ref].append(line.operation)
     seen = set(used) | {b.account_ref for b in cut.balances if parse_time(b.at, "at") <= at}
     linked = {ref for ref, _ in links}

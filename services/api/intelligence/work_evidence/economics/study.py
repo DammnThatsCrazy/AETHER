@@ -22,7 +22,7 @@ from pathlib import Path
 from statistics import NormalDist
 from typing import Any, Callable, Iterable, Literal, Mapping, Optional, Sequence, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..contracts import iso, parse_time, sha256_digest
 from . import engine, synthetic
@@ -72,6 +72,13 @@ class Protocol(BaseModel):
     maximum_abstention: float = Field(default=0.9, ge=0, le=1)
     asset: Ref = "USD"
     decimals: int = Field(default=2, ge=0, le=36)
+
+    @field_validator("cohorts")
+    @classmethod
+    def _cohorts(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if "all" in value:
+            raise ValueError('a cohort cannot be called "all": that name holds the result for every cohort together')
+        return value
 
     @model_validator(mode="before")
     @classmethod

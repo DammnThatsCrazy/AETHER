@@ -124,7 +124,7 @@ def explain(cut: Cut, operation: str, *, records: Iterable[Any] = ()) -> dict[st
     counts, counted_in = _counts(cut, line, known, aside)
     if line and line.value is None and row and row.stage != "denied":
         trail.missing.append("sourced_rate")
-    if line and line.period not in cut.periods:
+    if line and not {line.period, line.paid_in} & set(cut.periods):
         trail.missing.append("outside_period")
     return {
         "operation": operation, "kind": row.line_kind if row else None, "stage": row.stage if row else None,
@@ -352,8 +352,8 @@ def _effect(cut: Cut, line: CutLine, known: Mapping[str, CutLine], keys: frozens
     def named(t: Tally) -> dict[str, int]:
         return {**t.totals, "cost": sum(t.costs.values())}
 
-    lines = with_original(line, known)
-    after, before = named(probe(cut, lines, keys, line.period)), named(probe(cut, lines[:-1], keys, line.period))
+    lines, period = with_original(line, known), line.period_for(keys)
+    after, before = named(probe(cut, lines, keys, period)), named(probe(cut, lines[:-1], keys, period))
     change = {k: v - before.get(k, 0) for k, v in after.items()}
     return {k: v for k, v in change.items() if v}
 
@@ -365,7 +365,10 @@ def _counts(cut: Cut, line: Optional[CutLine], known: Mapping[str, CutLine],
     for name, keys in scopes(cut).items():
         if any(q["mandate"] in keys or q["supplier"] in keys for q in aside):
             where["set_aside"].append(name)
-        if line is None or line.period not in cut.periods or not keys & {line.record.mandate, line.record.supplier}:
+        if line is None or not keys & {line.record.mandate, line.record.supplier}:
+            continue
+        period = line.period_for(keys)
+        if period not in cut.periods:
             continue
         effect = _effect(cut, line, known, keys)
         if line.value is None and line.record.stage != "denied":
@@ -373,8 +376,8 @@ def _counts(cut: Cut, line: Optional[CutLine], known: Mapping[str, CutLine],
         for kind in effect:
             where[kind].append(name)
         if effect:
-            counted.append({"scope": name, "period": line.period, "start": iso(cut.bounds[line.period]),
-                            "end": iso(cut.bounds[line.period + 1]),
+            counted.append({"scope": name, "period": period, "start": iso(cut.bounds[period]),
+                            "end": iso(cut.bounds[period + 1]),
                             "amounts": {k: str(v) for k, v in sorted(effect.items())}})
     return ([{"as": kind, "text": text, "scopes": where[kind]} for kind, text in COUNTS_AS.items() if kind in where],
             counted)

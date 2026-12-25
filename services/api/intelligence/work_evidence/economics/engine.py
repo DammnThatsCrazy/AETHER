@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Collection, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time, sha256_digest
 from .contracts import (
@@ -56,6 +56,7 @@ class CutLine:
     at: datetime
     value: Optional[int]  # None when the amount has no value in the cut's unit
     reports: tuple[str, ...]  # every record that reported this operation, corroborating ones included
+    paid_in: Optional[int] = None  # the period of the report shown, when it is not ``period``
 
     @property
     def operation(self) -> str:
@@ -64,6 +65,16 @@ class CutLine:
     @property
     def proven(self) -> bool:
         return self.record.verification in SUPPORTED
+
+    @property
+    def moved_at(self) -> datetime:
+        """When the stage shown was reached: for a paid bill, the payment and not the bill."""
+        return parse_time(self.record.at, "at")
+
+    def period_for(self, keys: Collection[str]) -> int:
+        """A bill is the buyer's expense when it is owed, and the supplier's income when it is paid."""
+        earning = self.record.line_kind == "hire" and self.record.mandate not in keys
+        return self.paid_in if earning and self.paid_in is not None else self.period
 
 
 @dataclass(frozen=True)
@@ -303,12 +314,13 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
             continue
         best = settled
         # An expense belongs to the period it was incurred in, whenever it was paid.
-        first = min((x for x in reports if x.stage in ("incurred", best.stage)),
+        first = min((x for x in reports if x.stage in ("incurred", "billed", best.stage)),
                     key=lambda x: (_RANK[x.stage], parse_time(x.at, "at")))
-        at = parse_time((first if best.line_kind == "cost" else best).at, "at")
+        at = parse_time((first if best.line_kind in ("cost", "hire") else best).at, "at")
         counted += reports
         winners.append(CutLine(best, _period(at, bounds), at, value_in(best, unit, decimals),
-                               tuple(sorted(x.record_id for x in reports))))
+                               tuple(sorted(x.record_id for x in reports)),
+                               _period(parse_time(best.at, "at"), bounds)))
 
     lines = _check_refunds(winners, set_aside)
     relations = _relations(counted, mandates, {a.account_ref for a in of["account_link"] if a.actor_ref or a.mandate})
@@ -376,12 +388,12 @@ def scopes(cut: Cut) -> dict[str, frozenset[str]]:
     """Every scope that may be read, by name.
 
     An actor who works for two organizations gets one combined view only when an
-    authorized group covers both. Otherwise each organization is read alone.
+    supported group record covers both. Otherwise each organization is read alone.
     """
     out: dict[str, set[str]] = defaultdict(set)
     allowed: list[set[str]] = []
     for key, group in cut.groups.items():
-        if parse_time(group.valid_from, "from") > cut.bounds[0] or (
+        if group.verification not in SUPPORTED or parse_time(group.valid_from, "from") > cut.bounds[0] or (
                 group.valid_to and parse_time(group.valid_to, "to") < cut.end):
             continue
         allowed.append(set(group.organizations))
@@ -472,7 +484,7 @@ def tally(cut: Cut, keys: Iterable[str], period: int) -> Tally:
     for line in cut.lines:
         row = line.record
         buying, supplying = row.mandate in keys, row.supplier in keys
-        if line.period != period or not (buying or supplying):
+        if not (buying or supplying) or line.period_for(keys) != period:
             continue
         out.operations.append(line.operation)
         if row.stage == "denied":
