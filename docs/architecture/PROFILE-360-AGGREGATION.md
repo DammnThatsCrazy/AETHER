@@ -746,7 +746,8 @@ registry did not validate is `unknown`, with the claim under
 `deploymentId`, `version`, `provider`, `model`, `namespace`, `kind`) that
 pass the same filter as event properties (emails and IPs dropped, URLs cut
 to scheme, host and path), so the block never brings back what that filter
-removed. The timeline returns the block and counts by class (rows
+removed. The filter decides only what is stored: a claim it empties is still
+a claim, and the event stays `unknown`. The timeline returns the block and counts by class (rows
 from before it existed are `not_recorded`). Its `automation=` filter is
 matched in the event query, on the class ingestion also stores at the top
 of the event row, so `limit` counts only matching events. Session rollups

@@ -144,3 +144,14 @@ def test_a_client_agent_claim_keeps_only_safe_identity_fields():
     blob = repr(record)
     for leaked in ("a@b.com", "10.0.0.1", "203.0.113.9", "token=secret", "alice@example.com"):
         assert leaked not in blob
+
+
+def test_a_claim_the_filter_empties_still_keeps_the_event_unknown():
+    """Filtering decides what is stored, never whether an agent was claimed."""
+    for agent in ({"id": "alice@example.com"}, "alice@example.com"):
+        payload = {"event_type": "page", "user_id": "u1", "session_id": "s1", "context": {"agent": agent}}
+        block = actor_block(payload)
+        assert block["automation"] == "unknown"
+        assert block["basis"] == "unvalidated_agent_claim"
+        assert block["sourceReported"] == {"agent": {}}
+        assert "alice@example.com" not in repr(block)
