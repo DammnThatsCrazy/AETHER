@@ -22,10 +22,10 @@ FOLLOW_UP = timedelta(days=7)
 
 
 def rate(numerator: int, denominator: Optional[int], *, excluded: Optional[Counter] = None, withheld: Optional[str] = None,
-         **more: Any) -> dict[str, Any]:
+         nothing: str = "no_decision_qualifies", **more: Any) -> dict[str, Any]:
     """One measure. ``withheld`` says why there is no rate, though the counts stay visible."""
     if withheld is None and not denominator:
-        withheld = "no_decision_qualifies"
+        withheld = nothing
     return {"numerator": numerator, "denominator": denominator, "withheld": withheld,
             "rate": None if withheld else round(numerator / denominator, 4),      # type: ignore[operator]
             "excluded": dict(sorted((excluded or Counter()).items())), **more}
