@@ -239,6 +239,44 @@ async def test_more_windows_than_one_read_allows_are_all_deleted():
     assert await _left(repo) == 0
 
 
+@pytest.mark.asyncio
+async def test_a_delete_that_fails_midway_is_finished_by_the_next_one(monkeypatch):
+    repo, _ = await _store(201)
+    await _store(3, tenant="other")
+    real, done = BehaviorSnapshotRepository.delete, []
+
+    async def fails_at_the_hundredth(self, record_id):
+        if len(done) == 100:
+            raise ConnectionError("database went away")
+        done.append(record_id)
+        return await real(self, record_id)
+
+    monkeypatch.setattr(BehaviorSnapshotRepository, "delete", fails_at_the_hundredth)
+    with pytest.raises(ConnectionError):  # never reported as done
+        await repo.delete_by_agent(T, "a1")
+    assert await _left(repo) == 101
+    monkeypatch.setattr(BehaviorSnapshotRepository, "delete", real)
+    assert await repo.delete_by_agent(T, "a1") == 101
+    assert await _left(repo) == 0 and await _left(repo, tenant="other") == 3
+
+
+@pytest.mark.asyncio
+async def test_a_day_stored_while_a_delete_is_reading_hides_none_of_the_others(monkeypatch):
+    repo, rows = await _store(450)
+    real, added = BehaviorSnapshotRepository.find_many, []
+
+    async def day_added_after_the_first_page(self, *args, **kwargs):
+        page = await real(self, *args, **kwargs)
+        if not added:
+            added.append("late")
+            await repo.insert("late", {**rows[0], "id": "late"})
+        return page
+
+    monkeypatch.setattr(BehaviorSnapshotRepository, "find_many", day_added_after_the_first_page)
+    assert await repo.delete_by_agent(T, "a1") >= 450
+    assert not [r for r in rows if await repo.find_by_id(r["id"])]
+
+
 @pytest.fixture
 def delete_as(monkeypatch):
     """Call the delete route as one kind of caller; return its result or error status."""

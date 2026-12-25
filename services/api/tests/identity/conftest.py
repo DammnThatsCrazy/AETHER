@@ -29,5 +29,4 @@ def _identity_flags_on_for_identity_tests(monkeypatch):
         value_restatement_enabled=True,
         explainability_enabled=True,
         activation_dashboard_enabled=True,
-        agent_resolution_enabled=True,
     ))

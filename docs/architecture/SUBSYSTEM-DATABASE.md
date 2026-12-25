@@ -83,7 +83,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
-  "services/api/repositories/repos.py": "sha256:5258a5448844aba35d000c8307e7ff2b8dfa178c970633b38f7f0915104e6bce"
+  "services/api/repositories/repos.py": "sha256:ea5acc7b15e3290fa14d0e3235e07daddc6e2d59aa9adc6d8628d732e1c88013"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
@@ -164,7 +164,8 @@ table and caches it. Writes and filters are then bound to the migrated types:
   receive the Python list.
 - Boolean filters are bound as booleans.
 - json/jsonb columns are decoded on read. `AnalyticsRepository.query_silver` and
-  `query_silver_page` do the same for Silver fact tables.
+  `query_silver_page` do the same for Silver fact tables. `before` starts a paged
+  read at an instant, so newer facts are never read.
 - A `None` for a `NOT NULL` column that has a server default is left out of
   the write, so the default or the existing value applies.
 - `_payload_column` (optional) names a JSONB column that holds record keys the

@@ -47,7 +47,7 @@ This is development evidence with synthetic data. It is not a readiness claim:
 | Order | Status | Evidence | Still missing |
 | --- | --- | --- | --- |
 | WO-07 | Partly | `T/agent_correlation/origin/test_ingest.py`, `T/agent_correlation/origin/test_states.py` | Typed helpers in the SDKs |
-| WO-08 | Partly | `T/agent_correlation/origin/test_resolver.py`, `T/unit/test_agent_attribution_timeline.py` | `AGENT_IDENTITY_RESOLUTION_ENABLED` still has no proven effect |
+| WO-08 | Partly | `T/agent_correlation/origin/test_resolver.py`, `T/unit/test_agent_attribution_timeline.py` | A test of each conflict case in the order. `AGENT_IDENTITY_RESOLUTION_ENABLED`, which nothing read, was retired |
 | WO-09 | Partly | Response receipts: `T/agent_correlation/origin/test_receipts.py` | An SDK that sends the whole chain by itself. Today a source posts its origin records |
 | WO-10 | Outside | `packages/shared/contracts/agent-name-registry.json`, `T/agent_correlation/origin/test_name_registry.py` | A live run of each combination. Claude Code is the only agent with a passed trust check |
 | WO-11 | Outside | `T/unit/test_device_inventory.py`, `T/unit/test_shared_device_context.py` | Physical devices and a mobile release decision |
@@ -76,10 +76,10 @@ This is development evidence with synthetic data. It is not a readiness claim:
 | WO-75 | Built | `T/agent/test_agent_behavior_authority.py` | |
 | WO-76 | Partly | `T/unit/test_cluster_links_are_not_contact.py` | A recorded decision for all edge kinds and predicates |
 | WO-77 | Partly | `T/unit/test_cluster_membership_reads.py` | Agreement with a ledger replay at the same time |
-| WO-83 | Partly | R01 and R02 pass: `T/agent/test_agent_behavior_snapshots.py` | A failure, or a backfill, in the middle of a delete |
+| WO-83 | Partly | R01 and R02 pass: `T/agent/test_agent_behavior_snapshots.py` | A tombstone that keeps a rebuild from bringing a deleted day back |
 | WO-84 | Partly | R03, R04, R07, R08 and R10 pass: `T/unit/test_delegation_grant_reads.py`, `T/agent/test_agent_behavior_authority.py` | The same checks repeated with a warm cache |
-| WO-87 | Partly | R14–R18 pass: `T/agent/test_behavior_attribution.py`, `T/unit/test_agent_attribution_timeline.py` | A person whose agent has more than 200 tasks may still get a partial timeline, marked as such |
-| WO-88 | Partly | `T/agent/test_agent_behavior_scheduler.py`; an alert on days still pending: `tests/unit/test_agent_attribution_alerts.py` | A day too large to read whole is left out, and data that arrives late does not reopen its day |
+| WO-87 | Partly | R14–R18 pass: `T/agent/test_behavior_attribution.py`, `T/unit/test_agent_attribution_timeline.py` | One batched read. A person's own tasks are searched among an agent's newest 5,000, and more than that is marked as partial |
+| WO-88 | Partly | `T/agent/test_agent_behavior_scheduler.py`; an alert on days still pending: `tests/unit/test_agent_attribution_alerts.py` | A single day with more than 20,000 facts for one agent is left out and counted. Facts more than three days late do not reopen their day |
 
 ## What people see
 
@@ -93,10 +93,10 @@ This is development evidence with synthetic data. It is not a readiness claim:
 | WO-29 | Partly | `T/unit/test_support360_provider.py`, `T/unit/test_communication360_metric_parity.py` | A denied and a deliberately unlinked record for each surface |
 | WO-30 | Partly | `T/unit/test_work_evidence_durable.py`, `T/agent/test_value360_agent_activity.py` | Campaign and commerce rows for agent work |
 | WO-31 | Partly | `T/unit/test_risk360_exposure.py`, `T/unit/test_choice_scenarios_markets.py` | Controls for disputed memory and location known only by address |
-| WO-60 | Partly | `T/unit/test_agent_attribution_timeline.py` | Reading by person, not by agent, so the 200-task limit goes away |
+| WO-60 | Partly | `T/unit/test_agent_attribution_timeline.py` | An index by person. Today an agent's newest 5,000 tasks are searched, so other people's work no longer uses up a person's 200 |
 | WO-61 | Partly | `T/agent/test_choice_scenarios_work.py`, `T/agent_lineage/test_suspicious_fleet_scenario.py` | The 100 plus 100 overlap case as a graph |
 | WO-62 | Partly | `T/unit/test_choice_scenarios_recovery.py` | The full matrix of isolation cases |
-| WO-70 | Partly | Model, revision and listing on each call: `T/unit/test_execution_explain.py` | A search by model revision |
+| WO-70 | Partly | Model, revision and listing on each call: `T/unit/test_execution_explain.py`, `T/agent/test_choice_scenarios_work.py` (a model or its version, with the tasks that ran on it) | The same search on the run pages. Few sources report a model's version |
 | WO-79 | Partly | `config/agent_fact_readers.yaml`, `T/unit/test_choice_scenarios_recovery.py` | The same check on every surface that shows an agent |
 
 ## Models, usage and money
@@ -121,7 +121,7 @@ This is development evidence with synthetic data. It is not a readiness claim:
 | --- | --- | --- | --- |
 | WO-48 | Partly | `T/social/test_silver_social_facts_write_path.py` | A click or share tied to the exact revision of a post |
 | WO-49 | Partly | `T/unit/test_attribution_graph.py` | A post, incident or payment as the starting point |
-| WO-50 | Partly | `T/propagation/test_propagation_engine.py` | Several possible parents for one adoption. Today one is chosen, in a fixed order |
+| WO-50 | Partly | `T/propagation/test_propagation_engine.py` | A graph that draws every possible route. The list of them is on the page |
 | WO-51 | Partly | A change of version, before and after: `T/unit/test_choice360_weather.py` | The same comparison for a relationship |
 | WO-52 | Partly | `T/unit/test_risk360_round_trip_transfers.py` | One dispute shown on two paths without counting its loss twice |
 | WO-53 | Partly | What-if results are marked as estimates: `T/unit/test_choice360_estimates.py` | An experiment with a control group behind any claim of effect |

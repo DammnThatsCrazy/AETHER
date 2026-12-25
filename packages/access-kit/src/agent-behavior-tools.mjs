@@ -5,15 +5,17 @@ import { interactionSchema } from './interaction-schema.mjs';
 
 const agentRefSchema = z.string().trim().min(1).max(256);
 
-/** Which pattern to read. ``option`` and ``agent`` narrow ``selection`` only, so any other use of them is refused. */
+/** Which pattern to read. ``option`` and ``agent`` narrow ``selection`` only and ``used`` only ``dependencies``, so any other use of them is refused. */
 export const agentChoicesInput = z.object({
   about: z.enum(['selection', 'instructions', 'corrections', 'dependencies', 'commitments']),
   option: z.string().trim().min(1).max(256).optional(),
   agent: agentRefSchema.optional(),
+  used: z.string().trim().min(1).max(256).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
 }).strict().refine((input) => input.about === 'selection' || (input.option === undefined && input.agent === undefined),
-  { message: 'option and agent apply to selection only' });
+  { message: 'option and agent apply to selection only' }).refine((input) => input.about === 'dependencies' || input.used === undefined,
+  { message: 'used applies to dependencies only' });
 
 const requestIdsSchema = {
   request_id: z.string(),

@@ -19,7 +19,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "services/api/intelligence/fraud_networks/": "sha256:e0d6977eb506e7ce814508337717fe00929758436e9c71c23c5d959381fdaecf"
-  "services/api/repositories/repos.py": "sha256:5258a5448844aba35d000c8307e7ff2b8dfa178c970633b38f7f0915104e6bce"
+  "services/api/repositories/repos.py": "sha256:ea5acc7b15e3290fa14d0e3235e07daddc6e2d59aa9adc6d8628d732e1c88013"
 ---
 
 # Fraud Network Intelligence

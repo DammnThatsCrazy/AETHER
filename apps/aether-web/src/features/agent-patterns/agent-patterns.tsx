@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { DataTable, EmptyState, ErrorState, LoadingState, Select, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
+import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, Select, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { useLastAnswer } from '@aether-app/lib/use-last-answer';
 import { pageOf } from '../choice-360/api';
 import { reasonFor } from '../choice-360/words';
@@ -18,7 +18,7 @@ const INTRO: Record<About, string> = {
   commitments: 'Work agreed with somebody outside. Delivery, acceptance, dispute and payment are recorded apart, and none proves another.',
 };
 const FILTERS: Record<About, readonly string[]> = {
-  selection: ['option', 'agent', 'from', 'to'], instructions: ['from', 'to'], corrections: ['from', 'to'], dependencies: ['from', 'to'], commitments: ['from', 'to'],
+  selection: ['option', 'agent', 'from', 'to'], instructions: ['from', 'to'], corrections: ['from', 'to'], dependencies: ['used', 'from', 'to'], commitments: ['from', 'to'],
 };
 const EMPTY: Record<About, (data: never) => boolean> = {
   selection: (data: Answers['selection']) => !data.decisions, instructions: (data: Answers['instructions']) => !data.instructions.length && !data.unlinked,
@@ -246,21 +246,68 @@ function SourceVersions({ source }: { readonly source: Source }) {
   );
 }
 
+const ENDED: Record<string, string> = { completed: 'finished', failed: 'failed' };
+
+/** Finds a provider, model or rule by the words of its name and version. */
+function Finder() {
+  const [params, setParams] = useSearchParams();
+  const current = params.get('used') ?? '';
+  const [{ of, used }, setUsed] = useState({ of: current, used: current });
+  if (of !== current) setUsed({ of: current, used: current });       // it was changed elsewhere, such as by a link
+  const id = useId();
+  const find = (event: FormEvent) => {
+    event.preventDefault();
+    const next = new URLSearchParams(params);
+    if (used.trim()) next.set('used', used.trim());
+    else next.delete('used');
+    setParams(next);
+  };
+  return (
+    <form onSubmit={find} className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col gap-1">
+        <label htmlFor={id} className="text-xs text-text-secondary">Provider, model or rule</label>
+        <Input id={id} autoComplete="off" maxLength={256} value={used} placeholder="Any" onChange={event => setUsed({ of, used: event.target.value })} />
+      </div>
+      <Button type="submit" variant="secondary" size="sm">Find</Button>
+    </form>
+  );
+}
+
+function Work({ row }: { readonly row: Answers['dependencies']['dependencies'][number] }) {
+  const more = row.share.numerator - row.work.length;
+  return (
+    <details>
+      <summary>Newest tasks</summary>
+      <ul>
+        {row.work.map(item => (
+          <li key={`${item.agent}:${item.task}:${item.run}`} className="break-all">
+            {item.agent}, {item.task ?? item.run}, <When at={item.at} />, {item.end ? say(ENDED, item.end) : 'no result recorded'}
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <Quiet>{more} more</Quiet>}
+    </details>
+  );
+}
+
 function Dependencies({ data }: { readonly data: Answers['dependencies'] }) {
+  const [params] = useSearchParams();
+  const used = params.get('used');
   return (
     <>
-      <DataTable
+      <Finder />
+      {used && !data.dependencies.length ? <p>No task named “{used}” in this period.</p> : <DataTable
         caption="What tasks shared"
         columns={[
           { key: 'name', header: 'Shared', render: row => <><span className="break-all">{row.name}{row.version && ` ${row.version}`}</span><Quiet>{say(KINDS, row.kind)}, {plural(row.agents, 'agent', 'agents')}</Quiet></> },
-          { key: 'share', header: 'Tasks', render: row => <Share of={row.share} /> },
+          { key: 'share', header: 'Tasks', render: row => <><Share of={row.share} /><Work row={row} /></> },
           { key: 'paths', header: 'Passed between these agents', render: row => (row.paths.length
             ? <>{row.paths.map(path => <span key={`${path.from}:${path.to}`} className="block break-all">{path.from} to {path.to}, {path.state === 'both_sides' ? 'on both records' : 'on one record only'}</span>)}{row.paths_total > row.paths.length && <Quiet>{row.paths_total - row.paths.length} more</Quiet>}</>
             : 'Nothing on record') },
         ]}
         data={data.dependencies}
         keyExtractor={row => `${row.kind}:${row.name}:${row.version}`}
-      />
+      />}
       <p className="text-text-secondary">
         Counted from tasks that name something they used. {plural(data.tasks.unknown, 'task names', 'tasks name')} nothing that {data.tasks.unknown === 1 ? 'it' : 'they'} used.
         {data.dependencies_total > data.dependencies.length && ` ${data.dependencies_total - data.dependencies.length} more are not listed.`}

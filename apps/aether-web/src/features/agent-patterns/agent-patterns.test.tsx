@@ -32,7 +32,8 @@ const ANSWERS: Record<string, object> = {
   dependencies: {
     ...base, dependencies_total: 1, ends: [], tasks: { all: 11, known: 10, unknown: 1 },
     dependencies: [{ kind: 'provider', name: 'relay', version: '2', agents: 10, ends: {}, share: rate(10, 10),
-      paths: [{ from: 'w1', to: 'w2', state: 'both_sides', evidence: ['hand'] }], paths_total: 1 }],
+      paths: [{ from: 'w1', to: 'w2', state: 'both_sides', evidence: ['hand'] }], paths_total: 1,
+      work: [{ agent: 'w9', task: 't9', run: 'r9', at: '2026-12-11T10:00:00Z', end: 'completed' }, { agent: 'w1', task: null, run: 'r1', at: '2026-12-10T10:00:00Z', end: null }] }],
   },
   commitments: {
     ...base, commitments_total: 1, commitments: [{ name: 'job-1', first: '2026-12-10T10:00:00Z', last: '2026-12-15T10:00:00Z', bids: 2, revised: 1,
@@ -104,6 +105,26 @@ describe('agent patterns', () => {
     expect(row).toHaveTextContent('10 of 10');
     expect(row).toHaveTextContent('w1 to w2, on both records');
     expect(screen.getByText(/1 task names nothing that it used/)).toBeInTheDocument();
+  });
+
+  it('lists the newest work that used one, and finds one by name and version', async () => {
+    open(patternsOf('dependencies', { from: '2026-12-01T00:00:00Z' }));
+    const row = within((await table('What tasks shared')).getAllByRole('row')[1]!);
+    await userEvent.click(row.getByText('Newest tasks'));
+    expect(row.getByText(/^w9, t9/)).toHaveTextContent('finished');
+    expect(row.getByText(/^w1, r1/)).toHaveTextContent('no result recorded');
+    expect(row.getByText('8 more')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Provider, model or rule'), 'glm-5 0711');
+    await userEvent.click(screen.getByRole('button', { name: 'Find' }));
+    await waitFor(() => expect(asked.at(-1)!.searchParams.get('used')).toBe('glm-5 0711'));
+    expect(asked.at(-1)!.searchParams.get('from')).toBe('2026-12-01T00:00:00Z');
+  });
+
+  it('says when nothing matches what was looked for', async () => {
+    reply = () => HttpResponse.json({ ...ANSWERS.dependencies!, dependencies: [], dependencies_total: 0 });
+    open(patternsOf('dependencies', { used: 'other' }));
+    expect(await screen.findByText('No task named “other” in this period.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Provider, model or rule')).toHaveValue('other');
   });
 
   it('keeps delivery, acceptance, dispute and payment apart', async () => {

@@ -546,7 +546,8 @@ cannot carry `agent:manage`.
 Node `access.agents.choices(about)`) calls `GET /v1/choice360/patterns/{about}`
 and is offered only where the server has Choice 360 on. `ABOUT` is `selection`,
 `instructions`, `corrections`, `dependencies` or `commitments`. `--option` and
-`--agent` narrow `selection` and are refused elsewhere. The answer covers the
+`--agent` narrow `selection`, `--used` searches `dependencies` by the words of a
+name and version, and each is refused elsewhere. The answer covers the
 tenant's own tracked agents, is reported by them and not verified, and names no
 person. A rate without its denominator is `null`, with the reason in `withheld`.
 

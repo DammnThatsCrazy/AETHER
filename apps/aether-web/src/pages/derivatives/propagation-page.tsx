@@ -35,6 +35,55 @@ export function localDateTimeDaysAgo(days: number, now: number = Date.now()): st
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** How long before the member's own entry: "1 h 30 min", and never less than a minute's words. */
+function lagText(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return 'less than a minute';
+  const [days, hours, rest] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60];
+  return [days && `${days} d`, hours && `${hours} h`, !days && rest && `${rest} min`].filter(Boolean).join(' ');
+}
+
+function parentText(parent: Row): string {
+  const seen = Number(parent.exposures);
+  return `${fmt(parent.from_subject)}, ${lagText(Number(parent.lag_seconds))} earlier`
+    + (seen > 1 ? `, seen ${seen} times` : '') + (parent.on_path ? ' (nearest)' : '');
+}
+
+/** Everyone each member could have followed, for the episodes that have any. */
+function PossibleSources({ episodes }: { episodes: Row[] }) {
+  if (episodes.some(e => e.exposed_by === undefined)) {
+    return (
+      <p className="text-xs text-text-secondary">
+        This run was made before possible sources were listed. Recompute it to see them.
+      </p>
+    );
+  }
+  const members = episodes.flatMap(e => asList(e.exposed_by).map(asRecord).map(m => ({ e, m })));
+  if (members.length === 0) return null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold text-text-primary">Who each member could have followed</h2>
+      <p className="text-xs text-text-secondary">
+        Earlier members whose entry each one could have seen, not whom they followed.
+      </p>
+      <ul aria-label="Who each member could have followed" className="divide-y divide-border-subtle text-sm">
+        {members.map(({ e, m }) => {
+          const parents = asList(m.parents).map(asRecord);
+          const more = Number(m.parents_total) - parents.length;
+          return (
+            <li key={`${fmt(e.episode_id)}:${fmt(m.subject_id)}`} className="py-2 break-words">
+              <span className="font-medium text-text-primary">{fmt(m.subject_id)}</span>
+              <span className="text-text-secondary"> · {fmt(e.instrument_key)}, {fmt(e.side)}</span>
+              {parents.map(p => <div key={String(p.from_subject)} className="text-text-secondary">{parentText(p)}</div>)}
+              {more > 0 && <div className="text-text-secondary">and {more} more</div>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function PropagationPage() {
   const { toast } = useToast();
   const runs = useQuery({ key: RUNS_KEY, fetcher: () => api.propagation.listRuns(), staleTime: 30_000 });
@@ -179,6 +228,7 @@ export function PropagationPage() {
                 keyExtractor={(r: Row) => String(r.episode_id)}
               />
             )}
+            {episodes.length > 0 && <PossibleSources episodes={episodes} />}
           </CardContent>
         </Card>
       )}

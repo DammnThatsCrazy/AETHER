@@ -423,3 +423,36 @@ def test_two_accounts_entering_at_the_same_moment_give_the_same_run_in_any_order
     two = dataclasses.replace(one, account_ref="0xother", evidence_refs=("hyperliquid:fill:other",))
     runs = [compute_propagation(query(), order, [], POP, computed_at=at(0)).to_dict() for order in ([one, two], [two, one])]
     assert runs[0] == runs[1]
+
+
+# ── every possible parent, not only the nearest ─────────────────────────
+
+
+def test_a_diamond_shows_both_routes_and_counts_its_end_once():
+    episode = one_episode(
+        [adopt("a", 0), adopt("b", 10), adopt("c", 20), adopt("d", 30)],
+        [expose("a", "b", at(1)), expose("a", "c", at(2)), expose("b", "d", at(21)), expose("c", "d", at(22))])
+    [end] = [each for each in episode.exposed_by if each.subject_id == "d"]
+    assert [(p.from_subject, p.on_path) for p in end.parents] == [("c", True), ("b", False)] and end.parents_total == 2
+    assert [p.target_subject for p in episode.paths].count("d") == 1
+    assert episode.metrics.exposed_adopters == 3 and episode.metrics.repeated_exposure_adopters == 1
+
+
+def test_several_exposures_by_one_member_are_one_parent():
+    episode = one_episode([adopt("a", 0), adopt("b", 10)], [expose("a", "b", at(m), exposure_id=f"x{m}") for m in (1, 2, 3)])
+    [[parent]] = [each.parents for each in episode.exposed_by]
+    assert (parent.exposures, parent.exposure_id, parent.lag_seconds) == (3, "x1", 600)
+
+
+def test_an_exposure_that_does_not_qualify_makes_no_parent():
+    # Ended before the first entry, came after the second, or runs back in time.
+    episode = one_episode([adopt("a", 0), adopt("b", 10)], [
+        expose("a", "b", at(-9), valid_to=at(-5)), expose("a", "b", at(11)), expose("b", "a", at(-20))])
+    assert episode.exposed_by == ()
+
+
+def test_a_long_list_of_parents_is_cut_and_says_so():
+    many = [f"p{i:02d}" for i in range(14)]
+    episode = one_episode([*(adopt(p, i) for i, p in enumerate(many)), adopt("z", 60)], [expose(p, "z", at(20)) for p in many])
+    [end] = episode.exposed_by
+    assert len(end.parents) == 10 and end.parents_total == 14 and end.parents[0].on_path

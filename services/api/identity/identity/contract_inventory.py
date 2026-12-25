@@ -35,7 +35,6 @@ REQUIRED_STAGING_IDENTITY_FLAGS = (
     "value_restatement_enabled",
     "explainability_enabled",
     "activation_dashboard_enabled",
-    "agent_resolution_enabled",
 )
 
 

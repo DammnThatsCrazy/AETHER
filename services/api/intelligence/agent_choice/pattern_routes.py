@@ -52,11 +52,11 @@ async def _grants(tenant_id: str, facts: list[AgentFact]) -> list[dict[str, Any]
 
 @router.get("/{about}")
 async def read_pattern(
-    request: Request, about: About, option: Name = None, agent: Name = None,
+    request: Request, about: About, option: Name = None, agent: Name = None, used: Name = None,
     start: Annotated[Optional[AwareDatetime], Query(alias="from")] = None,
     end: Annotated[Optional[AwareDatetime], Query(alias="to")] = None,
 ) -> dict[str, Any]:
-    """``option`` and ``agent`` narrow ``selection`` only."""
+    """``option`` and ``agent`` narrow ``selection`` only, and ``used`` the list of ``dependencies``."""
     read = await read_facts(request, start, end)
     now = datetime.now(timezone.utc).isoformat()
     grants = await _grants(active_tenant_id(request), read.facts) if about == "instructions" else []
@@ -70,7 +70,7 @@ async def read_pattern(
         if about == "corrections":
             return corrections(*window, truncated=read.truncated)
         if about == "dependencies":
-            return exposure(*window, as_of=now, truncated=read.truncated)
+            return exposure(*window, as_of=now, truncated=read.truncated, used=used)
         return commitments(*window)
 
     # In a thread: many facts take long enough to hold up every other request.

@@ -429,3 +429,50 @@ async def test_a_new_agent_has_no_missed_days():
     await _facts("01", "succeeded")
     report = await scheduler.run_once(NOW, agents=[(T, "a1")])
     assert (report.missed_days_filled, report.missed_days_pending) == (0, 0)
+
+
+async def _late(day, i, agent="a1", status="failed"):
+    r = AgentExecutionProjector().project({
+        "messageId": f"late-{day}-{i:03d}", "type": "agent_tool_invocation_observed", "tenantId": T,
+        "timestamp": f"2026-11-{day}T18:00:{i:02d}Z", "properties": {"agentId": agent, "toolName": "t", "status": status}})
+    await silver_writer.SilverFactWriter()._persist_generic(r.table, r.rows)
+
+
+async def _counted():
+    return {r["window_start"][8:10]: r["snapshot"]["rates"]["tool_success_rate"]["n"]
+            for r in await BehaviorSnapshotRepository().windows(T, "a1", limit=200)}
+
+
+@pytest.mark.asyncio
+async def test_facts_that_arrive_late_are_added_to_their_day():
+    for day in ("01", "02"):
+        await _facts(day, "succeeded")
+        await scheduler.run_once(datetime(2026, 11, int(day) + 1, 3, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    for i in range(5):
+        await _late("01", i)
+    report = await scheduler.run_once(datetime(2026, 11, 3, 9, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    assert await _counted() == {"01": 35, "02": 30} and report.late_days_updated == 1
+    again = await scheduler.run_once(datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    assert again.late_days_updated == 0
+
+
+@pytest.mark.asyncio
+async def test_a_day_older_than_the_late_period_is_left_as_it_was():
+    for day in ("01", "02", "03", "04", "05"):
+        await _facts(day, "succeeded")
+    await scheduler.run_once(NOW, agents=[(T, "a1")])
+    await _late("01", 0)
+    report = await scheduler.run_once(datetime(2026, 11, 6, 3, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    assert (await _counted())["01"] == 30 and report.late_days_updated == 0
+
+
+@pytest.mark.asyncio
+async def test_traffic_after_the_day_does_not_count_against_reading_it(monkeypatch):
+    from actions.agent import behavior_read_model
+
+    await _facts("01", "succeeded", n=8)
+    await _facts("02", "succeeded", n=50)
+    monkeypatch.setattr(behavior_read_model, "WINDOW_FACT_PAGE_LIMIT", 5)
+    monkeypatch.setattr(behavior_read_model, "WINDOW_FACT_MAX_PAGES", 3)
+    report = await scheduler.run_once(NOW, agents=[(T, "a1")])
+    assert report.skipped_truncated_snapshots == 0 and await _counted() == {"01": 8}

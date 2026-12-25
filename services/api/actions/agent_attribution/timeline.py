@@ -43,6 +43,9 @@ from actions.agent_attribution.principal_tie import task_tie, tie_basis
 TIMELINE_CONTRACT_VERSION = "1"
 MAX_AGENTS = 50
 MAX_TASKS = 200
+#: Tasks of one agent searched for a person's own. Other people's work on a shared
+#: agent must not use up the person's ``MAX_TASKS``.
+MAX_TASKS_SEARCHED = 5_000
 #: Weakly linked records whose owner is looked up for one personal timeline.
 MAX_RECORD_CHECKS = 500
 
@@ -202,7 +205,8 @@ async def build_agent_timeline(
             if isinstance(ns, str) and ns.strip() and isinstance(ref, str) and ref.strip()
         }
         refs = {ref for _, ref in pairs} | {canonical}
-        tasks, truncated = await reads.tasks_for_agent_refs(tenant_id, refs, max_tasks)
+        search = max(max_tasks, MAX_TASKS_SEARCHED) if principal_entity_id else max_tasks
+        tasks, truncated = await reads.tasks_for_agent_refs(tenant_id, refs, search)
         timeline.truncated |= truncated
         tasks = [t for t in tasks if _task_bound(t, canonical, pairs)]
         unassigned = 0
@@ -219,6 +223,9 @@ async def build_agent_timeline(
             verified = agent.get("attribution_class") == "verified"
             ties = [(t, task_tie(t, principal_entity_id, grants, verified=verified)) for t in tasks]
             tasks = [t for t, tie in ties if tie == "mine"]
+            if len(tasks) > max_tasks:
+                timeline.truncated = True
+                tasks = sorted(tasks, key=_newest_last)[-max_tasks:]
             bases = {t["task_ref"]: tie_basis(t, grants or []) for t in tasks}
             unassigned = sum(tie == "unassigned" for _, tie in ties)
         if unassigned:
@@ -229,7 +236,7 @@ async def build_agent_timeline(
             timeline.gaps.append({"kind": "agent_unbound", "agent_entity_id": canonical,
                                   "reason": UNBOUND_AGENT_GAP})
             continue
-        for task in sorted(tasks, key=lambda t: (str(t.get("issued_at") or ""), str(t.get("task_ref")))):
+        for task in sorted(tasks, key=_newest_last):
             owned.append((agent, task, bases.get(task["task_ref"])))
 
     shown = {str(task["task_ref"]) for _, task, _ in owned}
@@ -242,6 +249,10 @@ async def build_agent_timeline(
 
     timeline.rows.sort(key=lambda r: (str(r.get("occurred_at") or ""), r["agent_entity_id"], r["row_id"]))
     return timeline
+
+
+def _newest_last(task: dict[str, Any]) -> tuple[str, str]:
+    return str(task.get("issued_at") or ""), str(task.get("task_ref"))
 
 
 def _task_of(observation_id: Any) -> Optional[str]:

@@ -177,6 +177,27 @@ def test_s13_only_the_evidenced_handoff_is_a_path():
     assert one["paths"][0]["state"] == "one_side"
 
 
+def model(number, version, name="glm-5"):
+    who = {"agent": f"m{number}", "run": f"r{number}", "task_ref": f"t{number}"}
+    return [on(number / 100, f"m{number}-call", "agent_model_called", model_id=name, attributes={"modelVersion": version}, **who)]
+
+
+def test_the_work_done_on_one_model_revision_can_be_found():
+    facts = [f for number, version in enumerate(("0711", "0711", "0801")) for f in model(number, version)]
+    found = exposure(facts, FROM, TO, as_of=TO, used="GLM-5 0711")
+    one, = found["dependencies"]
+    assert (one["kind"], one["name"], one["version"]) == ("model", "glm-5", "0711") and found["dependencies_total"] == 1
+    assert [(w["agent"], w["run"], w["task"], w["end"]) for w in one["work"]] == [("m1", "r1", "t1", None), ("m0", "r0", "t0", None)]
+    assert one["share"]["denominator"] == 3                     # a search narrows the list, never the base of a rate
+    assert len(exposure(facts, FROM, TO, as_of=TO, used="glm")["dependencies"]) == 2
+    assert exposure(facts, FROM, TO, as_of=TO, used="other")["dependencies"] == []
+
+
+def test_a_long_list_of_work_shows_the_newest_and_counts_the_rest():
+    one, = exposure([f for number in range(30) for f in model(number, "1")], FROM, TO, as_of=TO)["dependencies"]
+    assert len(one["work"]) == 20 and one["work"][0]["agent"] == "m29" and one["share"]["numerator"] == 30
+
+
 # ── S14: an outside job ──────────────────────────────────────────────────────
 
 def job(event, kind, day, **extra):

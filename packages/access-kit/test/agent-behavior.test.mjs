@@ -190,7 +190,7 @@ test('agent choices read one pattern, narrow only selection, and check the envel
   assert.equal(calls[0].init.method, 'GET');
   assert.deepEqual(result.data, choices);
   for (const input of [{}, { about: 'people' }, { about: 'corrections', agent: 'a' }, { about: 'selection', from: 'yesterday' },
-    { about: 'selection', tenant_id: 't' }]) {
+    { about: 'selection', tenant_id: 't' }, { about: 'selection', used: 'glm' }]) {
     await assert.rejects(invokeAccessOperation('agents.choices', input, readEnv), Error, JSON.stringify(input));
   }
   assert.equal(calls.length, 1);
@@ -257,4 +257,10 @@ test('CLI agents choices show passes its options on and refuses others', () => {
     assert.equal(refused.status, 1);
     assert.doesNotMatch(refused.stderr, /MOCK_FETCH/);
   }
+});
+
+test('shared dependencies can be searched by name and version', async (t) => {
+  const calls = captureFetch(t, { data: choices });
+  await invokeAccessOperation('agents.choices', { about: 'dependencies', used: 'glm-5 0711' }, readEnv);
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { used: 'glm-5 0711' });
 });

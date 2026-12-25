@@ -13,10 +13,24 @@ from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.taxonomy import DELEGATION_EVENTS
 from intelligence.agent_choice.ghosts import moment
 from intelligence.agent_choice.measures import rate
-from intelligence.agent_choice.weather import ENDS, KINDS, _counted, _ended, _named, tasks_of
+from intelligence.agent_choice.weather import ENDS, KINDS, Dependency, _counted, _ended, _named, code_of, tasks_of
 
 MAX_DEPENDENCIES = 100
 MAX_PATHS = 50
+MAX_WORK = 20           # newest tasks shown for each
+
+_MODEL_VERSION = ("modelRevision", "model_revision", "modelVersion", "model_version")
+
+
+def _used(fact: AgentFact) -> list[Dependency]:
+    """What the step names, a model with the version the agent reported, if it reported one."""
+    return [(kind, name, code_of(fact.attr(*_MODEL_VERSION)) if kind == "model" else version) for kind, name, version in _named(fact)]
+
+
+def _matches(dependency: Dependency, wanted: str) -> bool:
+    """Whether every word of ``wanted`` is in the name or the version."""
+    text = f"{dependency[1]} {dependency[2] or ''}".lower()
+    return all(word in text for word in wanted.lower().split())
 
 
 def _paths(facts: list[AgentFact], first: Any, last: Any) -> dict[tuple[str, str], dict[str, Any]]:
@@ -54,10 +68,11 @@ def _paths(facts: list[AgentFact], first: Any, last: Any) -> dict[tuple[str, str
 
 
 def exposure(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str], *, as_of: Optional[str] = None,
-             truncated: bool = False) -> dict[str, Any]:
+             truncated: bool = False, used: Optional[str] = None) -> dict[str, Any]:
+    """``used`` keeps the rows whose name and version hold its words. The base of every rate stays the same."""
     first, last = moment(start), moment(end)
     facts = sorted((f for f in facts if f.agent_ref), key=fact_order)
-    named = {f.event_id: _named(f) for f in facts}
+    named = {f.event_id: _used(f) for f in facts}
     tasks = [task for task in tasks_of(facts, named) if first <= moment(task.facts[0].occurred_at) <= last]
     known = [task for task in tasks if task.met]
     users: dict[Any, list[Any]] = defaultdict(list)
@@ -68,11 +83,16 @@ def exposure(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
     asked = moment(as_of or end)
     rows = []
     for (kind, name, version), using in users.items():
+        if used and not _matches((kind, name, version), used):
+            continue
         agents = {task.agent for task in using}
         between = [path for pair, path in sorted(paths.items()) if agents.issuperset(pair)]
         rows.append({
             "kind": kind, "name": name, "version": version, "agents": len(agents), "ends": _counted(_ended(task, asked) for task in using),
             "share": rate(len(using), len(known), withheld="source_truncated" if truncated else None, nothing="no_task_qualifies"),
+            "work": [{"agent": task.agent, "task": task.ref, "run": task.run, "at": task.facts[0].occurred_at,
+                      "end": task.end.event_type.removeprefix("agent_task_") if task.end else None}
+                     for task in sorted(using, key=lambda task: moment(task.facts[0].occurred_at), reverse=True)[:MAX_WORK]],
             "paths": between[:MAX_PATHS], "paths_total": len(between)})
     rows.sort(key=lambda row: (-row["share"]["numerator"], KINDS.index(row["kind"]), row["name"], row["version"] or ""))
     return {"dependencies": rows[:MAX_DEPENDENCIES], "dependencies_total": len(rows), "ends": list(ENDS),

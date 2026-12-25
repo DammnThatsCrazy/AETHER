@@ -1796,9 +1796,11 @@ class AnalyticsRepository:
 
     async def query_silver_page(
         self, table: str, filters: dict[str, Any], *, limit: int = 50,
-        cursor: Optional[str] = None,
+        cursor: Optional[str] = None, before: Optional[datetime] = None,
     ) -> tuple[list[dict], Optional[str], bool]:
-        """Page one tenant-scoped Silver fact query with a fact-key cursor."""
+        """Page one tenant-scoped Silver fact query with a fact-key cursor, newest first.
+
+        ``before`` leaves out facts at or after that instant."""
         if not _SILVER_TABLE_RE.fullmatch(table or ""):
             raise ValueError(f"not a Silver fact table: {table!r}")
         equals = {key: value for key, value in (filters or {}).items() if value is not None}
@@ -1806,7 +1808,8 @@ class AnalyticsRepository:
             raise ValueError("a Silver query must be scoped to a tenant")
         page_limit = max(1, min(int(limit), 1000))
         query_fingerprint = hashlib.sha256(json.dumps(
-            [table, equals], sort_keys=True, separators=(",", ":"), default=str,
+            [table, equals, *([before.isoformat()] if before else [])],
+            sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()[:20]
         cursor_state: Optional[dict[str, str]] = None
         if cursor is not None:
@@ -1840,6 +1843,8 @@ class AnalyticsRepository:
                 fact_id = str(row.get("fact_id") or row.get("source_event_id") or "")
                 return instant, fact_id
 
+            if before is not None:
+                rows = [row for row in rows if local_key(row)[0] < before]
             rows.sort(key=local_key, reverse=True)
             if cursor_state is not None:
                 after_instant = _as_utc_datetime(cursor_state["occurred_at"])
@@ -1861,6 +1866,9 @@ class AnalyticsRepository:
             keys = sorted(equals)
             clauses = [f"{key}::text = ${index + 1}" for index, key in enumerate(keys)]
             params: list[Any] = [str(equals[key]) for key in keys]
+            if before is not None:
+                params.append(before)
+                clauses.append(f"occurred_at < ${len(params)}")
             if cursor_state is not None:
                 instant = _as_utc_datetime(cursor_state["occurred_at"])
                 try:

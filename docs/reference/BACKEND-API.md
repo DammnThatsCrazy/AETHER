@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:f27429df0fe05b32728f08491c7871272da11494c65ae7349d45a0bf4580bc0e"
+  "services/api/actions/": "sha256:b753efade5eac0ffd9ea53bb6dd18bcd35d348eaf9bf62e5a223ad06b874ceab"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:ef16483c7927bb651ba3549a4ba561387e836b82b77f575e87e5f610f78688d5"
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
-  "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
+  "services/api/identity/": "sha256:514e763889e843a299a95e33881103baac2b5c74cf3ae7ec9e3c7d4b0391042c"
   "services/api/ingestion/": "sha256:b0aea46809fbd0cdf16520a18e246db6a0d7d9656464b1e577ca7fc9eca1f613"
-  "services/api/intelligence/": "sha256:e144fc30c62db3a5cfa00177d946718c0afd9686a99015bb4be5cc2eb37f6d0c"
+  "services/api/intelligence/": "sha256:dc96e2dac486f8a54db600f8b89b2e545e3682a9ad2eaeb87bfd4ed21981b182"
   "services/api/journeys/": "sha256:991333a5c196b1b7b0e481f89ee4f8cc337ed8d5e01e8631bd73577608140a93"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
@@ -5818,14 +5818,14 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 
 #### Patterns
 
-`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only.
+`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only, and `used` keeps the `dependencies` whose name and version hold its words (`?used=glm-5 0711`) without changing the base of any rate.
 
 | `about` | What it answers |
 | --- | --- |
 | `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`) and fulfilled |
 | `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests on later days, never retries |
 | `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
-| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off |
+| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off. `work` lists the 20 newest tasks for each. A model has a `version` only when the agent reported one (`modelRevision` or `modelVersion`) |
 | `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
 
 - Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.
