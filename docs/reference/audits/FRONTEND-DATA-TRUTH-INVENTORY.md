@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:ad8bc79f963def895d99df43e2e0bada16fad84e3a4af53ed14d1c06eb7a9db8"
+  "apps/aether-web/": "sha256:668f5cda4ddb1cd14cbcb02f0668d084566304669e381b02feb2713f3a2696ad"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:5b760e37e35392b66ac916fb24c2c59da38eb5f24c1be51a0d9fb2e381459521"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -187,7 +187,8 @@ the period (`began_earlier`) is stated apart and is in none of the counts.
 
 Agent work (`pages/agent-work/`, `/agent-work`) reads `/v1/agent/agents/work`. The server
 finds the runs by exact reference, and the page shows its state (`found`, `ambiguous`,
-`not_found`) and every gap. Who can close a gap (`owners`) is the server's answer as well.
+`not_found`) and every gap. Who can close a gap (`owners`) is the server's answer as well. A plan
+without agent work and a role without the right are told apart, by the server's code.
 
 The propagation page's comparison of one relationship, the attribution view of Campaign 360,
 the disputes on a fund trace, the cluster members at a chosen moment and "Results side by
