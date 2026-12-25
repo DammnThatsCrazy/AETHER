@@ -2264,7 +2264,6 @@ class IdentityContinuityConfig:
     value_restatement_enabled: bool = _env_bool("VALUE_RESTATEMENT_ENABLED", False)
     explainability_enabled: bool = _env_bool("IDENTITY_EXPLAINABILITY_ENABLED", False)
     activation_dashboard_enabled: bool = _env_bool("TENANT_IDENTITY_ACTIVATION_DASHBOARD_ENABLED", False)
-    agent_resolution_enabled: bool = _env_bool("AGENT_IDENTITY_RESOLUTION_ENABLED", False)
     # Server-issued cross-device journey handoff tokens (mobile -> web).
     journey_handoff_enabled: bool = _env_bool("JOURNEY_HANDOFF_ENABLED", False)
     # Recompile the journey of each identity that receives new canonical
