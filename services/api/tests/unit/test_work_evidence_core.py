@@ -287,8 +287,8 @@ class World:
         async def ledger(tenant, ref):
             return await self.ledger.get(tenant, ref)
 
-        async def chain(tenant, task_ref):
-            return CHAIN if tenant == TENANT and task_ref == "task_1" else None
+        async def chains(tenant, task_refs):
+            return {ref: CHAIN if tenant == TENANT and ref == "task_1" else None for ref in task_refs}
 
         async def entitled(tenant):
             return self.entitled
@@ -296,7 +296,7 @@ class World:
         async def meter(tenant, source_id, metadata):
             self.metered.append(source_id)
 
-        return WorkEvidenceService(ledger=ledger, chain=chain, entitled=entitled, meter=meter, allowance=allowance)
+        return WorkEvidenceService(ledger=ledger, chains=chains, entitled=entitled, meter=meter, allowance=allowance)
 
 
 CASE = {"case_id": "case_1", "exception_class": "amount_mismatch", "commerce_order_ref": "shop:1001",

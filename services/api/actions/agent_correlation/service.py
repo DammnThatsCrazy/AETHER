@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections import deque
 from datetime import datetime, timedelta, timezone
-from shared.agents.pause import refuse_when_paused
-from typing import Any, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from actions.agent_correlation.bindings import BindingResolver, ResolvedBindings
 from actions.agent_correlation.engine import CorrelationEngine
@@ -19,6 +17,7 @@ from actions.agent_correlation.repository import (
     CorrelationVerdictRepository,
 )
 from repositories.repos import BaseRepository
+from shared.agents.pause import refuse_when_paused
 from shared.integration_contracts.correlation import CorrelationObservation
 from shared.integration_contracts.correlation_token import issue_correlation_token
 from shared.integration_contracts.source_roles import SOURCE_ROLES
@@ -211,57 +210,66 @@ class CorrelationService:
     # ── explanation ──────────────────────────────────────────────────────
 
     async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+        return (await self.chains_for_tasks(tenant_id, [task_ref]))[task_ref]
+
+    async def chains_for_tasks(self, tenant_id: str, task_refs: Iterable[str]) -> dict[str, Optional[dict[str, Any]]]:
+        """Each task's chain. The number of reads follows how deep the chains go, not how many tasks there are."""
         refuse_when_paused("reads")
-        task = await self.tasks.get(tenant_id, task_ref)
-        seeds = [f"aether_mcp:task:{task_ref}"]
-        seeds += await self.keys.observations_for(tenant_id, "task", task_ref)
-        chain = await self._chain(tenant_id, seeds)
-        if task is None and not chain["observations"]:
-            return None
-        chain["task"] = (
-            {k: task.get(k) for k in (
+        refs = list(dict.fromkeys(task_refs))
+        tasks = {row["task_ref"]: row for row in await self.tasks.find_by_ids(self.tasks.row_id(tenant_id, ref) for ref in refs)
+                 if row.get("tenant_id") == tenant_id}
+        keyed = await self.keys.observations_for_many(tenant_id, "task", refs)
+        chains = await self._chains(tenant_id, {ref: [f"aether_mcp:task:{ref}", *keyed[ref]] for ref in refs})
+        out: dict[str, Optional[dict[str, Any]]] = {}
+        for ref, chain in chains.items():
+            task = tasks.get(ref)
+            out[ref] = None if task is None and not chain["observations"] else {**chain, "task": {k: task.get(k) for k in (
                 "task_ref", "agent_platform", "agent_ref", "declared_principal_ref", "delegation_id",
                 "description", "issued_at", "expires_at",
-            )}
-            if task else None
-        )
-        return chain
+            )} if task else None}
+        return out
 
     async def chain_for_observation(self, tenant_id: str, observation_id: str) -> Optional[dict[str, Any]]:
-        refuse_when_paused("reads")
-        if await self.observations.get(tenant_id, observation_id) is None:
-            return None
-        return await self._chain(tenant_id, [observation_id])
+        return (await self.chains_for_observations(tenant_id, [observation_id]))[observation_id]
 
-    async def _chain(self, tenant_id: str, seeds: list[str]) -> dict[str, Any]:
-        nodes: dict[str, dict[str, Any]] = {}
-        proven: dict[str, dict[str, Any]] = {}
-        unproven: dict[str, dict[str, Any]] = {}
-        queue = deque((s, 0) for s in dict.fromkeys(seeds))
-        while queue and len(nodes) < MAX_CHAIN_NODES:
-            obs_id, depth = queue.popleft()
-            if obs_id in nodes:
+    async def chains_for_observations(self, tenant_id: str, observation_ids: Iterable[str]) -> dict[str, Optional[dict[str, Any]]]:
+        refuse_when_paused("reads")
+        chains = await self._chains(tenant_id, {each: [each] for each in observation_ids})
+        return {each: chain if chain["observations"] else None for each, chain in chains.items()}
+
+    async def _chains(self, tenant_id: str, seeds: Mapping[str, list[str]]) -> dict[str, dict[str, Any]]:
+        """Walk every chain one link further at a time, reading each record and its links once for all of them."""
+        walks = {name: _Walk(start) for name, start in seeds.items()}
+        rows: dict[str, Optional[dict[str, Any]]] = {}
+        verdicts: dict[str, list[dict[str, Any]]] = {}
+        while ahead := {each for walk in walks.values() for each in walk.ahead}:
+            new = [each for each in sorted(ahead) if each not in rows]
+            found = await self.observations.get_many(tenant_id, new)
+            rows.update({each: found.get(each) for each in new})
+            verdicts.update(await self.verdicts.for_observations(tenant_id, found))
+            for walk in walks.values():
+                walk.step(rows, verdicts)
+        return {name: walk.chain() for name, walk in walks.items()}
+
+
+class _Walk:
+    """One chain: the records reached so far and those one link ahead."""
+
+    def __init__(self, seeds: Iterable[str]) -> None:
+        self.nodes: dict[str, dict[str, Any]] = {}
+        self.proven: dict[str, dict[str, Any]] = {}
+        self.unproven: dict[str, dict[str, Any]] = {}
+        self.ahead = list(dict.fromkeys(seeds))
+        self.depth = 0
+
+    def step(self, rows: Mapping[str, Optional[dict[str, Any]]], verdicts: Mapping[str, list[dict[str, Any]]]) -> None:
+        now, self.ahead, further = self.ahead, [], {}
+        for obs_id in now:
+            row = rows[obs_id]
+            if row is None or len(self.nodes) >= MAX_CHAIN_NODES:
                 continue
-            row = await self.observations.get(tenant_id, obs_id)
-            if row is None:
-                continue
-            nodes[obs_id] = {
-                "observation_id": obs_id,
-                "source_role": row["source_role"],
-                "provider": row["provider"],
-                "kind": row["kind"],
-                "provider_family": row["observation"]["provider_family"],
-                "occurred_at": row["occurred_at"],
-                # Provider-reported actors (e.g. ``wallet:<address>``): who the
-                # provider says acted, never proof of who controls the account.
-                "actor_refs": list(row["observation"].get("actor_refs") or []),
-            }
-            surface = row.get("tenant_surface")
-            if isinstance(surface, dict):
-                # WO-15: the surface assigned when the observation was stored.
-                nodes[obs_id]["tenant_surface_id"] = surface.get("id")
-                nodes[obs_id]["tenant_surface_status"] = surface.get("status")
-            for v in await self.verdicts.for_observation(tenant_id, obs_id):
+            self.nodes[obs_id] = _chain_node(obs_id, row)
+            for v in verdicts.get(obs_id, ()):
                 link = {
                     "verdict_id": v["verdict_id"],
                     "from": v["left_observation_id"],
@@ -273,24 +281,45 @@ class CorrelationService:
                     "reason": v["reason"],
                 }
                 if v["status"] == "linked":
-                    proven[v["verdict_id"]] = link
-                    other = v["right_observation_id"] if v["left_observation_id"] == obs_id else v["left_observation_id"]
-                    if depth + 1 <= MAX_CHAIN_DEPTH:
-                        queue.append((other, depth + 1))
+                    self.proven[v["verdict_id"]] = link
+                    further[v["right_observation_id"] if v["left_observation_id"] == obs_id else v["left_observation_id"]] = None
                 else:
-                    unproven[v["verdict_id"]] = link
+                    self.unproven[v["verdict_id"]] = link
+        self.depth += 1
+        if self.depth <= MAX_CHAIN_DEPTH and len(self.nodes) < MAX_CHAIN_NODES:
+            self.ahead = [each for each in further if each not in self.nodes]
 
-        ordered = sorted(nodes.values(), key=lambda n: (n["occurred_at"], n["observation_id"]))
-        in_chain = set(nodes)
+    def chain(self) -> dict[str, Any]:
+        ordered = sorted(self.nodes.values(), key=lambda n: (n["occurred_at"], n["observation_id"]))
         roles_linked = {n["source_role"] for n in ordered}
         return {
             "observations": ordered,
-            "proven_links": list(proven.values()),
+            "proven_links": list(self.proven.values()),
             # Candidates and conflicts touching the chain: shown, never proof.
-            "unproven_links": [l for l in unproven.values() if l["from"] in in_chain or l["to"] in in_chain],
+            "unproven_links": [l for l in self.unproven.values() if l["from"] in self.nodes or l["to"] in self.nodes],
             "gaps": [_ROLE_GAP_MESSAGES[r] for r in SOURCE_ROLES if r not in roles_linked],
-            "truncated": len(nodes) >= MAX_CHAIN_NODES,
+            "truncated": len(self.nodes) >= MAX_CHAIN_NODES,
         }
+
+
+def _chain_node(obs_id: str, row: Mapping[str, Any]) -> dict[str, Any]:
+    node = {
+        "observation_id": obs_id,
+        "source_role": row["source_role"],
+        "provider": row["provider"],
+        "kind": row["kind"],
+        "provider_family": row["observation"]["provider_family"],
+        "occurred_at": row["occurred_at"],
+        # Provider-reported actors (e.g. ``wallet:<address>``): who the
+        # provider says acted, never proof of who controls the account.
+        "actor_refs": list(row["observation"].get("actor_refs") or []),
+    }
+    surface = row.get("tenant_surface")
+    if isinstance(surface, dict):
+        # WO-15: the surface assigned when the observation was stored.
+        node["tenant_surface_id"] = surface.get("id")
+        node["tenant_surface_status"] = surface.get("status")
+    return node
 
 
 def now_utc() -> datetime:

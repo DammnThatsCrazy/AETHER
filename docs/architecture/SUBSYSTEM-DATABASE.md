@@ -695,6 +695,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261225_silver_event_ids_text` changes `source_event_id` from UUID to TEXT in 14 Silver
   tables, so an event keeps the ID its sender gave it. See the
   [Migration Runbook](../operations/MIGRATION-RUNBOOK.md) before deploying it.
+- `20261226_agent_correlation_indexes` creates the four agent correlation tables where the first
+  request has not made them yet, and indexes them by agent, cited grant, key and linked record, so a
+  person's timeline reads many tasks at once. The indexes are built without blocking writes.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

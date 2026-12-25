@@ -103,19 +103,19 @@ class FakeReads:
     async def source_refs_for_agent(self, tenant_id, agent):
         return self.refs.get(agent)
 
-    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit, *, mine=None, others=()):
         self.calls.append(("tasks", frozenset(refs)))
-        return [t for t in self.tasks if t["agent_ref"] in refs], False
+        return [t for t in self.tasks if t["agent_ref"] in refs and t.get("delegation_id") not in others], False
 
     async def grants_for_agent(self, tenant_id, refs):
         return self.grants
 
-    async def chain_for_task(self, tenant_id, task_ref):
-        self.calls.append(("chain", task_ref))
-        return self.chains.get(task_ref)
+    async def chains_for_tasks(self, tenant_id, task_refs):
+        self.calls += [("chain", ref) for ref in task_refs]
+        return {ref: self.chains.get(ref) for ref in task_refs}
 
-    async def tasks_proving_record(self, tenant_id, observation_id):
-        return self.proven_tasks.get(observation_id, set())
+    async def tasks_proving_records(self, tenant_id, observation_ids):
+        return {each: self.proven_tasks.get(each, set()) for each in observation_ids}
 
     async def proven_wallets(self, tenant_id, principal):
         return self.wallets
@@ -511,11 +511,11 @@ def test_adapter_says_which_tasks_prove_a_record() -> None:
         def __init__(self, chain: Any) -> None:
             self.chain = chain
 
-        async def chain_for_observation(self, tenant_id: str, observation_id: str) -> Any:
-            return self.chain
+        async def chains_for_observations(self, tenant_id: str, observation_ids: list[str]) -> Any:
+            return dict.fromkeys(observation_ids, self.chain)
 
     def read(chain: Any) -> Any:
-        return asyncio.run(GovernedTimelineReads(correlation=Chains(chain)).tasks_proving_record(T, "o-1"))
+        return asyncio.run(GovernedTimelineReads(correlation=Chains(chain)).tasks_proving_records(T, ["o-1"]))["o-1"]
 
     nodes = [_node("o-1", "system_of_record", "x"),
              _node("aether_mcp:task:t-9", "agent_runtime", "x", kind="task_registered")]
@@ -670,18 +670,23 @@ def test_adapter_unreadable_identity_makes_wallet_control_unknown() -> None:
 
 
 def test_adapter_task_lookup_is_tenant_scoped_and_reports_truncation() -> None:
-    tasks = _Repo([{"tenant_id": T, "agent_ref": "src-1", "task_ref": f"t{i}", "issued_at": f"2026-12-0{i}"}
-                   for i in range(1, 5)] + [{"tenant_id": "other", "agent_ref": "src-1", "task_ref": "x"}])
-    rows, truncated = asyncio.run(GovernedTimelineReads(tasks=tasks).tasks_for_agent_refs(T, {"src-1"}, 3))
-    assert truncated is True and len(rows) == 3 and all(r["tenant_id"] == T for r in rows)
+    from actions.agent_correlation.repository import CorrelationTaskRepository
+
+    tasks = CorrelationTaskRepository()
+    tasks._store = {f"r{i}": {"id": f"r{i}", "tenant_id": tenant, "agent_ref": "src-1", "task_ref": f"t{i}", "created_at": f"2026-12-0{i}"}
+                    for i, tenant in enumerate([T, T, T, T, "other"], start=1)}
+    reads = GovernedTimelineReads(tasks=tasks)
+    rows, truncated = asyncio.run(reads.tasks_for_agent_refs(T, {"src-1"}, 3))
+    assert truncated is True and [r["task_ref"] for r in rows] == ["t4", "t3", "t2"]
+    assert asyncio.run(reads.tasks_for_agent_refs(T, {"src-1"}, 4))[1] is False
 
 
 def test_adapter_unavailable_chain_is_none() -> None:
     class _Boom:
-        async def chain_for_task(self, tenant_id: str, task_ref: str) -> Any:
+        async def chains_for_tasks(self, tenant_id: str, task_refs: list[str]) -> Any:
             raise RuntimeError("down")
 
-    assert asyncio.run(GovernedTimelineReads(correlation=_Boom()).chain_for_task(T, "t1")) is None
+    assert asyncio.run(GovernedTimelineReads(correlation=_Boom()).chains_for_tasks(T, ["t1"])) == {"t1": None}
 
 
 def test_a_reused_source_ref_joins_only_under_its_bound_namespace() -> None:
@@ -829,8 +834,9 @@ class _BusySharedAgent(FakeReads):
                       for who, grant, day, n in (("mine", "g-person", 2, mine), ("other", "g-other", 3, others)) for i in range(n)]
         self.chains = {}
 
-    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
-        rows = sorted((t for t in self.tasks if t["agent_ref"] in refs), key=lambda t: t["issued_at"], reverse=True)
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit, *, mine=None, others=()):
+        rows = sorted((t for t in self.tasks if t["agent_ref"] in refs and t["delegation_id"] not in others),
+                      key=lambda t: t["issued_at"], reverse=True)
         return rows[:limit], len(rows) > limit
 
 
@@ -853,5 +859,7 @@ def test_more_tasks_than_can_be_searched_is_said(monkeypatch) -> None:
     from actions.agent_attribution import timeline
 
     monkeypatch.setattr(timeline, "MAX_TASKS_SEARCHED", 300)
+    result = _run(_BusySharedAgent(mine=400, others=10), principal_entity_id=PERSON)
+    assert len(_shown(result)) == timeline.MAX_TASKS and result["truncated"] is True
     result = _run(_BusySharedAgent(mine=10, others=400), principal_entity_id=PERSON)
-    assert _shown(result) == [] and result["truncated"] is True
+    assert len(_shown(result)) == 10 and result["truncated"] is False

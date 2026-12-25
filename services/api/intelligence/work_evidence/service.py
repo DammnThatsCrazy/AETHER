@@ -93,10 +93,10 @@ async def ledger_record(tenant_id: str, commerce_order_ref: str) -> Optional[dic
     return await CommerceOrderPaymentLedger().get(tenant_id, commerce_order_ref)
 
 
-async def correlation_chain(tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+async def correlation_chains(tenant_id: str, task_refs: list[str]) -> dict[str, Optional[dict[str, Any]]]:
     from actions.agent_correlation.service import CorrelationService
 
-    return await CorrelationService(keyring=None).chain_for_task(tenant_id, task_ref)
+    return await CorrelationService(keyring=None).chains_for_tasks(tenant_id, task_refs)
 
 
 def _month(at: Optional[datetime] = None) -> str:
@@ -106,12 +106,12 @@ def _month(at: Optional[datetime] = None) -> str:
 class WorkEvidenceService:
     def __init__(self, *,
                  ledger: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record,
-                 chain: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = correlation_chain,
+                 chains: Callable[[str, list[str]], Awaitable[dict[str, Optional[dict[str, Any]]]]] = correlation_chains,
                  entitled: Callable[[str], Awaitable[bool]] = is_entitled,
                  meter: Callable[[str, str, dict[str, Any]], Awaitable[None]] = record_usage,
                  allowance: Optional[int] = None,
                  verify: Optional[Verifier] = check_solana_transfer) -> None:
-        self.ledger, self.chain, self.entitled, self.meter = ledger, chain, entitled, meter
+        self.ledger, self.chains, self.entitled, self.meter = ledger, chains, entitled, meter
         self.verify = verify
         self.marketplace = MarketplaceTaskRepository()
         self.allowance = monthly_allowance() if allowance is None else allowance
@@ -309,9 +309,8 @@ class WorkEvidenceService:
         ledger = await self.ledger(tenant_id, case.commerce_order_ref)
         # Provenance is per attempt: each is judged against its own task's correlation chain,
         # so one attempt's observed work can neither lend nor withdraw another's provenance.
-        chains: dict[str, Any] = {}
-        for ref in {a["task_ref"] for a in rows["attempts"] if a.get("task_ref")}:
-            chains[ref] = await self.chain(tenant_id, ref)
+        refs = sorted({a["task_ref"] for a in rows["attempts"] if a.get("task_ref")})
+        chains = await self.chains(tenant_id, refs) if refs else {}
         packets = {ref: build_packet(case, ledger, chain=c) for ref, c in chains.items()}
         unlinked = build_packet(case, ledger, chain=None)
         # The case view follows its latest attempt on the current revision, the same attempt the

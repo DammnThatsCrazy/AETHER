@@ -608,6 +608,47 @@ class BaseRepository(ABC):
             return [json.loads(row["data"]) for row in rows]
         return [self._explicit_record(row, column_types) for row in rows]
 
+    async def find_by_ids(self, record_ids: Iterable[str]) -> list[dict]:
+        """The stored records of these IDs, read together. JSONB tables only."""
+        if not self._jsonb_mode:
+            raise NotImplementedError("find_by_ids supports JSONB repositories only")
+        wanted = list(dict.fromkeys(record_ids))
+        if not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            return [self._store[each] for each in wanted if each in self._store]
+        await self._ensure_table()
+        rows = await pool.fetch(f"SELECT data FROM {self.table_name} WHERE id = ANY($1::text[])", wanted)
+        return [json.loads(row["data"]) for row in rows]
+
+    async def find_many_in(self, tenant_id: str, field: str, values: Iterable[str], *, each: int) -> list[dict]:
+        """One tenant's rows whose ``field`` is one of ``values``: the newest ``each`` per value, in one read.
+
+        JSONB tables only. A caller that asks per record must not cost one query per record.
+        """
+        if not self._jsonb_mode or not tenant_id:
+            raise NotImplementedError("find_many_in needs a JSONB repository and a tenant")
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", field):
+            raise ValueError(f"Invalid filter key: {field!r}")
+        wanted = list(dict.fromkeys(values))
+        if not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            groups: dict[str, list[dict]] = {value: [] for value in wanted}
+            for row in self._store.values():
+                if row.get("tenant_id") == tenant_id and row.get(field) in groups:
+                    groups[row[field]].append(row)
+            return [row for group in groups.values()
+                    for row in sorted(group, key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")), reverse=True)[:each]]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT found.data FROM unnest($2::text[]) AS wanted(value) CROSS JOIN LATERAL ("
+            f"SELECT data, created_at, id FROM {self.table_name} WHERE tenant_id = $1 AND data->>'{field}' = wanted.value "
+            f"ORDER BY created_at DESC, id DESC LIMIT $3) AS found", tenant_id, wanted, each)
+        return [json.loads(row["data"]) for row in rows]
+
     async def find_page_desc(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -1793,6 +1834,35 @@ class AnalyticsRepository:
             *[str(equals[key]) for key in keys],
         )
         return _decoded_silver_rows(records, columns)
+
+    async def count_silver_by_day(
+        self, table: str, filters: dict[str, Any], start: datetime, end: datetime,
+    ) -> dict[datetime, int]:
+        """How many of a tenant's facts happened on each UTC day in ``[start, end)``; a day without any is left out."""
+        if not _SILVER_TABLE_RE.fullmatch(table or ""):
+            raise ValueError(f"not a Silver fact table: {table!r}")
+        if not filters.get("tenant_id"):
+            raise ValueError("a Silver query must be scoped to a tenant")
+        from ingestion.silver import writer as silver_writer
+
+        pool = await get_pool()
+        if pool is None:
+            days: Counter[datetime] = Counter()
+            for row in silver_writer._local_tables.get(table, {}).values():
+                at = _as_utc_datetime(row.get("occurred_at"))
+                if at is not None and start <= at < end and all(str(row.get(k)) == str(v) for k, v in filters.items()):
+                    days[at.replace(hour=0, minute=0, second=0, microsecond=0)] += 1
+            return dict(days)
+        columns = dict(await silver_writer.SilverFactWriter()._table_columns(pool, table))
+        if unknown := sorted(set(filters) - set(columns)):
+            raise ValueError(f"unknown {table} columns: {', '.join(unknown)}")
+        keys = sorted(filters)
+        where = " AND ".join(f"{key}::text = ${i}" for i, key in enumerate(keys, start=3))
+        rows = await pool.fetch(
+            f"SELECT date_trunc('day', occurred_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day, COUNT(*) AS found "
+            f"FROM {table} WHERE occurred_at >= $1 AND occurred_at < $2 AND {where} GROUP BY 1",
+            start, end, *(str(filters[key]) for key in keys))
+        return {row["day"].astimezone(timezone.utc): row["found"] for row in rows}
 
     async def query_silver_page(
         self, table: str, filters: dict[str, Any], *, limit: int = 50,

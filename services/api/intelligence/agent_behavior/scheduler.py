@@ -2,7 +2,7 @@
 
 Per active deployment agent this records the last *complete* UTC day as a
 stored snapshot, fills in days on which the job did not run, adds facts that
-arrived late to the few days before it, compares the two latest stored windows for drift, and, when
+arrived late to the days before it, compares the two latest stored windows for drift, and, when
 the behavior evidence yields Risk360 signals, persists a deterministic
 Risk360 assessment for the agent subject. Everything it writes is derived and
 rebuildable (ADR-AB-002); it reads canonical facts and never writes them
@@ -29,7 +29,7 @@ logger = get_logger("aether.service.agent_behavior.scheduler")
 MAX_AGENTS_PER_PASS = 500
 MISSED_DAYS_LOOKBACK = 31  # days before yesterday that are checked for a missing snapshot
 MAX_MISSED_DAYS_PER_AGENT = 7  # filled per pass; the rest wait for the next one
-LATE_DAYS = 3  # stored days before yesterday that are read again for facts that arrived late
+LATE_DAYS = 3  # stored days before yesterday that are always read again; an older day only when it holds more facts
 _DAY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -46,7 +46,7 @@ class PassReport:
     skipped_no_facts: int = 0
     skipped_truncated_snapshots: int = 0
     missed_days_filled: int = 0
-    missed_days_pending: int = 0  # still without a snapshot after this pass
+    missed_days_pending: int = 0  # still without a complete snapshot after this pass
     late_days_updated: int = 0
     continuity_reviews_expired: int = 0
     errors: list[str] = field(default_factory=list)
@@ -80,6 +80,20 @@ def missed_days(stored: Iterable[dict[str, Any]], window: tuple[str, str]) -> li
         if start not in have:
             missing.append((start.strftime(_DAY_FORMAT), (start + timedelta(days=1)).strftime(_DAY_FORMAT)))
     return missing
+
+
+async def facts_by_day(tenant_id: str, agent_ref: str, window: tuple[str, str]) -> dict[str, int]:
+    """How many facts each day up to the end of ``window`` holds now, by the day's start."""
+    from dependencies.providers import get_cache
+    from actions.agent.behavior_read_model import SILVER_TABLE
+    from repositories.repos import AnalyticsRepository
+
+    start, end = coerce_utc_lenient(window[0]), coerce_utc_lenient(window[1])
+    if start is None or end is None:
+        return {}
+    counts = await AnalyticsRepository(get_cache()).count_silver_by_day(
+        SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": agent_ref}, start - timedelta(days=MISSED_DAYS_LOOKBACK), end)
+    return {day.strftime(_DAY_FORMAT): found for day, found in counts.items()}
 
 
 def turns(agents: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
@@ -155,7 +169,9 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     repo = BehaviorSnapshotRepository()
     # Days the job did not run come first, so drift compares neighbouring days.
     stored = await repo.windows(tenant_id, agent_ref, limit=200)
-    await _add_late_facts(repo, tenant_id, agent_ref, stored, window, report)
+    # Counted before the days are read: a fact that arrives in between is found by the next pass.
+    held = await facts_by_day(tenant_id, agent_ref, window)
+    await _add_late_facts(repo, tenant_id, agent_ref, stored, window, held, report)
     missing = missed_days(stored, window)
     filled = 0
     for day in missing[:MAX_MISSED_DAYS_PER_AGENT]:
@@ -163,7 +179,7 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         if day_truncated:
             report.skipped_truncated_snapshots += 1
         else:
-            await record_window(repo, tenant_id, agent_ref, day_facts, day)
+            await record_window(repo, tenant_id, agent_ref, day_facts, day, facts_seen=held.get(day[0], 0))
             filled += 1
     report.missed_days_filled += filled
     report.missed_days_pending += len(missing) - filled
@@ -173,8 +189,8 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     window_facts, window_truncated = await load_window_facts(tenant_id, agent_ref, window)
     if window_truncated:
         report.skipped_truncated_snapshots += 1
-    else:
-        await record_window(repo, tenant_id, agent_ref, window_facts, window)
+        report.missed_days_pending += 1
+    elif await record_window(repo, tenant_id, agent_ref, window_facts, window, facts_seen=held.get(window[0], 0)):
         report.snapshots_recorded += 1
     # A skipped (truncated) window leaves older snapshots newest: that pair is
     # reported as historical, and never fed to risk as today's drift.
@@ -203,10 +219,11 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
 
 
 async def _add_late_facts(repo: Any, tenant_id: str, agent_ref: str, stored: list[dict[str, Any]],
-                          window: tuple[str, str], report: PassReport) -> None:
-    """Read the last ``LATE_DAYS`` stored days again and store those whose facts changed since.
+                          window: tuple[str, str], held: dict[str, int], report: PassReport) -> None:
+    """Read the last ``LATE_DAYS`` stored days again, and any older one that holds more facts than when it
+    was stored, and store those whose facts changed since.
 
-    A day that cannot be read whole keeps the snapshot it has."""
+    A day that can no longer be read whole keeps the snapshot it has and counts as pending."""
     from actions.agent.behavior_read_model import load_window_facts
     from intelligence.agent_behavior.snapshot_store import compute_window_snapshot
 
@@ -215,16 +232,20 @@ async def _add_late_facts(repo: Any, tenant_id: str, agent_ref: str, stored: lis
         return
     for row in stored:
         start = coerce_utc_lenient(row.get("window_start"))
-        if start is None or not latest - timedelta(days=LATE_DAYS) <= start < latest:
+        if start is None or not latest - timedelta(days=MISSED_DAYS_LOOKBACK) <= start < latest:
+            continue
+        now_held, seen = held.get(row["window_start"], 0), row.get("facts_seen")
+        if start < latest - timedelta(days=LATE_DAYS) and (seen is None or now_held <= seen):
             continue
         day = (row["window_start"], row["window_end"])
         facts, truncated = await load_window_facts(tenant_id, agent_ref, day)
         if truncated:
+            report.missed_days_pending += seen is not None and now_held > seen
             continue
         snap = compute_window_snapshot([f for f in facts if f.tenant_id == tenant_id], agent_ref, day)
-        if json.dumps(snap, sort_keys=True, default=str) != json.dumps(row["snapshot"], sort_keys=True, default=str):
-            await repo.put(tenant_id, agent_ref, snap)
-            report.late_days_updated += 1
+        changed = json.dumps(snap, sort_keys=True, default=str) != json.dumps(row["snapshot"], sort_keys=True, default=str)
+        if (changed or seen != now_held) and await repo.put(tenant_id, agent_ref, snap, facts_seen=now_held):
+            report.late_days_updated += changed
 
 
 async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[Any],

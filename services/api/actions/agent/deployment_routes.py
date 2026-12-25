@@ -812,7 +812,8 @@ async def record_behavior_snapshot(agent_ref: str, body: BehaviorSnapshotRequest
         return APIResponse(data={"snapshot": None, "recorded": False,
                                  "source_truncated": True}).to_dict()
     snap = await record_window(BehaviorSnapshotRepository(), tenant.tenant_id, agent_ref, facts, window)
-    return APIResponse(data={"snapshot": snap, "recorded": True, "source_truncated": False}).to_dict()
+    # None: this window was deleted, and a deleted window is not stored again.
+    return APIResponse(data={"snapshot": snap, "recorded": snap is not None, "source_truncated": False}).to_dict()
 
 
 @lineage_router.delete("/{agent_ref}/behavior/snapshots")

@@ -41,9 +41,10 @@ async def test_recompute_is_idempotent_and_rebuildable():
     rows = await repo.windows(T, "a1")
     assert len(rows) == 1 and rows[0]["id"] == snapshot_id(T, "a1", D1)
     assert rows[0]["snapshot"]["rates"]["tool_success_rate"]["n"] == 30
+    assert await repo.delete(rows[0]["id"]) and await repo.windows(T, "a1") == []
+    assert await record_window(repo, T, "a1", f, D1) == first, "losing a cached row loses no evidence"
     assert await repo.delete_by_agent(T, "a1") == 1
-    assert await repo.windows(T, "a1") == []
-    assert await record_window(repo, T, "a1", f, D1) == first, "deleting a cache loses no evidence"
+    assert await record_window(repo, T, "a1", f, D1) is None, "a day somebody deleted stays deleted"
 
 
 @pytest.mark.asyncio
@@ -211,7 +212,8 @@ async def _store(n, **who):
 
 
 async def _left(repo, tenant=T, agent="a1"):
-    return await repo.count({"tenant_id": tenant, "agent_ref": agent})
+    """Stored windows. The note of what was deleted is a row of its own."""
+    return len(await repo._stored(tenant, agent))
 
 
 @pytest.mark.asyncio
@@ -309,6 +311,40 @@ async def test_a_signed_in_admin_deletes_all_or_only_older_snapshots(delete_as, 
     assert [(e["agent_ref"], e["before"], e["deleted"]) for e in logged] == [
         ("a1", rows[10]["window_end"], 10), ("a1", None, 20)]
     assert await _left(repo) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_day_stored_while_it_is_being_deleted_does_not_stay(monkeypatch):
+    """The writer looked before the delete was on record, and stored its row after the rows were listed."""
+    repo, snap = BehaviorSnapshotRepository(), {"window": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"]}
+    real = BehaviorSnapshotRepository.insert
+
+    async def insert(self, record_id, data):
+        if "snapshot" in data:
+            await repo.delete_by_agent(T, "raced")
+        return await real(self, record_id, data)
+
+    monkeypatch.setattr(BehaviorSnapshotRepository, "insert", insert)
+    assert await repo.put(T, "raced", snap) is None
+    assert await repo.windows(T, "raced") == []
+
+
+@pytest.mark.asyncio
+async def test_a_delete_hides_every_row_at_once_even_when_it_fails_midway(monkeypatch):
+    repo = BehaviorSnapshotRepository()
+    for agent in ("mine", "other"):
+        for day in range(1, 4):
+            await repo.put(T, agent, {"window": [f"2026-11-0{day}T00:00:00Z", f"2026-11-0{day + 1}T00:00:00Z"]})
+
+    async def broken(*_args):
+        raise RuntimeError("down")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(BehaviorSnapshotRepository, "delete", broken)
+        with pytest.raises(RuntimeError):
+            await repo.delete_by_agent(T, "mine")
+    assert await repo.windows(T, "mine") == [] and len(await repo.windows(T, "other")) == 3
+    assert await repo.delete_by_agent(T, "mine") == 3
 
 
 @pytest.mark.asyncio
