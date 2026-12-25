@@ -281,6 +281,13 @@ depending on an operator manually draining a queue:
   never stops a pass. Not `required`: a stalled pass leaves the last snapshots. Each
   pass also expires open `agent_continuity_candidate` review items not reported
   for `AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30, `0` disables).
+- **`agent_correlation_repair`** (`maintenance`, `AGENT_CORRELATION_ENABLED`,
+  default on) — every 15 minutes, finishes cross-source correlation that stopped
+  part way, with no second delivery: a proven link whose graph write failed, and
+  a record saved but never joined. A failing link waits longer each time and is
+  set aside as `dead_letter` after 12 tries. A link whose record was erased is
+  closed, not written. Records wait while the role has no
+  `AGENT_CORRELATION_TOKEN_KEYS`, because joining without them loses the task.
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs
 and continues rather than killing the supervised loop). The `/v1/ready`

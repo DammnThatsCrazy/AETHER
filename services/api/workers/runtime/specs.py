@@ -265,6 +265,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return build_agent_behavior_coro()
 
+    def _agent_correlation_repair() -> Coroutine[Any, Any, None]:
+        from actions.agent_correlation.repair import run_correlation_repair_loop
+
+        return run_correlation_repair_loop()
+
     def _journey_handoff_sweep() -> Coroutine[Any, Any, None]:
         from journeys.handoff.sweep import build_journey_handoff_sweep_coro
 
@@ -636,6 +641,13 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="agent_behavior_jobs",
             factory=_agent_behavior_jobs,
             enabled=lambda: bool(settings.external_agent_telemetry.behavior_jobs_enabled),
+        ),
+        # Finishes agent correlation work that stopped part way: links whose graph
+        # write failed, and records saved but never joined.
+        WorkerSpec(
+            name="agent_correlation_repair",
+            factory=_agent_correlation_repair,
+            enabled=lambda: bool(settings.agent_correlation.enabled),
         ),
         # Rights Authority retention DELETION EXECUTOR: the sweep that actually
         # deletes artifacts whose retention expiry has passed (before it, only
