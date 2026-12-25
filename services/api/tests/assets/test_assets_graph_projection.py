@@ -266,8 +266,8 @@ async def test_build_all_from_registry_projects_reference_surface():
     for vertex in projection.vertices:
         by_type[vertex.vertex_type] = by_type.get(vertex.vertex_type, 0) + 1
     assert by_type == expected
-    assert projection.vertex_count == sum(expected.values()) == 46
-    assert projection.edge_count == len(seeds.native_deployment_rows()) + len(seeds.stablecoin_deployment_rows()) == 7
+    assert projection.vertex_count == sum(expected.values()) == 151
+    assert projection.edge_count == len(seeds.native_deployment_rows()) + len(seeds.stablecoin_deployment_rows()) == 68
     assert all(edge.edge_type == EdgeType.DEPLOYED_ON_CHAIN for edge in projection.edges)
 
 
@@ -331,17 +331,17 @@ async def test_project_all_persists_global_reference_surface():
     result = await project_all_from_registry(registry, graph=graph)
 
     assert result.status == "persisted"
-    assert result.vertices_persisted == 46
-    assert result.edges_persisted == 7
+    assert result.vertices_persisted == 151
+    assert result.edges_persisted == 68
 
     vertices = await graph.get_all_vertices(limit=10000)
-    assert len(vertices) == 46
+    assert len(vertices) == 151
     by_type: dict[str, int] = {}
     for vertex in vertices:
         by_type[vertex.vertex_type] = by_type.get(vertex.vertex_type, 0) + 1
     assert by_type == _expected_vertex_counts()
 
-    assert len(await _all_deposited_edges(graph)) == 7
+    assert len(await _all_deposited_edges(graph)) == 68
 
 
 @pytest.mark.asyncio
@@ -354,14 +354,14 @@ async def test_project_all_is_idempotent_no_duplicate_edges():
     second = await project_all_from_registry(registry, graph=graph)
     assert second.status == "up_to_date"
     assert second.vertices_persisted == 0 and second.edges_persisted == 0
-    assert second.vertices_skipped == 46 and second.edges_skipped == 7
+    assert second.vertices_skipped == 151 and second.edges_skipped == 68
 
     # No duplicate edges, no duplicate vertices after the replay.
-    assert len(await graph.get_all_vertices(limit=10000)) == 46
+    assert len(await graph.get_all_vertices(limit=10000)) == 151
     edges = await _all_deposited_edges(graph)
-    assert len(edges) == 7
+    assert len(edges) == 68
     tuples = {(e.from_vertex_id, e.to_vertex_id) for e in edges}
-    assert len(tuples) == 7  # one DEPLOYED_ON_CHAIN per deployment
+    assert len(tuples) == 68  # one DEPLOYED_ON_CHAIN per deployment
 
 
 @pytest.mark.asyncio
@@ -374,7 +374,7 @@ async def test_project_all_rewrites_changed_vertex_in_place_then_converges():
     version = registry.current_registry_version()
     graph = GraphClient()
     first = await project_all_from_registry(registry, graph=graph, registry_version=version)
-    assert first.vertices_persisted == 46 and first.edges_persisted == 7
+    assert first.vertices_persisted == 151 and first.edges_persisted == 68
 
     # Mutate one economic fact in place (identity unchanged).
     assert await registry.assets.update_by_key(
@@ -383,17 +383,17 @@ async def test_project_all_rewrites_changed_vertex_in_place_then_converges():
 
     changed = await project_all_from_registry(registry, graph=graph, registry_version=version)
     assert changed.vertices_persisted == 1  # only the USDC asset vertex differs
-    assert changed.vertices_skipped == 45
-    assert changed.edges_persisted == 0 and changed.edges_skipped == 7
+    assert changed.vertices_skipped == 150
+    assert changed.edges_persisted == 0 and changed.edges_skipped == 68
 
     stored = await graph.get_vertex(asset_vertex_id("stablecoin:USDC"))
     assert stored is not None
     assert stored.properties["display_decimals"] == 8
-    assert len(await graph.get_all_vertices(limit=10000)) == 46  # no duplicates
+    assert len(await graph.get_all_vertices(limit=10000)) == 151  # no duplicates
 
     settled = await project_all_from_registry(registry, graph=graph, registry_version=version)
     assert settled.status == "up_to_date"
-    assert settled.vertices_persisted == 0 and settled.vertices_skipped == 46
+    assert settled.vertices_persisted == 0 and settled.vertices_skipped == 151
 
 
 class _StringTypedNeptuneLikeBackend(_InMemoryGraphBackend):
@@ -447,13 +447,13 @@ async def test_project_all_idempotent_on_string_typed_storage_without_duplicate_
     registry = await _seeded_registry()
     graph = _neptune_like_graph()
     first = await project_all_from_registry(registry, graph=graph)
-    assert first.vertices_persisted == 46 and first.edges_persisted == 7
+    assert first.vertices_persisted == 151 and first.edges_persisted == 68
 
     second = await project_all_from_registry(registry, graph=graph)
     assert second.status == "up_to_date"
-    assert second.vertices_persisted == 0 and second.vertices_skipped == 46
-    assert second.edges_persisted == 0 and second.edges_skipped == 7
-    assert len(await graph.get_all_vertices(limit=10000)) == 46
+    assert second.vertices_persisted == 0 and second.vertices_skipped == 151
+    assert second.edges_persisted == 0 and second.edges_skipped == 68
+    assert len(await graph.get_all_vertices(limit=10000)) == 151
 
 
 @pytest.mark.asyncio
@@ -469,7 +469,7 @@ async def test_project_all_rewrite_on_string_typed_storage_converges():
     )
 
     changed = await project_all_from_registry(registry, graph=graph, registry_version=version)
-    assert changed.vertices_persisted == 1 and changed.vertices_skipped == 45
+    assert changed.vertices_persisted == 1 and changed.vertices_skipped == 150
     stored = await graph.get_vertex(asset_vertex_id("stablecoin:USDC"))
     assert stored.properties["display_decimals"] == "8"
 
@@ -484,7 +484,7 @@ async def test_projected_rows_are_platform_scoped_never_consumer_tenant():
     await project_all_from_registry(registry, graph=graph)
 
     platform = await graph.get_vertices_for_tenant(PLATFORM_TENANT)
-    assert len(platform) == 46
+    assert len(platform) == 151
     # No consumer tenant sees any reference row (reference layer is not
     # tenant-mutable and no reference write is tenant-scoped).
     assert await graph.get_vertices_for_tenant("tenant-alpha") == []
@@ -562,10 +562,10 @@ async def test_seeder_graph_enabled_projects_and_is_idempotent():
 
     projection = summary["graph_projection"]
     assert projection["status"] == "persisted"
-    assert projection["vertices_persisted"] == 46
-    assert projection["edges_persisted"] == 7
+    assert projection["vertices_persisted"] == 151
+    assert projection["edges_persisted"] == 68
     assert projection["registry_version"] == registry.current_registry_version()
-    assert len(await graph.get_all_vertices(limit=10000)) == 46
+    assert len(await graph.get_all_vertices(limit=10000)) == 151
 
     # A re-seed through an opt-in seeder against the same registry is idempotent
     # (rows already exist; projection reports up-to-date, nothing re-written).
@@ -575,4 +575,4 @@ async def test_seeder_graph_enabled_projects_and_is_idempotent():
     assert replay["graph_projection"]["status"] == "up_to_date"
     assert replay["graph_projection"]["vertices_persisted"] == 0
     assert replay["graph_projection"]["edges_persisted"] == 0
-    assert len(await _all_deposited_edges(graph)) == 7
+    assert len(await _all_deposited_edges(graph)) == 68

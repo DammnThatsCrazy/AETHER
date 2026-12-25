@@ -21,12 +21,11 @@ from __future__ import annotations
 
 from connectors.providers.credentials.schema import CredentialDomain
 
+from .usdc_chains import USDC_CHAINS
+
 # chain-family provider ids the x402 verifier resolves RPC for.
 RPC_PROVIDERS: dict[str, dict] = {
-    "rpc_evm_base": {"chain_family": "evm", "chain": "eip155:8453", "display": "Base EVM RPC"},
-    "rpc_evm_base_sepolia": {"chain_family": "evm", "chain": "eip155:84532", "display": "Base Sepolia RPC"},
-    "rpc_svm_mainnet": {"chain_family": "svm", "chain": "solana:mainnet", "display": "Solana mainnet RPC"},
-    "rpc_svm_devnet": {"chain_family": "svm", "chain": "solana:devnet", "display": "Solana devnet RPC"},
+    c.provider: {"chain_family": c.vm, "chain": c.chain, "display": f"{c.name} RPC"} for c in USDC_CHAINS
 }
 
 # external facilitators that require an API credential (the internal LOCAL

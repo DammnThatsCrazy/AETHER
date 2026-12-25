@@ -116,7 +116,7 @@ def _platform_default(chain: str) -> Optional[ResolvedRpc]:
     """Local/test-only platform default RPC (never used in deployed envs)."""
     from config.settings import settings
 
-    if chain.startswith("eip155:"):
+    if chain in ("eip155:8453", "eip155:84532"):  # it is a Base endpoint and knows no other network
         url = settings.intelligence_graph.commerce_base_rpc
     elif chain.startswith("solana:"):
         url = settings.intelligence_graph.commerce_solana_rpc

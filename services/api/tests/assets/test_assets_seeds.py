@@ -8,6 +8,7 @@ of the stablecoin domain's legacy ids, and the deterministic registry_version
 from __future__ import annotations
 
 from graph.assets import seeds
+from value.x402.usdc_chains import USDC_CHAINS
 from value.x402.verification import _ASSET_CONTRACT
 
 
@@ -51,6 +52,7 @@ def test_native_deployments_use_native_sentinel_and_are_canonical():
         assert dep["token_standard"] == "native"
         assert dep["canonical_vs_bridged"] == "canonical"
         assert dep["deployment_id"].startswith("deploy:")
+        assert dep["decimals"] == (9 if dep["asset_id"] == "crypto:SOL" else 18)
 
 
 def test_stablecoin_seed_matches_x402_verified_surface():
@@ -104,7 +106,7 @@ def test_legacy_stablecoin_ids_are_bridged_not_rewritten():
 
 def test_native_symbol_aliases_exist():
     aliases = seeds.native_alias_rows()
-    assert {a["alias"] for a in aliases} == {"ETH", "SOL"}
+    assert {a["alias"] for a in aliases} == {c.native for c in USDC_CHAINS} >= {"ETH", "SOL", "POL"}
     for a in aliases:
         assert a["verification"] == "verified"
 
