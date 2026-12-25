@@ -132,3 +132,19 @@ def test_facts_are_counted_by_their_utc_day(database, monkeypatch):
             await opened.close()
 
     assert asyncio.run(count()) == {datetime(2026, 11, 1, tzinfo=timezone.utc): 21, datetime(2026, 11, 2, tzinfo=timezone.utc): 24}
+
+
+def test_many_graph_vertices_are_read_at_once_and_only_the_tenants_own(database):
+    from shared.graph.graph import Vertex, _PostgresGraphBackend
+
+    async def read():
+        pool = await asyncpg.create_pool(_dsn(database), min_size=1, max_size=1)
+        try:
+            graph = _PostgresGraphBackend(pool)
+            for ref, tenant in (("v-1", "t-a"), ("v-2", "t-a"), ("v-3", "t-b")):
+                await graph.add_vertex(Vertex("Entity", ref, {"tenantId": tenant}))
+            return [v.vertex_id for v in await graph.get_vertices_by_ids("t-a", ["v-1", "v-2", "v-3", "v-1", "none"])]
+        finally:
+            await pool.close()
+
+    assert sorted(asyncio.run(read())) == ["v-1", "v-2"]

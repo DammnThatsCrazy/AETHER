@@ -18,15 +18,6 @@ export interface ClusterRecord {
   properties: Record<string, unknown>;
 }
 
-export interface ClusterMember {
-  entity_id: string;
-  entity_type: string;
-  label: string;
-  membership_confidence: number;
-  joined_at: string | null;
-  properties: Record<string, unknown>;
-}
-
 export interface ClusterTimelineEvent {
   event_id: string;
   event_type: string;
@@ -88,7 +79,6 @@ function extractData<T>(resp: unknown): T {
 
 export function useCluster360(clusterId: string | null) {
   const [cluster, setCluster] = useState<ClusterRecord | null>(null);
-  const [members, setMembers] = useState<ClusterMember[]>([]);
   const [timeline, setTimeline] = useState<ClusterTimelineEvent[]>([]);
   const [economic, setEconomic] = useState<ClusterEconomicSummary | null>(null);
   const [campaigns, setCampaigns] = useState<ClusterCampaignSummary | null>(null);
@@ -102,15 +92,16 @@ export function useCluster360(clusterId: string | null) {
     const id = clusterId;
     let cancelled = false;
     setIsLoading(true);
+    // Another cluster's facts never stand under this one's name.
+    setCluster(null); setTimeline([]); setEconomic(null); setCampaigns(null); setRisk(null); setGeography(null);
     setError(null);
 
     async function load() {
       const tenantId = await _resolveTenantId();
       const params = { tenant_id: tenantId };
-      const [clusterResp, membersResp, timelineResp, economicResp, campaignsResp, riskResp, geoResp] =
+      const [clusterResp, timelineResp, economicResp, campaignsResp, riskResp, geoResp] =
         await Promise.allSettled([
           api.clusters.get(id, params),
-          api.clusters.members(id, { ...params, limit: 200 }),
           api.clusters.timeline(id, params),
           api.clusters.economic(id, params),
           api.clusters.campaigns(id, params),
@@ -121,10 +112,6 @@ export function useCluster360(clusterId: string | null) {
       if (cancelled) return;
 
       if (clusterResp.status === 'fulfilled') setCluster(extractData<ClusterRecord>(clusterResp.value));
-      if (membersResp.status === 'fulfilled') {
-        const d = extractData<{ members: ClusterMember[] }>(membersResp.value);
-        setMembers(d.members ?? []);
-      }
       if (timelineResp.status === 'fulfilled') {
         const d = extractData<{ events: ClusterTimelineEvent[] }>(timelineResp.value);
         setTimeline(d.events ?? []);
@@ -142,7 +129,7 @@ export function useCluster360(clusterId: string | null) {
     return () => { cancelled = true; };
   }, [clusterId]);
 
-  return { cluster, members, timeline, economic, campaigns, risk, geography, isLoading, error };
+  return { cluster, timeline, economic, campaigns, risk, geography, isLoading, error };
 }
 
 // ── Tenant ID resolution ───────────────────────────────────────────────────────

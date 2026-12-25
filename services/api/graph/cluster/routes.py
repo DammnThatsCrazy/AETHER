@@ -13,19 +13,19 @@ Routes:
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError
-from shared.graph.graph import EdgeType, GraphClient, Vertex, VertexType
+from graph.cluster.membership import confidence_of, describe_link, members_of, moment, position, read_position
+from shared.graph.graph import GraphClient, Vertex, VertexType
 from shared.graph.traversal import GraphTraversalEngine
 from shared.logger.logger import get_logger
 from dependencies.providers import get_graph
@@ -54,15 +54,8 @@ CLUSTER_VERTEX_TYPES = frozenset({
     VertexType.UNRESOLVED_CLUSTER,
 })
 
-# Member-edge types that link entities to clusters (from entity or to entity)
-MEMBER_EDGE_TYPES = frozenset({
-    EdgeType.MEMBER_OF_CLUSTER,
-    EdgeType.MEMBER_OF,
-})
-
 # Clusters of one type read at once; at this many, a list says it is partial.
 CLUSTER_READ_LIMIT = 5000
-MEMBER_READS_AT_ONCE = 20
 
 
 # ── Models ────────────────────────────────────────────────────────────────────
@@ -71,8 +64,11 @@ class ClusterMember(BaseModel):
     entity_id: str
     entity_type: str
     label: str
-    membership_confidence: float = 1.0
+    # None when no link says it.
+    membership_confidence: Optional[float] = None
     joined_at: Optional[str] = None
+    # Every link that makes the entity a member, each with its source.
+    links: list[dict[str, Any]] = Field(default_factory=list)
     properties: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -163,6 +159,13 @@ class ClusterPageMeta(BaseModel):
     cursor: Optional[str] = None
 
 
+class ClusterMembersMeta(ClusterPageMeta):
+    # The moment the whole list is for; the next pages keep it.
+    as_of: str
+    # True when a link led to a vertex that may not be shown or no longer exists.
+    partial: bool = False
+
+
 class ClusterListMeta(ClusterPageMeta):
     # True when a cluster type has more clusters than one read returns.
     partial: bool = False
@@ -231,27 +234,8 @@ async def _get_cluster_vertex(
 async def _get_cluster_member_vertices(
     cluster_id: str, tenant_id: str, graph: GraphClient
 ) -> list[Vertex]:
-    """Return entity vertices that are members of the cluster."""
-    # Edges stored from entity → cluster (MEMBER_OF_CLUSTER direction="out")
-    # or from cluster → entity. Check both directions.
-    edges = await graph.get_edges(cluster_id, direction="both")
-    member_ids: set[str] = set()
-    for e in edges:
-        if e.edge_type not in MEMBER_EDGE_TYPES:
-            continue
-        other_id = e.from_vertex_id if e.to_vertex_id == cluster_id else e.to_vertex_id
-        member_ids.add(other_id)
-
-    # Members are read by id, so a member is found however large the tenant is,
-    # and a vertex of another tenant is never returned.
-    reads = asyncio.Semaphore(MEMBER_READS_AT_ONCE)
-
-    async def read(vertex_id: str) -> Optional[Vertex]:
-        async with reads:
-            return await graph.get_vertex_for_tenant(tenant_id, vertex_id)
-
-    found = await asyncio.gather(*(read(vertex_id) for vertex_id in sorted(member_ids)))
-    return [v for v in found if v is not None and v.vertex_type not in CLUSTER_VERTEX_TYPES]
+    """Return entity vertices that are members of the cluster now."""
+    return (await members_of(graph, tenant_id, cluster_id, CLUSTER_VERTEX_TYPES)).vertices
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -287,12 +271,14 @@ async def get_cluster(
     cluster_id: str,
     request: Request,
     tenant_id: str = Query(...),
+    as_of: Annotated[Optional[str], Query(description="Count the members at this moment, now if left out")] = None,
     graph: GraphClient = Depends(get_graph),
 ) -> APIResponse:
     _require(request, tenant_id)
     v = await _get_cluster_vertex(cluster_id, tenant_id, graph)
-    members = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
-    record = _vertex_to_record(v, tenant_id, member_count=len(members))
+    members = (await members_of(graph, tenant_id, cluster_id, CLUSTER_VERTEX_TYPES, moment(as_of))).members
+    record = _vertex_to_record(v, tenant_id)
+    record.member_count = len(members)
     return APIResponse(data=record.model_dump()).to_dict()
 
 
@@ -303,31 +289,36 @@ async def get_cluster_members(
     tenant_id: str = Query(...),
     limit: int = Query(default=50, ge=1, le=500),
     cursor: Optional[str] = Query(default=None),
+    as_of: Annotated[Optional[str], Query(description="List the members at this moment, now if left out")] = None,
     graph: GraphClient = Depends(get_graph),
 ) -> APIResponse:
     _require(request, tenant_id)
     await _get_cluster_vertex(cluster_id, tenant_id, graph)
 
-    member_verts = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
-    total = len(member_verts)
-    offset = _cursor_decode(cursor) if cursor else 0
-    page = member_verts[offset: offset + limit]
-    next_cursor = _cursor_encode(offset + limit) if offset + limit < total else None
+    after, at = read_position(cluster_id, cursor) if cursor else (None, moment(as_of))
+    found = await members_of(graph, tenant_id, cluster_id, CLUSTER_VERTEX_TYPES, at)
+    rest = [m for m in found.members if after is None or m.vertex.vertex_id > after]
+    page = rest[:limit]
 
-    members = [
-        ClusterMember(
+    members = []
+    for member in page:
+        v, links = member.vertex, [describe_link(edge) for edge in member.links]
+        said = [c for edge in member.links if (c := confidence_of(edge)) is not None]
+        members.append(ClusterMember(
             entity_id=v.vertex_id,
             entity_type=v.vertex_type,
             label=v.properties.get("label", v.properties.get("name", v.vertex_id)),
-            membership_confidence=float(v.properties.get("membership_confidence", 1.0)),
-            joined_at=v.properties.get("joined_at") or v.created_at,
+            membership_confidence=max(said) if said else v.properties.get("membership_confidence"),
+            joined_at=v.properties.get("joined_at") or min(link["valid_from"] or link["recorded_at"] for link in links),
+            links=links,
             properties=v.properties,
-        ).model_dump()
-        for v in page
-    ]
+        ).model_dump())
     return APIResponse(data={
         "members": members,
-        "meta": ClusterPageMeta(total=total, limit=limit, cursor=next_cursor).model_dump(),
+        "meta": ClusterMembersMeta(
+            total=len(found.members), limit=limit, as_of=found.as_of.isoformat(), partial=found.unresolved > 0,
+            cursor=position(cluster_id, page[-1].vertex.vertex_id, found.as_of) if len(rest) > limit else None,
+        ).model_dump(),
     }).to_dict()
 
 

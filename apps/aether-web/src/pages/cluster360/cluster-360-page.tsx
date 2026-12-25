@@ -9,9 +9,10 @@ import {
 import { TruthBanner, encodeExplorationContext } from '@aether/ui/exploration';
 import { useCluster360 } from '@aether-app/features/cluster360/use-cluster360';
 import type {
-  ClusterMember, ClusterTimelineEvent, ClusterEconomicSummary,
+  ClusterTimelineEvent, ClusterEconomicSummary,
   ClusterCampaignSummary, ClusterRiskSummary, ClusterGeographySummary,
 } from '@aether-app/features/cluster360/use-cluster360';
+import { ClusterMembersTab } from '@aether-app/features/cluster360/members-tab';
 import { ClusterTargetingImpactTab } from '@aether-app/features/targeting-intelligence';
 import {
   useClusterExploration,
@@ -105,28 +106,6 @@ function OverviewTab({ cluster }: { cluster: NonNullable<ReturnType<typeof useCl
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Members Tab ───────────────────────────────────────────────────────────────
-
-const MEMBER_COLUMNS = [
-  { key: 'label', header: 'Label', render: (m: ClusterMember) => <span className="font-mono text-xs text-text-primary truncate">{m.label}</span> },
-  { key: 'entity_type', header: 'Type', render: (m: ClusterMember) => <Badge size="sm">{m.entity_type}</Badge> },
-  { key: 'confidence', header: 'Confidence', render: (m: ClusterMember) => <span className="font-mono text-xs">{(m.membership_confidence * 100).toFixed(0)}%</span> },
-  { key: 'joined_at', header: 'Joined', render: (m: ClusterMember) => <span className="text-xs text-text-muted">{relativeTime(m.joined_at)}</span> },
-  { key: 'entity_id', header: 'ID', render: (m: ClusterMember) => <code className="text-[10px] text-text-muted truncate max-w-[100px] block">{m.entity_id}</code> },
-];
-
-function MembersTab({ members }: { members: ClusterMember[] }) {
-  if (members.length === 0) {
-    return <EmptyState title="No members" description="No entity members found for this cluster." />;
-  }
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-text-secondary">{members.length} member{members.length !== 1 ? 's' : ''}</p>
-      <DataTable<ClusterMember> columns={MEMBER_COLUMNS} data={members} keyExtractor={m => m.entity_id} />
     </div>
   );
 }
@@ -420,7 +399,7 @@ export function Cluster360Page() {
   const { clusterId } = useParams<{ clusterId: string }>();
   const navigate = useNavigate();
   const {
-    cluster, members, timeline, economic, campaigns, risk, geography,
+    cluster, timeline, economic, campaigns, risk, geography,
     isLoading, error,
   } = useCluster360(clusterId ?? null);
 
@@ -495,7 +474,7 @@ export function Cluster360Page() {
             </TabsContent>
 
             <TabsContent value="members" className="mt-4">
-              <MembersTab members={members} />
+              <ClusterMembersTab clusterId={cluster.cluster_id} tenantId={cluster.tenant_id} />
             </TabsContent>
 
             <TabsContent value="timeline" className="mt-4">

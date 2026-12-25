@@ -1529,7 +1529,7 @@ export const api = {
   clusters: {
     get: (clusterId: string, params?: { tenant_id?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),
-    members: (clusterId: string, params?: { tenant_id?: string; limit?: number; cursor?: string }) =>
+    members: (clusterId: string, params?: { tenant_id?: string; limit?: number; cursor?: string; as_of?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}/members${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),
     timeline: (clusterId: string, params?: { tenant_id?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}/timeline${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),

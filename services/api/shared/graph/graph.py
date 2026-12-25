@@ -1158,6 +1158,11 @@ class _InMemoryGraphBackend:
         vertex = self._vertices.get(vertex_id)
         return vertex if vertex and tenant_of(vertex.properties) == str(tenant_id) else None
 
+    async def get_vertices_by_ids(self, tenant_id: str, vertex_ids: list[str]) -> list[Vertex]:
+        """The tenant's vertices among these IDs, with one read."""
+        found = (self._vertices.get(vertex_id) for vertex_id in dict.fromkeys(vertex_ids))
+        return [v for v in found if tenant_id and v is not None and tenant_of(v.properties) == str(tenant_id)]
+
     async def delete_vertex_if_orphaned(
         self,
         vertex_id: str,
@@ -1829,6 +1834,17 @@ class _PostgresGraphBackend:
                 )
         return len(owned_ids) + _delete_rowcount(edge_tag)
 
+    async def get_vertices_by_ids(self, tenant_id: str, vertex_ids: list[str]) -> list[Vertex]:
+        """The tenant's vertices among these IDs, with one read."""
+        if not tenant_id or not vertex_ids:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM graph_vertices WHERE vertex_id = ANY($1::text[]) AND tenant_id = $2",
+                list(dict.fromkeys(vertex_ids)), str(tenant_id),
+            )
+        return [self._vertex_from_row(row) for row in rows]
+
     async def delete_vertex_if_orphaned(
         self,
         vertex_id: str,
@@ -2051,6 +2067,36 @@ class _NeptuneGraphBackend:
             raise RuntimeError(
                 f"Neptune tenant-scoped vertex read failed for {vertex_id}"
             ) from exc
+
+    async def get_vertices_by_ids(self, tenant_id: str, vertex_ids: list[str]) -> list[Vertex]:
+        """The tenant's vertices among these IDs, with one read."""
+        if not tenant_id or not vertex_ids:
+            return []
+        g = await self._ensure_connected()
+        try:
+            values = (
+                g.V(*dict.fromkeys(vertex_ids))
+                .or_(
+                    __.has(TENANT_PROPERTY, str(tenant_id)),
+                    __.has("tenant_id", str(tenant_id)),
+                )
+                .valueMap(True)
+                .toList()
+            )
+        except Exception as exc:
+            raise RuntimeError("Neptune tenant-scoped vertex read failed") from exc
+        return [
+            Vertex(
+                vertex_type=str(value.get(T.label, "unknown")),
+                vertex_id=str(value.get(T.id)),
+                properties={
+                    k: v[0] if isinstance(v, list) and len(v) == 1 else v
+                    for k, v in value.items()
+                    if k not in (T.id, T.label)
+                },
+            )
+            for value in values
+        ]
 
     async def delete_vertex_if_orphaned(
         self,
@@ -2606,6 +2652,14 @@ class GraphClient:
             await self.connect()
         return _visible_vertex(await self._backend.get_vertex_for_tenant(  # type: ignore[union-attr]
             tenant_id, vertex_id
+        ))
+
+    async def get_vertices_by_ids(self, tenant_id: str, vertex_ids: list[str]) -> list[Vertex]:
+        """Read many vertices at once, only those that belong to ``tenant_id``."""
+        if self._backend is None:
+            await self.connect()
+        return _visible_vertices(await self._backend.get_vertices_by_ids(  # type: ignore[union-attr]
+            tenant_id, vertex_ids
         ))
 
     async def delete_vertex_if_orphaned(
