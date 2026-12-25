@@ -544,15 +544,15 @@ async def test_verify_evm_reports_first_failure_when_no_candidate_matches(monkey
     assert error.startswith("payer_mismatch")  # first candidate's failure reason
 
 
-async def _configure_solana_rpc(tenant: str) -> None:
+async def _configure_solana_rpc(tenant: str, provider: str = "rpc_svm_devnet") -> None:
     from connectors.providers.credentials.authority import credential_authority
 
     doc = json.dumps({"url": "https://solana-rpc.example.com", "api_key": "", "auth_mode": "none"})
     pending = await credential_authority.create_pending(
-        tenant, "rpc_svm_devnet", "sandbox", "rpc_endpoint_pair", doc, created_by="admin"
+        tenant, provider, "sandbox", "rpc_endpoint_pair", doc, created_by="admin"
     )
     await credential_authority.activate(
-        tenant, "rpc_svm_devnet", "sandbox", "rpc_endpoint_pair",
+        tenant, provider, "sandbox", "rpc_endpoint_pair",
         credential_version=int(pending["credential_version"]), actor="admin",
     )
 
@@ -616,6 +616,42 @@ async def test_verify_solana_scans_all_candidate_instructions_for_batched_paymen
     verified, error = await engine._verify_solana(auth, "5" + "1" * 60)
     assert verified is True
     assert error is None
+
+
+SOL = {name: name + "1" * (44 - len(name)) for name in (
+    "FeePayer", "Authority", "SourceTokenAccount", "DestTokenAccount", "MerchantWallet")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("payer", "recipient", "mint", "want"), [
+    ("Authority", "DestTokenAccount", None, None),
+    ("FeePayer", "DestTokenAccount", None, "payer_mismatch"),  # it signed and paid the fee, and moved no money
+    ("SourceTokenAccount", "DestTokenAccount", None, "payer_mismatch"),
+    ("Authority", "MerchantWallet", None, "no_matching_transfer"),  # the wallet that owns the account is not the account
+    ("Authority", "DestTokenAccount", "OtherMint11111111111111111111111111111111111", "no_matching_transfer"),
+])
+async def test_solana_tells_the_fee_payer_the_authority_and_the_token_accounts_apart(
+        monkeypatch, payer, recipient, mint, want):
+    """One transfer names five parties. Only the authority is the payer, and only the token account is paid."""
+    from value.x402.commerce_models import PaymentAuthorization
+    from value.x402.verification import _ASSET_CONTRACT, _expected_atomic, get_verification_engine
+
+    tenant = f"t-{uuid.uuid4().hex[:8]}"
+    await _configure_solana_rpc(tenant, "rpc_svm_mainnet")
+    amount = str(_expected_atomic(1.0, "USDC"))
+    signers = [{"pubkey": SOL[k], "signer": k in ("FeePayer", "Authority"), "writable": k != "Authority"}
+               for k in ("FeePayer", "Authority", "SourceTokenAccount", "DestTokenAccount")]
+    result = {"meta": {"err": None, "fee": 5000, "innerInstructions": []}, "transaction": {"message": {
+        "accountKeys": signers, "instructions": [{"program": "spl-token", "parsed": {"type": "transferChecked", "info": {
+            "source": SOL["SourceTokenAccount"], "destination": SOL["DestTokenAccount"], "authority": SOL["Authority"],
+            "mint": mint or _ASSET_CONTRACT[("USDC", "solana:mainnet")], "tokenAmount": {"amount": amount, "decimals": 6}}}}]}}}
+    _patch_async_client(monkeypatch, httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})))
+    ok, error = await get_verification_engine()._verify_solana(PaymentAuthorization(
+        tenant_id=tenant, challenge_id="c", approval_id="a", payment_identifier="p", amount_usd=1.0, asset_symbol="USDC",
+        chain="solana:mainnet", environment="sandbox", recipient=SOL[recipient], payer=SOL[payer], facilitator_id="f",
+    ), "5" + "1" * 60)
+    assert ok is (want is None) and (error is None if want is None else error.startswith(want))
 
 
 def test_rpc_provider_resolved_by_chain_not_environment():

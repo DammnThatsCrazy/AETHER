@@ -1,4 +1,4 @@
-"""Eight things worth a person's review (report only).
+"""Nine things worth a person's review (report only).
 
 A signal names the operation or account, the records behind it, what is
 missing and the next step. It is never a verdict: each one can have an ordinary
@@ -11,11 +11,12 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Optional
 
-from ..contracts import iso, parse_time
+from ..contracts import iso, parse_time, sha256_digest
 from .accounts import changes, mandate_state
 from .contracts import SUPPORTED, Engagement, Mandate
 from .engine import Cut, CutLine, orders_of
 from .limits import limits
+from .rules import rule_changes
 
 # kind → title, next step
 KINDS: dict[str, tuple[str, str]] = {
@@ -23,6 +24,8 @@ KINDS: dict[str, tuple[str, str]] = {
                       "Compare the old and new payee. Check that the seller confirmed the new one."),
     "wider_authority": ("An account has a new signer or wider authority",
                         "Compare recipients, networks, limits and approvers with the earlier rules."),
+    "looser_rules": ("An agent's spending rules got looser",
+                     "Compare payees, networks, limits and approvals with the earlier rules, and ask who approved it."),
     "action_after_revocation": ("An action came after its permission ended",
                                 "Compare the decision time with the execution time, and ask the principal to review."),
     "possible_duplicate_charge": ("Two charges may cover one purchase",
@@ -46,10 +49,13 @@ _CHANGE_PROOF = {"changed_payee": frozenset({"provider_record", "registry_entry"
 
 
 def _signal(kind: str, first_seen: datetime, summary: str, evidence: Iterable[tuple[str, str]],
-            missing: Iterable[str], *, state: str = "review", **subject: Any) -> dict[str, Any]:
+            missing: Iterable[str], *, state: str = "review", key: str = "", **subject: Any) -> dict[str, Any]:
+    """``key`` tells two signals about one subject apart. It is a record id, a rule or a time, never a person."""
     title, step = KINDS[kind]
+    named = [subject.get(k) for k in ("operation", "order", "mandate", "source_system")]
     return {
-        "kind": kind, "state": state, "title": title, "summary": summary,
+        # No account or actor goes into the id: a hash of one would let an erased name be guessed.
+        "signal_id": "sig_" + sha256_digest([kind, named, key])[7:31], "kind": kind, "state": state, "title": title, "summary": summary,
         **{k: subject.get(k) for k in ("operation", "account_ref", "network", "order", "mandate", "source_system")},
         "evidence": [{"kind": k, "record_id": r} for k, r in sorted(set(evidence))],
         "missing": list(missing), "review": step, "first_seen": iso(first_seen),
@@ -57,15 +63,19 @@ def _signal(kind: str, first_seen: datetime, summary: str, evidence: Iterable[tu
 
 
 def signals(cut: Cut, *, now: datetime,
-            feeds: Optional[Mapping[str, Mapping[str, Any]]] = None) -> list[dict[str, Any]]:
+            feeds: Optional[Mapping[str, Mapping[str, Any]]] = None,
+            history: Iterable[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     """Every signal that the records support at ``now``, oldest first.
+
+    ``history`` holds every stored revision. The cut knows only the latest, so a
+    changed rule cannot be seen without it.
 
     ``feeds`` maps a source system to ``{"healthy": bool, "last_seen": time}``. A
     source that is not listed counts as unknown, never as healthy.
     """
     feeds = feeds or {}
     lines = [x for x in cut.lines if x.proven and x.at <= now and x.record.stage != "denied"]
-    out = [*_role_changes(cut, now), *_after_revocation(cut, lines), *_duplicates(lines),
+    out = [*_role_changes(cut, now), *_looser(history, now), *_after_revocation(cut, lines), *_duplicates(lines),
            *_undelivered(cut, lines, now, feeds), *_unexplained(cut, lines),
            *_breaches(cut, now), *_coverage(cut, now, feeds)]
     return sorted(out, key=lambda s: (parse_time(s["first_seen"], "first_seen"), s["kind"],
@@ -95,7 +105,22 @@ def _role_changes(cut: Cut, now: datetime) -> list[dict[str, Any]]:
             missing.append("Whether the earlier holder was meant to keep the role.")
         out.append(_signal(kind, at, summary, [("account_link", change["record_id"]),
                                                *(("account_link", p["record_id"]) for p in earlier)], missing,
-                           account_ref=change["account_ref"], network=change["network"], mandate=change["mandate"]))
+                           account_ref=change["account_ref"], network=change["network"], mandate=change["mandate"],
+                           key=change["record_id"]))
+    return out
+
+
+def _looser(history: Iterable[Mapping[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    out = []
+    for change in rule_changes(history, now=now):
+        missing = ["Who approved the change."]
+        if not change["new_version"]:
+            missing.append("A new rule version. " + (f"It still says {change['version']}." if change["version"]
+                                                     else "None is recorded."))
+        out.append(_signal("looser_rules", parse_time(change["at"], "at"), " ".join(change["texts"]),
+                           [("mandate", change["mandate"]), ("mandate", change["before"])], missing,
+                           state="review" if change["new_version"] else "unexplained", mandate=change["mandate"],
+                           source_system=change["source_system"], key=change["key"]))
     return out
 
 
@@ -250,7 +275,7 @@ def _breaches(cut: Cut, now: datetime) -> list[dict[str, Any]]:
                 "limit_breach", parse_time(b["at"], "at"), b["text"],
                 [("mandate", rule["mandate"]), *(("line", r) for r in known[b["operation"]].reports)], missing,
                 operation=b["operation"], mandate=rule["mandate"], network=b.get("found") if b["rule"] == "network"
-                else None))
+                else None, key=b["rule"]))
     return out
 
 
@@ -264,7 +289,7 @@ def _coverage(cut: Cut, now: datetime, feeds: Mapping[str, Mapping[str, Any]]) -
         summary = (f"The feed from {system} is not healthy. It was last seen at {iso(seen)}." if last
                    else f"The feed from {system} is not healthy. No record says when it was last seen.")
         out.append(_signal("coverage_loss", seen, summary, [], [f"Everything {system} would have reported since then."],
-                           source_system=system))
+                           source_system=system, key=iso(seen) if last else ""))
     for key, mandate in sorted(cut.mandates.items()):
         expired = mandate.credential_expires_at and parse_time(mandate.credential_expires_at, "expires")
         if not expired or expired > now or mandate.verification not in SUPPORTED:
@@ -274,7 +299,7 @@ def _coverage(cut: Cut, now: datetime, feeds: Mapping[str, Mapping[str, Any]]) -
             continue
         out.append(_signal("coverage_loss", expired, f"A credential for this mandate expired at {iso(expired)}.",
                            [("mandate", key)], ["A renewed credential, or a record that the work has ended."],
-                           mandate=key, source_system=mandate.source_system))
+                           mandate=key, source_system=mandate.source_system, key=iso(expired)))
     return out
 
 

@@ -30,6 +30,8 @@ READS = {
     "money": ("/money", {}),
     "accounts": ("/accounts", {}),
     "signals": ("/signals", {"sample": "sponsor"}),
+    "methods": ("/methods", {"scope": G, "sample": "sponsor"}),
+    "minimum-data": ("/minimum-data", {}),
     "agent": ("/agents/atlas", {}),
     "task": ("/tasks/job-0", {}),
     "casebook": ("/casebook", {}),

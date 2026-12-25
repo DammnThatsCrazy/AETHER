@@ -63,10 +63,12 @@ async def agent_economics_retention_pass() -> int:
 
 
 async def agent_economics_refresh_pass() -> int:
-    """Bring new source records into the ledger of every tenant that has asked for it once."""
-    from intelligence.work_evidence.economics.service import refresh_all
+    """Bring new source records into the ledger of every tenant that has asked for it once, then tell each what stands out."""
+    from intelligence.work_evidence.economics.service import alert_all, refresh_all
 
-    return await refresh_all()
+    done = await refresh_all()
+    await alert_all()
+    return done
 
 
 async def retention_sweep_loop(interval_hours: int = _INTERVAL_HOURS) -> None:

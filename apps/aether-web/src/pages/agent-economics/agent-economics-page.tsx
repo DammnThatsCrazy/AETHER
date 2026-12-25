@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@aether/ui';
 import { ChoiceChip, InlineNotice, SecondaryButton } from '@aether-app/components/ae-ui';
 import {
-  AccountsBlock, BringIn, CountsBlock, CoveragePill, ExplainPanel, field, LENSES, LensPanel, Loaded, MoneyBlock, NextEvidencePanel, OrdersBlock,
+  AccountsBlock, BringIn, CountsBlock, CoveragePill, ExplainPanel, field, FreshnessNotice, LENSES, LensPanel, Loaded, MethodsBlock, MinimumBlock, MoneyBlock, NextEvidencePanel, OrdersBlock,
   PeriodChart, SavedResults, scopeName, SignalsBlock, span, StandardsBlock, StressLab, TimeMachine, useAgentEconomicsEnabled,
   useOverview, useReference, WorkedExamples, type Lens, type Overview, type Reading,
 } from '@aether-app/features/agent-economics';
@@ -10,7 +10,7 @@ import { Block } from '@aether-app/features/agent-economics/parts';
 
 const TABS = [
   ['answer', 'The answer'], ['whatif', 'Stress lab'], ['time', 'Time machine'], ['records', 'Money and accounts'],
-  ['signals', 'Worth a look'], ['examples', 'Worked examples'], ['saved', 'Keep and share'],
+  ['signals', 'Worth a look'], ['check', 'Check the method'], ['examples', 'Worked examples'], ['saved', 'Keep and share'],
   ['add', 'Add records'],
 ] as const;
 
@@ -126,11 +126,13 @@ export function AgentEconomicsPage() {
             action={<div className="flex flex-wrap justify-center gap-2"><SecondaryButton onClick={() => set({ tab: 'add' })}>Add records</SecondaryButton><SecondaryButton onClick={() => set({ sample: 'baseline', known_at: null })}>Open a sample</SecondaryButton></div>} />
         ) : (
           <>
+            <FreshnessNotice freshness={data.freshness.scopes[scope]} onRead={known_at => set({ known_at })} />
             {tab === 'answer' && <Answer overview={data} scope={scope} reading={reading} lens={lens} setLens={l => set({ lens: l })} operation={params.get('operation')} explain={explain} />}
             {tab === 'whatif' && <StressLab reading={reading} scope={scope} periods={views[scope]?.periods ?? []} />}
             {tab === 'time' && <TimeMachine reading={reading} scope={scope} start={data.window.start} />}
             {tab === 'records' && <><MoneyBlock reading={reading} onExplain={explain} /><CountsBlock reading={reading} /><OrdersBlock reading={reading} /><AccountsBlock reading={reading} onExplain={explain} /></>}
-            {tab === 'signals' && <SignalsBlock reading={reading} onExplain={explain} />}
+            {tab === 'signals' && <SignalsBlock reading={reading} onExplain={explain} marked={params.get('signal')} />}
+            {tab === 'check' && <><MethodsBlock reading={reading} scope={scope} /><MinimumBlock reading={reading} /></>}
             {tab === 'saved' && <SavedResults reading={reading} scope={scope} />}
           </>
         )}</Loaded>

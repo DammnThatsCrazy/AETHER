@@ -109,6 +109,7 @@ class Mandate(_Record):
     allowed_payees: Optional[list[Ref]] = Field(default=None, min_length=1, max_length=200)
     allowed_networks: Optional[list[Ref]] = Field(default=None, min_length=1, max_length=50)
     policy_version: Optional[Ref] = None
+    approvals_needed: Optional[int] = Field(default=None, ge=0, le=100)  # for each payment
 
     _t = field_validator("valid_from", "valid_to", "revoked_at", "credential_expires_at", mode="before")(_time)
 
@@ -415,11 +416,41 @@ class Rights(_Record):
     _t = field_validator("valid_from", "valid_to", "withdrawn_at", mode="before")(_time)
 
 
+class Review(_Record):
+    """One person's review of one signal. Aether writes it when they open or close it. No tenant system sends one.
+
+    ``record_id`` is the signal. It says what the signal was about, so that it
+    still reads once the records behind the signal have been put right.
+    """
+
+    kind: Literal["review"]
+    signal_kind: Ref
+    state: Literal["open", "closed"]
+    opened_at: str
+    opened_by: Ref
+    outcome: Optional[Literal["explained", "records_fixed", "loss_confirmed"]] = None
+    closed_at: Optional[str] = None
+    closed_by: Optional[Ref] = None
+    case_id: Optional[Ref] = None  # the Work Evidence case opened with it
+    operation: Optional[Ref] = None
+    order: Optional[Ref] = None
+    mandate: Optional[Ref] = None
+
+    _t = field_validator("opened_at", "closed_at", mode="before")(_time)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Review":
+        if len({self.state == "closed", *(x is not None for x in (self.outcome, self.closed_at, self.closed_by))}) > 1:
+            raise ValueError("a closed review needs an outcome, a time and a person, and an open one has none")
+        return self
+
+
 Record = Annotated[
     Union[Mandate, AccountLink, Engagement, Line, Coverage, Balance, Commitment, RouteLeg, ReportingGroup, Rights,
-          Decision, Move],
+          Decision, Move, Review],
     Field(discriminator="kind"),
 ]
+# What a tenant may send. A review is left out: only Aether writes one.
 KINDS: tuple[str, ...] = ("mandate", "account_link", "engagement", "line", "coverage", "balance",
                           "commitment", "route_leg", "group", "rights", "decision", "move")
 _ADAPTER: TypeAdapter[Any] = TypeAdapter(Record)
@@ -436,6 +467,7 @@ PERSON_FIELDS: dict[str, tuple[str, ...]] = {
     "rights": ("granted_by",),
     "decision": ("approver_ref",),
     "move": ("actor_ref", "before", "after"),
+    "review": ("opened_by", "closed_by"),
 }
 
 

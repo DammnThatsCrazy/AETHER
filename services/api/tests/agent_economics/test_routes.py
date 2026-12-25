@@ -31,7 +31,7 @@ READS = [
     ("/next-evidence", {"scope": synthetic.GROUP}),
     ("/compare", {"scope": synthetic.GROUP, "then": "2026-04-02T00:00:00Z"}),
     *((f"/lenses/{lens}", {"scope": synthetic.GROUP}) for lens in ("operator", "seller", "buyer", "platform")),
-    ("/counts", {}),
+    ("/counts", {}), ("/methods", {"scope": synthetic.GROUP}), ("/minimum-data", {}),
 ]
 
 
@@ -453,3 +453,29 @@ def test_intake_reads_every_order_and_receipt(world, monkeypatch):
         return len({r.receipt_id for r in rows}), len(await ledger.list_for_tenant("many", limit=None))
 
     assert asyncio.run(fill()) == (1001, 1001)
+
+
+def test_intake_brings_in_an_agents_linked_account_and_never_asks_for_a_customers(world, monkeypatch):
+    from intelligence.work_evidence.store import GrantRepository
+    from repositories.repos import VenueAccountLinkRepository
+    from value.derivatives.account_links import VenueAccountLinkService
+
+    grant = {"grant_id": "g1", "grantee_agent_ref": "atlas", "issued_at": "2026-01-01T00:00:00Z", "source_ref": "iam:1"}
+    asyncio.run(GrantRepository().put("a", "g1", grant))
+    for who, tenant in (("atlas", "a"), ("customer-7", "a"), ("atlas", "b")):
+        key = f"val_{who}_{tenant}"
+        asyncio.run(VenueAccountLinkRepository().insert(key, {
+            "link_id": key, "tenant_id": tenant, "subject_id": who, "venue": "hyperliquid", "account_ref": f"0x{who}",
+            "method": "oauth", "consent_receipt_id": "c", "status": "active", "linked_at": "2026-01-02T00:00:00Z"}))
+    asked, whole = [], VenueAccountLinkService.list_links
+
+    async def watched(self, tenant_id, **more):
+        asked.append((tenant_id, more["subject_id"]))
+        return await whole(self, tenant_id, **more)
+
+    monkeypatch.setattr(VenueAccountLinkService, "list_links", watched)
+    client = world.client()
+    done = client.post(f"{P}/intake", json={"organization": "north", "dry_run": False}).json()
+    assert done["by_kind"] == {"account_link": 1, "mandate": 1} and asked == [("a", "atlas")]
+    held = {r["record"]["record_id"] for r in client.get(f"{P}/records").json()["records"]}
+    assert held == {"g1", "val_atlas_a"}

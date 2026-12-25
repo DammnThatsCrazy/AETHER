@@ -1,6 +1,6 @@
 """Read what Aether already holds into the ledger (EC-02, EC-03, EC-04, EC-05, EC-07).
 
-Permissions, attempts, case costs, AI calls, order payments and x402 receipts
+Permissions, attempts, case costs, AI calls, linked accounts, order payments and x402 receipts
 already sit in other parts of the platform. This turns each into the same
 record a tenant could have sent, joined only on exact ids: a grant, an attempt,
 a task, an order or an account. Whatever cannot be joined is skipped, with a
@@ -23,6 +23,7 @@ from .contracts import SUPPORTED, not_on, parse_record
 
 SYSTEM = "aether_work_evidence"
 AI_SYSTEM = "aether_ai_calls"
+LINK_SYSTEM = "aether_account_links"
 REASON = "The source record changed."
 DOUBTED = "The source no longer stands behind this payment, so it is only a claim."
 RESTATED = "A newer figure replaces this cost, so it stays only as an estimate."
@@ -39,6 +40,8 @@ SKIPPED: dict[str, str] = {
     "test_payment": "This was a sandbox payment.",
     "no_account_match": "Neither account belongs to a recorded permission.",
     "several_account_matches": "An account belongs to more than one permission.",
+    "not_an_agents_account": "It belongs to someone who holds no recorded permission, so it stays out.",
+    "link_ended": "The link was ended before it came in.",
     "no_known_cost": "The source does not know the cost.",
     "already_reported": "Another record already reports the same cost.",
     "held_from_another_source": "The ledger already has this record or evidence from another source.",
@@ -60,6 +63,8 @@ class Sources:
     ai_calls: list[Mapping[str, Any]] = field(default_factory=list)
     orders: list[Mapping[str, Any]] = field(default_factory=list)
     x402: list[Mapping[str, Any]] = field(default_factory=list)
+    accounts: list[Mapping[str, Any]] = field(default_factory=list)  # each with ``proven``: its proof is still good
+    aliases: list[Mapping[str, Any]] = field(default_factory=list)  # agent ids that the platform bound to each other
 
 
 @dataclass
@@ -127,7 +132,9 @@ def plan(sources: Sources, held: Iterable[Mapping[str, Any]], *, organization: s
     told = _case_costs(out, sources, by_attempt, mandates)
     _ai_calls(out, sources, mandates, told)
     _orders(out, sources, bodies)
-    _x402(out, sources, bodies)
+    _accounts(out, sources, bodies)
+    # What came in now replaces what was held, so a link that has just ended names nobody.
+    _x402(out, sources, list({(b["kind"], b["record_id"]): b for b in [*bodies, *out.records]}.values()))
     out.records = _not_held(out)
     sent = {r["record_id"] for r in out.records}  # another ledger may still confirm the same payment
     out.doubted = [r for r in out.doubted if r["record_id"] not in sent]
@@ -154,7 +161,8 @@ def _add(out: Plan, source: str, ref: Any, **record: Any) -> bool:
 
 def _expired(record: Mapping[str, Any], before: Optional[datetime]) -> bool:
     """Whether the fact is older than ``before``. A permission that is still in force is a fact of today."""
-    ends = [record.get(f) for f in ("valid_to", "revoked_at")] if record["kind"] == "mandate" else [record["at"]]
+    ends = [record.get(f) for f in ("valid_to", "revoked_at")] if record["kind"] == "mandate" else (
+        [record.get("withdrawn_at")] if record["kind"] == "account_link" else [record["at"]])
     return before is not None and any(parse_time(t, "at") < before for t in ends if t)
 
 
@@ -295,9 +303,47 @@ def _paid(out: Plan, key: str, seller: str, fact: Mapping[str, Any], **fields: A
          verification="provider_reported", mandate=seller, at=fact.get("occurredAt"), money=amount, **fields)
 
 
+# How the owner of an account showed that it is theirs: role, proof and grade. A signature shows control of a key.
+_SHOWN_BY = {"wallet_proof": ("signer", "wallet_challenge", "verified"),
+             "read_only_api_key": ("beneficial_owner", "provider_record", "provider_reported"),
+             "oauth": ("beneficial_owner", "provider_record", "provider_reported"),
+             "tenant_push": ("beneficial_owner", "tenant_declared", "claimed")}
+
+
+def _accounts(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> None:
+    """Accounts people linked elsewhere in Aether, for the agents on record only.
+
+    Most linked accounts are customers' own. Those never enter this ledger, and the skip names no account.
+    """
+    actors = {b["actor_ref"] for b in [*bodies, *out.records] if b["kind"] == "mandate"}
+    known: dict[str, set[str]] = defaultdict(set)
+    for a in sources.aliases:
+        for one, other in ((a["source_agent_ref"], a["canonical_agent_entity_id"]),
+                           (a["canonical_agent_entity_id"], a["source_agent_ref"])):
+            if other in actors:
+                known[one].add(other)
+    for x in sources.accounts:
+        key, who = x["link_id"], {x["subject_id"]} & actors or known.get(x["subject_id"], set())
+        held, ended = out.held.get(("account_link", key)), x.get("revoked_at") or x.get("disconnected_at")
+        if len(who) != 1 or x["method"] not in _SHOWN_BY or (ended and not held):
+            out.skip("accounts", key, "not_an_agents_account" if len(who) != 1 else "link_ended" if ended else "unreadable")
+            continue
+        role, proof, grade = _SHOWN_BY[x["method"]]
+        if ended and held:
+            grade = held["verification"]  # it was as good as this while it lasted
+        elif role == "signer" and not x.get("proven"):
+            grade = "claimed"
+        network = x.get("chain_namespace") or x["venue"]
+        _add(out, "accounts", key, kind="account_link", record_id=key, source_system=LINK_SYSTEM, source_ref=key,
+             verification=grade, account_ref=f"{network}:{x['account_ref']}", network=network, role=role, proof=proof,
+             actor_ref=next(iter(who)), valid_from=x.get("linked_at"), withdrawn_at=ended)
+
+
 def _x402(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> None:
     """A verified receipt, tied by the exact account that paid or was paid."""
-    links = [b for b in bodies if b["kind"] == "account_link" and b.get("mandate") and b["verification"] in SUPPORTED]
+    links = [b for b in bodies if b["kind"] == "account_link" and b["verification"] in SUPPORTED
+             and (b.get("mandate") or b.get("actor_ref"))]
+    jobs = [b for b in bodies if b["kind"] == "mandate"]
     for r in sources.x402:
         key = r["receipt_id"]
         if not r.get("verified") or not r.get("verified_at"):
@@ -308,8 +354,8 @@ def _x402(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> None:
             out.skip("x402", key, "test_payment")
             continue
         at, network = parse_time(r["verified_at"], "at"), str(r["chain"])
-        paid = _holders(links, network, r["payer"], at, {"signer", "authorized_spender", "payer"})
-        got = _holders(links, network, r["recipient"], at, {"payout_beneficiary", "beneficial_owner"})
+        paid = _holders(links, jobs, network, r["payer"], at, {"signer", "authorized_spender", "payer"})
+        got = _holders(links, jobs, network, r["recipient"], at, {"payout_beneficiary", "beneficial_owner"})
         if len(paid) > 1 or len(got) > 1 or not (paid or got):
             out.skip("x402", key, "several_account_matches" if paid or got else "no_account_match")
             continue
@@ -335,14 +381,24 @@ def _x402(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> None:
                  payer=f"{network}:{r['payer']}", relation="unknown", account_ref=f"{network}:{r['recipient']}")
 
 
-def _holders(links: Iterable[Mapping[str, Any]], network: str, address: str, at: datetime, roles: set[str]) -> set[str]:
+def _holders(links: Iterable[Mapping[str, Any]], jobs: Iterable[Mapping[str, Any]], network: str, address: str,
+             at: datetime, roles: set[str]) -> set[str]:
+    """The permissions behind an account at that moment. A link that names only the agent stands for each job it held."""
     names = {address, f"{network}:{address}"}
     if address.startswith("0x"):  # an EVM address means the same in any case
         names |= {address.lower(), f"{network}:{address.lower()}"}
-    return {x["mandate"] for x in links if x["network"] == network and x["role"] in roles
-            and (x["account_ref"] in names or (address.startswith("0x") and x["account_ref"].lower() in names))
-            and parse_time(x["valid_from"], "from") <= at
-            and all(at < parse_time(x[f], f) for f in ("valid_to", "withdrawn_at") if x.get(f))}
+    out: set[str] = set()
+    for x in links:
+        if x["network"] == network and x["role"] in roles and _in_force(x, at) and (
+                x["account_ref"] in names or (address.startswith("0x") and x["account_ref"].lower() in names)):
+            out |= {x["mandate"]} if x.get("mandate") else {
+                m["record_id"] for m in jobs if m["actor_ref"] == x["actor_ref"] and _in_force(m, at)}
+    return out
+
+
+def _in_force(x: Mapping[str, Any], at: datetime) -> bool:
+    return parse_time(x["valid_from"], "from") <= at and all(
+        at < parse_time(x[f], f) for f in ("valid_to", "withdrawn_at", "revoked_at") if x.get(f))
 
 
 def _outdated(held: Mapping[str, Any], new: Mapping[str, Any]) -> frozenset[str]:
