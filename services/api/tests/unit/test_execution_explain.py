@@ -138,6 +138,9 @@ class FakeSources:
             return row
         return None
 
+    async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict[str, Any]:
+        return {"state": "unknown"}
+
 
 def _execution(**over: Any) -> dict[str, Any]:
     row = {
@@ -505,3 +508,34 @@ async def test_an_unresolved_requesting_device_makes_the_explanation_partial():
     out = await _reader(sources).explain(TENANT, ACTION, workflow_run_id="run-1")
     assert [g["code"] for g in out["gaps"]] == ["installation_unresolved"]
     assert (out["state"], out["reason"]) == ("partial", "installation_unresolved")
+
+
+class _Catalog(FakeSources):
+    """Knows one hosted name, and records what it was asked."""
+
+    asked: list[tuple]
+
+    async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict[str, Any]:
+        self.asked = [*getattr(self, "asked", []), (tenant_id, provider, model, at.isoformat())]
+        self._maybe_fail("model_record")
+        return {"state": "listed", "listed_model": "openai/gpt-oss-120b", "revision": None}
+
+
+@pytest.mark.asyncio
+async def test_each_call_says_what_was_known_about_its_model_that_day():
+    sources = _Catalog(facts=[_fact("a", provider="deepinfra", model="openai/gpt-oss-120b"), _fact("b", model=None)])
+    result = await ExecutionExplainReader(sources).explain(TENANT, ACTION, workflow_run_id="run-1")
+    known, unnamed = result["attempts"]
+    assert known["model_record"]["listed_model"] == "openai/gpt-oss-120b" and known["model_version"] is None
+    assert unnamed["model_record"] is None
+    assert sources.asked == [(TENANT, "deepinfra", "openai/gpt-oss-120b", "2026-12-01T10:00:00+00:00")]
+
+
+@pytest.mark.asyncio
+async def test_a_catalog_outage_changes_nothing_else_about_the_run():
+    up, down = _Catalog(facts=[_fact("a")]), _Catalog(facts=[_fact("a")], fail=("model_record",))
+    first, second = [await ExecutionExplainReader(s, clock=FixedClock(datetime(2026, 12, 2, tzinfo=timezone.utc)))
+                     .explain(TENANT, ACTION, workflow_run_id="run-1") for s in (up, down)]
+    assert second["attempts"][0].pop("model_record") == {"state": "unavailable"}
+    first["attempts"][0].pop("model_record")
+    assert first == second

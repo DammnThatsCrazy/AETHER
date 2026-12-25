@@ -289,6 +289,11 @@ depending on an operator manually draining a queue:
   set aside as `dead_letter` after 12 tries. A link whose record was erased is
   closed, not written. Records wait while the role has no
   `AGENT_CORRELATION_TOKEN_KEYS`, because joining without them loses the task.
+- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS`, empty
+  by default) — once a day, reads the public description of each named Hugging
+  Face model, one per second, into `observed_model_history`. It reads no weights
+  and makes no model selectable. A model that cannot be read keeps its last
+  good record.
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs
 and continues rather than killing the supervised loop). The `/v1/ready`
