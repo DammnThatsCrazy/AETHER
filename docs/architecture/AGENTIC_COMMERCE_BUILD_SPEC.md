@@ -40,12 +40,12 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
-  "services/api/value/commerce/": "sha256:1f304b82aef4c2d2c75a8cc9952db8f6ebd08e7791d57bee723821b1be14a4be"
+  "services/api/value/commerce/": "sha256:69f2e8d8709e7877d1bab9c06a32933dc1daa3782860e695379618a22fcb19c1"
   "services/api/value/economic/economic360_contracts.py": "sha256:8a3053f8e23ed369850714d8e77525135dd8f4b2085ead3c89273f741923f4f5"
   "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
-  "services/api/value/x402/": "sha256:6ca02de76a1ae19bf0209798603e66e6fe379b79afc5a5db0950f3df03d43567"
+  "services/api/value/x402/": "sha256:dfbddb49f02147e1b3a7da0a4a5199fa3e0ef1f32099bbbf2fc1c992aef3af1e"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
 ---
 # Aether Agentic Commerce — Day-1 Build Specification
@@ -924,6 +924,8 @@ Empty/error/loading: skeleton cards; error states show retry + link to Diagnosti
 |---|---|---|---|---|---|---|
 | USDC | Base | mainnet | `eip155:8453` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | 6 | Aether-local, Circle, facilitator-v2 |
 | USDC | Solana | mainnet | `solana:mainnet` | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` | 6 | Aether-local, Circle, facilitator-v2 |
+
+These two were the launch set. The networks accepted now are listed in [Stablecoin rails](STABLECOIN-RAILS.md).
 
 ### 9.2 Asset metadata (`STABLECOIN_ASSET` vertex)
 

@@ -32,6 +32,7 @@ from enum import Enum
 from typing import Optional
 
 from shared.logger.logger import get_logger
+from value.x402.usdc_chains import USDC_CHAINS
 
 logger = get_logger("aether.service.commerce.rail_matrix")
 
@@ -95,11 +96,13 @@ _NATIVE_REWARD_RAILS: dict[str, RailSupport] = {
 }
 
 # x402 commerce chains (CAIP-2 identifiers used by the x402 control plane).
+# Base and Solana mainnet are the exercised ones; the other mainnets are checked
+# the same way and have not been exercised against real payments yet.
 _NATIVE_X402_CHAINS: dict[str, RailSupport] = {
-    "eip155:8453": RailSupport.SUPPORTED_PRODUCTION,   # USDC on Base mainnet
-    "solana:mainnet": RailSupport.SUPPORTED_PRODUCTION,  # USDC on Solana mainnet
-    "eip155:84532": RailSupport.SUPPORTED_SANDBOX,     # USDC on Base Sepolia
-    "solana:devnet": RailSupport.SUPPORTED_SANDBOX,    # USDC on Solana devnet
+    c.chain: RailSupport.SUPPORTED_SANDBOX if c.testnet
+    else RailSupport.SUPPORTED_PRODUCTION if c.chain in ("eip155:8453", "solana:mainnet")
+    else RailSupport.SUPPORTED_BETA
+    for c in USDC_CHAINS
 }
 
 # Intentionally-unsupported declarations — the refusal is explicit. These rails

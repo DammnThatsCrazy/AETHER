@@ -12,7 +12,8 @@ chain and records what it found:
   amount below the requirement, no matching transfer, malformed hash). Emits
   ``COMMERCE_SETTLEMENT_FAILED``.
 * ``pending``  — not final yet, or the RPC was unreachable. Nothing terminal
-  is recorded; reporting the same payment again re-checks the chain.
+  is recorded; ``recheck.py`` looks again for three days, and so does
+  reporting the same payment again.
 * ``not_observable`` — no proof in the report, or an asset/chain Aether cannot
   verify. No settlement claim is made either way.
 * ``conflicting`` — the transaction already has a verified receipt, but this
@@ -29,13 +30,14 @@ resolved here. The observation identity is deterministic per
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 
-from .commerce_models import PaymentAuthorization
+from .commerce_models import PaymentAuthorization, PaymentReceipt
 from .models import CapturedX402Transaction
 from .verification import (
     VerificationEngine,
@@ -85,8 +87,13 @@ async def observe_settlement(
     *,
     engine: Optional[VerificationEngine] = None,
     producer: Optional[EventProducer] = None,
+    replacing: Optional[PaymentReceipt] = None,
+    now: Optional[datetime] = None,
 ) -> dict[str, Any]:
-    """Verify one reported x402 payment on-chain and record what the chain says."""
+    """Verify one reported x402 payment on-chain and record what the chain says.
+
+    ``replacing`` is the pending receipt that is being checked again.
+    """
     proof = tx.proof
     if proof is None or not str(proof.tx_hash or "").strip() or not str(proof.payer or "").strip():
         metrics.increment("x402_settlement_observations_total", labels={"state": NOT_OBSERVABLE})
@@ -115,7 +122,11 @@ async def observe_settlement(
         facilitator_id="not_applicable:observed",
     )
     verifier = engine or get_verification_engine()
-    receipt = await verifier.verify(tenant_id, observed, tx_hash, prefer_facilitator=False)
+    checked_at = (now or datetime.now(timezone.utc)).isoformat()
+    receipt = await verifier.verify(
+        tenant_id, observed, tx_hash, prefer_facilitator=False, replacing=replacing,
+        while_pending={"waiting": True, "agent_id": tx.payer_agent_id, "payee_service_id": tx.payee_service_id,
+                       "reported_at": replacing.reported_at if replacing else checked_at, "checked_at": checked_at})
     verdict = receipt.verification_verdict or ("verified" if receipt.verified else "unknown")
 
     # Every report of one transaction shares an observation id, and the

@@ -13,6 +13,7 @@ from typing import Any, Optional
 from repositories.stablecoin_repos import StablecoinAssetRepo, StablecoinDeploymentRepo
 from value.stablecoin.foundation import make_event, utc_now_iso
 from value.stablecoin.models import StablecoinAssetCanonical, StablecoinDeployment
+from value.x402.usdc_chains import BY_CHAIN
 from value.x402.verification import _ASSET_CONTRACT, _ASSET_DECIMALS, _CHAIN_TO_NETWORK
 
 # Registry events are platform-scope: the sentinel tenant for global rows.
@@ -91,7 +92,7 @@ class StablecoinRegistry:
                 decimals=_ASSET_DECIMALS.get(symbol, 6),
                 deployment_type="canonical",
                 issuer_verified=True,
-                testnet="sepolia" in network or "devnet" in network,
+                testnet=BY_CHAIN[chain_id].testnet,
             )
             result = await self.register_deployment(deployment)
             inserted_deployments += int(result["inserted"])

@@ -19,12 +19,12 @@ estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
   "services/api/governance/diagnostics/routes.py": "sha256:bb2f2366e46d79164868bb2df1315e1c41d704f48f0ed4d04f4ceb68039a02b9"
-  "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
-  "services/api/value/x402/commerce_store.py": "sha256:d5c4c420c678008dac13d8da1c1e9cd05e3ef7dd4a82b9736239e9534ef9cb73"
+  "services/api/value/x402/commerce_models.py": "sha256:157ff2bdd4ca7465cf8572b6febd53433be749e99adfdab8c1a5449f6d5fe6cd"
+  "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
-  "services/api/value/x402/routes.py": "sha256:66e7776f519b954f6202966ec0091cc5e97e20808701f819b901a22cc46e01b3"
-  "services/api/value/x402/settlement_observer.py": "sha256:46522979888495ad174b1dae683766579b6376561b456c0c2138fd43316f7a1d"
-  "services/api/value/x402/verification.py": "sha256:64a88f43f33353a99226eeb22a7961cba7ecbddf9296bbebc5c8fb36eca3dad8"
+  "services/api/value/x402/routes.py": "sha256:ee22da56d5166f5da6e9abf66e7086eb868b6645ecc1d5cbb531ae1b70841db1"
+  "services/api/value/x402/settlement_observer.py": "sha256:7a8191c5c1626dbcec2fccfb6204e0b735d81d3d9fe136a3e5273a62880eea27"
+  "services/api/value/x402/verification.py": "sha256:638678b7502c07f94bdbbc59b92bbe1098a3b81b38cd0d761003cb3fb1aa92cc"
 ---
 
 # Agentic Commerce — Control Plane (Retired)
@@ -51,10 +51,12 @@ is gone:
 | Surface | Behaviour |
 |---|---|
 | `POST /v1/x402/capture` | Records an x402 exchange a tenant's server observed. When the report carries a payment proof, `settlement_observer.py` verifies it on-chain and returns `settled`, `failed`, `pending`, `not_observable` or `conflicting`. |
-| Settlement observer | The only authoritative x402 producer. Emits `COMMERCE_SETTLEMENT_COMPLETED` / `FAILED` as `x402.settlement_observer`; the lifecycle consumer projects them into `PaymentIntent` / `SettlementEvent`. A `pending` verdict records nothing terminal; reporting again re-checks the chain. |
-| Verification engine | Unchanged on-chain checks (receipt status, matching transfer from payer to recipient of at least the amount, finality), using the tenant's own RPC credential. |
+| Settlement observer | The only authoritative x402 producer. Emits `COMMERCE_SETTLEMENT_COMPLETED` / `FAILED` as `x402.settlement_observer`; the lifecycle consumer projects them into `PaymentIntent` / `SettlementEvent`. A `pending` verdict records nothing terminal; `recheck.py` looks again for three days, and so does reporting it again. |
+| Verification engine | On-chain checks (receipt status, matching transfer from payer to recipient of at least the amount, finality), using the tenant's own RPC credential. Covers USDC on the networks in [Stablecoin rails](STABLECOIN-RAILS.md). |
 | Historical store | `commerce_store.py` and `commerce_models.py` keep records the control plane wrote. Agent 360, Workflow 360, analytics and `/v1/diagnostics/commerce/*` read them; erasure still covers them. |
 
 Agent references on observed payments stay as reported until an identity
-binding resolves them. There is no background re-check loop for pending
-payments.
+binding resolves them. While a payment is still being checked, its receipt keeps
+the reported agent and service references. They are dropped when the chain
+decides or the checks stop. A check replaces only the receipt it started from,
+so one that was erased meanwhile is not written back.

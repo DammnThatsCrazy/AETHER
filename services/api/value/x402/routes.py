@@ -33,7 +33,7 @@ async def capture_payment(body: CapturedX402Transaction, request: Request):
     """Ingest an x402 exchange a tenant's server observed, and check settlement.
 
     The response carries ``settlement`` with state ``settled`` / ``failed``
-    (on-chain verdict), ``pending`` (not final yet; report again to re-check)
+    (on-chain verdict), ``pending`` (not final yet; checked again for three days)
     or ``not_observable`` (no proof, or an asset/chain Aether cannot verify).
     """
     request.state.tenant.require_permission("x402:write")

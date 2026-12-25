@@ -181,6 +181,7 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "retention_sweep_swept",
     "retention_sweep_errors",
     "retention_sweep_loop_error",
+    "x402_recheck_errors_total",
     # Connectors + webhooks
     "connector_pull_success",
     "connector_pull_error",

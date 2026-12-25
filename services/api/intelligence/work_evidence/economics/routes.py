@@ -1,4 +1,5 @@
-"""Agent economics routes (``FEATURE_WORK_EVIDENCE_ECONOMICS`` and a tenant allowlist). Always the caller's own tenant.
+"""Agent economics routes (``FEATURE_WORK_EVIDENCE_ECONOMICS`` and a tenant allowlist). Always the caller's own tenant,
+except ``GET /shares/{id}``: the other side of orders that both tenants agreed to look at together.
 
 A tenant outside ``WORK_EVIDENCE_ECONOMICS_TENANTS`` gets the same 404 as a
 route that does not exist. An empty list admits nobody.
@@ -27,7 +28,9 @@ scenario instead of the tenant's records).
 ``write``: ``POST /records`` (up to 500 reported records), ``POST /records/csv`` (the same from a file),
 ``POST /intake`` (bring in what Aether already holds; ``dry_run`` stores nothing), ``POST /records/withdraw``,
 ``POST /snapshots`` (keep a result; entitled, metered once).
-``admin`` and a named user: ``POST /export/signed``.
+``POST /shares/end`` (either side, at once).
+``admin`` and a named user: ``POST /export/signed``, ``POST /shares`` (offer orders for a code),
+``POST /shares/read``, ``POST /shares/answer`` and ``POST /shares/confirm``.
 
 Nothing here pays, signs a transaction, blocks or revokes.
 """
@@ -48,7 +51,7 @@ from ..projection import agent_refs
 from ..routes import _named_user
 from ..service import Refused
 from . import casebook, gates, standards, synthetic, transport
-from .contracts import CONTRACT_VERSION, KINDS
+from .contracts import CONTRACT_VERSION, KINDS, Ref
 from .engine import GAPS
 from .service import LENSES, MAX_BATCH, AgentEconomicsService, Window
 
@@ -58,7 +61,8 @@ router = APIRouter(prefix=PREFIX, tags=["agent-economics"])
 _STATUS = {"record_not_found": 404, "snapshot_not_found": 404, "case_not_found": 404, "scope_not_found": 404,
            "operation_not_found": 404, "source_run_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503,
            "records_changed": 409, "out_of_date": 409, "signal_not_found": 404, "review_not_found": 404,
-           "review_already_closed": 409, "case_contended": 409}
+           "review_already_closed": 409, "share_not_found": 404, "code_not_usable": 404, "share_not_open": 409,
+           "share_changed": 409, "case_contended": 409}
 
 ScopeName = Annotated[str, Query(min_length=1, max_length=600)]
 
@@ -140,6 +144,29 @@ class ReviewBody(_Body):
 
 class CloseReviewBody(ReviewBody):
     outcome: Literal["explained", "records_fixed", "loss_confirmed"]
+
+
+SharedOrders = Annotated[dict[Ref, Ref], Field(min_length=1, max_length=100)]  # the shared reference → your own order
+
+
+class OfferBody(_Body):
+    own_name: str = Field(min_length=1, max_length=120)
+    purpose: str = Field(min_length=1, max_length=500)
+    until: str = Field(min_length=1, max_length=64)
+    orders: SharedOrders
+
+
+class CodeBody(_Body):
+    code: str = Field(min_length=1, max_length=2000)
+
+
+class AnswerBody(CodeBody):
+    own_name: str = Field(min_length=1, max_length=120)
+    orders: SharedOrders
+
+
+class ShareBody(_Body):
+    share_id: str = Field(pattern=r"^share_[0-9a-f]{32}$")
 
 
 class StressBody(WindowBody):
@@ -270,6 +297,16 @@ async def compare_methods(tenant: Reader, window: W, scope: ScopeName) -> dict[s
 @router.get("/minimum-data")
 async def minimum_data(tenant: Reader, window: W) -> dict[str, Any]:
     return await _answer(service().minimum(tenant, window))
+
+
+@router.get("/shares")
+async def list_shares(tenant: Reader) -> dict[str, Any]:
+    return await _answer(service().shares(tenant))
+
+
+@router.get("/shares/{share_id}")
+async def shared_orders(tenant: Reader, share_id: str) -> dict[str, Any]:
+    return await _answer(service().shared_orders(tenant, share_id))
 
 
 @router.get("/agents/{agent_ref:path}")
@@ -407,6 +444,33 @@ async def open_review(request: Request, tenant: Writer, body: ReviewBody) -> dic
 @router.post("/reviews/close")
 async def close_review(request: Request, tenant: Writer, body: CloseReviewBody) -> dict[str, Any]:
     return await _answer(service().close_review(tenant, body.signal_id, body.outcome, by=f"user:{_named_user(request)}"))
+
+
+@router.post("/shares")
+async def offer_share(request: Request, tenant: Administrator, body: OfferBody) -> dict[str, Any]:
+    return await _answer(service().offer_share(tenant, **body.model_dump(), by=f"user:{_named_user(request)}"))
+
+
+@router.post("/shares/read")
+async def read_offer(tenant: Administrator, body: CodeBody) -> dict[str, Any]:
+    """What a code offers. It is a POST so that the code stays out of addresses and logs."""
+    return await _answer(service().read_offer(tenant, body.code))
+
+
+@router.post("/shares/answer")
+async def answer_share(request: Request, tenant: Administrator, body: AnswerBody) -> dict[str, Any]:
+    return await _answer(service().answer_share(tenant, **body.model_dump(), by=f"user:{_named_user(request)}"))
+
+
+@router.post("/shares/confirm")
+async def confirm_share(request: Request, tenant: Administrator, body: ShareBody) -> dict[str, Any]:
+    _named_user(request)
+    return await _answer(service().confirm_share(tenant, body.share_id))
+
+
+@router.post("/shares/end")
+async def end_share(request: Request, tenant: Writer, body: ShareBody) -> dict[str, Any]:
+    return await _answer(service().end_share(tenant, body.share_id, by=f"user:{_named_user(request)}"))
 
 
 @router.post("/snapshots")

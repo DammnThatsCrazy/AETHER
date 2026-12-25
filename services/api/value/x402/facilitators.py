@@ -13,6 +13,7 @@ from shared.logger.logger import get_logger
 
 from .commerce_models import Facilitator, FacilitatorMode, StablecoinAsset
 from .commerce_store import get_commerce_store
+from .usdc_chains import USDC_CHAINS
 
 logger = get_logger("aether.service.x402.facilitators")
 
@@ -57,7 +58,7 @@ LOCAL_AETHER_FACILITATOR = Facilitator(
     endpoint_url="internal://aether/verify",
     mode=FacilitatorMode.LOCAL,
     supported_assets=["USDC"],
-    supported_chains=["eip155:8453", "solana:mainnet"],
+    supported_chains=[c.chain for c in USDC_CHAINS if not c.testnet],
     health_status="unknown",
     success_rate=None,
     active=True,

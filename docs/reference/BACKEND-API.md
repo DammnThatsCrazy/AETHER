@@ -50,15 +50,15 @@ source_hashes:
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:e1acc4fb358e9ddf23f56dd1127f61e49ff32faeb6bb43f763508090756a54db"
-  "services/api/graph/": "sha256:0467f91da1f6c4338211b2ccb72278ce1d81688299bf2e1ad8b3c072426634a7"
+  "services/api/graph/": "sha256:ff9ff67452e0870fd431af26e9418da4a922462670e35cea37764313f5f7e2b1"
   "services/api/identity/": "sha256:c2c0e7adb7255b746cb6882ee2c7a62b4d4dc7b12b23b961c0b68607c55dad6a"
   "services/api/ingestion/": "sha256:72cfb6a4e40c4a666f578fa301c9d49c37801f189f46a785f2f97dddcb33e828"
-  "services/api/intelligence/": "sha256:176e0139aabc77f210c86989ad653dda3bfbb1cac6b1d89d11828de64850c8b7"
+  "services/api/intelligence/": "sha256:1d2f261b960b501af8749492732028e2cbd26211bb44cafee1f55e7f717d3d6a"
   "services/api/journeys/": "sha256:02cbfe94fd1febd33491b251f532c11b342545bd874ee065f19d3a4cdfd96b30"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
-  "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
-  "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
+  "services/api/value/": "sha256:977a7d42f0a8ebbbc9a2469a1996891973bc95fad194c5f72f4461d63c24fdee"
+  "services/api/workers/": "sha256:66363cf691f4fda6db980cdecd754c93b9ba4502ff37f8bd00ea60e1f47f7129"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -1753,7 +1753,7 @@ applied because the action's graph mutations do not share a transaction.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/x402/capture` | Ingest an x402 exchange a tenant's server observed; when the report carries a payment proof, verify it on-chain and return `settlement.state` (`settled` / `failed` / `pending` / `not_observable`) |
+| POST | `/v1/x402/capture` | Ingest an x402 exchange a tenant's server observed; when the report carries a payment proof, verify it on-chain and return `settlement.state` (`settled` / `failed` / `pending` / `not_observable`). A pending payment is checked again for three days; no second report is needed |
 | GET | `/v1/x402/graph` | Economic graph snapshot |
 | GET | `/v1/x402/agent/{id}` | Agent x402 history |
 | POST | `/v1/x402/graph/snapshot` | Trigger graph snapshot rebuild |
@@ -1820,6 +1820,9 @@ client. Verification resolves the tenant's own RPC endpoint+key pair from the
 credential authority (atomic `{url, api_key, auth_mode}`); a deployed
 environment with no configured pair yields the `verification_unavailable`
 verdict (fail-closed), which the capture route reports as `pending`.
+USDC is checked on Solana and the EVM networks in
+[Stablecoin rails](../architecture/STABLECOIN-RAILS.md); a report that leaves out
+its network is `not_observable`.
 Provision RPC/facilitator credentials via the credential API (providers
 `rpc_evm_base` / `rpc_svm_mainnet` / … slot `rpc_endpoint_pair`; facilitator
 providers slot `facilitator_api_key`).
@@ -5278,6 +5281,9 @@ on every reading, including one for an earlier `known_at` and a kept result.
 | GET | `/v1/work-evidence/economics/compare?scope=&then=` | `analytics`. The answer as known then and now, and the records that changed it |
 | GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review. An order's `net` is null when a part refund of a payment for several orders does not say which order it was for. Every read has `freshness`: `out_of_date` when a source it rests on went quiet, since when, and for which periods. `signals` includes looser spending rules, the review of each signal, and `settled` reviews whose signal is gone. The seller view lists `shared_payers`: one account that paid for several customers |
 | POST | `/v1/work-evidence/economics/reviews`, `.../reviews/close` | `write` and a named user. Start a review of a `signal_id` the records raise now, or close it with an `outcome`: `explained`, `records_fixed` or `loss_confirmed`. Sending the same one again changes nothing. A possible duplicate charge also opens a payment case |
+| GET | `/v1/work-evidence/economics/shares`, `.../shares/{share_id}` | `analytics`. Agreements to look at orders with another tenant, and both sides of the orders that both named. The second answers 409 `share_not_open` unless both halves stand now, both tenants have the feature, and both may still read their own records |
+| POST | `/v1/work-evidence/economics/shares`, `.../shares/read`, `.../shares/answer`, `.../shares/confirm` | `admin` and a named user. Offer `orders` (shared reference to own order) for a one-time code that lasts 7 days, read what a code offers, answer it with your own orders, and confirm who answered. Nothing shows before the last step. Every code that cannot be used gets the same 404 |
+| POST | `/v1/work-evidence/economics/shares/end` | `write` and a named user. Either side, alone and at once. The notification center tells a workspace when the other side answered, confirmed or ended, and a week before the date passes. It names no company |
 | GET | `/v1/work-evidence/economics/methods?scope=` | `analytics`. What a registry, a chain, a balance and a money-in check would have said about the last period, next to this ledger, and the study measures |
 | GET | `/v1/work-evidence/economics/minimum-data` | `analytics`. Leaves out one group of fields at a time and counts the answers kept, lost and wrong. Also with names replaced by tokens, and after withdrawals. Reads up to 60 permissions |
 | GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |

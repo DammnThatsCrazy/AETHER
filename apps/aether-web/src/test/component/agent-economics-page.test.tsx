@@ -29,6 +29,7 @@ const SIGNAL = {
   operation: 'client-0', account_ref: null, order: null, mandate: null, source_system: null,
   evidence: [{ kind: 'line', record_id: 'client-0' }], missing: [], review: 'Ask who asked for it.', first_seen: '2026-01-06T00:00:00Z',
 };
+const SHARE = fixture.share.share_id;
 const BROUGHT = {
   records: 2, restated: 0, doubted: 0, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
 };
@@ -45,6 +46,10 @@ const server = setupServer(
     if (path === 'snapshots') return HttpResponse.json(request.method === 'POST' ? SNAPSHOT : { snapshots: [SNAPSHOT] });
     if (path === 'snapshots/es_1') return HttpResponse.json({ ...SNAPSHOT, check: { state: 'cannot_rebuild', why: [{ code: 'record_gone', count: 1, text: 'One record it used is gone.' }] } });
     const sent = asked.at(-1)?.body as { dry_run?: boolean; text?: string } | null;
+    if (path === 'shares' && request.method === 'POST') return HttpResponse.json({ share_id: SHARE, code: 'the-code', code_until: '2027-01-01T00:00:00Z' });
+    if (path === 'shares/read') return HttpResponse.json(fixture.offer);
+    if (/^shares\/(answer|confirm|end)$/.test(path)) return HttpResponse.json({ share_id: SHARE, state: 'done' });
+    if (path === `shares/${SHARE}`) return HttpResponse.json(fixture.share);
     if (path === 'intake') return HttpResponse.json({ ...BROUGHT, dry_run: sent?.dry_run, outcomes: sent?.dry_run ? {} : { stored: 2 } });
     if (path === 'records/csv') return HttpResponse.json({ kind: 'line', rows: 1, dry_run: sent?.dry_run, outcomes: sent?.dry_run ? {} : { stored: 1 },
       errors: sent?.text?.includes('bad') ? [{ row: 2, error: 'money.amount must be a whole number' }] : [] });
@@ -355,6 +360,73 @@ describe('Agent economics page', () => {
     expect(await screen.findByRole('button', { name: 'Keep this result' })).toBeDisabled();
     fireEvent.click(await screen.findByRole('button', { name: 'Check it' }));
     expect(await screen.findByText(/cannot be worked out again. One record it used is gone/)).toBeInTheDocument();
+  });
+
+  it('offers orders for a code, and says that the code is shown only now', async () => {
+    page('tab=shared&sample=uncertain');
+    const offer = within(await screen.findByTestId('economics-offer'));
+    const get = offer.getByRole('button', { name: 'Get a code' });
+    fireEvent.change(offer.getByLabelText('Your company, as they know it'), { target: { value: 'North Labs' } });
+    fireEvent.change(offer.getByLabelText('What it is for'), { target: { value: 'Invoices' } });
+    fireEvent.change(offer.getByLabelText('Until'), { target: { value: '2027-02-01' } });
+    fireEvent.change(offer.getByLabelText('Reference 1'), { target: { value: 'INV-7' } });
+    expect(get).toBeDisabled();
+    const order = fixture.orders.result.tree.orders[0]?.order_id ?? '';
+    await offer.findByRole('option', { name: order });
+    fireEvent.change(offer.getByLabelText('Order 1'), { target: { value: order } });
+    fireEvent.click(get);
+    expect(await offer.findByLabelText('Code to send')).toHaveValue('the-code');
+    expect(last('shares')?.body ?? asked.filter(x => x.path === 'shares' && x.body).at(-1)?.body)
+      .toEqual({ own_name: 'North Labs', purpose: 'Invoices', until: '2027-02-01T23:59:59Z', orders: { 'INV-7': order } });
+    expect(last('orders')?.query.toString()).toBe('');  // own records, even while a sample is open
+  });
+
+  it('reads an offer before agreeing, and sends only the orders that were picked', async () => {
+    page('tab=shared');
+    const box = within(await screen.findByTestId('economics-answer-code'));
+    fireEvent.change(box.getByLabelText('Code you were sent'), { target: { value: ' the-code ' } });
+    fireEvent.click(box.getByRole('button', { name: 'Read the offer' }));
+    expect(await box.findByText('North Labs')).toBeInTheDocument();
+    expect(asked.some(x => x.path === 'shares/answer')).toBe(false);
+    const order = fixture.orders.result.tree.orders[0]?.order_id ?? '';
+    await within(box.getByLabelText('Your order for INV-7')).findByRole('option', { name: order });
+    fireEvent.change(box.getByLabelText('Your order for INV-7'), { target: { value: order } });
+    fireEvent.change(box.getByLabelText('Your company, as they know you'), { target: { value: 'The Shop' } });
+    fireEvent.click(box.getByRole('button', { name: 'Agree to share' }));
+    expect(await box.findByText(/open once they confirm/)).toBeInTheDocument();
+    expect(last('shares/answer')?.body).toEqual({ code: 'the-code', own_name: 'The Shop', orders: { 'INV-7': order } });
+  });
+
+  it('asks who answered before anything opens', async () => {
+    server.use(http.get(`${API}/shares`, () => HttpResponse.json(fixture['shares:confirm'])));
+    page('tab=shared');
+    const box = within(await screen.findByTestId('economics-shares'));
+    expect(await box.findByText('The Shop')).toBeInTheDocument();
+    expect(box.queryByRole('button', { name: 'Look at the orders' })).toBeNull();
+    fireEvent.click(box.getByRole('button', { name: 'Yes, it is them' }));
+    await waitFor(() => expect(last('shares/confirm')?.body).toEqual({ share_id: SHARE }));
+  });
+
+  it('shows both sides of a shared order, marks what differs, and ends it after one question', async () => {
+    page('tab=shared');
+    const box = within(await screen.findByTestId('economics-shares'));
+    fireEvent.click(await box.findByRole('button', { name: 'Look at the orders' }));
+    const paid = within(await box.findByRole('table', { name: 'INV-7' })).getByRole('row', { name: /^Money paid/ });
+    expect(paid).toHaveTextContent('Money paid✕ Different$5.00$4.50');
+    expect(box.getByText('They did not add their side of INV-8.')).toBeInTheDocument();
+    fireEvent.click(box.getByRole('button', { name: 'End sharing' }));
+    expect(asked.some(x => x.path === 'shares/end')).toBe(false);
+    fireEvent.click(box.getByRole('button', { name: 'End it now' }));
+    await waitFor(() => expect(last('shares/end')?.body).toEqual({ share_id: SHARE }));
+  });
+
+  it('says in plain words why a code does not work', async () => {
+    server.use(http.post(`${API}/shares/read`, () => HttpResponse.json({ detail: { code: 'code_not_usable' } }, { status: 404 })));
+    page('tab=shared');
+    const box = within(await screen.findByTestId('economics-answer-code'));
+    fireEvent.change(box.getByLabelText('Code you were sent'), { target: { value: 'x' } });
+    fireEvent.click(box.getByRole('button', { name: 'Read the offer' }));
+    expect(await box.findByText(/This code does not work/)).toBeInTheDocument();
   });
 
   it('shows the server error and lets the person try again', async () => {
