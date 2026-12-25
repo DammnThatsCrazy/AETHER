@@ -68,8 +68,8 @@ source_hashes:
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:5081652226f2139e8224a6a3ff2ceef34f34785bf0752fa29e7b04a3e6914d4d"
-  "services/api/workers/runtime/specs.py": "sha256:71eb3e511ad1b2a241f948451b0948df2dab491278cc25769bcc7ab904736f9e"
+  "services/api/workers/runtime/roles.py": "sha256:538965cd659e98a849330039622da2132e1193d2fee4bbfc29eeb8d603fbfdb8"
+  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
 ---
 # Operations Runbook v0.1.0-alpha.0
 

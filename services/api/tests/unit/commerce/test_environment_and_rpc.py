@@ -563,7 +563,7 @@ async def test_verify_solana_scans_all_candidate_instructions_for_batched_paymen
     scan: a first instruction from the wrong authority must not short-circuit
     a later instruction from the authorized payer."""
     from value.x402.commerce_models import PaymentAuthorization
-    from value.x402.verification import _expected_atomic, get_verification_engine
+    from value.x402.verification import _ASSET_CONTRACT, _expected_atomic, get_verification_engine
 
     tenant = f"t-{uuid.uuid4().hex[:8]}"
     await _configure_solana_rpc(tenant)
@@ -596,8 +596,9 @@ async def test_verify_solana_scans_all_candidate_instructions_for_batched_paymen
         },
     }
     tx_result = {
-        "meta": {"err": None, "innerInstructions": []},
-        "transaction": {"message": {"instructions": [bad_ix, good_ix]}},
+        "meta": {"err": None, "innerInstructions": [], "postTokenBalances": [
+            {"accountIndex": 0, "mint": _ASSET_CONTRACT[("USDC", "solana:devnet")], "owner": "MerchantWallet"}]},
+        "transaction": {"message": {"accountKeys": [{"pubkey": recipient}], "instructions": [bad_ix, good_ix]}},
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -627,12 +628,13 @@ SOL = {name: name + "1" * (44 - len(name)) for name in (
     ("Authority", "DestTokenAccount", None, None),
     ("FeePayer", "DestTokenAccount", None, "payer_mismatch"),  # it signed and paid the fee, and moved no money
     ("SourceTokenAccount", "DestTokenAccount", None, "payer_mismatch"),
-    ("Authority", "MerchantWallet", None, "no_matching_transfer"),  # the wallet that owns the account is not the account
+    ("Authority", "MerchantWallet", None, None),  # x402 names the wallet, and the chain says it owns the paid account
+    ("Authority", "SourceTokenAccount", None, "no_matching_transfer"),
     ("Authority", "DestTokenAccount", "OtherMint11111111111111111111111111111111111", "no_matching_transfer"),
 ])
 async def test_solana_tells_the_fee_payer_the_authority_and_the_token_accounts_apart(
         monkeypatch, payer, recipient, mint, want):
-    """One transfer names five parties. Only the authority is the payer, and only the token account is paid."""
+    """One transfer names five parties. Only the authority is the payer. The token account is paid, and so is the wallet that owns it."""
     from value.x402.commerce_models import PaymentAuthorization
     from value.x402.verification import _ASSET_CONTRACT, _expected_atomic, get_verification_engine
 
@@ -641,7 +643,9 @@ async def test_solana_tells_the_fee_payer_the_authority_and_the_token_accounts_a
     amount = str(_expected_atomic(1.0, "USDC"))
     signers = [{"pubkey": SOL[k], "signer": k in ("FeePayer", "Authority"), "writable": k != "Authority"}
                for k in ("FeePayer", "Authority", "SourceTokenAccount", "DestTokenAccount")]
-    result = {"meta": {"err": None, "fee": 5000, "innerInstructions": []}, "transaction": {"message": {
+    result = {"meta": {"err": None, "fee": 5000, "innerInstructions": [], "postTokenBalances": [
+        {"accountIndex": 2, "mint": mint or _ASSET_CONTRACT[("USDC", "solana:mainnet")], "owner": SOL["Authority"]},
+        {"accountIndex": 3, "mint": mint or _ASSET_CONTRACT[("USDC", "solana:mainnet")], "owner": SOL["MerchantWallet"]}]}, "transaction": {"message": {
         "accountKeys": signers, "instructions": [{"program": "spl-token", "parsed": {"type": "transferChecked", "info": {
             "source": SOL["SourceTokenAccount"], "destination": SOL["DestTokenAccount"], "authority": SOL["Authority"],
             "mint": mint or _ASSET_CONTRACT[("USDC", "solana:mainnet")], "tokenAmount": {"amount": amount, "decimals": 6}}}}]}}}
@@ -651,6 +655,30 @@ async def test_solana_tells_the_fee_payer_the_authority_and_the_token_accounts_a
         tenant_id=tenant, challenge_id="c", approval_id="a", payment_identifier="p", amount_usd=1.0, asset_symbol="USDC",
         chain="solana:mainnet", environment="sandbox", recipient=SOL[recipient], payer=SOL[payer], facilitator_id="f",
     ), "5" + "1" * 60)
+    assert ok is (want is None) and (error is None if want is None else error.startswith(want))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mint", "want"), [("usdc", None), ("other", "no_matching_transfer"), (None, "no_matching_transfer")])
+async def test_a_plain_solana_transfer_counts_only_when_the_chain_names_its_token(monkeypatch, mint, want):
+    """A plain ``transfer`` does not say which token moved, so another token must not pass for USDC."""
+    from value.x402.commerce_models import PaymentAuthorization
+    from value.x402.verification import _ASSET_CONTRACT, get_verification_engine
+
+    tenant = f"t-{uuid.uuid4().hex[:8]}"
+    await _configure_solana_rpc(tenant, "rpc_svm_mainnet")
+    token = _ASSET_CONTRACT[("USDC", "solana:mainnet")] if mint == "usdc" else mint
+    result = {"meta": {"err": None, "innerInstructions": [], "postTokenBalances": [
+        {"accountIndex": 0, "mint": token, "owner": SOL["MerchantWallet"]}] if token else None},
+        "transaction": {"message": {"accountKeys": [{"pubkey": SOL["DestTokenAccount"]}], "instructions": [
+            {"program": "spl-token", "parsed": {"type": "transfer", "info": {
+                "destination": SOL["DestTokenAccount"], "authority": SOL["Authority"], "amount": "1000000"}}}]}}}
+    _patch_async_client(monkeypatch, httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})))
+    ok, error = await get_verification_engine()._verify_solana(PaymentAuthorization(
+        tenant_id=tenant, challenge_id="c", approval_id="a", payment_identifier="p", amount_usd=1.0, asset_symbol="USDC",
+        chain="solana:mainnet", environment="sandbox", recipient=SOL["DestTokenAccount"], payer=SOL["Authority"],
+        facilitator_id="f"), "5" + "1" * 60)
     assert ok is (want is None) and (error is None if want is None else error.startswith(want))
 
 

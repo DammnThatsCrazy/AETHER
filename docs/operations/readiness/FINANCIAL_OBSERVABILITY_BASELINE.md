@@ -43,7 +43,7 @@ source_hashes:
   "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/specs.py": "sha256:71eb3e511ad1b2a241f948451b0948df2dab491278cc25769bcc7ab904736f9e"
+  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
 ---
 
 # Financial Observability Baseline Manifest

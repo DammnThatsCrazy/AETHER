@@ -193,7 +193,8 @@ NOT_A_PERSON = {
     "record_id", "source_system", "source_ref", "parent_mandate", "grant_id", "deployment_ref", "project_ref",
     "allowed_networks", "policy_version", "network", "mandate", "parent_order", "task_ref", "attempt_id", "operation",
     "order", "original", "category", "credit_pool", "quantity_unit", "protocol", "instrument", "tx_ref", "position",
-    "replaces", "run_ref", "signal_kind", "case_id"}
+    "replaces", "run_ref", "signal_kind", "case_id",
+    "purpose", "code_digest", "peer"}  # ``peer`` is another workspace
 
 
 def test_every_reference_is_either_erasable_or_known_not_to_name_a_person():

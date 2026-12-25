@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import io
 import os
+import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -32,12 +33,12 @@ from ..store import (
 )
 from . import (
     accounts, bills, cash, continuity, counts, engine, explain, gaps, gates, importer, intake, knowledge, lenses, limits,
-    measures, methods, minimum, orders, platform_view, reviews, signals, stress, study, synthetic, transport,
+    measures, methods, minimum, orders, platform_view, reviews, shares, signals, stress, study, synthetic, transport,
 )
 from .contracts import CONTRACT_VERSION, KINDS, parse_record
 from .freshness import Freshness
 from .store import (
-    EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, drop_if_changed,
+    ATTEMPTS, EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, drop_if_changed,
     empty_snapshots, keep_snapshot, public_row, read_rows, retention_days, standing,
 )
 
@@ -143,7 +144,7 @@ class AgentEconomicsService:
             try:
                 record = parse_record(value)
                 if record.kind not in KINDS:
-                    raise ContractError("a review is opened from its signal")
+                    raise ContractError("only Aether writes this kind")
                 parsed.append(record)
             except ContractError as exc:
                 errors.append({"index": index, "error": str(exc)})
@@ -226,7 +227,7 @@ class AgentEconomicsService:
             rows, now = await read_rows(tenant_id), self.clock()
         known = parse_time(w.known_at, "known_at") if w.known_at else None
         noted = [r["body"] for r in standing(rows) if r["kind"] == "review"]
-        rows = [r for r in rows if r["kind"] != "review"]
+        rows = [r for r in rows if r["kind"] in KINDS]
         used = standing(rows, known)
         _check_rights(standing(rows), now)  # ending the right to reconcile also closes the past
 
@@ -332,10 +333,167 @@ class AgentEconomicsService:
     async def _keep_review(self, tenant_id: str, review: Mapping[str, Any], reason: str) -> None:
         await self.records.append(tenant_id, parse_record(review), correction_reason=f"{reason} by the reviewer.")
 
+    # ------------------------------------------------------------ orders shared with another customer
+
+    async def shares(self, tenant_id: str) -> dict[str, Any]:
+        found = []
+        for row in standing(await self.records.list_all(tenant_id, kind="share")):
+            found.append(shares.shown(row["body"], *await self._share_state(tenant_id, row["body"])))
+        return {"shares": sorted(found, key=lambda s: (s["opened_at"], s["share_id"]), reverse=True)}
+
+    async def offer_share(self, tenant_id: str, *, own_name: str, purpose: str, until: str,
+                          orders: Mapping[str, str], by: str) -> dict[str, Any]:
+        """Offer named orders. The code in the answer is shown this once and is the only way to accept."""
+        now, share_id = self.clock(), f"share_{uuid.uuid4().hex}"
+        if not now < parse_time(until, "until") <= now + shares.LONGEST:
+            raise ContractError("until: it must end within a year from now")
+        code, digest = shares.new_code(tenant_id, share_id)
+        await self._keep_share(tenant_id, await self._half(
+            tenant_id, share_id, orders, state="offered", own_name=own_name, purpose=purpose, until=until,
+            opened_at=iso(now), opened_by=by, code_digest=digest), "Offered")
+        return {"share_id": share_id, "code": code, "code_until": iso(now + shares.CODE_LASTS)}
+
+    async def read_offer(self, tenant_id: str, code: str) -> dict[str, Any]:
+        """What the code opens, before agreeing to anything."""
+        _, offer, _ = await self._offer(tenant_id, code)
+        return {"their_name": offer["own_name"], "purpose": offer["purpose"], "until": offer["until"],
+                "references": [o["reference"] for o in offer["orders"]]}
+
+    async def answer_share(self, tenant_id: str, code: str, *, own_name: str, orders: Mapping[str, str],
+                           by: str) -> dict[str, Any]:
+        _, share_id, _ = shares.read_code(code) or ("", "", "")
+        held = await self.records.revisions(tenant_id, "share", share_id)  # before the offer, so that it is still open
+        peer, offer, revision = await self._offer(tenant_id, code)
+        if not set(orders) <= {o["reference"] for o in offer["orders"]}:
+            raise ContractError("orders: a reference is not in the offer")
+        mine = await self._half(tenant_id, share_id, orders, state="active", own_name=own_name, purpose=offer["purpose"],
+                                until=offer["until"], opened_at=iso(self.clock()), opened_by=by, peer=peer)
+        # Our half goes first, so that a crash leaves an offer that still opens.
+        written = await self._keep_share(tenant_id, mine, "Answered", after=int(held[-1]["revision"]) if held else 0)
+        claimed = {k: v for k, v in offer.items() if k != "code_digest"}
+        done, _ = await self.records.append(peer, parse_record(
+            {**claimed, "state": "answered", "peer": tenant_id}),
+            correction_reason="Answered by the other side.", after=revision)
+        if done != "corrected":  # someone else used the code first, or the offer has just ended
+            now = standing(await self.records.revisions(peer, "share", share_id))
+            if now and now[0]["body"].get("peer") == tenant_id and now[0]["body"]["state"] != "ended":
+                return {"share_id": share_id, "state": "waiting"}  # a colleague did, for this same workspace
+            await self._end(tenant_id, mine, by, after=written)
+            raise Refused("code_not_usable")
+        await self._tell(peer, share_id, "answered")
+        return {"share_id": share_id, "state": "waiting"}
+
+    async def confirm_share(self, tenant_id: str, share_id: str) -> dict[str, Any]:
+        own, revision = await self._share(tenant_id, share_id)
+        if (await self._share_state(tenant_id, own))[0] != "confirm":
+            raise Refused("share_not_open")
+        await self._keep_share(tenant_id, {**own, "state": "active"}, "Confirmed", after=revision)
+        await self._tell(own["peer"], share_id, "open")
+        return {"share_id": share_id, "state": "open"}
+
+    async def end_share(self, tenant_id: str, share_id: str, *, by: str) -> dict[str, Any]:
+        """Either side, alone and at once."""
+        for _ in range(ATTEMPTS):
+            own, revision = await self._share(tenant_id, share_id)
+            if own["state"] == "ended":
+                return {"share_id": share_id, "state": "ended"}
+            before, _ = await self._share_state(tenant_id, own)
+            if await self._end(tenant_id, own, by, after=revision):
+                if before in ("open", "waiting", "confirm"):
+                    await self._tell(own["peer"], share_id, "ended")
+                return {"share_id": share_id, "state": "ended"}
+        raise Refused("share_changed")
+
+    async def shared_orders(self, tenant_id: str, share_id: str) -> dict[str, Any]:
+        """Both sides of each order that both sides named, as their records stand now."""
+        own, _ = await self._share(tenant_id, share_id)
+        state, peer = await self._share_state(tenant_id, own)
+        if state != "open" or peer is None:
+            raise Refused("share_not_open")
+        here, there = ({o["reference"]: o["order"] for o in s["orders"]} for s in (own, peer))
+        both = [ref for ref in here if ref in there]
+        mine = await self.reading(tenant_id, Window())
+        try:
+            theirs = await self.reading(own["peer"], Window())
+        except Refused:  # their own right to read these records ended, which is theirs to know
+            raise Refused("share_not_open") from None
+
+        def read() -> list[dict[str, Any]]:
+            a = shares.sides(mine.cut, {ref: here[ref] for ref in both})
+            b = shares.sides(theirs.cut, {ref: there[ref] for ref in both})
+            return [{"reference": ref, "yours": a[ref], "theirs": b[ref], "checks": shares.compare(a[ref], b[ref])}
+                    for ref in both]
+
+        found = await _work(read)
+        own, _ = await self._share(tenant_id, share_id)
+        state, peer = await self._share_state(tenant_id, own)
+        if state != "open":  # ended while this was being read
+            raise Refused("share_not_open")
+        return {**shares.shown(own, state, peer), "as_of": iso(mine.now), "found": found,
+                "only_you": [ref for ref in here if ref not in there]}
+
+    async def _tell(self, tenant_id: str, share_id: str, what: str) -> None:
+        """An alert is a help: the agreement stands whether or not it could be written."""
+        try:
+            await reviews.write(tenant_id, [shares.alert(share_id, what)])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shared order alert failed: %s", type(exc).__name__)
+
+    async def _half(self, tenant_id: str, share_id: str, orders: Mapping[str, str], **fields: Any) -> dict[str, Any]:
+        held = {r["natural_id"] for r in standing(await self.records.list_all(tenant_id, kind="engagement"))}
+        if missing := [key for key in orders.values() if key not in held]:
+            raise Refused("order_not_found", {"orders": missing[:10]})
+        return {"kind": "share", "record_id": share_id, "source_system": shares.SYSTEM, "source_ref": share_id,
+                "verification": "provider_reported", **fields,
+                "orders": [{"reference": ref, "order": key} for ref, key in orders.items()]}
+
+    async def _share(self, tenant_id: str, share_id: str) -> tuple[dict[str, Any], int]:
+        rows = standing(await self.records.revisions(tenant_id, "share", share_id))
+        if not rows:
+            raise Refused("share_not_found")
+        return rows[0]["body"], int(rows[0]["revision"])
+
+    async def _share_state(self, tenant_id: str, own: Mapping[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
+        """Reads the other half only from the tenant this half names, and only if that half names this tenant back."""
+        peer = None
+        if own.get("peer") and _on(own["peer"]):
+            rows = standing(await self.records.revisions(own["peer"], "share", own["record_id"]))
+            half = rows[0]["body"] if rows else None
+            if half and (half.get("peer") == tenant_id or half["state"] == "offered"):
+                peer = half
+        return shares.status(own, peer, self.clock()), peer
+
+    async def _offer(self, tenant_id: str, code: str) -> tuple[str, dict[str, Any], int]:
+        """The offer a code opens. Every reason to refuse one reads the same."""
+        parts = shares.read_code(code)
+        if parts and parts[0] != tenant_id and _on(parts[0]):
+            peer, share_id, secret = parts
+            rows = standing(await self.records.revisions(peer, "share", share_id))
+            if rows and shares.opens(rows[0]["body"], secret, self.clock()):
+                return peer, rows[0]["body"], int(rows[0]["revision"])
+        raise Refused("code_not_usable")
+
+    async def _keep_share(self, tenant_id: str, half: Mapping[str, Any], reason: str, after: Optional[int] = None) -> int:
+        done, revision = await self.records.append(tenant_id, parse_record(half), correction_reason=f"{reason} by this workspace.",
+                                            after=after)
+        if done not in ("stored", "corrected", "unchanged"):
+            raise Refused("share_changed")
+        return revision
+
+    async def _end(self, tenant_id: str, half: Mapping[str, Any], by: str, after: Optional[int] = None) -> bool:
+        kept = {k: v for k, v in half.items() if k != "code_digest"}
+        done, _ = await self.records.append(tenant_id, parse_record(
+            {**kept, "state": "ended", "ended_at": iso(self.clock()), "ended_by": by}),
+            correction_reason="Ended by this workspace.", after=after)
+        return done != "changed"
+
     async def alert(self, tenant_id: str) -> int:
         """Tell the workspace about recent signals that nobody has reviewed. Each is told once."""
         r = await self.reading(tenant_id, Window())
-        return await reviews.write(tenant_id, reviews.alerts(
+        soon = [s for s in (await self.shares(tenant_id))["shares"]
+                if s["state"] == "open" and parse_time(s["until"], "until") - r.now <= shares.SOON]
+        told = await reviews.write(tenant_id, [shares.alert(s["share_id"], "soon") for s in soon])
+        return told + await reviews.write(tenant_id, reviews.alerts(
             await _signals(r), recorded={(x["kind"], x["natural_id"]): x["recorded_at"] for x in r.used},
             reviewed=[x["record_id"] for x in r.reviews], quiet=QUIET, now=r.now))
 
@@ -532,6 +690,12 @@ async def _work(call: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.to_thread(call, *args)
 
 
+def _on(tenant_id: str) -> bool:
+    from config.settings import settings
+
+    return settings.work_evidence.economics_for(tenant_id)
+
+
 async def _signals(r: Reading) -> list[dict[str, Any]]:
     return await _work(lambda: signals.signals(r.cut, now=r.now, feeds=_feeds(r.used, r.now), history=r.known()))
 
@@ -620,7 +784,7 @@ def _feeds(rows: Iterable[Mapping[str, Any]], now: datetime) -> dict[str, dict[s
     """When each source last reported anything, and whether that is recent enough to trust its silence."""
     last: dict[str, str] = {}
     for row in rows:
-        if row["kind"] == "review":
+        if row["kind"] not in KINDS:
             continue
         system = row["body"]["source_system"]
         last[system] = max(last.get(system, row["recorded_at"]), row["recorded_at"], key=instant_key)

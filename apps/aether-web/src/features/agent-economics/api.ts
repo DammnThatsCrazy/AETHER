@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useCapabilities, useQuery } from '@aether/ui';
 import { useGraphContext } from '@aether/ui/exploration';
 import { z } from 'zod';
-import { restClient } from '@aether-app/lib/api/rest/client';
+import { restClient, RestClientError } from '@aether-app/lib/api/rest/client';
 
 /** Agent economics (WO-17, EC-02 to EC-11): did a team of agents earn what it
  *  spent, and which records show it. Shapes follow
@@ -308,6 +308,14 @@ function windowOf(reading: Reading): Record<string, string> {
   return { ...(reading.sample ? { sample: reading.sample } : {}), ...(reading.knownAt ? { known_at: reading.knownAt } : {}) };
 }
 
+const REFUSED: Record<string, string> = {
+  code_not_usable: 'This code does not work. It may have been used, ended or be more than a week old. Ask them for a new one.',
+  share_not_open: 'These orders are not open to you right now.',
+  share_changed: 'It changed while you were looking. Read it again.',
+  order_not_found: 'One of the orders is no longer in your records.',
+};
+const plain = (e: unknown): string => (e instanceof RestClientError && e.code && REFUSED[e.code]) || (e instanceof Error ? e.message : String(e));
+
 /** True when agent economics is on and this tenant is on its list. */
 export function useAgentEconomicsEnabled(): boolean {
   try {
@@ -323,7 +331,7 @@ function useRead<S extends z.ZodTypeAny>(path: string, schema: S, params: Record
   const query = new URLSearchParams(params).toString();
   const url = `${PREFIX}${path}${query ? `?${query}` : ''}`;
   const enabled = useAgentEconomicsEnabled() && ready;
-  return useQuery<z.infer<S>>({ key: `agent-economics:${scope.tenant_id}:${url}`, fetcher: () => restClient.get(url, schema), enabled });
+  return useQuery<z.infer<S>>({ key: `agent-economics:${scope.tenant_id}:${url}`, fetcher: () => restClient.get(url, schema).catch((e: unknown) => { throw new Error(plain(e)); }), enabled });
 }
 
 export const useReference = () => useRead('/reference', referenceSchema);
@@ -384,7 +392,7 @@ export function useAction<A extends unknown[], T>(run: (...args: A) => Promise<T
     try {
       return await run(...args);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plain(e));
       return null;
     } finally {
       setBusy(false);
@@ -409,6 +417,37 @@ const reviewedSchema = z.object({ signal_id: z.string(), state: z.string() }).pa
 export const useOpenReview = () => useAction((id: string) => restClient.post(`${PREFIX}/reviews`, reviewedSchema, { signal_id: id }));
 export const useCloseReview = () => useAction((id: string, outcome: string) =>
   restClient.post(`${PREFIX}/reviews/close`, reviewedSchema, { signal_id: id, outcome }));
+
+const assets = z.array(z.object({ asset: z.string(), decimals: z.number(), amount: units }));
+const shareSide = z.object({
+  role: z.string(), ordered_at: z.string().nullable(), due_at: z.string().nullable(), delivered_at: z.string().nullable(),
+  acceptance: z.string(), delivered_units: z.union([z.number(), z.string()]).nullable(), verification: z.string(),
+  paid: assets.nullable(), claimed: assets, billed: assets,
+}).passthrough();
+const shareSchema = z.object({
+  share_id: z.string(), state: z.string(), text: z.string(), their_name: z.string().nullable(), own_name: z.string(), purpose: z.string(),
+  until: z.string(), opened_at: z.string(), orders: z.array(z.object({ reference: z.string(), order: z.string() })),
+}).passthrough();
+const sharedSchema = shareSchema.and(z.object({
+  as_of: z.string(), only_you: z.array(z.string()),
+  found: z.array(z.object({ reference: z.string(), yours: shareSide.nullable(), theirs: shareSide.nullable(),
+    checks: z.array(z.object({ what: z.string(), label: z.string(), state: z.string() })) })),
+}));
+const offerSchema = z.object({ their_name: z.string(), purpose: z.string(), until: z.string(), references: z.array(z.string()) });
+const movedSchema = z.object({ share_id: z.string(), state: z.string() });
+export type Share = z.infer<typeof shareSchema>;
+export type ShareSide = z.infer<typeof shareSide>;
+export type Offer = z.infer<typeof offerSchema>;
+
+export const useShares = () => useRead('/shares', z.object({ shares: z.array(shareSchema) }));
+export const useSharedOrders = (id: string) => useRead(`/shares/${encodeURIComponent(id)}`, sharedSchema);
+export const useOffer = () => useAction((body: { own_name: string; purpose: string; until: string; orders: Record<string, string> }) =>
+  restClient.post(`${PREFIX}/shares`, z.object({ share_id: z.string(), code: z.string(), code_until: z.string() }), body));
+export const useReadOffer = () => useAction((offered: string) => restClient.post(`${PREFIX}/shares/read`, offerSchema, { code: offered }));
+export const useAnswer = () => useAction((offered: string, own_name: string, orders: Record<string, string>) =>
+  restClient.post(`${PREFIX}/shares/answer`, movedSchema, { code: offered, own_name, orders }));
+export const useMoveShare = () => useAction((id: string, to: 'confirm' | 'end') =>
+  restClient.post(`${PREFIX}/shares/${to}`, movedSchema, { share_id: id }));
 
 export const useCheckResult = () => useAction((id: string) =>
   restClient.get(`${PREFIX}/snapshots/${encodeURIComponent(id)}`, checkedSchema));
