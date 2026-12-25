@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior]
 status: experimental
 since_version: 0.1.0
-source_files: [services/api/actions/origin/, services/api/shared/integration_contracts/origin.py, services/api/shared/agents/name_registry.py, services/api/shared/agents/field_states.py, packages/shared/contracts/agent-name-registry.json]
+source_files: [services/api/actions/origin/, services/api/shared/integration_contracts/origin.py, services/api/shared/agents/name_registry.py, services/api/shared/agents/field_states.py, packages/sdk/server/src/origin.ts, packages/sdk/python/aether_agentic/origin.py, packages/shared/contracts/agent-name-registry.json]
 related: [architecture/agent-detection-reliability, plans/production-spec-v1-1-workstream-b-design]
 canonical_owner: platform@aether
 estimated_read_minutes: 8
@@ -93,6 +93,29 @@ with its keys indexed (`origin_record`, `origin_parent`, `origin_request`,
 `origin_receipt_entry`, `origin_receipt_effect`). The same record ID with the
 same body is idempotent; a different body is `409` and never overwrites. An
 invalid record is `422`.
+
+### Reporters
+
+`OriginReporter` in the Node server SDK (`packages/sdk/server/src/origin.ts`) and
+in the Python SDK (`packages/sdk/python/aether_agentic/origin.py`) makes these
+records from ordinary code: `start`, `child` or `join`, `model`, `call`, `effect`.
+Both build the records in `tests/fixtures/origin/reporter-v1.json`, and
+`services/api/tests/agent_correlation/origin/test_sdk_reporter.py` posts them
+through the route and fails when a record field is missing from either.
+
+- A record ID is a digest of the installation's `namespace`, the run and the
+  step, so equal local IDs on two devices or two siblings stay two records, and
+  a redelivery stays one.
+- `call` records every try with its request ID, whether it was `accepted`,
+  `rejected` or got no answer (`timed_out`), and the receipt when one came back.
+- What cannot be sent waits in order (optionally in a file); `health()` says what
+  was `sent`, is `waiting`, was `refused`, or was `dropped`.
+- An entry names the model answer that asked for it only when the caller passes
+  it. Without that the chain lists `model_invocation` as missing.
+- A reporter never claims an independent source or a named person.
+
+A source that uses no reporter and posts nothing is shown as `silent` or
+`stopped` by the coverage read (section 4).
 
 ### Receipts
 

@@ -1,0 +1,121 @@
+[
+  {
+    "origin_schema_version": "1",
+    "kind": "initiation",
+    "record_id": "initiation.20bfd93e90c904199495b8596685e34d0165a32d",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [],
+    "issuer": "https://idp.example",
+    "producer": "shop-bot",
+    "trigger_kind": "human",
+    "surface": "cli",
+    "session": "s-1",
+    "external_subject": "sub-1"
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "run",
+    "record_id": "run.eedaadf1cdb49d04296b2f5cee0bb36152bd30ef",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "initiated_by",
+        "ref": "initiation.20bfd93e90c904199495b8596685e34d0165a32d"
+      }
+    ],
+    "root_task": "task-1",
+    "run_id": "run-1",
+    "agent": "planner"
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "run",
+    "record_id": "run.03ae8c1a5e38be0a1b961fd6a182320c2d1f5113",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "child_of",
+        "ref": "run.eedaadf1cdb49d04296b2f5cee0bb36152bd30ef"
+      }
+    ],
+    "root_task": "task-1",
+    "run_id": "run-2",
+    "parent_task": "run-1",
+    "agent": "buyer"
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "model_invocation",
+    "record_id": "model_invocation.7c9b733cb0c8ae2a30bf8438648045a5b84f7457",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "invoked_in",
+        "ref": "run.03ae8c1a5e38be0a1b961fd6a182320c2d1f5113"
+      }
+    ],
+    "action_id": "a1",
+    "invocation_id": "i1",
+    "requested_model": "model-a",
+    "served_model": "model-a-1",
+    "retries": 1,
+    "provider": "example",
+    "finish_reason": "stop"
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "application_entry",
+    "record_id": "application_entry.e6dfc090ab4d2a83d08a3afc3b05ff926043379f",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "entered_from",
+        "ref": "run.03ae8c1a5e38be0a1b961fd6a182320c2d1f5113"
+      }
+    ],
+    "destination": "shop",
+    "protocol": "https",
+    "request_id": "req-1",
+    "status": "timed_out",
+    "attempt": 1
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "application_entry",
+    "record_id": "application_entry.dee8207fc55e63a3d9f7d66d4756cbf33232bc7c",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "entered_from",
+        "ref": "run.03ae8c1a5e38be0a1b961fd6a182320c2d1f5113"
+      },
+      {
+        "relation": "entered_from",
+        "ref": "model_invocation.7c9b733cb0c8ae2a30bf8438648045a5b84f7457"
+      }
+    ],
+    "destination": "shop",
+    "protocol": "https",
+    "request_id": "req-1",
+    "status": "accepted",
+    "receipt": "aor1.x.y",
+    "attempt": 2,
+    "capability": "orders.create"
+  },
+  {
+    "origin_schema_version": "1",
+    "kind": "effect",
+    "record_id": "effect.40f578519ac21a36e3c96b08ef0244a4493e6418",
+    "occurred_at": "2026-12-19T12:00:00.000Z",
+    "parent_refs": [
+      {
+        "relation": "effect_of",
+        "ref": "application_entry.dee8207fc55e63a3d9f7d66d4756cbf33232bc7c"
+      }
+    ],
+    "resource_namespace": "shop:orders",
+    "object_id": "o-1",
+    "result": "created",
+    "operation_id": "op-1"
+  }
+]

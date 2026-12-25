@@ -137,6 +137,48 @@ is SHA-256-hashed before it leaves your server, and only identity fields of an
 Agent Card are kept. A client your server authenticated is graded
 `server_observed`; `clientInfo` or an Agent Card alone is `declared`.
 
+## Report where agent work comes from
+
+`OriginReporter` reports a task from its start to what it changed: who started
+it, each agent that worked on it, which model answered, every request and its
+result. Wrap the request; the record is made for you.
+
+```ts
+import { AETHER_API, OriginReporter } from '@olympuslabs/aether-server';
+
+const origins = new OriginReporter({
+  endpoint: 'https://api.example.com',
+  apiKey: process.env.AETHER_API_KEY!,
+  namespace: 'shop-bot/prod-1',        // this installation, and no other
+  spoolFile: '/var/lib/shop-bot/origins.jsonl', // one file per process
+});
+
+const run = origins.start({ issuer: 'https://idp.example.com', producer: 'shop-bot', triggerKind: 'schedule', agent: 'buyer' });
+const askedBy = run.model({ actionId: 'a1', invocationId: 'i1', requestedModel: 'model-a', servedModel: answer.model });
+const { value, entry } = await run.call({ destination: 'shop', protocol: 'https', askedBy },
+  (requestId) => fetch(url, { method: 'POST', headers: { 'X-Correlation-ID': requestId } }));
+run.effect(entry, { resourceNamespace: 'shop:orders', objectId: 'o-1', result: 'created' });
+
+await origins.flush();   // call it on a timer and before you exit
+origins.health();        // { sent, waiting, refused, dropped }
+```
+
+- **Another agent in the same process:** `run.child({ agent: 'reviewer' })`. In
+  another process, pass it `run.context` and call `origins.join(context, …)`.
+- **An MCP tool or the Access Kit:** give `run.call` the tool call. For a request
+  to Aether itself use `destination: AETHER_API`; the receipt in the answer is
+  attached, and it is what makes the caller `confirmed`.
+- **A second try:** pass `attempt: 2`. Each try is its own record.
+- Reports that cannot be sent wait in order, up to 10,000. Sending one twice
+  changes nothing. Past that the oldest is dropped and `dropped` counts it.
+- An effect is your application's own word. It becomes confirmed only when the
+  system holding the object reports it.
+- No prompts, answers, arguments or error texts are taken.
+
+Python has the same reporter: `from aether_agentic import OriginReporter`. A
+client without a reporter shows as `silent` in
+`GET /v1/observability/agent/origins/coverage`.
+
 ## Consent
 
 Purposes are the canonical set from `@olympuslabs/aether-shared/consent`.

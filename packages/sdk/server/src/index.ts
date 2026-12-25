@@ -49,6 +49,11 @@ function isCanonicalEventType(type: string): type is EventType {
   return Object.prototype.hasOwnProperty.call(EVENT_FAMILY, type);
 }
 
+export { AETHER_API, OriginReporter, OriginRun, originRecordId } from './origin';
+export type {
+  CallTarget, ChildOptions, EffectReport, EntryStatus, ModelCall, OriginHealth, OriginRecord, OriginReporterConfig,
+  ParentRelation, RunContext, StartOptions, TriggerKind,
+} from './origin';
 export { scrubSensitiveFields } from './scrubber';
 export { makeServerClient } from './client';
 // Disk-backed durable queue (Reliability Phase 2 program §2). The standalone
