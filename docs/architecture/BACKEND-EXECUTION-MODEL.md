@@ -275,7 +275,8 @@ depending on an operator manually draining a queue:
   rows.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
-  as a stored behavior snapshot, compares the two latest stored windows for
+  as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks
+  back 31 days and reports how many still wait), compares the two latest stored windows for
   drift, and persists a deterministic Risk360 assessment when the behavior
   evidence yields signals. Derived, rebuildable writes only; one failing agent
   never stops a pass. Not `required`: a stalled pass leaves the last snapshots. Each

@@ -388,3 +388,44 @@ async def test_a_partial_authority_section_still_reaches_the_risk_job(monkeypatc
     report = await scheduler.run_once(NOW, agents=[(T, "a1")])
     assert not report.errors
     assert [len(checks) for checks in seen] == [1]
+
+
+# ── Days the job was not running (WO-88) ─────────────────────────────
+
+
+async def _starts():
+    return [r["window_start"][:10] for r in await BehaviorSnapshotRepository().windows(T, "a1", limit=200)]
+
+
+@pytest.mark.asyncio
+async def test_days_missed_while_the_job_was_stopped_are_filled_in():
+    for day in ("01", "02", "03", "04"):
+        await _facts(day, "succeeded" if day == "01" else "failed")
+    await scheduler.run_once(NOW, agents=[(T, "a1")])
+    report = await scheduler.run_once(datetime(2026, 11, 5, 3, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    assert await _starts() == ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]
+    assert (report.missed_days_filled, report.missed_days_pending) == (2, 0)
+    # Yesterday is compared with the day before it, which the gap would have hidden.
+    assert report.drift_detected == 0
+    again = await scheduler.run_once(datetime(2026, 11, 5, 9, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
+    assert again.missed_days_filled == 0
+
+
+@pytest.mark.asyncio
+async def test_a_long_gap_is_filled_over_several_passes_newest_first(monkeypatch):
+    monkeypatch.setattr(scheduler, "MAX_MISSED_DAYS_PER_AGENT", 2)
+    await _facts("01", "succeeded")
+    await scheduler.run_once(NOW, agents=[(T, "a1")])
+    later = datetime(2026, 11, 7, 3, 0, tzinfo=timezone.utc)
+    first = await scheduler.run_once(later, agents=[(T, "a1")])
+    assert (first.missed_days_filled, first.missed_days_pending) == (2, 2)
+    assert await _starts() == ["2026-11-01", "2026-11-04", "2026-11-05", "2026-11-06"]
+    second = await scheduler.run_once(later, agents=[(T, "a1")])
+    assert (second.missed_days_filled, second.missed_days_pending) == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_new_agent_has_no_missed_days():
+    await _facts("01", "succeeded")
+    report = await scheduler.run_once(NOW, agents=[(T, "a1")])
+    assert (report.missed_days_filled, report.missed_days_pending) == (0, 0)
