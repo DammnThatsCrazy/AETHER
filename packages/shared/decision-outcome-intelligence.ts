@@ -30,6 +30,8 @@ export interface RecommendationEvidence {
   readonly weight?: number;
   readonly observed_at?: string;
   readonly tenant_id?: string;
+  /** What the evidence is: a fact observed, resolved, or an inference (an estimate). */
+  readonly claim?: 'observed' | 'resolved' | 'inferred';
 }
 
 export interface RecommendationConfidence {

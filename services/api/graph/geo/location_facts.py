@@ -118,6 +118,22 @@ class LocationFactRepository(BaseRepository):
         data["first_recorded_at"] = now
         return await self.insert(fact.location_id, data)
 
+    async def link_observation(self, location_id: str, observation_id: str, *, tenant_id: str) -> bool:
+        """Append one more source observation to an active fact row's ``observation_ids``.
+
+        For an observation the producer did not re-record because it repeated
+        the stored place: the fact is unchanged, only the link is added. A row
+        of another tenant, or not active, is left alone.
+        """
+        row = await self.find_by_id(location_id)
+        if row is None or row.get("tenant_id") != tenant_id or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+            return False
+        if observation_id in (row.get("observation_ids") or ()):
+            return True
+        row["observation_ids"] = _merge_observations(row, observation_id)
+        await self.update(location_id, row)
+        return True
+
     async def facts_for_observation(
         self,
         tenant_id: str,

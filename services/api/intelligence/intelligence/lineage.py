@@ -58,6 +58,30 @@ EVIDENCE_LAYERS: dict[str, tuple[str, str]] = {
 
 _EXECUTED_DISPATCH = {"dispatched", "delivered"}
 
+#: How cautious each claim is; evidence may lower its source type's claim,
+#: never raise it.
+_CLAIM_CAUTION = {"observed": 0, "resolved": 1, "inferred": 2}
+#: ``source_id`` prefixes of evidence that is an estimate whatever its source
+#: type (records stored before evidence carried its own ``claim``).
+_INFERRED_SOURCE_PREFIXES = ("ai_efficiency:",)
+
+
+def evidence_layer_and_claim(item: dict[str, Any]) -> tuple[str, str]:
+    """The (layer, claim) of one recommendation evidence item.
+
+    The source type gives the default; the item's own ``claim`` (or a known
+    estimate's ``source_id``) can only make it more cautious, so a detector's
+    estimated savings never stands as an observed outcome.
+    """
+    layer, claim = EVIDENCE_LAYERS.get(str(item.get("source_type")), ("behavioral_inference", "inferred"))
+    stated = item.get("claim")
+    source_id = str(item.get("source_id") or "")
+    if stated not in _CLAIM_CAUTION and source_id.startswith(_INFERRED_SOURCE_PREFIXES):
+        stated = "inferred"
+    if stated in _CLAIM_CAUTION and _CLAIM_CAUTION[stated] > _CLAIM_CAUTION[claim]:
+        claim = stated
+    return layer, claim
+
 
 def _instant(value: Any) -> Optional[datetime]:
     if not isinstance(value, str) or not value:
@@ -155,7 +179,7 @@ def build_lineage(
     for item in recommendation.get("evidence") or []:
         if not isinstance(item, dict):
             continue
-        layer, claim = EVIDENCE_LAYERS.get(str(item.get("source_type")), ("behavioral_inference", "inferred"))
+        layer, claim = evidence_layer_and_claim(item)
         record_type = f"evidence_{item.get('source_type') or 'unknown'}"
         stage = _stage(layer, claim, record_type, item.get("source_id") or item.get("evidence_id"),
                        at=item.get("observed_at"), summary=item.get("summary"),

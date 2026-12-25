@@ -218,3 +218,51 @@ def test_two_cited_events_at_one_place_give_one_geographic_stage_derived_from_bo
     assert len(ids) == len(set(ids))
     [place] = [s for s in out["stages"] if s["stage_id"] == "location_fact:loc-1"]
     assert place["derived_from"] == ["evidence_event:evt-pay", "evidence_event:evt-pay-2"]
+
+
+def test_an_estimated_economic_finding_stays_inferred():
+    """AI-efficiency candidates are estimates, not billed outcomes, and cannot satisfy observed evidence."""
+    from intelligence.intelligence.lineage import evidence_layer_and_claim
+
+    estimate = {"evidence_id": "e9", "source_type": "economic_state", "source_id": "ai_efficiency:overqualified_model",
+                "summary": "estimated savings", "claim": "inferred"}
+    legacy = {**estimate, "claim": None}  # stored before evidence carried its claim
+    settled = {"evidence_id": "e2", "source_type": "economic_state", "source_id": "settle-1", "summary": "settled"}
+    assert evidence_layer_and_claim(estimate) == ("economic_outcome", "inferred")
+    assert evidence_layer_and_claim(legacy) == ("economic_outcome", "inferred")
+    assert evidence_layer_and_claim(settled) == ("economic_outcome", "observed")
+    # A stated claim can lower, never raise, its source type's.
+    assert evidence_layer_and_claim({**estimate, "source_type": "ml_prediction", "claim": "observed"})[1] == "inferred"
+
+    rec = _rec(evidence=[estimate])
+    out = build_lineage(rec, [], [], [], [], {})
+    assert "recommendation_without_observed_evidence" in _codes(out)
+
+
+@pytest.mark.asyncio
+async def test_the_record_limit_bounds_each_whole_collection_not_each_parent(monkeypatch):
+    """Two decisions with 3 actions each and a limit of 4: 4 actions in all, not 6, and marked truncated."""
+    reset_in_memory_stores()
+    monkeypatch.setattr(routes, "LINEAGE_RECORD_LIMIT", 4)
+    await routes._recommendations.insert("rec-1", _rec(evidence=[]))
+    calls: list = []
+    original = routes._dispatches.find_many
+
+    async def _counted(filters, **kwargs):
+        calls.append(filters)
+        return await original(filters, **kwargs)
+
+    monkeypatch.setattr(routes._dispatches, "find_many", _counted)
+    for d in ("dec-a", "dec-b"):
+        await routes._decisions.insert(d, {**DECISION, "decision_id": d, "tenant_id": "t1"})
+        for i in range(3):
+            await routes._actions.insert(f"{d}-act-{i}", {**ACTION, "action_id": f"{d}-act-{i}",
+                                                          "decision_id": d, "tenant_id": "t1"})
+
+    data = (await routes.get_recommendation_lineage("rec-1", _request()))["data"]
+    actions = [s for s in data["stages"] if s["stage_id"].startswith("action:")]
+    assert len(actions) == 4
+    assert len(calls) == 4  # one dispatch read per kept action, never per action found
+    assert data["completeness"]["truncated"]["actions"] is True
+    assert data["completeness"]["complete"] is False
+    reset_in_memory_stores()

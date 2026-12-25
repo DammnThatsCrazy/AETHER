@@ -22,6 +22,10 @@ class RecommendationEvidence(BaseModel):
     weight: float = Field(default=1.0, ge=0.0, le=1.0)
     observed_at: str | None = None
     tenant_id: str | None = None
+    #: What the evidence is when its source type does not say: an
+    #: ``economic_state`` that is a detector's estimate is ``inferred``, not
+    #: an observed outcome. ``None`` keeps the source type's own claim.
+    claim: Literal["observed", "resolved", "inferred"] | None = None
 
 
 class RecommendationConfidence(BaseModel):

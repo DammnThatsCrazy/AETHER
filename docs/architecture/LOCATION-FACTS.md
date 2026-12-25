@@ -104,7 +104,10 @@ survives every refresh. A refresh replaces `source_observation_id` with the
 newer event and appends it to `observation_ids` (the last 500, newest last),
 so `facts_for_observation(tenant, event_id)` still finds the place an earlier
 event was recorded into; it returns active and superseded rows, never revoked
-ones. A DSR erasure soft-revokes the rows, and the identity
+ones. A repeat from the same place within the producer's one-hour dedup is
+not re-projected, but its event is still appended to the stored row's
+`observation_ids` (one row update, `link_observation`), so it too finds the
+place. A DSR erasure soft-revokes the rows, and the identity
 plane revokes the subject's location edges with reason `dsr_erasure`.
 
 ## Reads

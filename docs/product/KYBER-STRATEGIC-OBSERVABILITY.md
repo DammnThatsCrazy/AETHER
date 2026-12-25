@@ -15,7 +15,7 @@ toc_depth: 3
 source_hashes:
   "services/api/governance/admin/routes.py": "sha256:f6e26fb3ec87c0263de2d1800376c55cf1f0f6fb750b500c97b97d9999211925"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
-  "services/api/intelligence/intelligence/routes.py": "sha256:373500cdf1c58814681f0e1e1c1f3208964a346c84f4fdc28dc6347760126a0f"
+  "services/api/intelligence/intelligence/routes.py": "sha256:9faccf4d931bbfb557c40f5f995c2febcb78dc905675808862b071bd76ae2950"
 ---
 # Kyber Strategic Observability
 

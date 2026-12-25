@@ -75,29 +75,51 @@ class _RecentSeen:
     """
 
     def __init__(self, size: int = 50_000, ttl: float = 3600.0) -> None:
-        self._data: OrderedDict[tuple, tuple[tuple, float]] = OrderedDict()
+        self._data: OrderedDict[tuple, tuple[tuple, float, Optional[str]]] = OrderedDict()
         self._size, self._ttl = size, ttl
 
     def seen(self, key: tuple) -> bool:
+        return self.seen_location(key) is not False
+
+    def seen_location(self, key: tuple) -> "Optional[str] | bool":
+        """``False`` when ``key`` is not the subject's fresh last place; else
+        the stored fact's ``location_id`` (``None`` if it was not given)."""
         subject, place = key[:2], key[2:]
         entry = self._data.get(subject)
         if entry is not None and entry[0] == place and time.monotonic() - entry[1] < self._ttl:
             self._data.move_to_end(subject)
-            return True
+            return entry[2]
         return False
 
-    def mark(self, key: tuple) -> None:
+    def mark(self, key: tuple, location_id: Optional[str] = None) -> None:
         """Remember ``key`` only once its place is stored, so an event that
         arrived before its person resolved (or was refused) does not hide the
         same place on the person's next event."""
         subject, place = key[:2], key[2:]
-        self._data[subject] = (place, time.monotonic())
+        self._data[subject] = (place, time.monotonic(), location_id)
         self._data.move_to_end(subject)
         while len(self._data) > self._size:
             self._data.popitem(last=False)
 
 
 _recent = _RecentSeen()
+
+
+async def _link_suppressed_observation(tenant_id: str, location_id: Any, event_id: Any) -> None:
+    """A suppressed repeat still happened at the stored place: link its event.
+
+    One row update (``observation_ids``), with no re-projection, so lineage
+    can find where this event happened. Best-effort: a failure loses only
+    the link, never the event.
+    """
+    if not (isinstance(location_id, str) and location_id and isinstance(event_id, str) and event_id):
+        return
+    try:
+        from graph.geo.location_facts import LocationFactRepository
+
+        await LocationFactRepository().link_observation(location_id, event_id, tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001
+        metrics.increment("location_observation_link_failed_total")
 
 
 def _acting_agent(payload: dict) -> Optional[str]:
@@ -131,7 +153,8 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         metrics.increment("location_network_egress_skipped_total", labels={"reason": "agent_actor"})
         return None
     key = (tenant_id, user_id, coarse["country"], coarse["region"], coarse["city"])
-    if _recent.seen(key):
+    if (stored := _recent.seen_location(key)) is not False:
+        await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
         return None
     from identity.identity.profile_identity import canonical_entity_for_sdk_user
 
@@ -157,7 +180,7 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         if not getattr(outcome, "superseded_by", None):
             # A late observation is kept only as history: the current place is
             # unchanged, so it must not stand in the cache as the last place.
-            _recent.mark(key)
+            _recent.mark(key, getattr(outcome, "location_id", None))
         # The same server lookup can carry a datacenter indicator: once the
         # place is recorded under the tenant's policy and the person's consent,
         # that indicator becomes the person's geographic risk, citing this event.
@@ -401,7 +424,8 @@ async def record_agent_execution_region(payload: dict, tenant_id: str) -> Option
     # collides with a person id), so agents interleaving in one tenant do not
     # reset one another's last place.
     key = (tenant_id, ("agent", agent_id), coarse["country"], coarse["region"], coarse["city"])
-    if _recent.seen(key):
+    if (stored := _recent.seen_location(key)) is not False:
+        await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
         return None
     event_id = payload.get("event_id")
     fact = _fact(tenant_id, agent_id, "agent_execution_region", coarse,
@@ -418,7 +442,7 @@ async def record_agent_execution_region(payload: dict, tenant_id: str) -> Option
     outcome = await record_location_fact(fact, source=SOURCE_AGENT_EXECUTION,
                                          agent_deployment_id=deployment_id)
     if outcome is not None and outcome.recorded and not getattr(outcome, "superseded_by", None):
-        _recent.mark(key)
+        _recent.mark(key, getattr(outcome, "location_id", None))
     return outcome
 
 

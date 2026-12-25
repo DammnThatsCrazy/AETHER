@@ -555,6 +555,9 @@ def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
     validated = {"deployment_id": deployment_id, "agent_id": agent_id}
     if marker.get("attested") is True:
         validated["attested"] = True
+    namespace = identifier("agent_source_namespace")
+    if namespace is not None:
+        validated["agent_source_namespace"] = namespace.lower()
     territory = marker.get("authorized_execution_countries")
     if isinstance(territory, list):
         codes = [

@@ -16,13 +16,13 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
-  "services/api/intelligence/intelligence/decision_models.py": "sha256:fa7574a7f99bcebb21ff58d6cd61ffbb761a58b0022b5a247a13387c8c9853d8"
-  "services/api/intelligence/intelligence/lineage.py": "sha256:a82ddbc6b14936edd192dad639284eb5143170ea004793d100a703f32fd4dd21"
+  "services/api/intelligence/intelligence/decision_models.py": "sha256:969f672c4b0557e055e230ada00724d5a18df5dc749d5dfe85af2d1788086c74"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:46436c5066150a81bb26665587acdd0f281f2bd730cad41a44959ea0318400a8"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
-  "services/api/intelligence/intelligence/routes.py": "sha256:373500cdf1c58814681f0e1e1c1f3208964a346c84f4fdc28dc6347760126a0f"
+  "services/api/intelligence/intelligence/routes.py": "sha256:9faccf4d931bbfb557c40f5f995c2febcb78dc905675808862b071bd76ae2950"
 ---
 # Decision & Outcome Intelligence
 
@@ -133,7 +133,7 @@ the facts it rests on:
 | `observed_fact` | `event` evidence | `observed` |
 | `resolved_context` | `entity`, `edge`, `policy` evidence; the cited event's stored actor block | `resolved` |
 | `geographic_context` | the location facts the cited event was recorded into (`facts_for_observation`: kept across later observations of the same place, superseded ones included, revoked ones never), as `LocationFact` stores them: role, subject type, the place or region it resolved to (name, type, country), jurisdiction, precision, provider and confidence | `resolved` |
-| `economic_outcome` | `economic_state` evidence | `observed` |
+| `economic_outcome` | `economic_state` evidence | `observed`, unless the evidence states a more cautious `claim` (an AI-efficiency detector's estimated savings is `inferred`) |
 | `behavioral_inference` | `profile_signal`, `ml_prediction`, `attribution_path` evidence; the originating finding | `inferred` |
 | `recommendation` | the recommendation | `recommended` |
 | `authorized_action` | decisions (`authorized` when approved, else their status), actions and dispatches (`executed` once run or delivered) | as stored |
@@ -146,9 +146,13 @@ the order, as `violation`s: `recommendation_without_observed_evidence`,
 `action_without_approved_decision`, `action_before_decision`,
 `outcome_on_unexecuted_action`, `outcome_window_before_action` and
 `outcome_without_known_action`; `stale_evidence` is a `warning`.
-`summary.consistent` is false when any violation exists. Each collection is
-read up to 100 rows and at most 25 cited events are resolved, with a probe
-past each; `completeness` names what was cut. The route only reads: it adds
+`summary.consistent` is false when any violation exists. Evidence may carry
+its own `claim`, which can make its source type's claim more cautious but
+never stronger, so an estimate cannot satisfy the observed-evidence check.
+Each collection is read up to 100 rows in all (actions across every
+decision, dispatches across every kept action: reads stop once the budget is
+spent) and at most 25 cited events are resolved, with a probe past each;
+`completeness` names what was cut. The route only reads: it adds
 no facts and changes no record.
 
 The web app's recommendation investigation (Decision intelligence feed)

@@ -127,3 +127,41 @@ async def test_interleaved_agents_each_keep_their_own_repeat_suppression(monkeyp
         await producers.record_agent_execution_region(_event(agent, n), "t1")
     # Each agent's first sighting is stored; its unchanged repeats are not.
     assert recorded == ["agent-a", "agent-b"]
+
+
+@pytest.mark.asyncio
+async def test_a_suppressed_repeat_still_links_its_event_to_the_stored_place(monkeypatch):
+    from graph.geo.location_facts import LocationFactRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    facts = LocationFactRepository()
+    recorded: list = []
+
+    async def _record_fact(fact, *, source, agent_deployment_id=None, **kwargs):
+        stored = fact.model_copy(update={"location_id": "loc-a"})
+        await facts.record(stored)
+        recorded.append(fact.source_observation_id)
+        return authority.LocationRecordOutcome(True, location_id="loc-a")
+
+    class _Repo:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=["agent_execution"])
+
+    monkeypatch.setattr(producers, "record_location_fact", _record_fact)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Repo)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+
+    def _event(event_id):
+        return {"event_id": event_id, "timestamp": "2026-12-01T00:00:00Z",
+                "validated_agent_deployment": {"deployment_id": "dep-a", "agent_id": "agent-a"},
+                "server_context": {"enrichment_state": "ready", "country_code": "US", "city": "Ashburn"}}
+
+    await producers.record_agent_execution_region(_event("evt-1"), "t1")
+    await producers.record_agent_execution_region(_event("evt-2"), "t1")  # same place, within the hour
+    assert recorded == ["evt-1"]  # the repeat was not re-recorded
+    for event_id in ("evt-1", "evt-2"):
+        assert [r["location_id"] for r in await facts.facts_for_observation("t1", event_id)] == ["loc-a"]
+    # Another tenant's row is never linked.
+    assert await facts.link_observation("loc-a", "evt-x", tenant_id="t2") is False
+    reset_in_memory_stores()

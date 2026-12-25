@@ -706,6 +706,11 @@ async def validate_event(
                 "deployment_id": str(deployment_id),
                 "agent_id": deployment_record.get("agent_id"),
             }
+            namespace = deployment_record.get("agent_source_namespace")
+            if isinstance(namespace, str) and namespace.strip():
+                # The namespace that, with ``agent_id``, keys the deployment's
+                # canonical-agent binding, so producers can resolve it.
+                normalized["validated_agent_deployment"]["agent_source_namespace"] = namespace.strip().lower()
             territory = deployment_record.get("authorized_execution_countries")
             if isinstance(territory, list) and territory:
                 # The registry's declared territory, so the agent's network

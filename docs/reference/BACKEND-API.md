@@ -50,10 +50,10 @@ source_hashes:
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:e1acc4fb358e9ddf23f56dd1127f61e49ff32faeb6bb43f763508090756a54db"
-  "services/api/graph/": "sha256:0faaca32a4c52d0dae2cd19e11e4f364028cd54735ff6f4d6d5d4e49ddad82af"
+  "services/api/graph/": "sha256:c10bf597483a6a6adbb6de0e5ad588555048738202f25c10205d76b8d0925833"
   "services/api/identity/": "sha256:0305624d5933ee1c71d61d759474dd92f9782627acf586a50556caa9890859ff"
-  "services/api/ingestion/": "sha256:d215fca8debb623c634c4bc870733414ebc51296af7a9a7e542d19aea92b8fb7"
-  "services/api/intelligence/": "sha256:43a642f4728f228cecc51832501992c61acad0d9e5341d1965c4d085825b8a7f"
+  "services/api/ingestion/": "sha256:28d77882567203fe23e1d78edab23d6c1620c94df3907d7a2166d8cbdfbefd09"
+  "services/api/intelligence/": "sha256:f1436697f79a05d421c612f5de1f362ab928f86fb86c1a5751cd4af494e77ab3"
   "services/api/journeys/": "sha256:02cbfe94fd1febd33491b251f532c11b342545bd874ee065f19d3a4cdfd96b30"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
@@ -1937,7 +1937,7 @@ credential slot must be ACTIVE, entitlement must approve).
 | GET | `/v1/intelligence/entity/{id}/cluster` | Identity cluster via graph relationships |
 | GET | `/v1/intelligence/alerts` | Anomaly alerts from Gold tier |
 | GET | `/v1/intelligence/wallet/{address}/profile` | Full wallet intelligence profile |
-| GET | `/v1/intelligence/recommendations/{id}/lineage` | `read`. One recommendation's loop as stages in eight layers (observed fact, resolved context, geographic context, economic outcome, behavioral inference, recommendation, authorized action, measured outcome), each with its claim and `derived_from` parents; `integrity` lists order breaks (for example an outcome measured on an action that never ran, or a recommendation resting only on inferences). See DECISION-OUTCOME-INTELLIGENCE |
+| GET | `/v1/intelligence/recommendations/{id}/lineage` | `read`. One recommendation's loop as stages in eight layers (observed fact, resolved context, geographic context, economic outcome, behavioral inference, recommendation, authorized action, measured outcome), each with its claim and `derived_from` parents; `integrity` lists order breaks (for example an outcome measured on an action that never ran, or a recommendation resting only on inferences). Each collection is bounded to 100 records in all, not per parent; `completeness` names what was cut. See DECISION-OUTCOME-INTELLIGENCE |
 | GET | `/v1/intelligence/commerce/lifecycle/{challenge_id}` | Full payment lifecycle trace: requirement → policy → approval → settlement → entitlement (`x402:read`) |
 
 **Permissions:** `read` for intelligence endpoints; `x402:read` for commerce lifecycle trace.
@@ -2991,7 +2991,11 @@ recorded; outside it, the agent (never its principal) gets an inferred
 citing the event and the deployment. An SDK deployment claim alone is never
 judged. The event's time is likewise compared with the deployment's
 `authorized_operating_window`, read in the window's own zone: outside it the
-agent gets an inferred `agentic` RiskSignal (`agent.operating_window`). When
+agent gets an inferred `agentic` RiskSignal (`agent.operating_window`). Both
+agent signals are recorded under the canonical Agent entity the deployment is
+bound to (one active binding in its source namespace), which is where
+Agent360 reads risk; an unbound deployment's are recorded under its source
+reference, and a reference bound two ways records nothing rather than guess. When
 the tenant enables the `agent_execution` location source, the agent's network
 place is also stored as an `agent_execution_region` location fact keyed by the
 agent, admitted on the deployment registration rather than any person's

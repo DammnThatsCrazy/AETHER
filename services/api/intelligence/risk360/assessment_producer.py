@@ -289,6 +289,9 @@ async def assess_agent_execution_territory(
         territory = marker.get("authorized_execution_countries")
         if not isinstance(territory, list) or not territory:
             return None
+        agent_id = await canonical_agent_subject(tenant_id, marker)
+        if agent_id is None:
+            return None
         observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
         signals = signal_from_agent_execution_territory(
             tenant_id=tenant_id, agent_id=agent_id, deployment_id=deployment_id,
@@ -305,6 +308,49 @@ async def assess_agent_execution_territory(
         metrics.increment("risk_assessment_producer_failed", labels={"source": "agent_execution_territory"})
         logger.warning("agent execution territory assessment failed: %s", type(exc).__name__)
         return None
+
+
+async def canonical_agent_subject(tenant_id: str, marker: Mapping[str, Any]) -> Optional[str]:
+    """The agent a validated deployment's risk belongs to.
+
+    The deployment's ``agent_id`` is a source reference; an explicit, active
+    tenant binding in the deployment's source namespace names its canonical
+    Agent entity, and Agent360/Risk360 read risk under that id. Exactly one
+    binding resolves it. With none, the source reference is the only
+    identity there is and is kept. With two, or when the binding authority
+    cannot be read, ``None``: attributing the risk to a guessed identity is
+    worse than recording none.
+    """
+    agent_id = marker.get("agent_id")
+    if not isinstance(agent_id, str) or not agent_id.strip():
+        return None
+    agent_id = agent_id.strip()
+    namespace = marker.get("agent_source_namespace")
+    try:
+        if not isinstance(namespace, str) or not namespace.strip():
+            from actions.agent.deployments import get_deployment_repository
+
+            record = await get_deployment_repository().get_record(tenant_id, str(marker.get("deployment_id") or ""))
+            namespace = (record or {}).get("agent_source_namespace")
+        namespace = str(namespace or "").strip().lower()
+        if not namespace:
+            return agent_id
+        from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+
+        bindings = await AgentDeploymentIdentityBindingRepository().find_for_source(tenant_id, namespace, agent_id)
+    except Exception as exc:  # noqa: BLE001
+        metrics.increment("risk_agent_identity_unresolved_total", labels={"reason": "binding_unavailable"})
+        logger.warning("agent identity binding lookup failed: %s", type(exc).__name__)
+        return None
+    bindings = [b for b in bindings if b.get("tenant_id") == tenant_id and b.get("status") == "active"]
+    if not bindings:
+        return agent_id
+    canonical = {str(b.get("canonical_agent_entity_id") or "").strip() for b in bindings}
+    canonical.discard("")
+    if len(canonical) != 1:
+        metrics.increment("risk_agent_identity_unresolved_total", labels={"reason": "ambiguous_binding"})
+        return None
+    return canonical.pop()
 
 
 async def assess_agent_operating_window(
@@ -327,6 +373,9 @@ async def assess_agent_operating_window(
         deployment_id, agent_id = marker.get("deployment_id"), marker.get("agent_id")
         window = marker.get("authorized_operating_window")
         if not (isinstance(deployment_id, str) and isinstance(agent_id, str) and isinstance(window, Mapping)):
+            return None
+        agent_id = await canonical_agent_subject(tenant_id, marker)
+        if agent_id is None:
             return None
         observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
         signals = signal_from_agent_operating_window(

@@ -844,17 +844,27 @@ async def get_recommendation_lineage(recommendation_id: str, request: Request):
     probe = LINEAGE_RECORD_LIMIT + 1
     truncated: dict[str, bool] = {}
 
-    def _cut(name: str, rows: list) -> list:
-        truncated[name] = truncated.get(name, False) or len(rows) > LINEAGE_RECORD_LIMIT
-        return rows[:LINEAGE_RECORD_LIMIT]
+    def _cut(name: str, rows: list, budget: int = LINEAGE_RECORD_LIMIT) -> list:
+        truncated[name] = truncated.get(name, False) or len(rows) > budget
+        return rows[:budget]
+
+    async def _children(name: str, parents: list, key: str, repo) -> list:
+        """Every parent's children, one shared ``LINEAGE_RECORD_LIMIT`` for the
+        whole collection: reads stop once it is spent, and it is then marked
+        truncated, so many parents cannot multiply the work or the response."""
+        rows: list = []
+        for parent in parents:
+            remaining = LINEAGE_RECORD_LIMIT - len(rows)
+            if remaining <= 0:
+                truncated[name] = True
+                break
+            found = await repo.find_many({"tenant_id": tid, key: parent.get(key)}, limit=remaining + 1)
+            rows.extend(_cut(name, found, remaining))
+        return rows
 
     decisions = _cut("decisions", await _decisions.find_many({"tenant_id": tid, "recommendation_id": recommendation_id}, limit=probe))
-    actions: list = []
-    for decision in decisions:
-        actions.extend(_cut("actions", await _actions.find_many({"tenant_id": tid, "decision_id": decision.get("decision_id")}, limit=probe)))
-    dispatches: list = []
-    for action in actions:
-        dispatches.extend(_cut("dispatches", await _dispatches.find_many({"tenant_id": tid, "action_id": action.get("action_id")}, limit=probe)))
+    actions = await _children("actions", decisions, "decision_id", _actions)
+    dispatches = await _children("dispatches", actions, "action_id", _dispatches)
     outcomes = _cut("outcomes", await _outcomes.find_many({"tenant_id": tid, "recommendation_id": recommendation_id}, limit=probe))
     evidence = rec.get("evidence") or []
     truncated["event_context"] = sum(

@@ -124,3 +124,39 @@ async def test_recorder_assesses_the_agent_on_every_validated_event(monkeypatch)
 
     await producers.location_fact_recorder(_Event())
     assert [(c["subject_kind"], c["subject_id"]) for c in seen] == [("agent", "agent-1")]
+
+
+@pytest.mark.asyncio
+async def test_risk_lands_on_the_canonical_agent_its_deployment_is_bound_to(monkeypatch):
+    """runtime-1 bound to canonical-1 in its namespace: the assessment is canonical-1's, which Agent360 reads."""
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    seen = []
+
+    async def _assess(**kwargs):
+        seen.append((kwargs["subject_kind"], kwargs["subject_id"]))
+        return {"ok": True}
+
+    monkeypatch.setattr(producer, "assess_subject_signals", _assess)
+    marker = _validated_agent_deployment_marker({"validated_agent_deployment": {
+        "deployment_id": "dep-1", "agent_id": "runtime-1", "agent_source_namespace": "Acme-Runtime",
+        "authorized_operating_window": WEEKDAYS_9_TO_5_NY,
+    }})
+    assert marker["agent_source_namespace"] == "acme-runtime"
+    payload = {"event_id": "evt-run", "timestamp": "2026-12-05T15:00:00Z", "validated_agent_deployment": marker}
+
+    # No binding: the source reference is the only identity there is.
+    await producer.assess_agent_operating_window(tenant_id="t1", payload=payload)
+    bindings = AgentDeploymentIdentityBindingRepository()
+    row = {"tenant_id": "t1", "source_namespace": "acme-runtime", "source_agent_ref": "runtime-1",
+           "canonical_agent_entity_id": "canonical-1", "status": "active", "source_deployment_id": "dep-1"}
+    await bindings.insert("b1", row)
+    await bindings.insert("bx", {**row, "tenant_id": "t2", "canonical_agent_entity_id": "other"})
+    await producer.assess_agent_operating_window(tenant_id="t1", payload=payload)
+    # Bound two ways: no guess, nothing recorded.
+    await bindings.insert("b2", {**row, "canonical_agent_entity_id": "canonical-2"})
+    await producer.assess_agent_operating_window(tenant_id="t1", payload=payload)
+    assert seen == [("agent", "runtime-1"), ("agent", "canonical-1")]
+    reset_in_memory_stores()
