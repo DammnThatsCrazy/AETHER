@@ -164,12 +164,14 @@ class LocationFactRepository(BaseRepository):
     ) -> Optional[dict]:
         """Governed soft-revoke of one fact row (never a hard delete).
 
-        Idempotent: revoking an already-revoked (or absent) row is a no-op.
+        An active or superseded row can be revoked: a superseded row is still
+        history that history reads show. Idempotent: revoking an
+        already-revoked (or absent) row is a no-op.
         When ``tenant_id`` is given, a row belonging to another tenant is left
         untouched and ``None`` is returned (fail-closed defence in depth).
         """
         row = await self.find_by_id(location_id)
-        if row is None or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+        if row is None or row.get("lifecycle_state") not in (LOCATION_FACT_ACTIVE, LOCATION_FACT_SUPERSEDED):
             return row
         if tenant_id is not None and row.get("tenant_id") != tenant_id:
             return None
@@ -191,14 +193,25 @@ class LocationFactRepository(BaseRepository):
         actor_id: str,
         reason: str,
     ) -> int:
-        """Revoke every *active* location fact for one subject (DSR erasure).
+        """Revoke every active *and superseded* location fact for one subject (DSR erasure).
 
-        Returns the number of governed revokes executed — the store's own
-        receipt for the DSR propagation step. Never crosses tenants.
+        Superseded rows are a person's earlier places, which history reads
+        (``observed_in_window``) show, so erasure covers them too. Returns the
+        number of governed revokes executed — the store's own receipt for the
+        DSR propagation step. Never crosses tenants.
         """
-        active = await self.active_facts_for_subject(tenant_id, subject_type, subject_id)
+        rows = await self.active_facts_for_subject(tenant_id, subject_type, subject_id)
+        rows += await self.find_many(
+            filters={
+                "tenant_id": tenant_id,
+                "subject_type": subject_type,
+                "subject_id": subject_id,
+                "lifecycle_state": LOCATION_FACT_SUPERSEDED,
+            },
+            limit=10000,
+        )
         revoked = 0
-        for row in active:
+        for row in rows:
             updated = await self.revoke(
                 row["location_id"],
                 actor_id=actor_id,

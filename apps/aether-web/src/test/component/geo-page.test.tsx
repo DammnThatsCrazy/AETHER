@@ -72,4 +72,42 @@ describe('Geography dot map and location insights', () => {
     await userEvent.click(within(screen.getByTestId('geo-drill')).getByRole('button', { name: /United States/ }));
     expect(screen.getByTestId('where')).toHaveTextContent('/geo/country/us');
   });
+
+  it('shares are of the distinct people, and overlap is said, not hidden', () => {
+    state.summary = settled({
+      geo_name: 'Global', entity_count: 100, tier_distribution: {}, computed_at: null,
+      conversion_rate: null, anomaly_flags: null, avg_edges_per_entity: null,
+      roles: ['billing_address', 'observed_presence'], roles_mixed: true, subjects_in_multiple_children: 20,
+      unavailable_metrics: { conversion_rate: 'not_computed_for_places', anomaly_flags: 'not_evaluated_for_places' },
+      children: [
+        { geo_id: 'us', geo_name: 'United States', geo_level: 'country', entity_count: 70, conversion_rate: null, anomaly_flags: null },
+        { geo_id: 'gb', geo_name: 'United Kingdom', geo_level: 'country', entity_count: 50, conversion_rate: null, anomaly_flags: null },
+      ],
+    });
+    renderPage();
+    const drill = screen.getByTestId('geo-drill');
+    // 70 of 100 distinct people, not 70 of the 120 bucket total.
+    expect(within(drill).getByText('70.0% · 70')).toBeInTheDocument();
+    expect(screen.getByTestId('geo-overlap-note')).toHaveTextContent('20 have a location in more than one place');
+    const current = screen.getByTestId('geo-current');
+    expect(within(current).getByText('Not evaluated')).toBeInTheDocument();
+    expect(within(current).getByText('Not measured')).toBeInTheDocument();
+    expect(screen.getByTestId('geo-measure-note')).toHaveTextContent('combine these kinds of location: billing address, observed presence');
+    expect(screen.getByTestId('geo-measure-note')).toHaveTextContent('does not mean the person is there now');
+  });
+
+  it('drills a metro child to the metro level and a city child to the city level', async () => {
+    state.summary = settled({
+      geo_name: 'Florida', entity_count: 40, tier_distribution: {}, computed_at: null,
+      conversion_rate: null, anomaly_flags: null, avg_edges_per_entity: null,
+      children: [
+        { geo_id: 'geo:metro:US:miami', geo_name: 'Miami metro', geo_level: 'metro', entity_count: 20, conversion_rate: null, anomaly_flags: null },
+        { geo_id: 'geo:city:US-FL:tampa', geo_name: 'Tampa', geo_level: 'city', entity_count: 20, conversion_rate: null, anomaly_flags: null },
+      ],
+    });
+    renderPage('/geo/state/geo%3Aadmin_region%3AUS-FL');
+    expect(within(screen.getByTestId('geo-drill')).getByText('Drill: Metro area and City')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByTestId('geo-drill')).getByRole('button', { name: /Tampa/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/geo/city/geo%3Acity%3AUS-FL%3Atampa');
+  });
 });

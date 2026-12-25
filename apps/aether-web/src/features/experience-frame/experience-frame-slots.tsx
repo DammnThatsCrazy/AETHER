@@ -30,6 +30,8 @@ export function slotStateVariant(state: string): BadgeVariant {
     case 'unavailable':
     case 'suppressed':
       return 'danger';
+    case 'not_applicable':
+      return 'default';
     default:
       return 'default';
   }
@@ -37,6 +39,8 @@ export function slotStateVariant(state: string): BadgeVariant {
 
 function SlotRow({ slot }: { slot: ExperienceFrameSlot }) {
   const policy = slot.policyDisposition?.state;
+  const freshness = slot.freshness?.state;
+  const quality = slot.quality?.state;
   const notes = [
     ...slot.reasonCodes.map(code => `reason: ${code}`),
     ...slot.limitations.map(text => `limitation: ${text}`),
@@ -55,6 +59,8 @@ function SlotRow({ slot }: { slot: ExperienceFrameSlot }) {
       <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-text-muted font-mono">
         <span>evidence refs: {slot.evidenceRefs.length}</span>
         {policy ? <span>policy: {policy}</span> : null}
+        {freshness ? <span>freshness: {freshness}</span> : null}
+        {quality ? <span>quality: {quality}</span> : null}
       </div>
       {notes.length > 0 && (
         <ul className="mt-1 text-[10px] text-text-secondary">

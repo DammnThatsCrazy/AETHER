@@ -42,6 +42,16 @@ const FREQUENCIES = [
   { value: 'weekly', label: 'Weekly' },
 ] as const;
 
+const WEEKDAYS = [
+  { value: 'monday', label: 'Monday' },
+  { value: 'tuesday', label: 'Tuesday' },
+  { value: 'wednesday', label: 'Wednesday' },
+  { value: 'thursday', label: 'Thursday' },
+  { value: 'friday', label: 'Friday' },
+  { value: 'saturday', label: 'Saturday' },
+  { value: 'sunday', label: 'Sunday' },
+] as const;
+
 const inputCls =
   'bg-surface-raised text-text-primary border border-border-default rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-border-focus';
 
@@ -58,6 +68,7 @@ export function NotificationPreferencesSection() {
   const [digestEnabled, setDigestEnabled] = useState(false);
   const [digestFrequency, setDigestFrequency] = useState('daily');
   const [digestTime, setDigestTime] = useState('08:00');
+  const [digestDay, setDigestDay] = useState('monday');
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
@@ -68,6 +79,7 @@ export function NotificationPreferencesSection() {
     setDigestEnabled(config.digest?.enabled ?? false);
     setDigestFrequency(config.digest?.frequency ?? 'daily');
     setDigestTime(config.digest?.send_time ?? '08:00');
+    setDigestDay(config.digest?.day ?? 'monday');
     setTouched(false);
   }, [config]);
 
@@ -100,6 +112,7 @@ export function NotificationPreferencesSection() {
       enabled: digestEnabled,
       frequency: digestFrequency,
       send_time: digestTime,
+      ...(digestFrequency === 'weekly' ? { day: digestDay } : {}),
     };
     const result = await save(patch);
     if (result !== null) {
@@ -169,7 +182,7 @@ export function NotificationPreferencesSection() {
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-text-secondary">Daily digest</span>
+            <span className="text-xs text-text-secondary">Digest</span>
             <Toggle checked={digestEnabled} onChange={v => { setDigestEnabled(v); setTouched(true); }} size="sm" />
           </div>
           {digestEnabled && (
@@ -180,6 +193,15 @@ export function NotificationPreferencesSection() {
                 options={FREQUENCIES as readonly { value: string; label: string }[]}
                 className="w-28"
               />
+              {digestFrequency === 'weekly' && (
+                <Select
+                  value={digestDay}
+                  onChange={v => { setDigestDay(v); setTouched(true); }}
+                  options={WEEKDAYS as readonly { value: string; label: string }[]}
+                  className="w-32"
+                  aria-label="Digest day"
+                />
+              )}
               <label className="flex items-center gap-2 text-xs text-text-secondary">
                 Send at
                 <input
@@ -193,7 +215,8 @@ export function NotificationPreferencesSection() {
             </div>
           )}
           <p className="text-[10px] text-text-muted font-mono">
-            A rolled-up summary of non-urgent notifications in your chosen timezone.
+            Low-priority notifications (P3 and info) are held and sent together at this time, in your chosen
+            timezone. Higher priorities and webhook deliveries are not held for the digest.
           </p>
         </div>
 

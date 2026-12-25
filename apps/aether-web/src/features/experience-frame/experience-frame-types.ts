@@ -14,6 +14,8 @@ const policyDispositionSchema = z.object({
   state: z.string().optional(),
 }).passthrough();
 
+const stateOnlySchema = z.object({ state: z.string().optional() }).passthrough();
+
 const slotSchema = z.object({
   id: z.string(),
   requirement: z.string(),
@@ -23,6 +25,8 @@ const slotSchema = z.object({
   limitations: z.array(z.string()).default([]),
   reasonCodes: z.array(z.string()).default([]),
   policyDisposition: policyDispositionSchema.optional(),
+  freshness: stateOnlySchema.optional(),
+  quality: stateOnlySchema.optional(),
 }).passthrough();
 
 export const experienceFrameSchema = z.object({

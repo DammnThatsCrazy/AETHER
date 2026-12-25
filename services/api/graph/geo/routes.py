@@ -44,8 +44,13 @@ async def get_geo_summary(
     geo_id: Optional[str] = Query(None),
     window: Optional[str] = Query(None),
     role: Optional[str] = Query(None),
+    basis: Optional[str] = Query(None, description="current (default) or observed_in_window"),
 ) -> APIResponse:
-    """Distinct subjects per place below ``level``; small buckets are suppressed."""
+    """Distinct subjects with a location association per place below ``level``.
+
+    Small buckets are suppressed. ``basis=observed_in_window`` also counts
+    associations a later record superseded, for where subjects were during the
+    window rather than where they are associated now."""
     from graph.geo.location_summary import place_summary
 
     tenant = request.state.tenant
@@ -54,7 +59,7 @@ async def get_geo_summary(
         raise BadRequestError("geo_id is required below the global level")
     try:
         data = await place_summary(tenant.tenant_id, level=level, geo_id=geo_id,
-                                   role=role, window=window)
+                                   role=role, window=window, basis=basis)
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
     return APIResponse(data=data)
@@ -69,15 +74,16 @@ async def get_geo_entities(
     role: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    basis: Optional[str] = Query(None, description="current (default) or observed_in_window"),
 ) -> APIResponse:
-    """Subjects located in one place; none are listed when the place is below k."""
+    """Subjects with an association in one place; none are listed below k."""
     from graph.geo.location_summary import place_entities
 
     tenant = request.state.tenant
     tenant.require_permission("read")
     try:
         data = await place_entities(tenant.tenant_id, level=level, geo_id=geo_id, role=role,
-                                    window=window, limit=limit, offset=offset)
+                                    window=window, limit=limit, offset=offset, basis=basis)
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
     return APIResponse(data=data)

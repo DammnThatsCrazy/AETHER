@@ -4,6 +4,7 @@ import { mcpServiceAssertionHeaders } from './mcp-service-assertion.mjs';
 import {
   buildExperience360FrameBody,
   EXPERIENCE360_FRAME_PATH,
+  frameContractViolationCodes,
   isFrameForRequest,
 } from './experience360.mjs';
 
@@ -505,7 +506,8 @@ export async function getExperience360Frame(input, env = process.env) {
     method: 'POST', operation: 'query', body, bareResponse: true,
   });
   if (!isFrameForRequest(result.data, body)) {
-    throw new AccessApiError('Aether API returned an unexpected 360 frame response.', {
+    const codes = frameContractViolationCodes(result.data, body);
+    throw new AccessApiError(`Aether API returned an unexpected 360 frame response${codes.length ? ` (${codes.join(', ')})` : ''}.`, {
       requestId: result.requestId,
       interaction: normalizeInteractionOutcome({
         operation: 'query', httpStatus: result.interaction.http_status,

@@ -316,6 +316,14 @@ describe('home-model', () => {
       .toMatchObject({ revenue: 500, spend: 250, roas: 2 });
   });
 
+  it('says a total is missing for want of a USD rate, not for want of data', () => {
+    const k = economicKpis({
+      tenant_id: 't', attributed_revenue: { usd_amount: null }, campaign_spend: { usd_amount: null },
+      warnings: [{ code: 'UNPRICED_SPEND', message: '', severity: 'warning' }, { code: 'UNPRICED_REVENUE', message: '', severity: 'warning' }],
+    } as never);
+    expect(k).toMatchObject({ revenue: null, spend: null, roas: null, unpricedSpend: true, unpricedRevenue: true, noSpend: false });
+  });
+
   it('counts only changes after the last visit', () => {
     const since = Date.parse('2026-10-01T00:00:00Z');
     const out = sinceVisit(

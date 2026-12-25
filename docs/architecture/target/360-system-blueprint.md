@@ -10,7 +10,7 @@ source_files: [packages/shared/contracts/intelligence-projection-registry.json]
 reviewed_source_commits:
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Slot counts and the blueprint statements here are unchanged by the added partial reasons; this document needs no other change.'}
 source_hashes:
-  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:3a8c5f634325e08cd24baeb6eaf00a8fac061c1ee515c3ebff22aeb4a9d20404"
+  "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
 ---
 
 # 360 System Blueprint
@@ -163,6 +163,50 @@ the frame runtime caps that slot at degraded (`slot_partial_implementation`).
 (`slot_disclosed_limitations`) and never cap the slot, whose state then follows
 its real data, evidence and policy. Freshness is reported per slot and does not
 cap it either.
+
+Disclosures also never stop a frame being `ready`: the frame state counts only
+blocking reason codes, so a slot whose only codes are its disclosed limitations
+is complete. A slot with no binding or direct provider for the requested subject
+kind is `not_applicable` (`slot_not_applicable_to_subject_kind`), not unknown,
+and is left out of frame readiness; the generated 360 surface catalog lists,
+per surface and subject kind, which slots apply. A slot is judged on its own
+bound sections, so its state is the same whether it is read in the full frame
+or on its own (`tests/unit/test_experience360_slot_consistency.py` checks every
+surface, subject and slot). Value 360 `temporal_context` is bound to Temporal
+360 for `entity` subjects, the only kind both serve. Support 360
+`support_communications` declares every authority its provider cites
+(`support_cases`, `identity`, `episode_facts`, `provider_connections` beside
+`communication_facts` and `evidence`).
+
+Slot quality is evaluated from the evidence the slot carries when no caller
+supplies it: `adequate` when the slot is available with provenance and
+evidence, every claim is evidence-backed and no blocking reason applies
+(disclosures and freshness are reported on their own); `partial` when it is
+degraded, a claim lacks evidence or a blocking reason applies; `insufficient`
+without evidence or provenance; `not_applicable` for empty or inapplicable
+slots. No confidence score is invented.
+
+Availability is not permission to act. `POST
+/v1/experience360/frames/eligibility` composes the frame through the same
+governed path and reports, for each slot an intended action depends on, what an
+agent may do with it (`shared/intelligence_projections/action_eligibility.py`):
+use it; validate first (quality not established); refresh first (stale or
+freshness unknown); use verified inputs only (partial or degraded); stop
+(conflicted); do not infer (unknown or missing); do not retry (not applicable);
+do not use (suppressed or policy not allowing use). A consequential action is
+eligible only when every slot it depends on is usable.
+
+Clients enforce the frame contract on receipt: the web app
+(`features/experience-frame/frame-contract.ts`) and the Access Kit
+(`src/experience360.mjs`) reject a frame for another surface or subject, with a
+slot repeated, unrequested, outside the catalog or missing, with an invalid or
+mismatched `generatedAt`/`asOf`, with a slot called fresh from a future source,
+`ready` with an unusable required slot, or with content in a withheld slot or a
+policy-withheld slot left unsuppressed. Both run the same cases,
+`tests/fixtures/experience360/frame-contract-cases.json`, which hold real frames
+of every surface and subject (generated and checked by
+`services/api/tests/unit/test_experience360_frame_contract_fixture.py`) and one
+breach per rule with its exact codes.
 
 Of 205 required slots, 2 carry a build gap and 147 carry only
 disclosed limitations. A slot without a build gap is not thereby complete: it

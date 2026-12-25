@@ -94,9 +94,15 @@ class AgenticEconomicResponse(BaseModel):
 
 
 class CampaignEconomicResponse(BaseModel):
+    # Campaign spend in the window (only with campaign_id).
     spend: Optional[EconomicAmountResponse] = None
+    # This profile's attributed revenue: its own credits, in the window.
     attributed_revenue: Optional[EconomicAmountResponse] = None
+    # The campaign's attributed revenue across every profile, same window.
+    campaign_attributed_revenue: Optional[EconomicAmountResponse] = None
     roas: Optional[float] = None
+    # What ``roas`` measures: "campaign" (campaign revenue / campaign spend).
+    roas_scope: Optional[str] = None
     cac: Optional[EconomicAmountResponse] = None
     conversions: Optional[int] = None
 
@@ -297,8 +303,12 @@ async def get_entity_agentic_economic(
     log_event(logger, logging.INFO, "economic.agentic", entity_id=entity_id, tenant_id=tenant_id)
 
     try:
+        from datetime import timedelta as _td
+
+        window_days = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365}.get(window)
+        since = datetime.now(timezone.utc) - _td(days=window_days) if window_days else None
         composer = AgentProfile360EconomicComposer()
-        composed = await composer.compose(agent_id=entity_id, tenant_id=tenant_id)
+        composed = await composer.compose(agent_id=entity_id, tenant_id=tenant_id, since=since)
 
         economic = composed.get("economic", {})
         trust = composed.get("trust", {})
@@ -374,49 +384,103 @@ async def get_entity_campaign_economic(
             # Also try as cluster_id / account_id
             conversions = []
 
-        total_attributed_revenue = Decimal("0")
-        total_spend = Decimal("0")
+        # This person's contribution: credits on this profile's eligible
+        # conversions in the window, and only the requested campaign's credits
+        # when one is named. Campaign-wide figures are reported separately.
+        profile_revenue = Decimal("0")
+        unpriced_credits = 0
         conv_count = 0
-
         for conv in conversions:
-            cid = conv.get("conversion_id", "")
-            # If a specific campaign was requested, filter credits
+            credits = await run_repo.list_credits_for_conversion(
+                tenant_id, conv.get("conversion_id", ""), active_only=True,
+            )
             if campaign_id:
-                summary = await run_repo.campaign_credit_summary(tenant_id, campaign_id)
-                total_attributed_revenue += summary.get("total_attributed_net_revenue") or Decimal("0")
-                conv_count += int(summary.get("total_attributed_conversions") or 0)
-                if not total_spend:
-                    total_spend = await spend_repo.total_spend(
-                        tenant_id, campaign_id, period_start=period_start,
-                    )
-                break
-            else:
-                credits = await run_repo.list_credits_for_conversion(tenant_id, cid, active_only=True)
-                if credits:
-                    for credit in credits:
-                        total_attributed_revenue += Decimal(str(credit.get("attributed_net_revenue") or "0"))
-                    conv_count += 1
+                credits = [c for c in credits if str(c.get("campaign_id") or "") == campaign_id]
+            if not credits:
+                continue
+            conv_count += 1
+            for credit in credits:
+                value = credit.get("attributed_net_revenue")
+                if value in (None, ""):
+                    unpriced_credits += 1
+                    continue
+                profile_revenue += Decimal(str(value))
+        if len(conversions) >= 1000:
+            warnings.append(EconomicWarningResponse(
+                code="TRUNCATED",
+                message="More than 1000 conversions in this window; the contribution covers the first 1000.",
+                severity="warning",
+            ))
+        if unpriced_credits:
+            warnings.append(EconomicWarningResponse(
+                code="UNPRICED_REVENUE",
+                message=f"{unpriced_credits} credit(s) have revenue that could not be converted to USD; this total is incomplete.",
+                severity="warning",
+            ))
+            quality_status = "partial"
 
-        if not campaign_id:
+        spend_amount: Optional[EconomicAmountResponse] = None
+        campaign_revenue_amount: Optional[EconomicAmountResponse] = None
+        roas = None
+        if campaign_id:
+            spend = await spend_repo.spend_summary(tenant_id, campaign_id, period_start=period_start)
+            campaign = await run_repo.campaign_credit_summary(tenant_id, campaign_id, start_date=period_start)
+            campaign_revenue = Decimal(str(campaign.get("total_attributed_net_revenue") or "0"))
+            # Credits of any profile in the campaign with no USD value make the
+            # campaign total a partial subtotal: never stated as the revenue.
+            campaign_unpriced = int(campaign.get("unconverted_credit_count") or 0)
+            spend_amount = EconomicAmountResponse(
+                usd_amount=None if spend["unpriced"] else float(spend["usd"]),
+                normalized_currency="USD",
+                price_source="spend_records_fx",
+            )
+            campaign_revenue_amount = EconomicAmountResponse(
+                usd_amount=None if campaign_unpriced else float(campaign_revenue),
+                normalized_currency="USD", price_source="attribution_credits",
+            )
+            if campaign_unpriced:
+                warnings.append(EconomicWarningResponse(
+                    code="UNPRICED_CAMPAIGN_REVENUE",
+                    message=f"{campaign_unpriced} campaign credit(s) have revenue that could not be converted to USD; campaign revenue and ROAS are not stated.",
+                    severity="warning",
+                ))
+                quality_status = "partial"
+            if spend["unpriced"]:
+                native = ", ".join(f"{amount} {cur}" for cur, amount in sorted(spend["unpriced"].items()))
+                warnings.append(EconomicWarningResponse(
+                    code="UNPRICED_SPEND",
+                    message=f"Campaign spend with no USD rate ({native}); campaign spend and ROAS are not stated.",
+                    severity="warning",
+                ))
+                quality_status = "partial"
+            elif spend["row_count"] == 0:
+                warnings.append(EconomicWarningResponse(
+                    code="NO_SPEND_DATA",
+                    message="No spend records found. Connect an ad platform connector or import spend data.",
+                    severity="warning",
+                ))
+                quality_status = "not_provisioned"
+            elif spend["usd"] > 0 and not campaign_unpriced:
+                # The campaign's return over the same window: campaign revenue
+                # over campaign spend, never one person's revenue over it.
+                roas = float(campaign_revenue / spend["usd"])
+        else:
             warnings.append(EconomicWarningResponse(
                 code="SPEND_NOT_FILTERED_BY_CAMPAIGN",
-                message="Provide campaign_id query parameter for campaign-specific spend data.",
+                message="Provide campaign_id for the campaign's spend, revenue and ROAS; without it only this profile's attributed revenue is reported.",
                 severity="info",
             ))
 
-        roas = float(total_attributed_revenue / total_spend) if total_spend > Decimal("0") else None
-        if roas is None:
-            warnings.append(EconomicWarningResponse(
-                code="NO_SPEND_DATA",
-                message="No spend records found. Connect an ad platform connector or import spend data.",
-                severity="warning",
-            ))
-            quality_status = "not_provisioned"
-
         response = CampaignEconomicResponse(
-            spend=EconomicAmountResponse(usd_amount=float(total_spend), native_currency="USD"),
-            attributed_revenue=EconomicAmountResponse(usd_amount=float(total_attributed_revenue), native_currency="USD"),
+            spend=spend_amount,
+            attributed_revenue=EconomicAmountResponse(
+                usd_amount=None if unpriced_credits else float(profile_revenue),
+                normalized_currency="USD",
+                price_source="attribution_credits",
+            ),
+            campaign_attributed_revenue=campaign_revenue_amount,
             roas=roas,
+            roas_scope="campaign" if roas is not None else None,
             conversions=conv_count,
         )
 
@@ -468,39 +532,84 @@ async def get_tenant_economic_overview(
         spend_repo = SpendRepository()
         conv_repo = ConversionRepository()
 
-        # Aggregate spend across all campaigns for the tenant
-        spend_rows = await spend_repo.list_by_tenant(
-            tenant_id, period_start=period_start, limit=5000
-        )
-        total_spend = sum((Decimal(str(r.get("total_cost") or "0")) for r in spend_rows), Decimal("0"))
+        from journeys.measurement.repositories.spend_repo import normalized_spend_amount
 
-        # Aggregate attributed revenue across all conversions
+        read_limit = 5000
+        # Spend is stored in its billing currency; only rows with an evidenced
+        # rate into USD are summed (never native amounts across currencies).
+        spend_rows = await spend_repo.list_by_tenant(
+            tenant_id, period_start=period_start, limit=read_limit
+        )
+        unpriced_spend: dict[str, Decimal] = {}
+        for r in spend_rows:
+            usd = (
+                normalized_spend_amount(r, "total_cost")
+                if str(r.get("normalized_currency") or "USD").upper() == "USD"
+                else None
+            )
+            if usd is not None:
+                total_spend += usd
+            elif r.get("total_cost") not in (None, ""):
+                currency = str(r.get("billing_currency") or "unknown").upper()
+                try:
+                    unpriced_spend[currency] = unpriced_spend.get(currency, Decimal("0")) + Decimal(str(r["total_cost"]))
+                except Exception:  # noqa: BLE001 - an unreadable amount is still an unpriced row
+                    unpriced_spend.setdefault(currency, Decimal("0"))
+
+        # Credits carry revenue already normalized to USD; a credit whose
+        # conversion could not be priced has none, and is not a $0 credit.
         conversions = await conv_repo.list_by_tenant(
-            tenant_id, after_occurred=period_start, limit=5000
+            tenant_id, after_occurred=period_start, limit=read_limit
         )
         entity_ids: set[str] = set()
+        credit_count = 0
+        unpriced_credits = 0
         for conv in conversions:
             conv_id = conv.get("conversion_id", "")
             if conv.get("profile_id"):
                 entity_ids.add(conv["profile_id"])
             credits = await run_repo.list_credits_for_conversion(tenant_id, conv_id, active_only=True)
             for credit in credits:
-                total_attributed_revenue += Decimal(str(credit.get("attributed_net_revenue") or "0"))
+                credit_count += 1
+                value = credit.get("attributed_net_revenue")
+                if value in (None, ""):
+                    unpriced_credits += 1
+                    continue
+                total_attributed_revenue += Decimal(str(value))
 
         entity_count = len(entity_ids)
+        truncated = len(spend_rows) >= read_limit or len(conversions) >= read_limit
 
-        roas = float(total_attributed_revenue / total_spend) if total_spend > Decimal("0") else None
-        if total_spend == Decimal("0"):
+        if not spend_rows:
             warnings.append(EconomicWarningResponse(
                 code="NO_SPEND_DATA",
                 message="No spend records found for this window. Connect an ad platform connector.",
                 severity="warning",
             ))
-        if total_attributed_revenue == Decimal("0"):
+        if unpriced_spend:
+            native = ", ".join(f"{amount} {cur}" for cur, amount in sorted(unpriced_spend.items()))
+            warnings.append(EconomicWarningResponse(
+                code="UNPRICED_SPEND",
+                message=f"Spend with no USD rate is not in the total ({native}); the USD spend total is incomplete.",
+                severity="warning",
+            ))
+        if credit_count == 0:
             warnings.append(EconomicWarningResponse(
                 code="NO_ATTRIBUTION_DATA",
                 message="No attribution credits found. Run attribution on your conversions.",
                 severity="info",
+            ))
+        if unpriced_credits:
+            warnings.append(EconomicWarningResponse(
+                code="UNPRICED_REVENUE",
+                message=f"{unpriced_credits} attribution credit(s) have revenue that could not be converted to USD; the revenue total is incomplete.",
+                severity="warning",
+            ))
+        if truncated:
+            warnings.append(EconomicWarningResponse(
+                code="TRUNCATED",
+                message=f"More than {read_limit} spend records or conversions in this window; totals cover the first {read_limit}.",
+                severity="warning",
             ))
 
         warnings.append(EconomicWarningResponse(
@@ -511,8 +620,19 @@ async def get_tenant_economic_overview(
 
         response = TenantEconomicOverviewResponse(
             tenant_id=tenant_id,
-            campaign_spend=EconomicAmountResponse(usd_amount=float(total_spend), native_currency="USD"),
-            attributed_revenue=EconomicAmountResponse(usd_amount=float(total_attributed_revenue), native_currency="USD"),
+            # A total that leaves out unpriced amounts is not presented as complete.
+            campaign_spend=EconomicAmountResponse(
+                usd_amount=None if unpriced_spend else float(total_spend),
+                normalized_amount=None if unpriced_spend else float(total_spend),
+                normalized_currency="USD",
+                price_source="spend_records_fx",
+            ),
+            attributed_revenue=EconomicAmountResponse(
+                usd_amount=None if unpriced_credits else float(total_attributed_revenue),
+                normalized_amount=None if unpriced_credits else float(total_attributed_revenue),
+                normalized_currency="USD",
+                price_source="attribution_credits",
+            ),
             entity_count=entity_count,
             warnings=warnings,
             computed_at=_now_iso(),
@@ -531,7 +651,7 @@ async def get_tenant_economic_overview(
         )
 
     emit_latency("economic.overview", request)
-    metrics.incr("economic.overview.requests")
+    metrics.increment("economic.overview.requests")
     return APIResponse(data=response.model_dump()).to_dict()
 
 

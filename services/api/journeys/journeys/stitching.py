@@ -305,7 +305,10 @@ def serialize_journey(journey: JourneyRecord) -> dict[str, Any]:
         "handoffs": journey.handoffs,
         "steps": [e.__dict__ for e in journey.events],
         "timeline": [e.__dict__ for e in journey.events],
-        "completion_rate": 1 if journey.completed_at else 0,
+        # Completed is 1 and abandoned is 0; a journey still under way has no
+        # completion yet, so it is unknown (None), not 0%.
+        "completion_rate": 1 if journey.completed_at else 0 if journey.abandoned_at else None,
+        "completion_state": "completed" if journey.completed_at else "abandoned" if journey.abandoned_at else "in_progress",
     }
 
 

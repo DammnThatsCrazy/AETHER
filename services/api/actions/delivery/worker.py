@@ -155,6 +155,8 @@ class DeliveryWorker:
 
         if await self._held_for_quiet_hours(job):
             return
+        # Why this job is going out now (kept on the delivered job).
+        delivery_decision = job.pop("_delivery_decision", None)
 
         start_ms = _now_ms()
         receipt_raw = None
@@ -176,6 +178,8 @@ class DeliveryWorker:
         # Provider call succeeded — now persist (separate try so DB errors
         # don't re-trigger _on_failure and cause duplicate deliveries on retry)
         duration_ms = _now_ms() - start_ms
+        if delivery_decision:
+            job["_delivery_decision"] = delivery_decision
         try:
             await self._on_success(job, receipt_raw, attempt_number, duration_ms, adapter)
         except Exception as exc:
@@ -185,21 +189,23 @@ class DeliveryWorker:
             )
 
     async def _held_for_quiet_hours(self, job: dict[str, Any]) -> bool:
-        """Hold a notification job inside the tenant's quiet hours.
+        """Hold a notification job inside quiet hours or until its digest time.
 
         Read at dispatch time, so the tenant's current settings decide. A held
-        job goes back to the queue due when the window ends; it keeps its
+        job goes back to the queue due when the hold ends; it keeps its
         attempt count (holding is not a failed attempt). Only notification
         jobs, first sends and replays alike, are gated; any other delivery
-        (suggestions, rewards) is not.
+        (suggestions, rewards) is not. Every gated job records the decision
+        on the job (``delivery_decision``): held and why, or sent and why.
         """
         payload = job.get("payload") or {}
         if payload.get("source") not in _QUIET_HOURS_SOURCES:
             return False
         from actions.delivery.models import DeliveryJobState
-        from journeys.notification_intelligence.quiet_hours import evaluate_quiet_hours
+        from journeys.notification_intelligence.quiet_hours import evaluate_digest, evaluate_quiet_hours
 
         tenant_id = job.get("tenant_id", "")
+        now = datetime.now(timezone.utc)
         try:
             if self._notification_config_repo is None:
                 from repositories.repos import TenantNotificationConfigRepository
@@ -208,23 +214,36 @@ class DeliveryWorker:
         except Exception as exc:
             # Unknown settings never hold a notification indefinitely.
             logger.warning(f"quiet_hours_config_unavailable job={job.get('id')!r} tenant={tenant_id!r}: {exc}")
+            job["_delivery_decision"] = {"outcome": "sent", "reason": "settings_unavailable", "decided_at": now.isoformat()}
             return False
         if config.get("tenant_id") not in (None, "", tenant_id):
+            job["_delivery_decision"] = {"outcome": "sent", "reason": "settings_not_this_tenant", "decided_at": now.isoformat()}
             return False
 
-        decision = evaluate_quiet_hours(
-            config,
-            severity=str(payload.get("priority") or ""),
-            channel=str(job.get("provider_adapter") or job.get("channel") or ""),
-            now=datetime.now(timezone.utc),
+        severity = str(payload.get("priority") or "")
+        channel = str(job.get("provider_adapter") or job.get("channel") or "")
+        quiet = evaluate_quiet_hours(config, severity=severity, channel=channel, now=now)
+        digest = evaluate_digest(
+            config, severity=severity, channel=channel, queued_at=job.get("created_at"), now=now,
         )
-        if decision.reason == "invalid_config":
-            logger.warning(
-                f"quiet_hours_unreadable job={job.get('id')!r} tenant={tenant_id!r} zone={decision.zone!r}: delivering"
-            )
-        if not decision.held:
+        for decision in (quiet, digest):
+            if decision.reason == "invalid_config":
+                logger.warning(
+                    f"delivery_window_unreadable job={job.get('id')!r} tenant={tenant_id!r} zone={decision.zone!r}: delivering"
+                )
+        held = [d for d in (quiet, digest) if d.held]
+        if not held:
+            job["_delivery_decision"] = {
+                "outcome": "sent",
+                "reason": digest.reason if digest.reason == "digest_due" else quiet.reason,
+                "quiet_hours": quiet.reason,
+                "digest": digest.reason,
+                "decided_at": now.isoformat(),
+            }
             return False
 
+        # Both may hold: wait for the later one (it is checked again then).
+        decision = max(held, key=lambda d: d.hold_until)  # type: ignore[arg-type,return-value]
         hold_until = decision.hold_until.astimezone(timezone.utc).isoformat()  # type: ignore[union-attr]
         await self._job_repo.release_job(job["id"], self._worker_id, {
             "state": DeliveryJobState.QUEUED.value,
@@ -232,9 +251,18 @@ class DeliveryWorker:
             "leased_by": None,
             "lease_expires_at": None,
             "updated_at": _now_iso(),
+            "delivery_decision": {
+                "outcome": "held",
+                "reason": decision.reason,
+                "until": hold_until,
+                "zone": decision.zone,
+                "quiet_hours": quiet.reason,
+                "digest": digest.reason,
+                "decided_at": now.isoformat(),
+            },
         })
         logger.info(
-            f"Delivery HELD job={job.get('id')!r} tenant={tenant_id!r} quiet hours until {hold_until} ({decision.zone})"
+            f"Delivery HELD job={job.get('id')!r} tenant={tenant_id!r} {decision.reason} until {hold_until} ({decision.zone})"
         )
         return True
 
@@ -312,13 +340,16 @@ class DeliveryWorker:
         # Update job → DELIVERED (lease-guarded: a stale worker whose lease
         # expired and whose batch was re-claimed must not overwrite the new
         # owner's active job — see DeliveryJobRepository.release_job)
-        await self._job_repo.release_job(job_id, self._worker_id, {
+        delivered = {
             "state": DeliveryJobState.DELIVERED.value,
             "attempt_count": attempt_number,
             "leased_by": None,
             "lease_expires_at": None,
             "updated_at": _now_iso(),
-        })
+        }
+        if job.get("_delivery_decision"):
+            delivered["delivery_decision"] = job["_delivery_decision"]
+        await self._job_repo.release_job(job_id, self._worker_id, delivered)
 
         # Load intent to get source object type/id for downstream steps
         intent_data = await self._intent_repo.find_by_id(intent_id) if intent_id else None

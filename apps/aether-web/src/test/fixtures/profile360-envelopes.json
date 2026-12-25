@@ -1,0 +1,554 @@
+{
+  "financials": {
+    "computed_at": "<instant>",
+    "entity_id": "user-1",
+    "items": [
+      {
+        "amount": "40",
+        "assetId": "USD",
+        "direction": "out",
+        "displayLabel": "user-1 \u2192 other",
+        "id": "tr-2",
+        "links": {
+          "asset": "/v1/flows/assets/USD"
+        },
+        "metadata": {
+          "amount": "40",
+          "asset_id": "USD",
+          "from_entity_id": "user-1",
+          "id": "tr-2",
+          "occurred_at": "2026-03-02T00:00:00Z",
+          "tenant_id": "t-a",
+          "to_entity_id": "other",
+          "transfer_id": "tr-2"
+        },
+        "timestamps": {
+          "occurredAt": "2026-03-02T00:00:00Z"
+        },
+        "type": "transfer",
+        "value": {
+          "native": {
+            "amount": "40",
+            "chain": null,
+            "currency": "USD",
+            "network": null,
+            "spam": null,
+            "testnet": null,
+            "untrusted": null
+          },
+          "status": {
+            "include_in_rollups": true,
+            "metric_kind": "flow"
+          },
+          "valuation": {
+            "computed_at": "<instant>",
+            "confidence": "high",
+            "conversion_rate": "1",
+            "conversion_source": "usd_identity",
+            "freshness": "live",
+            "priced_at": "<instant>",
+            "usd_value": "40",
+            "valuation_method": "fiat_identity"
+          }
+        }
+      },
+      {
+        "amount": "100",
+        "assetId": "USD",
+        "direction": "in",
+        "displayLabel": "other \u2192 user-1",
+        "id": "tr-1",
+        "links": {
+          "asset": "/v1/flows/assets/USD"
+        },
+        "metadata": {
+          "amount": "100",
+          "asset_id": "USD",
+          "from_entity_id": "other",
+          "id": "tr-1",
+          "occurred_at": "2026-03-01T00:00:00Z",
+          "tenant_id": "t-a",
+          "to_entity_id": "user-1",
+          "transfer_id": "tr-1"
+        },
+        "timestamps": {
+          "occurredAt": "2026-03-01T00:00:00Z"
+        },
+        "type": "transfer",
+        "value": {
+          "native": {
+            "amount": "100",
+            "chain": null,
+            "currency": "USD",
+            "network": null,
+            "spam": null,
+            "testnet": null,
+            "untrusted": null
+          },
+          "status": {
+            "include_in_rollups": true,
+            "metric_kind": "flow"
+          },
+          "valuation": {
+            "computed_at": "<instant>",
+            "confidence": "high",
+            "conversion_rate": "1",
+            "conversion_source": "usd_identity",
+            "freshness": "live",
+            "priced_at": "<instant>",
+            "usd_value": "100",
+            "valuation_method": "fiat_identity"
+          }
+        }
+      }
+    ],
+    "kind": "financials",
+    "pagination": {
+      "count": 2,
+      "has_more": false,
+      "limit": 200
+    },
+    "provenance": {
+      "sources": [
+        "transfers",
+        "payment_intents",
+        "settlement_events"
+      ]
+    },
+    "summary": {
+      "by_actor": {
+        "a-1": {
+          "payment_intent_count": 0,
+          "role": "owned_agent",
+          "settled_operations": 0,
+          "settled_usd": null,
+          "settlement_attempts": 0
+        },
+        "user-1": {
+          "payment_intent_count": 2,
+          "role": "self",
+          "settled_operations": 1,
+          "settled_usd": null,
+          "settlement_attempts": 2
+        }
+      },
+      "by_native_currency": {
+        "USD": {
+          "inflow": "100",
+          "outflow": "40"
+        }
+      },
+      "excluded_count": 0,
+      "includes_owned_agents": true,
+      "inflow_total": 100.0,
+      "inflow_usd": "100",
+      "net": 60.0,
+      "net_usd": "60",
+      "outflow_total": 40.0,
+      "outflow_usd": "40",
+      "payment_intent_count": 2,
+      "rollup_status": "complete",
+      "settled_total": 9.5,
+      "settled_usd": null,
+      "settlement_count": 2,
+      "settlement_lifecycle": {
+        "attempts": 2,
+        "basis": "payment_intent",
+        "by_status": {
+          "failed": 0,
+          "pending": 0,
+          "reversed": 0,
+          "settled": 1
+        },
+        "operations": 1,
+        "reversed_usd": null
+      },
+      "stale_count": 0,
+      "transfer_count": 2,
+      "unpriced_count": 1,
+      "valuation": {
+        "inflow": {
+          "by_native_currency": {
+            "USD": {
+              "amount": "100",
+              "count": 1,
+              "priced": true,
+              "usd_value": "100"
+            }
+          },
+          "excluded_count": 0,
+          "native_currency": "USD",
+          "native_total": "100",
+          "rollup_status": "complete",
+          "stale_count": 0,
+          "total_usd": "100",
+          "unpriced_count": 0
+        },
+        "outflow": {
+          "by_native_currency": {
+            "USD": {
+              "amount": "40",
+              "count": 1,
+              "priced": true,
+              "usd_value": "40"
+            }
+          },
+          "excluded_count": 0,
+          "native_currency": "USD",
+          "native_total": "40",
+          "rollup_status": "complete",
+          "stale_count": 0,
+          "total_usd": "40",
+          "unpriced_count": 0
+        },
+        "settled": {
+          "by_native_currency": {
+            "unknown": {
+              "amount": "9.50",
+              "count": 1,
+              "priced": false,
+              "usd_value": null
+            }
+          },
+          "excluded_count": 0,
+          "native_currency": "unknown",
+          "native_total": "9.50",
+          "rollup_status": "unavailable",
+          "stale_count": 0,
+          "total_usd": null,
+          "unpriced_count": 1
+        }
+      }
+    },
+    "tenant_id": "t-a"
+  },
+  "journeys": {
+    "computed_at": "<instant>",
+    "entity_id": "user-1",
+    "items": [
+      {
+        "displayLabel": "chain:c-1",
+        "firstJourneyId": "j1",
+        "id": "c-1",
+        "journeyCount": 5,
+        "lastJourneyId": "j5",
+        "links": {
+          "lastJourney": "/v1/profile/user-1/drill/journey/j5"
+        },
+        "metadata": {
+          "chain_id": "c-1",
+          "entity_id": "user-1",
+          "first_journey_id": "j1",
+          "id": "c-1",
+          "journey_count": 5,
+          "last_journey_id": "j5",
+          "spans_last_seen_at": "2026-04-01",
+          "spans_started_at": "2026-01-01",
+          "tenant_id": "t-a"
+        },
+        "timestamps": {
+          "spansLastSeenAt": "2026-04-01",
+          "spansStartedAt": "2026-01-01"
+        },
+        "type": "journey_chain"
+      }
+    ],
+    "kind": "journeys",
+    "pagination": {
+      "count": 1,
+      "has_more": false,
+      "limit": 50
+    },
+    "provenance": {
+      "sources": [
+        "journey_chains"
+      ]
+    },
+    "summary": {
+      "chain_count": 1,
+      "total_journeys": 5
+    },
+    "tenant_id": "t-a"
+  },
+  "platforms": {
+    "computed_at": "<instant>",
+    "entity_id": "user-1",
+    "items": [
+      {
+        "displayLabel": "ios",
+        "id": "ios",
+        "interactionCount": 2,
+        "links": {
+          "timeline": "/v1/profile/user-1/timeline?platform=ios"
+        },
+        "metadata": {},
+        "timestamps": {
+          "lastSeen": "2026-04-02T00:00:00Z"
+        },
+        "type": "platform"
+      },
+      {
+        "displayLabel": "web",
+        "id": "web",
+        "interactionCount": 1,
+        "links": {
+          "timeline": "/v1/profile/user-1/timeline?platform=web"
+        },
+        "metadata": {},
+        "timestamps": {
+          "lastSeen": "2026-04-03T00:00:00Z"
+        },
+        "type": "platform"
+      }
+    ],
+    "kind": "platforms",
+    "pagination": {
+      "count": 2,
+      "has_more": false,
+      "limit": 50
+    },
+    "provenance": {
+      "sources": [
+        "analytics_events"
+      ]
+    },
+    "summary": {
+      "platform_count": 2,
+      "total_interactions": 3
+    },
+    "tenant_id": "t-a"
+  },
+  "rewards": {
+    "computed_at": "<instant>",
+    "entity_id": "user-1",
+    "items": [
+      {
+        "currency": "USD",
+        "displayLabel": "weekly",
+        "id": "evt4",
+        "links": {
+          "event": "/v1/profile/user-1/timeline"
+        },
+        "metadata": {
+          "currency": "USD",
+          "reason": "weekly",
+          "user_id": "user-1",
+          "value": 5.0
+        },
+        "stage": "granted",
+        "timestamps": {
+          "occurredAt": "2026-04-04T00:00:00Z"
+        },
+        "type": "reward",
+        "unit": "USD",
+        "value": 5.0
+      }
+    ],
+    "kind": "rewards",
+    "pagination": {
+      "count": 1,
+      "has_more": false,
+      "limit": 100
+    },
+    "provenance": {
+      "sources": [
+        "analytics_events"
+      ]
+    },
+    "summary": {
+      "available_balance": {
+        "USD": "5.0"
+      },
+      "available_balance_state": "computed",
+      "claimed": {},
+      "complete": true,
+      "eligible": {},
+      "evaluated": {},
+      "expired": {},
+      "granted": {
+        "USD": "5.0"
+      },
+      "revoked": {},
+      "reward_count": 1,
+      "total_value": 5.0,
+      "total_value_basis": "granted",
+      "unclassified_count": 0
+    },
+    "tenant_id": "t-a"
+  },
+  "summary": {
+    "computed_at": "<instant>",
+    "dependency_status": {
+      "summary.behavior": {
+        "error_code": null,
+        "status": "available"
+      },
+      "summary.entity": {
+        "error_code": null,
+        "status": "available"
+      },
+      "summary.identity": {
+        "error_code": null,
+        "status": "available"
+      }
+    },
+    "entity_id": "user-1",
+    "kind": "summary",
+    "provenance": {
+      "sources": [
+        "entities",
+        "agent_configs",
+        "entity_wallets",
+        "transfers",
+        "delegations",
+        "behavior_profiles",
+        "journey_chains",
+        "agent_executions",
+        "identity_subjects"
+      ]
+    },
+    "snapshot": {
+      "activity": {
+        "active_days_30d": null,
+        "available": false,
+        "avg_session_duration_ms": null,
+        "basis": "session_rollups",
+        "complete": false,
+        "events_30d": null,
+        "first_seen_at": null,
+        "last_seen_at": null,
+        "reason": "session_rollups_unavailable",
+        "sessions_30d": null,
+        "sessions_7d": null
+      },
+      "behavior": {
+        "anomaly_flags": [],
+        "automation_ratio": 0.42,
+        "computed": true,
+        "computed_at": null,
+        "decision_latency_ms": 150,
+        "risk_score": 0.15
+      },
+      "canonical_entity_id": "user-1",
+      "counts": {
+        "active_delegations_granted": 1,
+        "active_delegations_received": 0,
+        "agent_executions": 1,
+        "agents": 1,
+        "delegations_granted": 1,
+        "delegations_received": 1,
+        "journey_chains": 1,
+        "transfers": 2,
+        "wallets": 2
+      },
+      "entity": {
+        "displayLabel": "Alice",
+        "id": "user-1",
+        "known": true,
+        "metadata": {},
+        "parentEntityId": null,
+        "tenant_id": "t-a",
+        "timestamps": {
+          "createdAt": null,
+          "updatedAt": null
+        },
+        "type": "human"
+      },
+      "financials": {
+        "inflow_total": 100.0,
+        "inflow_usd": "100",
+        "net": 60.0,
+        "net_usd": "60",
+        "outflow_total": 40.0,
+        "outflow_usd": "40",
+        "rollup_status": "complete"
+      },
+      "links": {
+        "agents": "/v1/profile/user-1/agents",
+        "delegations": "/v1/profile/user-1/delegations",
+        "devices": "/v1/profile/user-1/devices",
+        "financials": "/v1/profile/user-1/financials",
+        "graph": "/v1/profile/user-1/graph",
+        "journeys": "/v1/profile/user-1/journeys",
+        "platforms": "/v1/profile/user-1/platforms",
+        "protocols": "/v1/profile/user-1/protocols",
+        "realtime": "/v1/realtime/sse?entity_id=user-1",
+        "relationships": "/v1/profile/user-1/relationships",
+        "rewards": "/v1/profile/user-1/rewards",
+        "sessions": "/v1/profile/user-1/sessions",
+        "timeline": "/v1/profile/user-1/timeline",
+        "wallets": "/v1/profile/user-1/wallets"
+      }
+    },
+    "tenant_id": "t-a"
+  },
+  "wallets": {
+    "computed_at": "<instant>",
+    "entity_id": "user-1",
+    "items": [
+      {
+        "address": "0xabc",
+        "chain": "evm",
+        "displayLabel": "0xabc",
+        "id": "w-1",
+        "links": {
+          "transfers": "/v1/profile/user-1/flows"
+        },
+        "metadata": {
+          "address": "0xabc",
+          "chain": "evm",
+          "id": "w-1",
+          "linked_at": "2026-01-01T00:00:00Z",
+          "owner_entity_id": "user-1",
+          "tenant_id": "t-a",
+          "wallet_id": "w-1"
+        },
+        "timestamps": {
+          "linkedAt": "2026-01-01T00:00:00Z"
+        },
+        "type": "wallet"
+      },
+      {
+        "address": "sol123",
+        "chain": "solana",
+        "displayLabel": "sol123",
+        "id": "w-2",
+        "links": {
+          "transfers": "/v1/profile/user-1/flows"
+        },
+        "metadata": {
+          "address": "sol123",
+          "chain": "solana",
+          "id": "w-2",
+          "linked_at": "2026-02-01T00:00:00Z",
+          "owner_entity_id": "user-1",
+          "tenant_id": "t-a",
+          "wallet_id": "w-2"
+        },
+        "timestamps": {
+          "linkedAt": "2026-02-01T00:00:00Z"
+        },
+        "type": "wallet"
+      }
+    ],
+    "kind": "wallets",
+    "pagination": {
+      "count": 2,
+      "has_more": false,
+      "limit": 100
+    },
+    "provenance": {
+      "sources": [
+        "entity_wallets"
+      ]
+    },
+    "summary": {
+      "chains": [
+        "evm",
+        "solana"
+      ],
+      "wallet_count": 2
+    },
+    "tenant_id": "t-a"
+  }
+}

@@ -11,7 +11,7 @@ source_files: [services/api/governance/consent/erasure_jobs.py, services/api/gov
 source_hashes:
   "config/storage_policies.yaml": "sha256:4ff24333dad515be7281eb0f9eb68e9d58df8a0dfc4de3d5244b9dff5764eb34"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
-  "services/api/governance/consent/erasure_jobs.py": "sha256:27bf9df26c2820beef6c8a4cb8f7bbbc4704c9d810cf8a13f485cb3f2baa6f2e"
+  "services/api/governance/consent/erasure_jobs.py": "sha256:4b3eaf3439dee0577fafdec31e540f926eed6c20a26bda307262fd144106616d"
   "services/api/governance/consent/erasure_planes.py": "sha256:836e9e5a1707603432d69f84d54e2eb6f17ba5cfde95c792eb0a4ee672b7a375"
   "services/api/governance/dsr_propagation/models.py": "sha256:eb377a88d4c1d5d609a3346e4734186b21e0645fc057db514ba9b13c20705f39"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
@@ -36,6 +36,13 @@ When the job finishes it also marks the consent request `completed` with a
 once more (`erasure_completed`), so an export built while the erasure was still
 running is refused at download. A failed attempt is marked `failed` without a
 `completed_at`: it is retried, and the request stays on the deadline clock.
+
+The `location_facts` step soft-revokes every active **and superseded** location
+fact of the subject (a superseded fact is an earlier place, which the place
+summary's `observed_in_window` basis shows), and its receipt is the store's own
+revoke count. Superseded facts left by an erasure that ran before this covered
+them are dropped from history reads: a superseded fact whose subject was erased
+at or after the moment it was superseded never counts.
 
 Fifteen components were in exactly that state; Silver facts and the
 hash-chained Bronze tier had no component at all. The completeness planes

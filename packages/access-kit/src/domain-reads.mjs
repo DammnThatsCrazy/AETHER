@@ -4,6 +4,7 @@ import { AccessApiError, requestAether } from './api.mjs';
 import {
   CONTROL_CHARACTERS,
   EXPERIENCE360_FRAME_PATH,
+  frameContractViolationCodes,
   isFrameForRequest,
   isRealRfc3339,
   MAX_EXPERIENCE360_SUBJECT_ID_LENGTH,
@@ -190,7 +191,8 @@ export async function showCampaign({ campaign_id: campaignId, slots, as_of: asOf
     method: 'POST', operation: 'query', body, bareResponse: true,
   });
   if (!isFrameForRequest(result.data, body)) {
-    throw new AccessApiError('Aether API returned an unexpected 360 frame response.', {
+    const codes = frameContractViolationCodes(result.data, body);
+    throw new AccessApiError(`Aether API returned an unexpected 360 frame response${codes.length ? ` (${codes.join(', ')})` : ''}.`, {
       requestId: result.requestId,
       interaction: normalizeInteractionOutcome({
         operation: 'query', httpStatus: result.interaction.http_status,

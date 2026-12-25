@@ -17,6 +17,7 @@ in-band for the /web2 endpoint.
 from __future__ import annotations
 
 import functools
+import math
 import statistics
 
 import asyncio
@@ -50,11 +51,41 @@ def _window_cutoff(window: str) -> Optional[str]:
     return (utc_now() - timedelta(days=days)).isoformat()
 
 
+# When the measured activity happened, most specific first. A record that was
+# recomputed yesterday about activity six months ago belongs six months ago.
+_OCCURRENCE_KEYS = ("occurred_at", "observed_at", "period_end", "last_activity_at", "last_seen_at")
+_PROCESSING_KEYS = ("materialized_at", "updated_at", "created_at")
+
+
+def measurement_instant(record: dict) -> tuple[Optional[Any], str]:
+    """(instant, basis): the activity's own time, else processing time as a fallback."""
+    from shared.temporal.instant import coerce_utc_lenient
+
+    data = record.get("data") if isinstance(record.get("data"), dict) else {}
+    for key in _OCCURRENCE_KEYS:
+        for source in (record, data):
+            at = coerce_utc_lenient(source.get(key))
+            if at is not None:
+                return at, "occurred"
+    for key in _PROCESSING_KEYS:
+        at = coerce_utc_lenient(record.get(key))
+        if at is not None:
+            return at, "processed"
+    return None, "unknown"
+
+
 def _in_window(record: dict, cutoff: Optional[str]) -> bool:
+    """Whether the record's measured activity falls on or after ``cutoff``.
+
+    Compared as UTC instants (strings in different offsets order wrongly). A
+    record with no readable time is outside any bounded window."""
     if cutoff is None:
         return True
-    ts = record.get("materialized_at") or record.get("updated_at") or record.get("created_at") or ""
-    return ts >= cutoff
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at, _basis = measurement_instant(record)
+    bound = coerce_utc_lenient(cutoff)
+    return at is not None and bound is not None and at >= bound
 
 
 def _tenant_ok(record: dict, tenant_id: str) -> bool:
@@ -183,6 +214,7 @@ class IntelligenceAggregator:
         web3_daily_metrics_repo=None,
         governance_repo=None,
         consent_repo=None,
+        analytics_repo=None,
     ) -> None:
         # Lazy-import lake/repos so callers that inject their own collaborators
         # (e.g. tests) don't need FastAPI installed.
@@ -229,6 +261,19 @@ class IntelligenceAggregator:
         self._web3_metrics = web3_daily_metrics_repo if web3_daily_metrics_repo is not None else _gwdm
         self._governance = governance_repo if governance_repo is not None else _gg
         self._consent = consent_repo
+        self._analytics = analytics_repo
+
+    def _analytics_repo(self):
+        """The analytics store the session rollups live in (lazily, as the routes do)."""
+        if self._analytics is None:
+            try:
+                from dependencies.providers import get_cache
+                from repositories.repos import AnalyticsRepository
+
+                self._analytics = AnalyticsRepository(get_cache())
+            except Exception:  # noqa: BLE001 - no store means sessions are unavailable
+                return None
+        return self._analytics
 
     async def tier(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
         """Entity tier (Whale/Shark/Dolphin/Fish/Shrimp) + percentile rank."""
@@ -355,27 +400,63 @@ class IntelligenceAggregator:
         return _envelope(entity_id, tenant_id, "location_history", window, items, summary, ["gold_location_history"], limit=limit)
 
     async def temporal_heatmap(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
-        """24x7 activity density matrix + streak data."""
+        """Weekday x hour activity, in the subject's local time and in UTC.
+
+        Read from the profile's analytics session rollups: windowed on when
+        the activity happened, counted in event volume, and bucketed in each
+        session's device zone (see ``identity.profile.session_activity``).
+        When no session can be read, the older Gold place-observation counts
+        are returned, labelled as such: they are lifetime UTC counts of
+        recorded place observations, so no window applies to them.
+        """
+        from datetime import datetime as _dt
+
+        from identity.profile.session_activity import activity_heatmap, read_entity_sessions
+
         cutoff = _window_cutoff(window)
-        rows = _filter((await _safe("temporal_heatmap", self._temporal_heatmap.get_metrics(entity_id, tenant_id=tenant_id))).value_or([]), tenant_id, cutoff)
+        since = _dt.fromisoformat(cutoff) if cutoff else None
+        read = await read_entity_sessions(self._analytics_repo(), tenant_id, entity_id, since=since)
+        if read.available and read.user_id_count:
+            items, summary = activity_heatmap(read.rows)
+            summary.update({
+                "window_basis": "activity_time",
+                "complete": not read.truncated,
+                "data_points": len(items),
+            })
+            return _envelope(entity_id, tenant_id, "temporal_heatmap", window, items, summary, ["analytics_sessions"])
+
+        rows = _filter((await _safe("temporal_heatmap", self._temporal_heatmap.get_metrics(entity_id, tenant_id=tenant_id))).value_or([]), tenant_id, None)
         items = []
+        hour_totals: dict[int, int] = {}
         for r in rows:
             v, d = _val(r), _dims(r)
-            if isinstance(v, dict) and v:
-                items.append({**v, "computed_at": r.get("materialized_at")})
-            else:
-                items.append({
-                    "day_of_week": d.get("day_of_week"),
-                    "hour_utc": d.get("hour_utc"),
-                    "activity_count": d.get("activity_count", 0),
-                    # The subject's zone when the producer recorded one; null
-                    # means unknown, never an assumed UTC (hours are hour_utc).
-                    "timezone": d.get("timezone") or None,
-                    "streak_days": d.get("streak_days"),
-                    "computed_at": r.get("materialized_at"),
-                })
-        peak_hour = max(items, key=lambda x: x.get("activity_count") or 0).get("hour_utc") if items else None
-        summary = {"data_points": len(items), "peak_hour_utc": peak_hour}
+            src = v if isinstance(v, dict) and v else d
+            hour = src.get("hour_utc", d.get("hour_utc"))
+            count = src.get("activity_count", d.get("activity_count", 0)) or 0
+            items.append({
+                "basis": "utc",
+                "day_of_week": src.get("day_of_week", d.get("day_of_week")),
+                "hour": hour,
+                "activity_count": count,
+                "computed_at": r.get("materialized_at"),
+            })
+            if isinstance(hour, int) and isinstance(count, (int, float)):
+                hour_totals[hour] = hour_totals.get(hour, 0) + count
+        best = max(hour_totals.values()) if hour_totals else None
+        summary = {
+            "measure": "recorded_place_observations",
+            "sample_size": sum(hour_totals.values()),
+            "data_points": len(items),
+            "peak_hour_utc": min(h for h, c in hour_totals.items() if c == best) if hour_totals else None,
+            "peak_hour_local": None,
+            "timezone": None,
+            "timezone_known": False,
+            "aggregation_basis": "utc",
+            # Lifetime counters: the requested window cannot be applied.
+            "window_basis": "lifetime_not_windowed",
+            "complete": False,
+            "sessions_unavailable_reason": read.reason or "no_sdk_user_ids",
+        }
         return _envelope(entity_id, tenant_id, "temporal_heatmap", window, items, summary, ["gold_temporal_heatmap"])
 
     async def social_intelligence(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
@@ -422,10 +503,31 @@ class IntelligenceAggregator:
                     "campaign_id": d.get("campaign_id"),
                     "computed_at": r.get("materialized_at"),
                 })
-        items = items[:limit]
+        total_journeys = len(items)
+        # The summary covers every journey in the window, not just the page.
         roas_values = [float(i["roas"]) for i in items if i.get("roas") is not None]
         avg_roas = round(sum(roas_values) / len(roas_values), 4) if roas_values else None
-        summary = {"journey_count": len(items), "avg_roas": avg_roas}
+        # Aggregate return: total revenue over total spend, over journeys that
+        # report both. Spend-weighted, unlike the per-journey average.
+        both = [
+            (float(i["revenue_attributed_usd"]), float(i["ad_spend_usd"]))
+            for i in items
+            if i.get("revenue_attributed_usd") is not None and i.get("ad_spend_usd") is not None
+        ]
+        total_spend = sum(sp for _, sp in both)
+        aggregate_roas = round(sum(rev for rev, _ in both) / total_spend, 4) if total_spend > 0 else None
+        summary = {
+            "journey_count": total_journeys,
+            "returned": min(total_journeys, limit),
+            # Mean of each journey's own ROAS: how a typical journey performs.
+            "avg_roas": avg_roas,
+            "avg_roas_sample_size": len(roas_values),
+            # Combined return across journeys: what the money as a whole made.
+            "aggregate_roas": aggregate_roas,
+            "aggregate_roas_sample_size": len(both),
+            "aggregate_spend_usd": round(total_spend, 2) if both else None,
+        }
+        items = items[:limit]
         return _envelope(entity_id, tenant_id, "journey_economics", window, items, summary, ["gold_journey_economics", "gold_ad_spend"], limit=limit)
 
     @_fenced("device")
@@ -481,16 +583,32 @@ class IntelligenceAggregator:
             stage = d.get("funnel_stage") or d.get("stage")
             if stage in stage_counts:
                 stage_counts[stage] += 1
+        # Every stage is kept, zeros included, and each rate is measured from
+        # the stage immediately before it. A stage after an empty one has no
+        # rate (``after_empty_stage``): reaching it without the stage before
+        # is a tracking gap or another path, not a conversion from further up.
         items = []
-        prev_count: Optional[int] = None
-        for stage in stage_order:
+        gaps: list[str] = []
+        for idx, stage in enumerate(stage_order):
             count = stage_counts[stage]
-            conversion_rate = round(count / prev_count, 4) if (prev_count and prev_count > 0 and count > 0) else None
-            items.append({"stage": stage, "count": count, "conversion_rate": conversion_rate})
-            if count > 0:
-                prev_count = count
+            prev = stage_counts[stage_order[idx - 1]] if idx else None
+            after_empty = prev == 0 and count > 0
+            if after_empty:
+                gaps.append(stage)
+            conversion_rate = round(count / prev, 4) if prev else None
+            items.append({
+                "stage": stage,
+                "count": count,
+                "conversion_rate": conversion_rate,
+                "from_stage": stage_order[idx - 1] if idx else None,
+                "after_empty_stage": after_empty,
+            })
         active = [i for i in items if i["count"] > 0]
-        summary = {"stages_with_data": len(active), "top_stage_count": max((i["count"] for i in items), default=0)}
+        summary = {
+            "stages_with_data": len(active),
+            "top_stage_count": max((i["count"] for i in items), default=0),
+            "stages_after_an_empty_stage": gaps,
+        }
         return _envelope(entity_id, tenant_id, "funnel", window, items, summary, ["gold_journey_economics", "event_extension"])
 
     async def time_to_convert(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
@@ -515,7 +633,7 @@ class IntelligenceAggregator:
             sorted_times = sorted(times)
             n = len(sorted_times)
             median = statistics.median(sorted_times) if n else None
-            p90 = sorted_times[int(n * 0.9)] if n else None
+            p90 = sorted_times[math.ceil(n * 0.9) - 1] if n else None  # nearest rank
             items.append({
                 "from_stage": from_stage,
                 "to_stage": to_stage,

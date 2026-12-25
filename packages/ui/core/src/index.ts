@@ -24,6 +24,7 @@ export {
   formatRelative,
   describeZone,
   toCanonicalUtc,
+  isRfc3339Instant,
   TIME_LENSES,
   UTC_CONTEXT,
 } from './time/index';

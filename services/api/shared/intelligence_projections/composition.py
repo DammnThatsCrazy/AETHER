@@ -60,6 +60,74 @@ _EVIDENCE_TYPES = {
     "model_output",
     "annotation",
 }
+# Disclosed limitations are permanent truths about the data (a bounded read,
+# unknown coverage): shown on the slot, never a reason the frame is not ready.
+_DISCLOSURE_REASON_CODES: frozenset[str] = frozenset(
+    {"slot_disclosed_limitations"}
+    | {
+        text
+        for surface in PRODUCT_360_SURFACE_DEFINITIONS.values()
+        for slot in (surface.get("domainSlots") or [])
+        if isinstance(slot, dict)
+        for text in (slot.get("disclosedLimitations") or ())
+        if isinstance(text, str)
+    }
+)
+
+
+def _blocking_reason_codes(slot: "Experience360FrameSlot") -> list[str]:
+    """The slot's reason codes that stop the frame being ready (not disclosures)."""
+    return [code for code in slot.reasonCodes if code not in _DISCLOSURE_REASON_CODES]
+
+
+# Reason codes about freshness or quality evaluation itself, reported on their
+# own dimensions; they do not lower the evidence quality of a slot.
+_NON_QUALITY_REASON_CODES: frozenset[str] = frozenset({
+    "freshness_threshold_not_configured",
+    "freshness_source_timestamp_missing",
+    "freshness_not_evaluated",
+    "slot_freshness_stale",
+    "quality_not_evaluated",
+})
+
+
+def _evidence_quality(
+    slot_state: str, *, claims: list, evidence_refs: list, provenance: list, reasons: list[str],
+) -> "Experience360Quality":
+    """Evidence quality of a composed slot, from what the slot actually carries.
+
+    ``adequate``: available, with provenance and evidence, every claim backed by
+    evidence, and no blocking reason (disclosed limitations and freshness are
+    reported on their own and do not count). ``partial``: degraded, a claim
+    without evidence, or a blocking reason. ``insufficient``: available content
+    without evidence or provenance. ``not_applicable`` for empty or
+    inapplicable slots; ``unknown`` otherwise. No numeric score is invented.
+    """
+    if slot_state in {"empty", "not_applicable"}:
+        return Experience360Quality(state="not_applicable")
+    if slot_state not in {"available", "degraded"}:
+        return Experience360Quality(state="unknown", reasonCodes=["quality_not_evaluated_for_slot_state"])
+    if not evidence_refs or not provenance:
+        return Experience360Quality(state="insufficient", reasonCodes=["slot_evidence_or_provenance_missing"])
+    unbacked = [claim for claim in claims if not getattr(claim, "evidenceRefs", None)]
+    blocking = sorted({
+        code for code in reasons
+        if code not in _DISCLOSURE_REASON_CODES and code not in _NON_QUALITY_REASON_CODES
+    })
+    quality_reasons: list[str] = []
+    if slot_state == "degraded":
+        quality_reasons.append("slot_degraded")
+    if unbacked:
+        quality_reasons.append("claim_without_evidence")
+    if blocking:
+        quality_reasons.append("slot_has_blocking_reasons")
+    return Experience360Quality(
+        state="partial" if quality_reasons else "adequate",
+        evidenceRefs=list(evidence_refs)[:20],
+        reasonCodes=quality_reasons or ["every_claim_evidence_backed"],
+    )
+
+
 _SAFE_SLOT_STATES = {"available", "empty"}
 _USEFUL_SLOT_STATES = {*_SAFE_SLOT_STATES, "partial"}
 _UNAVAILABLE_STATES = {"missing", "unknown", "suppressed", "unavailable"}
@@ -358,6 +426,12 @@ def compose_experience360_frame(
             # onStale: mark_affected_slots_stale. The content stays readable;
             # the stale verdict and this reason travel with it.
             reasons.append("slot_freshness_stale")
+
+        if slot_id not in per_slot_quality and quality_model.reasonCodes != ["policy_suppressed"]:
+            quality_model = _evidence_quality(
+                slot_state, claims=claims, evidence_refs=evidence_refs,
+                provenance=provenance, reasons=reasons,
+            )
 
         # The catalog is reconstructed from the previously reviewed SSOT and
         # awaits clause-by-clause source alignment. Surface this as metadata.
@@ -743,8 +817,15 @@ def _compose_slot_content(
             state not in {"available", "empty", "not_applicable"} for state in binding_states
         )
         provider_failed_without_bound_sections = bool(result.degradedReasons) and not binding_states
+        # A slot is judged on its own bound sections. A "full" degradation
+        # computed from those same sections (one section requested, and it is
+        # missing) is not a separate provider failure, or the slot's verdict
+        # would change with which neighbouring slots were requested. It counts
+        # only when none of the bound sections came back.
         full_projection_failure = (
-            result.degradation is not None and result.degradation.level == "full"
+            result.degradation is not None
+            and result.degradation.level == "full"
+            and not binding_states
         )
         if (
             binding_is_incomplete
@@ -871,6 +952,14 @@ def _compose_slot_content(
         content = None
         claims = []
         evidence_refs = []
+    elif unsupported_binding_subject and not source_states:
+        # No binding of this slot serves this subject kind: the question does
+        # not apply to the subject (do not retry, do not infer absence).
+        slot_state = "not_applicable"
+        reasons.append("slot_not_applicable_to_subject_kind")
+        content = None
+        claims = []
+        evidence_refs = []
     elif unsupported_binding_subject:
         slot_state = "unknown"
         content = None
@@ -990,9 +1079,14 @@ def _freshness_from_sources(
 def _aggregate_frame_state(slots: list[Experience360FrameSlot]) -> str:
     if not slots:
         return "missing"
-    required_slots = [slot for slot in slots if slot.requirement == "required"]
-    optional_slots = [slot for slot in slots if slot.requirement == "optional"]
-    evaluated_slots = required_slots or slots
+    # A slot that does not apply to this subject kind is neither missing nor a
+    # reason the frame is incomplete; readiness is judged on the slots that apply.
+    applicable = [slot for slot in slots if slot.state != "not_applicable"]
+    if not applicable:
+        return "unknown"
+    required_slots = [slot for slot in applicable if slot.requirement == "required"]
+    optional_slots = [slot for slot in applicable if slot.requirement == "optional"]
+    evaluated_slots = required_slots or applicable
     states = [slot.state for slot in evaluated_slots]
     if "conflicted" in states:
         return "conflicted"
@@ -1003,7 +1097,7 @@ def _aggregate_frame_state(slots: list[Experience360FrameSlot]) -> str:
     )
     incomplete = any(
         slot.state not in _SAFE_SLOT_STATES
-        or bool(slot.reasonCodes)
+        or bool(_blocking_reason_codes(slot))
         or (
             slot.state == "available"
             and slot.freshness is not None

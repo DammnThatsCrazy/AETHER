@@ -45,19 +45,19 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:e3b4ceac23401dbb1d094ccc57c263795a8cc3fae5bee1379f078ca7f8eb4e4f"
+  "services/api/actions/": "sha256:4200e137c1eb5cd808bdb33090d62c0ff79a91b641b739bef578e030a6d2e294"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:eeb26055793b8f7833f19c9c17bb90d2a61b2a97623dc8851c052601754a33d5"
-  "services/api/graph/": "sha256:54756c9e6962e75082dc5c6c44376cb7b6e51b38e6afb6aa28a3fb6c6d21ac90"
-  "services/api/identity/": "sha256:1792a60749e2432b6d7c9c7a0bd7c2e313728eb660ce737292b04d3ed9d69e62"
-  "services/api/ingestion/": "sha256:76e392474c45c3cb755dd717579c005fb3bd12b347d18ce0cb903ac955b3f3f6"
-  "services/api/intelligence/": "sha256:faa20b0bebbdfa8b6efc23e67824b00dc06324ca0027f21d0c61309155f28f1d"
-  "services/api/journeys/": "sha256:5a6f7b5c1f2c3083f3209414baef2dbe2314ac68e0f72e08bcc7fd02085731f6"
+  "services/api/governance/": "sha256:f8e800fa6c6fae7fcc64f810b3b73faa513089e225e3b83efa15fe090988fcfc"
+  "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
+  "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
+  "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
+  "services/api/intelligence/": "sha256:fea45a2c087ff9a8c0a1c498d6dd8267ea9e90502fb0ad73d94d618fa903f2fb"
+  "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
-  "services/api/value/": "sha256:2b31fd720a1cf31a949edb27b8fd7a4df62f939bf21bee4a9fa5f62e3c4fa45f"
+  "services/api/value/": "sha256:cbc304c90a77883fc47c477c3d8a06d3926ea7e48920a8e28758671f60d2f861"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -2171,7 +2171,7 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | GET | `/v1/profile/{user_id}/pnl` | Realized + unrealized PNL, TVL delta. 404 unless the entity row or a wallet linked to it belongs to the caller's tenant; realized PNL reads only the addresses that tenant linked to the entity, and is `null` with `data_confidence: "unavailable"` when the tenant linked no wallet to it |
 | GET | `/v1/profile/{user_id}/trading-profile` | On-chain trading behavior (pairs, protocol loyalty, gas) |
 | GET | `/v1/profile/{user_id}/location-history` | City-level location history with classification |
-| GET | `/v1/profile/{user_id}/temporal-heatmap` | 24×7 activity density matrix + streaks |
+| GET | `/v1/profile/{user_id}/temporal-heatmap` | Weekday × hour activity from the profile's session rollups, windowed on activity time, in each session's device zone and in UTC, with the zone's source, confidence and coverage (see PROFILE-360-AGGREGATION) |
 | GET | `/v1/profile/{user_id}/social-intelligence` | Cross-platform social aggregation |
 | GET | `/v1/profile/{user_id}/journey-economics` | Per-journey ROAS, CPA, LTV, retarget score |
 | GET | `/v1/profile/{user_id}/device-performance` | Conversion rate per device type |
@@ -2294,6 +2294,7 @@ providers; it does not create a separate truth store or write graph state.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
+| POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true) and optional `actionSlotIds` (default every required slot). Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty with no blocking reason: an empty read of a partly implemented slot is `do_not_infer`); an investigation may always read. Like the frame read, it is read-semantic: `read` permission suffices |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state, plus `records`: the Entity / Agent and Relationship Records, each with its route, Access Kit capability and the surfaces and slots it composes per subject kind |
 
 Frame slots carry a freshness verdict when the surface declares
@@ -2968,7 +2969,8 @@ slot cites the conversion id, never the amount, which stays with Economic360.
 A recorded network-egress place on a datacenter network (datacenter
 likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
-residential networks produce nothing. The signal id includes that event, so a
+residential networks produce nothing, and neither does an event an agent sent
+for the person (its datacenter is the agent's infrastructure). The signal id includes that event, so a
 second place on the same network class never replaces the first place's signal.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
@@ -4612,9 +4614,11 @@ Event-driven multi-channel operator notification pipeline. Ingests intelligence 
 | GET | `/v1/notifications/config` | Get tenant notification config |
 | PUT | `/v1/notifications/config` | Update config (Slack token stored via vault) |
 
-Config carries delivery preferences alongside channel wiring: `quiet_hours` (`{start, end, timezone}`), `timezone` (delivery timezone), and `digest` (`{enabled, frequency, send_time}`) are optional and updated via the same `PUT /v1/notifications/config` surface. On that PUT an omitted field keeps its saved value; `"quiet_hours": null` clears the window.
+Config carries delivery preferences alongside channel wiring: `quiet_hours` (`{start, end, timezone}`), `timezone` (delivery timezone), `digest` (`{enabled, frequency: daily|weekly, send_time, day}`) and `quiet_hours_exemptions` (`{severities, channels}`) are optional and updated via the same `PUT /v1/notifications/config` surface. On that PUT an omitted field keeps its saved value; an explicit `null` for `quiet_hours`, `digest` or `quiet_hours_exemptions` clears it. A non-IANA `timezone`, an unreadable digest or an unknown exemption is refused with `422` rather than stored and ignored.
 
-Quiet hours are enforced at dispatch time: the delivery worker reads the tenant's current config just before it sends a notification job, a first send or a replay (`payload.source` of `notification` or `notification-replay`). The window is a daily local wall-clock range (`HH:MM`; an end not after the start crosses midnight) in `quiet_hours.timezone`, else `timezone`, else `UTC`, resolved DST-safely through `shared/temporal`. A job inside the window goes back to the queue as `queued` with `next_attempt_at` at the window's end and its attempt count unchanged; nothing is dropped. `P0` notifications and `webhook` deliveries pass through. A window that cannot be read (malformed time, non-IANA zone) or a config that cannot be loaded holds nothing and is logged. Other delivery sources (suggestions, rewards) are not gated.
+Quiet hours are enforced at dispatch time: the delivery worker reads the tenant's current config just before it sends a notification job, a first send or a replay (`payload.source` of `notification` or `notification-replay`). The window is a daily local wall-clock range (`HH:MM`; an end not after the start crosses midnight) in `quiet_hours.timezone`, else `timezone`, else `UTC`, resolved DST-safely through `shared/temporal`. A job inside the window goes back to the queue as `queued` with `next_attempt_at` at the window's end and its attempt count unchanged; nothing is dropped. `P0` notifications and `webhook` deliveries pass through, and so do the severities and channels the tenant lists in `quiet_hours_exemptions` (the two defaults are a floor that cannot be removed). The digest holds `P3` and `info` notifications to a person until the first send time at or after the job was queued (`day`, default Monday, for weekly), in the same zone, then sends them; the same exemptions apply. When quiet hours and the digest both hold a job it waits for the later. A window or digest that cannot be read, or a config that cannot be loaded, holds nothing and is logged. Every gated job records `delivery_decision` (`outcome` held or sent, `reason`, `until`, `zone`, the quiet-hours and digest verdicts, `decided_at`). Other delivery sources (suggestions, rewards) are not gated.
+
+At job creation the policy engine's channel types for the severity are intersected with the tenant's configured channels: a `slack`, `discord`, `telegram` or `webhook` channel gets a job only for the severities the policy routes to its type (P3 and info to Slack only, P2 to Slack and Discord, P0/P1 to all four), and the channel's own filters must also pass; the in-app `notification` channel is not routed by the policy. The notification stores `delivery_routing` (policy channels, selected channels, each suppressed channel with `policy_excludes_channel_for_severity` or `channel_filter`, and an outcome of `queued`, `suppressed`, `already_queued` or `failed`); the delivery intent carries the same record in `metadata.routing`. Duplicate and rate-limited notifications are not stored and are counted in `aether_notifications_suppressed_total{reason}`.
 
 ### Inbox & Notification Center
 
@@ -4650,8 +4654,8 @@ is refused, does not hide the same place on that person's next event.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/geo/summary?level=&geo_id=&window=&role=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city`; `geo_id` (a `geo:` place id) is required below `global`. Returns `entity_count` (number or `suppressed`), `children` (only buckets at or above `k`), `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
-| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&limit=&offset=` | `read`. Subjects located in one place. `total` is `suppressed` and the list is empty when the place is below `k`. |
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/entities?level=&geo_id=&window=&role=&basis=&limit=&offset=` | `read`. Subjects with a location association in one place, each with `association_roles` and `last_recorded_at`. `total` is `suppressed` and the list is empty when the place is below `k`. |
 | GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
 | POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
@@ -5233,6 +5237,8 @@ Reads need `analytics` and share one window: `start`, `periods`, `days`, `unit`,
 A scope is `mandate/{id}`, `actor/{id}`, `org/{id}` or `group/{id}`. Amounts are
 whole numbers of the smallest unit, sent as strings. Only final money from a payer
 recorded as independent counts as earned. A gap gives `unknown` with its reason.
+A tenant that recorded a right to reconcile and ended it gets 403 `rights_ended`
+on every reading, including one for an earlier `known_at` and a kept result.
 
 | Method | Path | Authorization and behavior |
 |---|---|---|
@@ -5243,13 +5249,13 @@ recorded as independent counts as earned. A gap gives `unknown` with its reason.
 | GET | `/v1/work-evidence/economics/next-evidence?scope=` | `analytics`. The missing records that would settle the most, each with what every answer would lead to |
 | POST | `/v1/work-evidence/economics/stress` | `analytics`. Up to 10 changes (`lose_payer`, `sponsor_leaves`, `cost_change`, `receipts_change`, `supplier_change`). Stores nothing |
 | GET | `/v1/work-evidence/economics/compare?scope=&then=` | `analytics`. The answer as known then and now, and the records that changed it |
-| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review |
+| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review. An order's `net` is null when a part refund of a payment for several orders does not say which order it was for |
 | GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |
 | GET | `/v1/work-evidence/economics/agents/{agent_ref}`, `.../tasks/{task_ref}`, `.../cases/{case_id}` | `analytics`. The records that name this exact agent, task or case |
 | GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
 | POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict` |
 | POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
-| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. After the first stored run, the daily worker repeats it |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored AI call costs that a case cost now replaces: they become estimates, so the spending counts once. After the first stored run, the daily worker repeats it |
 | POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
 | GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once) |
 | GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |
@@ -7524,3 +7530,53 @@ own linked subjects and never writes graph truth. Responses follow
 | GET | `/v1/kyber/aggregate/fleet` | Kyber operator | Cross-tenant operator snapshot: worker fleet health, credential slot states (no secrets), provider cursor and reconciliation roll-up, activation and readiness roll-ups, credential-audit count. Each roll-up reports `truncated` when it hit its row limit; a source with no signal reports `null`, never a fabricated zero |
 
 Approving a delivery-eligible suggestion from a notification source hands it to the delivery pipeline; recording a suggestion outcome runs the outcome loop to `closed` (see the suggestion intelligence source of truth).
+
+### Profile journeys, freshness and agent drift evidence
+
+- `GET /v1/profile/{id}/unified-journey` and `GET /v1/journeys/{id}/steps`
+  reject naive `after`/`before` bounds (400). The profile route also takes
+  `tz` for date-only bounds and `cursor` for the next page; a cursor from an
+  older journey version is a 409. Pages carry `next_cursor`, `has_more` and
+  `complete`, and `meta.journey_bounds` gives the true first and last step.
+  The in-memory step store filters by instant, as SQL does.
+- `GET /v1/profile/{id}/summary` adds `snapshot.activity` from session
+  rollups (counts null, not 0, when the rollups are unavailable).
+- `GET /v1/profile/{id}/quality` and `/data-freshness` report a freshness state
+  per dimension (`fresh`/`aging`/`stale`/`unknown`/`unavailable`/
+  `not_applicable`); unknown freshness never yields `readiness_status: ready`.
+- Journey stitcher output gives `completion_rate` null and
+  `completion_state: in_progress` for a journey still under way (1 completed,
+  0 abandoned).
+- Agent behavioral drift compares a feature only when each window has at least
+  10 observations of it. With no comparable feature the status is
+  `insufficient_evidence`, not `no_drift_detected`. Every result carries
+  `assessment` (both windows, sample sizes, comparable features, coverage,
+  model version). When the scheduler's current window was skipped (truncated),
+  the result is `current_assessment_unavailable` with the older comparison
+  under `historical`, and it raises no risk signal.
+
+### 360 frames: applicability and readiness
+
+- A frame slot that no binding serves for the requested subject kind is
+  `not_applicable` with `slot_not_applicable_to_subject_kind`; it does not
+  count against frame readiness. Disclosed limitations never make a frame
+  `partial`. A slot's state no longer depends on which other slots were
+  requested in the same frame.
+
+### Economic totals: currency, scope and lifecycle
+
+- `GET /v1/economic/overview` sums spend in USD only from rows with an
+  evidenced rate and never counts an unpriced credit as $0; an incomplete total
+  is `null` with `UNPRICED_SPEND` or `UNPRICED_REVENUE`, and `TRUNCATED` marks a
+  read past 5000 rows.
+- `GET /v1/profile/{id}/economic/campaigns` is the profile's own contribution
+  (its credits, in the window, for `campaign_id` when given); the campaign-wide
+  revenue over the same window is `campaign_attributed_revenue`, and `roas` is
+  the campaign's (`roas_scope: campaign`). Both are `null`, with
+  `UNPRICED_CAMPAIGN_REVENUE` and `partial` quality, when any campaign credit
+  has no USD value.
+- `GET /v1/profile/{id}/economic/agentic` applies `window` to activity time and
+  orders its timeline by instant.
+- `GET /v1/profile/{id}/financials` resolves settlement attempts per payment
+  intent and reports each actor's share; `/rewards` sums lifecycle steps apart,
+  per unit; `/attribution` orders touches by occurrence time within the window.

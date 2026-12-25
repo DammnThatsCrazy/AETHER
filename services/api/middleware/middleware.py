@@ -216,6 +216,9 @@ def _access_kit_refusal(request: Request, route_template: str) -> Optional[Aethe
 # belongs here only if its handler performs no mutation.
 _READ_SEMANTIC_POST_ROUTES = frozenset({
     ("POST", "/v1/experience360/frames"),
+    # Eligibility composes the same governed frame and evaluates it; it
+    # changes nothing.
+    ("POST", "/v1/experience360/frames/eligibility"),
     ("POST", "/v1/profile/resolve"),
     # Campaign graph (legacy and the attribution_v1 view): a bounded query
     # whose limits sit in the body; it changes nothing.

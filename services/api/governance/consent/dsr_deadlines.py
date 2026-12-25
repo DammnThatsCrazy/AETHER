@@ -21,8 +21,6 @@ import calendar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from shared.temporal.instant import assume_utc
-
 #: Answered requests. A ``failed`` erasure attempt is not among them: the job is
 #: retried (or waits for an operator), so the request stays on the clock.
 TERMINAL_STATUSES = frozenset({"completed", "rejected"})
@@ -57,8 +55,17 @@ def _add(start: datetime, rule: tuple[str, int]) -> datetime:
 
 
 def _parse(value: str) -> datetime:
-    at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    return at if at.tzinfo else assume_utc(at)
+    """A stored DSR instant as aware UTC (naive legacy values are UTC).
+
+    Uses the temporal kernel's sanctioned lenient rule; an unreadable value
+    still raises, as before, rather than silently moving a legal deadline.
+    """
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at = coerce_utc_lenient(value)
+    if at is None:
+        raise ValueError(f"invalid DSR instant: {value!r}")
+    return at
 
 
 def initial_deadline(submitted_at: str, jurisdiction: Optional[str], request_type: str) -> dict[str, Any]:

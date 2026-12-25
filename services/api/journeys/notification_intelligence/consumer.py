@@ -10,7 +10,7 @@ Called from main.py lifespan via attach_notification_consumers().
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 from shared.events.events import Event, Topic
 from shared.logger.logger import get_logger, metrics
@@ -164,12 +164,28 @@ def _channel_passes_filters(ch: dict, severity: str, notification_class: str) ->
     return True
 
 
-async def _create_notification_delivery_jobs(notif: Any, intent_repo: Any = None, job_repo: Any = None) -> None:
+async def _create_notification_delivery_jobs(
+    notif: Any,
+    intent_repo: Any = None,
+    job_repo: Any = None,
+    policy_channels: Optional[list[str]] = None,
+) -> dict[str, Any]:
     """Create durable DeliveryIntent + DeliveryJob records for a notification.
 
     Awaited directly — not scheduled as a background task — so records are
     committed before the caller returns. The DeliveryWorker executes dispatch.
+
+    A job is created for a configured channel only when the policy engine
+    selected its channel type for this severity (``policy_channels``) and its
+    own filters pass. Returns the routing decision: which channels were
+    selected, and each one left out with the reason.
     """
+    routing: dict[str, Any] = {
+        "policy_channels": list(policy_channels) if policy_channels is not None else None,
+        "selected": [],
+        "suppressed": [],
+        "decided_at": datetime.now(timezone.utc).isoformat(),
+    }
     try:
         from repositories.repos import UserNotificationChannelRepository
         from repositories.delivery_repos import DeliveryIntentRepository, DeliveryJobRepository
@@ -186,33 +202,54 @@ async def _create_notification_delivery_jobs(notif: Any, intent_repo: Any = None
         notif_id = notif.notification_id
         if not tenant_id:
             logger.warning("no_tenant_skip_delivery notification=%s", notif_id)
-            return
+            routing["outcome"] = "suppressed"
+            routing["reason"] = "no_tenant"
+            return routing
         severity = notif.severity.value if hasattr(notif.severity, "value") else str(notif.severity)
 
         channels = await _ch_repo.list_for_tenant(tenant_id, active_only=True)
         if not channels:
             logger.info("no_active_channels tenant=%s notification=%s", tenant_id, notif_id)
-            return
+            routing["outcome"] = "suppressed"
+            routing["reason"] = "no_active_channels"
+            return routing
 
-        # Apply per-channel filters (severity_filter, event_type_filter)
         notification_class = (
             notif.notification_class.value
             if hasattr(notif.notification_class, "value")
             else str(getattr(notif, "notification_class", ""))
         )
-        channels = [ch for ch in channels if _channel_passes_filters(ch, severity, notification_class)]
+        from journeys.notification_intelligence.policy_engine import POLICY_ROUTED_CHANNELS
+
+        allowed_types = {str(c).lower() for c in policy_channels} if policy_channels is not None else None
+        kept = []
+        for ch in channels:
+            ch_type = str(ch.get("channel_type", "notification")).lower()
+            entry = {"channel_id": ch.get("id"), "channel_type": ch_type}
+            if allowed_types is not None and ch_type in POLICY_ROUTED_CHANNELS and ch_type not in allowed_types:
+                routing["suppressed"].append({**entry, "reason": "policy_excludes_channel_for_severity"})
+            elif not _channel_passes_filters(ch, severity, notification_class):
+                routing["suppressed"].append({**entry, "reason": "channel_filter"})
+            else:
+                kept.append(ch)
+                routing["selected"].append(entry)
+        channels = kept
         if not channels:
             logger.info(
                 "all_channels_filtered tenant=%s notification=%s severity=%s",
                 tenant_id, notif_id, severity,
             )
-            return
+            routing["outcome"] = "suppressed"
+            routing["reason"] = "no_channel_selected"
+            return routing
 
         intent_key = generate_idempotency_key("notification", notif_id, tenant_id)
         existing = await _intent_repo.find_by_idempotency_key(intent_key)
         if existing:
             logger.info("delivery_intent_exists notification=%s", notif_id)
-            return
+            routing["outcome"] = "already_queued"
+            routing["intent_id"] = existing.get("id")
+            return routing
 
         intent = DeliveryIntent(
             tenant_id=tenant_id,
@@ -220,14 +257,14 @@ async def _create_notification_delivery_jobs(notif: Any, intent_repo: Any = None
             source_id=notif_id,
             channels=[ch.get("channel_type", "notification") for ch in channels],
             idempotency_key=intent_key,
-            metadata={"severity": severity, "title": notif.title},
+            metadata={"severity": severity, "title": notif.title, "routing": routing},
         )
         await _intent_repo.insert(intent.id, intent.model_dump())
 
         prio_map = {"P0": DeliveryJobPriority.P0, "P1": DeliveryJobPriority.P1,
                     "P2": DeliveryJobPriority.P2, "P3": DeliveryJobPriority.P3,
                     "INFO": DeliveryJobPriority.INFO}
-        job_priority = prio_map.get(severity, DeliveryJobPriority.P3)
+        job_priority = prio_map.get(str(severity).upper(), DeliveryJobPriority.P3)
 
         payload = {
             "title": notif.title,
@@ -272,11 +309,16 @@ async def _create_notification_delivery_jobs(notif: Any, intent_repo: Any = None
             "delivery_jobs_created notification=%s intent=%s jobs=%d",
             notif_id, intent.id, len(channels),
         )
+        routing["outcome"] = "queued"
+        routing["intent_id"] = intent.id
     except Exception as exc:
         logger.error(
             "delivery_job_creation_failed notification=%s error=%s",
             getattr(notif, "notification_id", "?"), exc,
         )
+        routing["outcome"] = "failed"
+        routing["reason"] = "job_creation_failed"
+    return routing
 
 
 def attach_notification_consumers(
@@ -335,7 +377,11 @@ def attach_notification_consumers(
             config=config,
         )
         if not policy_result.allowed:
+            # Duplicates and rate-limited notifications are not stored: the
+            # metric and this log line are the record of why.
             logger.info("notification_rejected id=%s reason=%s", notif.notification_id, policy_result.reject_reason)
+            metrics.increment("aether_notifications_suppressed_total",
+                              labels={"tenant_id": notif.tenant_id, "reason": policy_result.reject_reason or "unknown"})
             return
 
         notif.routing_policy = {
@@ -363,7 +409,14 @@ def attach_notification_consumers(
 
         # Create durable DeliveryIntent + DeliveryJobs — synchronous DB write,
         # picked up by DeliveryWorker. Replaces fire-and-forget create_task.
-        await _create_notification_delivery_jobs(notif, intent_repo=intent_repo, job_repo=job_repo)
+        routing = await _create_notification_delivery_jobs(
+            notif, intent_repo=intent_repo, job_repo=job_repo, policy_channels=policy_result.channels,
+        )
+        # Why it is (or is not) going out, kept with the notification.
+        try:
+            await _repo.update(notif.notification_id, {"delivery_routing": routing})
+        except Exception as exc:  # noqa: BLE001 - the record is evidence; delivery is already queued
+            logger.warning("delivery_routing_record_failed id=%s error=%s", notif.notification_id, exc)
 
         # If operator review required, advance to that state after delivery
         if policy_result.requires_operator_review:
