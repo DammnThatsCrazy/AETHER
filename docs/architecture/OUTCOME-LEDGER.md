@@ -15,7 +15,7 @@ toc_depth: 3
 source_hashes:
   "services/api/identity/profile/routes.py": "sha256:122e1599e961168bac567dd6ed0988f90a61bc878190e06c62399fd8222be977"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
-  "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
+  "services/api/intelligence/intelligence/routes.py": "sha256:02018f7799d442fc8d5d932dcca9eeae155e139123833bc867135266fc3b3adf"
 ---
 # Outcome Ledger
 
@@ -28,6 +28,10 @@ The Outcome Ledger turns graph-native OODA records into tenant-visible ROI witho
 - `GET /v1/intelligence/outcome-ledger/by-recommendation-type`
 - `GET /v1/intelligence/outcome-ledger/by-playbook`
 - `GET /v1/profile/{entity_id}/outcome-ledger`
+
+For one recommendation's own chain, with each record marked observed,
+inferred, authorized or measured, see
+`GET /v1/intelligence/recommendations/{id}/lineage` (DECISION-OUTCOME-INTELLIGENCE).
 
 ## Calculations
 

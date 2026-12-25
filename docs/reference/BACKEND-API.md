@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:17a6d25b57ecda223499a4c501b07f42114ba93d90f317c3c3da5db7dc0e68eb"
   "services/api/identity/": "sha256:207be73207384d775b26d6ed6e2fb18638627b39a5488a1a6c876f0e822b551d"
   "services/api/ingestion/": "sha256:ce9bbbfd21783a0b8acdbf4036cfaf78654a03e0a12c1ed1752722b132e21d5d"
-  "services/api/intelligence/": "sha256:47e3019a8fd0381a267c5e4c9b5497a705c91e73127b9f23029b6d6e2232585c"
+  "services/api/intelligence/": "sha256:c01aa8d720cd4c3a3621ef2d09d484fe715bc4a60a2c12f724760c1fa30f5d4f"
   "services/api/journeys/": "sha256:02cbfe94fd1febd33491b251f532c11b342545bd874ee065f19d3a4cdfd96b30"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
@@ -1937,6 +1937,7 @@ credential slot must be ACTIVE, entitlement must approve).
 | GET | `/v1/intelligence/entity/{id}/cluster` | Identity cluster via graph relationships |
 | GET | `/v1/intelligence/alerts` | Anomaly alerts from Gold tier |
 | GET | `/v1/intelligence/wallet/{address}/profile` | Full wallet intelligence profile |
+| GET | `/v1/intelligence/recommendations/{id}/lineage` | `read`. One recommendation's loop as stages in eight layers (observed fact, resolved context, geographic context, economic outcome, behavioral inference, recommendation, authorized action, measured outcome), each with its claim and `derived_from` parents; `integrity` lists order breaks (for example an outcome measured on an action that never ran, or a recommendation resting only on inferences). See DECISION-OUTCOME-INTELLIGENCE |
 | GET | `/v1/intelligence/commerce/lifecycle/{challenge_id}` | Full payment lifecycle trace: requirement → policy → approval → settlement → entitlement (`x402:read`) |
 
 **Permissions:** `read` for intelligence endpoints; `x402:read` for commerce lifecycle trace.

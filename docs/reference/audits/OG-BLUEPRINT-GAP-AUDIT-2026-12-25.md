@@ -81,11 +81,15 @@ activity. Done.
   person's patterns.
 - Agent execution region facts.
 - Routines, and the audit's worked case as a cross-surface test.
+- Measurement contract B: `GET /v1/intelligence/recommendations/{id}/lineage`
+  lays a recommendation's loop out in the blueprint's eight layers, each stage
+  with its claim and parents, and flags loops that break the order (see
+  DECISION-OUTCOME-INTELLIGENCE). The decision loop has no UI view of it yet.
 
 ## Still open from the first ledger
 - Geography P2: regional/economic/infrastructure/jurisdiction intelligence;
   movement patterns and regional baselines.
-- Measurement contract A (partly) and B (observed vs inferred layers as linked stages): not built. Risk signals carry observed/inferred claim states, but there is no chain linking an observed fact through context, inference, recommendation, action and measured outcome.
+- Measurement contract A (partly).
 - Measurement contract C: presets for outreach, retention, spend, drift and investigations are built (`og-remainder`); spend's "priced revenue, comparable periods, attribution coverage" are judged through the frame's slots, not a dedicated check.
 - Per-person quiet hours for outreach.
 - The 14 ecosystem rows above without a scenario.

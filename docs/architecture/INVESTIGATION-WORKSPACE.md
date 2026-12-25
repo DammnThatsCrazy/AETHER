@@ -14,7 +14,7 @@ estimated_read_minutes: 5
 toc_depth: 3
 source_hashes:
   "services/api/intelligence/intelligence/investigations.py": "sha256:3369a68e9650eedefd7709a2e2ff91e2294d3dabe50cf38659a6309365bef517"
-  "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
+  "services/api/intelligence/intelligence/routes.py": "sha256:02018f7799d442fc8d5d932dcca9eeae155e139123833bc867135266fc3b3adf"
 ---
 # Investigation Workspace
 
@@ -25,6 +25,12 @@ Every recommendation can be opened as an investigation workspace without leaving
 `GET /v1/intelligence/recommendations/{recommendation_id}/investigation`
 
 The response includes the recommendation, confidence breakdown, evidence, related profile/entity summary, related graph edges when available, related events, attribution path, candidate actions, decision history, action history, outcome history, prior similar tenant outcomes, governance flags, data freshness, and suppression reason.
+
+`GET /v1/intelligence/recommendations/{recommendation_id}/lineage` reads the
+same records as layered stages, each marked observed, resolved, inferred,
+recommended, authorized, executed or measured and linked to the stages it was
+derived from, with the places the loop breaks its order (see
+DECISION-OUTCOME-INTELLIGENCE).
 
 Finding-originated recommendations also retain `finding_id` and
 `investigation_id` on the recommendation and downstream loop records. This is

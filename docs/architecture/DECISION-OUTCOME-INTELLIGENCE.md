@@ -6,7 +6,7 @@ visibility: I
 audience: [architect, dev-senior, ops]
 status: beta
 since_version: 0.1.0
-source_files: [services/api/intelligence/intelligence/decision_models.py, services/api/intelligence/intelligence/ooda_engine.py, services/api/intelligence/intelligence/recommendation_families.py, services/api/intelligence/intelligence/outcome_ledger.py, services/api/intelligence/intelligence/routes.py, services/api/intelligence/intelligence/repositories.py, services/api/config/settings.py]
+source_files: [services/api/intelligence/intelligence/decision_models.py, services/api/intelligence/intelligence/ooda_engine.py, services/api/intelligence/intelligence/recommendation_families.py, services/api/intelligence/intelligence/outcome_ledger.py, services/api/intelligence/intelligence/lineage.py, services/api/intelligence/intelligence/routes.py, services/api/intelligence/intelligence/repositories.py, services/api/config/settings.py]
 flags: [AETHER_RECOMMENDATIONS_ENABLED, AETHER_DECISION_RECORDS_ENABLED, AETHER_OUTCOME_FEEDBACK_ENABLED, AETHER_PLAYBOOKS_ENABLED, AETHER_RECOMMENDATION_CONFIDENCE_THRESHOLD]
 related: [architecture/intelligence-graph, ai/recommendation-families, ai/investigation-workspace, operations/cicd]
 canonical_owner: platform@aether
@@ -17,11 +17,12 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:fa7574a7f99bcebb21ff58d6cd61ffbb761a58b0022b5a247a13387c8c9853d8"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:9b39a698277ad261f6bb523024366fd5b6d4b7ca21d36955f7bcac464027b4de"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
-  "services/api/intelligence/intelligence/routes.py": "sha256:7e56b1de13926c90c74fc7aca7d689c2fac8ed772c21ddf057f0266b5e31b3cf"
+  "services/api/intelligence/intelligence/routes.py": "sha256:02018f7799d442fc8d5d932dcca9eeae155e139123833bc867135266fc3b3adf"
 ---
 # Decision & Outcome Intelligence
 
@@ -100,6 +101,7 @@ the projection's external-effect state from `not_independently_verified`.
 - `GET /v1/intelligence/recommendations`
 - `GET /v1/intelligence/recommendations/{id}`
 - `GET /v1/intelligence/recommendations/{id}/investigation`
+- `GET /v1/intelligence/recommendations/{id}/lineage` — the loop as layered stages (below)
 - `POST /v1/intelligence/recommendations/{id}/decision`
 - `POST /v1/intelligence/actions`
 - `POST /v1/intelligence/actions/{id}/outcome`
@@ -115,6 +117,37 @@ the projection's external-effect state from `not_independently_verified`.
 - `GET /v1/intelligence/playbooks`
 - `POST /v1/intelligence/playbooks`
 - `POST /v1/intelligence/playbooks/{id}/run`
+
+## Lineage: observed apart from inferred
+
+`GET /v1/intelligence/recommendations/{id}/lineage`
+(`intelligence/intelligence/lineage.py`, `lineage/v1`, `read`) lays one
+recommendation's stored loop out as stages. Each stage has one layer, one
+claim and the stages it was derived from (`derived_from`), so a reader can
+follow an outcome back to the facts it rests on:
+
+| Layer | Comes from | Claim |
+|---|---|---|
+| `observed_fact` | `event` evidence | `observed` |
+| `resolved_context` | `entity`, `edge`, `policy` evidence; the cited event's stored actor block | `resolved` |
+| `geographic_context` | the cited event's active location facts (role, subject type, coarse place) | `resolved` |
+| `economic_outcome` | `economic_state` evidence | `observed` |
+| `behavioral_inference` | `profile_signal`, `ml_prediction`, `attribution_path` evidence; the originating finding | `inferred` |
+| `recommendation` | the recommendation | `recommended` |
+| `authorized_action` | decisions (`authorized` when approved, else their status), actions and dispatches (`executed` once run or delivered) | as stored |
+| `measured_outcome` | outcome observations, with label, value, window and provenance | `measured` |
+
+An inference keeps its claim however many stages cite it: the lineage never
+turns a pattern into a fact. `integrity` lists where the stored loop breaks
+the order, as `violation`s: `recommendation_without_observed_evidence`,
+`evidence_after_recommendation`, `decision_before_recommendation`,
+`action_without_approved_decision`, `action_before_decision`,
+`outcome_on_unexecuted_action`, `outcome_window_before_action` and
+`outcome_without_known_action`; `stale_evidence` is a `warning`.
+`summary.consistent` is false when any violation exists. Each collection is
+read up to 100 rows and at most 25 cited events are resolved, with a probe
+past each; `completeness` names what was cut. The route only reads: it adds
+no facts and changes no record.
 
 ## Outcome Ledger
 
