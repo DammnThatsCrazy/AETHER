@@ -698,6 +698,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20261226_agent_correlation_indexes` creates the four agent correlation tables where the first
   request has not made them yet, and indexes them by agent, cited grant, key and linked record, so a
   person's timeline reads many tasks at once. The indexes are built without blocking writes.
+- `20261227_agent_work_lookup_indexes` indexes `silver_agent_execution_facts` by run, task, action, event,
+  object, person, cited grant and model, so agent work is found from any of them without reading the
+  tenant's facts. The indexes are built without blocking writes.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

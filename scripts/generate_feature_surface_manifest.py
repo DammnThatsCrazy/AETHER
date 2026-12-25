@@ -209,6 +209,12 @@ NON_SURFACE: dict[str, str] = {
         "authorized agentic-observability surface until a matching resolver and "
         "byte-parity proof exist"
     ),
+    "/agent-work": (
+        "Agent work lookup reads agent execution facts and delegation records by exact reference; it is not "
+        "projected into the tenant graph and has no tenant-mirror store reader, so it is not a byte-parity "
+        "Tenant Mirror surface (same class as /executions/:actionId). Operators read it through the same "
+        "agent:manage API, audited as agents.work.read for the CLI and MCP"
+    ),
     "/executions/:actionId": (
         "Execution explain (Workstream E) assembles one agent action from the "
         "agent_execution, ai_invocation and ai_client_observations stores plus "

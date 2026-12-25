@@ -45,7 +45,7 @@ test('operation table keeps read as the default and declares agent:manage only f
   assert.deepEqual(accessOperationIds, [
     'account.context', 'entities.list', 'entities.get', 'entities.neighborhood',
     'agent_access.observed.list', 'agent_access.observed.overview', 'agent_access.observed.get',
-    'agents.behavior', 'agents.decision', 'agents.choices', 'experience360.frame.get',
+    'agents.behavior', 'agents.decision', 'agents.choices', 'agents.work', 'experience360.frame.get',
     'profile360.get', 'profile360.slot.get', 'profile360.evidence.get', 'profile360.search',
     'records.entity.get', 'records.relationship.get',
     'governed.sources', 'governed.connection', 'governed.coverage', 'governed.lineage',
@@ -254,6 +254,40 @@ test('CLI agents choices show passes its options on and refuses others', () => {
   assert.equal(JSON.parse(shown.stdout).option, 'relay');
   for (const args of [['corrections', '--option', 'relay'], ['selection', '--limit', '3'], ['people'], []]) {
     const refused = runCli(['agents', 'choices', 'show', ...args, '--json']);
+    assert.equal(refused.status, 1);
+    assert.doesNotMatch(refused.stderr, /MOCK_FETCH/);
+  }
+});
+
+const work = { found_by: { by: 'payment', ref: 'pi 1' }, state: 'ambiguous', runs: [{ run_id: 'r1' }, { run_id: 'r2' }], gaps: [], next_before: null };
+
+test('one payment gives the same runs through the operation, the Node client, MCP and the CLI', async (t) => {
+  const calls = captureFetch(t, { data: work });
+  const result = await invokeAccessOperation('agents.work', { by: 'payment', ref: 'pi 1' }, readEnv);
+  assert.equal(calls[0].url.pathname, '/v1/agent/agents/work');
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { by: 'payment', ref: 'pi 1' });
+  assert.deepEqual(result.data, work);
+
+  const tools = new Map();
+  registerAgentBehaviorTools({ registerTool: (name, config, handler) => tools.set(name, { config, handler }) }, {
+    work: (input) => invokeAccessOperation('agents.work', input, readEnv),
+  });
+  const answer = await tools.get('agents_work').handler({ by: 'payment', ref: 'pi 1' });
+  assert.deepEqual(answer.structuredContent.work, result.data);
+  assert.equal(tools.get('agents_work').config.annotations.readOnlyHint, true);
+
+  const sent = calls.length;
+  for (const input of [{}, { by: 'name', ref: 'x' }, { by: 'run', ref: 'x', version: '2' }, { by: 'run', ref: ' ' }, { by: 'run', ref: 'x', tenant_id: 't' }]) {
+    await assert.rejects(invokeAccessOperation('agents.work', input, readEnv), Error, JSON.stringify(input));
+  }
+  assert.equal(calls.length, sent);
+  await assert.rejects(invokeAccessOperation('agents.work', { by: 'payment', ref: 'another' }, readEnv), /unexpected agent work/);
+
+  const shown = runCli(['agents', 'work', 'find', 'model', 'm-1', '--model-version', '2', '--json']);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.deepEqual(JSON.parse(shown.stdout).found_by, { by: 'model', ref: 'm-1', version: '2' });
+  for (const args of [['payment'], ['run', 'x', '--model-version', '2'], ['person', 'sam', '--option', 'x']]) {
+    const refused = runCli(['agents', 'work', 'find', ...args, '--json']);
     assert.equal(refused.status, 1);
     assert.doesNotMatch(refused.stderr, /MOCK_FETCH/);
   }

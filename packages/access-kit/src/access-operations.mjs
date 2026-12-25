@@ -1,12 +1,13 @@
 import * as z from 'zod/v4';
 
-import { agentChoicesInput } from './agent-behavior-tools.mjs';
+import { agentChoicesInput, agentWorkInput } from './agent-behavior-tools.mjs';
 
 import {
   getAccountContext,
   getAgentBehavior,
   getAgentChoices,
   getAgentDecision,
+  getAgentWork,
   getCapability,
   getCapabilityOverview,
   getEntity,
@@ -258,6 +259,17 @@ const definitions = [
     mcp: 'agents_choices',
     input: agentChoicesInput,
     call: (input, env) => getAgentChoices(input, env),
+  },
+  {
+    id: 'agents.work',
+    description: 'Find the agent runs behind one exact reference: a run, task, action, event, object, payment, agent, model or person; each run keeps its evidence and gaps, and several runs for one payment are ambiguous.',
+    api: 'GET /v1/agent/agents/work',
+    owner: 'agent_behavior',
+    required_server_permission: 'agent:manage',
+    cli: 'aether agents work find',
+    mcp: 'agents_work',
+    input: agentWorkInput,
+    call: (input, env) => getAgentWork(input, env),
   },
   {
     id: 'experience360.frame.get',

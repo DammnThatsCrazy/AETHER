@@ -9,6 +9,7 @@ export type AccessOperationId =
   | 'agents.behavior'
   | 'agents.decision'
   | 'agents.choices'
+  | 'agents.work'
   | 'experience360.frame.get'
   | 'profile360.get'
   | 'profile360.slot.get'
@@ -169,6 +170,12 @@ export interface AccessClient {
     choices(
       about: 'selection' | 'instructions' | 'corrections' | 'dependencies' | 'commitments',
       input?: { option?: string; agent?: string; from?: string; to?: string },
+    ): Promise<AccessResult>;
+    /** The agent runs behind one exact reference; `version` narrows a model only. The API requires agent:manage. */
+    work(
+      by: 'run' | 'task' | 'action' | 'event' | 'object' | 'payment' | 'agent' | 'model' | 'person',
+      ref: string,
+      input?: { version?: string; before?: string },
     ): Promise<AccessResult>;
   };
   usage: { summary(): Promise<AccessResult> };

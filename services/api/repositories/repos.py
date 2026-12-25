@@ -1870,6 +1870,7 @@ class AnalyticsRepository:
     ) -> tuple[list[dict], Optional[str], bool]:
         """Page one tenant-scoped Silver fact query with a fact-key cursor, newest first.
 
+        A list as a filter's value means any one of them.
         ``before`` leaves out facts at or after that instant."""
         if not _SILVER_TABLE_RE.fullmatch(table or ""):
             raise ValueError(f"not a Silver fact table: {table!r}")
@@ -1904,7 +1905,8 @@ class AnalyticsRepository:
         if pool is None:
             rows = [
                 dict(row) for row in silver_writer._local_tables.get(table, {}).values()
-                if all(str(row.get(key)) == str(value) for key, value in equals.items())
+                if all(str(row.get(key)) in ([str(v) for v in value] if isinstance(value, list) else (str(value),))
+                       for key, value in equals.items())
             ]
             utc_min = datetime(1, 1, 1, tzinfo=timezone.utc)
 
@@ -1934,8 +1936,9 @@ class AnalyticsRepository:
             if "occurred_at" not in columns or "fact_id" not in columns:
                 raise ValueError(f"{table} lacks the stable keys required for paged reads")
             keys = sorted(equals)
-            clauses = [f"{key}::text = ${index + 1}" for index, key in enumerate(keys)]
-            params: list[Any] = [str(equals[key]) for key in keys]
+            clauses = [f"{key}::text = " + (f"ANY(${index + 1}::text[])" if isinstance(equals[key], list) else f"${index + 1}")
+                       for index, key in enumerate(keys)]
+            params: list[Any] = [[str(v) for v in equals[key]] if isinstance(equals[key], list) else str(equals[key]) for key in keys]
             if before is not None:
                 params.append(before)
                 clauses.append(f"occurred_at < ${len(params)}")

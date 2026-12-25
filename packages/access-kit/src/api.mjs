@@ -746,6 +746,18 @@ export async function getAgentChoices(input, env = process.env) {
   return result;
 }
 
+/** The agent runs behind one payment, order, task, person, agent or model. The API requires ``agent:manage``. */
+export async function getAgentWork(input, env = process.env) {
+  const query = new URLSearchParams(Object.entries(input).filter(([, value]) => value !== undefined));
+  const result = await requestAether(`/v1/agent/agents/work?${query}`, undefined, env);
+  const { found_by: foundBy, state, runs, gaps } = result.data;
+  if (foundBy?.by !== input.by || foundBy?.ref !== input.ref || typeof state !== 'string'
+    || !Array.isArray(runs) || !Array.isArray(gaps)) {
+    throw contractError(result, 'Aether API returned an unexpected agent work response.');
+  }
+  return result;
+}
+
 export function buildTrackBatch({
   eventName,
   eventId,

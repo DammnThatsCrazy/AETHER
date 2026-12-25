@@ -25,6 +25,7 @@ readers:
   services/api/actions/agent/execution360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/unit/test_execution360_provider.py}
   services/api/actions/agent/identity_hierarchy.py: {owner: agent-control, answer: name_only}
   services/api/actions/agent/lineage.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_execution_lineage_hardening.py}
+  services/api/actions/agent/work_lookup.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_work_lookup.py}
   services/api/actions/agent_access_intelligence/__init__.py: {owner: agent-access, answer: name_only}
   services/api/actions/agent_access_intelligence/catalog_service.py: {owner: agent-access, answer: technical, test: services/api/tests/unit/test_agent_access_canonical_spine.py}
   services/api/actions/agent_lineage/jobs.py: {owner: agent-lineage, answer: technical, test: services/api/tests/agent_lineage/test_lineage_service.py}

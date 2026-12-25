@@ -151,6 +151,7 @@ _ACCESS_KIT_UNCAPPED_ROUTES = {
     ("POST", "/v1/batch"): "observations.submit",
     ("GET", "/v1/agent/agents/{agent_ref}/behavior"): "agents.behavior.read",
     ("GET", "/v1/agent/agents/{agent_ref}/decisions/{decision_id}"): "agents.decision.read",
+    ("GET", "/v1/agent/agents/work"): "agents.work.read",
     ("GET", "/v1/choice360/decisions/{decision_ref}"): "agents.decision.read",
     ("GET", "/v1/choice360/patterns/{about}"): "agents.choices.read",
 }

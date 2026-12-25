@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<[string | undefined, string | undefined]>,
 }));
 
+// The list of the whole run reads its own answer and has its own test (pages/agent-work).
+vi.mock("@aether-app/features/agent-work", () => ({ AgentRunsSection: () => null }));
 vi.mock("@aether-app/features/executions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aether-app/features/executions")>();
   return {

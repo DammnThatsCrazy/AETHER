@@ -1,6 +1,7 @@
 import { LoadingState } from '@aether/ui';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { RunDecisions } from '@aether-app/features/agent360';
+import { AgentRunsSection } from '@aether-app/features/agent-work';
 import { ExecutionExplanationView, useExecutionExplain } from '@aether-app/features/executions';
 
 /** Workstream E: one action's runtime story (/executions/:actionId?run=). */
@@ -29,6 +30,7 @@ export function ExecutionExplainPage() {
     <div className="space-y-4 p-6">
       <h1 className="text-xl font-semibold">Execution {actionId}</h1>
       {body}
+      {run ? <AgentRunsSection title="The whole run" by="run" from={run} /> : null}
     </div>
   );
 }

@@ -32,6 +32,8 @@ Usage:
   aether agents decisions show AGENT_REF DECISION_ID [--json]
   aether agents choices show selection|instructions|corrections|dependencies|commitments
                              [--option NAME] [--agent AGENT_REF] [--used NAME] [--from TIME] [--to TIME] [--json]
+  aether agents work find run|task|action|event|object|payment|agent|model|person REF
+                          [--model-version NAME] [--before TIME] [--json]
   aether entities list [--entity-type TYPE] [--limit N] [--offset N] [--json]
   aether entities show ENTITY_ID [--json]
   aether entities neighborhood ENTITY_ID [--limit N] [--json]
@@ -1126,11 +1128,17 @@ async function main() {
     return;
   }
 
-  if (area === 'agents' && command === 'choices' && subcommand === 'show') {
-    if (positionals.length !== 4 || Object.keys(options).some((key) => !['option', 'agent', 'used', 'from', 'to'].includes(key))) {
-      throw new Error(`Unexpected arguments for agents choices show.\n\n${HELP}`);
+  if (area === 'agents' && ((command === 'choices' && subcommand === 'show') || (command === 'work' && subcommand === 'find'))) {
+    const finding = command === 'work';
+    const allowed = finding ? ['model-version', 'before'] : ['option', 'agent', 'used', 'from', 'to'];
+    if (positionals.length !== (finding ? 5 : 4) || Object.keys(options).some((key) => !allowed.includes(key))) {
+      throw new Error(`Unexpected arguments for agents ${command} ${subcommand}.\n\n${HELP}`);
     }
-    const result = await invokeAccessOperation('agents.choices', { about: arg, ...options });
+    const result = finding
+      ? await invokeAccessOperation('agents.work', {
+        by: arg, ref: positionals[4], version: options['model-version'], before: options.before,
+      })
+      : await invokeAccessOperation('agents.choices', { about: arg, ...options });
     const output = { ...result.data, ...writeRequestIds(result), ...writeInteraction(result) };
     if (json) writeJson(output);
     else {

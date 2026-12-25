@@ -551,6 +551,15 @@ name and version, and each is refused elsewhere. The answer covers the
 tenant's own tracked agents, is reported by them and not verified, and names no
 person. A rate without its denominator is `null`, with the reason in `withheld`.
 
+`agents work find BY REF` (operation `agents.work`, MCP `agents_work`, Node
+`access.agents.work(by, ref)`) calls `GET /v1/agent/agents/work` and lists the
+agent runs behind one exact reference. `BY` is `run`, `task`, `action`, `event`,
+`object` (an order, a post, an incident), `payment`, `agent`, `model` or
+`person`; `--model-version` narrows a `model`. The same run has the same facts
+whichever way it was found. Several runs for one payment are `ambiguous`, and a
+fact that names no run is listed in `gaps`. People are `withheld` unless the
+caller may read them. Pass `--before` with `next_before` for older runs.
+
 ## Tenant entity reads
 
 `entities list`, `entities show`, and `entities neighborhood` call the

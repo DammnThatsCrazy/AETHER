@@ -17,6 +17,9 @@ vi.mock("@aether/ui", async () => ({
 }));
 
 const server = setupServer(
+  http.get("http://localhost:8000/v1/agent/agents/work", () => HttpResponse.json({
+    data: { state: "not_found", runs: [], gaps: [], next_before: null },
+  })),
   http.get("http://localhost:8000/v1/executions/:actionId/explain", () => HttpResponse.json({
     data: fixture, status: "success", timestamp: "2026-12-02T00:00:00Z", meta: { request_id: "r-1" },
   })),

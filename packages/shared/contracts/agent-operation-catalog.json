@@ -65,6 +65,7 @@
         "agents_behavior",
         "agents_choices",
         "agents_decision",
+        "agents_work",
         "attribution_campaign_graph",
         "attribution_conversions",
         "attribution_coverage",
@@ -128,6 +129,7 @@
         "agents_behavior",
         "agents_choices",
         "agents_decision",
+        "agents_work",
         "attribution_campaign_graph",
         "attribution_conversions",
         "attribution_coverage",
@@ -271,6 +273,7 @@
               "agents.behavior",
               "agents.decision",
               "agents.choices",
+              "agents.work",
               "experience360.frame.get",
               "profile360.get",
               "profile360.slot.get",
@@ -726,6 +729,53 @@
         "required": [
           "agent_ref",
           "decision_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agents_work",
+      "title": "Find the agent runs behind a payment, order, task or person",
+      "description": "Find agent runs from one exact reference (run, task, action, event, object, payment, agent, model or person) through GET /v1/agent/agents/work. Each run shows separately that it ran, that it was allowed, that money moved and that the result was accepted, with the IDs of the facts that say so. Several runs for one payment are ambiguous and nothing is matched by name or time. A person is withheld unless the caller may read people. The API requires agent:manage and decides tenant scope.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "run",
+              "task",
+              "action",
+              "event",
+              "object",
+              "payment",
+              "agent",
+              "model",
+              "person"
+            ]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "before": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "by",
+          "ref"
         ],
         "additionalProperties": false
       }
@@ -2149,6 +2199,19 @@
       "owner": "agent_behavior",
       "cli": "aether agents choices show",
       "mcp": "agents_choices",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agents.work",
+      "description": "Find the agent runs behind one exact reference: a run, task, action, event, object, payment, agent, model or person; each run keeps its evidence and gaps, and several runs for one payment are ambiguous.",
+      "operation": "query",
+      "required_server_permission": "agent:manage",
+      "api": "GET /v1/agent/agents/work",
+      "owner": "agent_behavior",
+      "cli": "aether agents work find",
+      "mcp": "agents_work",
       "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"

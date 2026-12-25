@@ -1,6 +1,6 @@
 import * as z from 'zod/v4';
 
-import { AccessApiError, getAgentBehavior, getAgentChoices, getAgentDecision } from './api.mjs';
+import { AccessApiError, getAgentBehavior, getAgentChoices, getAgentDecision, getAgentWork } from './api.mjs';
 import { interactionSchema } from './interaction-schema.mjs';
 
 const agentRefSchema = z.string().trim().min(1).max(256);
@@ -16,6 +16,14 @@ export const agentChoicesInput = z.object({
 }).strict().refine((input) => input.about === 'selection' || (input.option === undefined && input.agent === undefined),
   { message: 'option and agent apply to selection only' }).refine((input) => input.about === 'dependencies' || input.used === undefined,
   { message: 'used applies to dependencies only' });
+
+/** Where to start and the exact reference. ``version`` narrows a model only. */
+export const agentWorkInput = z.object({
+  by: z.enum(['run', 'task', 'action', 'event', 'object', 'payment', 'agent', 'model', 'person']),
+  ref: z.string().trim().min(1).max(256),
+  version: z.string().trim().min(1).max(256).optional(),
+  before: z.iso.datetime({ offset: true }).optional(),
+}).strict().refine((input) => input.by === 'model' || input.version === undefined, { message: 'version applies to a model only' });
 
 const requestIdsSchema = {
   request_id: z.string(),
@@ -56,7 +64,7 @@ function toolError(error) {
  */
 export function registerAgentBehaviorTools(
   server,
-  { behavior = getAgentBehavior, decision = getAgentDecision, choices = getAgentChoices } = {},
+  { behavior = getAgentBehavior, decision = getAgentDecision, choices = getAgentChoices, work = getAgentWork } = {},
 ) {
   server.registerTool(
     'agents_behavior',
@@ -121,6 +129,28 @@ export function registerAgentBehaviorTools(
       try {
         const result = await choices(input);
         return toolResult({ choices: result.data, ...requestIds(result) });
+      } catch (error) {
+        return toolError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'agents_work',
+    {
+      title: 'Find the agent runs behind a payment, order, task or person',
+      description: 'Find agent runs from one exact reference (run, task, action, event, object, payment, agent, model or person) through GET /v1/agent/agents/work. Each run shows separately that it ran, that it was allowed, that money moved and that the result was accepted, with the IDs of the facts that say so. Several runs for one payment are ambiguous and nothing is matched by name or time. A person is withheld unless the caller may read people. The API requires agent:manage and decides tenant scope.',
+      inputSchema: agentWorkInput,
+      outputSchema: z.object({
+        work: z.record(z.string(), z.unknown()),
+        ...requestIdsSchema,
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (input) => {
+      try {
+        const result = await work(input);
+        return toolResult({ work: result.data, ...requestIds(result) });
       } catch (error) {
         return toolError(error);
       }
