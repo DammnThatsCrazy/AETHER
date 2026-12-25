@@ -161,6 +161,12 @@ reached are `unresolved`, not `missing`, and it adds nothing to
 `no_initiation` or `user_unknown`. It resolves at most 5,000 entries and spends
 at most 250,000 store reads, and says `sampled: true` beyond either.
 
+`reporting` sets those records beside an independent count: the agent tasks
+Aether received in the same window. Its `state` is `reporting`, `quiet` (nothing
+happened), `silent` (agents worked and no origin record arrived), `stopped`
+(work more than a day after the last record) or `unknown` (the work could not be
+read). The two are only counted side by side; no task is matched to a request.
+
 Every read is tenant-scoped. The routes mount only when agent correlation is
 enabled.
 

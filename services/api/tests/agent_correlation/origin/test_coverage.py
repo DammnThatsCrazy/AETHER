@@ -70,3 +70,55 @@ def test_coverage_window_over_31_days_is_422(origin_client):
 def test_window_default_is_seven_days():
     start, end = coverage_mod.parse_window(None, None, now=END)
     assert end - start == timedelta(days=7)
+
+
+# ── Is anything reporting origins while agents work? (WO-25) ─────────
+
+
+async def _work(tenant_id, task, at):
+    from ingestion.silver import writer
+    from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
+
+    result = AgentExecutionProjector().project({
+        "messageId": f"{task}-{at}", "type": "agent_task_started", "tenantId": tenant_id, "timestamp": at,
+        "properties": {"agentId": "a1", "taskId": task}})
+    await writer.SilverFactWriter()._persist_generic(result.table, result.rows)
+
+
+async def _reporting(tenant_id):
+    return (await origin_coverage(tenant_id, start=START, end=END, caller_is_admin=True))["reporting"]
+
+
+async def test_work_with_no_origin_records_is_reported_as_silent(tenant_id):
+    await _work(tenant_id, "t1", "2026-12-18T10:00:00Z")
+    await _work(tenant_id, "t1", "2026-12-18T11:00:00Z")
+    await _work(tenant_id, "t2", "2026-12-19T10:00:00Z")
+    await _work(tenant_id, "t0", "2026-12-01T10:00:00Z")  # before the window
+    await _work(tenant_id + "x", "t9", "2026-12-19T10:00:00Z")  # another workspace
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["agent_tasks"], out["origin_records"]) == ("silent", 2, 0)
+    assert out["tasks_complete"] is True and out["next_step"]
+
+
+async def test_records_that_stop_while_work_goes_on_are_noticed(service, keyring, tenant_id):
+    await put(service, keyring, tenant_id, rec("initiation", "i1", occurred_at="2026-12-18T01:00:00Z"))
+    await _work(tenant_id, "t1", "2026-12-18T02:00:00Z")
+    assert (await _reporting(tenant_id))["state"] == "reporting"
+    await _work(tenant_id, "t2", "2026-12-19T12:00:00Z")
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["tasks_after_last_record"]) == ("stopped", 1)
+    assert out["last_record_at"].startswith("2026-12-18T01:00:00")
+
+
+async def test_a_workspace_where_nothing_happened_is_quiet_not_silent(tenant_id):
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["agent_tasks"]) == ("quiet", 0) and out["next_step"] is None
+
+
+async def test_unreadable_work_is_unknown_not_quiet(tenant_id, monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise ConnectionError("store")
+
+    monkeypatch.setattr(coverage_mod, "_agent_tasks", fail)
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["agent_tasks"]) == ("unknown", None)
