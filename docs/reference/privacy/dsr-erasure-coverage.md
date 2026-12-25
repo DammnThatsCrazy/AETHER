@@ -9,15 +9,15 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:4ff24333dad515be7281eb0f9eb68e9d58df8a0dfc4de3d5244b9dff5764eb34"
+  "config/storage_policies.yaml": "sha256:05abca7802283a95b5c09aed18798ad027a95a3b99f1b608f3f6b5bbe3a82155"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:4b3eaf3439dee0577fafdec31e540f926eed6c20a26bda307262fd144106616d"
-  "services/api/governance/consent/erasure_planes.py": "sha256:836e9e5a1707603432d69f84d54e2eb6f17ba5cfde95c792eb0a4ee672b7a375"
+  "services/api/governance/consent/erasure_planes.py": "sha256:00593835d06a56477b232f9e59dec038106193d3a47a789437e3de360cf3d433"
   "services/api/governance/dsr_propagation/models.py": "sha256:eb377a88d4c1d5d609a3346e4734186b21e0645fc057db514ba9b13c20705f39"
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
-  "services/api/shared/storage/lifecycle.py": "sha256:f3b29c33d13c88baff4ab2049cd5fd3df16ac8d889704cecf7733614bbe5fb31"
+  "services/api/shared/storage/lifecycle.py": "sha256:bb9ac34a8502be75d271463fec36321c4b00af914a41949efa140966e84ad27f"
   "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
 ---
 
@@ -114,8 +114,8 @@ every other plane succeeded in the same attempt; otherwise they are marked
 | `reward_decisions` | `reward_eligibility_decisions` | retained (`legal` / `preserve`) | `skipped_legal_hold`, retained count, policy pointer |
 | `connector_derived_records` | `comms_provider_identities`; `source_identities` + `identity_claims`; `identity_pending_reviews` naming those source identities (identify side, candidate list or evidence) and `provider_identity_evidence_anchors` on them, erased before the source identities; `stablecoin_identity_links` of the subject's entities | tombstone (identifiers cleared, `resolution_status: erased`); hard delete | rows affected, per store in the receipt detail |
 | `financial_value_snapshots` | `derivatives_pnl_snapshots` of the subject's trading accounts | hard delete | rows deleted; `artifacts_impacted` = accounts |
-| `silver_facts` | every `silver_*` and projector fact table, via the Silver writer's introspected schemas (typed columns and lake JSONB `data`); semantic memory records are erased by the semantic handler | hard delete | rows deleted |
-| `bronze_events` | `bronze_sdk_events` (+ externalized objects), `event_outbox` | chain-preserving tombstone + re-pack; payload redaction | rows affected |
+| `silver_facts` | every `silver_*` and projector fact table, via the Silver writer's introspected schemas (typed columns and lake JSONB `data`), and facts of another person's event that name the subject in its properties, for example as signer, payer or approver (`shared/privacy/named_people.py`); semantic memory records are erased by the semantic handler | hard delete | rows deleted |
+| `bronze_events` | `bronze_sdk_events` (+ externalized objects), `event_outbox`, including events of another person that name the subject; the erasure fence refuses such an event if it is sent or replayed later | chain-preserving tombstone + re-pack; payload redaction | rows affected |
 | `web3_observations` | `web3_observations` | exact subject-ref match in tenant-owned structured fields / payload; hard delete, legal hold respected | rows deleted |
 | `x402_commerce` | commerce challenges, approvals, approval decisions, policies, authorizations, receipts, settlements, entitlements, grants, fulfillments, budget policies | hard delete subject-referenced rows; receipts of pending payments are also deleted when their reported agent is the subject; approval decisions are also deleted when their approval is erased or their authenticated `decided_by` is the subject; per-resource legal holds respected | rows deleted by store |
 | `journey_handoffs` | cross-device journey handoff rows (source and destination anonymous IDs, token hash only) | hard delete rows where the request `anonymous_id` is either end; a user-id-only request locates nothing, so those rows are bounded by the 90-day `journey_handoff_sweep` | rows deleted by store |

@@ -368,7 +368,8 @@ async def place_entities(
     meta = {"suppression": {"k": k}, "truncated": truncated, "basis": basis,
             "roles": sorted(r for r in roles if r), "current_presence_asserted": False}
     if len(found) < k:
-        return {"entities": [], "total": "suppressed", **meta}
+        # The roles of a hidden group would say something about the people in it.
+        return {"entities": [], "total": "suppressed", **meta, "roles": []}
     ordered = sorted(found.values(), key=lambda e: e["entity_id"])
     return {"entities": ordered[offset: offset + limit], "total": len(ordered), **meta}
 

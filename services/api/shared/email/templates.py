@@ -78,3 +78,11 @@ monthly API calls ({percent}%).</p>
 </p>
 """)
     return subject, body
+
+
+def needs_a_look() -> tuple[str, str]:
+    """Return (subject, body_html) for a new alert. It never says what the alert is about."""
+    return "AETHER: something needs a look", _base("Something needs a look", f"""
+<p>There is a new alert in your Aether workspace. Sign in to read it.</p>
+<p><a href="{settings.email.app_url}/notifications">Open notifications</a></p>
+""")

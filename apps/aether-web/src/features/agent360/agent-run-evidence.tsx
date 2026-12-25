@@ -4,6 +4,7 @@ import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle,
   EmptyState, ErrorState, LoadingState,
 } from '@aether/ui';
+import { RunDecisions } from './run-decisions';
 import { useAgent360Deployments, useAgentRecentRuns, useAgentRunEvidence } from './use-agent360';
 import type { AgentDeploymentRecord } from '@aether-app/features/deployments';
 import { RunCommunicationSequence } from '@aether-app/features/agent-communication';
@@ -514,6 +515,7 @@ export function AgentRunEvidence({ agentId }: { agentId: string }) {
                   <h3 className="text-sm font-medium text-text-primary">Agent messages in this run</h3>
                   <RunCommunicationSequence runId={evidence.run_id} />
                 </section>
+                <RunDecisions agentRef={agentId} run={evidence.run_id} />
                 <RunWorkEvidence runId={evidence.run_id} />
                 {[...new Set((evidence.evidence ?? []).map(e => e.task_ref).filter((t): t is string => typeof t === 'string' && t !== ''))]
                   .slice(0, 5).map(t => <TaskEconomics key={t} taskRef={t} />)}

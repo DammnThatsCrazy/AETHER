@@ -199,11 +199,13 @@ class AttributionReader:
         credits = [c for c in credits or [] if str(c.get("tenant_id", tenant_id)) == tenant_id]
         if (
             run is None
-            or conversion is None
-            or str(conversion.get("tenant_id", tenant_id)) != tenant_id
+            or (conversion is not None and str(conversion.get("tenant_id", tenant_id)) != tenant_id)
             or not any(str(c.get("campaign_id")) == str(campaign_id) for c in credits)
         ):
             raise AttributionNotFound(conversion_id)
+        if conversion is None:
+            # Its credits are still counted, so it existed: a missing row, not an unknown conversion.
+            return self._withheld(conversion_id, "conversion_row_missing", run=run)
         if model and run.get("model_type") != model:
             return self._withheld(conversion_id, "no_run_for_model", run=run)
         if run.get("status") not in (None, "complete"):

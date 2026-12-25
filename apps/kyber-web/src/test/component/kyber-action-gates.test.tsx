@@ -38,6 +38,7 @@ let batchStatus: string;
 let changeStatus: string;
 let blocked: string | null;
 let many: boolean;
+let kyberHolds: boolean;
 let results: { mutation_id: string; status: string }[];
 
 const batch = () => ({
@@ -48,7 +49,8 @@ const batch = () => ({
     target: { kind: 'vertex', vertex_type: 'USER', vertex_id: 'u1' }, diff: { properties: { name: 'Ann' } },
   }],
 });
-const held = (id: string, status: string) => ({
+const held = (id: string, status: string, held_by_kyber = false) => ({
+  held_by_kyber,
   mutation_id: id, entity_id: `entity-${id}`, entity_type: 'USER', risk_score: 0.91, risk_band: 'high', status,
   proposed_changes: { trust: 1 }, initiated_at: '2026-12-24T02:00:00+00:00',
 });
@@ -82,7 +84,7 @@ function serve(method: string, path: string, body: Record<string, unknown> | nul
       batchStatus = 'approved';
       return [200, ok({ batch: batch(), commit: blocked ? null : { results }, commit_blocked: blocked })];
     case `POST ${REVIEWS}/review_1/reject`: batchStatus = 'rejected'; return [200, ok({ batch: batch() })];
-    case `GET ${HELD}`: return [200, ok({ mutations: [held('m1', 'quarantined'), held('m2', 'released')], total: 2 })];
+    case `GET ${HELD}`: return [200, ok({ mutations: [held('m1', 'quarantined', kyberHolds), held('m2', 'released')], total: 2 })];
     case `POST ${HELD}/m1/approve`: return [200, ok({ mutation_id: 'm1', status: 'approved' })];
     case `POST ${HELD}/m2/quarantine`: return [200, ok({ mutation_id: 'm2', status: 'quarantined' })];
     case 'GET /v1/kyber/patterns/queue': return [200, ok({ items: [], count: 0, total: 0 })];
@@ -134,6 +136,7 @@ beforeEach(() => {
   blocked = null;
   many = false;
   results = [{ mutation_id: 'mut_1', status: 'committed' }];
+  kyberHolds = false;
   toast.error.mockReset();
   toast.success.mockReset();
   queryCache.clear();
@@ -289,6 +292,13 @@ describe('releasing a held change', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(changes()).toEqual([
       { method: 'POST', path: `${HELD}/m1/approve`, body: { reason: 'checked with the customer' } }]);
+  });
+
+  it.each([[true, 'Held by Kyber'], [false, 'Held by the workspace']])('says who holds it (Kyber: %s)', async (byKyber, said) => {
+    kyberHolds = byKyber;
+    await open();
+    expect(await screen.findAllByText(/^Held by/)).toHaveLength(1);
+    expect(screen.getByText(said)).toBeInTheDocument();
   });
 
   it('keeps the reason and says why when refused', async () => {

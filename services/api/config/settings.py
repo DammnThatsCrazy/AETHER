@@ -1622,6 +1622,16 @@ class AgentCorrelationConfig:
 
 
 @dataclass(frozen=True)
+class ObservedModelsConfig:
+    """Public Hugging Face model IDs (``owner/name``, comma-separated) whose public
+    descriptions are read once a day for the observed-model history. Empty, the
+    default, makes no outside request. Never put a private model's ID here: it is
+    sent to the Hub.
+    """
+    hub_ids: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("OBSERVED_MODELS_HUB_IDS")))
+
+
+@dataclass(frozen=True)
 class AgentSessionImportConfig:
     """Import of content-free agent session files (``/v1/agent-sessions``).
 
@@ -1637,6 +1647,8 @@ class Choice360Config:
     Default OFF, and off in staging and production: development only.
     """
     enabled: bool = _env_bool("CHOICE360_ENABLED", False)
+    # An email for each new alert that says only that something needs a look. Also needs EMAIL_ENABLED.
+    alert_emails_enabled: bool = _env_bool("CHOICE360_ALERT_EMAILS_ENABLED", False)
 
 
 @dataclass(frozen=True)
@@ -2252,7 +2264,6 @@ class IdentityContinuityConfig:
     value_restatement_enabled: bool = _env_bool("VALUE_RESTATEMENT_ENABLED", False)
     explainability_enabled: bool = _env_bool("IDENTITY_EXPLAINABILITY_ENABLED", False)
     activation_dashboard_enabled: bool = _env_bool("TENANT_IDENTITY_ACTIVATION_DASHBOARD_ENABLED", False)
-    agent_resolution_enabled: bool = _env_bool("AGENT_IDENTITY_RESOLUTION_ENABLED", False)
     # Server-issued cross-device journey handoff tokens (mobile -> web).
     journey_handoff_enabled: bool = _env_bool("JOURNEY_HANDOFF_ENABLED", False)
     # Recompile the journey of each identity that receives new canonical
@@ -2416,6 +2427,7 @@ class Settings:
 
     # Import of content-free agent session files (default OFF)
     agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)
+    observed_models: ObservedModelsConfig = field(default_factory=ObservedModelsConfig)
     choice360: Choice360Config = field(default_factory=Choice360Config)
     agent_city: AgentCityConfig = field(default_factory=AgentCityConfig)
 

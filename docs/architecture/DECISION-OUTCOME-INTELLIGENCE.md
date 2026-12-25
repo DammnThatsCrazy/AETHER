@@ -15,14 +15,14 @@ toc_depth: 3
 reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
+  "services/api/config/settings.py": "sha256:afd86511fe27536280433592f8176e63e398f7cf8074690844962c321a1913f1"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:969f672c4b0557e055e230ada00724d5a18df5dc749d5dfe85af2d1788086c74"
   "services/api/intelligence/intelligence/lineage.py": "sha256:4f1e4c163e35c4aae9a4bc2365aebb2efff54ecb71754274f06c3de2bba0bd17"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
-  "services/api/intelligence/intelligence/routes.py": "sha256:9faccf4d931bbfb557c40f5f995c2febcb78dc905675808862b071bd76ae2950"
+  "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
 ---
 # Decision & Outcome Intelligence
 

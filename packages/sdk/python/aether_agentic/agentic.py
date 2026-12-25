@@ -292,13 +292,19 @@ def build_behavior_event(
     properties: Optional[dict[str, Any]] = None,
     deployment: Optional[dict[str, Any]] = None,
     user_id: Optional[str] = None,
+    principal_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """A canonical ``/v1/batch`` event for one agent behavior step.
 
-    ``message_id`` becomes the event ``id``. ``session_id`` and
+    ``message_id`` becomes the event ``id``: any unique text of 1 to 128
+    characters, kept exactly as sent. Send the same one again on a retry.
+    ``session_id`` and
     ``anonymous_id`` are required by the batch contract (``BaseEvent``), which
     rejects unknown keys. ``deployment`` is required: ingestion only accepts
     these types from a validated deployment. Amounts must be decimal strings.
+    ``principal_id`` is a reference to whom the work is for, never a name. The
+    permission used goes in ``properties`` as ``delegationId``. The server SDK's
+    ``decision`` lists the optional properties that describe a choice.
     """
     for name, value in (("message_id", message_id), ("session_id", session_id),
                         ("anonymous_id", anonymous_id)):
@@ -327,6 +333,8 @@ def build_behavior_event(
     }
     if user_id:
         event["userId"] = user_id
+    if principal_id:
+        event["context"]["beneficiaryActorId"] = principal_id
     return event
 
 

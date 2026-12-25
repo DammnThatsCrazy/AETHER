@@ -276,7 +276,8 @@ beside the Flight Recorder. It is off by default and for development only. It
 explains a decision from the person's own imported session or from a tracked
 agent. Connected agents read tracked decisions through the product frame, never
 an imported session. A coding session never proves that the agent had a free
-choice. Money, email and phone alerts are not in it. The three live alerts appear
+choice. Money and phone alerts are not in it. Email alerts are built and
+off by default (`CHOICE360_ALERT_EMAILS_ENABLED`). The three live alerts appear
 in the in-app inbox; the one about permission comes from the daily behavior job,
 so it needs that job on and can be up to a day late.
 
@@ -375,7 +376,7 @@ shown with the result. Both carry the existing `counterfactual_estimate` label.
   happened three times in a week. Each links to its evidence and says what is
   unknown. The R08 and R10 repairs that the permission alert waited for are in. It reports
   what happened; it never blocks anything. Alerts appear inside Aether first.
-  Email follows and says only that something needs a look. Phone alerts wait for
+  Email is built, off by default, and says only that something needs a look. Phone alerts wait for
   a separate go-ahead on mobile distribution.
 - **Names.** Customers see the bold names alone: Flight Recorder, Ghost Market,
   Agent Weather, Parallel Worlds, Choice 360. Screen-reader labels and the docs
@@ -469,7 +470,7 @@ automatically after 90 days.
 | Order | Agent | First coverage |
 | --- | --- | --- |
 | 1 | Claude Code | Imported cloud sessions, then local ones |
-| 2 | Codex | The same, where its sessions can write the file |
+| 2 | Codex | Recording is built. Its trust check has not been run on a real Codex session |
 | 3 | OpenCode, then Hermes | The same; neither is in the agent name registry yet |
 | 4 | DeepSeek, run as its own agent | Wherever it leaves a session record |
 | With its host | DeepSeek inside another agent | Recorded as the model; the host is the agent |
@@ -495,8 +496,9 @@ code or file contents is refused. Importing the same file twice changes nothing.
 
 A cloud session whose file was not downloaded contributes only its pull request,
 checks and whether the work held. Its options, retries and switches are `not
-observed`, and it never enters a selection or substitution rate. The number of
-such sessions is shown beside every rate. Each agent must pass the trust check
+observed`, and it never enters a selection or substitution rate. Aether cannot know
+how many such sessions there were. Only the recorder can: on the person's own computer
+its status says `Never exported here`. Each agent must pass the trust check
 below before the next one starts.
 
 **Agent city.** Five synthetic companies, about 60 agents and 2,000 tasks in one
@@ -655,7 +657,7 @@ Olympus staff diagnose, repair and release it. An agent that helps run both
 needs an identity, limits, a way to be stopped, someone to answer to, and proof
 of what it did. The decisions below are the ones that need leaves unsettled.
 Every recommendation is a proposal until the owner accepts it. A4, most of B1 and a Kyber agent that touches A1 to A3 are
-built. "Today" was checked in the code on 22 December 2026.
+built. "Today" was checked in the code on 25 December 2026.
 
 ### Who the agent is and what it may do
 
@@ -691,8 +693,8 @@ C1 and C6 are needed before the agent acts; C2 to C5 before milestone 3.
 | --- | --- | --- | --- |
 | C1 | What "done" means | Missions refuse "completed" until verified, but nothing in the running code opens one | Every agent job opens a mission. Something other than the agent verifies it |
 | C2 | Session to mission link | A session record names no mission or objective | An optional mission reference in the next file format; the old format stays readable |
-| C3 | How far a session file is trusted | A hand-edited test result imports like any other | Label it "reported by this person, not verified". It never proves authority or ranks an agent |
-| C4 | Knowing recording works | Failures are silent; skipped sessions leave no trace; Windows is not recorded | A check that shows the last recorded session, skips and failures, without blocking work |
+| C3 | How far a session file is trusted | **Built.** An imported session is labelled reported, not verified. It never proves authority | Done |
+| C4 | Knowing recording works | **Built.** `recorder.py status` shows the last session, skips, failures and sessions never exported | Still open: Windows |
 | C5 | Who sees the operator agent's record | A session is visible only to the person who imported it | The operator agent's record goes to Kyber's audit trail. Personal sessions stay private |
 | C6 | How it earns more freedom | No rule | Per action type, from verified results, granted by the owner and withdrawn after one harmful action |
 
@@ -702,10 +704,10 @@ Needed before milestone 3.
 
 | # | Decision | Today | Recommendation |
 | --- | --- | --- | --- |
-| D1 | Names of connected tools | Recorded whole, so a name can reveal a client | Keep names from a known list; record the rest as `other` |
-| D2 | Telling contributors | The agent is told about recording; the person is not | A notice in the contributor guide and at session start, with the off switch |
-| D3 | Importing again after deletion | Always allowed | Allowed after the person's own delete; blocked after an erasure request |
-| D4 | Limits and leavers | No limit per person; nothing special when a member leaves | A limit per person. A leaver's sessions are deleted when access ends |
+| D1 | Names of connected tools | **Built.** Names from a known list are kept; the rest are `other` | Done |
+| D2 | Telling contributors | **Built.** A notice in the contributor guide and at session start, with the off switch | Done |
+| D3 | Importing again after deletion | **Built.** Allowed after the person's own delete, blocked after an erasure request | Done |
+| D4 | Limits and leavers | **Built.** 500 sessions per person. A leaver's sessions are deleted when access ends | Done |
 
 ### Reviews and partners
 
@@ -714,6 +716,9 @@ Needed before milestone 3.
 | First outside partner and its task log | The live payment pilot |
 
 ## Work-order register
+
+How far each order has come, with its evidence, is in
+[work-order status](AGENT_ATTRIBUTION_WORK_ORDER_STATUS.md).
 
 Every master work order, with its phase here, the regression checks it owns and
 the proposals that build on it. Checks marked ✓ passed at `0e36c1047`. Full

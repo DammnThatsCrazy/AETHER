@@ -132,16 +132,19 @@ class CorrelationEngine:
                 # The first delivery saved the observation but failed before
                 # indexing and correlation finished: resume them (both are
                 # idempotent) instead of treating the stored row as complete.
-                await self._correlate(obs, result)
-                await self._observations.mark_correlated(obs.tenant_id, obs.observation_id)
+                await self.finish(obs, result)
                 return result
             # A redelivery completes any graph projection a transient outage left
             # unfinished; observation existence alone is not projection success.
             await self._retry_incomplete_projections(obs.tenant_id, obs.observation_id, result)
             return result
+        await self.finish(obs, result)
+        return result
+
+    async def finish(self, obs: CorrelationObservation, result: "IngestResult") -> None:
+        """Index and join a stored observation, then mark it done. Safe to repeat."""
         await self._correlate(obs, result)
         await self._observations.mark_correlated(obs.tenant_id, obs.observation_id)
-        return result
 
     async def _correlate(self, obs: CorrelationObservation, result: "IngestResult") -> None:
         index_keys = join_index_keys(obs, self._verifier)
@@ -186,7 +189,7 @@ class CorrelationEngine:
                        verdict: Any, verdict_id: str) -> dict[str, Any]:
         try:
             report = await self._projector.project(left, right, verdict, verdict_id)
-        except Exception as exc:  # noqa: BLE001 - recorded as failed and retried on redelivery
+        except Exception as exc:  # noqa: BLE001 - recorded as failed; a redelivery or the repair worker retries it
             report = {"graph_projection_status": "failed", "graph_mutations_persisted": 0,
                       "error_type": type(exc).__name__}
         await self._verdicts.mark_projection(left.tenant_id, verdict_id, report)
@@ -194,22 +197,28 @@ class CorrelationEngine:
 
     async def _retry_incomplete_projections(self, tenant_id: str, observation_id: str,
                                             result: "IngestResult") -> None:
-        from shared.integration_contracts.correlation import CorrelationVerdict
-
-        fields = set(CorrelationVerdict.model_fields)
         for row in await self._verdicts.for_observation(tenant_id, observation_id):
             if row.get("status") != "linked" or _projection_complete(row):
                 continue
-            left = await self._observations.get_observation(tenant_id, row["left_observation_id"])
-            right = await self._observations.get_observation(tenant_id, row["right_observation_id"])
-            if left is None or right is None:
+            report = await self.project_stored(tenant_id, row)
+            if report is None:
                 continue
-            verdict = CorrelationVerdict.model_validate({k: v for k, v in row.items() if k in fields})
-            other = right.observation_id if left.observation_id == observation_id else left.observation_id
-            decision = LinkDecision(other_observation_id=other, verdict_id=row["verdict_id"], verdict=verdict,
-                                    newly_recorded=False)
-            decision.projection = await self._project(left, right, verdict, row["verdict_id"])
-            result.decisions.append(decision)
+            sides = (row["left_observation_id"], row["right_observation_id"])
+            result.decisions.append(LinkDecision(
+                other_observation_id=sides[1] if sides[0] == observation_id else sides[0],
+                verdict_id=row["verdict_id"], verdict=_stored_verdict(row), newly_recorded=False, projection=report))
+
+    async def project_stored(self, tenant_id: str, row: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Write a stored link to the graph again; None when one of its records no longer exists."""
+        left = await self._observations.get_observation(tenant_id, row["left_observation_id"])
+        right = await self._observations.get_observation(tenant_id, row["right_observation_id"])
+        if left is None or right is None:
+            return None
+        return await self._project(left, right, _stored_verdict(row), row["verdict_id"])
+
+
+def _stored_verdict(row: dict[str, Any]) -> CorrelationVerdict:
+    return CorrelationVerdict.model_validate({k: v for k, v in row.items() if k in CorrelationVerdict.model_fields})
 
 
 _COMPLETE_PROJECTIONS = frozenset({"persisted", "not_applicable"})

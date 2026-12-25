@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:4ab1ae5135b0c8dfa7d47d70f543a11d00908095b9be9120314968d57545e8a1"
+  "packages/shared/": "sha256:55ad426c33e0edc52e3c8f6834ad3b94aabfa0903daecdc2aba8832e1c6bca05"
   "scripts/generate_feature_surface_manifest.py": "sha256:f781b0fa54e0c45cfc48a7aa97f28eca9b8ed5e7b594c44ec2a0d96092bd1d0f"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:d589996d64a788e14be42cbe9b5d4be953cef6416191f0250a114d31d910e44c"
@@ -101,11 +101,11 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
+  "services/api/config/settings.py": "sha256:afd86511fe27536280433592f8176e63e398f7cf8074690844962c321a1913f1"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
-  "services/api/ingestion/ingestion/replay.py": "sha256:dd2ac55e71cfb5a887c55a4ec6feb15e4a4c720aca403d547cd1481dc6504ec7"
+  "services/api/ingestion/ingestion/replay.py": "sha256:06d2fd9779a440efe0b39d0d646458a6b09ef7e60e4d07f0d7a2d4e91b74064f"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
@@ -114,9 +114,9 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/main.py": "sha256:b9ddbdbad70b0b71b9c0d37815b672a37975b091c4faa325dd42136eb919227c"
-  "services/api/middleware/middleware.py": "sha256:193a1c563c9153d957202e19787b37506fc42d3ab370906fd6fbdeba6778c964"
-  "services/api/repositories/repos.py": "sha256:b92874c7a592732f8f03b93564ddd1e4fbae466014f3145be4367dd7ed90eab3"
+  "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
+  "services/api/middleware/middleware.py": "sha256:756d1b8953002e3e00252617952b805226fa78ac7eba571583aa6715c77b6b2d"
+  "services/api/repositories/repos.py": "sha256:9a0e116f1708a4fa6a598133e94fcb046c69d9b05cb22dfe935c61766a65acd6"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
@@ -126,7 +126,7 @@ source_hashes:
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
-  "services/api/workers/runtime/specs.py": "sha256:ed8ccbd8853520f99f09e4817745bac57e71e416ab6643fe1c21562c9a3a17be"
+  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
 ---
 # Aether vNext — Architecture Guide
 

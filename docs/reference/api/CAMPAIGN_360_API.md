@@ -578,7 +578,7 @@ Explains one conversion from its active attribution run. Optional `model`.
 ```json
 {
   "state": "available | unavailable",
-  "reason": "null | attribution_read_failed | no_run_for_model | run_incomplete",
+  "reason": "null | attribution_read_failed | no_run_for_model | run_incomplete | conversion_row_missing",
   "conversion": {"conversion_id": "conv-1", "occurred_at": "2026-10-01T00:00:00Z", "state": "confirmed",
     "money": {"gross": "120.00", "net": "100.00", "refund": "20.00", "chargeback": "0.00",
               "currency": "USD", "monetary_state": "normalized"}},
@@ -601,7 +601,9 @@ conversion is converted at its stored, evidenced rate (EUR 100 at 1.2 is USD
 120.00), and amounts are `null` with `currency: null` when the conversion is
 not normalized (`monetary_state` `unknown` or `unpriced`). Only a completed
 active run (`status: complete`) is explained; any other status is
-`run_incomplete`. The run and its credits are read as one pair: if a rerun
+`run_incomplete`. A credited conversion whose own row is gone is
+`conversion_row_missing`, not a 404: its credit still counts in the list, without
+money. The run and its credits are read as one pair: if a rerun
 becomes active between the two reads they are read again, so credits are
 never shown under another run's model. `touchpoint_at` is the credited
 touchpoint's `occurred_at` from the touchpoint ledger (UTC, `Z`), or `null`

@@ -38,8 +38,20 @@ function clientSaid(report: NonNullable<ExplainAttempt['client_reported']>): str
   return CLIENT_FIELDS.flatMap(([field, name]) => (report[field] == null ? [] : [`${name}: ${report[field]}`])).join(' · ') || null;
 }
 
+/** Only what a listing said; it never states which revision was served. */
+function listingSaid(record: ExplainAttempt['model_record']): string | null {
+  if (record?.state === 'listed') return `The provider lists it as ${record.listed_model}. The revision it served is not known.`;
+  if (record?.state === 'matched') {
+    return `Listed that day at revision ${record.revision ?? 'unknown'}, licence ${record.license ?? 'unknown'}.`;
+  }
+  if (record?.state === 'ambiguous') return 'Several models are listed under this name.';
+  if (record?.state === 'removed') return 'No longer listed by its source that day.';
+  return null;
+}
+
 function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number }) {
   const g = attempt.grades;
+  const listing = listingSaid(attempt.model_record);
   const cost = attempt.cost !== null ? `${attempt.cost} ${attempt.currency ?? ''}`.trim() : null;
   return (
     <li data-testid="explain-attempt" className="rounded border p-3 space-y-1">
@@ -50,6 +62,7 @@ function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number })
       <Graded label="Requested model" value={attempt.requested_model} grade={g.requested_model} />
       <Graded label="Served model" value={[attempt.provider, attempt.model].filter(Boolean).join(' / ') || null} grade={g.model} />
       <Graded label="Version" value={attempt.model_version} grade={g.model_version} />
+      {listing ? <p><strong>Model listing:</strong> {listing}</p> : null}
       <Graded label="Ran on" value={attempt.compute_site} grade={g.compute_site} />
       {attempt.executing_installation ? <InstallationLine label="Ran on device" value={attempt.executing_installation} /> : null}
       {attempt.retry_of_invocation_id ? <Graded label="Retry of" value={attempt.retry_of_invocation_id} grade={g.retry_of_invocation_id} /> : null}

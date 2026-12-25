@@ -1,17 +1,19 @@
+import type { ReactNode } from 'react';
 import { useAuth } from '@kyber/features/auth';
 import { getEnvironment } from '@kyber/lib/env';
 import { Badge, EnvironmentBadge, Icon, StatusIcon, TimeLensControl } from '@aether/ui';
 import { useNotifications } from '@kyber/features/notifications';
 import { TenantSwitcher } from '@kyber/features/tenant-switcher/tenant-switcher';
 
-export function TopBar() {
+export function TopBar({ menu }: { readonly menu?: ReactNode }) {
   const { principal, logout } = useAuth();
   const { unreadCount } = useNotifications();
   const environment = getEnvironment();
 
   return (
-    <header className="flex items-center justify-between border-b border-border-default bg-surface-sunken px-4 py-2">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-default bg-surface-sunken px-4 py-2">
       <div className="flex items-center gap-3">
+        {menu}
         <EnvironmentBadge environment={environment} />
         <StatusIcon status="live" size="xs" className="text-info" />
         <TenantSwitcher />

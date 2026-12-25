@@ -33,12 +33,12 @@ source_hashes:
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
-  "services/api/actions/agent_correlation/engine.py": "sha256:325354def07c0fe1c682e945f525d189e464a278fec4c23f9def2d64f365e62e"
+  "services/api/actions/agent_correlation/engine.py": "sha256:ec82849fff4a299aac21c7daa3751356042ca84fc5b73f82d548b69a0bc24c91"
   "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
   "services/api/actions/agent_correlation/mcp_server.py": "sha256:ebc984316cd1cca5c21324d154be3889ee90cac4bed455b3ed69e9d4776d8710"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
   "services/api/actions/agent_correlation/routes.py": "sha256:b2800ecad2196a8f64e0a9d0710594027ac8f0302e9931e9482a402a571a337c"
-  "services/api/actions/agent_correlation/service.py": "sha256:35a792290bd0b3517f4f36f89914c570c08c231b9105353622f40347f4930533"
+  "services/api/actions/agent_correlation/service.py": "sha256:ac5f6b8cb47c4db0075c57358f16a4b638545990e58a216a2558a2d2a0e21458"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -356,6 +356,11 @@ nodes, and the timeline and finding rows built from them, carry it as
 A repeated delivery stores nothing new, but it does retry the graph
 projection of every linked verdict for that observation whose checkpoint is
 incomplete, so a transient graph outage does not lose a proven link.
+
+Neither needs a second delivery. A repair pass in the `maintenance` role
+(`actions/agent_correlation/repair.py`) finishes observations that were saved but not
+joined, and links not yet written to the graph. A link that keeps failing is set aside
+as `dead_letter`, which the `AgentCorrelationLinkSetAside` alert reports.
 
 The chain view lists, for each role, a gap message when no observation of that
 role is linked. An answer never implies coverage it does not have.

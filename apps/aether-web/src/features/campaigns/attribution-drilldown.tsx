@@ -23,6 +23,7 @@ const UNAVAILABLE_COPY: Record<string, string> = {
   no_run_for_model: 'No attribution run for this model covers this conversion.',
   attribution_read_failed: 'The attribution store could not be read. This is not zero.',
   run_incomplete: 'The attribution run for this conversion has not completed.',
+  conversion_row_missing: 'The record of this conversion is missing, but its credit is still counted.',
 };
 
 export function AttributionDrilldown({ campaignId, model, timeStart, timeEnd }: {

@@ -633,6 +633,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     run(
+        [sys.executable, "scripts/validate_agent_fact_readers.py"],
+        name="Agent fact readers",
+        results=results,
+        stop_on_failure=stop,
+        remediation="list the module in config/agent_fact_readers.yaml and say whose work it shows, with a test",
+    )
+
+    run(
         [sys.executable, "scripts/validate_frontend_reachability.py"],
         name="Frontend reachability",
         results=results,

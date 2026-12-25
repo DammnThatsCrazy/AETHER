@@ -47,7 +47,7 @@ const ORIGIN_TOOLS = [
   },
   {
     name: 'origin_coverage', operation: 'origins.coverage', title: 'Read origin coverage',
-    description: 'For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels.',
+    description: 'For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels, and whether origins still arrive while agents work.',
     input: originCoverageInput, failure: 'The origin coverage read could not be completed.',
   },
 ];

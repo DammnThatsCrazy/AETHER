@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:7007853c6a692db906acaf608ffff415e1ec0f6f3af65f702b90bb8ebe50a683"
-  "apps/kyber-web/src/": "sha256:c9957fbf63a5b7b9dca7d55fa1b2f98fcd6c35724784d972ce26636304ece21b"
+  "apps/aether-web/src/": "sha256:a13b924f9e1d9cf8bcee9d955fe39266fbc23a9034820a635f1fd658a76c0207"
+  "apps/kyber-web/src/": "sha256:da228792ebc2a40d3ca47e8ec9ac4ac79cca582ec2af751376ee76cdc91ad0a7"
   "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
 ---
 
@@ -372,6 +372,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /explore?view=weather[&kind=&name=&version=] → Agent Weather: what agents' tasks shared
 /explore?view=worlds[&change=…|&recipe=…] → Parallel Worlds: past decisions with one rule changed
 /explore?view=leaderboard[&from=&to=]  → Agent leaderboard: whose accepted work held
+/explore?view=choices[&about=]           → Agent patterns: choices, instructions, corrections, shared causes, commitments
 /choice360/{decision_ref}[?agent=&run=] → Choice 360 for one agent decision
 /case-files[/{file_ref}]               → sealed case files of the workspace
 /shared-case/{release_ref}             → one case file that another workspace shows to this person
@@ -504,6 +505,11 @@ says that the choice between them is unknown. What could not be replayed is alwa
 counted. An estimate stays locked, with both scores, until it beats the simple guess.
 An account that may write can save the question and delete it. It is reached from Choice
 360, from a rule in Ghost Market and from the agent city.
+
+Agent patterns (`features/agent-patterns`, `/explore?view=choices`) answers one of five
+questions at a time (`about`): how options were selected and replaced, what standing
+instructions did, which work relied on a corrected version, what many tasks share, and
+how work agreed with somebody outside went. A withheld rate says why it is withheld.
 
 The agent leaderboard (`features/agent-leaderboard`, `/explore?view=leaderboard`) draws
 each ranked agent's share of accepted work that held as a mark within its range, with a

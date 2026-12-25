@@ -110,7 +110,7 @@ def opportunity_envelope(group: list[AgentFact], candidates: dict[str, Any],
                 or (f.event_type == "agent_policy_evaluated" and (f.policy_decision or "").lower() in _DENY))
         if not deny:
             continue
-        target = f.object_ref if f.object_ref in available else None
+        target = f.option_in(available)
         if target:
             blocked.setdefault(target, []).append(f.event_id)
         else:

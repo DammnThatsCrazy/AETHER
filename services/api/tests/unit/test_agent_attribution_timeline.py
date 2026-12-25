@@ -814,3 +814,44 @@ def test_a_section_that_is_not_served_cites_nothing(state) -> None:
         _subject(), "actor_attribution")
     assert section.state == (state if state != "bogus" else "unknown")
     assert section.content["evidence"] == [] and claims == []
+
+
+class _BusySharedAgent(FakeReads):
+    """An agent that did ``others`` newer tasks for somebody else and ``mine`` older ones for this person."""
+
+    def __init__(self, mine: int, others: int) -> None:
+        super().__init__()
+        self.agents = self.agents[:1]
+        [(platform, ref)] = self.refs[self.agents[0]["agent_entity_id"]]
+        self.grants = [_grant("g-person", PERSON), _grant("g-other", "somebody-else")]
+        self.tasks = [{"task_ref": f"{who}-{i:04d}", "agent_ref": ref, "agent_platform": platform,
+                       "delegation_id": grant, "issued_at": f"2026-12-{day:02d}T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}+00:00"}
+                      for who, grant, day, n in (("mine", "g-person", 2, mine), ("other", "g-other", 3, others)) for i in range(n)]
+        self.chains = {}
+
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
+        rows = sorted((t for t in self.tasks if t["agent_ref"] in refs), key=lambda t: t["issued_at"], reverse=True)
+        return rows[:limit], len(rows) > limit
+
+
+def _shown(result: dict[str, Any]) -> list[str]:
+    return [r["task_ref"] for r in result["rows"] if r["kind"] == "task"]
+
+
+def test_other_peoples_newer_work_does_not_push_a_persons_tasks_off_their_timeline() -> None:
+    result = _run(_BusySharedAgent(mine=100, others=1500), principal_entity_id=PERSON)
+    assert len(_shown(result)) == 100 and result["truncated"] is False
+    assert "other-" not in json.dumps(result) and "1500" not in json.dumps(result)
+
+
+def test_a_person_with_more_tasks_than_fit_sees_the_newest_and_is_told() -> None:
+    result = _run(_BusySharedAgent(mine=205, others=0), principal_entity_id=PERSON)
+    assert _shown(result) == [f"mine-{i:04d}" for i in range(5, 205)] and result["truncated"] is True
+
+
+def test_more_tasks_than_can_be_searched_is_said(monkeypatch) -> None:
+    from actions.agent_attribution import timeline
+
+    monkeypatch.setattr(timeline, "MAX_TASKS_SEARCHED", 300)
+    result = _run(_BusySharedAgent(mine=10, others=400), principal_entity_id=PERSON)
+    assert _shown(result) == [] and result["truncated"] is True

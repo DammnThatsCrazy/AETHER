@@ -169,7 +169,7 @@ vi.mock('@aether/ui', async (importOriginal) => {
 });
 
 function renderSidebar() {
-  return render(
+  return renderWithAuth(
     <ThemeProvider>
       <ToastProvider>
         <MemoryRouter>
@@ -199,9 +199,10 @@ describe('Kyber ingestion control plane', () => {
     expect(screen.getByRole('link', { name: 'Data coming in' })).toHaveAttribute('href', '/ingestion-ops');
   });
 
-  it('hides Ingestion Ops from the sidebar when enableIngestionOps is off', () => {
+  it('hides Ingestion Ops from the sidebar when enableIngestionOps is off', async () => {
     state.showNav = false;
     renderSidebar();
+    await screen.findByRole('link', { name: 'Fleet health' });
     expect(screen.queryByRole('link', { name: 'Data coming in' })).toBeNull();
   });
 

@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
-  "services/api/main.py": "sha256:b9ddbdbad70b0b71b9c0d37815b672a37975b091c4faa325dd42136eb919227c"
+  "services/api/config/settings.py": "sha256:afd86511fe27536280433592f8176e63e398f7cf8074690844962c321a1913f1"
+  "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:31878cb598c9a9cd45f90806326c761b0d606dfaee5111e62896da0fdc6e9b84"
+  "services/api/workers/runtime/roles.py": "sha256:538965cd659e98a849330039622da2132e1193d2fee4bbfc29eeb8d603fbfdb8"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"
-  "services/api/workers/runtime/specs.py": "sha256:ed8ccbd8853520f99f09e4817745bac57e71e416ab6643fe1c21562c9a3a17be"
+  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
 ---
 
 # Backend Execution Model
@@ -280,12 +280,28 @@ depending on an operator manually draining a queue:
   makes a repeat harmless.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
-  as a stored behavior snapshot, compares the two latest stored windows for
+  as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks
+  back 31 days and reports how many still wait), reads the 3 stored days before it
+  again and stores those whose facts changed since, compares the two latest stored windows for
   drift, and persists a deterministic Risk360 assessment when the behavior
   evidence yields signals. Derived, rebuildable writes only; one failing agent
   never stops a pass. Not `required`: a stalled pass leaves the last snapshots. Each
   pass also expires open `agent_continuity_candidate` review items not reported
   for `AETHER_AGENT_CONTINUITY_REVIEW_EXPIRY_DAYS` (default 30, `0` disables).
+- **`agent_correlation_repair`** (`maintenance`, `AGENT_CORRELATION_ENABLED`,
+  default on) — every 15 minutes, finishes cross-source correlation that stopped
+  part way, with no second delivery: a proven link whose graph write failed, and
+  a record saved but never joined. A failing link waits longer each time and is
+  set aside as `dead_letter` after 12 tries. A link whose record was erased is
+  closed, not written. Records wait while the role has no
+  `AGENT_CORRELATION_TOKEN_KEYS`, because joining without them loses the task.
+  A pass reads at most 1,000 rows per queue and the next one goes on below them,
+  so rows that keep failing never hide older ones.
+- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS`, empty
+  by default) — once a day, reads the public description of each named Hugging
+  Face model, one per second, into `observed_model_history`. It reads no weights
+  and makes no model selectable. A model that cannot be read keeps its last
+  good record.
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs
 and continues rather than killing the supervised loop). The `/v1/ready`

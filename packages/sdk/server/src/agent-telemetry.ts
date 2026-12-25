@@ -102,6 +102,15 @@ const FORBIDDEN_IDENTITY_KEYS = ['canonical_entity_id', 'canonicalEntityId'];
 
 const REQUIRED_STRING_FIELDS = ['deploymentId', 'agentId'] as const;
 
+/** Whom the work is for, and the permission used, by reference. Never a name or an address. */
+export interface AssignmentRefs {
+  principalId?: string;
+  delegationId?: string;
+}
+
+export type ChoiceReason =
+  | 'cheapest' | 'cost' | 'failed' | 'instructed' | 'missing_capability' | 'not_permitted' | 'quality' | 'slow';
+
 /**
  * Validate an AgentDeploymentContext against the shared contract enums.
  * Throws with a descriptive message on the first invalid field.
@@ -499,8 +508,14 @@ export class AgentTelemetryClient extends AetherServerSDK {
     this.track({ type: `agent_objective_${status}` as EventType, properties: { ...props } });
   }
 
-  /** Observe one step of a decision: opened, candidates, selection, closure. */
-  decision(params: {
+  /**
+   * Observe one step of a decision: opened, candidates, selection, closure.
+   *
+   * Say who selected and on what basis only when you know it: a default that must be
+   * used is never `discretionary`. Without these fields the decision is still read,
+   * and the rates that need them are withheld.
+   */
+  decision(params: AssignmentRefs & {
     decisionId: string;
     phase: 'started' | 'candidate_considered' | 'candidate_rejected' | 'action_selected' | 'completed';
     objectiveId?: string;
@@ -512,17 +527,34 @@ export class AgentTelemetryClient extends AetherServerSDK {
     actionType?: string;
     recommendedBy?: string;
     candidateSetComplete?: boolean;
+    /** On a candidate: the offer it was shown with, and whether somebody paid for its place. */
+    offerId?: string;
+    offerVersion?: string;
+    sponsored?: boolean;
+    /** On a candidate: what a check found before the choice, and a reference to that check. */
+    eligibility?: 'eligible' | 'ineligible';
+    eligibilityRef?: string;
+    /** On the selection, or on the end of a decision that selected nothing. */
+    selectionActor?: 'agent' | 'host' | 'policy' | 'person';
+    routeBasis?: 'discretionary' | 'default' | 'required' | 'only_option' | 'fallback';
+    defaultOwner?: 'host' | 'tenant' | 'provider' | 'person';
+    /** Why this option, or with `replacesCandidateId` why the other one was left. */
+    reasonCode?: ChoiceReason;
+    /** On a selection that takes the place of an earlier one. */
+    replacesCandidateId?: string;
+    /** On the end: until when the source went on watching what became of it (ISO 8601). */
+    followUpThrough?: string;
     outcome?: string;
     runId?: string;
     taskId?: string;
   }): void {
-    const { phase, ...props } = params;
+    const { phase, principalId, ...props } = params;
     assertDecimalString(props.amount);
     const type = (
       phase === 'started' || phase === 'completed' ? `agent_decision_${phase}`
         : phase === 'action_selected' ? 'agent_action_selected' : `agent_${phase}`
     ) as EventType;
-    this.track({ type, properties: { ...props } });
+    this.track({ type, properties: { ...props }, ...onBehalfOf(principalId) });
   }
 
   /** Observe an authorization request or its source-reported answer. */
@@ -544,6 +576,8 @@ export class AgentTelemetryClient extends AetherServerSDK {
     toolName: string;
     fromToolName?: string;
     attempt?: number;
+    /** Why the tool was left. Not for a retry, which leaves nothing. */
+    reasonCode?: ChoiceReason;
     runId?: string;
     taskId?: string;
     decisionId?: string;
@@ -553,9 +587,12 @@ export class AgentTelemetryClient extends AetherServerSDK {
   }
 
   /** Observe execution of a selected action (observation only). */
-  execution(params: {
+  execution(params: AssignmentRefs & {
     status: 'started' | 'succeeded' | 'failed' | 'aborted';
     decisionId?: string;
+    /** The option that ran, by the name it had in the decision. */
+    candidateId?: string;
+    /** Who confirmed the result. The agent itself does not count. */
     actionType?: string;
     actionId?: string;
     resourceRef?: string;
@@ -564,17 +601,19 @@ export class AgentTelemetryClient extends AetherServerSDK {
     runId?: string;
     taskId?: string;
   }): void {
-    const { status, ...props } = params;
-    this.track({ type: `agent_execution_${status}` as EventType, properties: { ...props } });
+    const { status, principalId, ...props } = params;
+    this.track({ type: `agent_execution_${status}` as EventType, properties: { ...props }, ...onBehalfOf(principalId) });
   }
 
   /** Observe a quote, price evaluation or transaction step. Amounts are decimal strings. */
-  economic(params: {
+  economic(params: AssignmentRefs & {
     kind: 'quote_received' | 'price_evaluated' | 'transaction_initiated' | 'transaction_authorized'
       | 'transaction_settled' | 'transaction_failed';
     amount?: string;
     currency?: string;
     decisionId?: string;
+    candidateId?: string;
+    verifiedBy?: string;
     objectType?: string;
     objectId?: string;
     resourceRef?: string;
@@ -582,9 +621,9 @@ export class AgentTelemetryClient extends AetherServerSDK {
     fundingActorId?: string;
     runId?: string;
   }): void {
-    const { kind, ...props } = params;
+    const { kind, principalId, ...props } = params;
     assertDecimalString(props.amount);
-    this.track({ type: `agent_${kind}` as EventType, properties: { ...props } });
+    this.track({ type: `agent_${kind}` as EventType, properties: { ...props }, ...onBehalfOf(principalId) });
   }
 
   /** Observe an information input by reference (never its content). */
@@ -622,6 +661,11 @@ export class AgentTelemetryClient extends AetherServerSDK {
   terminated(params: { runId?: string; reason?: string } = {}): void {
     this.track({ type: 'agent_terminated', properties: { ...params } });
   }
+}
+
+/** The intake reads whom the work is for from the context, and never from the properties. */
+function onBehalfOf(principalId: string | undefined): Pick<ServerEvent, 'context'> {
+  return principalId ? { context: { beneficiaryActorId: principalId } } : {};
 }
 
 function assertDecimalString(amount: unknown): void {

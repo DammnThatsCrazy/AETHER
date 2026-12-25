@@ -286,6 +286,11 @@ built from `main` unless `STAGING_WAKE_HOLD` is `true` (see
 [Staging wake / sleep](../../../operations/STAGING-WAKE-SLEEP.md)). Neither variable should be
 enabled until the maintainer is ready for staging evidence.
 
+The agent-choice work adds one flag and one setting. `CHOICE360_ALERT_EMAILS_ENABLED`
+(default off) emails that an alert needs a look and is read only behind `CHOICE360_ENABLED`.
+`OBSERVED_MODELS_HUB_IDS` is a list, not a flag: empty, it starts no worker and makes no
+outside request.
+
 ## Classification
 
 Everything is `core`, `beta`, `experimental`, `internal`, `deprecated`,

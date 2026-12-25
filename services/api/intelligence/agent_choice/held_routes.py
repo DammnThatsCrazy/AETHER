@@ -1,6 +1,6 @@
 """Reads about what became of agents' work, mounted only behind ``CHOICE360_ENABLED``.
 
-``GET /v1/choice360/leaderboard`` (and ``/held``, the same answer), ``/rewind`` and ``/echoes`` need ``agent:manage`` and read the
+``GET /v1/choice360/leaderboard``, ``/rewind`` and ``/echoes`` need ``agent:manage`` and read the
 workspace's own tracked agents. ``GET /v1/choice360/leaderboard/sessions`` reads the signed-in
 person's own imported sessions, whose files do not say whether work was accepted. All only read.
 """
@@ -69,13 +69,6 @@ async def _held(request: Request, start: Optional[datetime], end: Optional[datet
 async def read_leaderboard(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
     read, ranked, returned = await _held(request, start, end)
     return _answer(read, {**ranked, **returned})
-
-
-@router.get("/held")
-async def read_held(request: Request, start: From = None, end: To = None) -> dict[str, Any]:
-    """The same answer as the leaderboard, with the ranking under ``board``."""
-    read, ranked, returned = await _held(request, start, end)
-    return _answer(read, {"board": ranked, **returned})
 
 
 @router.get("/leaderboard/sessions")

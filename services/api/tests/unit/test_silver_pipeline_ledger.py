@@ -148,3 +148,29 @@ async def test_one_failed_projector_keeps_the_row_in_flight(_isolated, monkeypat
     monkeypatch.setattr(dispatcher_module.SilverDispatcher, "project_with_outcome", partial)
     await workers.silver_fact_projector(_relay_event("ob-partial"))
     assert not _isolated["ob-partial"]["silver_projected_at"]
+
+
+@pytest.mark.parametrize("event_type", ["agent_execution_started", "commerce.order.created"])
+async def test_a_fact_that_could_not_be_stored_leaves_the_row_in_flight(_isolated, monkeypatch, event_type):
+    """The writer logs a failed write and carries on, so the projector has to ask it what failed."""
+    from ingestion.ingestion import workers
+    from ingestion.silver.writer import SilverFactWriter
+
+    _row(_isolated, "ob-lost", "t-proj", datetime.now(timezone.utc))
+
+    async def refuse(self, table, rows):
+        raise ValueError("cannot store")
+
+    monkeypatch.setattr(SilverFactWriter, "_persist_generic", refuse)
+    event = _relay_event("ob-lost", event_type)
+    event.payload["properties"] = {"agentId": "bot", "taskId": "x"}
+    if event_type.startswith("commerce"):
+        from ingestion.silver.projectors.base import ProjectionResult
+        from ingestion.silver.projectors.provider_commerce_order_projector import ProviderCommerceOrderProjector
+
+        monkeypatch.setattr(ProviderCommerceOrderProjector, "project",
+                            lambda self, payload: ProjectionResult("silver_revenue_facts", [{"tenant_id": "t-proj"}]))
+        assert await workers._project_provider_commerce_order(event) is False
+        return
+    await workers.silver_fact_projector(event)
+    assert _isolated["ob-lost"]["silver_projected_at"] is None

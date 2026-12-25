@@ -111,6 +111,30 @@
         "influence": {"$ref": "#/$defs/influence"}
       }
     },
+    "possible_parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from_subject", "exposure_id", "channel", "predicate", "exposures", "lag_seconds", "on_path"],
+      "properties": {
+        "from_subject": {"type": "string"},
+        "exposure_id": {"type": "string"},
+        "channel": {"$ref": "#/$defs/channel"},
+        "predicate": {"type": "string"},
+        "exposures": {"type": "integer", "minimum": 1},
+        "lag_seconds": {"type": "integer", "minimum": 0},
+        "on_path": {"type": "boolean"}
+      }
+    },
+    "exposed_adopter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject_id", "parents", "parents_total"],
+      "properties": {
+        "subject_id": {"type": "string"},
+        "parents": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/$defs/possible_parent"}},
+        "parents_total": {"type": "integer", "minimum": 1}
+      }
+    },
     "metrics": {
       "type": "object",
       "additionalProperties": false,
@@ -192,7 +216,11 @@
         "baseline": {"$ref": "#/$defs/baseline"},
         "coordination": {"$ref": "#/$defs/coordination"},
         "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}},
-        "adopters": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/adoption"}}
+        "adopters": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/adoption"}},
+        "exposed_by": {
+          "description": "Every earlier adopter each one could have observed. Absent on runs saved before 1.2.0.",
+          "type": "array", "items": {"$ref": "#/$defs/exposed_adopter"}
+        }
       }
     }
   }

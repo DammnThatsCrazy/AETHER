@@ -105,7 +105,10 @@ def works(facts: list[AgentFact], start: Optional[str], end: Optional[str], *, e
         return []
     facts = sorted((f for f in facts if f.agent_ref), key=fact_order)
     at = {f.event_id: coerce_utc_lenient(f.occurred_at) for f in facts}
-    known_until = coerce_utc_lenient(as_of) or max((moment for moment in at.values() if moment), default=last)
+    asked = coerce_utc_lenient(as_of)
+    if asked is not None:               # the record as it stood then
+        facts = [f for f in facts if (at[f.event_id] or asked) <= asked]
+    known_until = asked or max((moment for moment in at.values() if moment), default=last)
     tasks, doubts = place(facts)
     made: list[Work] = []
     for task in tasks:

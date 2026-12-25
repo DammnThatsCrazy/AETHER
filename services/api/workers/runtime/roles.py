@@ -193,6 +193,9 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             "x402_recheck",
             # Agent behavior snapshots + Risk360 evidence: one periodic loop.
             "agent_behavior_jobs",
+            # Finishes cross-source links that an outage left half written.
+            "agent_correlation_repair",
+            "observed_model_refresh",
             # Kyber workforce directory reconciliation. A single periodic loop,
             # so it rides the existing maintenance role rather than justifying a
             # dedicated runtime role and the deploy-profile/compose/Terraform

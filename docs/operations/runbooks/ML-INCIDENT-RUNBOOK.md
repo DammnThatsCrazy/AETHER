@@ -11,7 +11,7 @@ source_files: [services/ml/serving/src/api.py, services/ml/common/artifact_regis
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "infra/observability/prometheus/alert_rules.yml": "sha256:f2cfbdf31b131b0bba40749e98461b70b07c89e8cb1e8c2f409ee7fd66febebf"
+  "infra/observability/prometheus/alert_rules.yml": "sha256:3496094e4d2d84d908afc913b04f1cbca7af2d33c289cf0554f06790715550ca"
   "services/ml/common/artifact_registry.py": "sha256:5c20f5bd0fdd0d98c8ded43a5e1b470372097d252f3646187840550c8926ea83"
   "services/ml/monitoring/monitor.py": "sha256:dead8fcf2862488278dbfdff89a84a90d068dcc38d5ed750a3d103372589cd08"
   "services/ml/serving/src/api.py": "sha256:6f4245be3d28dd75a1ba1495252ec6418cd66e28b13d7f2de9c1e26fe6443147"

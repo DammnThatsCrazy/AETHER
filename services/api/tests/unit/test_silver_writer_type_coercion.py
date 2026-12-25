@@ -37,7 +37,7 @@ from ingestion.silver.writer import SilverFactWriter
 _SILVER_COMMON = {
     "fact_id": "uuid",
     "tenant_id": "text",
-    "source_event_id": "uuid",
+    "source_event_id": "text",
     "source_event_type": "text",
     "actor_id": "text",
     "user_id": "text",

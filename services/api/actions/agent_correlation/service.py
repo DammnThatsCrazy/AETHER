@@ -86,6 +86,8 @@ class CorrelationService:
         resolver: Optional[BindingResolver] = None,
     ) -> None:
         self.keyring = keyring
+        #: Where the next repair pass goes on, per queue (:mod:`actions.agent_correlation.repair`).
+        self.repair_positions: dict[str, tuple[str, str]] = {}
         self.observations = observations or CorrelationObservationRepository()
         self.keys = keys or CorrelationKeyIndexRepository()
         self.verdicts = verdicts or CorrelationVerdictRepository()

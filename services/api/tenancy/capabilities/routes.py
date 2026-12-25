@@ -74,6 +74,7 @@ def _feature_flags(settings, tenant_id: str = "") -> dict[str, bool]:
         "pattern_discovery_enabled": settings.pattern_discovery.enabled,
         "ai_visibility_enabled": settings.ai_visibility.enabled,
         "ai_visibility_probes_enabled": settings.ai_visibility.enabled and settings.ai_visibility.probes_enabled,
+        "choice360_enabled": settings.choice360.enabled,
         "work_evidence_enabled": settings.work_evidence.enabled,
         "work_evidence_marketplace_enabled": settings.work_evidence.enabled and settings.work_evidence.marketplace_enabled,
         # Needs the flag and this tenant on the allowlist; always false for an operator's own read.

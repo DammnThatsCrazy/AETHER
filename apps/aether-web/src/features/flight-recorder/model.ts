@@ -198,7 +198,7 @@ export function moments(arrivals: Run['knowledge']['arrivals']) {
   ];
 }
 
-const PRODUCTS: Record<string, string> = { claude_code: 'Claude Code' };
+const PRODUCTS: Record<string, string> = { claude_code: 'Claude Code', codex: 'Codex' };
 
 export const productName = (product: string) => PRODUCTS[product] ?? product;
 
