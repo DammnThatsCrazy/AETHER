@@ -479,7 +479,7 @@ class WorkEvidenceService:
                 base_minutes.append(timing["active_minutes"])
         costs = await self.costs.list_all(tenant_id)
         case_of = {row["attempt_id"]: row["case_id"] for row in await self.attempts.list_all(tenant_id)}
-        history = case_history(await self.events.list_all(tenant_id), [v for found in reviews.values() for v in found], case_of)
+        history = case_history(await self.events.list_all(tenant_id), [v for found in reviews.values() for v in found], case_of, as_of=known)
         kept = durable_acceptance([r["case_id"] for r in agent], history, as_of=known)
         return {
             **scorecard(summaries, costs=costs, baseline_minutes=base_minutes,

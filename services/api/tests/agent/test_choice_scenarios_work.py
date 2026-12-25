@@ -9,7 +9,7 @@ from intelligence.agent_choice.corrections import corrections
 from intelligence.agent_choice.exposure import exposure
 from intelligence.agent_choice.held import works
 from intelligence.agent_choice.standing import standing
-from intelligence.work_evidence.durable import durable_acceptance
+from intelligence.work_evidence.durable import case_history, durable_acceptance
 
 from .test_behavior_attribution import SAM_GRANT, fact
 
@@ -51,6 +51,17 @@ def test_s07_silence_is_not_proof_when_the_case_tool_stopped_reporting():
 def test_s07_a_reopening_after_the_seventh_day_does_not_change_day_seven():
     late = [reviewed()[0], {**reviewed()[1], "at": "2026-12-09T10:00:00Z"}]
     assert durable_acceptance(["c1"], late, as_of="2026-12-20T10:00:00Z")["cases"][0]["state"] == "held"
+
+
+def test_s07_a_later_word_of_the_case_tool_does_not_rewrite_an_earlier_day():
+    noted = {"attempt_id": "a1", "verdict": "accepted", "at": "2026-12-01T10:00:00Z", "verdict_id": "v1", "source": "annotated"}
+    tool = {"attempt_id": "a1", "verdict": "returned", "at": "2026-12-10T10:00:00Z", "verdict_id": "v2", "source": "case_tool"}
+
+    def on_day(day):
+        return durable_acceptance(["c1"], case_history([], [noted, tool], {"a1": "c1"}, as_of=day), as_of=day)["cases"][0]["state"]
+
+    assert on_day("2026-12-04T10:00:00Z") == "pending"
+    assert on_day("2026-12-11T10:00:00Z") == "open"       # from then on, only the case tool counts
 
 
 def test_s07_the_same_holds_for_work_that_agents_report():
@@ -112,6 +123,19 @@ def test_a_repeat_is_a_new_request_and_not_a_schedule_a_retry_or_a_helper():
     assert "sam" not in str(found) and "pat" not in str(found)
 
 
+def test_a_repeat_after_the_period_but_within_thirty_days_counts():
+    def ask(day, task):
+        return on(day, task, "agent_task_started", run=task, task_ref=task, principal_id="sam", attributes={"taskType": "refund"})
+
+    def found(second, as_of="2027-01-20T00:00:00Z"):
+        out = standing([ask(0, "p1"), ask(second, "p2")], FROM, "2026-12-15T00:00:00Z", as_of=as_of)["repeat"]
+        return out["numerator"], out["denominator"], out["excluded"]
+
+    assert found(10) == (1, 1, {})
+    assert found(31) == (0, 1, {})
+    assert found(10, as_of="2026-12-16T00:00:00Z") == (0, 0, {"follow_up_not_over": 1})   # not known yet on that day
+
+
 # ── S12: a correction ────────────────────────────────────────────────────────
 
 def met(agent, day, version, level, **extra):
@@ -142,6 +166,21 @@ def test_s12_later_use_of_the_old_version_is_shown_and_of_the_new_one_is_reach()
     assert (again["reach"]["numerator"], again["reach"]["denominator"]) == (0, 1)
     moved = corrections([*corrected(), met("a", 3, "2", "used")], FROM, TO)["sources"][0]
     assert (moved["reach"]["numerator"], moved["reach"]["denominator"]) == (1, 1)
+
+
+def test_s12_a_task_id_used_again_in_another_run_is_other_work():
+    def used(day, version, run, **more):
+        return dataclasses.replace(met("a", day, version, "used"), run_id=run, **more)
+
+    first, fix = used(0, "1", "r1"), corrected()[-1]
+    apart = corrections([first, fix, used(3, "2", "r2")], FROM, TO)["sources"][0]["reach"]
+    assert (apart["numerator"], apart["denominator"], apart["excluded"]) == (0, 0, {"no_follow_up": 1})
+    helper = corrections([first, fix, used(3, "2", "r2", parent_run_id="r1")], FROM, TO)["sources"][0]["reach"]
+    assert (helper["numerator"], helper["denominator"]) == (1, 1)
+    placed = corrections([dataclasses.replace(first, deployment_id="d1"), fix, used(3, "2", "r1", deployment_id="d2")], FROM, TO)
+    assert placed["sources"][0]["reach"]["denominator"] == 0
+    bare = corrections([dataclasses.replace(first, deployment_id="d1"), fix, used(3, "2", None, deployment_id=None)], FROM, TO)["sources"][0]["reach"]
+    assert (bare["numerator"], bare["denominator"]) == (1, 1)      # it names no run, and only one fits
 
 
 def test_s12_a_source_whose_name_could_hold_text_is_counted_and_not_shown():

@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:8f25faa53d8c2da7bcc7b38eae918e862c57dd01b7f3ba8074a8e9bea2d37635"
+  "services/api/actions/": "sha256:fb3bf835b2d71314c62abb90060fcc839dc75c1effd1eb719cf092c8250976ad"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:b3a40fed252f16a26524cf7596fd0a56e3ece35be3e481abab87e00ed041838a"
   "services/api/identity/": "sha256:18a23cf036a4bbf27cd4718000143e46a9a69026c2de7efd7b6eaecd0968cf2a"
   "services/api/ingestion/": "sha256:c220c3b8ad4adb0574c4a4be5a36280cc17ab99457613a87a148203ee77071d6"
-  "services/api/intelligence/": "sha256:d53fc99ca88834e1de83fd6d01a44e643df830282b70d9c349e583b6de1a8805"
+  "services/api/intelligence/": "sha256:c4ec4c9e50c8a635f77a2734cabfe6d6df097562a0a91804dbd05ba7094d8d17"
   "services/api/journeys/": "sha256:a48a80244248bd5721cd0cbd7411fd53219f70c4a02d165ede0959b7d5650866"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
