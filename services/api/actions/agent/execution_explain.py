@@ -52,6 +52,15 @@ _ATTEMPT_FIELDS = (
     "model_version",
     "compute_site",
     "routing_reason",
+    "wire_protocol",
+    "endpoint",
+    "provider_response_id",
+    "finish_reason",
+    "artifact_digest",
+    "artifact_format",
+    "quantization",
+    "adapter_digests",
+    "artifact_loaded_at",
     "status",
 )
 _CLIENT_REPORTED_FIELDS = (
@@ -94,6 +103,8 @@ class ExplainSources(Protocol):
     async def delegation(self, tenant_id: str, delegation_id: str) -> Optional[dict]: ...
 
     async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict: ...
+
+    async def model_file(self, tenant_id: str, digest: str, at: datetime) -> dict: ...
 
 
 class RepositoryExplainSources:
@@ -154,6 +165,11 @@ class RepositoryExplainSources:
 
         return await ObservedModelRepository().lookup(provider, model, at=at, tenant_id=tenant_id)
 
+    async def model_file(self, tenant_id: str, digest: str, at: datetime) -> dict:
+        from intelligence.model_governance.observed_models import ObservedModelRepository
+
+        return await ObservedModelRepository().find_file(digest, at=at, tenant_id=tenant_id)
+
 
 def _graded(value: Any, grade: str) -> dict[str, Any]:
     return {"id": value, "grade": grade} if value else {"id": None, "grade": UNAVAILABLE}
@@ -194,23 +210,27 @@ class ExecutionExplainReader:
         Background only: an unreadable catalog says so on the call and leaves the
         run's state, gaps and costs as they were.
         """
-        wanted = {}
+        wanted, files = {}, {}
         for a in attempts:
             at = coerce_utc_lenient(a["observed_at"])
             if a["provider"] and a["model"] and at is not None:
                 wanted[a["invocation_id"]] = (a["provider"], a["model"], at)
+            if a["artifact_digest"] and at is not None:
+                files[a["invocation_id"]] = (a["artifact_digest"], at)
 
-        async def read(key: tuple[str, str, datetime]) -> dict[str, Any]:
+        async def read(key: tuple) -> dict[str, Any]:
+            source = self._sources.model_record if len(key) == 3 else self._sources.model_file
             try:
-                return await self._sources.model_record(tenant_id, *key)
+                return await source(tenant_id, *key)
             except Exception as exc:  # noqa: BLE001 - the catalog must never cost the run's story
                 logger.warning("model catalog unavailable: %s", type(exc).__name__)
                 return {"state": UNAVAILABLE}
 
-        keys = list(dict.fromkeys(wanted.values()))
+        keys = list(dict.fromkeys([*wanted.values(), *files.values()]))
         found = dict(zip(keys, await asyncio.gather(*(read(k) for k in keys))))
         for a in attempts:
             a["model_record"] = found.get(wanted.get(a["invocation_id"]))
+            a["model_file"] = found.get(files.get(a["invocation_id"]))
 
     async def explain(
         self, tenant_id: str, action_id: str, *, workflow_run_id: Optional[str] = None
@@ -379,6 +399,8 @@ class ExecutionExplainReader:
             grades: dict[str, str] = {}
             for field in _ATTEMPT_FIELDS:
                 value = (fact or report or {}).get(field)
+                if field == "model" and (fact or report or {}).get("model_evidence") == "requested":
+                    value = None  # the answer named no model; the one asked for is in requested_model
                 attempt[field] = value
                 grades[field] = UNAVAILABLE if value is None else OBSERVED if fact else DECLARED
             cost = None

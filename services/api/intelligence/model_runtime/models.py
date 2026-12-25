@@ -52,15 +52,20 @@ class ModelResponse(BaseModel, frozen=True):
     content: str
     #: The model the provider says answered, or the requested one when it named none.
     model: str
+    #: The model the provider names in its answer; ``None`` when it named none.
+    served_model: str | None = None
     #: The model asked for. Prices and limits are looked up by this name.
     requested_model: str | None = None
     #: The provider's own ID for the response.
     response_id: str | None = None
     #: Where the request went, without credentials or query.
     endpoint: str | None = None
+    #: The interface spoken there. It says nothing about who runs the endpoint.
+    wire_protocol: str | None = None
     provider: ModelProvider
     usage: TokenUsage
     latency_ms: float
+    #: Why the answer ended, in the provider's own word; ``None`` when it did not say.
     finish_reason: str | None = None
     raw: dict[str, object] = Field(default_factory=dict)  # provider-raw only
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_serializer
 
 ORIGIN_SCHEMA_VERSION = "1"
 ORIGIN_KINDS: tuple[str, ...] = ("initiation", "run", "model_invocation", "application_entry", "effect")
@@ -84,6 +84,9 @@ class RunRecord(_Record):
     handoff: Optional[Text] = None
 
 
+_LATER_FIELDS = frozenset({"provider", "wire_protocol", "endpoint", "provider_response_id", "finish_reason"})
+
+
 class ModelInvocationRecord(_Record):
     kind: Literal["model_invocation"]
     action_id: Text
@@ -94,6 +97,19 @@ class ModelInvocationRecord(_Record):
     runtime: Optional[Text] = None
     failover: tuple[Text, ...] = Field(default=(), max_length=8)
     retries: int = Field(default=0, ge=0, le=100)
+    #: Who runs the endpoint, the interface spoken to it, and what its own answer said.
+    provider: Optional[Text] = None
+    wire_protocol: Optional[Text] = None
+    endpoint: Optional[Text] = None
+    provider_response_id: Optional[Text] = None
+    finish_reason: Optional[Text] = None
+
+    @model_serializer(mode="wrap")
+    def _as_sent(self, handler):
+        """Leave the later fields out when they were not sent: a record from an older client then
+        keeps its digest, so sending it again is still the same record."""
+        body = handler(self)
+        return {name: value for name, value in body.items() if value is not None or name not in _LATER_FIELDS}
 
 
 class ApplicationEntryRecord(_Record):

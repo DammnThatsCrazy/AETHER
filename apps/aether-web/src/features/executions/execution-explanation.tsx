@@ -49,9 +49,18 @@ function listingSaid(record: ExplainAttempt['model_record']): string | null {
   return null;
 }
 
+function fileSaid(file: ExplainAttempt['model_file']): string | null {
+  if (file?.state === 'matched') return `${file.external_id} at revision ${file.revision ?? 'unknown'} lists this exact file (${file.file}).`;
+  if (file?.state === 'ambiguous') return 'Several listed models hold this exact file.';
+  if (file?.state === 'not_listed') return 'No listed model holds this file.';
+  if (file?.state === 'unavailable') return 'The listings could not be read.';
+  return null;
+}
+
 function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number }) {
   const g = attempt.grades;
   const listing = listingSaid(attempt.model_record);
+  const file = fileSaid(attempt.model_file);
   const cost = attempt.cost !== null ? `${attempt.cost} ${attempt.currency ?? ''}`.trim() : null;
   return (
     <li data-testid="explain-attempt" className="rounded border p-3 space-y-1">
@@ -60,9 +69,21 @@ function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number })
         {attempt.client_report !== 'none' ? <Badge size="sm">client report {attempt.client_report}</Badge> : null}
       </div>
       <Graded label="Requested model" value={attempt.requested_model} grade={g.requested_model} />
-      <Graded label="Served model" value={[attempt.provider, attempt.model].filter(Boolean).join(' / ') || null} grade={g.model} />
+      <Graded label="Served model" value={attempt.model ? [attempt.provider, attempt.model].filter(Boolean).join(' / ') : null} grade={g.model} />
       <Graded label="Version" value={attempt.model_version} grade={g.model_version} />
       {listing ? <p><strong>Model listing:</strong> {listing}</p> : null}
+      {attempt.artifact_digest ? (
+        <>
+          <Graded label="Loaded file" value={attempt.artifact_digest} grade={g.artifact_digest} />
+          {attempt.artifact_format || attempt.quantization
+            ? <p><strong>File type:</strong> {[attempt.artifact_format, attempt.quantization].filter(Boolean).join(', ')}</p> : null}
+          {attempt.adapter_digests?.length ? <p><strong>Adapters:</strong> {attempt.adapter_digests.join(', ')}</p> : null}
+          {file ? <p><strong>File listing:</strong> {file}</p> : null}
+        </>
+      ) : null}
+      {attempt.provider_response_id ? <Graded label="Provider's response ID" value={attempt.provider_response_id} grade={g.provider_response_id} /> : null}
+      {attempt.wire_protocol ? <Graded label="Interface" value={[attempt.wire_protocol, attempt.endpoint].filter(Boolean).join(' at ')} grade={g.wire_protocol} /> : null}
+      {attempt.finish_reason ? <Graded label="Ended because" value={attempt.finish_reason} grade={g.finish_reason} /> : null}
       <Graded label="Ran on" value={attempt.compute_site} grade={g.compute_site} />
       {attempt.executing_installation ? <InstallationLine label="Ran on device" value={attempt.executing_installation} /> : null}
       {attempt.retry_of_invocation_id ? <Graded label="Retry of" value={attempt.retry_of_invocation_id} grade={g.retry_of_invocation_id} /> : null}

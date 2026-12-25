@@ -144,8 +144,8 @@ def test_otel_genai_decodes_structured_values_when_content_is_opted_in():
     assert "refund ch_1?" not in json.dumps(otel_genai.map_spans(batch))
 
 
-def _call(span_id, *, op="chat", parent=None, inp=None, out=None, **attrs):
-    fields = {"gen_ai.operation.name": op, **{f"gen_ai.{k.replace('_', '.')}": v for k, v in attrs.items()}}
+def _call(span_id, *, op="chat", parent=None, inp=None, out=None, raw=None, **attrs):
+    fields = {**(raw or {}), "gen_ai.operation.name": op, **{f"gen_ai.{k.replace('_', '.')}": v for k, v in attrs.items()}}
     if inp is not None:
         fields["gen_ai.usage.input_tokens"] = inp
     if out is not None:
@@ -380,3 +380,52 @@ def test_routed_receipt_without_terms_cannot_fall_back_to_direct_settlement():
     receipt = interfaces.map_record("x402_v2", {"PAYMENT-RESPONSE": _b64(_delivery())})
     assert receipt["payment"]["route"]["state"] == "unselected"
     assert receipt["payment"]["settled"] is False and receipt["cost"] is None
+
+
+# ── What each call asked for, what answered, and the parts of its tokens (WO-66, WO-67) ─────────
+
+
+def _batched():
+    return [
+        _root(inp=30, out=9),
+        _call("c1", parent="root", inp=10, out=4, raw={
+            "gen_ai.request.model": "qwen-fast", "gen_ai.response.model": "qwen3-8b", "gen_ai.response.id": "r1",
+            "gen_ai.provider.name": "qwen.example", "gen_ai.response.finish_reasons": ["length"],
+            "gen_ai.usage.cache_read.input_tokens": 6, "gen_ai.usage.reasoning.output_tokens": 3}),
+        _call("c2", parent="root", inp=20, out=5, raw={
+            "gen_ai.request.model": "qwen-fast", "gen_ai.response.id": "r2", "gen_ai.usage.cache_read.input_tokens": 0}),
+        _call("e1", op="embeddings", parent="root", inp=7),
+    ]
+
+
+def test_each_batched_call_keeps_both_names_and_its_own_response():
+    out = otel_genai.map_spans({"spans": _batched()})
+    first, second, embedding = out["calls"]
+    assert (first["requested_model"], first["returned_model"], first["response_id"], first["provider"]) == (
+        "qwen-fast", "qwen3-8b", "r1", "qwen.example")
+    assert first["finish_reasons"] == ["length"]
+    # An answer that names no model leaves it open.
+    assert (second["requested_model"], second["returned_model"]) == ("qwen-fast", None)
+    assert embedding["operation"] == "embeddings"
+
+
+def test_token_parts_have_their_own_totals_and_are_not_added_again():
+    cost = _tokens(*_batched())
+    assert (cost["input_tokens"], cost["output_tokens"], cost["amount"]) == (37, 9, "46")
+    # Cached and reasoning tokens are part of the input and output above.
+    assert cost["parts"] == {"cache_read_input_tokens": 6, "cache_creation_input_tokens": None, "reasoning_output_tokens": 3}
+    assert cost["by_operation"] == {"chat": {"calls": 2, "input_tokens": 30, "output_tokens": 9},
+                                    "embeddings": {"calls": 1, "input_tokens": 7, "output_tokens": None}}
+
+
+def test_batched_calls_sent_again_change_no_total():
+    once, again = _tokens(*_batched()), _tokens(*_batched(), *_batched())
+    assert once == again
+    assert len(otel_genai.map_spans({"spans": [*_batched(), *_batched()]})["calls"]) == 3
+
+
+def test_a_genuine_retry_is_its_own_call():
+    spans = [_root(), _call("t1", parent="root", inp=10, raw={"gen_ai.response.id": "r1", "error.type": "timeout"}),
+             _call("t2", parent="root", inp=10, raw={"gen_ai.response.id": "r2"})]
+    out = otel_genai.map_spans({"spans": spans})
+    assert [c["failed"] for c in out["calls"]] == [True, False] and out["costs"][0]["input_tokens"] == 20

@@ -1642,6 +1642,8 @@ class ObservedModelsConfig:
     sent to the Hub.
     """
     hub_ids: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("OBSERVED_MODELS_HUB_IDS")))
+    #: Vendors (``openai``, ``anthropic``) whose own model list is read once a day with the platform's key.
+    vendors: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("OBSERVED_MODELS_VENDORS")))
 
 
 @dataclass(frozen=True)

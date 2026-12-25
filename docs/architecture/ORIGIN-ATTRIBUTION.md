@@ -83,7 +83,7 @@ each linked to its parent by explicit `parent_refs`:
 |---|---|---|
 | `initiation` | Who or what started it: issuer, producer, `trigger_kind` (`human`, `schedule`, `event`, `agent`), optional account mapping or `claimed_user` | none |
 | `run` | Root, parent and child task; agent and role; an optional signed `child_ref` | `initiated_by`, `child_of` |
-| `model_invocation` | Requested and served model, revision, runtime, failover, retries | `invoked_in` |
+| `model_invocation` | Requested and served model, revision, runtime, failover, retries, and what the provider's answer said: provider, wire protocol, endpoint, response ID, end reason | `invoked_in` |
 | `application_entry` | Destination, protocol, `request_id`, status, authenticated caller, receipt | `entered_from` |
 | `effect` | Resource namespace, object, result, revision; whether an independent source reported it | `effect_of` |
 

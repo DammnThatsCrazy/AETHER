@@ -171,7 +171,7 @@ async def test_compatible_success_maps_response(monkeypatch):
     assert resp.content == "hello from compatible model"
     assert resp.provider == ModelProvider.OPENAI
     assert resp.usage == TokenUsage(input_tokens=12, output_tokens=8, total_tokens=20)
-    assert resp.finish_reason == "stop"
+    assert resp.finish_reason is None  # the reply did not say why it ended
     assert resp.raw == {}
     assert resp.latency_ms >= 0
 

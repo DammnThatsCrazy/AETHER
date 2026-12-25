@@ -103,13 +103,19 @@ async def select_cost(
     currency_mismatch = False
     card = None
     try:
-        card = await registry.get_active_card(
-            observed.provider,
-            observed.model,
-            region=observed.region,
-            at=observed.observed_at,
-            tenant_id=observed.tenant_id,
-        )
+        names = [observed.model]
+        # A provider answers with a dated name ("x-20251001") for the listed one ("x"). Another
+        # model altogether is never priced as the one that was asked for.
+        if observed.requested_model and observed.model.startswith(f"{observed.requested_model}-"):
+            names.append(observed.requested_model)
+        for name in names:
+            card = card or await registry.get_active_card(
+                observed.provider,
+                name,
+                region=observed.region,
+                at=observed.observed_at,
+                tenant_id=observed.tenant_id,
+            )
     except Exception:
         card = None
 

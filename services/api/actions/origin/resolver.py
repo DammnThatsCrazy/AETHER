@@ -211,6 +211,8 @@ class _Resolver:
             "served_model": _reported(rid, rec.get("served_model"), at),
             "requested_model": _reported(rid, rec.get("requested_model"), at),
             "runtime": _reported(rid, rec.get("runtime"), at),
+            **{name: _reported(rid, rec.get(name), at)
+               for name in ("provider", "wire_protocol", "endpoint", "provider_response_id", "finish_reason")},
         }
 
     async def grade_entry(self, row: dict) -> dict[str, OriginField]:

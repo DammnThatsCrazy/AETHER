@@ -254,9 +254,11 @@ class OpenAIModelProvider(BaseModelProvider):
         return ModelResponse(
             content=text,
             model=returned_text(body.get("model")) or model,
+            served_model=returned_text(body.get("model")),
             requested_model=model,
             response_id=returned_text(body.get("id")),
             endpoint=_endpoint(self.base_url),
+            wire_protocol="openai_chat_completions",
             provider=ModelProvider.OPENAI,
             usage=TokenUsage(
                 input_tokens=input_tokens,
@@ -264,6 +266,6 @@ class OpenAIModelProvider(BaseModelProvider):
                 total_tokens=input_tokens + output_tokens,
             ),
             latency_ms=latency_ms,
-            finish_reason="stop",
+            finish_reason=returned_text((choices[0] if choices else {}).get("finish_reason")),
             raw={},  # never secrets / never request content
         )

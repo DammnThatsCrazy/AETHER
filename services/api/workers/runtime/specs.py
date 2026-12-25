@@ -681,7 +681,7 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
         WorkerSpec(
             name="observed_model_refresh",
             factory=_observed_model_refresh,
-            enabled=lambda: bool(settings.observed_models.hub_ids),
+            enabled=lambda: bool(settings.observed_models.hub_ids or settings.observed_models.vendors),
         ),
         # Rights Authority retention DELETION EXECUTOR: the sweep that actually
         # deletes artifacts whose retention expiry has passed (before it, only

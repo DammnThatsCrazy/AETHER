@@ -28,10 +28,15 @@ from shared.temporal.instant import coerce_utc_lenient
 logger = get_logger("aether.observed_models")
 
 HUB = "huggingface"
+#: Vendors whose own model list can be read with the key the platform already uses.
+VENDORS = {"openai": ("https://api.openai.com/v1/models", "OPENAI_API_KEY"),
+           "anthropic": ("https://api.anthropic.com/v1/models?limit=1000", "ANTHROPIC_API_KEY")}
+#: Rows that say which model lists a file. A namespace that nobody can write as their own.
+_FILES = "file:sha256"
 _PLATFORM = "platform"
 _HUB_ID = re.compile(r"[\w.-]+/[\w.-]+")
 _HUB_FIELDS = ("sha", "author", "gated", "lastModified", "pipeline_tag", "cardData", "inferenceProviderMapping")
-_FACTS = ("revision", "author", "license", "gated", "task", "parents", "parent_relation", "modified_at")
+_FACTS = ("revision", "author", "license", "gated", "task", "parents", "parent_relation", "modified_at", "files")
 _PAGE = 500
 REFRESH_SECONDS = 86_400.0
 
@@ -47,6 +52,8 @@ class ObservedModel:
     parents: Optional[list[str]] = None
     parent_relation: Optional[str] = None
     modified_at: Optional[str] = None
+    #: ``[file name, "sha256:…"]`` of each weight file, when the source gives digests.
+    files: Optional[list[list[str]]] = None
     #: ``(provider, the provider's own name for it)``; ``None`` when the source did not say.
     hosted_as: Optional[list[tuple[str, str]]] = None
 
@@ -64,8 +71,11 @@ def from_hub(item: dict[str, Any]) -> ObservedModel:
     mapping = item.get("inferenceProviderMapping")
     if hosted is None and isinstance(mapping, dict):
         hosted = [{"provider": provider, **listing} for provider, listing in mapping.items()]
+    files = [[f["rfilename"], "sha256:" + f["lfs"]["sha256"]] for f in item.get("siblings") or []
+             if isinstance(f.get("lfs"), dict) and f["lfs"].get("sha256")]
     return ObservedModel(
         external_id=item["id"],
+        files=sorted(files) or None,
         revision=item.get("sha"),
         author=item.get("author"),
         license=item.get("license") or (_texts(card.get("license")) or [None])[0],
@@ -77,6 +87,19 @@ def from_hub(item: dict[str, Any]) -> ObservedModel:
         hosted_as=None if hosted is None else sorted(
             (h["provider"], h["providerId"]) for h in hosted if h.get("status") == "live" and h.get("providerId")),
     )
+
+
+def from_vendor_list(body: dict[str, Any]) -> list[ObservedModel]:
+    """A vendor's answer to ``GET /models``. It gives names and dates; the rest stays unknown."""
+    out = []
+    for item in body.get("data") or []:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
+            continue
+        created = item.get("created_at") or item.get("created")
+        if isinstance(created, (int, float)):
+            created = datetime.fromtimestamp(created, tz=timezone.utc).isoformat()
+        out.append(ObservedModel(external_id=item["id"], author=item.get("owned_by"), modified_at=created))
+    return out
 
 
 def _content(row: dict[str, Any]) -> str:
@@ -146,6 +169,8 @@ class ObservedModelRepository(BaseRepository):
             current = known.get((model.external_id, None))
             outcome = await self._write(owner, current, {**facts, "namespace": namespace, "removed": False}, at)
             out[outcome] += 1
+            if model.files and outcome != "out_of_date":
+                await self._record_files(owner, namespace, model, at)
             if hosted is not None and outcome != "out_of_date":
                 await self._record_hosting(owner, namespace, model.external_id, hosted, at)
         if complete:
@@ -154,6 +179,28 @@ class ObservedModelRepository(BaseRepository):
                 if target is None and external_id not in listed and not row["removed"]:
                     out[await self.remove(namespace, external_id, at=at, tenant_id=tenant_id)] += 1
         return out
+
+    async def _record_files(self, owner: str, namespace: str, model: ObservedModel, at: datetime) -> None:
+        """Which revision holds each file. It stays true after the model moves on, so it is never changed."""
+        for name, digest in model.files or []:
+            key = "\x1f".join([_FILES, owner, digest, namespace, model.external_id, model.revision or "", name])
+            await self.insert_if_absent(hashlib.sha256(key.encode()).hexdigest(), {
+                "tenant_id": owner, "namespace": _FILES, "external_id": digest, "file_namespace": namespace,
+                "file_model": model.external_id, "revision": model.revision, "file": name,
+                "valid_from": at.isoformat()}, owner)
+
+    async def find_file(self, digest: str, *, at: datetime, tenant_id: Optional[str] = None) -> dict[str, Any]:
+        """The model revision that lists this exact file; several are all named and none is chosen."""
+        at, nothing = _utc(at), {"namespace": None, "external_id": None, "revision": None, "file": None}
+        rows = [row for owner in dict.fromkeys((tenant_id or _PLATFORM, _PLATFORM))
+                for row in await self._all({"tenant_id": owner, "namespace": _FILES, "external_id": digest})
+                if coerce_utc_lenient(row["valid_from"]) <= at]
+        listed = {(r["file_namespace"], r["file_model"], r.get("revision")): r for r in rows}
+        named = [{"namespace": space, "external_id": model, "revision": revision, "file": row["file"]}
+                 for (space, model, revision), row in sorted(listed.items(), key=lambda kv: tuple(map(str, kv[0])))]
+        if len(named) == 1:
+            return {"state": "matched", **named[0], "also_listed_by": []}
+        return {"state": "ambiguous" if named else "not_listed", **nothing, "also_listed_by": named[:20]}
 
     async def _record_hosting(self, owner: str, namespace: str, model_id: str, hosted: list, at: datetime) -> None:
         names = {tuple(h) for h in hosted}
@@ -224,10 +271,51 @@ async def fetch_hub_model(model_id: str) -> Optional[dict[str, Any]]:
     async with httpx.AsyncClient(timeout=20, follow_redirects=True, max_redirects=3) as client:
         response = await client.get(f"https://huggingface.co/api/models/{model_id}",
                                     params=[("expand[]", field) for field in _HUB_FIELDS])
-    if response.status_code == 404:
-        return None
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        # The digests of the files come only with their own question.
+        files = await client.get(f"https://huggingface.co/api/models/{model_id}", params={"blobs": "true"})
+        files.raise_for_status()
+    return {**response.json(), "siblings": files.json().get("siblings")}
+
+
+async def fetch_vendor_list(vendor: str) -> dict[str, Any]:
+    """The names a vendor offers this platform's own key."""
+    import os
+
+    import httpx
+
+    url, variable = VENDORS[vendor]
+    key = os.getenv(variable, "")
+    if not key:
+        raise ValueError(f"{variable} is not set")
+    headers = {"x-api-key": key, "anthropic-version": "2023-06-01"} if vendor == "anthropic" else {
+        "Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(timeout=20) as client:
+        response = await client.get(url, headers=headers)
     response.raise_for_status()
     return response.json()
+
+
+async def refresh_vendors(vendors: Iterable[str], *, repo: Optional[ObservedModelRepository] = None,
+                          fetch: Callable[[str], Awaitable[dict]] = fetch_vendor_list,
+                          at: Optional[datetime] = None) -> dict[str, int]:
+    """Read each vendor's whole list; one that cannot be read keeps its last good one."""
+    repo, at = repo or ObservedModelRepository(), at or datetime.now(timezone.utc)
+    out = dict.fromkeys(("added", "changed", "unchanged", "out_of_date", "removed", "failed"), 0)
+    for vendor in dict.fromkeys(vendors):
+        try:
+            body = await fetch(vendor)
+            whole = not body.get("has_more")
+            for name, count in (await repo.record(from_vendor_list(body), namespace=vendor, at=at, complete=whole)).items():
+                out[name] += count
+        except Exception as exc:  # noqa: BLE001 - one vendor must not stop the others
+            logger.warning("the model list of %s could not be read: %s", vendor, type(exc).__name__)
+            out["failed"] += 1
+    for name, value in out.items():
+        metrics.gauge(f"observed_models_vendor_{name}", value)
+    return out
 
 
 async def refresh_hub(model_ids: Iterable[str], *, fetch: Callable[[str], Awaitable[Optional[dict]]] = fetch_hub_model,
@@ -268,6 +356,7 @@ async def run_observed_model_refresh_loop(interval_seconds: float = REFRESH_SECO
         try:
             if not paused("enrichment"):
                 logger.info("observed models: %s", await refresh_hub(settings.observed_models.hub_ids, pause=1.0))
+                logger.info("vendor model lists: %s", await refresh_vendors(settings.observed_models.vendors))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a loop must never die on one tick

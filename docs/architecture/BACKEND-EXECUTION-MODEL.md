@@ -297,11 +297,12 @@ depending on an operator manually draining a queue:
   `AGENT_CORRELATION_TOKEN_KEYS`, because joining without them loses the task.
   A pass reads at most 1,000 rows per queue and the next one goes on below them,
   so rows that keep failing never hide older ones.
-- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS`, empty
-  by default) — once a day, reads the public description of each named Hugging
+- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS` and
+  `OBSERVED_MODELS_VENDORS`, both empty by default) — once a day, reads the public description of each named Hugging
   Face model, one per second, into `observed_model_history`. It reads no weights
   and makes no model selectable. A model that cannot be read keeps its last
-  good record.
+  good record. It also reads the named vendors' own model lists; a whole list
+  closes the names it leaves out. A workspace's private list is never sent anywhere.
 - **`attribution_run_repair`** (`maintenance`,
   `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, default on) — every hour, finds
   conversions of the last seven days that still have no attribution run after 30

@@ -1142,7 +1142,9 @@ def create_app() -> FastAPI:
     # Workstream E runtime reads. Read-only and safe to mount always: each
     # source that is switched off is reported as unavailable, never guessed.
     from actions.agent.execution_explain_routes import router as runtime_reads_router
+    from intelligence.model_governance.observed_routes import router as observed_models_router
     app.include_router(runtime_reads_router)  # /v1/executions/{id}/explain, /v1/devices
+    app.include_router(observed_models_router)  # /v1/observed-models/{namespace}
 
     if ig.enable_commerce_layer:
         from value.commerce.routes import router as commerce_router
