@@ -84,7 +84,8 @@ activity. Done.
 - Measurement contract B: `GET /v1/intelligence/recommendations/{id}/lineage`
   lays a recommendation's loop out in the blueprint's eight layers, each stage
   with its claim and parents, and flags loops that break the order (see
-  DECISION-OUTCOME-INTELLIGENCE). The decision loop has no UI view of it yet.
+  DECISION-OUTCOME-INTELLIGENCE). The recommendation investigation in the
+  web app shows it layer by layer, with each order break on its stage.
 
 ## Still open from the first ledger
 - Geography P2: regional/economic/infrastructure/jurisdiction intelligence;

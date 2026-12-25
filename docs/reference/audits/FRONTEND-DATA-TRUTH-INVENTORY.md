@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:c7901de91edfa27678588fc6c0ef408264e81560aab06eebb3d8e847daf42f7e"
+  "apps/aether-web/": "sha256:8fbe892d1b61fa3a99d7cd903d87e07fd7abfc3865671dfd487343257f51fd7a"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:bc44376b2274884bc284f3efec12e9732f25492d7ddc1da153ea6027ea9de619"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -71,7 +71,11 @@ deployment view exposes explicit identity-binding status, and lists the
 deployment's authorized execution countries from the backend record, or "Not
 declared: execution place is not judged" when there are none. It lists the
 authorized operating hours the same way ("Not declared: execution time is not
-judged"). Run evidence presents
+judged"). The decision intelligence investigation renders a
+recommendation's lineage from the backend as sent: each stage keeps its
+observed, resolved, inferred, authorized or measured claim, an empty layer is
+shown as empty, a partial read is labelled partial, and a failed read is
+"Lineage unavailable", never an empty chain. Run evidence presents
 economic matches, canonical delegation resolution, event-time grant evaluation,
 and occurrence as separate states; source assertions are labelled, and an
 external action remains unverified without a server-owned receipt. The catalog

@@ -116,6 +116,15 @@ export function useRecommendationInvestigation(recommendationId: string) {
   });
 }
 
+export function useRecommendationLineage(recommendationId: string) {
+  return useQuery({
+    key: key('intelligence:recommendation-lineage', recommendationId),
+    fetcher: () => api.intelligence.recommendationLineage(recommendationId),
+    staleTime: STALE,
+    enabled: !!recommendationId,
+  });
+}
+
 export function useProfileRecommendations(entityId: string) {
   return useQuery({
     key: key('profile-recommendations', entityId),

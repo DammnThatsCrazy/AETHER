@@ -32,6 +32,7 @@ vi.mock('@aether-app/features/intelligence', () => ({
   }),
   usePlaybooks: () => ({ data: { items: [] }, isLoading: false, error: null, refetch: vi.fn() }),
   useRecommendationInvestigation: () => ({ data: null, isLoading: false, error: null }),
+  useRecommendationLineage: () => ({ data: null, isLoading: false, error: null }),
 }));
 
 vi.mock('@aether-app/lib/api/endpoints', () => ({

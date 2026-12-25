@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:1684662fdcb13f8c8444578b50969e93a35ab85c8e629db0735269465dff981a"
+  "apps/aether-web/src/": "sha256:17d849ed346ea63e9ff033ddd4b921380f34524eca70604b5547b0116ed686c2"
   "apps/kyber-web/src/": "sha256:c9957fbf63a5b7b9dca7d55fa1b2f98fcd6c35724784d972ce26636304ece21b"
   "packages/ui/core/src/": "sha256:ab4bb9fa55d09f9458284af8b3b23310136246722702f7ccbe7f365f12582b90"
 ---
@@ -548,7 +548,9 @@ Relationships card reads the capability-graph summary, the Risk card capability
 risk findings. Each section shows an explicit empty or unavailable state rather
 than illustrative data. The outcome ledger, decision intelligence feed,
 playbooks and model routing panels are not on Home; they live in Value's "Loop
-and decisions" section.
+and decisions" section. A recommendation's investigation there also shows its
+lineage (`GET /v1/intelligence/recommendations/{id}/lineage`, parsed with
+`recommendationLineageSchema`) layer by layer, keeping each stage's claim.
 Explore (Graph) opens on the Explore frame's network view, built from one graph
 read (the same hook and request key GraphPage uses): a toolbar with search, an
 object scope (`?entity=`), All / Human / Agent, hops (1–4 or all, active when

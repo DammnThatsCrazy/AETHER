@@ -149,6 +149,13 @@ read up to 100 rows and at most 25 cited events are resolved, with a probe
 past each; `completeness` names what was cut. The route only reads: it adds
 no facts and changes no record.
 
+The web app's recommendation investigation (Decision intelligence feed)
+shows the lineage under "Lineage: observed to measured": every layer in order,
+an empty layer as "Nothing recorded in this layer", each stage with its
+claim and how many stages it came from, each order break on the stage it
+names, and a partial-read notice when a collection was cut short. A failed
+read says the lineage is unavailable rather than showing an empty chain.
+
 ## Outcome Ledger
 
 The Outcome Ledger makes the loop commercially legible for tenants. It answers what was recommended, what was decided, what action was taken, what outcome happened, what value was created, whether confidence improved, and which loops are stale, incomplete, or failed. Ledger APIs are read-only and are derived from existing OODA repositories; they do not create a separate product layer.
