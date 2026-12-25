@@ -16,7 +16,16 @@ Requirements:
 ``current_delegation``      when an agent acts, an active delegation from the
                             principal to the agent covers this action on this
                             subject at evaluation time
+``human_inactive``          the person's own events (agent work excluded)
+                            were zero over the last 30 days, on a complete
+                            session read
+``routine_established``     the person has an established routine to compare
+                            against (``routine_profile``)
 =========================  =================================================
+
+Quiet hours for outreach are not checked here: no per-person quiet-hours
+preference exists yet (operator notification quiet hours are a separate,
+tenant setting).
 
 Unknown actions have no preset: only their data is judged.
 """
@@ -35,8 +44,9 @@ ACTION_PRESETS: dict[str, dict[str, Any]] = {
     },
     "retention_intervention": {
         "consequential": True,
-        "requirements": ("consent:marketing", "current_delegation"),
+        "requirements": ("human_inactive", "consent:marketing", "current_delegation"),
     },
+    "evaluate_behavioral_drift": {"consequential": True, "requirements": ("routine_established",)},
     "adjust_spend": {"consequential": True, "requirements": ("current_delegation",)},
     "flag_suspicious": {"consequential": False, "requirements": ()},
     "evaluate_profitability": {"consequential": False, "requirements": ()},
@@ -60,6 +70,8 @@ class RequirementProviders:
     timezone: Optional[Callable[[str, str], Awaitable[dict]]] = None
     consent: Optional[Callable[[str, str, str], Awaitable[bool]]] = None
     active_delegations: Optional[Callable[[str, str], Awaitable[list[dict]]]] = None
+    #: (tenant, subject) -> {"available", "complete", "person_events_30d", "routine_state"}
+    activity: Optional[Callable[[str, str], Awaitable[dict]]] = None
     extras: dict[str, Any] = field(default_factory=dict)
 
 
@@ -111,6 +123,21 @@ async def _check(
                 return {**out, "met": False, "reason": "consent_unavailable"}
             granted = await providers.consent(tenant_id, subject_id, purpose)
             return {**out, "met": bool(granted), "reason": None if granted else "consent_not_granted"}
+        if requirement in {"human_inactive", "routine_established"}:
+            if providers.activity is None:
+                return {**out, "met": False, "reason": "activity_unavailable"}
+            activity = await providers.activity(tenant_id, subject_id)
+            if not activity.get("available"):
+                return {**out, "met": False, "reason": activity.get("reason") or "activity_unavailable"}
+            if requirement == "routine_established":
+                state = activity.get("routine_state")
+                return {**out, "met": state == "established",
+                        "reason": None if state == "established" else f"routine_{state}"}
+            if not activity.get("complete"):
+                return {**out, "met": False, "reason": "activity_read_incomplete"}
+            events = activity.get("person_events_30d")
+            return {**out, "met": events == 0, "reason": None if events == 0 else "person_recently_active",
+                    "person_events_30d": events}
         if requirement == "current_delegation":
             if actor.kind != "agent":
                 return {**out, "met": True, "reason": "not_agent_actor"}
@@ -180,7 +207,32 @@ def default_providers() -> RequirementProviders:
 
         return await DelegationRepository().active_for(grantee, tenant_id)
 
-    return RequirementProviders(timezone=_timezone, consent=_consent, active_delegations=_delegations)
+    async def _activity(tenant_id: str, subject_id: str) -> dict:
+        from datetime import timedelta
+
+        from dependencies.providers import get_cache
+        from identity.profile.session_activity import (
+            ROUTINE_BASELINE_DAYS,
+            _instant,
+            person_event_weight,
+            read_entity_sessions,
+            routine_profile,
+        )
+        from repositories.repos import AnalyticsRepository
+
+        now = datetime.now(timezone.utc)
+        read = await read_entity_sessions(AnalyticsRepository(get_cache()), tenant_id, subject_id,
+                                          since=now - timedelta(days=ROUTINE_BASELINE_DAYS))
+        if not read.available:
+            return {"available": False, "reason": read.reason}
+        cutoff = now - timedelta(days=30)
+        person_events = sum(person_event_weight(r) for r in read.rows
+                            if (t := _instant(r.get("first_seen_at"))) is not None and t >= cutoff)
+        return {"available": True, "complete": not read.truncated, "person_events_30d": person_events,
+                "routine_state": routine_profile(read.rows, now=now)["state"]}
+
+    return RequirementProviders(timezone=_timezone, consent=_consent, active_delegations=_delegations,
+                                activity=_activity)
 
 
 __all__ = [

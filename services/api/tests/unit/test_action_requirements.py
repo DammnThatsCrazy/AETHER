@@ -25,7 +25,7 @@ def _grant(**over):
     return row
 
 
-def _providers(*, tz="known", consent=True, grants=None):
+def _providers(*, tz="known", consent=True, grants=None, activity=None):
     async def _tz(tenant_id, subject_id):
         return {"state": tz, "zone": "America/New_York" if tz == "known" else None}
 
@@ -35,7 +35,12 @@ def _providers(*, tz="known", consent=True, grants=None):
     async def _active(grantee, tenant_id):
         return list(grants or [])
 
-    return RequirementProviders(timezone=_tz, consent=_consent, active_delegations=_active)
+    async def _activity(tenant_id, subject_id):
+        return activity or {"available": True, "complete": True, "person_events_30d": 0,
+                            "routine_state": "established"}
+
+    return RequirementProviders(timezone=_tz, consent=_consent, active_delegations=_active,
+                                activity=_activity)
 
 
 AGENT = ActionActor(kind="agent", entity_id="agent-1", principal_entity_id="person-1")
@@ -138,3 +143,22 @@ async def test_route_makes_a_consequential_action_ineligible_when_prerequisites_
     out = await routes.post_experience360_frame_eligibility(body, request=None)
     assert out["eligible"] is False
     assert out["requirements"]["unmet"] == ["consent:marketing"]
+
+
+@pytest.mark.asyncio
+async def test_retention_needs_verified_human_inactivity():
+    assert (await _eval(action="retention_intervention", grants=[_grant(scope={"actions": ["*"]})]))["met"] is True
+    active = await _eval(action="retention_intervention", grants=[_grant(scope={"actions": ["*"]})],
+                         activity={"available": True, "complete": True, "person_events_30d": 4})
+    assert active["unmet"] == ["human_inactive"]
+    partial = await _eval(action="retention_intervention", grants=[_grant(scope={"actions": ["*"]})],
+                          activity={"available": True, "complete": False, "person_events_30d": 0})
+    [check] = [r for r in partial["requirements"] if r["requirement"] == "human_inactive"]
+    assert check["reason"] == "activity_read_incomplete"
+
+
+@pytest.mark.asyncio
+async def test_drift_needs_an_established_routine():
+    out = await _eval(action="evaluate_behavioral_drift",
+                      activity={"available": True, "complete": True, "routine_state": "insufficient_history"})
+    assert out["unmet"] == ["routine_established"]
