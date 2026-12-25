@@ -688,6 +688,11 @@ export const AGENT_CATALOG = {
             "minLength": 1,
             "maxLength": 256
           },
+          "used": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
           "from": {
             "type": "string",
             "format": "date-time",

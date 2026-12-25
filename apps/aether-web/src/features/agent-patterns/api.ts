@@ -39,6 +39,7 @@ const schemas = {
     ...base, dependencies_total: count, tasks: z.object({ all: count, known: count, unknown: count }),
     dependencies: z.array(z.object({
       kind: z.string(), name: z.string(), version: word, agents: count, share: rate, paths_total: count,
+      work: z.array(z.object({ agent: z.string(), task: word, run: word, at: z.string(), end: word })),
       paths: z.array(z.object({ from: z.string(), to: z.string(), state: z.enum(['both_sides', 'one_side']) })),
     })),
   }),

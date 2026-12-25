@@ -5818,14 +5818,14 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 
 #### Patterns
 
-`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only.
+`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only, and `used` keeps the `dependencies` whose name and version hold its words (`?used=glm-5 0711`) without changing the base of any rate.
 
 | `about` | What it answers |
 | --- | --- |
 | `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`) and fulfilled |
 | `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests on later days, never retries |
 | `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
-| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off |
+| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off. `work` lists the 20 newest tasks for each. A model has a `version` only when the agent reported one (`modelRevision` or `modelVersion`) |
 | `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
 
 - Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.

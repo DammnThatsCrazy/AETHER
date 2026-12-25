@@ -31,7 +31,7 @@ Usage:
   aether agents behavior show AGENT_REF [--json]
   aether agents decisions show AGENT_REF DECISION_ID [--json]
   aether agents choices show selection|instructions|corrections|dependencies|commitments
-                             [--option NAME] [--agent AGENT_REF] [--from TIME] [--to TIME] [--json]
+                             [--option NAME] [--agent AGENT_REF] [--used NAME] [--from TIME] [--to TIME] [--json]
   aether entities list [--entity-type TYPE] [--limit N] [--offset N] [--json]
   aether entities show ENTITY_ID [--json]
   aether entities neighborhood ENTITY_ID [--limit N] [--json]
@@ -1127,7 +1127,7 @@ async function main() {
   }
 
   if (area === 'agents' && command === 'choices' && subcommand === 'show') {
-    if (positionals.length !== 4 || Object.keys(options).some((key) => !['option', 'agent', 'from', 'to'].includes(key))) {
+    if (positionals.length !== 4 || Object.keys(options).some((key) => !['option', 'agent', 'used', 'from', 'to'].includes(key))) {
       throw new Error(`Unexpected arguments for agents choices show.\n\n${HELP}`);
     }
     const result = await invokeAccessOperation('agents.choices', { about: arg, ...options });
