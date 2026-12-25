@@ -148,9 +148,9 @@ WINDOW_FACT_MAX_PAGES = 20
 async def load_window_facts(
     tenant_id: str, agent_ref: str, window: tuple[str, str], *, analytics: Any = None,
 ) -> tuple[list[Any], bool]:
-    """Facts for one agent inside ``[start, end)``, paged newest-first until the
-    window is passed. ``truncated`` is true only when the page cap is reached
-    while rows inside or after the window remain unread."""
+    """Facts for one agent inside ``[start, end)``, paged newest-first from the
+    window's end until the window is passed. ``truncated`` is true only when the
+    page cap is reached while rows inside the window remain unread."""
     from intelligence.agent_behavior.facts import normalize_rows
     from shared.temporal.instant import coerce_utc_lenient
 
@@ -167,7 +167,7 @@ async def load_window_facts(
     for _ in range(WINDOW_FACT_MAX_PAGES):
         rows, cursor, more = await analytics.query_silver_page(
             SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": agent_ref},
-            limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor,
+            limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor, before=end,
         )
         passed_window = False
         for row in rows:
