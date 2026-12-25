@@ -31,7 +31,7 @@ source_hashes:
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
   "services/api/governance/diagnostics/routes.py": "sha256:bb2f2366e46d79164868bb2df1315e1c41d704f48f0ed4d04f4ceb68039a02b9"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/value/x402/": "sha256:f87d3e8ef6548db00b9f024818c4feac98df4ae7196837815d676abf671dcb54"
+  "services/api/value/x402/": "sha256:13bc5a2f04fd1bb030a372940808b7b8c1bab58067b161768d9dedb778d5282f"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/value/x402/settlement_observer.py": "sha256:d75557f80d3f4bde0f7104a189133c999c8972ce6435e80979f3a71e4497b089"
 ---
