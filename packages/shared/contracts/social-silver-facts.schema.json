@@ -187,7 +187,7 @@
         "community_ref": { "type": ["string", "null"] },
         "interaction_type": {
           "type": "string",
-          "enum": ["post", "reply", "mention", "quote", "repost", "share", "reaction", "like", "comment", "message_metadata", "collaboration", "invite", "join", "leave", "moderation_action"]
+          "enum": ["post", "reply", "mention", "quote", "repost", "share", "reaction", "like", "comment", "message_metadata", "collaboration", "invite", "join", "leave", "moderation_action", "view", "click"]
         },
         "occurred_at": { "type": "string", "format": "date-time" },
         "observed_at": { "type": "string", "format": "date-time" },

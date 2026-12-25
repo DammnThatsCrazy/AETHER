@@ -213,6 +213,20 @@ jobs:
       - name: Run real-stack provider rights revocation fence tests
         run: python -m pytest tests/prod_equivalent/test_real_stack_rights_revocation_fence.py -v -n0
 
+      # Each makes, migrates and drops a database of its own. Everywhere else they are skipped.
+      - name: Run repository tests on a migrated database
+        working-directory: ${{ env.BACKEND_DIR }}
+        env:
+          MIGRATION_TEST_ADMIN_DSN: postgresql://aether:aether_dev_password@localhost:5432/aether
+        run: >-
+          python -m pytest -v -n0
+          tests/repositories/test_on_conflict_targets_postgres.py
+          tests/repositories/test_delegations_table_migration.py
+          tests/social/test_content_evidence.py
+          tests/agent_correlation/test_batched_reads_postgres.py
+          tests/agent_correlation/test_work_lookup_postgres.py
+          tests/agent_correlation/test_path_evidence_postgres.py
+
       - name: Diagnostics on failure
         if: failure()
         working-directory: ${{ env.BACKEND_DIR }}

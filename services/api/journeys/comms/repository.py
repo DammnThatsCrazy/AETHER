@@ -200,7 +200,7 @@ class CommsFactsRepository:
                     f"""
                     INSERT INTO silver_comms_facts ({", ".join(cols)})
                     VALUES ({placeholders})
-                    ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                    ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                     """,
                     *values,
                 )

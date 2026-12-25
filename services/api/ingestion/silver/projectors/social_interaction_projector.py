@@ -54,6 +54,8 @@ _INTERACTION_TYPE = {
     "invite": "invite",
     "join": "join",
     "leave": "leave",
+    "view": "view",
+    "click": "click",
     "moderation_action": "moderation_action",
     # provider-native aliases
     "tweet": "post",
@@ -71,6 +73,8 @@ _INTERACTION_TYPE = {
     "fav": "like",
     "react": "reaction",
     "emote": "reaction",
+    "impression": "view",
+    "link_click": "click",
 }
 
 

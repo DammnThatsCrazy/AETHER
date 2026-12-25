@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
@@ -230,11 +230,28 @@ class _BaseSocialFactsRepository:
                 f"""
                 INSERT INTO {self.table} ({', '.join(cols)})
                 VALUES ({placeholders})
-                ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
                 """,
                 *values,
             )
         return row
+
+    async def find(self, tenant_id: str, column: str, values: Iterable[str], *, limit: int) -> list[dict[str, Any]]:
+        """The newest rows of one tenant whose ``column`` holds one of ``values``."""
+        if column not in _TABLE_COLUMNS[self.table]:
+            raise ValueError(f"unknown column: {column!r}")
+        wanted = sorted(set(values))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [dict(r) for r in local_rows(self.table) if r.get("tenant_id") == tenant_id and r.get(column) in wanted]
+            return sorted(rows, key=lambda r: str(r.get("occurred_at") or ""), reverse=True)[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT * FROM {self.table} WHERE tenant_id = $1 AND {column} = ANY($2::text[]) "
+                "ORDER BY occurred_at DESC NULLS LAST, fact_id LIMIT $3", tenant_id, wanted, limit)
+        return [dict(row) for row in rows]
 
     async def list_for_tenant(self, tenant_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         """Bounded tenant-only read for projection consumers."""
