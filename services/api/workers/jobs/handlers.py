@@ -71,7 +71,16 @@ JobHandler = Callable[[dict, JobContext], Awaitable[JobOutcome]]
 VALID_OUTCOME_STATUSES: set[str] = {"succeeded", "partially_succeeded", "failed"}
 
 
-def register_handler(job_type: str, *, tenant_invocable: bool = False) -> Callable:
+#: Job types that wait, unclaimed and with no attempt used, for as long as their function says so.
+HELD: dict[str, Callable[[], bool]] = {}
+
+
+def held_types() -> list[str]:
+    return sorted(job_type for job_type, held in HELD.items() if held())
+
+
+def register_handler(job_type: str, *, tenant_invocable: bool = False,
+                     held: Callable[[], bool] | None = None) -> Callable:
     """Decorator registering ``fn`` as the handler for ``job_type``.
 
     Duplicate registrations are a programming error and raise ValueError —
@@ -84,6 +93,8 @@ def register_handler(job_type: str, *, tenant_invocable: bool = False) -> Callab
         if job_type in HANDLER_REGISTRY:
             raise ValueError(f"Job handler already registered for job_type {job_type!r}")
         HANDLER_REGISTRY[job_type] = fn
+        if held is not None:
+            HELD[job_type] = held
         if tenant_invocable:
             TENANT_INVOCABLE.add(job_type)
         return fn
@@ -94,4 +105,5 @@ def register_handler(job_type: str, *, tenant_invocable: bool = False) -> Callab
 def unregister_handler(job_type: str) -> None:
     """Test helper: remove a registered handler (no-op when absent)."""
     HANDLER_REGISTRY.pop(job_type, None)
+    HELD.pop(job_type, None)
     TENANT_INVOCABLE.discard(job_type)

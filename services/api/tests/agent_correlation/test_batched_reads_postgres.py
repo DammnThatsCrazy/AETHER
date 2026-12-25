@@ -148,3 +148,29 @@ def test_many_graph_vertices_are_read_at_once_and_only_the_tenants_own(database)
             await pool.close()
 
     assert sorted(asyncio.run(read())) == ["v-1", "v-2"]
+
+
+def test_a_held_kind_of_job_stays_queued_while_others_are_claimed(database, monkeypatch):
+    from repositories.jobs_repo import JobsRepository
+
+    async def check():
+        conn = await asyncpg.connect(_dsn(database))
+
+        async def backend(_self):
+            return conn
+
+        monkeypatch.setattr(JobsRepository, "_backend", backend)
+        try:
+            repo = JobsRepository()
+            await conn.execute("DELETE FROM jobs")
+            await repo.enqueue("t", "held", {})
+            await repo.enqueue("t", "free", {})
+            assert (await repo.claim_next("w", except_types=["held"]))["job_type"] == "free"
+            assert await repo.claim_next("w", except_types=["held"]) is None
+            [waiting] = await repo.list_jobs("t", job_type="held")
+            assert (waiting["status"], waiting["attempts"]) == ("queued", 0)
+            assert (await repo.claim_next("w"))["job_type"] == "held"
+        finally:
+            await conn.close()
+
+    asyncio.run(check())

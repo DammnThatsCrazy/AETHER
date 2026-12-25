@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:150f4dab29df4e9cd8fe0301c28d08f15ec850f3641b644cf47c06ae642c4fd3"
+  "services/api/actions/": "sha256:51e80dd74200d98ec33df418295eef120475fa771522cf2405acc044758265de"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:340d359c1e38cf6fd0c0e7070e17a3a87cc84c78fc8b1f0bb6a3246a8f65c0c0"
@@ -53,12 +53,12 @@ source_hashes:
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
   "services/api/ingestion/": "sha256:339c2e4b4280ca940385ba3691ac2069e7b7e6c06089b5ef716d5a01aea0b51c"
-  "services/api/intelligence/": "sha256:f7d6e549c9ab0e1d3e0b28f3acf586be2d6e518549db009e6ce57ef00b5e6402"
-  "services/api/journeys/": "sha256:c053ca539d812f6418ba8a809fe102dda34c994f4072fb38ce8608361db1c867"
+  "services/api/intelligence/": "sha256:eccc6a30cb8f2308b15d61ddf9decf41b9e8b312be70cd400a4a727078376e06"
+  "services/api/journeys/": "sha256:aaf4629edccec743945b64d9b452ea1fc927b7b62fda64175cad73a20ad4fce4"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
-  "services/api/value/": "sha256:efe4ce267992ec0db0f01980b79c678a48278bd7cc41ec5291aedc47db162b15"
-  "services/api/workers/": "sha256:9bbdc558ed95f56174ac0f254e1dd76150368179408d08955ce218860c11225d"
+  "services/api/value/": "sha256:9553a1e11c8c75d32883fef40798f0b10ea37b60013eb32e52fd361625224a58"
+  "services/api/workers/": "sha256:8bd160162930a145b7f0f959e4afdfc52899311c5eb3d6126e9bc7f68d683d83"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -5338,7 +5338,7 @@ who can close each gap (`agent_team`, `workspace_admin`, `source_owner`, `caller
 
 | Method | Path | Permission and answer |
 |---|---|---|
-| GET | `/v1/agent/agents/work?by=&ref=&version=&before=` | `agent:manage`. The runs behind one `run`, `task`, `action`, `event`, `object`, `payment`, `agent`, `model` or `person`, by exact reference. A payment is found only where the agent's task or outcome event named it. Somebody who may not read people gets `withheld` instead of names and cannot look up a person |
+| GET | `/v1/agent/agents/work?by=&ref=&version=&before=` | `agent:manage`. The runs behind one `run`, `task`, `action`, `event`, `object`, `payment`, `agent`, `model` or `person`, by exact reference. A payment is found only where the agent's task or outcome event named it. With `next_before` in the answer older records are unread, also when `runs` is empty (`partial`). Somebody who may not read people gets `withheld` instead of names and cannot look up a person |
 | GET | `/v1/agent/agents/work/events/{event_id}/made-from` | `agent:manage`. Everything stored that was made from one event, each `current`, `waiting`, `deleted` or `sealed`. The tables are listed in `config/agent_derived_records.yaml` |
 | GET | `/v1/choice360/patterns/{about}` | `agent:manage`; needs `CHOICE360_ENABLED`. `selection`, `instructions`, `corrections`, `dependencies`, `commitments` or `assignments` (how many people the agents worked for, and which agents they share) |
 | POST | `/v1/observability/agent/correlation/tasks/hand-off` | `write`. Passes a registered task to an agent in another client (`correlation_token`, `to_platform`, `to_agent_ref`, `kind`: `continue`, `fork` or `delegate`). Each task keeps its own person and grant |

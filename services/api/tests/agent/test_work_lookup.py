@@ -282,3 +282,22 @@ async def test_the_web_page_reads_what_the_lookup_says():
     path = Path(__file__).resolve().parents[4] / "tests/fixtures/runtime/agent-work-v1.json"
     found = {by: await find_work(T, by, ref, show_people=True) for by, ref in [("payment", "pi-sam"), ("run", "r-sam"), ("action", "a-1")]}
     assert json.loads(path.read_text()) == found, "write the new answer to the file and check the page"
+
+
+@pytest.mark.asyncio
+async def test_an_older_version_is_reached_past_a_page_of_newer_ones(monkeypatch):
+    monkeypatch.setattr("actions.agent.work_lookup.PAGE", 3)
+    put("old", "agent_execution_succeeded", 1, run="r-old", model_id="m", payload={"modelVersion": "old"})
+    for n in range(2, 9):
+        put(f"new-{n}", "agent_execution_succeeded", n, run=f"r-{n}", model_id="m", payload={"modelVersion": "new"})
+    answer, pages = await find_work(T, "model", "m", show_people=True, version="old"), 1
+    assert (answer["state"], answer["runs"]) == ("partial", []) and answer["next_before"]
+    while answer["next_before"] and pages < 10:
+        assert not answer["runs"]
+        answer = await find_work(T, "model", "m", show_people=True, version="old", before=answer["next_before"])
+        pages += 1
+    assert (answer["state"], [r["run_id"] for r in answer["runs"]]) == ("found", ["r-old"])
+    answer = await find_work(T, "model", "m", show_people=True, version="never")
+    while answer["next_before"]:
+        answer = await find_work(T, "model", "m", show_people=True, version="never", before=answer["next_before"])
+    assert answer["state"] == "not_found"

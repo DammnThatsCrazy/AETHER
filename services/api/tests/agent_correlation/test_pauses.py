@@ -115,8 +115,7 @@ async def test_a_conversion_nobody_attributed_is_found_and_queued(monkeypatch, p
     now = datetime(2026, 11, 21, 12, tzinfo=timezone.utc)
 
     pause("accounting")
-    assert await attribution_jobs.queue_conversion_attribution(_conversion("lost")) is False
-    assert (await attribution_repair.repair_once(now=now))["queued"] == 0
+    assert (await attribution_repair.repair_once(now=now))["queued"] == 0 and jobs.keys == []
     pause()
     out = await attribution_repair.repair_once(now=now)
     assert out == {"missing": 2, "queued": 2, "failed": 0} and len(set(jobs.keys)) == 1
@@ -136,3 +135,51 @@ def test_the_search_for_missing_runs_is_a_maintenance_worker():
     assert "attribution_run_repair" in ROLE_TO_SPEC_NAMES["maintenance"]
     spec = next(s for s in build_worker_specs(registry=None, settings=settings) if s.name == "attribution_run_repair")
     assert spec.enabled() is settings.measurement_attribution.auto_on_conversion_enabled
+
+
+@pytest.mark.asyncio
+async def test_a_change_that_arrives_while_accounting_is_paused_waits_and_is_worked_once(monkeypatch, pause):
+    """Its conversion already has a run, so nothing but the waiting job knows that it must be done again."""
+    from repositories.jobs_repo import get_jobs_repository, reset_jobs_memory
+    from workers.jobs.worker import JobWorker
+
+    reset_jobs_memory()
+    row = _conversion("changed", source_event_id="e2")
+    conversion_repo._local_store["t:changed"] = row
+    attribution_run_repo._local_runs["r"] = {"tenant_id": "t", "conversion_id": "id-changed", "is_active": True}
+    ran = []
+
+    class Engine:
+        async def run_for_conversion(self, tenant_id, conversion_id, **kwargs):
+            ran.append((conversion_id, kwargs["trigger_reason"]))
+            return {"attribution_run_id": "r2"}
+
+    monkeypatch.setattr(attribution_jobs, "_engine", Engine)
+    attribution_jobs.register_conversion_attribution_handler()
+    worker = JobWorker(repo=get_jobs_repository())
+
+    pause("accounting")
+    assert await attribution_jobs.queue_conversion_attribution(row) is True
+    assert await worker.run_once() is False
+    with pytest.raises(ServiceUnavailableError):                 # never reported as done, whoever calls it
+        await attribution_jobs.run_conversion_attribution("t", {"deduplication_key": "changed", "source_event_id": "e2"})
+    [waiting] = await get_jobs_repository().list_jobs("t", job_type=attribution_jobs.JOB_TYPE)
+    assert (waiting["status"], waiting["attempts"], ran) == ("queued", 0, [])
+    pause()
+    assert await worker.run_once() is True and await worker.run_once() is False
+    assert ran == [("id-changed", "conversion_received")]
+    reset_jobs_memory()
+
+
+@pytest.mark.asyncio
+async def test_other_jobs_go_on_while_one_kind_is_held():
+    from repositories.jobs_repo import get_jobs_repository, reset_jobs_memory
+
+    reset_jobs_memory()
+    repo = get_jobs_repository()
+    await repo.enqueue("t", "held", {})
+    await repo.enqueue("t", "free", {})
+    assert (await repo.claim_next("w", except_types=["held"]))["job_type"] == "free"
+    assert await repo.claim_next("w", except_types=["held"]) is None
+    assert (await repo.claim_next("w"))["job_type"] == "held"
+    reset_jobs_memory()

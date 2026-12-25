@@ -41,9 +41,16 @@ def _engine() -> Any:
 
 def enabled() -> bool:
     from config.settings import settings
+
+    return bool(settings.measurement_attribution.auto_on_conversion_enabled)
+
+
+def held() -> bool:
+    """With accounting paused these jobs are still queued, and wait: a conversion that already has a run is
+    found by no repair, so only its waiting job knows that something changed."""
     from shared.agents.pause import paused
 
-    return bool(settings.measurement_attribution.auto_on_conversion_enabled) and not paused("accounting")
+    return paused("accounting")
 
 
 async def queue_conversion_attribution(row: dict[str, Any]) -> bool:
@@ -138,10 +145,9 @@ async def run_conversion_attribution(tenant_id: str, payload: dict[str, Any]) ->
     """Run attribution for the tenant's canonical conversion behind ``payload``."""
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
 
-    from shared.agents.pause import paused
+    from shared.agents.pause import refuse_when_paused
 
-    if paused("accounting"):  # attribution_repair finds the conversion again
-        return {"skipped": True, "reason": "accounting_paused"}
+    refuse_when_paused("accounting")  # the worker takes no such job meanwhile; never call one done that was not
     key = str(payload.get("deduplication_key") or "")
     source_event_id = str(payload.get("source_event_id") or "")
     journey_version_id = str(payload.get("journey_version_id") or "")
@@ -186,7 +192,7 @@ def register_conversion_attribution_handler() -> None:
     if JOB_TYPE in HANDLER_REGISTRY:
         return
 
-    @register_handler(JOB_TYPE, tenant_invocable=False)
+    @register_handler(JOB_TYPE, tenant_invocable=False, held=held)
     async def _handle(payload: dict, ctx: JobContext) -> JobOutcome:
         try:
             result = await run_conversion_attribution(ctx.tenant_id, payload)

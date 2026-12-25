@@ -7,7 +7,7 @@ and are kept, and the repair passes finish what a pause held back once it ends.
 * ``enrichment``  public model descriptions are not read; the last good ones stay;
 * ``resolution``  records are saved but not joined; the correlation repair joins them afterwards;
 * ``reads``       explanations, chains, origins, credits and Choice 360 answer 503;
-* ``accounting``  no attribution run and no behavior pass starts; their repairs catch up afterwards.
+* ``accounting``  no attribution run and no behavior pass starts; their jobs and repairs wait and catch up afterwards.
 """
 from __future__ import annotations
 

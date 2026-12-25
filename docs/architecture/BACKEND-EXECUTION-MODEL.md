@@ -328,7 +328,8 @@ depending on an operator manually draining a queue:
   minutes, and queues each again once a day.
 
 `AGENT_ATTRIBUTION_PAUSED` stops one part of this work without stopping its role
-(see the operations runbook). Every worker process serves its own metrics at
+(see the operations runbook). A job type registered with `held` stays queued, with
+no attempt used, for as long as that function says so; the worker takes the others. Every worker process serves its own metrics at
 `/metrics` on its health port, `worker_oldest_pending_seconds` among them.
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs

@@ -177,7 +177,7 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
     """The runs behind one reference, newest first.
 
     ``state``: ``found``, ``ambiguous`` (several runs for what should be one piece of work), ``partial`` (the
-    reference is on record but no run can be named, or not all could be read) or ``not_found``. A long list goes on
+    reference is on record but no run can be named, or not all could be read yet) or ``not_found``. A long list goes on
     with ``before=next_before``; each run is listed once, where its newest matching fact stands."""
     if by not in BY:
         raise ValueError(f"start from one of: {', '.join(BY)}")
@@ -218,6 +218,7 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
             for column, value in wanted.items())
 
     seeds, more = await _seeds(analytics, tenant_id, wanted, until)
+    reached = seeds[-1].occurred_at if seeds else None     # how far back was read, whatever the narrowing below keeps
     seeds = [f for f in seeds if deployments is None or f.deployment_id in deployments]
     gaps: dict[str, int] = {}
     if version is not None:
@@ -240,7 +241,7 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
         last = entries[MAX_RUNS - 1][0]
         entries, more = [e for n, e in enumerate(entries) if n < MAX_RUNS or e[0] == last], more or entries[-1][0] != last
     if more:
-        oldest = entries[-1][0] if entries else seeds[-1].occurred_at if seeds else None
+        oldest = entries[-1][0] if entries else reached
         answer["next_before"] = _iso(coerce_utc_lenient(oldest)) if oldest else None
 
     bound = await _canonical(tenant_id, {(key[1], key[2]) for _, key, _ in entries}) if entries else {}
@@ -262,6 +263,6 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
         answer["state"] = "ambiguous"
     elif answer["runs"]:
         answer["state"] = "partial" if cut else "found"
-    elif seeds and by != "person":
+    elif answer["next_before"] or (seeds and by != "person"):
         answer["state"] = "partial"
     return answer

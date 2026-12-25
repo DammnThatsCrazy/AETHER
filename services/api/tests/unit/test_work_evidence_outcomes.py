@@ -108,7 +108,7 @@ async def _worked(svc, case_id, *, order="shop:o-1", **attempt):
 @pytest.mark.asyncio
 async def test_the_harness_and_model_come_from_the_attempt_or_from_the_recorded_model_calls(service, monkeypatch):
     async def facts(tenant_id, **_):
-        return [{"workflow_run_id": "run-2", "model": "gpt-x"}, {"workflow_run_id": "other", "model": "zzz"}]
+        return [{"workflow_run_id": "run-2", "model": "gpt-x", "observed_at": OPENED}, {"workflow_run_id": "other", "model": "zzz", "observed_at": OPENED}]
 
     monkeypatch.setattr("value.economic.ai_aggregation.list_facts", facts)
     await _worked(service, "c-1", harness="claude-code", model="opus")
@@ -186,3 +186,21 @@ async def test_an_earlier_moment_does_not_know_a_later_payment_or_refund(service
     assert (await orders())["net"] == {"USD": "20"}
     assert (await orders(paid))["net"] == {"USD": "30"}
     assert ((await orders(ordered))["verified"], (await orders(ordered))["net"]) == (0, {})
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_moment_does_not_know_a_later_model_call(service, monkeypatch):
+    calls = [{"workflow_run_id": "run-1", "model": "gpt-x", "observed_at": "2026-12-03T00:00:00+00:00"}]
+
+    async def facts(tenant_id, **_):
+        return calls
+
+    async def models(as_of=None):
+        return {row["group"] for row in (await service.outcomes("t", by="model", as_of=as_of))["groups"]}
+
+    monkeypatch.setattr("value.economic.ai_aggregation.list_facts", facts)
+    await _worked(service, "c-1", task_ref="run-1")
+    assert await models("2026-12-02T00:00:00Z") == {"not_reported"}
+    assert await models("2026-12-03T00:00:00Z") == await models() == {"gpt-x"}
+    calls.append({"workflow_run_id": "run-1", "model": "opus", "observed_at": "2026-12-05T00:00:00Z"})
+    assert await models("2026-12-04T00:00:00Z") == {"gpt-x"} and await models() == {"several"}

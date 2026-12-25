@@ -31,7 +31,7 @@ import copy
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from repositories.repos import get_pool
 from shared.common.common import utc_now
@@ -411,8 +411,9 @@ class JobsRepository:
         worker_id: str,
         job_types: Optional[list[str]] = None,
         lease_seconds: int = 60,
+        except_types: Sequence[str] = (),
     ) -> Optional[dict]:
-        """Claim the next due queued/retrying job for ``worker_id``.
+        """Claim the next due queued/retrying job for ``worker_id``. Jobs of ``except_types`` stay as they are.
 
         Postgres path uses FOR UPDATE SKIP LOCKED so concurrent workers never
         double-claim. Ordering: priority ASC then created_at ASC.
@@ -431,6 +432,7 @@ class JobsRepository:
                         or _to_dt(rec["scheduled_for"]) <= now
                     )
                     and (job_types is None or rec["job_type"] in job_types)
+                    and rec["job_type"] not in except_types
                 ]
                 if not candidates:
                     return None
@@ -457,13 +459,14 @@ class JobsRepository:
                 WHERE status IN ('queued', 'retrying')
                   AND (scheduled_for IS NULL OR scheduled_for <= $3)
                   AND ($4::text[] IS NULL OR job_type = ANY($4::text[]))
+                  AND NOT (job_type = ANY($5::text[]))
                 ORDER BY priority ASC, created_at ASC
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
             RETURNING *
             """,
-            worker_id, lease_until, now, job_types,
+            worker_id, lease_until, now, job_types, list(except_types),
         )
         return _job_row(dict(row)) if row is not None else None
 

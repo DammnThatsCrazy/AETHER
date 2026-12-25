@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
+from shared.temporal.instant import coerce_utc_lenient
+
 from .agenc import AgencError, SourceBatch, Verifier, check_solana_transfer, corroborate, normalize_task, owned
 from .assess import assess_scope, evaluate, handling_time
 from .contracts import (
@@ -533,7 +535,7 @@ class WorkEvidenceService:
         if by == "campaign":
             values = {r["case_id"]: credited.get(r["commerce_order_ref"], set()) for r in cases}
         else:
-            used = await self._models_of_runs(tenant_id) if by == "model" and any(not a.get("model") for a in attempts) else {}
+            used = await self._models_of_runs(tenant_id, known if as_of else None) if by == "model" and any(not a.get("model") for a in attempts) else {}
             for a in attempts:
                 named = a["agent_ref"] if by == "agent" else a.get(by)
                 values[a["case_id"]] |= {named} if named else used.get(a.get("task_ref")) or used.get(a.get("trace_id")) or {None}
@@ -562,12 +564,15 @@ class WorkEvidenceService:
                 found.setdefault(order_of[str(credit["conversion_id"])], set()).add(str(credit["campaign_id"]))
         return found
 
-    async def _models_of_runs(self, tenant_id: str) -> dict[Optional[str], set[Optional[str]]]:
-        """The models that each recorded run used, for attempts that name none themselves."""
+    async def _models_of_runs(self, tenant_id: str, known: Optional[datetime] = None) -> dict[Optional[str], set[Optional[str]]]:
+        """The models that each recorded run used, for attempts that name none themselves; with ``known``, by then."""
         from value.economic import ai_aggregation
 
         found: dict[Optional[str], set[Optional[str]]] = {}
         for fact in await ai_aggregation.list_facts(tenant_id):
+            seen = coerce_utc_lenient(fact.get("observed_at")) if known else None
+            if known and (seen is None or seen > known):
+                continue
             if fact.get("workflow_run_id") and fact.get("model"):
                 found.setdefault(str(fact["workflow_run_id"]), set()).add(str(fact["model"]))
         return found

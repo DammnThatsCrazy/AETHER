@@ -39,6 +39,7 @@ from workers.jobs.handlers import (
     VALID_OUTCOME_STATUSES,
     JobContext,
     JobOutcome,
+    held_types,
 )
 from workers.jobs.models import JobStatus
 from workers.jobs.service import (
@@ -166,7 +167,7 @@ class JobWorker:
     async def run_once(self) -> bool:
         """Claim and fully process at most one job. True when one was claimed."""
         job = await self.repo.claim_next(
-            self.worker_id, job_types=self.job_types, lease_seconds=self.lease_seconds
+            self.worker_id, job_types=self.job_types, lease_seconds=self.lease_seconds, except_types=held_types(),
         )
         if job is None:
             return False
