@@ -24,6 +24,7 @@ from shared.temporal.instant import coerce_utc_lenient
 logger = get_logger("aether.actions.agent_correlation.repair")
 
 INTERVAL_SECONDS = 900.0
+ORIGIN_CHECK_EVERY = 4  # passes: once an hour
 MAX_ATTEMPTS = 12
 FIRST_WAIT = timedelta(minutes=5)
 MAX_WAIT = timedelta(hours=24)
@@ -114,10 +115,29 @@ async def repair_once(service: CorrelationService, *, now: Optional[datetime] = 
     return out
 
 
+async def check_origins() -> dict[str, int]:
+    """Whether agents work anywhere without their origins being reported; nobody has to open the page."""
+    from actions.agent.deployments import get_deployment_repository
+    from actions.origin.coverage import check_reporting
+
+    deployed = await get_deployment_repository().list_all()
+    return await check_reporting(sorted({row["tenant_id"] for row in deployed if row.get("tenant_id")}))
+
+
 async def run_correlation_repair_loop(interval_seconds: float = INTERVAL_SECONDS) -> None:
     from actions.agent_correlation.routes import get_service
 
+    passes = 0
     while True:
+        try:
+            if passes % ORIGIN_CHECK_EVERY == 0:
+                await check_origins()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the check must not stop the repair
+            logger.warning("origin reporting check failed: %s", type(exc).__name__)
+            metrics.increment("agent_origin_check_errors_total")
+        passes += 1
         try:
             out = await repair_once(get_service())
             if any(out.values()):

@@ -879,16 +879,16 @@ groups:
         annotations:
           summary: "Daily agent behavior is not catching up"
           description: "{{ $value }} agent day(s) have been unfilled through three days of passes."
-      # Counted when someone opens origin coverage, so a workspace nobody looks at raises nothing.
+      # The correlation repair worker checks every workspace with a registered agent once an hour.
       - alert: AgentOriginReportsStopped
-        expr: sum by (state) (increase(agent_origin_reports_missing_total[1h])) > 0
-        for: 0m
+        expr: max by (state) (agent_origin_workspaces_not_reporting) > 0
+        for: 2h
         labels:
-          severity: info
+          severity: warning
           plane: agent_attribution
         annotations:
           summary: "Agents are working but their origins are not reported"
-          description: "Origin coverage read {{ $labels.state }}: tasks continue while no source says where the work came from."
+          description: "{{ $value }} workspace(s) read {{ $labels.state }}: tasks continue while no source says where the work came from, or it could not be checked."
       - alert: AttributionRunsMissing
         expr: min_over_time(attribution_runs_missing[3h]) > 0
         for: 0m

@@ -161,12 +161,22 @@ reached are `unresolved`, not `missing`, and it adds nothing to
 `no_initiation` or `user_unknown`. It resolves at most 5,000 entries and spends
 at most 250,000 store reads, and says `sampled: true` beyond either.
 
-`reporting` sets those records beside an independent count: the agent tasks
-Aether received in the same window. Its `state` is `reporting`, `quiet` (nothing
-happened), `silent` (agents worked and no origin record arrived), `stopped`
+`reporting` sets those records beside two independent counts for the same window:
+the agent tasks Aether received, and `provider_outcomes`, what payment, shop and
+other systems of record sent. It counts `attempts`, `unique_requests` and
+`active_runs` apart. Its `state` is `reporting`, `quiet` (nothing
+happened), `outcomes_only` (providers recorded something, but nothing says whether an
+agent took part), `silent` (agents worked and no origin record arrived), `stopped`
 (work more than a day after the last record) or `unknown` (the work could not be
 read, or not every origin record was: `records_complete` is false when the newest
-50,000 records did not reach the start of the window). The two are only counted side by side; no task is matched to a request.
+50,000 records did not reach the start of the window). The counts only stand side
+by side; nothing is matched to a request. Every state that needs attention carries a
+`next_step`.
+
+The correlation repair worker makes the same check once an hour for every
+workspace with a registered agent and reports how many are `silent`, `stopped` or
+`unknown` (`agent_origin_workspaces_not_reporting`), so the alert
+`AgentOriginReportsStopped` does not depend on somebody opening this page.
 
 Every read is tenant-scoped. The routes mount only when agent correlation is
 enabled.
