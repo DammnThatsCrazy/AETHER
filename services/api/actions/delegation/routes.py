@@ -25,22 +25,21 @@ from shared.common.common import APIResponse, BadRequestError, NotFoundError, Co
 from shared.events.events import Event, EventProducer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient
 from shared.logger.logger import get_logger, metrics
-from dependencies.providers import get_cache, get_graph, get_producer
+from dependencies.providers import get_graph, get_producer
 from repositories.repos import DelegationRepository
 from actions.delegation.engine import DelegationEngine
 
 logger = get_logger("aether.service.delegation")
 router = APIRouter(prefix="/v1/delegations", tags=["Profile 360 / Delegation"])
 
-# Singletons constructed lazily so the cache provider is wired up first.
 _repo: Optional[DelegationRepository] = None
 _engine: Optional[DelegationEngine] = None
 
 
-def _get_repo(cache=Depends(get_cache)) -> DelegationRepository:
+def _get_repo() -> DelegationRepository:
     global _repo
     if _repo is None:
-        _repo = DelegationRepository(cache=cache)
+        _repo = DelegationRepository()
     return _repo
 
 

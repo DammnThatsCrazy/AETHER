@@ -9,6 +9,7 @@ remain with source-authoritative verification paths.
 
 from __future__ import annotations
 
+from governance.consent.erasure_fence import holds_back_erased
 from shared.events.events import Event
 from shared.logger.logger import get_logger, metrics
 from value.x402.provenance import AUTHORITATIVE_X402_SOURCES
@@ -28,6 +29,7 @@ SDK_X402_OBSERVATION_EVENTS = frozenset(
     }
 )
 
+@holds_back_erased
 async def project_sdk_lifecycle_observation(event: Event) -> None:
     """Persist an accepted SDK x402 observation through the canonical mapper.
 

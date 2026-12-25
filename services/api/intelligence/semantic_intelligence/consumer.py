@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from governance.consent.erasure_fence import holds_back_erased
 from graph.operational_intelligence.models import EntityRef
 from shared.events.events import Event, Topic
 from shared.logger.logger import get_logger
@@ -211,6 +212,7 @@ class SemanticEventConsumer:
 
             await link_episode_executions(tenant_id, record.episode_id, observation.source_event_id)
 
+    @holds_back_erased
     async def on_validated_event(self, event: Event) -> None:
         payload = event.payload or {}
         tenant_id = event.tenant_id or payload.get("tenant_id", "")

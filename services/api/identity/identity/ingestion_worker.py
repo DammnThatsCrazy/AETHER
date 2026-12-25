@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from governance.consent.erasure_fence import holds_back_erased
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 
@@ -82,6 +83,7 @@ async def _register_agent_source(payload: dict[str, Any], tenant_id: str, event_
         )
 
 
+@holds_back_erased
 async def resolve_sdk_observation(event: Event, producer: EventProducer) -> None:
     """Register and resolve one accepted identity-bearing SDK observation.
 

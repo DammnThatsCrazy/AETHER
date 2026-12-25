@@ -101,6 +101,7 @@ class ObservedAction:
     protocol: Optional[str] = None
     asset: Optional[str] = None
     human_approval_ref: Optional[str] = None
+    human_approval_unclear: bool = False  # approved and denied at once, or at a time nobody recorded
     grant_ref: Optional[str] = None  # the grant the action says it acted under
     unclear: bool = False  # an earlier spend that may repeat one already counted
 
@@ -142,8 +143,8 @@ def grant_active_at(grant: dict[str, Any], at: str) -> Optional[bool]:
         return False
     if revoked and moment >= revoked:
         return False
-    # A bound that is set but unreadable may still rule the grant out.
-    return None if any(b not in (None, "") and _ts(b) is None for b in bounds) else True
+    # A bound that is set but unreadable may still rule the grant out, and so may a start nobody recorded.
+    return None if start is None or any(b not in (None, "") and _ts(b) is None for b in bounds) else True
 
 
 AMOUNT_LIMITS = ("max_amount", "daily_limit", "human_approval_threshold")
@@ -253,9 +254,11 @@ def check_action(
         threshold = _dec(scope.get("human_approval_threshold"))
         amount = _dec(act.amount)
         needs_human = bool(threshold is not None and amount is not None and amount >= threshold)
-        if needs_human and not act.human_approval_ref:
+        if needs_human and not act.human_approval_ref and not act.human_approval_unclear:
             reasons.append("human_approval_required_not_observed")
         missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
+        if needs_human and act.human_approval_unclear:
+            missing.append("human_approval_unclear")
         daily = _dec(scope.get("daily_limit"))
         if (daily is not None and amount is not None and "daily_limit_exceeded" not in reasons
                 and (unreadable or unsure and spent + unsure + amount > daily)):

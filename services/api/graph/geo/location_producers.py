@@ -23,6 +23,7 @@ from datetime import datetime
 from collections import OrderedDict
 from typing import Any, Optional
 
+from governance.consent.erasure_fence import holds_back_erased
 from graph.geo.location_authority import (
     LocationRecordOutcome,
     finest_region,
@@ -368,6 +369,7 @@ def _parse_instant(value: Any) -> Optional[datetime]:
     return parsed if parsed.tzinfo is not None else None
 
 
+@holds_back_erased
 async def location_fact_recorder(event: Any) -> None:
     """Stream consumer: SDK events -> network egress location facts (best-effort)."""
     payload = getattr(event, "payload", None) or {}

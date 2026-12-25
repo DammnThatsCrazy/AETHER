@@ -489,10 +489,10 @@ _behavior_repo = BehaviorProfileRepository()
 _delegation_repo: Optional[DelegationRepository] = None
 
 
-def _get_delegation_repo(cache: CacheClient = Depends(get_cache)) -> DelegationRepository:
+def _get_delegation_repo() -> DelegationRepository:
     global _delegation_repo
     if _delegation_repo is None:
-        _delegation_repo = DelegationRepository(cache=cache)
+        _delegation_repo = DelegationRepository()
     return _delegation_repo
 
 
@@ -735,7 +735,7 @@ def _get_aggregator(
             IdentityRepository as _IR,
         )
         _aggregator = Profile360Aggregator(
-            delegation_repo=_DR(cache=cache),
+            delegation_repo=_DR(),
             analytics_repo=_AR(cache),
             identity_repo=_IR(graph, cache),
             graph=graph,

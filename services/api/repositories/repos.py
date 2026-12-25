@@ -3231,14 +3231,13 @@ def delegation_in_force(grant: dict, now: datetime) -> bool:
 class DelegationRepository(BaseRepository):
     """Scoped, time-bound, revocable entity-to-entity delegations.
 
-    Hot-path lookup `active_for(grantee_entity_id)` is cached in Redis with a
-    60-second TTL, invalidated on grant/revoke. The DelegationProjector worker
-    mirrors active rows to Neptune as DELEGATES edges for graph traversal.
+    `active_for(grantee_entity_id)` is one indexed read and is not cached: a kept
+    list outlives the end of a grant and a revocation made elsewhere. The
+    DelegationProjector worker mirrors active rows to the graph as DELEGATES edges.
     """
 
-    def __init__(self, cache: Optional[CacheClient] = None) -> None:
+    def __init__(self) -> None:
         super().__init__("delegations")
-        self._cache = cache
 
     @advances_watermark("agent_access")
     async def grant(
@@ -3255,7 +3254,7 @@ class DelegationRepository(BaseRepository):
         on_behalf_of_entity_id: Optional[str] = None,
         purpose: Optional[str] = None,
     ) -> dict:
-        record = await self.insert(delegation_id, {
+        return await self.insert(delegation_id, {
             "on_behalf_of_entity_id": on_behalf_of_entity_id,
             "purpose": purpose,
             "asserted_by_entity_id": asserted_by_entity_id,
@@ -3270,8 +3269,6 @@ class DelegationRepository(BaseRepository):
             "revoked_by_entity_id": None,
             "metadata": metadata or {},
         })
-        await self._invalidate_cache(grantee_entity_id, tenant_id)
-        return record
 
     @advances_watermark("agent_access")
     async def revoke(
@@ -3282,14 +3279,12 @@ class DelegationRepository(BaseRepository):
             return record
         record["revoked_at"] = utc_now().isoformat()
         record["revoked_by_entity_id"] = revoked_by_entity_id
-        updated = await self.update(delegation_id, record)
-        await self._invalidate_cache(record["grantee_entity_id"], record.get("tenant_id", ""))
-        return updated
+        return await self.update(delegation_id, record)
 
     async def history_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Every delegation recorded for an entity in a tenant, including expired
         and revoked ones, for judging historical actions against the grant that
-        applied at the time. Uncached; the caller evaluates each grant's window."""
+        applied at the time. The caller evaluates each grant's window."""
         filters = {"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id}
         grants: dict[str, dict] = {}
         offset, page = 0, 200
@@ -3305,25 +3300,10 @@ class DelegationRepository(BaseRepository):
     async def active_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Return every currently-active delegation for an entity scoped to tenant.
 
-        Cached for 60s; invalidated on grant/revoke. The caller iterates and
-        applies scope checks; this repo does no policy interpretation.
+        The caller iterates and applies scope checks; this repo does no policy interpretation.
         """
-        cache_key = f"delegations:active:{tenant_id}:{grantee_entity_id}"
-        if self._cache is not None:
-            cached = await self._cache.get_json(cache_key)
-            if cached is not None:
-                return cached
-
         now = utc_now()
-        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
-
-        if self._cache is not None:
-            await self._cache.set_json(cache_key, active, TTL.SHORT)
-        return active
-
-    async def _invalidate_cache(self, grantee_entity_id: str, tenant_id: str) -> None:
-        if self._cache is not None:
-            await self._cache.delete(f"delegations:active:{tenant_id}:{grantee_entity_id}")
+        return [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
 
 
 class WalletRepository(BaseRepository):

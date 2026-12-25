@@ -34,6 +34,7 @@ from shared.backend_interpretation.flags import (
 )
 from shared.events.events import Event, EventConsumer, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
+from governance.consent.erasure_fence import holds_back_erased
 from repositories.lake import BronzeRepository, SilverRepository
 from ingestion.ingestion.acquisition_privacy import sanitize_acquisition_payload
 from ingestion.ingestion.ingestion_observability import record_stage
@@ -68,6 +69,7 @@ def _defer_provider_canonical(event: Event, consumer: str) -> bool:
     return True
 
 
+@holds_back_erased
 async def sdk_bronze_writer(event: Event) -> None:
     """
     Consume validated SDK events and write to Bronze tier.
@@ -126,6 +128,7 @@ async def sdk_bronze_writer(event: Event) -> None:
         raise  # triggers DLQ in EventConsumer
 
 
+@holds_back_erased
 async def silver_normalizer(event: Event) -> None:
     """
     Consume validated SDK events and normalize into Silver tier.
@@ -396,6 +399,7 @@ def _analytics_repo():
     return _analytics_repository
 
 
+@holds_back_erased
 async def analytics_event_recorder(event: Event) -> None:
     """Record a validated SDK event in the tenant analytics event store.
 
@@ -418,23 +422,6 @@ async def analytics_event_recorder(event: Event) -> None:
         return
 
     record = build_analytics_event_record(payload, tenant_id=tenant_id, event_id=event_id)
-    # A queued or redelivered event must not write an erased subject back:
-    # skip it when an erasure DSR submitted at/after its receipt covers it.
-    # A lookup failure raises, so the message is retried rather than recorded.
-    from governance.consent.erasure_fence import erasure_fences_event
-    from shared.privacy.named_people import named_people
-
-    if await erasure_fences_event(
-        tenant_id,
-        user_id=record.get("user_id"),
-        anonymous_id=record.get("anonymous_id"),
-        # A replayed event is judged by its original receipt time (PC-06).
-        received_at=(payload.get("original_received_at")
-                     or record.get("received_at") or record.get("occurred_at")),
-        named=named_people(payload),
-    ):
-        metrics.increment("analytics_events_skipped_total", labels={"reason": "erased_subject"})
-        return
     try:
         inserted = await _analytics_repo().record_processed_event(record)
     except Exception as exc:
@@ -705,18 +692,24 @@ async def _project_provider_commerce_order(event: Event) -> bool:
     return True
 
 
+async def _stamp_silver(event: Event) -> None:
+    if event.outbox_id:
+        from shared.freshness.pipeline_ledger import mark_silver_projected
+
+        await mark_silver_projected(event.outbox_id)
+
+
+@holds_back_erased(then=_stamp_silver)
 async def silver_fact_projector(event: Event) -> None:
     """Run the Silver fact projection, then stamp the outbox ledger.
 
     The outbox row is stamped whenever Silver has handled the event (projected
-    it, or found nothing to project). A projection that raised, any single
+    it, found nothing to project, or held it back for an erasure). A projection that raised, any single
     projector that failed, or a fact that could not be stored leaves the row in flight so the tenant's Silver
     freshness is held back until a replay.
     """
-    if await _silver_fact_projector(event) and event.outbox_id:
-        from shared.freshness.pipeline_ledger import mark_silver_projected
-
-        await mark_silver_projected(event.outbox_id)
+    if await _silver_fact_projector(event):
+        await _stamp_silver(event)
 
 
 async def _silver_fact_projector(event: Event) -> bool:

@@ -215,7 +215,7 @@ class CapabilityAuthorizationRepository(DelegationRepository):
         # Additive, top-level (JSONB ``data->>'key'``) so `find_many` can filter on them.
         # Written as a follow-up merge rather than a hand-rolled insert so the base
         # delegation field set stays owned by DelegationRepository.grant.
-        updated = await self.update(authorization_id, {
+        return await self.update(authorization_id, {
             **record,
             "authorization_kind": AUTHORIZATION_KIND,
             "agent_id": agent_id,
@@ -224,11 +224,6 @@ class CapabilityAuthorizationRepository(DelegationRepository):
             "server_key_hint": server_key_hint,
             "capability_observed": bool(capability_observed),
         })
-        # `grant` invalidated the cache before these fields existed; a concurrent
-        # `active_for` between the two writes would have repopulated it with the
-        # partial row. Invalidate again so the cached active set is never partial.
-        await self._invalidate_cache(agent_id, tenant_id)
-        return updated
 
     async def list_authorizations(
         self,

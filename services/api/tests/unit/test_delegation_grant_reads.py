@@ -127,3 +127,27 @@ async def test_the_profile_list_says_it_is_cut_short_only_when_it_is(count):
     for answer, side in ((await read(AGENT, "grantee", False), "received"), (await read("person-1", "grantor", True), "granted")):
         assert len(answer["data"][side]) == 200
         assert answer["meta"][side]["truncated"] is (count > 200)
+
+
+async def test_the_second_check_sees_what_changed_since_the_first(monkeypatch):
+    """Two readers of one process: what the first check found decides nothing for the second (WO-84)."""
+    from actions.delegation import routes
+
+    monkeypatch.setattr(routes, "_repo", None)
+    checker = routes._get_repo()
+    await _grant(checker, "ending", ends_at="2026-12-22T09:00:30+00:00")
+    await _grant(checker, "coming", starts_at="2026-12-22T09:00:30+00:00")
+    await _grant(checker, "revoked")
+    assert await _active(checker) == {"ending", "revoked"}
+    await DelegationRepository().revoke("revoked", "person-1")            # by another part of the system
+    assert await _active(checker) == {"ending"}
+    monkeypatch.setattr(repos, "utc_now", lambda: datetime(2026, 12, 22, 9, 0, 31, tzinfo=timezone.utc))
+    assert await _active(checker) == {"coming"}
+
+
+@pytest.mark.parametrize("field, value", [("starts_at", None), ("ends_at", "whenever"), ("starts_at", "soon")])
+async def test_a_grant_whose_times_cannot_be_read_is_never_called_in_force(field, value):
+    from actions.delegation.authority_boundary import grant_active_at
+
+    grant = {"delegation_id": "g", "tenant_id": T, "grantee_entity_id": AGENT, "starts_at": "2026-01-01T00:00:00+00:00", field: value}
+    assert grant_active_at(grant, NOW.isoformat()) is None
