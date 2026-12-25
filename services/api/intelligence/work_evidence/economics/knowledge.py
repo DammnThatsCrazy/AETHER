@@ -137,6 +137,12 @@ def _test(reader: _Reader, key: str, old: Mapping[str, Any], new: Mapping[str, A
             "change": "corrected" if previous else "added", "restores": undone == _answer(was)}
 
 
+def _cannot(out: dict[str, Any], why: Counter[str]) -> dict[str, Any]:
+    return {**out, "state": "cannot_rebuild", "rebuilt_digest": None,
+            "why": [{"code": code, "count": n, "text": CANNOT.get(code, "This result was emptied.")}
+                    for code, n in sorted(why.items())]}
+
+
 def verify_snapshot(snapshot_row: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Rebuild a kept result from the revisions in its manifest and compare the digests.
 
@@ -145,29 +151,30 @@ def verify_snapshot(snapshot_row: Mapping[str, Any], rows: Iterable[Mapping[str,
     held = {(r["key"], int(r["revision"])): r for r in rows}
     gone = {key for (key, _), r in held.items() if r["state"] != "active"}
     why: Counter[str] = Counter()
-    used = []
+    used, erased = [], 0
     for key, revision in snapshot_row["manifest"]:
         row = held.get((key, int(revision)))
         if key in gone:
             why["withdrawn"] += 1
         elif row is None:
             why["missing"] += 1
-        elif row.get("subject_erased"):
-            why["erased"] += 1
         else:
+            erased += bool(row.get("subject_erased"))
             used.append(row)
     if snapshot_row["state"] != "current" and not why:
         why[snapshot_row["state"]] = 1  # emptied for a reason these rows no longer show
+    if why and erased:
+        why["erased"] = max(why["erased"], erased)
     out = {"snapshot_id": snapshot_row["snapshot_id"], "kept_digest": snapshot_row["digest"]}
     if why:
-        return {**out, "state": "cannot_rebuild", "rebuilt_digest": None,
-                "why": [{"code": code, "count": n, "text": CANNOT.get(code, "This result was emptied.")}
-                        for code, n in sorted(why.items())]}
+        return _cannot(out, why)
     options = dict(snapshot_row["params"])
     scope = options.pop("scope")
     cut = build_cut(as_records(used), tenant=str(snapshot_row.get("tenant_id") or ""), **options)
     rebuilt = project(cut) if scope is None else project(cut, [scope])
     same = rebuilt["digest"] == snapshot_row["digest"] and rebuilt == snapshot_row["result"]
+    if erased and not same:
+        return _cannot(out, Counter(erased=erased))
     return {**out, "state": "matches" if same else "differs", "rebuilt_digest": rebuilt["digest"], "why": []}
 
 

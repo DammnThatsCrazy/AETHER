@@ -52,6 +52,14 @@ async def test_a_changed_record_needs_a_reason_and_keeps_its_history():
             ] == [1, 2]
 
 
+async def test_a_correction_can_bring_back_an_earlier_value():
+    await load("a", [sale()])
+    await load("a", [sale(money={"amount": "5", "asset": "USD", "decimals": 2})], correction_reason="a typing mistake")
+    assert await load("a", [sale()], correction_reason="it was right before") == [("corrected", 3)]
+    [now] = store.standing(await store.read_rows("a"))
+    assert now["body"]["money"] == sale()["money"]
+
+
 async def test_the_store_answers_what_was_known_then():
     early, late = "2026-04-01T00:00:00+00:00", "2026-04-09T00:00:00+00:00"
     await load("a", [sale()], recorded_at=early)

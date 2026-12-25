@@ -22,13 +22,14 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time, sha256_digest
 from .contracts import (
-    SUPPORTED, AccountLink, Balance, Commitment, Coverage, Decision, Engagement, Line, Mandate, Move, ReportingGroup,
-    Rights, RouteLeg, record_digest,
+    SUPPORTED, AccountLink, Balance, Commitment, Coverage, Decision, Engagement, Line, Mandate, Money, Move,
+    ReportingGroup, Rights, RouteLeg, record_digest,
 )
 
 ENGINE_VERSION = "agent-economics-1"
@@ -40,7 +41,7 @@ GAPS: dict[str, str] = {
     "unknown_payer": "A payer may be related to the team.",
     "unproven_receipts": "A sale is only claimed. No provider has reported it.",
     "unproven_costs": "A cost or refund is only claimed, so the true figure may differ.",
-    "unsupported_valuation": "An amount is in another asset and carries no sourced rate.",
+    "unsupported_valuation": "An amount is in another asset and has no sourced rate, or its rates disagree.",
     "quarantined_lines": "A line was set aside because the records disagree or do not add up.",
     "no_cost_basis": "No costs are recorded, so there is nothing to cover.",
 }
@@ -165,18 +166,65 @@ def shares(line: CutLine, unit: str, decimals: int) -> list[CutLine]:
     return out
 
 
-def _dropped(legs: Iterable[RouteLeg]) -> set[str]:
+def _dropped(legs: Iterable[RouteLeg], lines: Iterable[Line]) -> set[str]:
     """Operations whose payment the network took back and nobody has seen again.
 
     A route can take away a payment's finality. It can never add a payment.
     """
-    last: dict[str, tuple[datetime, bool]] = {}
-    for leg in legs:
-        if leg.leg != "destination_payout" or leg.verification not in SUPPORTED or leg.state not in ("final", "reorged"):
-            continue
-        seen = (parse_time(leg.at, "at"), leg.state == "reorged")
-        last[leg.operation] = max(last.get(leg.operation, seen), seen)
-    return {operation for operation, (_, gone) in last.items() if gone}
+    payouts = [x for x in legs if x.leg == "destination_payout" and x.verification in SUPPORTED
+               and x.state in ("final", "reorged")]
+    replaced = {x.replaces for x in payouts if x.replaces != x.record_id}
+    of: dict[str, list[RouteLeg]] = defaultdict(list)
+    for leg in payouts:
+        if leg.record_id not in replaced:
+            of[leg.operation].append(leg)
+    return {x.operation for x in lines if x.operation in of and _taken_back(of[x.operation], x.money)}
+
+
+def _taken_back(payouts: list[RouteLeg], owed: Money) -> bool:
+    """Whether a reorg took back part of a payment that neither the same transaction nor another made good."""
+    known: dict[str, set[str]] = defaultdict(set)
+    for leg in payouts:
+        if leg.tx_ref:
+            known[leg.network].add(leg.tx_ref)
+    by_tx: dict[tuple[str, str], list[RouteLeg]] = defaultdict(list)
+    for leg in payouts:
+        about = [leg.tx_ref] if leg.tx_ref else sorted(known[leg.network]) or [""]
+        if len(about) == 1 or leg.state == "reorged":
+            for tx in about:
+                by_tx[leg.network, tx].append(leg)
+    lost, standing = False, []
+    for reports in by_tx.values():
+        last = max((parse_time(x.at, "at") for x in reports if x.state == "reorged"), default=None)
+        after = _by_place(x for x in reports if last is None or parse_time(x.at, "at") > last)
+        before = _by_place(x for x in reports if last is not None and parse_time(x.at, "at") <= last)
+        was, now = _worth(before, owed.asset), _worth(after, owed.asset)
+        lost |= len(after) < len(before) if was is None or now is None else now < was
+        standing += after
+    total = _worth(standing, owed.asset)
+    return lost and (total is None or total < owed.exact)
+
+
+def _by_place(legs: Iterable[RouteLeg]) -> list[RouteLeg]:
+    """One leg per movement. A report without a position adds none when others name theirs."""
+    at = {x.position or "": x for x in sorted(legs, key=lambda x: x.state != "reorged")}
+    return [x for place, x in at.items() if place or len(at) == 1]
+
+
+def _worth(legs: list[RouteLeg], asset: str) -> Optional[Fraction]:
+    if any(x.money is None or x.money.asset != asset for x in legs):
+        return None
+    return sum((x.money.exact for x in legs if x.money), Fraction(0))
+
+
+def _rated(best: Line, reports: Iterable[Line], unit: str) -> Line:
+    """The line at the value its reports agree on. When they disagree it has none, whichever report is shown."""
+    rates = {x.reporting.exact: x.reporting for x in reports
+             if x.stage == best.stage and x.reporting and x.reporting.asset == unit}
+    if not rates:
+        return best
+    return best.model_copy(update={"reporting": next(iter(rates.values())) if len(rates) == 1 else None})
+
 
 def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int = 3, days: int = 30,
               unit: str = "USD", decimals: int = 2) -> Cut:
@@ -197,7 +245,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
         quarantined.append({"operation": line.operation, "record_id": line.record_id, "mandate": line.mandate,
                             "supplier": line.supplier, "reason": reason, "period": _period(at, bounds)})
 
-    dropped = _dropped(of["route_leg"])
+    dropped = _dropped(of["route_leg"], of["line"])
     by_operation: dict[str, list[Line]] = defaultdict(list)
     for line in _same_scale(of["line"]):
         if line.mandate not in mandates:
@@ -230,6 +278,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
             continue
         best = max(reports, key=lambda x: (_RANK[x.stage], x.verification == "verified",
                                            x.verification == "provider_reported", x.record_id))
+        best = _rated(best, reports, unit)
         # An expense belongs to the period it was incurred in, whenever it was paid.
         first = min((x for x in reports if x.stage in ("incurred", best.stage)),
                     key=lambda x: (_RANK[x.stage], parse_time(x.at, "at")))

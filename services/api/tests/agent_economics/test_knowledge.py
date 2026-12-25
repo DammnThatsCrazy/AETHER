@@ -197,3 +197,9 @@ async def test_an_account_that_ends_a_payers_independence_is_named():
                  "valid_from": START, "actor_ref": "team", "proof": "provider_record"}], LATE)
     got = await compare()
     assert got["changed"] and names(got) == [("own", "added", True)]
+
+
+async def test_a_result_kept_after_an_erasure_can_still_be_checked():
+    await load(raw())
+    await store.erase_economic_refs(T, {"client-a"})
+    assert (await verify(await keep()))["state"] == "matches"

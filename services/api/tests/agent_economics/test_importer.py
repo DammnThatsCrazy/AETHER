@@ -40,3 +40,11 @@ def test_a_misspelled_column_is_an_error():
 def test_a_file_that_cannot_be_read_at_all(kind, text):
     with pytest.raises(ContractError):
         read_csv(kind, text)
+
+
+def test_a_route_leg_keeps_its_position_as_written():
+    text = ("record_id,source_system,source_ref,operation,protocol,leg,state,network,at,tx_ref,position\n"
+            "r,chain,r,op,direct,destination_payout,final,base,2026-01-01T00:00:00Z,0x1,block-a:4\n"
+            "s,chain,s,op,direct,destination_payout,final,base,2026-01-01T00:00:00Z,0x1,7\n")
+    found = read_csv("route_leg", text)
+    assert found["errors"] == [] and [r["position"] for r in found["records"]] == ["block-a:4", "7"]

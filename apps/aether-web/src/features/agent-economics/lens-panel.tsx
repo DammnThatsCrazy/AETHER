@@ -50,6 +50,7 @@ function EarnedCosts({ earned, show, onExplain }: { earned: Earned; show: (u: st
 function Operator({ lens, onExplain }: { lens: OperatorLens; onExplain: Explain }) {
   const show = (u: string) => money(u, lens.decimals, lens.unit);
   const { budget } = lens.budget;
+  const limit = (u: string) => (budget ? money(u, budget.decimals, budget.asset) : u); // a limit keeps its own asset
   return (
     <div className="grid gap-5 md:grid-cols-2 [&>*]:min-w-0">
       <div className="space-y-2">
@@ -71,7 +72,7 @@ function Operator({ lens, onExplain }: { lens: OperatorLens; onExplain: Explain 
         ) : <p className="text-text-secondary">No independent customer has paid yet.</p>}
         <h3 className="font-medium text-text-primary">Spending limit</h3>
         {budget ? (
-          <p>{show(budget.remaining)} left of {show(budget.cap)}. {lens.budget.text}</p>
+          <p>{limit(budget.remaining)} left of {limit(budget.cap)}. {lens.budget.text}</p>
         ) : <p className="text-text-secondary">{lens.budget.text}</p>}
         {lens.hire_loops.length > 0 && (
           <p><TonePill tone="amber">Look at this</TonePill> These agents hired each other in a loop. Money that goes round is not income.</p>

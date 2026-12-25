@@ -11,10 +11,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from config.settings import settings
 from intelligence.work_evidence.economics import routes, service as service_module, synthetic
 from intelligence.work_evidence.economics.service import AgentEconomicsService
+from intelligence.work_evidence.economics.store import erase_economic_refs
 from shared.auth.auth import Role, TenantContext
 
 from repositories import repos
@@ -410,3 +412,44 @@ def test_diagnostics_count_lag_sources_and_replays_without_a_name(world):
     found = client.get(f"{P}/diagnostics").json()
     assert (found["replay"], found["sources"]) == ({"matches": 1}, {"recent": 1})
     assert found["reporting_lag"]["records"] > 0 and "synthetic\"" not in json.dumps(found["sources"])
+
+
+@pytest.mark.parametrize("change", ["withdraw", "erase"])
+def test_a_result_kept_while_its_records_go_is_emptied_and_not_charged(world, monkeypatch, change):
+    client = world.client()
+    load(client)
+    real = service_module.keep_snapshot
+    line = next(r for r in raw() if r["kind"] == "line" and r["line_kind"] == "sale")
+
+    async def late(tenant_id, *args):
+        if change == "withdraw":
+            await routes.service().withdraw(tenant_id, "line", line["record_id"], "asked to")
+        else:
+            await erase_economic_refs(tenant_id, {line["payer"]})
+        return await real(tenant_id, *args)  # stored after the change emptied what it could see
+
+    monkeypatch.setattr(service_module, "keep_snapshot", late)
+    refused = client.post(f"{P}/snapshots", json={})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "records_changed")
+    [kept] = client.get(f"{P}/snapshots").json()["snapshots"]
+    found = client.get(f"{P}/snapshots/{kept['snapshot_id']}").json()
+    assert kept["state"] != "current" and found["result"] is None and world.metered == []
+
+
+def test_intake_reads_every_order_and_receipt(world, monkeypatch):
+    from repositories.commerce_repos import ReceiptsRepository
+    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+    from value.x402.commerce_store import _RepoCollection
+
+    class Row(BaseModel):
+        receipt_id: str
+
+    async def fill():
+        repo, ledger = ReceiptsRepository(), CommerceOrderPaymentLedger()
+        for i in range(1001):
+            await repo.insert(f"r{i:04}", {"tenant_id": "many", "receipt_id": f"r{i:04}"})
+            await ledger._store.set(f"many:{i}", {"tenantId": "many", "updatedAt": str(i)})
+        rows = await _RepoCollection(repo, "receipt_id", Row).list_every("many")
+        return len({r.receipt_id for r in rows}), len(await ledger.list_for_tenant("many", limit=None))
+
+    assert asyncio.run(fill()) == (1001, 1001)

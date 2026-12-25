@@ -600,10 +600,11 @@ class CommerceOrderPaymentLedger:
         self._reconcile(snapshot)
         return snapshot
 
-    async def list_for_tenant(self, tenant_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    async def list_for_tenant(self, tenant_id: str, *, limit: int | None = 100) -> list[dict[str, Any]]:
+        """Newest first, at most 500. ``limit=None`` returns every ledger, for a reader that must miss none."""
         records = await self._store.find(tenantId=tenant_id)
         records.sort(key=lambda row: row.get("updatedAt", ""), reverse=True)
-        return records[: max(1, min(limit, 500))]
+        return records if limit is None else records[: max(1, min(limit, 500))]
 
     @staticmethod
     def _reconcile(record: dict[str, Any]) -> None:

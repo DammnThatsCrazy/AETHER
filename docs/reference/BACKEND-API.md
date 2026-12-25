@@ -53,11 +53,11 @@ source_hashes:
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
   "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:65cbac7a0e8457c8d7371cb43cea7e8c9f3ee2215492d0d2d7a91d107b52a6df"
+  "services/api/intelligence/": "sha256:93a51f1af008a9d1b18c3274cb19594b0fdff541937b61f6af074d3aded4ae8e"
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
-  "services/api/value/": "sha256:cbc304c90a77883fc47c477c3d8a06d3926ea7e48920a8e28758671f60d2f861"
+  "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -5253,11 +5253,11 @@ on every reading, including one for an earlier `known_at` and a kept result.
 | GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |
 | GET | `/v1/work-evidence/economics/agents/{agent_ref}`, `.../tasks/{task_ref}`, `.../cases/{case_id}` | `analytics`. The records that name this exact agent, task or case |
 | GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
-| POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict` |
+| POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict`. A reason can also restore an earlier value |
 | POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
-| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. After the first stored run, the daily worker repeats it |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. When a source changes what it says, your own additions stay, except a split or a rate given for the old amount. A record they no longer fit is skipped as `needs_review`. After the first stored run, the daily worker repeats it |
 | POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
-| GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once) |
+| GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once). If a record behind it is taken out meanwhile, nothing is kept or metered, and the answer is `409 records_changed` |
 | GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |
 | POST | `/v1/work-evidence/economics/export/signed` | `admin` and a named user. Signed totals for an organization or group, for one reader and purpose. No person or customer is named |
 | GET | `/v1/work-evidence/economics/casebook`, `.../casebook/{shared-wallet\|cross-chain}` | `analytics`. Two worked examples |

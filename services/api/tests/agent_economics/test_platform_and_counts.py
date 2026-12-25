@@ -120,3 +120,24 @@ def test_each_step_has_its_own_total_and_an_unseen_step_is_not_a_zero():
 def test_a_sample_can_be_counted():
     found = counts(cut_of(raw()), synthetic.stored())
     assert found["jobs_per_payment"]["jobs"] == found["jobs_per_payment"]["payments"] > 0
+
+
+def test_each_part_of_a_split_payout_is_taken_back_on_its_own():
+    def paid(key, state, at, dollars, tx, **fields):
+        return leg(key, state, at, tx_ref=tx, money={"amount": str(dollars * 100), "asset": "USD", "decimals": 2}, **fields)
+
+    def dropped(*legs):
+        whole = {"amount": "10000", "asset": "USD", "decimals": 2}
+        return bool(cut_of([mandate("ma", "a"), spend("op", "ma", money=whole), *legs]).quarantined)
+
+    large, small = paid("large", "final", 11, 90, "0x1"), paid("small", "final", 14, 10, "0x2")
+    gone = paid("gone", "reorged", 13, 90, "0x1")
+    assert dropped(large, gone, small) and dropped(gone, small)
+    assert not dropped(large, small)
+    assert not dropped(large, gone, small, paid("again", "final", 15, 90, "0x1", position="b:1"))
+    assert not dropped(large, gone, small, paid("other", "final", 15, 90, "0x3"))  # paid again, elsewhere
+    assert not dropped(large, gone, small, paid("new", "final", 15, 89, "0x3", replaces="gone"),
+                       paid("newer", "final", 15, 1, "0x4"))
+    one, two = (paid(k, "final", 11, 50, "0x1", position=k) for k in ("p:1", "p:2"))
+    both = paid("both", "reorged", 12, 50, "0x1")
+    assert dropped(one, two, both, paid("half", "final", 13, 50, "0x1", position="q:1"))

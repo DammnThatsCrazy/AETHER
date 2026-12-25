@@ -56,7 +56,8 @@ PREFIX = "/v1/work-evidence/economics"
 router = APIRouter(prefix=PREFIX, tags=["agent-economics"])
 
 _STATUS = {"record_not_found": 404, "snapshot_not_found": 404, "case_not_found": 404, "scope_not_found": 404,
-           "operation_not_found": 404, "source_run_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503}
+           "operation_not_found": 404, "source_run_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503,
+           "records_changed": 409}
 
 ScopeName = Annotated[str, Query(min_length=1, max_length=600)]
 

@@ -46,7 +46,7 @@ class EconomicRecordRepository(_TenantRepo):
         """Store one record. Returns what happened and the revision that now stands.
 
         ``stored`` (new), ``corrected`` (a reason was given), ``unchanged`` (the same
-        content again), ``superseded`` (an older version, arriving late) or
+        content again), ``superseded`` (an older version, arriving late without a reason) or
         ``withdrawn`` (held back: it was taken out before). An erased person stays erased.
         """
         stamp = recorded_at or now_iso()
@@ -59,8 +59,8 @@ class EconomicRecordRepository(_TenantRepo):
                 return last["state"], int(last["revision"])
             if last and last["digest"] == digest:
                 return "unchanged", int(last["revision"])
-            if last and any(r["digest"] == digest for r in held):
-                return "superseded", int(last["revision"])  # an older version, arriving late
+            if last and not correction_reason and any(r["digest"] == digest for r in held):
+                return "superseded", int(last["revision"])
             if last and not correction_reason:
                 raise EconomicConflict("record_conflict", record.kind, record.record_id)
             revision = int(last["revision"]) + 1 if last else 1
@@ -158,6 +158,21 @@ async def keep_snapshot(tenant_id: str, rows: Iterable[Mapping[str, Any]], param
     return await repo.get(tenant_id, snapshot_id) or row
 
 
+async def drop_if_changed(tenant_id: str, snapshot_id: str, used: Iterable[Mapping[str, Any]]) -> bool:
+    """Empty a result just kept if a record behind it was taken out, erased or deleted meanwhile.
+
+    Each of those changes its record first and empties kept results afterwards, so
+    either it saw this result or this reading sees the change.
+    """
+    rows = await read_rows(tenant_id)
+    gone = {r["key"] for r in rows if r["state"] != "active"}
+    now = {(r["key"], int(r["revision"])): r["digest"] for r in rows}
+    lost = [r["key"] for r in used if r["key"] in gone or now.get((r["key"], int(r["revision"]))) != r["digest"]]
+    if lost:
+        await empty_snapshots(tenant_id, lost, "withdrawn" if gone & set(lost) else "erased")
+    return bool(lost)
+
+
 async def empty_snapshots(tenant_id: str, keys: Iterable[str], reason: str) -> int:
     """Remove the result from every snapshot that used one of ``keys``. The manifest stays, to say why.
 
@@ -228,6 +243,7 @@ async def purge_expired(now: Optional[datetime] = None) -> int:
             # A withdrawal stays: without it, sending the record again would bring it back.
             ids = [r["id"] for r in rows if r["key"] in old and r["state"] == "active"]
             removed += await repo.delete_for_tenant_where(tenant_id, "id", ids) if ids else 0
+            await empty_snapshots(tenant_id, old, "expired")  # and any kept while the records went
     return removed
 
 
@@ -238,5 +254,5 @@ def public_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 __all__ = ["EconomicConflict", "EconomicRecordRepository", "EconomicSnapshotRepository", "KINDS", "REPOSITORIES", "TABLES",
-           "as_records", "empty_snapshots", "erase_economic_refs", "iso", "keep_snapshot", "public_row",
+           "as_records", "drop_if_changed", "empty_snapshots", "erase_economic_refs", "iso", "keep_snapshot", "public_row",
            "purge_expired", "read_rows", "retention_days", "standing"]

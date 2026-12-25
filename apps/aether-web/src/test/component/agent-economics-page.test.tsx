@@ -195,6 +195,14 @@ describe('Agent economics page', () => {
     expect(asked.filter(a => a.path === 'records/csv').map(a => (a.body as { dry_run: boolean }).dry_run)).toEqual([true, true, false]);
   });
 
+  it('shows a spending limit in its own currency', async () => {
+    const budget = { mandate: 'm', state: 'open', asset: 'USDC', decimals: 6, cap: '5000000', remaining: '1000000', usable: null, reasons: [] };
+    server.use(http.get(`${API}/lenses/operator`, () => HttpResponse.json({ ...fixture.operator, result: {
+      ...fixture.operator.result, budget: { state: 'open', text: 'Within the limit.', budget } } })));
+    page('sample=baseline');
+    expect(await screen.findByText(/^1\.00 USDC left of 5\.00 USDC\./)).toBeInTheDocument();
+  });
+
   it('sends only the changes a person chose to the stress lab, and labels the result', async () => {
     page('sample=baseline&tab=whatif');
     const run = await screen.findByRole('button', { name: 'Run scenario' });

@@ -196,6 +196,8 @@ _LINE_FIELDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {  # kind → r
     "subsidy": (frozenset(), frozenset({"payer"})),
     "transfer": (frozenset(), frozenset()),
 }
+_KIND_FIELDS = frozenset({"supplier", "payer", "relation", "original", "category", "credit_pool", "paid_by",
+                          "quantity", "quantity_unit"})
 _LINE_STAGES: dict[str, frozenset[str]] = {
     "sale": frozenset({"promised", "billed", "collected", "denied"}),
     "refund": frozenset({"promised", "collected", "denied"}),
@@ -256,8 +258,7 @@ class Line(_Record):
         if self.money.units == 0:
             raise ValueError("a line needs an amount above zero")
         required, allowed = _LINE_FIELDS[self.line_kind]
-        given = {f for f in ("supplier", "payer", "relation", "original", "category", "credit_pool", "paid_by",
-                             "quantity", "quantity_unit") if getattr(self, f) is not None}
+        given = {f for f in _KIND_FIELDS if getattr(self, f) is not None}
         if not required <= given or not given <= required | allowed:
             raise ValueError(f"a {self.line_kind} line needs {sorted(required)} and may add {sorted(allowed)}")
         if self.stage not in _LINE_STAGES.get(self.line_kind, frozenset({"settled", "denied"})):
@@ -272,6 +273,12 @@ class Line(_Record):
             if sum(int(a.amount) for a in self.allocations) > self.money.units:
                 raise ValueError("a split is larger than the payment")
         return self
+
+
+def not_on(line_kind: str) -> frozenset[str]:
+    """The fields that a line of this kind may not hold."""
+    required, allowed = _LINE_FIELDS[line_kind]
+    return _KIND_FIELDS - required - allowed | (frozenset() if line_kind in ("sale", "hire") else {"allocations"})
 
 
 class Coverage(_Record):

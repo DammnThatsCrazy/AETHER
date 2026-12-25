@@ -16,7 +16,7 @@ from .contracts import KINDS, parse_record
 
 MAX_ROWS = 500
 _LISTS = frozenset({"allowed_payees", "allowed_networks", "organizations"})
-_NUMBERS = frozenset({"decimals", "period_days", "retention_days", "position"})
+_NUMBERS = frozenset({"decimals", "period_days", "retention_days"})
 _YES_NO = {"true": True, "yes": True, "false": False, "no": False}
 _FLAGS = frozenset({"bills_complete", "receipts_complete"})
 

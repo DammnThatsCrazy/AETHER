@@ -33,8 +33,8 @@ from . import (
 )
 from .contracts import CONTRACT_VERSION, KINDS, parse_record
 from .store import (
-    EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, empty_snapshots,
-    keep_snapshot, public_row, read_rows, retention_days, standing,
+    EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, drop_if_changed,
+    empty_snapshots, keep_snapshot, public_row, read_rows, retention_days, standing,
 )
 
 USAGE_EVENT = "agent_economics_snapshot"
@@ -335,6 +335,8 @@ class AgentEconomicsService:
         r = await self.reading(tenant_id, w)
         result = await _work(engine.project, r.cut, [scope] if scope else None)
         row = await keep_snapshot(tenant_id, r.used, {**r.options, "scope": scope}, result)
+        if await drop_if_changed(tenant_id, row["snapshot_id"], r.used):
+            raise Refused("records_changed")
         await self.meter(tenant_id, row["snapshot_id"])  # idempotent: one event per kept result
         return _snapshot(row)
 
@@ -350,6 +352,9 @@ class AgentEconomicsService:
         rows = await read_rows(tenant_id)
         _check_rights(standing(rows), self.clock())
         check = await _work(knowledge.verify_snapshot, row, rows)
+        if check["state"] == "cannot_rebuild":  # never show a result whose records are gone
+            row = {**row, "result": None, "digest": None, "params": {**row["params"], "scope": None}}
+            check["kept_digest"] = None
         return {**_snapshot(row), "check": check}
 
     async def export_csv(self, tenant_id: str, w: Window) -> str:
@@ -443,11 +448,11 @@ async def _sources(tenant_id: str) -> intake.Sources:
     from value.economic.ai_aggregation import list_facts
     from value.x402.commerce_store import get_commerce_store
 
-    receipts = await get_commerce_store().list_receipts(tenant_id)
+    receipts = await get_commerce_store().every_receipt(tenant_id)
     return intake.Sources(
         grants=await GrantRepository().list_all(tenant_id), attempts=await AttemptRepository().list_all(tenant_id),
         costs=await CostRepository().list_all(tenant_id), ai_calls=await list_facts(tenant_id),
-        orders=await CommerceOrderPaymentLedger().list_for_tenant(tenant_id, limit=500),
+        orders=await CommerceOrderPaymentLedger().list_for_tenant(tenant_id, limit=None),
         x402=[r.model_dump(mode="json") for r in receipts])
 
 

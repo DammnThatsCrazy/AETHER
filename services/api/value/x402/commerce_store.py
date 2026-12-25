@@ -92,6 +92,9 @@ class TenantCollection:
             items = [x for x in items if getattr(x, k, None) == v]
         return items
 
+    async def list_every(self, tenant_id: str) -> list[Any]:
+        return await self.list(tenant_id)
+
     async def delete(self, tenant_id: str, obj_id: str) -> bool:
         async with self._lock:
             if obj_id in self._data[tenant_id]:
@@ -206,6 +209,17 @@ class _RepoCollection:
             f[k] = _coerce(v)
         raws = await self._repo.find_many(filters=f, limit=1000)
         return [self._model_class.model_validate(r) for r in raws]
+
+    async def list_every(self, tenant_id: str) -> list[Any]:
+        """Every row, page by page. ``list`` stops at 1000."""
+        rows: dict[str, Any] = {}
+        while True:
+            page = await self._repo.find_many(filters={"tenant_id": tenant_id}, limit=1000, offset=len(rows),
+                                              sort_by="id", sort_order="asc")
+            before = len(rows)
+            rows.update((str(r.get("id")), r) for r in page)
+            if len(page) < 1000 or len(rows) == before:
+                return [self._model_class.model_validate(r) for r in rows.values()]
 
     async def list_for_executions(
         self, tenant_id: str, execution_ids: list[str], limit: int
@@ -559,6 +573,9 @@ class CommerceStore:
 
     async def list_receipts(self, tenant_id: str) -> list[PaymentReceipt]:
         return await self.receipts.list(tenant_id)
+
+    async def every_receipt(self, tenant_id: str) -> list[PaymentReceipt]:
+        return await self.receipts.list_every(tenant_id)
 
     async def put_settlement(self, s: Settlement) -> Settlement:
         return await self.settlements.put(s.tenant_id, s)

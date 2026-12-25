@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Collection, Iterable, Mapping, Optional
 
 from ..contracts import ContractError, parse_time
-from .contracts import SUPPORTED, parse_record
+from .contracts import SUPPORTED, not_on, parse_record
 
 SYSTEM = "aether_work_evidence"
 AI_SYSTEM = "aether_ai_calls"
@@ -43,6 +43,7 @@ SKIPPED: dict[str, str] = {
     "held_from_another_source": "The ledger already has this record or evidence from another source.",
     "past_retention": "It is older than the time you keep records for.",
     "withdrawn": "You took this record out.",
+    "needs_review": "What you added to this record no longer fits what the source says.",
     "unreadable": "A required field is missing or cannot be read.",
 }
 # The case cost kinds, as ledger categories.
@@ -310,6 +311,14 @@ def _holders(links: Iterable[Mapping[str, Any]], network: str, address: str, at:
             and all(at < parse_time(x[f], f) for f in ("valid_to", "withdrawn_at") if x.get(f))}
 
 
+def _outdated(held: Mapping[str, Any], new: Mapping[str, Any]) -> frozenset[str]:
+    """What the record holds that belonged to the kind or the amount the source has since changed."""
+    if new["kind"] != "line":
+        return frozenset()
+    gone = not_on(new["line_kind"]) | {"stage"} if held["line_kind"] != new["line_kind"] else frozenset()
+    return gone | {"allocations", "reporting"} if held["money"] != new["money"] else gone
+
+
 def _not_held(out: Plan) -> list[dict[str, Any]]:
     """Drop what another source already reported, so one payment never backs two operations.
 
@@ -325,7 +334,13 @@ def _not_held(out: Plan) -> list[dict[str, Any]]:
             out.skip(r["kind"], r["record_id"], "held_from_another_source")
         elif held:
             said = {k: v for k, v in r.items() if (k, v) != ("relation", "unknown")}
-            kept.append({**{k: v for k, v in held.items() if v is not None}, **said})
+            merged = {**r, **{k: v for k, v in held.items() if v is not None and k not in _outdated(held, r)}, **said}
+            try:
+                parse_record(merged)
+            except ContractError:
+                out.skip(r["kind"], r["record_id"], "needs_review")  # one bad record must not stop the others
+                continue
+            kept.append(merged)
         else:
             kept.append(r)
     return kept

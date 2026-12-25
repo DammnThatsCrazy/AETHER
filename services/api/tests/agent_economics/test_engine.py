@@ -184,3 +184,22 @@ def test_a_disputed_payer_is_unknown_whatever_the_reports_are_called():
     for name in ("a-report", "z-report"):
         cut = cut_of([*rows, {**sale, "record_id": name, "source_system": "b", "source_ref": name, "relation": "related"}])
         assert cut.relations[sale["payer"]] == "unknown"
+
+
+@pytest.mark.parametrize("ids", [("a", "b"), ("b", "a")])
+def test_reports_that_disagree_on_a_rate_give_no_value_whichever_is_shown(ids):
+    rows = raw()
+    sale = next(r for r in rows if r["kind"] == "line" and r["operation"] == "client-2")
+    rows.remove(sale)
+
+    def rated(record_id, amount):
+        rate = {"amount": amount, "asset": "USD", "decimals": 2, "rate_ref": "desk", "rate_at": sale["at"]}
+        return {**sale, "record_id": record_id, "source_ref": record_id, "reporting": rate if amount else None,
+                "money": {"amount": "120000000", "asset": "USDC", "decimals": 6}}
+
+    def value(*amounts):
+        [line] = [x for x in cut_of([*rows, *map(rated, ids, amounts)]).lines if x.operation == "client-2"]
+        return line.value
+
+    assert value("12000", "24000") is None
+    assert value("12000", "12000") == value("12000", None) == 12000

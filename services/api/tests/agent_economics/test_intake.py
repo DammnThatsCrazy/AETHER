@@ -185,3 +185,28 @@ def test_what_the_tenant_let_expire_or_took_out_does_not_come_back():
     kept, reasons = ids(withdrawn={"line|cost:c1"})
     assert "ai:i1" in kept and "cost:c1" not in kept and ("case_costs", "withdrawn") in reasons
     assert "cost:c1" in ids(run(costs=[{**COST, "kind": "model"}]).records, before=late)[0]  # still held, so still corrected
+
+
+def test_a_sale_that_turns_out_to_be_a_hire_loses_only_what_a_hire_cannot_hold():
+    seller = link("got", None, "payout_beneficiary", account_ref="0xCd", network="eip155:8453", mandate="ma")
+    held = [mandate("ma", "a"), mandate("mb", "b"), seller]
+    [sale] = of(run(held, x402=[RECEIPT]), "x402:")
+    assert sale["line_kind"] == "sale"
+    buyer = link("paid", None, account_ref="0xAb", network="eip155:8453", mandate="mb")
+    [hire] = of(run([*held, buyer, {**sale, "order": "o9"}], x402=[RECEIPT]), "x402:")
+    assert (hire["line_kind"], hire["stage"], hire["supplier"], hire["order"]) == ("hire", "settled", "ma", "o9")
+    parse_record(hire)
+
+
+def test_a_new_amount_drops_the_split_and_the_rate_of_the_old_one():
+    [cost] = of(run(costs=[COST]), "cost:")
+    rate = {"amount": "125", "asset": "EUR", "decimals": 2, "rate_ref": "desk", "rate_at": day(1)}
+    [same] = of(run([{**cost, "reporting": rate}], costs=[COST]), "cost:")
+    [new] = of(run([{**cost, "reporting": rate}], costs=[{**COST, "amount": "2.50"}]), "cost:")
+    assert same["reporting"] == rate and "reporting" not in new
+
+
+def test_an_addition_that_no_longer_fits_stops_one_record_and_not_the_batch(monkeypatch):
+    grant = run().records[0]
+    found = run([{**grant, "supplier": "x"}], costs=[COST])  # a permission has no supplier
+    assert ("mandate", "needs_review") in why(found) and of(found, "cost:")
