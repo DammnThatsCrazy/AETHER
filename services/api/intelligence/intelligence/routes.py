@@ -785,6 +785,88 @@ async def get_intelligence_recommendation(recommendation_id: str, request: Reque
     return APIResponse(data=rec).to_dict()
 
 
+#: Bounds for one lineage read; a probe row past each says it was cut short.
+LINEAGE_RECORD_LIMIT = 100
+LINEAGE_EVENT_LIMIT = 25
+
+
+async def _lineage_event_context(tenant_id: str, evidence: list) -> dict[str, dict]:
+    """The stored actor block and location facts behind each cited event.
+
+    Only this tenant's event rows and active location facts are read; an event
+    that cannot be read simply adds no context stage.
+    """
+    from dependencies.providers import get_cache
+    from graph.geo.location_facts import LOCATION_FACT_ACTIVE, LocationFactRepository
+    from repositories.repos import AnalyticsRepository
+
+    event_ids = []
+    for item in evidence or []:
+        if isinstance(item, dict) and item.get("source_type") == "event" and isinstance(item.get("source_id"), str):
+            if item["source_id"] not in event_ids:
+                event_ids.append(item["source_id"])
+    if not event_ids:
+        return {}
+    analytics = AnalyticsRepository(get_cache())
+    facts = LocationFactRepository()
+    context: dict[str, dict] = {}
+    for event_id in event_ids[:LINEAGE_EVENT_LIMIT]:
+        entry: dict = {}
+        try:
+            row = await analytics.get_event(event_id, tenant_id=tenant_id)
+            if row.get("tenant_id") == tenant_id and isinstance(row.get("actor"), dict):
+                entry["actor"] = row["actor"]
+        except Exception:  # noqa: BLE001 - a missing event adds no context
+            pass
+        try:
+            entry["locations"] = await facts.find_many(
+                filters={"tenant_id": tenant_id, "source_observation_id": event_id,
+                         "lifecycle_state": LOCATION_FACT_ACTIVE},
+                limit=10,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        if entry:
+            context[event_id] = entry
+    return context
+
+
+@router.get("/recommendations/{recommendation_id}/lineage")
+async def get_recommendation_lineage(recommendation_id: str, request: Request):
+    """Contract B: the recommendation's loop as layered, linked stages."""
+    from intelligence.intelligence.lineage import build_lineage
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    rec = await _recommendations.find_by_id_or_fail(recommendation_id)
+    if rec.get("tenant_id") != tenant.tenant_id:
+        from shared.common.common import NotFoundError
+        raise NotFoundError("recommendation")
+    tid = tenant.tenant_id
+    probe = LINEAGE_RECORD_LIMIT + 1
+    truncated: dict[str, bool] = {}
+
+    def _cut(name: str, rows: list) -> list:
+        truncated[name] = truncated.get(name, False) or len(rows) > LINEAGE_RECORD_LIMIT
+        return rows[:LINEAGE_RECORD_LIMIT]
+
+    decisions = _cut("decisions", await _decisions.find_many({"tenant_id": tid, "recommendation_id": recommendation_id}, limit=probe))
+    actions: list = []
+    for decision in decisions:
+        actions.extend(_cut("actions", await _actions.find_many({"tenant_id": tid, "decision_id": decision.get("decision_id")}, limit=probe)))
+    dispatches: list = []
+    for action in actions:
+        dispatches.extend(_cut("dispatches", await _dispatches.find_many({"tenant_id": tid, "action_id": action.get("action_id")}, limit=probe)))
+    outcomes = _cut("outcomes", await _outcomes.find_many({"tenant_id": tid, "recommendation_id": recommendation_id}, limit=probe))
+    evidence = rec.get("evidence") or []
+    truncated["event_context"] = sum(
+        1 for e in evidence if isinstance(e, dict) and e.get("source_type") == "event"
+    ) > LINEAGE_EVENT_LIMIT
+    event_context = await _lineage_event_context(tid, evidence)
+    lineage = build_lineage(rec, decisions, actions, dispatches, outcomes, event_context, truncated)
+    return APIResponse(data=lineage).to_dict()
+
+
 @router.get("/recommendations/{recommendation_id}/investigation")
 async def get_recommendation_investigation(recommendation_id: str, request: Request):
     tenant = request.state.tenant

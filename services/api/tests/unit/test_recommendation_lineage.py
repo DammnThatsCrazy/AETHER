@@ -1,0 +1,162 @@
+"""Contract B: a recommendation's loop as observed, resolved, inferred, ... stages."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from graph.geo.location_facts import LocationFactRepository
+from intelligence.intelligence import routes
+from intelligence.intelligence.lineage import LAYERS, build_lineage
+from repositories.repos import AnalyticsRepository, analytics_event_record_id, reset_in_memory_stores
+from shared.cache.cache import CacheClient
+from shared.common.common import NotFoundError
+
+
+class _Tenant:
+    def __init__(self, tenant_id: str) -> None:
+        self.tenant_id = tenant_id
+
+    def require_permission(self, _permission: str) -> None:
+        return None
+
+
+def _request(tenant_id="t1"):
+    return SimpleNamespace(state=SimpleNamespace(tenant=_Tenant(tenant_id)))
+
+
+def _rec(**over):
+    rec = {
+        "recommendation_id": "rec-1", "tenant_id": "t1", "entity_id": "agent-va",
+        "recommendation_type": "agent_policy_review", "computed_at": "2026-12-16T09:00:00+00:00",
+        "recommended_action": {"action_key": "review", "action_type": "policy_review",
+                               "label": "Review the agent's overnight spending policy"},
+        "expected_outcome": "fewer out-of-window payments",
+        "confidence": {"overall": 0.7}, "data_freshness": {"status": "fresh"},
+        "evidence": [
+            {"evidence_id": "e1", "source_type": "event", "source_id": "evt-pay",
+             "summary": "payment request at 04:00 UTC", "observed_at": "2026-12-16T04:00:00+00:00"},
+            {"evidence_id": "e2", "source_type": "economic_state", "source_id": "settle-1",
+             "summary": "settled for $100", "observed_at": "2026-12-16T04:05:00+00:00"},
+            {"evidence_id": "e3", "source_type": "profile_signal", "source_id": "sig-overnight",
+             "summary": "the agent often executes overnight"},
+        ],
+    }
+    rec.update(over)
+    return rec
+
+
+DECISION = {"decision_id": "dec-1", "recommendation_id": "rec-1", "decision_status": "approved",
+            "actor_id": "ops-1", "created_at": "2026-12-16T10:00:00+00:00",
+            "selected_action": {"label": "Adjust the policy"}}
+ACTION = {"action_id": "act-1", "decision_id": "dec-1", "status": "executed", "action_type": "policy_update",
+          "actor_type": "human", "created_at": "2026-12-16T11:00:00+00:00"}
+OUTCOME = {"outcome_id": "out-1", "action_id": "act-1", "recommendation_id": "rec-1", "label": "success",
+           "outcome_type": "out_of_window_spend", "value": -40.0, "currency": "USD",
+           "observed_window": {"start": "2026-12-16T11:00:00+00:00", "end": "2026-12-30T11:00:00+00:00"},
+           "computed_at": "2026-12-30T12:00:00+00:00"}
+
+
+def _codes(lineage):
+    return [issue["code"] for issue in lineage["integrity"]]
+
+
+def test_each_stage_keeps_its_layer_claim_and_parents():
+    context = {"evt-pay": {
+        "actor": {"automation": "automated", "basis": "validated_agent_deployment",
+                  "performer": {"kind": "agent", "id": "agent-va"},
+                  "principal": {"kind": "person", "sdkId": "customer"}},
+        "locations": [{"location_id": "loc-1", "role": "agent_execution_region", "subject_type": "agent",
+                       "coarse": {"country_code": "US", "region_code": "VA"}, "source": "agent_execution"}],
+    }}
+    out = build_lineage(_rec(), [DECISION], [ACTION], [], [OUTCOME], context)
+    stages = {s["stage_id"]: s for s in out["stages"]}
+
+    assert stages["evidence_event:evt-pay"]["claim"] == "observed"
+    actor = stages["event_actor:evt-pay"]
+    assert (actor["layer"], actor["claim"], actor["derived_from"]) == (
+        "resolved_context", "resolved", ["evidence_event:evt-pay"])
+    assert actor["automation"] == "automated"
+    place = stages["location_fact:loc-1"]
+    assert (place["layer"], place["subject_type"], place["region_code"]) == ("geographic_context", "agent", "VA")
+    assert stages["evidence_economic_state:settle-1"]["layer"] == "economic_outcome"
+    # The overnight pattern stays an inference even though the recommendation cites it.
+    assert stages["evidence_profile_signal:sig-overnight"]["claim"] == "inferred"
+    rec = stages["recommendation:rec-1"]
+    assert "evidence_profile_signal:sig-overnight" in rec["derived_from"]
+    assert "location_fact:loc-1" in rec["derived_from"]
+    assert stages["decision:dec-1"]["claim"] == "authorized"
+    assert stages["action:act-1"]["derived_from"] == ["decision:dec-1"]
+    assert stages["outcome:out-1"]["derived_from"] == ["action:act-1"]
+    assert [s["layer"] for s in out["stages"]] == sorted(
+        (s["layer"] for s in out["stages"]), key=LAYERS.index)
+    assert out["summary"]["consistent"] is True and out["summary"]["measured"] is True
+    assert out["integrity"] == []
+
+
+def test_a_recommendation_resting_only_on_inferences_is_flagged():
+    rec = _rec(evidence=[{"evidence_id": "e3", "source_type": "ml_prediction", "source_id": "m1",
+                          "summary": "predicted churn"}])
+    out = build_lineage(rec, [], [], [], [])
+    assert _codes(out) == ["recommendation_without_observed_evidence"]
+    assert out["summary"]["consistent"] is False
+
+
+def test_order_breaks_are_flagged():
+    early_decision = {**DECISION, "created_at": "2026-12-16T08:00:00+00:00"}
+    unapproved = {**DECISION, "decision_id": "dec-2", "decision_status": "deferred"}
+    pending_action = {**ACTION, "action_id": "act-2", "decision_id": "dec-2", "status": "planned"}
+    measured_on_pending = {**OUTCOME, "outcome_id": "out-2", "action_id": "act-2"}
+    stray = {**OUTCOME, "outcome_id": "out-3", "action_id": "act-unknown"}
+    before = {**OUTCOME, "outcome_id": "out-4",
+              "observed_window": {"start": "2026-12-01T00:00:00+00:00", "end": "2026-12-10T00:00:00+00:00"}}
+    late_evidence = _rec(evidence=_rec()["evidence"] + [
+        {"evidence_id": "e9", "source_type": "event", "source_id": "evt-late",
+         "summary": "later", "observed_at": "2026-12-17T00:00:00+00:00"}])
+    out = build_lineage(late_evidence, [early_decision, unapproved], [ACTION, pending_action], [],
+                        [measured_on_pending, stray, before])
+    codes = _codes(out)
+    for code in ("evidence_after_recommendation", "decision_before_recommendation",
+                 "action_without_approved_decision", "outcome_on_unexecuted_action",
+                 "outcome_without_known_action", "outcome_window_before_action"):
+        assert code in codes, code
+
+
+def test_a_delivered_dispatch_counts_as_the_action_having_run():
+    queued = {**ACTION, "status": "queued"}
+    dispatch = {"dispatch_id": "d-1", "action_id": "act-1", "status": "delivered", "target_type": "slack",
+                "created_at": "2026-12-16T11:01:00+00:00"}
+    out = build_lineage(_rec(), [DECISION], [queued], [dispatch], [OUTCOME])
+    assert "outcome_on_unexecuted_action" not in _codes(out)
+    assert {s["stage_id"]: s for s in out["stages"]}["dispatch:d-1"]["claim"] == "executed"
+
+
+@pytest.mark.asyncio
+async def test_route_reads_the_loop_and_the_event_context_for_this_tenant_only():
+    reset_in_memory_stores()
+    await routes._recommendations.insert("rec-1", _rec())
+    await routes._decisions.insert("dec-1", {**DECISION, "tenant_id": "t1"})
+    await routes._actions.insert("act-1", {**ACTION, "tenant_id": "t1"})
+    await routes._outcomes.insert("out-1", {**OUTCOME, "tenant_id": "t1"})
+    analytics = AnalyticsRepository(CacheClient())
+    await analytics._events.insert(analytics_event_record_id("t1", "evt-pay"), {
+        "tenant_id": "t1", "event_id": "evt-pay",
+        "actor": {"automation": "automated", "performer": {"kind": "agent", "id": "agent-va"},
+                  "principal": {"kind": "person"}}})
+    facts = LocationFactRepository()
+    await facts.insert("loc-1", {"location_id": "loc-1", "tenant_id": "t1", "source_observation_id": "evt-pay",
+                                 "lifecycle_state": "active", "role": "agent_execution_region",
+                                 "subject_type": "agent", "coarse": {"country_code": "US"}})
+    await facts.insert("loc-x", {"location_id": "loc-x", "tenant_id": "t2", "source_observation_id": "evt-pay",
+                                 "lifecycle_state": "active", "role": "network_egress"})
+
+    data = (await routes.get_recommendation_lineage("rec-1", _request()))["data"]
+    ids = {s["stage_id"] for s in data["stages"]}
+    assert {"event_actor:evt-pay", "location_fact:loc-1", "decision:dec-1", "action:act-1", "outcome:out-1"} <= ids
+    assert "location_fact:loc-x" not in ids
+    assert data["completeness"]["complete"] is True
+
+    with pytest.raises(NotFoundError):
+        await routes.get_recommendation_lineage("rec-1", _request("t2"))
+    reset_in_memory_stores()
