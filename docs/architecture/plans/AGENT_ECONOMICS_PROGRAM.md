@@ -63,7 +63,7 @@ Code is under `services/api/intelligence/work_evidence/economics/`.
 | EC-07 | `bills.py`: usage against bills, prepaid credit pools, unallocated cost | |
 | EC-08 | `cash.py`: nested caps, commitments, liquid balances, days to depletion per asset, and the same without the largest customer or with compute at half as much again; `earned.py`: the earned cost ratio, a stricter checklist and the first purchase after earning | |
 | EC-09 | `engine.py`, `lenses.py`, `platform_view.py`: mandate, actor, organization and group views, read four ways; a seller sees one account that pays for several customers | |
-| EC-10 | `store.py`: revisions, snapshots, replay check, purge; migration | |
+| EC-10 | `store.py`: revisions, snapshots, replay check, purge; migration; `shares.py`: orders two tenants look at together | Privacy and legal review before a customer uses shared orders |
 | EC-11 | Agent Economics page, Agent 360, run evidence and Case Evidence panels, record counts on Kyber's agent telemetry page | |
 | EC-12 | `study.py`: pre-registration, blinded comparison, intervals, negative controls; `counts.py`: registry steps, jobs per payment and days to reconcile; `methods.py`: what a registry, a chain, a balance and a money-in check would have said; `measures.py`: every measure the study names; `minimum.py`: the least data that keeps the answers | Consenting participants |
 | EC-13 | Flag, allowlist, `rehearsal.py` over the controls; `signals.py` and `reviews.py`: patterns to look at, a review of each, and alerts in the notification center | The staging rehearsal and one shadow pilot |
@@ -130,6 +130,20 @@ alert for each new signal, at most 20 a run and a line about the rest. An alert
 names the record, what is missing and the next step. It names no person, agent or
 account, and it goes when a record behind it is withdrawn.
 
+## Shared orders
+
+Two tenants can agree to look at named orders together. One offers and gets a code that
+works once. The other reads the offer and answers with its own order ids. The first
+confirms who answered. Then each sees the other's side of the orders both named: role,
+dates, acceptance, units and amounts. No person, account, payment id, cost, margin or
+permission is on it, and an order only one side named is not shown to the other.
+
+Each tenant keeps its half of the agreement in its own records. A look needs both halves
+to stand at that moment, so nothing is copied and either side ends it alone. It also
+closes when its date passes, when one side loses the feature or its right to read its
+records, or when its half is deleted. There is no search across tenants. Ending it
+does not take back what the other side already saw.
+
 ## Limits
 
 - A rule change is found by comparing stored versions. A change made and undone between two reports is not seen.
@@ -139,7 +153,8 @@ account, and it goes when a record behind it is withdrawn.
   start of the permission, and the provider may use another clock.
 - A move shows figures from both sides. It does not show that the move caused a change.
 - No record says whether a listed service answered, so that registry step has no count.
-- No cross-tenant view exists. A group joins organizations inside one tenant.
+- The only view across tenants is a shared order. A group joins organizations inside one tenant.
+- A shared order shows what each side recorded. A difference does not say who is right.
 - Only aggregates from tenants with a live `aggregate_research` right enter a study.
 - The result describes the declared period. It does not predict solvency.
 - Independence is declared by a source. One person behind many payers, or sponsor
@@ -155,8 +170,7 @@ prints every method's answer from records known at the cutoff.
 
 | Question | Why it waits |
 |---|---|
-| Accept USDC on Arbitrum in the x402 payment verifier | It changes a check that decides on real payments, not only what is observed |
-| Let two tenants share one record set, each able to end it | No cross-tenant view exists. It needs a privacy and legal decision. A signed export for one reader works today |
+| Let customers use shared orders | The feature is built and off in production. It needs a privacy and legal review first |
 
 ## Background papers
 
