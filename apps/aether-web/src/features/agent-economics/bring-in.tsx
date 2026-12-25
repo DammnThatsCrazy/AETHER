@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { queryCache } from '@aether/ui';
 import { InlineNotice, PrimaryButton, SecondaryButton } from '@aether-app/components/ae-ui';
-import { useBringIn, useReadFile, type Brought, type FileRead } from './api';
+import { useBringIn, useLatest, useReadFile, type Brought, type FileRead } from './api';
 import { many, words } from './format';
 import { Block, field, Table } from './parts';
 
@@ -26,18 +26,20 @@ function Done({ children }: { children: ReactNode }) {
 
 function FromAether() {
   const bring = useBringIn();
+  const mark = useLatest();
   const [organization, setOrganization] = useState('');
   const [found, setFound] = useState<Brought | null>(null);
   const run = async (dryRun: boolean) => {
+    const current = mark();
     const r = await bring.call(organization.trim(), dryRun);
-    setFound(r);
+    if (current() || !dryRun) setFound(r);
     if (r && !dryRun) forgetAnswers();
   };
   return (
     <Block title="Use what Aether already has" testId="economics-intake" note="Permissions, case costs, AI calls, order payments and x402 receipts. Records join only on an exact id. The first time is your choice. After that, Aether brings in changes each day.">
       <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void run(true); }}>
         <input className={field} aria-label="Organization these agents belong to" placeholder="Organization" value={organization}
-          onChange={e => { setOrganization(e.target.value); setFound(null); }} />
+          onChange={e => { setOrganization(e.target.value); mark(); setFound(null); }} />
         <button type="submit" className="ae-btn-secondary ae-focus px-4 py-1.5 text-xs" disabled={!organization.trim() || bring.busy}>Show what would come in</button>
         {found?.dry_run && found.records + found.restated > 0 && <PrimaryButton disabled={bring.busy} onClick={() => { void run(false); }}>{found.records > 0 ? `Bring in ${found.records}` : `Update ${found.restated}`}</PrimaryButton>}
       </form>
@@ -54,13 +56,15 @@ function FromAether() {
 
 function FromFile() {
   const read = useReadFile();
+  const mark = useLatest();
   const [kind, setKind] = useState<string>('line');
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [reason, setReason] = useState('');
   const [found, setFound] = useState<FileRead | null>(null);
   const run = async (picked: { text: string } | null, as: string, dryRun: boolean) => {
+    const current = mark();
     const r = picked && await read.call(as, picked.text, dryRun, reason.trim());
-    setFound(r);
+    if (current() || !dryRun) setFound(r);
     if (r && !dryRun && r.errors.length === 0) forgetAnswers();
   };
   return (

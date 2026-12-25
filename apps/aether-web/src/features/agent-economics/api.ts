@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useCapabilities, useQuery } from '@aether/ui';
 import { useGraphContext } from '@aether/ui/exploration';
 import { z } from 'zod';
@@ -333,6 +333,15 @@ export function useSharedWallet(have: readonly string[] | null) {
   // Repeated `have` keys, in a fixed order so the same choice is one cached answer.
   const query = [...(have ?? [])].sort().map(h => `have=${encodeURIComponent(h)}`).join('&');
   return useRead(`/casebook/shared-wallet${query ? `?${query}` : ''}`, sharedWalletSchema, {}, have !== null);
+}
+
+/** Marks a request, so that its answer can be dropped when something newer has replaced it. */
+export function useLatest() {
+  const last = useRef(0);
+  return () => {
+    const mine = ++last.current;
+    return () => mine === last.current;
+  };
 }
 
 export function useAction<A extends unknown[], T>(run: (...args: A) => Promise<T>) {

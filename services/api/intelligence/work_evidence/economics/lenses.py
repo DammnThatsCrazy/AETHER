@@ -19,7 +19,7 @@ from .cash import budgets, chain_of
 from .continuity import moves
 from .contracts import Engagement
 from .earned import earned
-from .engine import GAPS, Cut, CutLine, hire_cycles, orders_of, scopes, shares, view
+from .engine import GAPS, Cut, CutLine, hire_cycles, insiders, orders_of, scopes, shares, view
 from .limits import limits
 from .orders import (
     UNPLACED, OrderMoney, Span, asset_rows, by_order, delivery, mandate_span, native, order_money, out_of_force, payee,
@@ -119,7 +119,7 @@ def _who_paid(cut: Cut, keys: frozenset[str]) -> list[dict[str, Any]]:
 
 def _funding(cut: Cut, keys: frozenset[str], periods: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Who put in money that was not earned, next to the difference it may have filled."""
-    out = []
+    out, inside = [], {None, *insiders(cut, keys)}
     for p in periods:
         sources: dict[tuple[str, Optional[str]], Counter[str]] = defaultdict(Counter)
         for line in cut.lines:
@@ -128,7 +128,7 @@ def _funding(cut: Cut, keys: frozenset[str], periods: list[dict[str, Any]]) -> l
                 continue
             if row.line_kind in _FUNDING:
                 name: tuple[str, Optional[str]] = (row.line_kind, row.payer)
-            elif row.line_kind == "cost" and row.paid_by and row.paid_by != row.mandate:
+            elif row.line_kind == "cost" and row.paid_by not in inside:
                 name = ("paid_by_others", row.paid_by)
             else:
                 continue

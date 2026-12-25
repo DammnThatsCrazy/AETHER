@@ -260,3 +260,15 @@ def test_assets_are_never_added_together():
 def test_a_pace_with_a_gap_is_unknown(rows, at, code):
     got = pace(rows, at=at)
     assert (got["state"], got["days_left"]) == ("unknown", None) and code in codes(got)
+
+
+@pytest.mark.parametrize("ids", [("a", "z"), ("z", "a")])
+def test_who_paid_does_not_hang_on_which_report_is_shown(ids):
+    def read(*payers):
+        reports = [{**cost("c", 60), "record_id": i, "source_ref": i, **({"paid_by": p} if p else {})}
+                   for i, p in zip(ids, payers)]
+        return pace([*BASE, *reports, balance("b", 90, 29)])["state"]
+
+    assert read(None, "sponsor") == "not_burning"
+    assert read("north", None) == "burning"  # the team's own organization is no sponsor
+    assert read("sponsor", "other") == "unknown"

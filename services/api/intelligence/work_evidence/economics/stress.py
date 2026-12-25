@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any, Iterable, Mapping, Optional
 
 from ..contracts import iso
-from .engine import Cut, CutLine, overall, scopes, show_tally, tally
+from .engine import Cut, CutLine, insiders, overall, scopes, show_tally, tally
 
 LABEL = "A scenario, not a forecast."
 ROUNDING = "Costs are rounded up and receipts are rounded down, one line at a time."
@@ -88,7 +88,7 @@ def _apply(cut: Cut, keys: frozenset[str], lines: list[CutLine], shock: Mapping[
         return ([x for x in lines if x.operation not in sales and x.record.original not in sales],
                 f"Every sale to {payer}, and every refund of one, is taken out.")
     if kind == "sponsor_leaves":
-        inside = _insiders(cut, keys)
+        inside = insiders(cut, keys)
         kept = [x if x.record.paid_by is None or x.record.paid_by in inside
                 else replace(x, record=x.record.model_copy(update={"paid_by": None}))
                 for x in lines if x.record.line_kind not in _SUPPORT]
@@ -138,15 +138,10 @@ def _scaled(line: CutLine, percent: int) -> CutLine:
     return replace(line, value=_scale(line.value, percent, up=line.record.line_kind != "sale"))
 
 
-def _insiders(cut: Cut, keys: frozenset[str]) -> set[str]:
-    held = [cut.mandates[k] for k in keys]
-    return set(keys) | {m.actor_ref for m in held} | {m.organization for m in held}
-
-
 # ------------------------------------------------------------------ reads
 
 def _read(cut: Cut, keys: frozenset[str], known_gaps: Optional[list[set[str]]] = None) -> list[dict[str, Any]]:
-    out, inside = [], _insiders(cut, keys)
+    out, inside = [], insiders(cut, keys)
     for period in cut.periods:
         found = tally(cut, keys, period)
         if known_gaps is not None:

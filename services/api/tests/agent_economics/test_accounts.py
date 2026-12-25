@@ -103,6 +103,13 @@ def test_an_expired_grant_ends_the_right_to_spend_and_not_the_key(ending):
     assert states == {"authorized_spender": ("expired", "mandate_ended", "ended"), "signer": ("active", None, "ended")}
 
 
+def test_a_right_to_spend_waits_for_the_permission_to_start():
+    found = only([mandate("ma", "a", valid_from=day(20)), link("l", "a", mandate="ma")], at=parse_time(day(10), "at"))
+    [role] = found["roles"]
+    assert (role["state"], role["state_reason"]) == ("not_started", "mandate_not_started")
+    assert found["questions"]["can_spend"]["state"] == "unknown"
+
+
 def test_human_and_agent_roles_come_only_from_a_supported_mandate():
     rows = [mandate("ma", "a"), mandate("mh", "lee", "human"), mandate("mc", "c", verification="claimed"),
             link("1", "a"), link("2", "lee", "recovery_admin"), link("3", "c"), link("4", "d")]

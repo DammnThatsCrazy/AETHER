@@ -165,6 +165,16 @@ def _permissions(out: Plan, sources: Sources, organization: str) -> None:
              deployment_ref=next(iter(runs)) if len(runs) == 1 else None)
 
 
+def _proof(cost: Mapping[str, Any]) -> str:
+    """One transaction can hold a charge and its fee, so the transaction alone does not name a cost.
+
+    The same kind of cost on the same transaction and source is one cost told twice, and stays one.
+    """
+    if not cost.get("tx_ref"):
+        return f"cost:{cost['cost_id']}"
+    return ":".join(str(x) for x in (cost["tx_ref"], cost["kind"], cost.get("source_ref")) if x)
+
+
 def _case_costs(out: Plan, sources: Sources, by_attempt: Mapping[str, Mapping[str, Any]],
                 mandates: set[str]) -> set[str]:
     """Costs reported on a case. Returns the grants' tasks whose model cost is already told."""
@@ -186,7 +196,7 @@ def _case_costs(out: Plan, sources: Sources, by_attempt: Mapping[str, Mapping[st
         stage = c.get("stage") or "incurred"
         kept = _add(
             out, "case_costs", key, kind="line", record_id=f"cost:{key}", operation=f"cost:{key}", line_kind="cost",
-            stage=stage, source_system=SYSTEM, source_ref=c.get("tx_ref") or f"cost:{key}",
+            stage=stage, source_system=SYSTEM, source_ref=_proof(c),
             verification=c.get("verification") or "claimed", mandate=grant, at=c.get("at"), money=amount,
             category=_CATEGORY.get(c["kind"], c["kind"]), network=c.get("network"), task_ref=attempt.get("task_ref"))
         # An estimate, or a report that failed its check, is not spending and must not replace a bill.

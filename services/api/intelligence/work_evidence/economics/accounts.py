@@ -91,8 +91,11 @@ def link_state(cut: Cut, link: AccountLink, at: datetime) -> tuple[str, Optional
         return end[1], None
     mandate = cut.mandates.get(link.mandate or "")
     # A spender's right comes from the mandate. A key or an owner may outlive it.
-    if link.role == "authorized_spender" and mandate_state(mandate, at) == "ended":
+    right = mandate_state(mandate, at) if link.role == "authorized_spender" else None
+    if right == "ended":
         return "expired", "mandate_ended"
+    if right == "not_started":
+        return "not_started", "mandate_not_started"
     return "active", None
 
 

@@ -210,3 +210,17 @@ def test_an_addition_that_no_longer_fits_stops_one_record_and_not_the_batch(monk
     grant = run().records[0]
     found = run([{**grant, "supplier": "x"}], costs=[COST])  # a permission has no supplier
     assert ("mandate", "needs_review") in why(found) and of(found, "cost:")
+
+
+def test_a_charge_and_its_fee_on_one_transaction_both_count():
+    charge = {**COST, "tx_ref": "0x9", "source_ref": "a"}
+    fee = {**charge, "cost_id": "c2", "kind": "settlement", "amount": "0.05", "source_ref": "b"}
+    twice = {**charge, "cost_id": "c3"}
+
+    def spent(*costs):
+        found = of(run(costs=costs), "cost:")
+        cut = engine.build_cut([parse_record(r) for r in run(costs=costs).records], tenant="t", start=day(0))
+        return len(found), sum(x.value for x in cut.lines), len(cut.quarantined)
+
+    assert spent(charge, fee) == (2, 130, 0)
+    assert spent(charge, twice)[2] == 1  # the same charge told twice is not two charges

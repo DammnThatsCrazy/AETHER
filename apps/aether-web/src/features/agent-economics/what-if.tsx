@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChoiceChip, InlineNotice, PrimaryButton, SecondaryButton } from '@aether-app/components/ae-ui';
-import { useCompared, useStress, type Period, type Reading, type Shock, type Stressed } from './api';
+import { useCompared, useLatest, useStress, type Period, type Reading, type Shock, type Stressed } from './api';
 import { money, span, words } from './format';
 import { Block, CoveragePill, field, Loaded, Table } from './parts';
 import { PeriodChart } from './period-chart';
@@ -54,12 +54,15 @@ export function StressLab({ reading, scope, periods }: { reading: Reading; scope
   const [draft, setDraft] = useState<Draft>(CALM);
   const [result, setResult] = useState<Stressed | null>(null);
   const stress = useStress();
+  const mark = useLatest();
+  const forget = () => { mark(); setResult(null); };
   const shocks = shocksOf(draft);
   const categories = [...new Set(periods.flatMap(p => Object.keys(p.costs)))].sort();
-  useEffect(() => setResult(null), [reading.sample, reading.knownAt, scope]);
+  useEffect(forget, [reading.sample, reading.knownAt, scope]);
   const run = async () => {
+    const current = mark();
     const answer = await stress.call(reading, scope, shocks);
-    if (answer) setResult(answer.result);
+    if (answer && current()) setResult(answer.result);
   };
   return (
     <div className="grid gap-4 lg:grid-cols-[20rem_1fr]">
@@ -80,7 +83,7 @@ export function StressLab({ reading, scope, periods }: { reading: Reading; scope
         {draft.category && <Slider label={`Price of ${words(draft.category)}`} value={draft.cost} min={-50} max={300} onChange={cost => setDraft(d => ({ ...d, cost }))} />}
         <div className="flex gap-2 pt-1">
           <PrimaryButton onClick={() => { void run(); }} disabled={stress.busy || shocks.length === 0}>{stress.busy ? 'Working it out…' : 'Run scenario'}</PrimaryButton>
-          <SecondaryButton onClick={() => { setDraft(CALM); setResult(null); }}>Reset</SecondaryButton>
+          <SecondaryButton onClick={() => { setDraft(CALM); forget(); }}>Reset</SecondaryButton>
         </div>
         {stress.error && <InlineNotice tone="ember">{stress.error}</InlineNotice>}
       </Block>

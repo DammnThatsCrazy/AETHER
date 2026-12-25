@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Iterable, Optional
 
 from ..contracts import iso
@@ -29,8 +28,9 @@ def ratio(earned: int, spent: int) -> Optional[str]:
     """Two decimals. A shortfall never rounds up to 1.00."""
     if spent <= 0:
         return None
-    exact = Decimal(earned) / Decimal(spent)
-    return str(exact.quantize(Decimal("0.01"), rounding=ROUND_DOWN if exact < 1 else ROUND_HALF_UP))
+    units = abs(earned)  # whole numbers only: an amount can have more digits than Decimal keeps
+    cents = units * 100 // spent if earned < spent else (units * 200 + spent) // (2 * spent)
+    return f"{'-' if earned < 0 and cents else ''}{cents // 100}.{cents % 100:02d}"
 
 
 def earned(cut: Cut, keys: Iterable[str], *, now: datetime) -> dict[str, Any]:

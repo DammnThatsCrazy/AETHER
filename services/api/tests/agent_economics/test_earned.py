@@ -28,7 +28,8 @@ def changed(rows, record_id, **fields):
 
 
 @pytest.mark.parametrize(("got", "spent", "shown"), [
-    (152, 130, "1.17"), (999, 1000, "0.99"), (1000, 1000, "1.00"), (0, 5, "0.00"), (5, 0, None)])
+    (152, 130, "1.17"), (999, 1000, "0.99"), (1000, 1000, "1.00"), (0, 5, "0.00"), (5, 0, None),
+    (10**30 - 1, 10**30, "0.99"), (10**30, 1, f"{10**30}.00"), (-1, 3, "-0.33"), (-1, 1000, "0.00"), (201, 200, "1.01")])
 def test_the_ratio_rounds_but_never_turns_a_shortfall_into_one(got, spent, shown):
     assert ratio(got, spent) == shown
 
@@ -64,3 +65,11 @@ def test_the_first_purchase_comes_after_the_first_earned_payment_and_proves_no_f
     found = first_purchase(cut, engine.scopes(cut)[GROUP], now=AT)
     assert found and all(f["bought_at"] is None or f["bought_at"] >= f["earned_at"] for f in found)
     assert all("show" in f["text"] or "No purchase" in f["text"] for f in found)
+
+
+@pytest.mark.parametrize(("payer", "state"), [("research", "yes"), ("sponsor", "no")])
+def test_a_cost_paid_inside_the_group_is_not_outside_money(payer, state):
+    rows = [{**r, "stage": "settled"} if r["kind"] == "line" and r["line_kind"] == "cost" else r for r in raw()
+            if r.get("line_kind") not in ("seed", "debt", "subsidy")]
+    one = next(r["record_id"] for r in rows if r.get("line_kind") == "cost" and r["mandate"] == "desk")
+    assert states(read(changed(rows, one, paid_by=payer)))["no_new_funding"] == state

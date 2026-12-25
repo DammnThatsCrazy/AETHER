@@ -14,7 +14,7 @@ from typing import Any, Iterable, Iterator, Mapping, Optional
 from ..contracts import iso, parse_time
 from .bills import atomic, credit_pools, explain, places, shown
 from .contracts import SUPPORTED, Balance, Commitment, Mandate, Money
-from .engine import GAPS, Cut, CutLine, covered_by
+from .engine import GAPS, Cut, CutLine, covered_by, insiders
 
 COMPUTE = frozenset({"model", "compute", "hosting"})
 COMPUTE_RISE = 50  # percent, for the dearer compute reading
@@ -337,6 +337,7 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
         gaps.add("quarantined_lines")
 
     rows = liquidity(cut, at=now)
+    inside = insiders(cut, cut.mandates)
     burns: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     received: dict[str, Counter[str]] = defaultdict(Counter)
     known_lines = cut.by_operation()
@@ -344,7 +345,7 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
     for line in cut.lines:
         row, units = line.record, atomic(line.record.money, scale)
         pool = row.credit_pool if row.line_kind == "cost" else None
-        moved = _burn(cut, line, units)
+        moved = _burn(cut, line, units, inside)
         when = line.at if pool or row.stage == "incurred" else parse_time(row.at, "at")
         if moved is None or not cut.bounds[0] <= when < cut.bounds[done]:
             continue
@@ -395,7 +396,7 @@ def _claims(key: tuple[str, str], claimed: set[tuple[str, str]]) -> set[str]:
     return {"claimed_lines"} if key in claimed else set()
 
 
-def _burn(cut: Cut, line: CutLine, units: int) -> Optional[tuple[int, int]]:
+def _burn(cut: Cut, line: CutLine, units: int, inside: frozenset[str]) -> Optional[tuple[int, int]]:
     """What one line adds to the pace: as it happened, and with every sponsor gone. None when it is not money."""
     row = line.record
     if row.stage in ("denied", "promised", "estimated") or (row.line_kind == "hire" and row.supplier in cut.mandates):
@@ -407,7 +408,7 @@ def _burn(cut: Cut, line: CutLine, units: int) -> Optional[tuple[int, int]]:
     if row.line_kind not in _OUT:
         return None
     from_credit = row.line_kind == "cost" and row.credit_pool  # whoever bought the credit, it is used up the same
-    sponsored = row.paid_by is not None and row.paid_by not in cut.mandates and not from_credit
+    sponsored = row.paid_by is not None and row.paid_by not in inside and not from_credit
     return (0 if sponsored else units), units
 
 

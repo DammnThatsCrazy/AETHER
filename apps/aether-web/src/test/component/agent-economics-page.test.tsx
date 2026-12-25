@@ -213,6 +213,38 @@ describe('Agent economics page', () => {
     expect(last('stress')?.body).toMatchObject({ scope: 'group/portfolio', shocks: [{ kind: 'lose_payer', payer: 'largest' }] });
   });
 
+  it('drops a scenario that answers after a reset', async () => {
+    let answer = () => {};
+    const held = new Promise<void>(done => { answer = done; });
+    let sent = false;
+    server.use(http.post(`${API}/stress`, async () => { sent = true; await held; return HttpResponse.json(fixture.stress); }));
+    page('sample=baseline&tab=whatif');
+    const run = await screen.findByRole('button', { name: 'Run scenario' });
+    fireEvent.click(screen.getByRole('button', { name: 'Largest customer leaves' }));
+    fireEvent.click(run);
+    await waitFor(() => expect(sent).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    answer();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run scenario' })).toBeInTheDocument());
+    expect(screen.queryByTestId('economics-stress-result')).toBeNull();
+  });
+
+  it('never offers to store what it found for another organization', async () => {
+    let answer = () => {};
+    const held = new Promise<void>(done => { answer = done; });
+    let sent = false;
+    server.use(http.post(`${API}/intake`, async () => { sent = true; await held; return HttpResponse.json({ ...BROUGHT, dry_run: true, outcomes: {} }); }));
+    page('tab=add');
+    const name = await screen.findByLabelText('Organization these agents belong to');
+    fireEvent.change(name, { target: { value: 'north' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show what would come in' }));
+    await waitFor(() => expect(sent).toBe(true));
+    fireEvent.change(name, { target: { value: 'south' } });
+    answer();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show what would come in' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /^(Bring in|Update) / })).toBeNull();
+  });
+
   it('compares a past day with today and names the record that changed it', async () => {
     page('sample=baseline&tab=time');
     fireEvent.change(await screen.findByLabelText('What did we know on'), { target: { value: '2026-04-02' } });

@@ -217,13 +217,30 @@ def _worth(legs: list[RouteLeg], asset: str) -> Optional[Fraction]:
     return sum((x.money.exact for x in legs if x.money), Fraction(0))
 
 
-def _rated(best: Line, reports: Iterable[Line], unit: str) -> Line:
-    """The line at the value its reports agree on. When they disagree it has none, whichever report is shown."""
-    rates = {x.reporting.exact: x.reporting for x in reports
-             if x.stage == best.stage and x.reporting and x.reporting.asset == unit}
-    if not rates:
-        return best
-    return best.model_copy(update={"reporting": next(iter(rates.values())) if len(rates) == 1 else None})
+def _agreed(best: Line, reports: Iterable[Line], unit: str) -> Optional[Line]:
+    """The line with who funded it and at what rate, as its reports say, whichever report is shown.
+
+    A report that leaves a field out says nothing about it. Two that name different
+    funders disagree on the fact, so there is no line. Two rates leave it without a value.
+    """
+    peers = [x for x in reports if x.stage == best.stage
+             and (x.verification in SUPPORTED or best.verification not in SUPPORTED)]
+    said: dict[str, Any] = {}
+    for name in ("paid_by", "credit_pool"):
+        names = {getattr(x, name) for x in peers} - {None}
+        if len(names) > 1:
+            return None
+        said[name] = next(iter(names), None)
+    rates = {x.reporting.exact: x.reporting for x in peers if x.reporting and x.reporting.asset == unit}
+    if rates:
+        said["reporting"] = next(iter(rates.values())) if len(rates) == 1 else None
+    return best.model_copy(update=said)
+
+
+def insiders(cut: Cut, keys: Iterable[str]) -> frozenset[str]:
+    """Every name a payer inside this scope can have: a permission, its actor or its organization."""
+    held = [cut.mandates[k] for k in keys if k in cut.mandates]
+    return frozenset(keys) | {m.actor_ref for m in held} | {m.organization for m in held}
 
 
 def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int = 3, days: int = 30,
@@ -277,8 +294,14 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
                 set_aside(line, "reused_evidence")
             continue
         best = max(reports, key=lambda x: (_RANK[x.stage], x.verification == "verified",
-                                           x.verification == "provider_reported", x.record_id))
-        best = _rated(best, reports, unit)
+                                           x.verification == "provider_reported",
+                                           -parse_time(x.at, "at").timestamp(), x.record_id))
+        settled = _agreed(best, reports, unit)
+        if settled is None:
+            for line in reports:
+                set_aside(line, "conflicting_operation")
+            continue
+        best = settled
         # An expense belongs to the period it was incurred in, whenever it was paid.
         first = min((x for x in reports if x.stage in ("incurred", best.stage)),
                     key=lambda x: (_RANK[x.stage], parse_time(x.at, "at")))
@@ -438,7 +461,7 @@ def covered_by(cut: Cut, mandate: str, period: int, what: str) -> bool:
 
 def tally(cut: Cut, keys: Iterable[str], period: int) -> Tally:
     keys, out = frozenset(keys), Tally()
-    known = cut.by_operation()
+    known, inside = cut.by_operation(), insiders(cut, keys)
     for key in keys:
         if not covered_by(cut, key, period, "bills_complete"):
             out.gaps.add("missing_costs")
@@ -459,6 +482,8 @@ def tally(cut: Cut, keys: Iterable[str], period: int) -> Tally:
             out.gaps.add("unsupported_valuation")
             continue
         _add(out, cut, known, line, buying, supplying)
+        if row.line_kind == "cost" and row.stage != "estimated" and row.paid_by not in {None, *inside}:
+            out.totals["paid_by_others"] += line.value
     if not out.spend:
         out.gaps.add("no_cost_basis")
     return out
@@ -484,8 +509,6 @@ def _add(out: Tally, cut: Cut, known: Mapping[str, CutLine], line: CutLine, buyi
             out.totals["estimated"] += value
             return
         out.costs[str(row.category)] += value
-        if row.paid_by and row.paid_by != row.mandate:
-            out.totals["paid_by_others"] += value
         if not line.proven:
             out.gaps.add("unproven_costs")
     elif row.line_kind in ("sale", "refund"):
