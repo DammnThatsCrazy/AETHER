@@ -250,3 +250,14 @@ def test_only_a_supported_report_dates_a_supported_expense(verification, period)
              "verification": verification}
     cut = cut_of([*(paid if r is cost else r for r in rows), early])
     assert cut.by_operation()[cost["operation"]].period == period
+
+
+@pytest.mark.parametrize("names", [("a-copy", "z-copy"), ("z-copy", "a-copy")])
+@pytest.mark.parametrize(("second", "kept"), [("verified", []), ("claimed", [0])])
+def test_shared_evidence_is_judged_the_same_whatever_the_operations_are_called(names, second, kept):
+    rows = [r for r in raw() if r.get("operation") != "client-2"]
+    sale = _line(raw(), "client-2")
+    pair = [{**sale, "record_id": n, "operation": n, "source_ref": "one-receipt", "verification": v}
+            for n, v in zip(names, (sale["verification"], second))]
+    held = cut_of([*rows, *pair]).by_operation()
+    assert [i for i, n in enumerate(names) if n in held] == kept

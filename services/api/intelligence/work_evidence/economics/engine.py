@@ -228,6 +228,25 @@ def _worth(legs: list[RouteLeg], asset: str) -> Optional[Fraction]:
     return sum((x.money.exact for x in legs if x.money), Fraction(0))
 
 
+def _reused(by_operation: Mapping[str, list[Line]]) -> set[str]:
+    """Operations whose evidence is also given for another one.
+
+    Nothing says which of them it proves, so all are set aside. A mere claim
+    cannot take the evidence away from an operation that a source supports.
+    """
+    users: dict[tuple[str, str], dict[str, bool]] = defaultdict(dict)
+    for operation, reports in by_operation.items():
+        for x in reports:
+            held = users[x.source_system, x.source_ref]
+            held[operation] = held.get(operation, False) or x.verification in SUPPORTED
+    out: set[str] = set()
+    for held in users.values():
+        if len(held) > 1:
+            backed = {operation for operation, supported in held.items() if supported}
+            out |= set(held) if len(backed) != 1 else set(held) - backed
+    return out
+
+
 def _as_good(best: Line, reports: Iterable[Line]) -> list[Line]:
     """The reports that may add to the line shown. A mere claim adds nothing to a supported one."""
     return [x for x in reports if x.verification in SUPPORTED or best.verification not in SUPPORTED]
@@ -289,7 +308,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
         else:
             by_operation[line.operation].append(line)
 
-    evidence: dict[tuple[str, str], str] = {}
+    reused = _reused(by_operation)
     winners: list[CutLine] = []
     counted: list[Line] = []  # every report behind a winner: a dispute must not hang on which one is shown
     for operation, reports in sorted(by_operation.items()):
@@ -302,9 +321,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
             for line in reports:
                 set_aside(line, "conflicting_operation")
             continue
-        reused = next((line for line in reports
-                       if evidence.setdefault((line.source_system, line.source_ref), operation) != operation), None)
-        if reused is not None:
+        if operation in reused:
             for line in reports:
                 set_aside(line, "reused_evidence")
             continue

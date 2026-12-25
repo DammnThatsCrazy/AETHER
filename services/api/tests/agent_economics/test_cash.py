@@ -272,3 +272,10 @@ def test_who_paid_does_not_hang_on_which_report_is_shown(ids):
     assert read(None, "sponsor") == "not_burning"
     assert read("north", None) == "burning"  # the team's own organization is no sponsor
     assert read("sponsor", "other") == "unknown"
+
+
+def test_paying_a_bill_after_the_window_does_not_change_the_pace():
+    owed = [*BASE, cost("c", 100, stage="incurred", at=5), balance("b", 1000, 89)]
+    paid = {**cost("c", 100, at=95), "record_id": "paid", "source_ref": "paid"}
+    before, after = pace(owed, at=90), pace([*owed, paid], at=90)
+    assert before["burn"]["amount"] == "100" and after == before

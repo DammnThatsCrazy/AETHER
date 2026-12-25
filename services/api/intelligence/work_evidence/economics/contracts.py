@@ -426,13 +426,13 @@ _ADAPTER: TypeAdapter[Any] = TypeAdapter(Record)
 
 # Fields that may name a person or a personal wallet. Erasure replaces them.
 PERSON_FIELDS: dict[str, tuple[str, ...]] = {
-    "mandate": ("actor_ref", "allowed_payees"),
+    "mandate": ("actor_ref", "organization", "allowed_payees"),  # a person can trade in their own name
     "account_link": ("actor_ref", "account_ref"),
     "engagement": ("buyer", "supplier", "commissioned_by", "executed_by"),
-    "line": ("payer", "paid_by", "account_ref"),
+    "line": ("supplier", "payer", "paid_by", "account_ref"),
     "balance": ("account_ref",),
     "commitment": ("account_ref",),
-    "group": ("authorized_by",),
+    "group": ("authorized_by", "organizations"),
     "rights": ("granted_by",),
     "decision": ("approver_ref",),
     "move": ("actor_ref", "before", "after"),

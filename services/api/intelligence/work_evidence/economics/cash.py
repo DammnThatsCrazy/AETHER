@@ -346,8 +346,8 @@ def runway(cut: Cut, *, at: Any) -> list[dict[str, Any]]:
         row, units = line.record, atomic(line.record.money, scale)
         pool = row.credit_pool if row.line_kind == "cost" else None
         moved = _burn(cut, line, units, inside)
-        when = line.at if pool or row.stage == "incurred" else parse_time(row.at, "at")
-        if moved is None or not cut.bounds[0] <= when < cut.bounds[done]:
+        # A bill belongs to the day it arose. Paying it later must not change the pace that was seen.
+        if moved is None or not cut.bounds[0] <= line.at < cut.bounds[done]:
             continue
         key = (pool or "", row.money.asset)
         now_pace, no_sponsor = moved

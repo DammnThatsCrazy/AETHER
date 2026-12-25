@@ -223,7 +223,7 @@ def test_a_charge_and_its_fee_on_one_transaction_both_count():
         return len(found), sum(x.value for x in cut.lines), len(cut.quarantined)
 
     assert spent(charge, fee) == (2, 130, 0)
-    assert spent(charge, twice)[2] == 1  # the same charge told twice is not two charges
+    assert spent(charge, twice) == (2, 0, 2)  # one charge under two names: nothing says which is right
 
 
 @pytest.mark.parametrize("change", [{"conflictReason": "x"}, {"conflictReason": "x", "payments": {}}, {"payments": {

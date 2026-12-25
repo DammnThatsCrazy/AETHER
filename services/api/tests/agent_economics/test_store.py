@@ -176,3 +176,33 @@ async def test_a_legal_hold_stops_retention(monkeypatch):
 
 async def test_a_legal_hold_on_either_table_covers_the_erasure_plane():
     assert set(store.TABLES) <= set(work_evidence.held_tables())
+
+
+async def test_an_outside_supplier_who_is_a_person_is_erased_and_stays_erased():
+    person = "user:freelancer-123"
+    hire = next(r for r in raw() if r.get("line_kind") == "hire")
+    rows = [{**r, "supplier": person} if r.get("operation") == hire["operation"] else r for r in raw()]
+    await load("a", rows)
+    assert await work_evidence.erase_subject_refs("a", [person]) == 1
+    assert {o for o, _ in await load("a", rows)} == {"unchanged"}
+    assert person not in repr(await store.read_rows("a"))
+
+
+# References that never name a person: ids of records, jobs, rules and networks.
+NOT_A_PERSON = {
+    "record_id", "source_system", "source_ref", "parent_mandate", "grant_id", "deployment_ref", "project_ref",
+    "allowed_networks", "policy_version", "network", "mandate", "parent_order", "task_ref", "attempt_id", "operation",
+    "order", "original", "category", "credit_pool", "quantity_unit", "protocol", "instrument", "tx_ref", "position",
+    "replaces", "run_ref"}
+
+
+def test_every_reference_is_either_erasable_or_known_not_to_name_a_person():
+    from typing import get_args
+
+    from intelligence.work_evidence.economics import contracts
+
+    for record in get_args(get_args(contracts.Record)[0]):
+        kind = get_args(record.model_fields["kind"].annotation)[0]
+        refs = {n for n, f in record.model_fields.items()
+                if "[^" in repr(f)}
+        assert refs - NOT_A_PERSON == set(contracts.PERSON_FIELDS.get(kind, ())), kind

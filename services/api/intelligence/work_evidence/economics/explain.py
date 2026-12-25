@@ -47,7 +47,7 @@ SET_ASIDE: dict[str, str] = {
     "unknown_mandate": "It names a mandate that is not in these records.",
     "failed_verification": "The check of this record failed.",
     "conflicting_operation": "Two reports of it disagree about who, what or how much.",
-    "reused_evidence": "Its evidence already backs another operation.",
+    "reused_evidence": "Its evidence is also given for another operation.",
     "missing_original": "It refunds a sale that is not in these records.",
     "payment_dropped": "The network took the payment back, and no record shows it again.",
     "excess_refund": "It would give back more than was paid.",
