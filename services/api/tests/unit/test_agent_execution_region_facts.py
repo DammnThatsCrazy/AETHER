@@ -1,0 +1,102 @@
+"""A registered agent's network place is stored as its own agent_execution_region fact."""
+
+from __future__ import annotations
+
+import pytest
+
+import graph.geo.location_authority as authority
+import graph.geo.location_producers as producers
+from graph.geo.location_policy import TenantLocationPolicy
+from shared.geo.models import LocationFact
+from tests.unit.test_geo_location_transitions import _Gateway, _Store
+
+
+class _Policies:
+    def __init__(self, *sources):
+        self.sources = list(sources)
+
+    async def for_tenant(self, tenant_id):
+        return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=self.sources)
+
+
+@pytest.fixture
+def quiet_graph(monkeypatch):
+    receipts: list = []
+
+    async def _receipt(tenant_id, subject_id):
+        receipts.append(subject_id)
+        return None  # no person ever consented here
+
+    async def _noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(authority, "_consent_receipt", _receipt)
+    monkeypatch.setattr(authority, "_ensure_region_vertex", _noop)
+    monkeypatch.setattr(authority, "build_location_edge_intents", lambda *a, **k: [])
+    monkeypatch.setattr(authority, "_expire_edges", _noop)
+    return receipts
+
+
+def _fact(subject_type="agent", role="agent_execution_region", subject_id="agent-1"):
+    return LocationFact(location_id="tmp", tenant_id="t1", subject_type=subject_type, subject_id=subject_id,
+                        role=role, precision_class="country",
+                        region=authority.city_region("US", "Ashburn"))
+
+
+async def _record(fact, source="agent_execution", deployment="dep-1", sources=("agent_execution",)):
+    return await authority.record_location_fact(
+        fact, source=source, store=_Store(), graph_client=object(), gateway=_Gateway(),
+        policies=_Policies(*sources), agent_deployment_id=deployment,
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_agent_fact_is_recorded_on_the_deployment_registration_not_consent(quiet_graph):
+    outcome = await _record(_fact())
+    assert outcome.recorded is True
+    assert quiet_graph == []  # no person's consent was looked up
+
+
+@pytest.mark.asyncio
+async def test_the_agent_path_cannot_write_a_person_or_another_role(quiet_graph):
+    assert (await _record(_fact(subject_type="entity", subject_id="person-1"))).reason == "agent_location_not_authorized"
+    assert (await _record(_fact(role="network_egress"))).reason == "agent_location_not_authorized"
+    assert (await _record(_fact(), deployment=None)).reason == "agent_location_not_authorized"
+    # An agent subject through a person's source is refused too.
+    refused = await _record(_fact(), source="network_egress", sources=("network_egress",))
+    assert refused.reason == "agent_location_not_authorized"
+
+
+@pytest.mark.asyncio
+async def test_the_tenant_must_enable_the_agent_execution_source(quiet_graph):
+    assert (await _record(_fact(), sources=())).reason == "source_not_enabled"
+
+
+@pytest.mark.asyncio
+async def test_producer_keys_the_fact_by_the_agent_from_the_validated_marker(monkeypatch):
+    recorded: list = []
+
+    async def _record_fact(fact, *, source, agent_deployment_id=None, **kwargs):
+        recorded.append((fact, source, agent_deployment_id))
+        return authority.LocationRecordOutcome(True)
+
+    class _Repo:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=["agent_execution"])
+
+    monkeypatch.setattr(producers, "record_location_fact", _record_fact)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Repo)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+    payload = {
+        "event_id": "evt-1", "timestamp": "2026-12-01T00:00:00Z", "user_id": "person-sdk-1",
+        "validated_agent_deployment": {"deployment_id": "dep-1", "agent_id": "agent-1"},
+        "server_context": {"enrichment_state": "ready", "country_code": "US", "city": "Ashburn"},
+    }
+    await producers.record_agent_execution_region(payload, "t1")
+    [(fact, source, deployment)] = recorded
+    assert (fact.subject_type, fact.subject_id, fact.role) == ("agent", "agent-1", "agent_execution_region")
+    assert (source, deployment) == ("agent_execution", "dep-1")
+    # Without a validated marker nothing is written.
+    recorded.clear()
+    await producers.record_agent_execution_region({**payload, "validated_agent_deployment": None}, "t1")
+    assert recorded == []

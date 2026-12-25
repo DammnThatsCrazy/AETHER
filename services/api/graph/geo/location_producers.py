@@ -46,13 +46,13 @@ ADDRESS_ROLES = frozenset({"billing_address", "shipping_address", "declared_addr
 
 def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider: str,
           observed_at: Any = None, source_record_id: Optional[str] = None,
-          evidence: Optional[list[str]] = None) -> Optional[LocationFact]:
+          evidence: Optional[list[str]] = None, subject_type: str = "entity") -> Optional[LocationFact]:
     region = finest_region(coarse.get("country"), coarse.get("region"), coarse.get("city"))
     if region is None:
         return None
     precision = {"country": "country", "admin_region": "region", "city": "city"}[region.region_type]
     return LocationFact(
-        location_id="pending", tenant_id=tenant_id, subject_type="entity", subject_id=subject_id,
+        location_id="pending", tenant_id=tenant_id, subject_type=subject_type, subject_id=subject_id,
         role=role, precision_class=precision, region_type=region.region_type, region=region,
         observed_at=observed_at, valid_from=observed_at, provider=provider,
         source_observation_id=source_record_id, evidence_refs=list(evidence or []),
@@ -368,6 +368,57 @@ def _parse_instant(value: Any) -> Optional[datetime]:
     return parsed if parsed.tzinfo is not None else None
 
 
+AGENT_EXECUTION_NORMALIZATION_VERSION = "agent_execution_region_fact.v1"
+
+
+async def record_agent_execution_region(payload: dict, tenant_id: str) -> Optional[LocationRecordOutcome]:
+    """A registered agent's network place, as its own ``agent_execution_region`` fact.
+
+    Only the server-validated deployment marker counts, only a ready network
+    lookup names the place, and the tenant must enable the
+    ``agent_execution`` source. The fact is keyed by the agent, never the
+    person it acted for.
+    """
+    from graph.geo.location_policy import SOURCE_AGENT_EXECUTION
+
+    marker = payload.get("validated_agent_deployment")
+    context = payload.get("server_context")
+    if not isinstance(marker, dict) or not isinstance(context, dict):
+        return None
+    agent_id, deployment_id = marker.get("agent_id"), marker.get("deployment_id")
+    if not (isinstance(agent_id, str) and agent_id and isinstance(deployment_id, str) and deployment_id):
+        return None
+    if context.get("enrichment_state") not in (None, "ready"):
+        return None
+    coarse = coarse_address({"country": context.get("country_code"),
+                             "region": context.get("region_code"), "city": context.get("city")})
+    if coarse is None:
+        return None
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    if SOURCE_AGENT_EXECUTION not in policy.enabled_sources:
+        return None
+    key = (tenant_id, "agent", agent_id, coarse["country"], coarse["region"], coarse["city"])
+    if _recent.seen(key):
+        return None
+    event_id = payload.get("event_id")
+    fact = _fact(tenant_id, agent_id, "agent_execution_region", coarse,
+                 provider=str(context.get("provider") or "network_geo"),
+                 observed_at=payload.get("timestamp") or payload.get("received_at"),
+                 source_record_id=event_id, subject_type="agent",
+                 evidence=[f"agent_deployment:{deployment_id}"])
+    if fact is None:
+        return None
+    fact = fact.model_copy(update={
+        "normalization_version": AGENT_EXECUTION_NORMALIZATION_VERSION,
+        "raw_record_ref": f"sdk_event:{event_id}" if isinstance(event_id, str) and event_id else None,
+    })
+    outcome = await record_location_fact(fact, source=SOURCE_AGENT_EXECUTION,
+                                         agent_deployment_id=deployment_id)
+    if outcome is not None and outcome.recorded and not getattr(outcome, "superseded_by", None):
+        _recent.mark(key)
+    return outcome
+
+
 async def location_fact_recorder(event: Any) -> None:
     """Stream consumer: SDK events -> network egress location facts (best-effort)."""
     payload = getattr(event, "payload", None) or {}
@@ -385,6 +436,10 @@ async def location_fact_recorder(event: Any) -> None:
         from intelligence.risk360.assessment_producer import assess_agent_execution_territory
 
         await assess_agent_execution_territory(tenant_id=tenant_id, payload=payload)
+        try:
+            await record_agent_execution_region(payload, tenant_id)
+        except Exception as exc:  # noqa: BLE001 - location never fails ingestion
+            logger.warning("agent execution region recording failed: %s", type(exc).__name__)
         # And its execution time against the deployment's declared hours.
         from intelligence.risk360.assessment_producer import assess_agent_operating_window
 
@@ -491,6 +546,7 @@ async def record_capsule_observation(observation: Any, *, tenant_id: str, entity
 __all__ = [
     "coarse_address",
     "location_fact_recorder",
+    "record_agent_execution_region",
     "record_address",
     "record_capsule_observation",
     "record_commerce_order_addresses",
