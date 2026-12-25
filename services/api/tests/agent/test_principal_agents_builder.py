@@ -32,7 +32,11 @@ async def test_only_this_tenants_active_grants_link_agents(monkeypatch):
         loads.append((tenant_id, ref))
         return [_fact(1, ref), _fact(1, ref)], ref == "agent-b"
 
+    async def cut_short(tenant_id, entity_id, delegation_ids):
+        return [], False
+
     monkeypatch.setattr(behavior_read_model, "load_behavior_facts", fake_load)
+    monkeypatch.setattr(behavior_read_model, "load_person_work", cut_short)
     repo = Grants([
         {"tenant_id": T, "grantor_entity_id": "person-1", "grantee_entity_id": "agent-a"},
         {"tenant_id": T, "grantor_entity_id": "person-1", "grantee_entity_id": "agent-b"},

@@ -539,6 +539,72 @@ async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
 PRINCIPAL_AGENTS_CAP = 25       # agents whose activity is read
 PRINCIPAL_AGENTS_LISTED = 100   # agents returned
 GRANT_READ_PAGE = 100
+PERSON_WORK_PAGES = 20          # of 1,000 facts, for one person across all their agents
+_REFS_AT_ONCE = 500
+
+
+class _PagesSpent(Exception):
+    """The person's work is longer than what one answer reads."""
+
+
+def _reached(facts: list[Any], agent_ref: str) -> list[Any]:
+    """The facts of one agent, and of the agents that its runs started or handed work to."""
+    agents, runs, grew = {agent_ref}, set(), True
+    while grew:
+        own = [f for f in facts if f.agent_ref in agents or f.parent_run_id in runs]
+        reached = agents | {name for f in own for name in (f.agent_ref, f.child_agent_ref, f.delegated_to_ref) if name}
+        started = {f.run_id for f in own if f.run_id}
+        grew = not (reached <= agents and started <= runs)
+        agents, runs = reached, runs | started
+    return [f for f in facts if f.agent_ref in agents or f.parent_run_id in runs or f.agent_ref is None]
+
+
+async def load_person_work(tenant_id: str, entity_id: str, delegation_ids: list[str]) -> tuple[list[Any], bool]:
+    """The facts of the runs in which agents worked for one person, and whether all of them were read.
+
+    It starts from the facts that name the person or one of their grants, and goes on to the whole of those runs,
+    to the runs that these started and to the tasks that they handed over. What an agent does for others is not read,
+    however much of it there is."""
+    from dependencies.providers import get_cache
+    from intelligence.agent_behavior.facts import normalize_rows
+    from intelligence.agent_behavior.taxonomy import DELEGATION_EVENTS
+    from repositories.repos import AnalyticsRepository
+
+    analytics, left = AnalyticsRepository(get_cache()), PERSON_WORK_PAGES
+    found: dict[str, Any] = {}
+
+    async def read(column: str, values: list[str], **more: Any) -> list[Any]:
+        nonlocal left
+        new = []
+        for begin in range(0, len(values), _REFS_AT_ONCE):
+            cursor, unread = None, True
+            while unread:
+                if left == 0:
+                    raise _PagesSpent
+                left -= 1
+                rows, cursor, unread = await analytics.query_silver_page(
+                    SILVER_TABLE, {"tenant_id": tenant_id, column: values[begin:begin + _REFS_AT_ONCE], **more},
+                    limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor)
+                new += [f for f in normalize_rows(rows, tenant_id) if f.event_id not in found]
+                found.update({f.event_id: f for f in new})
+        return new
+
+    try:
+        new = await read("principal_id", [entity_id]) + await read("delegation_id", sorted(delegation_ids))
+        runs: set[str] = set()
+        handed: set[tuple[str, str]] = set()
+        while new:
+            more_runs = sorted({f.run_id for f in new if f.run_id} - runs)
+            tasks = {(to, f.task_ref) for f in new if f.event_type in DELEGATION_EVENTS and f.task_ref
+                     and (to := f.delegated_to_ref or f.child_agent_ref)} - handed
+            runs.update(more_runs)
+            handed |= tasks
+            new = await read("run_id", more_runs) + await read("parent_run_id", more_runs)
+            for to in sorted({to for to, _ in tasks}):
+                new += await read("task_ref", sorted(ref for name, ref in tasks if name == to), agent_id=to)
+    except _PagesSpent:
+        return list(found.values()), False
+    return list(found.values()), True
 
 
 async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs: bool = True) -> dict[str, Any]:
@@ -605,7 +671,7 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
     seen: set[tuple[Any, ...]] = set()
     runtime_refs: dict[str, list[str]] = {}
     refs = sorted({g["grantee_entity_id"] for g in grants if g.get("grantee_entity_id")})
-    truncated = len(refs) > PRINCIPAL_AGENTS_CAP
+    truncated, own_work = len(refs) > PRINCIPAL_AGENTS_CAP, None
     for ref in refs[:PRINCIPAL_AGENTS_CAP]:
         sources = await _roster_sources(tenant_id, ref)
         if sources is None:
@@ -614,6 +680,11 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
         runtime_refs[ref] = sorted({source for source, _ in sources})
         for source_ref, deployment_id in sources:
             agent_facts, was_truncated = await load_behavior_facts(tenant_id, source_ref)
+            if was_truncated:
+                # The newest facts of a busy agent can all be somebody else's, so this person's are read by themselves.
+                if own_work is None:
+                    own_work = await load_person_work(tenant_id, entity_id, [str(g["delegation_id"]) for g in history if g.get("delegation_id")])
+                agent_facts, was_truncated = [*agent_facts, *_reached(own_work[0], source_ref)], not own_work[1]
             # Each load includes spawned descendants' activity and the tenant's spawn
             # edges, so a child granted alongside its parent would repeat; keep one.
             for fact in agent_facts:
