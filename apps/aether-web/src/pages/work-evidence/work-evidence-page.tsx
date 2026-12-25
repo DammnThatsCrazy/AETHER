@@ -134,7 +134,7 @@ function Evidence({ evidence, onChanged }: { evidence: CaseEvidence; onChanged: 
         </ul>
         {packet.missing.length > 0 && <p className="text-xs">Missing: {packet.missing.join(', ')}</p>}
         {packet.contradictions.length > 0 && <p className="text-xs">{packet.contradictions.length} contradictions in the records.</p>}
-        <p className="font-mono text-xs text-text-secondary" data-testid="work-evidence-digest">{packet.digest}</p>
+        <p className="break-all font-mono text-xs text-text-secondary" data-testid="work-evidence-digest">{packet.digest}</p>
       </Section>
       <Section title="Agent attempts" testId="work-evidence-attempts">
         {evidence.attempts.length === 0 ? <p className="text-xs text-text-secondary">No agent attempts recorded.</p> : (

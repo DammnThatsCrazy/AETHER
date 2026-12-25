@@ -133,6 +133,8 @@ describe('Case Evidence page', () => {
     expect(await screen.findByTestId('work-evidence-gates')).toHaveTextContent('Not enough cases yet: 1 of 30 needed.');
     expect(screen.getByTestId('work-evidence-gates')).toHaveTextContent('cost per accepted case 0.12 USD');
     expect(await screen.findByTestId('work-evidence-digest')).toHaveTextContent('sha256:abc123');
+    // 64 characters without a space would push a phone page sideways.
+    expect(screen.getByTestId('work-evidence-digest')).toHaveClass('break-all');
     expect(screen.getByTestId('work-evidence-packet')).toHaveTextContent('coverage 2/2 · difference 40 USD');
     const attempt = screen.getByTestId('work-evidence-attempt-att_1');
     expect(attempt).toHaveTextContent('evaluator pass');

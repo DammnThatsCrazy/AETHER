@@ -370,6 +370,11 @@ beforeEach(() => {
 });
 
 describe('Agent Access page', () => {
+  it('leads from the agents to the search for agent work', async () => {
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Find the agent work behind a payment, order or person' })).toHaveAttribute('href', '/agent-work');
+  });
+
   it('ends the list after the directory and the selected agent, like the design', async () => {
     renderPage();
 

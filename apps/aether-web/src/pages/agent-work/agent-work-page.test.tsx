@@ -94,6 +94,16 @@ it.each([
   expect(screen.queryByTestId('agent-run')).toBeNull();
 }, 10_000);
 
+it('does not blame the role when the plan leaves agents out', async () => {
+  server.use(http.get(`${API}/agent/agents/work`, () => HttpResponse.json({
+    type: 'https://errors.aether.dev/entitlement/service-not-available', title: 'Service Not Available On Plan', status: 403,
+    code: 'SERVICE_NOT_AVAILABLE', detail: 'The Autonomy service requires Gamma (gamma) or higher.', retryable: false,
+  }, { status: 403 })));
+  open('/agent-work?by=payment&ref=pi-plan');
+  expect(await screen.findByText('The plan of this workspace does not include agent work.')).toBeTruthy();
+  expect(screen.queryByText(/Your role/)).toBeNull();
+});
+
 it('says so when the reader may not see who the work was for', async () => {
   const [run] = work.payment.runs;
   const hidden = { ...run, person: { ref: null, state: 'withheld' }, gaps: [] };

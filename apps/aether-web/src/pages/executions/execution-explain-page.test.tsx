@@ -116,6 +116,8 @@ describe("ExecutionExplainPage", () => {
     expect(answered).toHaveTextContent("length");
     expect(local).toHaveTextContent("Qwen/Qwen3-8B-GGUF at revision b968826 lists this exact file (q4.gguf)");
     expect(local).toHaveTextContent("gguf, q4_k_m");
+    // 64 characters without a space would push a phone page sideways.
+    expect(within(local!).getByText("sha256:a1")).toHaveClass("break-all");
     // The provider alone must not read as a model that answered.
     expect(silent).not.toHaveTextContent("openai");
   });

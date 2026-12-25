@@ -41,14 +41,16 @@ const query = (fields: Record<string, string | null | undefined>) =>
 /** The page for one search. */
 export const workOf = ({ by, from, version }: Search) => `/agent-work?${query({ by, ref: from, version })}`;
 
-/** The runs, or `'not_allowed'` when this person may not read agent work or, for a person, who it was for. */
-export async function fetchWork({ by, from, version }: Search, before: string | null): Promise<AgentWork | 'not_allowed'> {
+/** The runs; `'not_in_plan'`; or `'not_allowed'` when this person may not read agent work or, for a person, who it was for. */
+export async function fetchWork({ by, from, version }: Search, before: string | null): Promise<AgentWork | 'not_allowed' | 'not_in_plan'> {
   try {
     const answer = await restClient.get(
       `/v1/agent/agents/work?${query({ by, ref: from, version, before })}`, z.object({ data: workSchema }).passthrough());
     return answer.data;
   } catch (error) {
-    if (error instanceof RestClientError && error.status === 403) return 'not_allowed';
+    if (error instanceof RestClientError && error.status === 403) {
+      return error.code === 'SERVICE_NOT_AVAILABLE' ? 'not_in_plan' : 'not_allowed';
+    }
     throw error;
   }
 }

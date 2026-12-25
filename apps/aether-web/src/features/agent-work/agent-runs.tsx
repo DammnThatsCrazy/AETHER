@@ -99,6 +99,7 @@ function Part({ search, before }: { search: Search; before: string | null }) {
   });
   if (error) return <ErrorState title="Agent work could not be read" message="Its records are unavailable right now." onRetry={refetch} />;
   if (isLoading || !data) return <LoadingState lines={3} />;
+  if (data === 'not_in_plan') return <p role="alert" className="text-sm text-text-secondary">The plan of this workspace does not include agent work.</p>;
   if (data === 'not_allowed') {
     return <p role="alert" className="text-sm text-text-secondary">Your role may not read {search.by === 'person' ? "which agent work was done for a person" : 'agent work'}. An admin of this workspace can change that.</p>;
   }

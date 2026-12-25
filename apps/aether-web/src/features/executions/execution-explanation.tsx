@@ -15,7 +15,7 @@ function Graded({ label, value, grade }: { label: string; value: ReactNode; grad
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span>{value ?? '—'}</span>
+      <span className="min-w-0 break-all">{value ?? '—'}</span>
       <Badge size="sm">{grade ?? 'unavailable'}</Badge>
     </div>
   );
@@ -77,7 +77,7 @@ function Attempt({ attempt, index }: { attempt: ExplainAttempt; index: number })
           <Graded label="Loaded file" value={attempt.artifact_digest} grade={g.artifact_digest} />
           {attempt.artifact_format || attempt.quantization
             ? <p><strong>File type:</strong> {[attempt.artifact_format, attempt.quantization].filter(Boolean).join(', ')}</p> : null}
-          {attempt.adapter_digests?.length ? <p><strong>Adapters:</strong> {attempt.adapter_digests.join(', ')}</p> : null}
+          {attempt.adapter_digests?.length ? <p className="break-all"><strong>Adapters:</strong> {attempt.adapter_digests.join(', ')}</p> : null}
           {file ? <p><strong>File listing:</strong> {file}</p> : null}
         </>
       ) : null}
