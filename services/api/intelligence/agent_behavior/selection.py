@@ -84,8 +84,8 @@ def _fulfilled(group: list[AgentFact], options: list[str]) -> dict[str, list[str
     """Options whose success somebody other than the agent itself confirmed."""
     confirmed: dict[str, list[str]] = {}
     for f in group:
-        checker, name = f.attr("verifiedBy", "verified_by"), f.option_in(options)
-        if f.event_type.endswith(_ENDED_WELL) and name and isinstance(checker, str) and checker.strip() not in ("", f.agent_ref):
+        name = f.option_in(options)
+        if f.event_type.endswith(_ENDED_WELL) and name and f.other_checker:
             confirmed.setdefault(name, []).append(f.event_id)
     return confirmed
 
@@ -102,15 +102,18 @@ def read_selection(envelope: dict[str, Any], group: list[AgentFact], switches: l
     #: Who decided speaks for itself on the choice, or on the end of a decision that chose nothing.
     teller = first or next((f for f in reversed(group) if abstained and f.outcome), None)
     before = group[:group.index(teller)] if teller else group
-    eligible = _eligible(before, options, opportunity["blocked"])
-    left = [name for name in options if name not in opportunity["blocked"]]
+    # A refusal that came after the choice did not limit it.
+    known = {f.event_id for f in before}
+    blocked = {name: refs for name, refs in opportunity["blocked"].items() if not known.isdisjoint(refs)}
+    eligible = _eligible(before, options, blocked)
+    left = [name for name in options if name not in blocked]
     actor = _word(teller, ACTORS, "selectionActor", "selection_actor")
     route = _word(teller, ROUTES, "routeBasis", "route_basis")
     if route == "required" or actor in ("host", "policy") and route != "default":
         basis = "forced"
     elif route == "default":
         basis = "default"
-    elif route == "only_option" or opportunity["blocked"] and len(left) < 2:
+    elif route == "only_option" or blocked and len(left) < 2:
         basis = "only_eligible"
     elif route == "fallback":
         basis = "fallback"

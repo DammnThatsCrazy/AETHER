@@ -26,8 +26,7 @@ def _part(state: str, facts: Iterable[AgentFact] = ()) -> dict[str, Any]:
 
 def _checked(group: list[AgentFact], kinds: tuple[str, ...], outcome: Optional[str], workers: set[str]) -> dict[str, Any]:
     said = [f for f in group if f.event_type in kinds or outcome and outcome_of(f) == outcome]
-    checked = [f for f in said if isinstance(by := f.attr("verifiedBy", "verified_by"), str) and by.strip()
-               and by not in {f.agent_ref, *workers}]
+    checked = [f for f in said if f.other_checker and f.other_checker not in workers]
     return _part("confirmed", checked) if checked else _part("claimed", said) if said else _part("not_recorded")
 
 

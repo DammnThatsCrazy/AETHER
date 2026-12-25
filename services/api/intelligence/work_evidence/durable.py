@@ -34,20 +34,22 @@ def case_history(events: Iterable[Mapping[str, Any]], verdicts: Iterable[Mapping
           for case_id, v in said if v.get("source") == "case_tool" or case_id not in observed)]
 
 
-def durable_acceptance(case_ids: Iterable[str], rows: Iterable[Mapping[str, Any]], *, as_of: Any) -> dict[str, Any]:
-    """Each case by its first acceptance: ``held``, ``taken_back``, ``pending``, ``unknown``, ``open`` or ``not_accepted``."""
+def durable_acceptance(opened: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], *, as_of: Any) -> dict[str, Any]:
+    """Each case by its first acceptance: ``held``, ``taken_back``, ``pending``, ``unknown``, ``open`` or ``not_accepted``.
+
+    ``opened``: each case with the time it was recorded as opened. A case that nothing was ever reported about
+    runs out of time from there too."""
     now = parse_time(as_of, "as_of")
     seen = {(row["case_id"], row["id"]): row for row in rows if parse_time(row["at"], "at") <= now}
     ordered = sorted(((parse_time(row["at"], "at"), row) for row in seen.values()), key=lambda item: (item[0], str(item[1]["id"])))
     heard = max((at for at, row in ordered if row.get("source") == "case_tool"), default=None)
     cases, held, over = [], 0, 0
-    for case_id in dict.fromkeys(case_ids):
+    for case_id, since in opened.items():
         mine = [(at, row["kind"]) for at, row in ordered if row["case_id"] == case_id]
         accepted = next((at for at, kind in mine if kind == "accepted"), None)
         lost: Optional[str] = None
         if accepted is None:
-            opened = next((at for at, _ in mine), None)
-            state = "not_accepted" if opened is not None and now >= opened + RESOLUTION else "open"
+            state = "not_accepted" if now >= parse_time(since, "opened_at") + RESOLUTION else "open"
         else:
             until = accepted + FOLLOW_UP
             lost = next((kind for at, kind in mine if accepted <= at <= until and kind in _BACK), None)

@@ -135,6 +135,17 @@ class AgentFact:
         """Which of these options the fact is about: a payment names itself as its object and the option beside it."""
         return next((ref for ref in (self.object_ref, self.candidate_ref) if ref in options), None)
 
+    @property
+    def other_checker(self) -> Optional[str]:
+        """Who confirmed this, when that is not the agent itself.
+
+        A sub-agent of a registered deployment is stored as ``<deployment agent>/<its own name>``, while the
+        report still gives its own name."""
+        said = self.attr("verifiedBy", "verified_by")
+        checker = said.strip() if isinstance(said, str) else ""
+        itself = checker == self.agent_ref or bool(self.deployment_id and (self.agent_ref or "").endswith(f"/{checker}"))
+        return checker if checker and not itself else None
+
     def attr(self, *keys: str) -> Any:
         for key in keys:
             if key in self.attributes and self.attributes[key] not in (None, ""):

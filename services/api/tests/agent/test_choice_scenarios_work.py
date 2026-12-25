@@ -24,6 +24,9 @@ def on(day, event, kind, **extra):
 
 # ── S07: accepted, then reopened on day six ──────────────────────────────────
 
+OPENED = {"c1": "2026-12-01T09:00:00Z"}
+
+
 def reviewed(*more):
     return [
         {"case_id": "c1", "kind": "accepted", "at": "2026-12-01T10:00:00Z", "id": "v1", "source": "case_tool"},
@@ -32,8 +35,8 @@ def reviewed(*more):
 
 def test_s07_the_view_of_day_three_shows_an_acceptance_that_day_seven_does_not_hold():
     record = reviewed(reviewed()[1])                # the reopening is delivered twice, and first
-    early = durable_acceptance(["c1"], record[::-1], as_of="2026-12-04T10:00:00Z")
-    late = durable_acceptance(["c1"], record[::-1], as_of="2026-12-09T10:00:00Z")
+    early = durable_acceptance(OPENED, record[::-1], as_of="2026-12-04T10:00:00Z")
+    late = durable_acceptance(OPENED, record[::-1], as_of="2026-12-09T10:00:00Z")
     assert early["cases"] == [{"case_id": "c1", "state": "pending", "accepted_at": "2026-12-01T10:00:00Z", "lost_to": None}]
     assert (early["rate"], early["withheld"], early["pending"]) == (None, "no_case_followed_for_seven_days", 1)
     assert late["cases"][0]["state"] == "taken_back" and late["cases"][0]["lost_to"] == "reopened"
@@ -42,15 +45,15 @@ def test_s07_the_view_of_day_three_shows_an_acceptance_that_day_seven_does_not_h
 
 def test_s07_silence_is_not_proof_when_the_case_tool_stopped_reporting():
     quiet = reviewed()[:1]
-    found = durable_acceptance(["c1"], quiet, as_of="2026-12-20T10:00:00Z")
+    found = durable_acceptance(OPENED, quiet, as_of="2026-12-20T10:00:00Z")
     assert found["cases"][0]["state"] == "unknown" and found["denominator"] == 0
     other = {"case_id": "c2", "kind": "opened", "at": "2026-12-10T10:00:00Z", "id": "e9", "source": "case_tool"}
-    assert durable_acceptance(["c1"], [*quiet, other], as_of="2026-12-20T10:00:00Z")["cases"][0]["state"] == "held"
+    assert durable_acceptance(OPENED, [*quiet, other], as_of="2026-12-20T10:00:00Z")["cases"][0]["state"] == "held"
 
 
 def test_s07_a_reopening_after_the_seventh_day_does_not_change_day_seven():
     late = [reviewed()[0], {**reviewed()[1], "at": "2026-12-09T10:00:00Z"}]
-    assert durable_acceptance(["c1"], late, as_of="2026-12-20T10:00:00Z")["cases"][0]["state"] == "held"
+    assert durable_acceptance(OPENED, late, as_of="2026-12-20T10:00:00Z")["cases"][0]["state"] == "held"
 
 
 def test_s07_a_later_word_of_the_case_tool_does_not_rewrite_an_earlier_day():
@@ -58,7 +61,7 @@ def test_s07_a_later_word_of_the_case_tool_does_not_rewrite_an_earlier_day():
     tool = {"attempt_id": "a1", "verdict": "returned", "at": "2026-12-10T10:00:00Z", "verdict_id": "v2", "source": "case_tool"}
 
     def on_day(day):
-        return durable_acceptance(["c1"], case_history([], [noted, tool], {"a1": "c1"}, as_of=day), as_of=day)["cases"][0]["state"]
+        return durable_acceptance(OPENED, case_history([], [noted, tool], {"a1": "c1"}, as_of=day), as_of=day)["cases"][0]["state"]
 
     assert on_day("2026-12-04T10:00:00Z") == "pending"
     assert on_day("2026-12-11T10:00:00Z") == "open"       # from then on, only the case tool counts
