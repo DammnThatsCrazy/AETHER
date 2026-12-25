@@ -12,9 +12,9 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
-  "services/api/identity/profile/intelligence.py": "sha256:3f5dd2f35f7fe1fef961168d1aed53391ab1cf6b099a1c4b031368628554b34d"
+  "services/api/identity/profile/intelligence.py": "sha256:e3a0971e03a2fc3d8db67671b6ed54709bc11f717059ef5000007b0c3f266897"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:999c555e227d9ae99843551c3221636ba94c2e4a5c54b33967df705eeb165ea7"
+  "services/api/identity/profile/routes.py": "sha256:122e1599e961168bac567dd6ed0988f90a61bc878190e06c62399fd8222be977"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -272,6 +272,8 @@ When no Gold data exists for an entity they return an empty `items` list — nev
 | GET    | `/v1/profile/{id}/agent/trading`                  | Agent trading decisions, strategy, desk roles (WO-18)       |
 | GET    | `/v1/profile/{id}/location-history`               | City-level location history with classification             |
 | GET    | `/v1/profile/{id}/temporal-heatmap`               | Weekday × hour activity, see below                          |
+| GET    | `/v1/profile/{id}/timezone`                       | The person's timezone now, with evidence; see below         |
+| GET    | `/v1/profile/{id}/routine`                        | Established local routine and recent change; see below      |
 | GET    | `/v1/profile/{id}/social-intelligence`            | Cross-platform social (Twitter/Farcaster/Lens/Discord/GH)   |
 | GET    | `/v1/profile/{id}/journey-economics`              | Per-journey ROAS, CPA, LTV, retarget score; the summary gives the per-journey mean (`avg_roas`) and the spend-weighted `aggregate_roas`, each with its sample size, over every journey in the window |
 | GET    | `/v1/profile/{id}/device-performance`             | Conversion rate + avg value per device type                 |
@@ -675,22 +677,65 @@ events and not the Gold place counters:
 - **Window.** A session counts when it began inside `window`
   (`window_basis: activity_time`); a long-lived session touched recently does
   not pull its whole history in.
-- **Measure.** Each session adds its `event_count` to the weekday and hour
-  its first event fell in (`measure: session_event_volume`).
+- **Measure.** Each session adds the events the person did to the weekday
+  and hour its first event fell in (`measure: session_event_volume`): its
+  `event_count` less its `automated_event_count`, the events a validated
+  agent performed in it (see the actor block below). A session automation
+  filled entirely adds nothing; the summary reports
+  `excluded_automated_events` and `excluded_automated_sessions`, with
+  `actor_basis: person_events_only`.
 - **Time zone.** Ingestion keeps the SDK's device zone (`context.timezone`)
   on an event only when it is a valid IANA zone, and the session rollup
   carries it. Each session is bucketed in its own zone, with DST resolved for
   the instant, so a person who travels keeps their local hours. Items carry
-  `basis: utc` and `basis: subject_local`; the summary gives the dominant
-  zone, `timezone_known`, `timezone_source: device_reported`,
-  `timezone_confidence` (its share of the activity), `timezones_observed` and
-  `local_coverage`. No zone is assumed: with none, `peak_hour_local` is null
-  and `aggregation_basis` is `utc`.
+  `basis: utc` and `basis: subject_local`. The summary's `timezone`,
+  `timezone_known`, `timezone_state`, `timezone_reason`, `timezone_source`
+  and `timezone_confidence` come from the shared resolution below over the
+  same rows, so an even split between two offsets is `conflicted`, not the
+  larger share; `timezones_observed` and `local_coverage` are also given.
+  No zone is assumed: with no zoned session, `peak_hour_local` is null and
+  `aggregation_basis` is `utc`.
 - **Peaks.** `peak_hour_*` comes from each hour's total across weekdays, not
   from the single biggest cell; ties go to the earliest hour.
 - **Completeness.** A read that reaches its per-user bound or the SDK user id
   limit is `complete: false`; an identity that cannot be resolved is reported
   as unavailable, not as an empty profile.
+
+### The person's timezone
+
+`GET /v1/profile/{id}/timezone` is the one resolution that the heatmap
+summary and action checks read (`identity/profile/subject_timezone.py`).
+Evidence: the zones the person's own devices reported over 90 days, weighed
+by the person's own events, and the zone the location authority asserted for
+their residential place (never a network place). The leading device zone is
+`known` when it holds at least 60% of the activity or the others share its
+offset; devices split across offsets, or devices and residence at different
+offsets, are `conflicted` with every candidate listed; no evidence is
+`unknown` with the reason. A residence zone alone is `known` at confidence
+0.5. `effective_from` and `last_observed_at` bound the evidence, and device
+evidence older than 30 days reads `stale`. Historical events still keep their
+own session's zone.
+
+### Routine
+
+`GET /v1/profile/{id}/routine` reads the last 90 days of the person's own
+events, each in its session's device zone. A slot (weekday or weekend, local
+hour) is routine when it held activity in at least three distinct weeks of
+the baseline (the days before the last 14). `change` compares the share of
+activity inside routine slots: a drop of 0.3 or more in the last 14 days is
+`shifted`. Fewer than three baseline weeks is `insufficient_history`.
+
+### Who acted
+
+Each analytics event row stores an `actor` block (`shared/activity/actor.py`)
+derived from the server-validated deployment marker only: a validated agent
+is the performer with the person as principal (`automation: automated`); a
+person in their own session is `human`; an agent the client claims but the
+registry did not validate is `unknown`, with the claim under
+`sourceReported`. The timeline returns the block and counts by class (rows
+from before it existed are `not_recorded`). Session rollups count
+`automated_event_count`, and `activity_totals` reports
+`automated_events_30d`.
 
 When no session can be read the heatmap returns the older Gold
 `temporal_heatmap` rows, labelled `measure: recorded_place_observations`,

@@ -83,7 +83,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
-  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
+  "services/api/repositories/repos.py": "sha256:f96c99d0da428a4a5db6754be6d4c69456f53af6128d41cdea295309f6f66200"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
@@ -180,7 +180,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 |-------|-----------------|---------|
 | `profiles` | `IdentityRepository` | Identity service |
 | `events` | `AnalyticsRepository` | Analytics service, Profile 360 timeline — one row per processed SDK event, written by the `analytics_event_recorder` stream projector |
-| `sessions` | `AnalyticsRepository` (rows with `record_type = analytics_session`), `SessionRepository` (fraud) | Analytics session rollup written by `analytics_event_recorder` (with the session's `user_id`, `anonymous_id`, valid IANA `device_timezone`, latest `platform` and `device_id`); fraud detectors read their own rows by `entity_id` |
+| `sessions` | `AnalyticsRepository` (rows with `record_type = analytics_session`), `SessionRepository` (fraud) | Analytics session rollup written by `analytics_event_recorder` (with the session's `user_id`, `anonymous_id`, valid IANA `device_timezone`, latest `platform` and `device_id`, and `automated_event_count`); fraud detectors read their own rows by `entity_id` |
 | `campaigns` | `CampaignRepository` | Campaign service |
 | `consent_records` | `ConsentRepository` | Consent service |
 | `webhooks` | `WebhookRepository` | Notification service (legacy) |
@@ -320,12 +320,16 @@ at the actual tool or resource invocation boundary.
   SHA-256 digests. `record_processed_event` inserts the event with
   `ON CONFLICT DO NOTHING` and, in the same transaction and only for a new
   row, upserts the session rollup (`first_seen_at`, `last_seen_at`,
-  `event_count`, `page_views` = `page` / `screen` events), so at-least-once
-  redelivery changes nothing.
+  `event_count`, `page_views` = `page` / `screen` events,
+  `automated_event_count` = events whose actor block is `automated`), so
+  at-least-once redelivery changes nothing.
 - **Event row:** `tenant_id`, `event_id`, `event_type`, `event_family`,
   `session_id`, `anonymous_id`, `user_id`, `occurred_at` / `received_at`
   (fixed-width UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`), `schema_version`, `source`
-  and a scalar, PII-filtered `properties` subset. SDK `context` is never stored.
+  a scalar, PII-filtered `properties` subset and the server-derived `actor`
+  block (`shared.activity.actor`: performer, principal, execution identity,
+  automation class). SDK `context` is never stored; a client's agent claim
+  appears only under `actor.sourceReported`.
 - **Queries:** `query_events(tenant_id, params, limit)` always binds the
   request tenant (a `tenant_id` in `params` is ignored; an empty tenant returns
   nothing), matches `event_type` / `user_id` / `session_id` / ... by equality,

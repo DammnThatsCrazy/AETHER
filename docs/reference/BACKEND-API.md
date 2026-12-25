@@ -45,15 +45,15 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:5d02315da66395d1f4400241c835bace1a47442ce85095984fb9a880b189c5a6"
+  "services/api/actions/": "sha256:26130d9ae2ab0eae16dfe326592b05aaa34aeaace643cb28d59038c8f5ca6887"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:f8e800fa6c6fae7fcc64f810b3b73faa513089e225e3b83efa15fe090988fcfc"
-  "services/api/graph/": "sha256:0467f91da1f6c4338211b2ccb72278ce1d81688299bf2e1ad8b3c072426634a7"
-  "services/api/identity/": "sha256:c2c0e7adb7255b746cb6882ee2c7a62b4d4dc7b12b23b961c0b68607c55dad6a"
-  "services/api/ingestion/": "sha256:72cfb6a4e40c4a666f578fa301c9d49c37801f189f46a785f2f97dddcb33e828"
-  "services/api/intelligence/": "sha256:b2fcafd73d98d149585ee9fc2b423210804b01febf994cbb7d602b3bc4afa44e"
+  "services/api/graph/": "sha256:17a6d25b57ecda223499a4c501b07f42114ba93d90f317c3c3da5db7dc0e68eb"
+  "services/api/identity/": "sha256:207be73207384d775b26d6ed6e2fb18638627b39a5488a1a6c876f0e822b551d"
+  "services/api/ingestion/": "sha256:ce9bbbfd21783a0b8acdbf4036cfaf78654a03e0a12c1ed1752722b132e21d5d"
+  "services/api/intelligence/": "sha256:bf8fa1ff88e461707ec98cb704b33d857857883a640a052c647f872a3ebae79c"
   "services/api/journeys/": "sha256:71d1eab56b791adfeeec878fefb9d544e7bd867beeb39bafc53162591128f71d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
@@ -2157,7 +2157,7 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/v1/profile/{user_id}` | Full holistic profile (identity + identifiers + consent + timeline + graph + intelligence + lake + provenance) |
-| GET | `/v1/profile/{user_id}/timeline` | Paginated event timeline with optional `event_type` filter |
+| GET | `/v1/profile/{user_id}/timeline` | Paginated event timeline with optional `event_type` filter. Each event carries its `actor` block (`shared.activity.actor`: performer, principal, beneficiary, execution identity, `automation` of `human`, `automated`, `assisted` or `unknown`, and any client claim under `sourceReported`); `actors` counts the returned events by class, with older rows as `not_recorded`. `automation=` keeps one class (`400` for any other value) |
 | GET | `/v1/profile/{user_id}/graph` | Graph relationships (bounded to 50 neighbors) |
 | GET | `/v1/profile/{user_id}/intelligence` | Risk scores + Gold-tier features + model outputs |
 | GET | `/v1/profile/{user_id}/identifiers` | All linked wallets, emails, devices, sessions, social handles |
@@ -2171,7 +2171,9 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | GET | `/v1/profile/{user_id}/pnl` | Realized + unrealized PNL, TVL delta. 404 unless the entity row or a wallet linked to it belongs to the caller's tenant; realized PNL reads only the addresses that tenant linked to the entity, and is `null` with `data_confidence: "unavailable"` when the tenant linked no wallet to it |
 | GET | `/v1/profile/{user_id}/trading-profile` | On-chain trading behavior (pairs, protocol loyalty, gas) |
 | GET | `/v1/profile/{user_id}/location-history` | City-level location history with classification |
-| GET | `/v1/profile/{user_id}/temporal-heatmap` | Weekday × hour activity from the profile's session rollups, windowed on activity time, in each session's device zone and in UTC, with the zone's source, confidence and coverage (see PROFILE-360-AGGREGATION) |
+| GET | `/v1/profile/{user_id}/temporal-heatmap` | Weekday × hour activity from the profile's session rollups, windowed on activity time, in each session's device zone and in UTC, with the zone's source, confidence and coverage (see PROFILE-360-AGGREGATION). Only the person's own events count: events a validated agent performed are left out and reported as `excluded_automated_events` / `excluded_automated_sessions`. The summary's `timezone`, `timezone_state` and `timezone_reason` come from the shared resolution below |
+| GET | `/v1/profile/{user_id}/timezone` | The person's timezone now (`identity.profile.subject_timezone`): `state` `known`, `conflicted` or `unknown`, `zone`, `source` (`device_reported` or `residence_place`), `confidence`, `effective_from`, `last_observed_at`, `freshness`, every candidate and a `reason`. Device zones are weighed by the person's own event volume; a residence place's asserted zone is used alone or as a cross-check, never a network place |
+| GET | `/v1/profile/{user_id}/routine` | Established local routine slots (weekday or weekend, local hour) active in at least three weeks of the baseline, and whether the last 14 days stayed in them (`change`: `consistent`, `shifted` or `no_recent_activity`). `state: insufficient_history` with fewer baseline weeks; `unavailable` when sessions cannot be read. Agent-performed events are left out |
 | GET | `/v1/profile/{user_id}/social-intelligence` | Cross-platform social aggregation |
 | GET | `/v1/profile/{user_id}/journey-economics` | Per-journey ROAS, CPA, LTV, retarget score |
 | GET | `/v1/profile/{user_id}/device-performance` | Conversion rate per device type |
@@ -2294,7 +2296,7 @@ providers; it does not create a separate truth store or write graph state.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
-| POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true) and optional `actionSlotIds` (default every required slot). Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty with no blocking reason: an empty read of a partly implemented slot is `do_not_infer`); an investigation may always read. Like the frame read, it is read-semantic: `read` permission suffices |
+| POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true) and optional `actionSlotIds` (default every required slot). Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty with no blocking reason: an empty read of a partly implemented slot is `do_not_infer`); an investigation may always read. Optional `actor` (`kind` `human` or `agent`, `entityId`, `principalEntityId`) names who would act. The response's `requirements` lists the action's own prerequisites, checked at evaluation time (`shared.intelligence_projections.action_requirements`): `schedule_outreach` needs a known timezone, `marketing` consent and, for an agent, a current delegation from the named principal covering the action on this subject; `retention_intervention` needs the person's own events at zero over 30 days on a complete read, consent and the delegation; `adjust_spend` the delegation; `evaluate_behavioral_drift` an established routine. A consequential action with an unmet prerequisite is not eligible; a lookup that fails is unmet. Like the frame read, it is read-semantic: `read` permission suffices |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state, plus `records`: the Entity / Agent and Relationship Records, each with its route, Access Kit capability and the surfaces and slots it composes per subject kind |
 
 Frame slots carry a freshness verdict when the surface declares
@@ -2986,7 +2988,13 @@ deployment marker): inside it, or with no territory declared, nothing is
 recorded; outside it, the agent (never its principal) gets an inferred
 `geographic` RiskSignal (`geo.agent_execution_territory`, `score: null`)
 citing the event and the deployment. An SDK deployment claim alone is never
-judged.
+judged. The event's time is likewise compared with the deployment's
+`authorized_operating_window`, read in the window's own zone: outside it the
+agent gets an inferred `agentic` RiskSignal (`agent.operating_window`). When
+the tenant enables the `agent_execution` location source, the agent's network
+place is also stored as an `agent_execution_region` location fact keyed by the
+agent, admitted on the deployment registration rather than any person's
+consent.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and
@@ -4683,7 +4691,7 @@ location history declares the Gold rollup it reads.
 |---|---|---|
 | GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=&perspective=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. `perspective` (`residential`, `observed_presence`, `network`, `commercial`, `organizational` or `agent_execution`) counts only that kind of where; with `role`, the role must belong to it. `perspective_subject_counts` gives distinct subjects per perspective in scope (one subject can be in several; small ones read `suppressed`), and `location_basis` declares the source, selection (`every_association` or `single_role_filter`), roles and perspectives counted. |
 | GET | `/v1/geo/entities?level=&geo_id=&window=&role=&basis=&limit=&offset=` | `read`. Subjects with a location association in one place, each with `association_roles` and `last_recorded_at`. `total` is `suppressed` and the list is empty when the place is below `k`. |
-| GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
+| GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none; `agent_execution` writes only agent subjects), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
 | POST | `/v1/geo/declared` | `write`. Body `{entity_id, country, region?, city?, observed_at?}`. Records a declared address at country / region / city only. Recorded only when the tenant enabled `declared_address` and the subject holds a granted `location` consent; the response gives `recorded` and `reason`. |
 
@@ -5614,6 +5622,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `GET /v1/agent-lineage/principals/{id}/trail` — the trail of each agent the principal directly owns, one page of agents at a time (`page_size` at most 25).
 - `POST /v1/agent-lineage/reconcile` — enqueues the durable `agent_lineage.reconcile` job, which folds new evidence; `full=true` rebuilds and logs restatements. The `agent_lineage_reconcile_sweep` worker runs this hourly per tenant, with a daily full rebuild for facts arriving with old timestamps.
 - Deployment `authorized_execution_countries` (`POST`/`PATCH /v1/agent/deployments`) — ISO 3166-1 alpha-2 codes, upper-cased and de-duplicated (at most 250). Empty means no territory declared. Takes effect for events validated after it is set.
+- Deployment `authorized_operating_window` (`POST`/`PATCH /v1/agent/deployments`) — `{timezone, ranges: [{days, start, end}]}` with an IANA zone, `mon`..`sun` days and 24-hour `HH:MM` times (at most 14 ranges). A range whose end is at or before its start crosses midnight and belongs to its start day. Absent means execution time is not judged.
 - Deployment `attestation_public_key` (`POST`/`PATCH /v1/agent/deployments`) — needs `admin` and an authenticated user, and one key per agent. Events signed with its private key are recorded `attested`.
 - `PUT /v1/agent-lineage/agents/{id}/adjudication` — also needs `admin` and an authenticated user. Records a verdict (`confirmed_malicious` or `cleared`) with a reason and evidence. The next reconcile applies it.
 - `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds per label source (`human`, `human_and_automated`, `seeded`). It recommends from the strongest source with at least 50 labels per class and names it in `label_basis`; `calibrated` is true only for a human-labelled fit. Read-only.
