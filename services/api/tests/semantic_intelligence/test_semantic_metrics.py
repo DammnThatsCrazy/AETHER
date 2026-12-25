@@ -135,34 +135,43 @@ async def test_quarantined_counter():
 async def test_review_queue_gauge_tracks_open_counts():
     tenant = "tenant_metrics_queue"
     svc = SemanticIntelligenceService()
+
+    def open_now() -> float | None:
+        return metrics.get_gauge("aether_semantic_review_queue_open", {"queue_type": "ambiguous_subject"})
+
     await svc.enqueue_review(tenant, "ambiguous_subject", subject_ref="prod_1")
-    series = _histogram("aether_semantic_review_queue_open", {"queue_type": "ambiguous_subject"})
-    assert series and series[-1] == 1.0
+    assert open_now() == 1.0
 
     await svc.enqueue_review(tenant, "ambiguous_subject", subject_ref="prod_2")
-    series = _histogram("aether_semantic_review_queue_open", {"queue_type": "ambiguous_subject"})
-    assert series[-1] == 2.0
+    assert open_now() == 2.0
+    # Exported under the name the alert reads, not as a histogram's _bucket/_sum/_count.
+    assert 'aether_semantic_review_queue_open{queue_type="ambiguous_subject"} 2.0' in metrics.prometheus_export().decode()
 
     # Reading the queue re-records the gauge too (fresh scrape after operator reads).
+    metrics.gauge("aether_semantic_review_queue_open", 0.0, {"queue_type": "ambiguous_subject"})
     result = await svc.review_queue(tenant)
     assert result["counts_by_queue"]["ambiguous_subject"] == 2
-    series = _histogram("aether_semantic_review_queue_open", {"queue_type": "ambiguous_subject"})
-    assert series[-1] == 2.0
+    assert open_now() == 2.0
 
 
-async def test_replay_jobs_active_gauge_lifecycle():
-    tenant = "tenant_metrics_replay"
-    before = len(_histogram("aether_semantic_replay_jobs_active"))
+async def test_replay_jobs_active_gauge_lifecycle(monkeypatch):
+    series: list[float] = []
+    record = metrics.gauge
 
+    def spy(name, value, labels=None):
+        if name == "aether_semantic_replay_jobs_active":
+            series.append(value)
+        record(name, value, labels)
+
+    monkeypatch.setattr(metrics, "gauge", spy)
     result = await SemanticIntelligenceService().create_replay_job(
-        tenant, dry_run=True, filters={}
+        "tenant_metrics_replay", dry_run=True, filters={}
     )
     assert result["status"] == "completed"
-    series = _histogram("aether_semantic_replay_jobs_active")
     # One run: gauge stepped up on start and back down on completion.
-    assert len(series) == before + 2
-    assert series[-2] == series[-1] + 1.0
-    assert series[-1] >= 0.0
+    assert len(series) == 2
+    assert series[0] == series[1] + 1.0
+    assert metrics.get_gauge("aether_semantic_replay_jobs_active") == series[1] >= 0.0
 
 
 async def test_namespace_discipline_only_contracted_series(monkeypatch):
@@ -183,7 +192,7 @@ async def test_namespace_discipline_only_contracted_series(monkeypatch):
 
     emitted = {
         key.split("{")[0]
-        for key in list(metrics._counters) + list(metrics._histograms)
+        for key in list(metrics._counters) + list(metrics._histograms) + list(metrics._gauges)
         if key.startswith("aether_semantic")
     }
     assert emitted, "instrumentation emitted no aether_semantic series at all"
