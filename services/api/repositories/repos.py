@@ -30,6 +30,7 @@ from shared.graph.graph import (
     Edge, EdgeType, GraphClient, Vertex, VertexType, tenant_of, user_vertex_id,
 )
 from shared.logger.logger import get_logger
+from shared.privacy.named_people import named_in_properties, properties_name_sql
 from shared.temporal.instant import coerce_utc_lenient
 from shared.freshness.source_watermarks import advances_watermark
 
@@ -1795,9 +1796,11 @@ class AnalyticsRepository:
 
     async def query_silver_page(
         self, table: str, filters: dict[str, Any], *, limit: int = 50,
-        cursor: Optional[str] = None,
+        cursor: Optional[str] = None, before: Optional[datetime] = None,
     ) -> tuple[list[dict], Optional[str], bool]:
-        """Page one tenant-scoped Silver fact query with a fact-key cursor."""
+        """Page one tenant-scoped Silver fact query with a fact-key cursor, newest first.
+
+        ``before`` leaves out facts at or after that instant."""
         if not _SILVER_TABLE_RE.fullmatch(table or ""):
             raise ValueError(f"not a Silver fact table: {table!r}")
         equals = {key: value for key, value in (filters or {}).items() if value is not None}
@@ -1805,7 +1808,8 @@ class AnalyticsRepository:
             raise ValueError("a Silver query must be scoped to a tenant")
         page_limit = max(1, min(int(limit), 1000))
         query_fingerprint = hashlib.sha256(json.dumps(
-            [table, equals], sort_keys=True, separators=(",", ":"), default=str,
+            [table, equals, *([before.isoformat()] if before else [])],
+            sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()[:20]
         cursor_state: Optional[dict[str, str]] = None
         if cursor is not None:
@@ -1839,6 +1843,8 @@ class AnalyticsRepository:
                 fact_id = str(row.get("fact_id") or row.get("source_event_id") or "")
                 return instant, fact_id
 
+            if before is not None:
+                rows = [row for row in rows if local_key(row)[0] < before]
             rows.sort(key=local_key, reverse=True)
             if cursor_state is not None:
                 after_instant = _as_utc_datetime(cursor_state["occurred_at"])
@@ -1860,6 +1866,9 @@ class AnalyticsRepository:
             keys = sorted(equals)
             clauses = [f"{key}::text = ${index + 1}" for index, key in enumerate(keys)]
             params: list[Any] = [str(equals[key]) for key in keys]
+            if before is not None:
+                params.append(before)
+                clauses.append(f"occurred_at < ${len(params)}")
             if cursor_state is not None:
                 instant = _as_utc_datetime(cursor_state["occurred_at"])
                 try:
@@ -1994,7 +2003,7 @@ class AnalyticsRepository:
         Hard-deletes (the tenant-erasure semantics for these tables) every
         ``events`` row in ``tenant_id`` whose ``user_id`` equals ``user_id`` or,
         when the request carries it, whose ``anonymous_id`` equals
-        ``anonymous_id``, and every analytics ``sessions`` rollup attributed to
+        ``anonymous_id``, or whose properties name the subject, and every analytics ``sessions`` rollup attributed to
         either identity (following the semantic plane's precedent: a row the
         subject is part of is deleted, not partially kept). A session rollup
         that is attributed to ANOTHER identity but counted some of the
@@ -2022,11 +2031,12 @@ class AnalyticsRepository:
         events_table = self._events.table_name
         sessions_table = self._sessions.table_name
         subject_predicate = "(data->>'user_id' = $2 OR data->>'anonymous_id' = $3)"
+        named = properties_name_sql("data->'properties'", "ARRAY[$2::text]")
         async with pool.acquire() as conn:
             async with conn.transaction():
                 erased = await conn.fetch(
                     f"""DELETE FROM {events_table}
-                        WHERE tenant_id = $1 AND {subject_predicate}
+                        WHERE tenant_id = $1 AND ({subject_predicate} OR {named})
                         RETURNING data->>'session_id' AS session_id""",
                     tenant_id, user_id, anonymous_id,
                 )
@@ -2091,6 +2101,7 @@ class AnalyticsRepository:
             return bool(
                 (user_id and row.get("user_id") == user_id)
                 or (anonymous_id and row.get("anonymous_id") == anonymous_id)
+                or user_id in named_in_properties(row.get("properties"))
             )
 
         events = self._events._store

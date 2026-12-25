@@ -178,7 +178,7 @@ class CorrelationVerdictRepository(BaseRepository):
     async def mark_projection(self, tenant_id: str, verdict_id: str, report: dict[str, Any]) -> None:
         """Durable projection checkpoint on the verdict row. The decision itself
         stays immutable; only the graph-projection outcome fields change, so a
-        failed or partial projection is retried on the next delivery."""
+        failed or partial projection is retried by the repair worker or the next delivery."""
         await self.update(verdict_id, {
             "tenant_id": tenant_id,
             "graph_projection_status": report.get("graph_projection_status"),
@@ -187,6 +187,10 @@ class CorrelationVerdictRepository(BaseRepository):
                 ((await self.get(tenant_id, verdict_id)) or {}).get("graph_projection_attempts") or 0) + 1,
             "graph_projected_at": _iso(datetime.now(timezone.utc)),
         })
+
+    async def close_projection(self, tenant_id: str, verdict_id: str, status: str) -> None:
+        """Take a link that cannot be written out of the repair queue, saying why."""
+        await self.update(verdict_id, {"tenant_id": tenant_id, "graph_projection_status": status})
 
     async def for_observation(self, tenant_id: str, observation_id: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

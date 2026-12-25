@@ -195,10 +195,11 @@ async def report_csv(request: Request) -> PlainTextResponse:
 
 @router.get(f"{PREFIX}/scorecard")
 async def get_scorecard(request: Request, since: Optional[str] = Query(default=None, max_length=64),
-                        until: Optional[str] = Query(default=None, max_length=64)) -> dict[str, Any]:
+                        until: Optional[str] = Query(default=None, max_length=64),
+                        as_of: Optional[str] = Query(default=None, max_length=64)) -> dict[str, Any]:
     _enabled()
     require_permission(request, "analytics")
-    return await _call(service().scorecard(active_tenant_id(request), since=since, until=until))
+    return await _call(service().scorecard(active_tenant_id(request), since=since, until=until, as_of=as_of))
 
 
 @router.get(f"{PREFIX}/agents/{{agent_ref:path}}/attempts")

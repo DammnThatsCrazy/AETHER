@@ -78,6 +78,24 @@ export interface PropagationPath {
   influence: InfluenceAssessment | null;
 }
 
+/** An earlier adopter whom the later one could have observed. `on_path` marks the one `paths` follows. */
+export interface PossibleParent {
+  from_subject: string;
+  exposure_id: string;
+  channel: ExposureChannel;
+  predicate: string;
+  exposures: number;
+  lag_seconds: number;
+  on_path: boolean;
+}
+
+export interface ExposedAdopter {
+  subject_id: string;
+  /** Nearest first, at most 10; `parents_total` counts them all. */
+  parents: PossibleParent[];
+  parents_total: number;
+}
+
 export interface EpisodeMetrics {
   adopters: number;
   exposed_adopters: number;
@@ -126,6 +144,8 @@ export interface DiffusionEpisode {
   coordination: CoordinationSignal;
   paths: PropagationPath[];
   adopters: AdoptionEvent[];
+  /** Absent on runs saved before 1.2.0. */
+  exposed_by?: ExposedAdopter[];
 }
 
 export interface PropagationRun {

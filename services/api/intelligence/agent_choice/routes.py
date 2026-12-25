@@ -136,7 +136,7 @@ async def _from_agent(
     decision = tracked_decision(detail, show_people=may_read)
     group = journey = None
     if detail["envelope"] is not None and people != "work_only":
-        person = ((detail["responsibility"] or {}).get("beneficiary_actor") or {}).get("value")
+        person = detail["assignment"]["person"]["value"]
         if people == "groups":
             group = await people_rule.person_group(tenant_id, person, rules.group_floor)
         else:

@@ -444,6 +444,14 @@ def test_a_case_tool_verdict_after_evaluation_reaches_the_scorecard_and_csv():
     assert record["review_verdict"] == "accepted" and record["review_source"] == "case_tool"
 
 
+def test_a_case_nobody_ever_reported_about_is_not_left_open_for_ever():
+    svc = _seeded(World())
+    opened = run(svc.cases.list_all(TENANT))[0]["opened_at"]
+    assert opened.startswith("2026-12-01")
+    states = [run(svc.scorecard(TENANT, as_of=day))["durable"]["cases"][0]["state"] for day in ("2026-12-14T00:00:00Z", "2026-12-20T00:00:00Z")]
+    assert states == ["open", "not_accepted"]
+
+
 def test_actions_replayed_after_evaluation_reach_the_scope_gates():
     w = World()
     svc = _seeded(w)
@@ -1019,3 +1027,48 @@ def test_the_case_packet_follows_the_current_revisions_attempt():
     by_id = {a["attempt_id"]: a for a in result["attempts"]}
     assert result["packet"]["digest"] == by_id["att_new"]["packet_digest"]
     assert result["packet"]["digest"] != by_id["att_old"]["packet_digest"]
+
+
+def _said(svc, kind, at, **more):
+    run(svc.record_events(TENANT, "case_1", [{"kind": kind, "at": at, **more}]))
+
+
+def test_the_scorecard_follows_an_acceptance_for_seven_days_as_known_on_a_given_day():
+    w = World()
+    svc = _seeded(w)
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    for kind, amount in (("model", "2"), ("reviewer", "3")):
+        run(svc.record_cost(TENANT, {"cost_id": f"c-{kind}", "case_id": "case_1", "kind": kind, "amount": amount, "asset": "USD",
+                                     "at": "2026-12-01T12:30:00Z"}))
+    _said(svc, "reopened", "2026-12-07T13:00:00Z")
+    early = run(svc.scorecard(TENANT, as_of="2026-12-04T00:00:00Z"))
+    assert (early["durable"]["pending"], early["durable"]["rate"]) == (1, None)
+    assert early["cost_per_durable_resolution"]["withheld"] == "follow_up_not_over"
+    late = run(svc.scorecard(TENANT, as_of="2026-12-10T00:00:00Z"))
+    assert (late["durable"]["numerator"], late["durable"]["denominator"], late["durable"]["rate"]) == (0, 1, 0.0)
+    assert late["cost_per_durable_resolution"]["withheld"] == "no_durable_resolution"
+    assert late["counts"]["accepted"] == 1          # the older number keeps its meaning
+
+
+def test_a_case_opened_after_the_day_asked_for_is_not_part_of_that_days_record():
+    svc = _seeded(World())
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    before = run(svc.scorecard(TENANT, as_of="2026-12-10T00:00:00Z"))
+    run(svc.record_case(TENANT, {**CASE, "case_id": "case_2", "opened_at": "2026-12-20T12:00:00Z"}))
+    after = run(svc.scorecard(TENANT, as_of="2026-12-10T00:00:00Z"))
+    assert (after["durable"], after["cost_per_durable_resolution"]) == (before["durable"], before["cost_per_durable_resolution"])
+
+
+def test_a_day_that_has_not_come_yet_is_read_as_today():
+    card = run(_seeded(World()).scorecard(TENANT, as_of="2999-01-01T00:00:00Z"))
+    assert not card["durable"]["as_of"].startswith("2999")
+
+
+def test_an_annotation_cannot_make_an_acceptance_that_the_case_tool_contradicts():
+    svc = _seeded(World())
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "returned", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted"}, annotating_user="user:sam"))
+    assert run(svc.scorecard(TENANT))["durable"]["cases"][0]["accepted_at"] is None

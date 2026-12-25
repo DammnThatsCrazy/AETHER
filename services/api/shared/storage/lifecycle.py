@@ -63,6 +63,7 @@ from typing import Any, Mapping, Optional
 
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
+from shared.privacy.named_people import named_people
 from shared.storage.compaction import (
     BRONZE_RESOURCE_TYPE,
     SUBJECT_FIELDS,
@@ -93,8 +94,9 @@ class LegalHoldActiveError(RuntimeError):
 
 
 def _record_matches_subject(record: Mapping[str, Any], subject_ref: str) -> bool:
-    """True when a packed record belongs to the data subject."""
-    return any(record.get(f) == subject_ref for f in SUBJECT_FIELDS if record.get(f))
+    """True when a packed record belongs to the data subject, or its event names them."""
+    return (any(record.get(f) == subject_ref for f in SUBJECT_FIELDS if record.get(f))
+            or subject_ref in named_people(record.get("payload")))
 
 
 class StorageLifecycle:

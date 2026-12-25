@@ -1,0 +1,64 @@
+# Every backend module that touches agents' recorded facts, and how it answers "whose work is this?".
+#
+# One agent can work for several people, so a reader that shows its facts must either keep
+# people apart or show only the agent's own technical record. A module that is not listed
+# here fails `scripts/validate_agent_fact_readers.py`, and so does a listed module that no
+# longer reads the facts.
+#
+# answer:
+#   one_person   shows one person's work; keeps other people's out before anything is counted
+#   whole_agent  the agent's own record, for callers allowed to read the agent
+#   technical    counts, freshness or lineage that names no person's work
+#   name_only    only names the table (evidence labels, ownership, documentation)
+#   writes       stores, projects, seeds, erases or expires the facts
+#
+# test: a test file that fails when the answer stops being true. Needed for every answer
+# except name_only.
+
+schema_version: 1
+authority: agent-fact-readers
+
+readers:
+  services/api/actions/agent/behavior_read_model.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_read_models.py}
+  services/api/actions/agent/agent360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/agent/test_agent360_execution_verification.py}
+  services/api/actions/agent/deployment_routes.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_snapshots.py}
+  services/api/actions/agent/execution360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/unit/test_execution360_provider.py}
+  services/api/actions/agent/identity_hierarchy.py: {owner: agent-control, answer: name_only}
+  services/api/actions/agent/lineage.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_execution_lineage_hardening.py}
+  services/api/actions/agent_access_intelligence/__init__.py: {owner: agent-access, answer: name_only}
+  services/api/actions/agent_access_intelligence/catalog_service.py: {owner: agent-access, answer: technical, test: services/api/tests/unit/test_agent_access_canonical_spine.py}
+  services/api/actions/agent_lineage/jobs.py: {owner: agent-lineage, answer: technical, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  services/api/actions/agent_lineage/service.py: {owner: agent-lineage, answer: one_person, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  services/api/actions/agent_marketplace/graph_state_check.py: {owner: agent-control, answer: technical, test: services/api/tests/agent/test_agent_economy_graph_state_check.py}
+  services/api/actions/agent_marketplace/projection.py: {owner: agent-control, answer: technical, test: services/api/tests/agent/test_marketplace_execution_projection.py}
+  services/api/actions/agentic_observability/pipeline.py: {owner: ingestion, answer: name_only}
+  services/api/actions/origin/coverage.py: {owner: origin-attribution, answer: technical, test: services/api/tests/agent_correlation/origin/test_coverage.py}
+  services/api/connectors/external_account_observability/trading.py: {owner: ingestion, answer: name_only}
+  services/api/connectors/external_account_observability/trading_service.py: {owner: ingestion, answer: name_only}
+  services/api/governance/demo_seed/agent_city_seeder.py: {owner: agent-choice, answer: writes, test: services/api/tests/demo_seed/test_agent_city_seeder.py}
+  services/api/identity/profile/profile360_provider.py: {owner: experience-360, answer: one_person, test: services/api/tests/unit/test_agent_attribution_timeline.py}
+  services/api/ingestion/silver/generated_ownership.py: {owner: ingestion, answer: name_only}
+  services/api/ingestion/silver/projectors/agent_execution_projector.py: {owner: ingestion, answer: writes, test: services/api/tests/agent/test_agent_behavior_foundation.py}
+  services/api/ingestion/silver/projectors/silver_graph_projector.py: {owner: ingestion, answer: name_only}
+  services/api/ingestion/silver/writer.py: {owner: ingestion, answer: writes, test: services/api/tests/ingestion/test_silver_replay_keys.py}
+  services/api/intelligence/agent_behavior/facts.py: {owner: agent-behavior, answer: name_only}
+  services/api/intelligence/agent_behavior/recompute.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_recompute.py}
+  services/api/intelligence/agent_behavior/scheduler.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_scheduler.py}
+  services/api/intelligence/agent_choice/case_file_routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_case_files.py}
+  services/api/intelligence/agent_choice/choice360_provider.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_people.py}
+  services/api/intelligence/agent_choice/ghost_routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_ghosts.py}
+  services/api/intelligence/agent_choice/held_routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_held_routes.py}
+  services/api/intelligence/agent_choice/pattern_routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_pattern_routes.py}
+  services/api/intelligence/agent_choice/routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_people.py}
+  services/api/intelligence/agent_choice/world_routes.py: {owner: agent-choice, answer: whole_agent, test: services/api/tests/unit/test_choice360_worlds.py}
+  services/api/intelligence/intelligence/routes.py: {owner: intelligence, answer: technical, test: services/api/tests/agent/test_agent_intelligence_route.py}
+  services/api/intelligence/noesis/adapters/agent_behavior_adapter.py: {owner: noesis, answer: whole_agent, test: services/api/tests/agent/test_noesis_agent_behavior_intent.py}
+  services/api/intelligence/noesis/capability_registry.py: {owner: noesis, answer: name_only}
+  services/api/intelligence/risk360/agent_behavior_signals.py: {owner: risk-360, answer: name_only}
+  services/api/intelligence/risk360/assessment_producer.py: {owner: risk-360, answer: name_only}
+  services/api/journeys/measurement/silver_adapters.py: {owner: measurement, answer: name_only}
+  services/api/repositories/repos.py: {owner: data-platform, answer: whole_agent, test: services/api/tests/agent/test_facts_from_the_database.py}
+  services/api/shared/graph/graph.py: {owner: graph, answer: name_only}
+  services/api/shared/privacy/retention.py: {owner: privacy, answer: name_only}
+  services/api/tenancy/activation/readiness.py: {owner: activation, answer: name_only}
+  services/api/value/attribution/agent_activity_reader.py: {owner: value, answer: whole_agent, test: services/api/tests/agent/test_value360_agent_activity.py}

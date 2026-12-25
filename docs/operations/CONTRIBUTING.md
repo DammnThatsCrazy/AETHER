@@ -21,7 +21,7 @@ source_hashes:
   "Makefile": "sha256:dd6a30787e83b36ac5135664831b8327ed018fa372a91b027696859d0579f745"
   "config/unread_settings_flags.yaml": "sha256:3587b913f93df944cd4d53287db9f5b656042ae645aa50eb040adb1700f7583a"
   "docs/reference/source-of-truth/REPO_CONSISTENCY_OWNERSHIP.md": "sha256:e87d161d1801f01c85c9b9176cd388e9cae2bbbeff2f10dddecc61e2b33c168f"
-  "scripts/repo_doctor.py": "sha256:b4a3e1f46cd37754c1f5e4bbf118088f6ccedbbd08a71f6401e1704fc905c004"
+  "scripts/repo_doctor.py": "sha256:8685ea9b023caa2f26eb9388679169e065e7ebbd47590022c4e0d5523386bf04"
   "scripts/validate_settings_flags.py": "sha256:d5ec3062bec02a6b4eacf8c0ada966c4e7dc2630fafdb807eee84816c9bde695"
 ---
 

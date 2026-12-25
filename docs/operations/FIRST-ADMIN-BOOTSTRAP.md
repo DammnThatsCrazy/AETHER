@@ -42,7 +42,7 @@ source_hashes:
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:cec615060f16c96f33c33500ad0541f48926a666bc60ef4b3dfac18934158d77"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"
   "scripts/release/check_staging_runtime_iam.py": "sha256:85aa09eb552d0d57d87a169c250d97bb2d9790b865530bcf3ab5b61760e97d60"
-  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
+  "services/api/repositories/repos.py": "sha256:ea5acc7b15e3290fa14d0e3235e07daddc6e2d59aa9adc6d8628d732e1c88013"
   "services/api/tenancy/auth/routes.py": "sha256:04828330df0b151b7b816beecc5393d87a9edbf58008b8c0ad47ad7454121162"
 ---
 

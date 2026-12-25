@@ -1,7 +1,8 @@
 """Scheduled agent behavior jobs (supervised worker, default OFF).
 
 Per active deployment agent this records the last *complete* UTC day as a
-stored snapshot, compares the two latest stored windows for drift, and, when
+stored snapshot, fills in days on which the job did not run, adds facts that
+arrived late to the few days before it, compares the two latest stored windows for drift, and, when
 the behavior evidence yields Risk360 signals, persists a deterministic
 Risk360 assessment for the agent subject. Everything it writes is derived and
 rebuildable (ADR-AB-002); it reads canonical facts and never writes them
@@ -13,16 +14,22 @@ telemetry plane validates against. Agent refs stay source-reported.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from shared.logger.logger import get_logger, metrics
+from shared.temporal.instant import coerce_utc_lenient
 
 logger = get_logger("aether.service.agent_behavior.scheduler")
 
 MAX_AGENTS_PER_PASS = 500
+MISSED_DAYS_LOOKBACK = 31  # days before yesterday that are checked for a missing snapshot
+MAX_MISSED_DAYS_PER_AGENT = 7  # filled per pass; the rest wait for the next one
+LATE_DAYS = 3  # stored days before yesterday that are read again for facts that arrived late
+_DAY_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 @dataclass
@@ -37,6 +44,9 @@ class PassReport:
     canonical_assessments_persisted: int = 0
     skipped_no_facts: int = 0
     skipped_truncated_snapshots: int = 0
+    missed_days_filled: int = 0
+    missed_days_pending: int = 0  # still without a snapshot after this pass
+    late_days_updated: int = 0
     continuity_reviews_expired: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -49,8 +59,26 @@ def last_complete_day(now: Optional[datetime] = None) -> tuple[str, str]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     end = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start = end - timedelta(days=1)
-    fmt = "%Y-%m-%dT%H:%M:%SZ"
-    return start.strftime(fmt), end.strftime(fmt)
+    return start.strftime(_DAY_FORMAT), end.strftime(_DAY_FORMAT)
+
+
+def missed_days(stored: Iterable[dict[str, Any]], window: tuple[str, str]) -> list[tuple[str, str]]:
+    """Days before ``window`` with no stored snapshot, newest first.
+
+    Only days after the agent's first snapshot count, and at most
+    ``MISSED_DAYS_LOOKBACK`` of them."""
+    have = {at for row in stored if (at := coerce_utc_lenient(row.get("window_start"))) is not None}
+    day = coerce_utc_lenient(window[0])
+    if not have or day is None:
+        return []
+    missing = []
+    for back in range(1, MISSED_DAYS_LOOKBACK + 1):
+        start = day - timedelta(days=back)
+        if start < min(have):
+            break
+        if start not in have:
+            missing.append((start.strftime(_DAY_FORMAT), (start + timedelta(days=1)).strftime(_DAY_FORMAT)))
+    return missing
 
 
 def turns(agents: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
@@ -124,6 +152,20 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
         report.skipped_no_facts += 1
         return
     repo = BehaviorSnapshotRepository()
+    # Days the job did not run come first, so drift compares neighbouring days.
+    stored = await repo.windows(tenant_id, agent_ref, limit=200)
+    await _add_late_facts(repo, tenant_id, agent_ref, stored, window, report)
+    missing = missed_days(stored, window)
+    filled = 0
+    for day in missing[:MAX_MISSED_DAYS_PER_AGENT]:
+        day_facts, day_truncated = await load_window_facts(tenant_id, agent_ref, day)
+        if day_truncated:
+            report.skipped_truncated_snapshots += 1
+        else:
+            await record_window(repo, tenant_id, agent_ref, day_facts, day)
+            filled += 1
+    report.missed_days_filled += filled
+    report.missed_days_pending += len(missing) - filled
     # The snapshot reads the requested window itself (paged), not the newest
     # facts, so today's traffic cannot crowd yesterday out. A window still too
     # large to read whole is skipped rather than overwrite a stored snapshot.
@@ -157,6 +199,31 @@ async def run_agent(tenant_id: str, agent_ref: str, window: tuple[str, str], rep
     await persist_assessment(result, tenant_id=tenant_id, signals=signals)
     report.assessments_persisted += 1
     await _assess_canonical_agent(tenant_id, agent_ref, signals, report)
+
+
+async def _add_late_facts(repo: Any, tenant_id: str, agent_ref: str, stored: list[dict[str, Any]],
+                          window: tuple[str, str], report: PassReport) -> None:
+    """Read the last ``LATE_DAYS`` stored days again and store those whose facts changed since.
+
+    A day that cannot be read whole keeps the snapshot it has."""
+    from actions.agent.behavior_read_model import load_window_facts
+    from intelligence.agent_behavior.snapshot_store import compute_window_snapshot
+
+    latest = coerce_utc_lenient(window[0])
+    if latest is None:
+        return
+    for row in stored:
+        start = coerce_utc_lenient(row.get("window_start"))
+        if start is None or not latest - timedelta(days=LATE_DAYS) <= start < latest:
+            continue
+        day = (row["window_start"], row["window_end"])
+        facts, truncated = await load_window_facts(tenant_id, agent_ref, day)
+        if truncated:
+            continue
+        snap = compute_window_snapshot([f for f in facts if f.tenant_id == tenant_id], agent_ref, day)
+        if json.dumps(snap, sort_keys=True, default=str) != json.dumps(row["snapshot"], sort_keys=True, default=str):
+            await repo.put(tenant_id, agent_ref, snap)
+            report.late_days_updated += 1
 
 
 async def _assess_canonical_agent(tenant_id: str, agent_ref: str, signals: list[Any],
@@ -234,6 +301,7 @@ async def run_once(now: Optional[datetime] = None, agents: Optional[list[tuple[s
                 metrics.increment("agent_behavior_job_errors_total")
     report.agents_not_reached = report.agents_total - report.agents_seen
     metrics.increment("agent_behavior_job_snapshots_total", value=report.snapshots_recorded)
+    metrics.gauge("agent_behavior_job_missed_days_pending", report.missed_days_pending)
     await expire_continuity_reviews(report, tenants=tenants)
     return report
 

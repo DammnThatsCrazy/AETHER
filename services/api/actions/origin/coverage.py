@@ -10,6 +10,11 @@ A chain the resolver cut off (hop limit, read budget, truncated candidates)
 counts under ``chains_truncated``: the hops it never reached are
 ``unresolved``, not ``missing``, and it adds nothing to ``no_initiation`` or
 ``user_unknown``.
+
+``reporting`` compares those records with an independent count: the agent tasks
+Aether received in the same window. Agents working while no origin record arrives
+is ``silent`` (or ``stopped``), which is different from a ``quiet`` workspace.
+The two are only counted side by side; a task is never matched to a request here.
 """
 
 from __future__ import annotations
@@ -21,7 +26,10 @@ from typing import Any, Optional
 from actions.origin.resolver import HOP_ORDER, IDENTITY_FIELD, resolve_chain
 from shared.agents.name_registry import resolve_agent_name
 from shared.common.common import utc_now
+from shared.logger.logger import get_logger, metrics
 from shared.temporal.instant import coerce_utc_lenient
+
+logger = get_logger("aether.actions.origin.coverage")
 
 MAX_ENTRIES = 5000
 MAX_SCAN = 50_000
@@ -29,6 +37,11 @@ MAX_SCAN = 50_000
 #: by the resolver's per-chain budget).
 MAX_READS_PER_CALL = 250_000
 PAGE = 500
+#: Agent facts read for the independent count of tasks.
+MAX_WORK_PAGES = 20
+WORK_PAGE = 1000
+#: Work this long after the last origin record means the reports stopped.
+STOPPED_AFTER = timedelta(hours=24)
 MAX_WINDOW = timedelta(days=31)
 DEFAULT_WINDOW = timedelta(days=7)
 #: Resolver gaps that mean the chain was not fully walked.
@@ -52,6 +65,81 @@ def parse_window(start: Optional[str], end: Optional[str], *, now: Optional[date
     if to - frm > MAX_WINDOW:
         raise ValueError("the window may be at most 31 days")
     return frm, to
+
+
+async def _agent_tasks(tenant_id: str, start: datetime, end: datetime) -> tuple[dict[str, datetime], bool]:
+    """Each agent task's latest fact in the window, and whether every fact was read."""
+    from actions.agent.behavior_read_model import SILVER_TABLE
+    from dependencies.providers import get_cache
+    from repositories.repos import AnalyticsRepository
+
+    analytics = AnalyticsRepository(get_cache())
+    tasks: dict[str, datetime] = {}
+    cursor: Optional[str] = None
+    for _ in range(MAX_WORK_PAGES):
+        rows, cursor, more = await analytics.query_silver_page(
+            SILVER_TABLE, {"tenant_id": tenant_id}, limit=WORK_PAGE, cursor=cursor)
+        for row in rows:  # newest first
+            at = coerce_utc_lenient(row.get("occurred_at"))
+            if at is not None and start <= at < end and row.get("task_ref"):
+                tasks.setdefault(f"{row.get('agent_id')}\x1f{row['task_ref']}", at)
+        oldest = coerce_utc_lenient(rows[-1].get("occurred_at")) if rows else None
+        if not more or not cursor or (oldest is not None and oldest < start):
+            return tasks, True
+    return tasks, False
+
+
+async def _origin_records(tenant_id: str, start: datetime, end: datetime, records_repo) -> tuple[int, Optional[datetime], bool]:
+    """Origin records of any kind in the window, when the last one happened, and whether every record was read."""
+    count, last, scanned = 0, None, 0
+    before: Optional[tuple[str, str]] = None
+    while scanned < MAX_SCAN:
+        page = await records_repo.find_page_desc({"tenant_id": tenant_id}, before=before, limit=PAGE)
+        for row in page:
+            at = coerce_utc_lenient(row.get("occurred_at"))
+            if at is not None and start <= at < end:
+                count += 1
+                last = at if last is None else max(last, at)
+        scanned += len(page)
+        if len(page) < PAGE:
+            return count, last, True
+        before = (str(page[-1].get("created_at") or ""), str(page[-1].get("id") or ""))
+    return count, last, False
+
+
+_NEXT_STEP = {
+    "silent": "Agents worked in this window, but no origin record arrived. Check that a client sends them.",
+    "stopped": "Origin records stopped arriving while agents kept working. Check the client that sent them.",
+    "unknown": "The agents' work could not be read, so Aether cannot say whether origin records are missing.",
+}
+_NOT_ALL_READ = "There are more origin records than one report reads, so Aether cannot say whether any are missing. Ask for a later window."
+
+
+async def _reporting(tenant_id: str, start: datetime, end: datetime, records_repo) -> dict[str, Any]:
+    records, last, records_complete = await _origin_records(tenant_id, start, end, records_repo)
+    try:
+        tasks, complete = await _agent_tasks(tenant_id, start, end)
+    except Exception as exc:  # noqa: BLE001 - an unread count is unknown, never zero
+        logger.warning("origin coverage could not count agent tasks: %s", type(exc).__name__)
+        tasks, complete = None, False
+    after = None if tasks is None else sum(last is None or at - last > STOPPED_AFTER for at in tasks.values())
+    if tasks is None or not (tasks or complete):
+        state = "unknown"
+    elif not tasks:
+        state = "reporting" if records else "quiet"
+    elif not records:
+        state = "silent"
+    else:
+        state = "stopped" if after else "reporting"
+    unread = not records_complete and state in ("silent", "stopped", "quiet")
+    if unread:  # the records that are missing here may be the ones that were not read
+        state = "unknown"
+    if state in ("silent", "stopped"):
+        metrics.increment("agent_origin_reports_missing_total", labels={"state": state})
+    return {"state": state, "agent_tasks": None if tasks is None else len(tasks), "tasks_complete": complete,
+            "origin_records": records, "last_record_at": last.isoformat() if last else None,
+            "records_complete": records_complete,
+            "tasks_after_last_record": after, "next_step": _NOT_ALL_READ if unread else _NEXT_STEP.get(state)}
 
 
 async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, caller_is_admin: bool,
@@ -126,6 +214,7 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
                    "days": round((end - start).total_seconds() / 86400, 3)},
         "entries_considered": considered,
         "sampled": sampled or scanned >= MAX_SCAN,
+        "reporting": await _reporting(tenant_id, start, end, records_repo),
         "by_hop": {kind: dict(counter) for kind, counter in by_hop.items()},
         "no_initiation": counts["no_initiation"],
         "user_unknown": counts["user_unknown"],

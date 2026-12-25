@@ -9,6 +9,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "@aether/ui";
 import { ExecutionExplainPage } from "./execution-explain-page";
 
+vi.mock("@aether/ui", async () => ({
+  ...await vi.importActual<typeof import("@aether/ui")>("@aether/ui"),
+  useCapabilities: () => ({ capabilities: { feature_flags: {} }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
+
 const state = vi.hoisted(() => ({
   result: { data: undefined as unknown, isLoading: false, error: null as unknown },
   calls: [] as Array<[string | undefined, string | undefined]>,
@@ -111,6 +116,21 @@ describe("ExecutionExplainPage", () => {
     const rows = screen.getAllByTestId("explain-attempt");
     expect(rows[0]!.textContent).toMatch(/Ran on device\s*inst-a \(ios, registered\)\s*declared/);
     expect(rows[1]!.textContent).toMatch(/Retry of\s*inv-local\s*observed/);
+  });
+
+  it.each([
+    [{ state: "listed", listed_model: "openai/gpt-oss-120b", revision: null }, /lists it as openai\/gpt-oss-120b\. The revision it served is not known/],
+    [{ state: "matched", listed_model: null, revision: "abc", license: null }, /revision abc, licence unknown/],
+  ])("says what the model listing said that day (%#)", (model_record, said) => {
+    state.result = { data: { ...T14, attempts: [{ ...T14.attempts[1]!, model_record }] }, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    expect(screen.getByTestId("explain-attempt").textContent).toMatch(said);
+  });
+
+  it.each([{ state: "unknown" }, { state: "unavailable" }, null])("says nothing about a model no listing names (%#)", (model_record) => {
+    state.result = { data: { ...T14, attempts: [{ ...T14.attempts[1]!, model_record }] }, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    expect(screen.getByTestId("explain-attempt").textContent).not.toMatch(/Model listing/);
   });
 
   it("keeps a conflicting client report beside the server's values, not in place of them", () => {

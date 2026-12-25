@@ -126,6 +126,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from shared.logger.logger import get_logger
+from shared.privacy.named_people import event_names_sql, named_in_properties, named_people, properties_name_sql
 
 logger = get_logger("aether.consent.erasure_planes")
 
@@ -1352,7 +1353,8 @@ def _row_is_subject(row: dict, refs: set[str]) -> bool:
         value = row.get(col)
         if value not in (None, "") and str(value) in refs:
             return True
-    return False
+    # A fact keeps its event's properties, which can name somebody else: a signer, an approver.
+    return not refs.isdisjoint(named_in_properties(row.get("payload")))
 
 
 def _purge_local(store: dict, tenant: str, refs: set[str]) -> int:
@@ -1431,6 +1433,8 @@ async def erase_silver_plane(subject: ErasureSubject) -> dict[str, Receipt]:
             if columns.get("data") == "jsonb":
                 predicates += [f"data->>'{c}' = ANY($2::text[])"
                                for c in SILVER_SUBJECT_COLUMNS if c not in columns]
+            if columns.get("payload") == "jsonb":
+                predicates.append(properties_name_sql("payload", "$2::text[]"))
             if not predicates:
                 continue  # no subject identity in this table's schema
             status = await pool.execute(
@@ -1537,6 +1541,7 @@ async def _redact_outbox(tenant_id: str, refs: list[str]) -> int:
                 str(row.get("partition_key") or "") in wanted
                 or str(payload.get("user_id") or "") in wanted
                 or str(payload.get("anonymous_id") or "") in wanted
+                or not wanted.isdisjoint(named_people(payload))
             ):
                 continue
             row["payload"] = {}
@@ -1548,13 +1553,13 @@ async def _redact_outbox(tenant_id: str, refs: list[str]) -> int:
             redacted += 1
         return redacted
     status = await pool.execute(
-        """
+        f"""
         UPDATE event_outbox
-        SET payload = '{}'::jsonb,
+        SET payload = '{{}}'::jsonb,
             status = CASE WHEN status = ANY($3::text[]) THEN 'dead_letter' ELSE status END,
             last_error = CASE WHEN status = ANY($3::text[]) THEN 'dsr_erased' ELSE last_error END,
             data = data || jsonb_build_object(
-                'payload', '{}'::jsonb,
+                'payload', '{{}}'::jsonb,
                 'dsr_erased', true,
                 'status', CASE WHEN status = ANY($3::text[]) THEN 'dead_letter' ELSE status END),
             updated_at = now()
@@ -1562,7 +1567,8 @@ async def _redact_outbox(tenant_id: str, refs: list[str]) -> int:
           AND COALESCE(data->>'dsr_erased', 'false') <> 'true'
           AND (partition_key = ANY($2::text[])
                OR payload->>'user_id' = ANY($2::text[])
-               OR payload->>'anonymous_id' = ANY($2::text[]))
+               OR payload->>'anonymous_id' = ANY($2::text[])
+               OR {event_names_sql('payload', '$2::text[]')})
         """,
         tenant_id, refs, list(_OUTBOX_CLAIMABLE),
     )

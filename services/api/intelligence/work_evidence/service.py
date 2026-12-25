@@ -33,6 +33,7 @@ from .contracts import (
     parse_time,
     sha256_digest,
 )
+from .durable import case_history, cost_per_durable_resolution, durable_acceptance
 from .packet import build_packet
 from .scorecard import scorecard
 from .store import (
@@ -456,7 +457,10 @@ class WorkEvidenceService:
     # ------------------------------------------------------------ scorecard and exports
 
     async def scorecard(self, tenant_id: str, *, since: Optional[str] = None,
-                        until: Optional[str] = None) -> dict[str, Any]:
+                        until: Optional[str] = None, as_of: Optional[str] = None) -> dict[str, Any]:
+        """The pilot gates, and whether acceptances lasted as the record stood at ``as_of`` (now by default)."""
+        now = datetime.now(timezone.utc)
+        known = min(parse_time(as_of, "as_of"), now) if as_of else now
         start = parse_time(since, "since") if since else None
         end = parse_time(until, "until") if until else None
         rows = await self.cases.list_all(tenant_id)
@@ -474,8 +478,16 @@ class WorkEvidenceService:
             if timing["status"] == "measured" and timing["active_minutes"] is not None:
                 base_minutes.append(timing["active_minutes"])
         costs = await self.costs.list_all(tenant_id)
-        return scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
-                         window={"since": since, "until": until} if since or until else None)
+        case_of = {row["attempt_id"]: row["case_id"] for row in await self.attempts.list_all(tenant_id)}
+        history = case_history(await self.events.list_all(tenant_id), [v for found in reviews.values() for v in found], case_of, as_of=known)
+        opened = {r["case_id"]: r["opened_at"] for r in agent if parse_time(r["opened_at"], "opened_at") <= known}
+        kept = durable_acceptance(opened, history, as_of=known)
+        return {
+            **scorecard(summaries, costs=costs, baseline_minutes=base_minutes,
+                        window={"since": since, "until": until} if since or until else None),
+            "durable": kept,
+            "cost_per_durable_resolution": cost_per_durable_resolution(
+                kept, [cost for cost in costs if parse_time(cost["at"], "cost at") <= known])}
 
     async def _live_reviews(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
         """Verdicts per attempt as recorded now: a review that arrives after evaluation still counts."""

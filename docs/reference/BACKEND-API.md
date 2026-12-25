@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:5d02315da66395d1f4400241c835bace1a47442ce85095984fb9a880b189c5a6"
+  "services/api/actions/": "sha256:37cc1e984e1e9eb5f432d6102ce2e40c7722983ba0ae9bc695f5c76e011a0570"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:e1acc4fb358e9ddf23f56dd1127f61e49ff32faeb6bb43f763508090756a54db"
-  "services/api/graph/": "sha256:ff9ff67452e0870fd431af26e9418da4a922462670e35cea37764313f5f7e2b1"
-  "services/api/identity/": "sha256:c2c0e7adb7255b746cb6882ee2c7a62b4d4dc7b12b23b961c0b68607c55dad6a"
-  "services/api/ingestion/": "sha256:72cfb6a4e40c4a666f578fa301c9d49c37801f189f46a785f2f97dddcb33e828"
-  "services/api/intelligence/": "sha256:1d2f261b960b501af8749492732028e2cbd26211bb44cafee1f55e7f717d3d6a"
-  "services/api/journeys/": "sha256:02cbfe94fd1febd33491b251f532c11b342545bd874ee065f19d3a4cdfd96b30"
+  "services/api/governance/": "sha256:3bc56df58fc864b2f3b39209bdf836cfbbb883aba53b89389c7bf9912bfa44b9"
+  "services/api/graph/": "sha256:72065f951a98952539b11b54a82fdfe88de5361a302ff6f1613999db66b3b9ad"
+  "services/api/identity/": "sha256:18a23cf036a4bbf27cd4718000143e46a9a69026c2de7efd7b6eaecd0968cf2a"
+  "services/api/ingestion/": "sha256:c220c3b8ad4adb0574c4a4be5a36280cc17ab99457613a87a148203ee77071d6"
+  "services/api/intelligence/": "sha256:9d8b600bee30f5bd908495df962539edcbfca2a86d96815a92ed052a2ae17261"
+  "services/api/journeys/": "sha256:a48a80244248bd5721cd0cbd7411fd53219f70c4a02d165ede0959b7d5650866"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
+  "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:977a7d42f0a8ebbbc9a2469a1996891973bc95fad194c5f72f4461d63c24fdee"
-  "services/api/workers/": "sha256:66363cf691f4fda6db980cdecd754c93b9ba4502ff37f8bd00ea60e1f47f7129"
+  "services/api/workers/": "sha256:54af913464275cbf4594c8fa7de7df408ac515a7706897c9c7c336d89dad6314"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -1940,6 +1940,7 @@ credential slot must be ACTIVE, entitlement must approve).
 | GET | `/v1/intelligence/entity/{id}/cluster` | Identity cluster via graph relationships |
 | GET | `/v1/intelligence/alerts` | Anomaly alerts from Gold tier |
 | GET | `/v1/intelligence/wallet/{address}/profile` | Full wallet intelligence profile |
+| GET | `/v1/intelligence/agent-intelligence?window=30d` | Runs of the workspace's agents, with their success, escalation and override rates. A rate is null without runs, and cost per outcome is null without a success. `truncated` when older runs in the window were not counted. A window that is not a number of days is `400` |
 | GET | `/v1/intelligence/commerce/lifecycle/{challenge_id}` | Full payment lifecycle trace: requirement → policy → approval → settlement → entitlement (`x402:read`) |
 
 **Permissions:** `read` for intelligence endpoints; `x402:read` for commerce lifecycle trace.
@@ -5852,6 +5853,22 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 - `causal_claim` is always `counterfactual_estimate`. The period, the limit on facts and the errors are those of Ghost Market. A change without what it needs, or with something it does not take, is `422 change_incomplete`. Imported sessions are not replayed: their files hold no rules.
 - A saved question holds no user ID. No answer names a person. Everything is reported by agents and not verified.
 
+#### Patterns
+
+`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only, and `used` keeps the `dependencies` whose name and version hold its words (`?used=glm-5 0711`) without changing the base of any rate.
+
+| `about` | What it answers |
+| --- | --- |
+| `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`: somebody else confirmed that the replacement worked after it took over) and fulfilled |
+| `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests, never retries, among people whose thirty days are over. A grant made to the Agent that a runtime reference is bound to counts in the deployment of that binding |
+| `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
+| `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off. `work` lists the 20 newest tasks for each. A model has a `version` only when the agent reported one (`modelRevision` or `modelVersion`) |
+| `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
+
+- Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.
+- `began_earlier` (in `instructions`, and in `tasks` of `dependencies`) counts work with facts from before the period. It is not new, so it is counted nowhere else.
+- `source_truncated` is true when not every fact was read; no rate is shown then. `503 grants_unavailable` when permissions could not be read.
+
 #### Leaderboard, Rewind and Echoes
 
 Behind the same `CHOICE360_ENABLED`. All four routes only read. No answer names, ranks or times a person, and none says why work was taken back.
@@ -5859,7 +5876,6 @@ Behind the same `CHOICE360_ENABLED`. All four routes only read. No answer names,
 | Route | What it answers | Needs |
 | --- | --- | --- |
 | `GET /v1/choice360/leaderboard` | The workspace's tracked agents by the share of accepted work that held, and what each kind of work returned to people (`effort`). `from` and `to` set the period | `agent:manage` |
-| `GET /v1/choice360/held` | The same answer as `leaderboard`, with the ranking under `board` | `agent:manage` |
 | `GET /v1/choice360/leaderboard/sessions` | How many of the caller's own imported sessions were asked for something more, and how often. At most 200 sessions; `more` says that some were left out. They are never ranked: a session file does not say whether work was accepted | `read`, signed-in person |
 | `GET /v1/choice360/rewind` | The way back from the failure or taking back of the work that one decision (`agent`, `decision`, and `run` where several share the name) was part of | `agent:manage` |
 | `GET /v1/choice360/echoes` | Other decisions of the workspace with the same options, refusals and path (`limit` default 20, at most 100) | `agent:manage` |
@@ -5930,7 +5946,7 @@ Origin attribution (Workstream B; `docs/architecture/ORIGIN-ATTRIBUTION.md`) mou
 | `GET` | `/account-mappings` | admin | Lists the tenant's account mappings. |
 | `DELETE` | `/account-mappings/{mapping_ref}` | admin | Revokes a mapping (audited as `origin.account_mapping.revoked`); `404` when it does not exist. Initiations that named it stop binding a person on the next read. |
 | `GET` | `/requests/{request_ref}/explain` | read | One request's origin chain (by request ID, which may contain `/`, entry record ID or receipt ID): `hops`, `effects`, `summary` and `gaps` (`dangling_ref`, `cycle`, `hop_limit`, `read_budget`, `candidates_truncated`), each field with its own state (`confirmed`, `reported`, `candidate`, `conflicting`, `unknown`, `withheld`). At most 64 hops and 2,000 store reads. Records at the same hop that disagree on the user or caller make that field `conflicting`. `404` when nothing in this workspace matches. The user (mapped or claimed) is withheld from non-admins. |
-| `GET` | `/coverage` | read | Per-hop state counts for `from`/`to` (default 7 days, at most 31; a bad window is `422`), plus `no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed`, `chains_truncated` and `unknown_labels`; hops a truncated chain never reached count as `unresolved`, not `missing`. Resolves at most 5,000 entries and 250,000 store reads, and sets `sampled` beyond either. |
+| `GET` | `/coverage` | read | Per-hop state counts for `from`/`to` (default 7 days, at most 31; a bad window is `422`), plus `no_initiation`, `user_unknown`, `child_model_unknown`, `receipts_replayed`, `chains_truncated` and `unknown_labels`; hops a truncated chain never reached count as `unresolved`, not `missing`. Resolves at most 5,000 entries and 250,000 store reads, and sets `sampled` beyond either. `reporting` says whether origins still arrive while agents work: `reporting`, `quiet` (no work either), `silent` (work, and no origin at all), `stopped` or `unknown` (the work could not be read, so its count is null). |
 
 Every allowed, recorded Access Kit call returns an `X-Aether-Origin-Receipt` header (exposed through CORS) bound to the authenticated principal by a keyed fingerprint, and records its receipt ID on the audit row. The Access Kit names the two origin reads as query capabilities, `origins.explain.read` and `origins.coverage.read`, valid for delegated MCP OAuth tokens; recording origins and declaring account mappings are refused for CLI- or MCP-marked calls (`ACCESS_KIT_CAPABILITY_UNAVAILABLE`).
 

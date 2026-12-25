@@ -490,6 +490,8 @@ async def test_worker_silver_fact_projector_records_projections_stage(monkeypatc
             )
 
     class _FakeFactWriter:
+        failed_tables: list[str] = []
+
         async def persist(self, results) -> int:
             return len(results)
 

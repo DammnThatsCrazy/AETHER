@@ -20,6 +20,7 @@ import json
 import os
 import re
 from collections import Counter
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -35,6 +36,7 @@ from shared.events import Event, Topic
 from shared.graph.graph import tenant_of
 from shared.logger.logger import get_logger, metrics
 from shared.scoring.trust_score import TrustScoreComposite
+from shared.temporal.instant import coerce_utc_lenient
 
 from intelligence.intelligence.action_targets import ActionTargetRegistry
 from intelligence.intelligence.decision_models import (
@@ -2366,6 +2368,9 @@ def _window_days(window: str) -> int:
     return _WINDOW_DAYS.get(window, 30)
 
 
+AGENT_RUN_LIMIT = 500
+
+
 async def _query_silver(
     table: str, tenant_id: str, entity_id: str | None, limit: int = 500
 ) -> tuple[list[dict], bool]:
@@ -2561,30 +2566,42 @@ async def get_agent_intelligence(
     entity_id: str | None = None,
     window: str = "30d",
 ):
-    """Cost per outcome, reliability rate, escalation rate, and human override rate from Silver agent facts."""
+    """Run, success, escalation and override figures of the workspace's agents, over the last ``window`` (``30d``).
+
+    A rate needs runs, and a cost per success needs a success: without them the figure is null, not zero.
+    """
     tenant = request.state.tenant
     tenant.require_permission("read")
     tenant_id = tenant.tenant_id
 
-    rows, degraded = await _query_silver("silver_agent_execution_facts", tenant_id, entity_id)
+    asked = re.fullmatch(r"([1-9]\d{0,2})d", window)
+    if asked is None:
+        raise BadRequestError("window must be a number of days, such as 30d")
+    since = utc_now() - timedelta(days=int(asked[1]))
+    read, degraded = await _query_silver("silver_agent_execution_facts", tenant_id, entity_id, limit=AGENT_RUN_LIMIT)
+    rows = [r for r in read if (at := coerce_utc_lenient(r.get("occurred_at"))) is not None and at >= since]
     total = len(rows)
     succeeded = sum(1 for r in rows if (r.get("payload") or {}).get("outcome") == "success")
     escalated = sum(1 for r in rows if (r.get("payload") or {}).get("escalated"))
     overridden = sum(1 for r in rows if (r.get("payload") or {}).get("human_override"))
     total_cost = sum(float((r.get("payload") or {}).get("cost_usd", 0) or 0) for r in rows)
-    outcome_count = max(succeeded, 1)
+
+    def rate(count: int) -> float | None:
+        return round(count / total, 4) if total else None
 
     metrics.increment("intelligence_agent")
     return APIResponse(data={
         "tenant_id": tenant_id, "entity_id": entity_id, "window": window,
         "source_status": _silver_source_status(degraded, rows),
+        # Newest runs first: when the read is full, older runs in the window are not counted.
+        "truncated": len(read) >= AGENT_RUN_LIMIT and len(rows) == len(read),
         "metrics": {
             "execution_count": total,
-            "reliability_rate": round(succeeded / max(total, 1), 4),
-            "escalation_rate": round(escalated / max(total, 1), 4),
-            "human_override_rate": round(overridden / max(total, 1), 4),
+            "reliability_rate": rate(succeeded),
+            "escalation_rate": rate(escalated),
+            "human_override_rate": rate(overridden),
             "total_cost_usd": round(total_cost, 4),
-            "cost_per_outcome_usd": round(total_cost / outcome_count, 4),
+            "cost_per_outcome_usd": round(total_cost / succeeded, 4) if succeeded else None,
         },
     }).to_dict()
 

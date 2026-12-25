@@ -1476,6 +1476,8 @@ def create_app() -> FastAPI:
         app.include_router(world_router)
         from intelligence.agent_choice.held_routes import router as held_router
         app.include_router(held_router)
+        from intelligence.agent_choice.pattern_routes import router as pattern_router
+        app.include_router(pattern_router)
 
     if settings.agent_city.enabled:
         from governance.demo_seed.agent_city_routes import router as agent_city_router

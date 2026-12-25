@@ -279,3 +279,4 @@ def test_the_cli_and_mcp_reach_it_as_a_decision_read():
     from middleware.middleware import _access_kit_capability
 
     assert _access_kit_capability("GET", "/v1/choice360/decisions/{decision_ref}") == "agents.decision.read"
+    assert _access_kit_capability("GET", "/v1/choice360/patterns/{about}") == "agents.choices.read"

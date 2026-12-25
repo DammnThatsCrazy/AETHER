@@ -148,9 +148,9 @@ WINDOW_FACT_MAX_PAGES = 20
 async def load_window_facts(
     tenant_id: str, agent_ref: str, window: tuple[str, str], *, analytics: Any = None,
 ) -> tuple[list[Any], bool]:
-    """Facts for one agent inside ``[start, end)``, paged newest-first until the
-    window is passed. ``truncated`` is true only when the page cap is reached
-    while rows inside or after the window remain unread."""
+    """Facts for one agent inside ``[start, end)``, paged newest-first from the
+    window's end until the window is passed. ``truncated`` is true only when the
+    page cap is reached while rows inside the window remain unread."""
     from intelligence.agent_behavior.facts import normalize_rows
     from shared.temporal.instant import coerce_utc_lenient
 
@@ -167,7 +167,7 @@ async def load_window_facts(
     for _ in range(WINDOW_FACT_MAX_PAGES):
         rows, cursor, more = await analytics.query_silver_page(
             SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": agent_ref},
-            limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor,
+            limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor, before=end,
         )
         passed_window = False
         for row in rows:
@@ -352,6 +352,25 @@ async def load_grant_history(tenant_id: str, agent_ref: str,
         grants += [{**g, "grantee_entity_id": agent_ref}
                    for g in await repo.history_for(canonical_agent_id, tenant_id) or []]
     return grants
+
+
+async def bound_agents(tenant_id: str, agent_ref: str) -> dict[str, set[str]]:
+    """The canonical Agents that a tenant administrator bound a runtime reference to, each with its deployments.
+
+    A deployment bound to two Agents is ambiguous and names neither. Raises when bindings cannot be read."""
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+
+    rows = await AgentDeploymentIdentityBindingRepository().find_many(
+        filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"}, limit=1000)
+    named: dict[str, set[str]] = {}
+    for row in rows:
+        if row.get("binding_authority") == "tenant_admin_explicit" and row.get("source_deployment_id") and row.get("canonical_agent_entity_id"):
+            named.setdefault(str(row["source_deployment_id"]), set()).add(row["canonical_agent_entity_id"])
+    found: dict[str, set[str]] = {}
+    for deployment, agents in named.items():
+        if len(agents) == 1:
+            found.setdefault(next(iter(agents)), set()).add(deployment)
+    return found
 
 
 async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True,

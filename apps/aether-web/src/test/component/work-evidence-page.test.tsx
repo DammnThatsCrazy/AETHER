@@ -124,6 +124,19 @@ describe('Case Evidence page', () => {
     expect(screen.getByTestId('work-evidence-timing')).toHaveTextContent('4.5 active operator minutes');
   });
 
+  it('says whether acceptances lasted, and why a cost is not shown', async () => {
+    const durable = { numerator: 3, denominator: 4, rate: 0.75, days: 7, pending: 2, unknown: 1, open: 0, not_accepted: 0 };
+    let cost: object = { per_resolution: { USD: '10' }, withheld: null, not_priced: 0 };
+    server.use(http.get(`${API}/v1/work-evidence/scorecard`, () => HttpResponse.json({ ...SCORECARD, durable, cost_per_durable_resolution: cost })));
+    const { unmount } = renderPage();
+    expect(await screen.findByTestId('work-evidence-durable')).toHaveTextContent('3 of 4 accepted cases stayed accepted for 7 days. Not counted: 2 still inside the 7 days, 1 without a complete history. Cost of one that did, with the others\' cost included: 10 USD.');
+    unmount();
+    queryCache.clear();
+    cost = { per_resolution: null, withheld: 'cost_not_complete', not_priced: 1 };
+    renderPage();
+    expect(await screen.findByTestId('work-evidence-durable')).toHaveTextContent('Its cost is not shown, because some cases have no complete cost.');
+  });
+
   it('switches cases and says when handling time is unknown', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'case_short' }));

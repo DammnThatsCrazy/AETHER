@@ -1,4 +1,4 @@
-"""Three alerts about agent choices, shown only inside Aether.
+"""Three alerts about agent choices. What they say is shown only inside Aether.
 
 * ``work_reopened``: work evidence says a reviewer accepted a case and its case
   tool later reopened it.
@@ -12,6 +12,10 @@
 An alert reports; it blocks nothing. Each names its evidence and what nobody
 knows. The first two are shared by the workspace, like the records they come from.
 The third belongs to the person who imported the sessions.
+
+Where ``CHOICE360_ALERT_EMAILS_ENABLED`` is on, a new alert also sends an email that
+says only that something needs a look: a private one to its person, a shared one to the
+workspace's admins.
 
 ``choice_alerts`` is pure. The ``alert_*`` functions read, write each alert once
 through the in-app inbox, and never fail the work that called them. They do
@@ -31,6 +35,7 @@ logger = get_logger("aether.service.agent_choice.alerts")
 
 CATEGORY = "agent-choice"
 SWITCHES = 3
+_MOST_EMAILS = 50
 WINDOW = timedelta(days=7)      # for counting switches, and for how old the other two may be
 
 TITLES = {
@@ -187,11 +192,37 @@ def _best_effort(kind: str) -> Callable[[Callable[..., Awaitable[None]]], Callab
 async def _write(tenant_id: str, found: list[dict[str, Any]], recipient_id: Optional[str] = None) -> None:
     from journeys.notification_intelligence import inbox
 
+    new = False
     for alert in found:
-        await inbox.create_alert_once(
+        new |= await inbox.create_alert_once(
             tenant_id, alert_key=alert["dedupe_key"], category=CATEGORY, severity=_SEVERITY[alert["kind"]],
             title=alert["title"], body=alert["body"], link=alert["link"], evidence=alert["evidence"],
             unknown=alert["unknown"], recipient_id=recipient_id, about=alert["about"])
+    if new:
+        await _email(tenant_id, recipient_id)
+
+
+async def _email(tenant_id: str, recipient_id: Optional[str]) -> None:
+    """Say that something needs a look, and nothing about what. An email that fails never loses the alert."""
+    from config.settings import settings
+
+    if not settings.choice360.alert_emails_enabled:
+        return
+    try:
+        from repositories.repos import UserRepository
+        from shared.email import email_service, templates
+
+        users = UserRepository()
+        people = ([await users.find_by_id(recipient_id)] if recipient_id else await users.find_many(
+            filters={"tenant_id": tenant_id, "role": "admin", "status": "active"}, limit=_MOST_EMAILS))
+        subject, body = templates.needs_a_look()
+        for person in people:
+            if (person and person.get("tenant_id") == tenant_id and person.get("status") == "active"
+                    and person.get("membership_status", "active") == "active" and person.get("email_verified")):
+                await email_service.send_email(to=person.get("email") or "", subject=subject, body_html=body)
+    except Exception as error:  # noqa: BLE001 - the alert itself is already in the inbox
+        logger.warning("agent choice alert email not sent (%s)", type(error).__name__)
+        metrics.increment("agent_choice_alert_email_errors_total")
 
 
 async def _named_already(tenant_id: str, recipient_id: Optional[str] = None) -> set[str]:

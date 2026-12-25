@@ -258,11 +258,14 @@ async def test_nonlocal_database_url_refused_in_local_env(monkeypatch):
     A non-loopback DATABASE_URL is refused unless AETHER_ALLOW_NONLOCAL_DB=1."""
     monkeypatch.setenv(
         "DATABASE_URL",
-        "postgresql://aether:aether@db.prod.example.com:5432/aether",
+        "postgresql://owner:hunter2@db.prod.example.com:5432/aether?password=hunter3",
     )
     manager = service("seed-nonlocal")
-    with pytest.raises(SeedPolicyError, match="DATABASE_URL"):
+    with pytest.raises(SeedPolicyError, match="DATABASE_URL") as refused:
         await manager.seed(tenant_id=TENANT, namespace=NAMESPACE)
+    # The refusal reaches terminals and logs, so it never repeats the address or its password.
+    for private in ("hunter2", "hunter3", "owner", "db.prod.example.com"):
+        assert private not in str(refused.value)
 
     # The explicit override opens the policy gate even though the non-loopback
     # database is still configured (seeding itself then needs that database,

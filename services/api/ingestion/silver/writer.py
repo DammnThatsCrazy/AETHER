@@ -90,15 +90,20 @@ class SilverFactWriter:
         # ``persist``: on a replay this is the row already stored (its own
         # ``fact_id``), never the projector input; failed writes are absent.
         self.persisted_comms_facts: list[dict[str, Any]] = []
+        # Tables whose write failed in the last ``persist``: the caller must not
+        # report the event as projected.
+        self.failed_tables: list[str] = []
 
     async def persist(self, results: list[ProjectionResult]) -> int:
         written = 0
+        self.failed_tables = []
         for result in results:
             if result.skipped or not result.rows:
                 continue
             try:
                 written += await self._persist_result(result)
             except Exception as exc:
+                self.failed_tables.append(result.table)
                 metrics.increment(
                     "silver_write_failures_total", labels={"table": result.table}
                 )
@@ -182,7 +187,20 @@ class SilverFactWriter:
         if not columns:
             logger.warning("silver_write_unknown_table table=%s", table)
             return 0
+        try:
+            return await self._insert(pool, table, columns, rows)
+        except Exception:
+            # A migration may have changed a column's type since this process
+            # read it. Read it again, and only try again if it did change.
+            _column_cache.pop(table, None)
+            current = await self._table_columns(pool, table)
+            if current == columns:
+                raise
+            return await self._insert(pool, table, current, rows)
 
+    async def _insert(
+        self, pool: Any, table: str, columns: tuple[tuple[str, str], ...], rows: list[dict[str, Any]],
+    ) -> int:
         written = 0
         async with pool.acquire() as conn:
             for row in rows:

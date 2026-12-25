@@ -22,16 +22,21 @@ gap. Cost is totalled only when every attempt has an observed cost in one
 currency, and nothing suggests an attempt is missing from the list; otherwise
 ``cost_total`` is ``null`` and ``total_state`` says why. A client report of a
 call the server also recorded stays beside it in ``client_reported``.
+
+``model_record`` says what the observed-model history knew about the model name on
+the day of the call. It never fills ``model_version`` or any other field.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional, Protocol
 
 from shared.temporal.clock import SystemClock
+from shared.temporal.instant import coerce_utc_lenient
 
 logger = logging.getLogger("aether.actions.execution_explain")
 
@@ -88,6 +93,8 @@ class ExplainSources(Protocol):
 
     async def delegation(self, tenant_id: str, delegation_id: str) -> Optional[dict]: ...
 
+    async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict: ...
+
 
 class RepositoryExplainSources:
     """Production sources: existing repositories and Silver stores, read-only."""
@@ -142,6 +149,11 @@ class RepositoryExplainSources:
             return None
         return row
 
+    async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict:
+        from intelligence.model_governance.observed_models import ObservedModelRepository
+
+        return await ObservedModelRepository().lookup(provider, model, at=at, tenant_id=tenant_id)
+
 
 def _graded(value: Any, grade: str) -> dict[str, Any]:
     return {"id": value, "grade": grade} if value else {"id": None, "grade": UNAVAILABLE}
@@ -175,6 +187,30 @@ class ExecutionExplainReader:
             return default
         status.setdefault(name, "read")
         return result
+
+    async def _add_model_records(self, tenant_id: str, attempts: list[dict[str, Any]]) -> None:
+        """What was known about each call's model when it ran.
+
+        Background only: an unreadable catalog says so on the call and leaves the
+        run's state, gaps and costs as they were.
+        """
+        wanted = {}
+        for a in attempts:
+            at = coerce_utc_lenient(a["observed_at"])
+            if a["provider"] and a["model"] and at is not None:
+                wanted[a["invocation_id"]] = (a["provider"], a["model"], at)
+
+        async def read(key: tuple[str, str, datetime]) -> dict[str, Any]:
+            try:
+                return await self._sources.model_record(tenant_id, *key)
+            except Exception as exc:  # noqa: BLE001 - the catalog must never cost the run's story
+                logger.warning("model catalog unavailable: %s", type(exc).__name__)
+                return {"state": UNAVAILABLE}
+
+        keys = list(dict.fromkeys(wanted.values()))
+        found = dict(zip(keys, await asyncio.gather(*(read(k) for k in keys))))
+        for a in attempts:
+            a["model_record"] = found.get(wanted.get(a["invocation_id"]))
 
     async def explain(
         self, tenant_id: str, action_id: str, *, workflow_run_id: Optional[str] = None
@@ -255,6 +291,7 @@ class ExecutionExplainReader:
                 a.pop("_executing_installation_id"), installations, gaps, grade=a.pop("_executing_grade")
             )
 
+        await self._add_model_records(tenant_id, attempts)
         cost_total, total_state, known = self._totals(attempts, status, gaps)
         first_request_installation = next(
             (a["_request_installation_id"] for a in attempts if a["_request_installation_id"]), None

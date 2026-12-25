@@ -31,6 +31,14 @@ const clientReported = z.object({
   grade,
 }).passthrough().nullable();
 
+/** What the observed-model history knew about the model name on the day of the call. */
+const modelRecord = z.object({
+  state: z.string(),
+  listed_model: z.string().nullable().optional(),
+  revision: z.string().nullable().optional(),
+  license: z.string().nullable().optional(),
+}).passthrough().nullable();
+
 const attemptSchema = z.object({
   invocation_id: z.string(),
   requested_model: z.string().nullable(),
@@ -44,6 +52,7 @@ const attemptSchema = z.object({
   currency: z.string().nullable(),
   client_report: z.string(),
   client_reported: clientReported.optional(),
+  model_record: modelRecord.optional(),
   retry_of_invocation_id: z.string().nullable().optional(),
   executing_installation: installation.optional(),
   grades: z.record(grade),

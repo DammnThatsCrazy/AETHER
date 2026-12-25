@@ -7,6 +7,7 @@ import { ExploreAdvancedView } from './explore-advanced-view';
 import { ExploreNetworkView } from './explore-network-view';
 import { ExplorePatternsPanel, PatternHighlightBridge } from '@aether-app/features/pattern-discovery';
 import { AgentLeaderboard } from '@aether-app/features/agent-leaderboard';
+import { AgentPatterns } from '@aether-app/features/agent-patterns';
 import { AgentWeather } from '@aether-app/features/agent-weather';
 import { GhostMarket } from '@aether-app/features/ghost-market';
 import { ParallelWorlds } from '@aether-app/features/parallel-worlds';
@@ -16,7 +17,7 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
 
 /**
  * Graph (`/explore`; Claude Design handoff: Aether Explore → Graph, Aether
- * Graph Trace). One route, eight views chosen by `?view=`:
+ * Graph Trace). One route, nine views chosen by `?view=`:
  *
  * - default: the network view — toolbar, principal cards, inspector, path strip;
  * - `view=trace`: the flow, globe, lenses and replay, scoped to `entity` when
@@ -34,7 +35,9 @@ import { ExploreTraceView, type TraceVisual } from './explore-trace-view';
  *   changed (`change` and what it names, or a saved `recipe`). It never reads the
  *   graph and changes no real rule;
  * - `view=leaderboard`: tracked agents by accepted work that held, and what came
- *   back to people. It never reads the graph and never ranks a person.
+ *   back to people. It never reads the graph and never ranks a person;
+ * - `view=choices`: patterns across agents' decisions (`about` picks one of five
+ *   readings, `option` and `agent` narrow the first). It never reads the graph.
  *
  * Existing deep links keep working: `entity` / `selected_entity` scope the
  * network view (and still deep-select inside the advanced explorer), `cluster`
@@ -88,6 +91,7 @@ export function ExplorePage() {
   if (view === 'weather') return <AgentWeather />;
   if (view === 'worlds') return <ParallelWorlds />;
   if (view === 'leaderboard') return <AgentLeaderboard />;
+  if (view === 'choices') return <AgentPatterns />;
   return <ExploreReadViews view={view} scopeId={scopeId} params={params} setView={setView} setScope={setScope} selectObject={selectObject} />;
 }
 

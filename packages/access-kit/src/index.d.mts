@@ -8,6 +8,7 @@ export type AccessOperationId =
   | 'agent_access.observed.get'
   | 'agents.behavior'
   | 'agents.decision'
+  | 'agents.choices'
   | 'experience360.frame.get'
   | 'profile360.get'
   | 'profile360.slot.get'
@@ -164,6 +165,11 @@ export interface AccessClient {
     behavior(agentRef: string): Promise<AccessResult>;
     /** One reconstructed decision. The API requires agent:manage. */
     decision(agentRef: string, decisionId: string): Promise<AccessResult>;
+    /** One pattern across the workspace's own agents; `option` and `agent` apply to `selection` only. The API requires agent:manage. */
+    choices(
+      about: 'selection' | 'instructions' | 'corrections' | 'dependencies' | 'commitments',
+      input?: { option?: string; agent?: string; from?: string; to?: string },
+    ): Promise<AccessResult>;
   };
   usage: { summary(): Promise<AccessResult> };
   experience360: {

@@ -118,7 +118,14 @@ function CisMutationsPanel({ tenantId }: { readonly tenantId: string }) {
             header: 'Status',
             render: m => {
               const s = fmt(m.status);
-              return <Badge variant={s === 'quarantined' ? 'warning' : s === 'released' ? 'success' : 'default'} size="sm">{s}</Badge>;
+              return (
+                <span className="flex flex-wrap items-center gap-1">
+                  <Badge variant={s === 'quarantined' ? 'warning' : s === 'released' ? 'success' : 'default'} size="sm">{s}</Badge>
+                  {s === 'quarantined' && (
+                    <span className="text-[10px] text-text-muted">{m.held_by_kyber === true ? 'Held by Kyber' : 'Held by the workspace'}</span>
+                  )}
+                </span>
+              );
             },
           },
           {

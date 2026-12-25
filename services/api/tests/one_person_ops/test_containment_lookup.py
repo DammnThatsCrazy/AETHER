@@ -63,3 +63,9 @@ async def test_a_pause_does_not_reach_another_tenant(behind_many_others):
     await behind_many_others(scope="tenant", target=tenant_id(), control="ingestion")
     assert not await containment_service.is_paused("ingestion", scope="tenant", target=tenant_id())
     assert not await containment_service.is_paused("ingestion", scope="global")
+
+async def test_the_console_lists_and_counts_every_active_switch(behind_many_others):
+    first = await behind_many_others(scope="tenant", target=tenant_id(), control="ingestion")
+    state = await containment_service.describe()
+    assert first.switch_id in {switch["switch_id"] for switch in state["switches"]}
+    assert state["active_count"] == len(state["switches"]) >= 802

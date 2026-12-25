@@ -2,7 +2,7 @@
  * The page over HTTP: the API wraps its answer in { data, status, ... }, and the
  * page must read the explanation inside it. No hook or client is replaced here.
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { render, screen } from "@testing-library/react";
@@ -10,6 +10,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "@aether/ui";
 import { ExecutionExplainPage } from "./execution-explain-page";
 import fixture from "../../../../../tests/fixtures/runtime/explain-v1.json";
+
+vi.mock("@aether/ui", async () => ({
+  ...await vi.importActual<typeof import("@aether/ui")>("@aether/ui"),
+  useCapabilities: () => ({ capabilities: { feature_flags: {} }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
 
 const server = setupServer(
   http.get("http://localhost:8000/v1/executions/:actionId/explain", () => HttpResponse.json({

@@ -1,0 +1,409 @@
+{
+  "retrieved_on": "2026-12-20",
+  "source": "Hugging Face Hub repository metadata. Omitted fields are unknown. This is a reference snapshot, not execution evidence.",
+  "items": [
+    {
+      "kind": "model",
+      "id": "Qwen/Qwen3-8B",
+      "uri": "hf://models/Qwen/Qwen3-8B",
+      "url": "https://huggingface.co/Qwen/Qwen3-8B",
+      "sha": "b968826d9c46dd6066d109eabc6255188de91218",
+      "author": "Qwen",
+      "gated": false,
+      "lastModified": "2025-07-26T03:49:13.000Z",
+      "pipelineTag": "text-generation",
+      "license": "apache-2.0",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "Qwen/Qwen3-8B-Base",
+          "uri": "hf://models/Qwen/Qwen3-8B-Base",
+          "url": "https://huggingface.co/Qwen/Qwen3-8B-Base"
+        }
+      ],
+      "baseModelRelation": "finetune",
+      "config": {
+        "model_type": "qwen3",
+        "architectures": [
+          "Qwen3ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "deepseek-ai/DeepSeek-R1",
+      "uri": "hf://models/deepseek-ai/DeepSeek-R1",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-R1",
+      "sha": "56d4cbbb4d29f4355bab4b9a39ccb717a14ad5ad",
+      "author": "deepseek-ai",
+      "gated": false,
+      "lastModified": "2025-03-27T04:01:59.000Z",
+      "pipelineTag": "text-generation",
+      "license": "mit",
+      "config": {
+        "model_type": "deepseek_v3",
+        "architectures": [
+          "DeepseekV3ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+      "uri": "hf://models/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+      "sha": "916b56a44061fd5cd7d6a8fb632557ed4f724f60",
+      "author": "deepseek-ai",
+      "gated": false,
+      "lastModified": "2025-02-24T03:32:20.000Z",
+      "pipelineTag": "text-generation",
+      "license": "mit",
+      "config": {
+        "model_type": "qwen2",
+        "architectures": [
+          "Qwen2ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "openai/gpt-oss-120b",
+      "uri": "hf://models/openai/gpt-oss-120b",
+      "url": "https://huggingface.co/openai/gpt-oss-120b",
+      "sha": "b5c939de8f754692c1647ca79fbf85e8c1e70f8a",
+      "author": "openai",
+      "gated": false,
+      "lastModified": "2025-08-26T17:25:03.000Z",
+      "pipelineTag": "text-generation",
+      "license": "apache-2.0",
+      "config": {
+        "model_type": "gpt_oss",
+        "architectures": [
+          "GptOssForCausalLM"
+        ]
+      },
+      "inferenceProviders": [
+        {
+          "provider": "amazon-bedrock",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "baseten",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "cerebras",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "coreweave",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "deepinfra",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "digitalocean",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "nebius",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "parasail",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "primeintellect",
+          "providerId": "openai/gpt-oss-120b",
+          "status": "live",
+          "task": "conversational"
+        }
+      ]
+    },
+    {
+      "kind": "model",
+      "id": "google/gemma-3-4b-it",
+      "uri": "hf://models/google/gemma-3-4b-it",
+      "url": "https://huggingface.co/google/gemma-3-4b-it",
+      "sha": "093f9f388b31de276ce2de164bdc2081324b9767",
+      "author": "google",
+      "gated": "manual",
+      "lastModified": "2025-03-21T20:20:53.000Z",
+      "pipelineTag": "image-text-to-text",
+      "license": "gemma",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "google/gemma-3-4b-pt",
+          "uri": "hf://models/google/gemma-3-4b-pt",
+          "url": "https://huggingface.co/google/gemma-3-4b-pt"
+        }
+      ],
+      "baseModelRelation": "finetune",
+      "config": {
+        "model_type": "gemma3",
+        "architectures": [
+          "Gemma3ForConditionalGeneration"
+        ]
+      },
+      "inferenceProviders": [
+        {
+          "provider": "deepinfra",
+          "providerId": "google/gemma-3-4b-it",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "parasail",
+          "providerId": "google/gemma-3-4b-it",
+          "status": "live",
+          "task": "conversational"
+        }
+      ]
+    },
+    {
+      "kind": "model",
+      "id": "meta-llama/Llama-3.1-8B-Instruct",
+      "uri": "hf://models/meta-llama/Llama-3.1-8B-Instruct",
+      "url": "https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct",
+      "sha": "0e9e39f249a16976918f6564b8830bc894c89659",
+      "author": "meta-llama",
+      "gated": "manual",
+      "lastModified": "2024-09-25T17:00:57.000Z",
+      "pipelineTag": "text-generation",
+      "license": "llama3.1",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "meta-llama/Llama-3.1-8B",
+          "uri": "hf://models/meta-llama/Llama-3.1-8B",
+          "url": "https://huggingface.co/meta-llama/Llama-3.1-8B"
+        }
+      ],
+      "baseModelRelation": "finetune",
+      "config": {
+        "model_type": "llama",
+        "architectures": [
+          "LlamaForCausalLM"
+        ]
+      },
+      "inferenceProviders": [
+        {
+          "provider": "amazon-bedrock",
+          "providerId": "meta-llama/llama-3.1-8b-instruct",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "coreweave",
+          "providerId": "meta-llama/llama-3.1-8b-instruct",
+          "status": "live",
+          "task": "conversational"
+        },
+        {
+          "provider": "deepinfra",
+          "providerId": "meta-llama/llama-3.1-8b-instruct",
+          "status": "live",
+          "task": "conversational"
+        }
+      ]
+    },
+    {
+      "kind": "model",
+      "id": "mistralai/Mistral-7B-Instruct-v0.3",
+      "uri": "hf://models/mistralai/Mistral-7B-Instruct-v0.3",
+      "url": "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3",
+      "sha": "c170c708c41dac9275d15a8fff4eca08d52bab71",
+      "author": "mistralai",
+      "gated": false,
+      "lastModified": "2025-12-03T12:13:48.000Z",
+      "license": "apache-2.0",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "mistralai/Mistral-7B-v0.3",
+          "uri": "hf://models/mistralai/Mistral-7B-v0.3",
+          "url": "https://huggingface.co/mistralai/Mistral-7B-v0.3"
+        }
+      ],
+      "baseModelRelation": "finetune",
+      "config": {
+        "model_type": "mistral",
+        "architectures": [
+          "MistralForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "microsoft/Phi-4-mini-instruct",
+      "uri": "hf://models/microsoft/Phi-4-mini-instruct",
+      "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct",
+      "sha": "cfbefacb99257ffa30c83adab238a50856ac3083",
+      "author": "microsoft",
+      "gated": false,
+      "lastModified": "2025-12-10T20:24:40.000Z",
+      "pipelineTag": "text-generation",
+      "license": "mit",
+      "config": {
+        "model_type": "phi3",
+        "architectures": [
+          "Phi3ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "CohereLabs/aya-expanse-8b",
+      "uri": "hf://models/CohereLabs/aya-expanse-8b",
+      "url": "https://huggingface.co/CohereLabs/aya-expanse-8b",
+      "sha": "5062468bf9bc0c6035fd64e06274333ec127d980",
+      "author": "CohereLabs",
+      "gated": "auto",
+      "lastModified": "2026-01-09T23:07:58.000Z",
+      "pipelineTag": "text-generation",
+      "license": "cc-by-nc-4.0",
+      "config": {
+        "model_type": "cohere",
+        "architectures": [
+          "CohereForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "Qwen/Qwen2.5-Math-7B",
+      "uri": "hf://models/Qwen/Qwen2.5-Math-7B",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-Math-7B",
+      "sha": "b101308fe89651ea5ce025f25317fea6fc07e96e",
+      "author": "Qwen",
+      "gated": false,
+      "lastModified": "2024-09-23T06:07:51.000Z",
+      "pipelineTag": "text-generation",
+      "license": "apache-2.0",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "Qwen/Qwen2.5-7B",
+          "uri": "hf://models/Qwen/Qwen2.5-7B",
+          "url": "https://huggingface.co/Qwen/Qwen2.5-7B"
+        }
+      ],
+      "baseModelRelation": "finetune",
+      "config": {
+        "model_type": "qwen2",
+        "architectures": [
+          "Qwen2ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "Qwen/Qwen3-8B-GGUF",
+      "uri": "hf://models/Qwen/Qwen3-8B-GGUF",
+      "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF",
+      "sha": "7c41481f57cb95916b40956ab2f0b139b296d974",
+      "author": "Qwen",
+      "gated": false,
+      "lastModified": "2025-05-21T06:31:50.000Z",
+      "pipelineTag": "text-generation",
+      "license": "apache-2.0",
+      "baseModels": [
+        {
+          "kind": "model",
+          "id": "Qwen/Qwen3-8B",
+          "uri": "hf://models/Qwen/Qwen3-8B",
+          "url": "https://huggingface.co/Qwen/Qwen3-8B"
+        }
+      ],
+      "baseModelRelation": "quantized"
+    },
+    {
+      "kind": "model",
+      "id": "MiniMaxAI/MiniMax-M2",
+      "uri": "hf://models/MiniMaxAI/MiniMax-M2",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-M2",
+      "sha": "2a6104622dd83ee7e424e7d218736021a56745bd",
+      "author": "MiniMaxAI",
+      "gated": false,
+      "lastModified": "2026-11-19T11:38:46.000Z",
+      "pipelineTag": "text-generation",
+      "license": "other",
+      "config": {
+        "model_type": "minimax_m2",
+        "architectures": [
+          "MiniMaxM2ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "zai-org/GLM-4.5",
+      "uri": "hf://models/zai-org/GLM-4.5",
+      "url": "https://huggingface.co/zai-org/GLM-4.5",
+      "sha": "cbb2c7cfb52fa128a9660cb1a7a78e017899e115",
+      "author": "zai-org",
+      "gated": false,
+      "lastModified": "2025-08-11T13:27:03.000Z",
+      "pipelineTag": "text-generation",
+      "license": "mit",
+      "config": {
+        "model_type": "glm4_moe",
+        "architectures": [
+          "Glm4MoeForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "moonshotai/Kimi-K2-Instruct",
+      "uri": "hf://models/moonshotai/Kimi-K2-Instruct",
+      "url": "https://huggingface.co/moonshotai/Kimi-K2-Instruct",
+      "sha": "fd1984e2b7a3350dbf7305fe73a4ede25c14de50",
+      "author": "moonshotai",
+      "gated": false,
+      "lastModified": "2026-04-23T02:08:36.000Z",
+      "pipelineTag": "text-generation",
+      "license": "other",
+      "config": {
+        "model_type": "kimi_k2",
+        "architectures": [
+          "DeepseekV3ForCausalLM"
+        ]
+      }
+    },
+    {
+      "kind": "model",
+      "id": "xai-org/grok-1",
+      "uri": "hf://models/xai-org/grok-1",
+      "url": "https://huggingface.co/xai-org/grok-1",
+      "sha": "5de83eb225f49624b424f1c8aa74f96983b5885c",
+      "author": "xai-org",
+      "gated": false,
+      "lastModified": "2024-03-28T16:25:32.000Z",
+      "pipelineTag": "text-generation",
+      "license": "apache-2.0"
+    }
+  ],
+  "returnedCount": 15,
+  "errorCount": 0
+}

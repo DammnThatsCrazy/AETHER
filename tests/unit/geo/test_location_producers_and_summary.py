@@ -134,7 +134,7 @@ async def test_place_summary_suppresses_buckets_below_the_role_floor():
     assert state["children"][0]["geo_id"] == city_region("US", "San Francisco", "CA").region_id
     people = await place_entities(TENANT, level="country", geo_id="geo:country:FR")
     assert people == {"entities": [], "total": "suppressed", "suppression": {"k": 10},
-                      "truncated": False}
+                      "truncated": False, "basis": "current", "roles": [], "current_presence_asserted": False}
     assert (await place_entities(TENANT, level="country", geo_id="geo:country:US"))["total"] == 22
 
 

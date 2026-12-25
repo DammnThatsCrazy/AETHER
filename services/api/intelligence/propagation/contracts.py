@@ -21,8 +21,10 @@ from enum import StrEnum
 from typing import Any, Optional
 
 ALGORITHM = "aether.propagation.exposure_adoption"
-ALGORITHM_VERSION = "1.1.0"
+ALGORITHM_VERSION = "1.2.0"
 SCHEMA_VERSION = "propagation.run.v1"
+#: Possible parents listed for one adopter; ``parents_total`` counts them all.
+MAX_PARENTS = 10
 
 
 class ExposureChannel(StrEnum):
@@ -140,6 +142,28 @@ class PropagationPath:
 
 
 @dataclass(frozen=True)
+class PossibleParent:
+    """An earlier adopter whom the later one could have observed before entering."""
+
+    from_subject: str
+    exposure_id: str  # the earliest qualifying one
+    channel: ExposureChannel
+    predicate: str
+    exposures: int  # every qualifying one between the two
+    lag_seconds: int
+    on_path: bool  # the one that ``paths`` follows
+
+
+@dataclass(frozen=True)
+class ExposedAdopter:
+    """Everyone whom one adopter could have followed. It says who could, never who did."""
+
+    subject_id: str
+    parents: tuple[PossibleParent, ...]  # nearest first, at most MAX_PARENTS
+    parents_total: int
+
+
+@dataclass(frozen=True)
 class EpisodeMetrics:
     adopters: int
     exposed_adopters: int
@@ -191,6 +215,7 @@ class DiffusionEpisode:
     coordination: CoordinationSignal
     paths: tuple[PropagationPath, ...]
     adopters: tuple[AdoptionEvent, ...]
+    exposed_by: tuple[ExposedAdopter, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -225,6 +250,7 @@ def _plain(value: Any) -> Any:
 __all__ = [
     "ALGORITHM",
     "ALGORITHM_VERSION",
+    "MAX_PARENTS",
     "SCHEMA_VERSION",
     "AdoptionEvent",
     "BaselineComparison",
@@ -233,9 +259,11 @@ __all__ = [
     "DiffusionEpisode",
     "EpisodeClassification",
     "EpisodeMetrics",
+    "ExposedAdopter",
     "ExposureChannel",
     "ExposureRef",
     "InfluenceAssessment",
+    "PossibleParent",
     "PropagationHop",
     "PropagationPath",
     "PropagationQuery",

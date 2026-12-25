@@ -182,6 +182,11 @@ globalThis.fetch = async (url, init = {}) => {
     });
   }
 
+  if (parsedUrl.pathname === '/v1/choice360/patterns/selection') {
+    return new Response(JSON.stringify({ data: {
+      window: { start: null, end: null }, source_truncated: false, trust: 'reported_not_verified', option: parsedUrl.searchParams.get('option'),
+    } }), { headers: { 'content-type': 'application/json', 'x-request-id': 'cli-request-id' } });
+  }
   if (parsedUrl.pathname === '/v1/agent/agents/agent-cli/decisions/dec-cli') {
     return new Response(JSON.stringify({
       data: {

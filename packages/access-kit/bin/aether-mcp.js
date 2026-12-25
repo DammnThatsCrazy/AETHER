@@ -154,6 +154,7 @@ export function createAccessMcpServer(
     decision: (agentRef, decisionId) => invokeAccessOperation('agents.decision', {
       agent_ref: agentRef, decision_id: decisionId,
     }, accessEnv),
+    choices: (input) => invokeAccessOperation('agents.choices', input, accessEnv),
   });
 
   server.registerTool(

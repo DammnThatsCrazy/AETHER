@@ -1,11 +1,17 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { ThemeProvider } from '@aether/ui';
-import { AgentBehaviorPanel } from '@aether-app/features/agent360';
+import { AgentBehaviorPanel, RunDecisions } from '@aether-app/features/agent360';
+
+const state = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
+vi.mock('@aether/ui', async () => ({
+  ...await vi.importActual<typeof import('@aether/ui')>('@aether/ui'),
+  useCapabilities: () => ({ capabilities: { feature_flags: state.flags }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
 
 const API = 'http://localhost:8000';
 
@@ -65,7 +71,10 @@ const server = setupServer(
 );
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  state.flags = {};
+});
 afterAll(() => server.close());
 
 function renderPanel(agentRef: string) {
@@ -104,6 +113,19 @@ describe('Agent 360 behavior panel', () => {
     expect(screen.queryByText('Behavior could not be read')).not.toBeInTheDocument();
   });
 
+  it('leads to the choices of this agent, and to each decision in its own run, only where Choice 360 is on', async () => {
+    const { unmount } = renderPanel('shared-agent');
+    await screen.findByText('run-sam');
+    expect(screen.queryByRole('link', { name: /choice/i })).not.toBeInTheDocument();
+    unmount();
+    state.flags = { choice360_enabled: true };
+    renderPanel('shared-agent');
+    expect(await screen.findByRole('link', { name: 'How this agent chooses' })).toHaveAttribute('href', '/explore?view=choices&about=selection&agent=shared-agent');
+    expect(screen.getAllByRole('link', { name: 'd-1' }).map(link => link.getAttribute('href'))).toEqual([
+      '/choice360/d-1?agent=shared-agent&run=run-sam', '/choice360/d-1?agent=shared-agent&run=run-pat',
+    ]);
+  });
+
   it('keeps two runs that reuse one decision id apart, and states each human change with its outcome', async () => {
     renderPanel('shared-agent');
     expect(await screen.findByText('run-sam')).toBeInTheDocument();
@@ -111,5 +133,31 @@ describe('Agent 360 behavior panel', () => {
     expect(screen.getByText('A person changed this decision (corrected amount). Outcome: agent execution succeeded.')).toBeInTheDocument();
     expect(screen.getByText('A person changed this decision. Outcome unconfirmed.')).toBeInTheDocument();
     expect(screen.getByText('A person changed this decision (rejected). Reported outcomes disagree.')).toBeInTheDocument();
+  });
+
+  describe('the decisions of one run', () => {
+    const show = (agent: string, run: string) => render(
+      <ThemeProvider><MemoryRouter><GraphContextProvider scope={{ tenant_id: 'tenant-a', workspace_id: 'w', environment_id: 'production' }}><RunDecisions agentRef={agent} run={run} /></GraphContextProvider></MemoryRouter></ThemeProvider>);
+
+    it('links each decision of this run, and only of this run, to why it was made', async () => {
+      state.flags = { choice360_enabled: true };
+      show('shared-agent', 'run-sam');
+      const link = await screen.findByRole('link', { name: 'd-1' });
+      expect(link).toHaveAttribute('href', '/choice360/d-1?agent=shared-agent&run=run-sam');
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('does not say a run made no decision when only recent activity was read', async () => {
+      state.flags = { choice360_enabled: true };
+      show('agent-demo', 'run-old');
+      expect(await screen.findByText(/older decisions are not shown/i)).toBeInTheDocument();
+      expect(screen.queryByText(/no decision was reported/i)).toBeNull();
+    });
+
+    it('shows nothing where Choice 360 is off', () => {
+      state.flags = {};
+      const { container } = show('shared-agent', 'run-sam');
+      expect(container.textContent).toBe('');
+    });
   });
 });

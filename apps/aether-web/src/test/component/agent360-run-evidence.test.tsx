@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -6,6 +6,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { ThemeProvider } from '@aether/ui';
 import { AgentMarketplaceCatalogPanel, AgentRunEvidencePanel } from '@aether-app/features/agent360';
+
+vi.mock("@aether/ui", async () => ({
+  ...await vi.importActual<typeof import("@aether/ui")>("@aether/ui"),
+  useCapabilities: () => ({ capabilities: { feature_flags: {} }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
 
 const API = 'http://localhost:8000';
 const tenantId = 'tenant-agent360';

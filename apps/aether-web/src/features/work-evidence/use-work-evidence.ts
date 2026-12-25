@@ -97,6 +97,12 @@ export const scorecardSchema = z.object({
   cross_tenant_actions: z.number(),
   cost_per_accepted_case: z.record(z.string()).nullable(),
   gates: z.record(gateSchema),
+  /** Whether an accepted case stayed accepted for seven days. Absent from older servers. */
+  durable: z.object({
+    numerator: z.number(), denominator: z.number(), rate: z.number().nullable(), days: z.number(),
+    pending: z.number(), unknown: z.number(), open: z.number(), not_accepted: z.number(),
+  }).optional(),
+  cost_per_durable_resolution: z.object({ per_resolution: z.record(z.string()).nullable(), withheld: z.string().nullable(), not_priced: z.number() }).optional(),
 }).passthrough();
 export type Scorecard = z.infer<typeof scorecardSchema>;
 

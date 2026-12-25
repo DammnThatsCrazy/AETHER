@@ -71,6 +71,7 @@ export const AGENT_CATALOG = {
         "agent_communication_run",
         "agent_communications_list",
         "agents_behavior",
+        "agents_choices",
         "agents_decision",
         "attribution_campaign_graph",
         "attribution_conversions",
@@ -133,6 +134,7 @@ export const AGENT_CATALOG = {
         "agent_communication_run",
         "agent_communications_list",
         "agents_behavior",
+        "agents_choices",
         "agents_decision",
         "attribution_campaign_graph",
         "attribution_conversions",
@@ -276,6 +278,7 @@ export const AGENT_CATALOG = {
               "agent_access.observed.get",
               "agents.behavior",
               "agents.decision",
+              "agents.choices",
               "experience360.frame.get",
               "profile360.get",
               "profile360.slot.get",
@@ -651,6 +654,58 @@ export const AGENT_CATALOG = {
         },
         "required": [
           "agent_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "agents_choices",
+      "title": "Read a pattern across the workspace’s agents",
+      "description": "Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, or kept outside commitments, through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "about": {
+            "type": "string",
+            "enum": [
+              "selection",
+              "instructions",
+              "corrections",
+              "dependencies",
+              "commitments"
+            ]
+          },
+          "option": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "used": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "about"
         ],
         "additionalProperties": false
       }
@@ -1384,7 +1439,7 @@ export const AGENT_CATALOG = {
     {
       "name": "origin_coverage",
       "title": "Read origin coverage",
-      "description": "For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels.",
+      "description": "For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels, and whether origins still arrive while agents work.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -2089,6 +2144,19 @@ export const AGENT_CATALOG = {
       "owner": "agent_behavior",
       "cli": "aether agents decisions show",
       "mcp": "agents_decision",
+      "delegated": true,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "agents.choices",
+      "description": "Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies or commitments; reported by agents, not verified, and withheld rates say why.",
+      "operation": "query",
+      "required_server_permission": "agent:manage",
+      "api": "GET /v1/choice360/patterns/{about}",
+      "owner": "agent_behavior",
+      "cli": "aether agents choices show",
+      "mcp": "agents_choices",
       "delegated": true,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"

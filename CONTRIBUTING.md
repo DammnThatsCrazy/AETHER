@@ -37,12 +37,14 @@ Set `AETHER_ENV=local` in `.env` for development. This enables in-memory fallbac
 
 ## Agent session recording
 
-When you use Claude Code in this repository, `scripts/agent_sessions/recorder.py` writes down each step on your own
+When you use Claude Code or Codex in this repository, `scripts/agent_sessions/recorder.py` writes down each step on your own
 computer, in `~/.aether/agent-sessions`: which tool ran, when, and whether it worked. It does not write prompts, code,
 file contents, command arguments or file paths. Nothing is sent anywhere unless you import the file into Aether
 yourself. Files are deleted after 90 days.
 
-To turn recording off, set `AETHER_SESSION_RECORDING=off` before you start Claude Code. To check whether it works:
+To turn recording off, set `AETHER_SESSION_RECORDING=off` before you start either one. Codex asks you
+to trust `.codex/hooks.json` first (`/hooks`), and records nothing until you do. It does not say whether a command failed, so
+a command whose output names no exit code is recorded without a result. To check whether it works:
 
 ```bash
 python3 scripts/agent_sessions/recorder.py status

@@ -13,6 +13,7 @@ import re
 import sys
 import types
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
 
@@ -33,7 +34,7 @@ class _RecordingOp:
         self.statements.append(str(sql))
 
     def __getattr__(self, name):  # create_index, get_bind, ...: not needed for columns
-        return lambda *args, **kwargs: None
+        return MagicMock()
 
 
 def _migrated_columns() -> set[str]:

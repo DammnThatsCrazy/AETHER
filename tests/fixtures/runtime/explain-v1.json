@@ -55,6 +55,9 @@
       },
       "invocation_id": "inv-local",
       "model": "on-device",
+      "model_record": {
+        "state": "unknown"
+      },
       "model_version": null,
       "observed_at": "2026-12-01T10:00:00+00:00",
       "provider": "apple",
@@ -83,6 +86,9 @@
       },
       "invocation_id": "inv-cloud",
       "model": "gpt-x",
+      "model_record": {
+        "state": "unknown"
+      },
       "model_version": "2026-11-01",
       "observed_at": "2026-12-01T10:00:05+00:00",
       "provider": "openai",

@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:4ff24333dad515be7281eb0f9eb68e9d58df8a0dfc4de3d5244b9dff5764eb34"
+  "config/storage_policies.yaml": "sha256:05abca7802283a95b5c09aed18798ad027a95a3b99f1b608f3f6b5bbe3a82155"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -83,7 +83,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
-  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
+  "services/api/repositories/repos.py": "sha256:ea5acc7b15e3290fa14d0e3235e07daddc6e2d59aa9adc6d8628d732e1c88013"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
@@ -164,7 +164,8 @@ table and caches it. Writes and filters are then bound to the migrated types:
   receive the Python list.
 - Boolean filters are bound as booleans.
 - json/jsonb columns are decoded on read. `AnalyticsRepository.query_silver` and
-  `query_silver_page` do the same for Silver fact tables.
+  `query_silver_page` do the same for Silver fact tables. `before` starts a paged
+  read at an instant, so newer facts are never read.
 - A `None` for a `NOT NULL` column that has a server default is left out of
   the write, so the default or the existing value applies.
 - `_payload_column` (optional) names a JSONB column that holds record keys the
@@ -221,6 +222,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `agent_deployment_identity_bindings` | `AgentDeploymentIdentityBindingRepository` | Explicit tenant-admin binding from source namespace/reference to a same-tenant canonical Agent; uniquely scoped by tenant + namespace + source reference |
 | `venue_account_links` | `VenueAccountLinkRepository` | Tenant subject to read-only venue account links (wallet proof, read-only key reference, OAuth reference, tenant push) with consent receipt and revocation state; no secret is stored; each link also carries its provider connection, source id, grant id and sync checkpoint; erased by the `venue_account_links` DSR plane |
 | `agent_behavior_rotation` | `BehaviorRotationRepository` | One platform-owned row: the last tenant and agent ref the daily agent behavior job finished, with its turn, so the next pass continues there. Replaced only by the job that read the place it replaces |
+| `observed_model_history` | `ObservedModelRepository` | What a public model listing (or a workspace's own) said about a model, one row per state with `valid_from` and `last_seen_at`. What a row says is never changed (only `last_seen_at` moves); a rename or removal adds a row. Model IDs, revisions and licences only |
 | `propagation_runs` | `PropagationRunRepository` | Saved propagation runs: query, computed run, the grants of the fills used and a digest of the linked population (for staleness), and the subjects the run names; erased whole by the `propagation_runs` DSR plane when it names the subject |
 | `ai_visibility_question_sets`, `ai_visibility_brand_facts`, `ai_visibility_probe_runs`, `ai_visibility_answers`, `ai_visibility_site_checks`, `ai_visibility_source_snapshots`, `ai_visibility_fixes`, `ai_visibility_harness_runs`, `ai_visibility_budget_ledger` | `intelligence/ai_visibility/store.py` repositories | AI visibility (WO-16): question sets (consented, redacted mined questions), the tenant's facts, probe runs (scheduled runs admitted once per cadence period by an atomic insert), engine answers with their analysis, site checks, read-only source snapshots (no secrets; credentials live in the broker), drafted fixes, harness runs and the per-tenant monthly budget ledger (answers and spend reserved at run admission by compare-and-set, released when the run finishes). All erased by the `ai_visibility_records` DSR component; a mined question is removed from its set by a revision-checked write, re-read and retried if the set changed meanwhile, and the component fails (so the job retries) rather than report success if it keeps changing |
 | `work_evidence_cases`, `work_evidence_grants`, `work_evidence_attempts`, `work_evidence_verdicts`, `work_evidence_case_events`, `work_evidence_costs`, `work_evidence_disclosures`, `work_evidence_marketplace_tasks`, `work_evidence_case_meter` | `intelligence/work_evidence/store.py` repositories | Work evidence (WO-17, ADR-014): payment-exception cases and their revisions, grants observed in the tenant's identity system, agent attempts with their actions, verdicts from the case tool or Aether annotations, case-tool timestamps, reported costs, authorized disclosures, read-only marketplace task snapshots, and the once-per-revision case meter. Row ids are scoped to the tenant; person references are scrubbed by the `work_evidence_records` DSR component |
@@ -362,7 +364,8 @@ at the actual tool or resource invocation boundary.
   request's optional `anonymous_id` is passed through). In one transaction and
   always within the requesting tenant it hard-deletes (the tenant-erasure
   semantics for these tables) every `events` row whose `user_id` or
-  `anonymous_id` is the subject's, and every analytics session rollup
+  `anonymous_id` is the subject's, or whose properties name the subject (as signer,
+  payer or approver, for example), and every analytics session rollup
   attributed to either identity. A rollup attributed to another identity that
   counted the subject's events is recomputed (`event_count`, `page_views`,
   first/last seen) from its remaining events, or deleted when none remain. Other users' sessions and other tenants' rows (even
@@ -685,6 +688,13 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   so a change Kyber put on hold is released only by Kyber.
 - `20261225_agent_economics` creates `work_evidence_economic_records` and
   `work_evidence_economic_snapshots`, with a tenant index on each. Both start empty.
+- `20261225_silver_replay_keys` adds a unique `(tenant_id, idempotency_key)` index to five
+  Silver tables that had none (account activity, agent execution, friction, identity
+  evidence, server operation), so a replayed event is stored once. Copies already stored
+  are removed first; the one received first stays.
+- `20261225_silver_event_ids_text` changes `source_event_id` from UUID to TEXT in 14 Silver
+  tables, so an event keeps the ID its sender gave it. See the
+  [Migration Runbook](../operations/MIGRATION-RUNBOOK.md) before deploying it.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

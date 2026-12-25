@@ -74,7 +74,6 @@ async def test_capture_is_tenant_scoped_redacted_and_does_not_infer_scenarios(mo
         connector_backfill_enabled=True, projection_restatement_enabled=True,
         campaign_restatement_enabled=True, value_restatement_enabled=True,
         explainability_enabled=True, activation_dashboard_enabled=True,
-        agent_resolution_enabled=True,
     ))
     result = await staging_capture.capture_staging_identity_state(
         "tenant-a", repo=_Repo(), decision_repo=_DecisionRepo(), jobs_service=_Jobs(), admin_service=_Admin()

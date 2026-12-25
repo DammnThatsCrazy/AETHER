@@ -1,5 +1,6 @@
 import { LoadingState } from '@aether/ui';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { RunDecisions } from '@aether-app/features/agent360';
 import { ExecutionExplanationView, useExecutionExplain } from '@aether-app/features/executions';
 
 /** Workstream E: one action's runtime story (/executions/:actionId?run=). */
@@ -17,7 +18,12 @@ export function ExecutionExplainPage() {
   } else if (isLoading || !data) {
     body = <LoadingState />;
   } else {
-    body = <ExecutionExplanationView data={data} />;
+    body = (
+      <>
+        <ExecutionExplanationView data={data} />
+        {data.agent.agent_id ? <RunDecisions agentRef={data.agent.agent_id} run={run} /> : null}
+      </>
+    );
   }
   return (
     <div className="space-y-4 p-6">

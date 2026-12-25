@@ -707,7 +707,8 @@ class ContainmentService:
 
     async def describe(self) -> dict[str, Any]:
         """Body-safe containment state for the console."""
-        switches = await self.active_switches(limit=200)
+        # Every one of them: a stop missing from this list looks as if it were off.
+        switches = await self.active_switches(limit=await self._repo.count({"active": True}))
         return {
             "safe_mode": await self.safe_mode_active(),
             "active_count": len(switches),

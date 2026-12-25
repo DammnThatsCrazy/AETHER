@@ -424,12 +424,14 @@ async def _run_replay(
             # lookup failure raises and the row is reported as an error.
             original_received_at = flat.get("received_at") or flat.get("timestamp")
             from governance.consent.erasure_fence import erasure_fences_event
+            from shared.privacy.named_people import named_people
 
             if await erasure_fences_event(
                 tenant_id,
                 user_id=flat.get("user_id") or flat.get("userId"),
                 anonymous_id=flat.get("anonymous_id") or flat.get("anonymousId"),
                 received_at=original_received_at,
+                named=named_people(flat),
             ):
                 summary["erased"] += 1
                 metrics.increment(

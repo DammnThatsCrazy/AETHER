@@ -54,6 +54,7 @@ export function createAccessClient({ apiUrl, apiKey, sessionToken } = {}) {
       decision: (agentRef, decisionId) => invoke('agents.decision', {
         agent_ref: agentRef, decision_id: decisionId,
       }),
+      choices: (about, input = {}) => invoke('agents.choices', { ...input, about }),
     }),
     usage: Object.freeze({ summary: () => invoke('usage.summary') }),
     experience360: Object.freeze({

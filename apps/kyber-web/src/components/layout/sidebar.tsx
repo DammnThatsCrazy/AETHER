@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '@kyber/lib/utils';
 import { isFeatureEnabled } from '@kyber/lib/featureFlags';
+import { useKyberCapabilities } from '@kyber/features/auth/hooks';
 import {
   KyberLockup,
   NavigationIcon,
@@ -35,9 +36,16 @@ interface NavItem {
   readonly destination: NavigationDestination;
   /** Backend capability this destination requires (domain excluded / flag off → hidden). */
   readonly requirement?: CapabilityRequirement;
+  /** Role templates the page's routes admit, where they admit by role. Hides a dead end; the server decides. */
+  readonly roles?: readonly string[];
+  /** Capability the page's routes ask for. */
+  readonly capability?: string;
   /** Frontend-only feature flag (no backend capability mapping). */
   readonly envFlag?: EnvFlag;
 }
+
+/** The roles that hold the `admin` permission (`access/roles.py`: `olympus_admin`). */
+const ADMIN = ['founder_operator', 'emergency_root'] as const;
 
 export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   { path: '/mission',         label: 'Fleet health',         workspace: 'fleet', section: 'Overview', destination: 'kyber-mission' },
@@ -56,20 +64,20 @@ export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   { path: '/live',            label: 'Live',            workspace: 'fleet', section: 'Overview', destination: 'kyber-live' },
   { path: '/command',         label: 'Command',         workspace: 'fleet', section: 'Overview', destination: 'kyber-command' },
   { path: '/review',          label: 'Waiting on you',          workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-review' },
-  // Reuses the review icon; the backend lets only an owner read or decide.
-  { path: '/platform-agent',  label: 'Platform agent', workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-review' },
+  // Reuses the review icon.
+  { path: '/platform-agent',  label: 'Platform agent', workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-review', capability: 'kyber.agent.manage' },
   { path: '/entities',        label: 'Entities',        workspace: 'fleet', section: 'Combined graph', destination: 'kyber-entities' },
   { path: '/noesis',          label: 'Noesis',          workspace: 'fleet', section: 'Combined graph', destination: 'kyber-noesis' },
   { path: '/tenants',         label: 'Tenants',         workspace: 'fleet', section: 'Customers', destination: 'kyber-tenants' },
   { path: '/imports',         label: 'Import Engine',   workspace: 'fleet', section: 'Customers', destination: 'kyber-imports' },
-  { path: '/implementation', label: 'Implementation',   workspace: 'fleet', section: 'Customers', destination: 'kyber-implementation' },
+  { path: '/implementation', label: 'Implementation',   workspace: 'fleet', section: 'Customers', destination: 'kyber-implementation', roles: ADMIN },
   { path: '/investigations',  label: 'Investigations',  workspace: 'fleet', section: 'Waiting on you', destination: 'kyber-investigations' },
   { path: '/cis',             label: 'CIS',             workspace: 'platform', section: 'Pipeline', destination: 'kyber-cis' },
-  { path: '/packages',        label: 'Packages',        workspace: 'platform', section: 'Pipeline', destination: 'kyber-packages' },
-  { path: '/deployment-readiness', label: 'Deployment Review', workspace: 'platform', section: 'Security and reliability', destination: 'kyber-deployment-readiness' },
+  { path: '/packages',        label: 'Packages',        workspace: 'platform', section: 'Pipeline', destination: 'kyber-packages', roles: ADMIN },
+  { path: '/deployment-readiness', label: 'Deployment Review', workspace: 'platform', section: 'Security and reliability', destination: 'kyber-deployment-readiness', roles: ADMIN },
   { path: '/reliability',     label: 'Reliability',     workspace: 'platform', section: 'Security and reliability', destination: 'kyber-reliability' },
   { path: '/graph-history',   label: 'Graph History',   workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-graph-history' },
-  { path: '/journey-health',  label: 'Journey Health',  workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-journey-health' },
+  { path: '/journey-health',  label: 'Journey Health',  workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-journey-health', roles: ADMIN },
   { path: '/intelligence-quality', label: 'Intel Quality', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-intelligence-quality' },
   { path: '/intelligence/suggestions', label: 'Suggestions', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-suggestions', requirement: { flag: 'suggestions_enabled' } },
   { path: '/intelligence/semantic-review', label: 'Semantic Ops', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-semantic-ops' },
@@ -81,7 +89,7 @@ export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   { path: '/system-sources', label: 'System Sources', workspace: 'platform', section: 'Providers and sources', destination: 'kyber-connectors' },
   { path: '/connectors', label: 'Connectors', workspace: 'platform', section: 'Providers and sources', destination: 'kyber-connectors', requirement: { flag: 'connectors_enabled' } },
   { path: '/agent-lineage', label: 'Agent Lineage', workspace: 'tenant', section: 'Agents', destination: 'kyber-agent-lineage', envFlag: 'enableExternalAgentTelemetry' },
-  { path: '/agent-telemetry', label: 'Agent Telemetry', workspace: 'tenant', section: 'Agents', destination: 'kyber-agent-telemetry', envFlag: 'enableExternalAgentTelemetry' },
+  { path: '/agent-telemetry', label: 'Agent Telemetry', workspace: 'tenant', section: 'Agents', destination: 'kyber-agent-telemetry', roles: ADMIN, envFlag: 'enableExternalAgentTelemetry' },
   { path: '/payment-rails', label: 'Payment Rails', workspace: 'platform', section: 'Providers and sources', destination: 'kyber-payment-rails', requirement: { domain: 'payments' }, envFlag: 'enablePaymentRails' },
   { path: '/ai-efficiency', label: 'AI Efficiency', workspace: 'platform', section: 'Models', destination: 'kyber-ai-efficiency', requirement: { domain: 'economic' }, envFlag: 'enableAiEfficiency' },
   { path: '/targeting', label: 'Targeting', workspace: 'platform', section: 'Intelligence quality', destination: 'kyber-targeting', envFlag: 'enableTargetingIntelligence' },
@@ -106,13 +114,13 @@ export const KYBER_NAV_ITEMS: readonly NavItem[] = [
   // /v1/kyber/ingest/observability + /v1/kyber/ingest/replay endpoints are the
   // real grant gate. Icon taxonomy reuses the reliability destination.
   { path: '/ingestion-ops', label: 'Data coming in', workspace: 'platform', section: 'Pipeline', destination: 'kyber-reliability', envFlag: 'enableIngestionOps' },
-  { path: '/dune-feeder', label: 'Dune Feeder', workspace: 'platform', section: 'Providers and sources', destination: 'kyber-dune-feeder' },
-  { path: '/revops',          label: 'RevOps',          workspace: 'business', section: 'Go to market', destination: 'kyber-revops' },
-  { path: '/sales-readiness', label: 'Sales Ready',     workspace: 'business', section: 'Go to market', destination: 'kyber-sales-readiness' },
-  { path: '/pricing-architecture', label: 'Pricing',    workspace: 'business', section: 'Go to market', destination: 'kyber-pricing' },
-  { path: '/gtm-materials', label: 'GTM Materials',     workspace: 'business', section: 'Go to market', destination: 'kyber-gtm-materials' },
-  { path: '/buyer-personas', label: 'Personas',         workspace: 'business', section: 'Go to market', destination: 'kyber-personas' },
-  { path: '/roi-calculators', label: 'ROI Calcs',       workspace: 'business', section: 'Go to market', destination: 'kyber-roi-calculators' },
+  { path: '/dune-feeder', label: 'Dune Feeder', workspace: 'platform', section: 'Providers and sources', destination: 'kyber-dune-feeder', roles: ADMIN },
+  { path: '/revops',          label: 'RevOps',          workspace: 'business', section: 'Go to market', destination: 'kyber-revops', roles: ADMIN },
+  { path: '/sales-readiness', label: 'Sales Ready',     workspace: 'business', section: 'Go to market', destination: 'kyber-sales-readiness', roles: ADMIN },
+  { path: '/pricing-architecture', label: 'Pricing',    workspace: 'business', section: 'Go to market', destination: 'kyber-pricing', roles: ADMIN },
+  { path: '/gtm-materials', label: 'GTM Materials',     workspace: 'business', section: 'Go to market', destination: 'kyber-gtm-materials', roles: ADMIN },
+  { path: '/buyer-personas', label: 'Personas',         workspace: 'business', section: 'Go to market', destination: 'kyber-personas', roles: ADMIN },
+  { path: '/roi-calculators', label: 'ROI Calcs',       workspace: 'business', section: 'Go to market', destination: 'kyber-roi-calculators', roles: ADMIN },
   { path: '/fraud-networks',  label: 'Fraud Networks',  workspace: 'tenant', section: 'Risk', destination: 'kyber-fraud-networks' },
   { path: '/fraud-networks/flow-trace', label: 'Flow Trace', workspace: 'tenant', section: 'Risk', destination: 'kyber-flow-trace' },
   // Risk/Fraud 360 operator convergence surfaces. These carry no `envFlag`: the
@@ -146,7 +154,14 @@ export function groupNavItems(items: readonly NavItem[]) {
   }).filter(group => group.sections.length > 0);
 }
 
-export function Sidebar() {
+interface SidebarProps {
+  /** On a phone the menu is hidden until opened. */
+  readonly open?: boolean;
+  readonly onNavigate?: () => void;
+}
+
+export function Sidebar({ open: shown = false, onNavigate }: SidebarProps) {
+  const { roleTemplateIds, capabilities: granted } = useKyberCapabilities();
   const { capabilities } = useCapabilities();
   const build = useBuildInfo();
   const { pathname } = useLocation();
@@ -154,6 +169,8 @@ export function Sidebar() {
   const items = KYBER_NAV_ITEMS.filter(item => {
     // Frontend-only flags gate first (no backend capability signal for these).
     if (item.envFlag && !isFeatureEnabled(item.envFlag)) return false;
+    if (item.roles && !item.roles.some(role => roleTemplateIds.includes(role))) return false;
+    if (item.capability && !granted.includes(item.capability)) return false;
     // Then the backend capability contract: hide excluded domains / off flags.
     return resolveDestinationAvailability(capabilities, item.requirement) === 'available';
   });
@@ -170,7 +187,14 @@ export function Sidebar() {
     });
 
   return (
-    <nav className="flex w-56 flex-col border-r border-border-default bg-surface-sunken" aria-label="Main navigation">
+    <nav
+      id="kyber-menu"
+      className={cn(
+        'w-56 shrink-0 flex-col border-r border-border-default bg-surface-sunken md:static md:flex',
+        shown ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden',
+      )}
+      aria-label="Main navigation"
+    >
       <div className="flex min-w-0 items-center gap-2 px-4 py-3 border-b border-border-default">
         <KyberLockup variant="responsive" size={24} className="min-w-0 flex-1" />
         <span className="text-[10px] text-text-muted font-mono">v{build?.version ?? 'dev'}</span>
@@ -201,6 +225,7 @@ export function Sidebar() {
                         <NavLink
                           key={item.path}
                           to={item.path}
+                          onClick={onNavigate}
                           end={item.path === '/fraud-networks'}
                           className={({ isActive }) =>
                             cn(

@@ -28,7 +28,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from repositories.repos import BaseRepository, canonical_utc_timestamp
 from shared.temporal.instant import coerce_utc_lenient
@@ -195,13 +195,15 @@ async def erasure_fences_event(
     user_id: Optional[str],
     anonymous_id: Optional[str],
     received_at: Any,
+    named: Iterable[str] = (),
     repo: Any = None,
 ) -> bool:
     """True when an erasure for this subject covers an event received at ``received_at``.
 
     Matching mirrors ``AnalyticsRepository.erase_subject``: the event's
     ``user_id`` against erased user ids, and its ``anonymous_id`` against erased
-    anonymous ids. An event with no parseable receive time is fenced by any
+    anonymous ids. ``named`` holds the people it names in other fields
+    (``shared.privacy.named_people``), matched as user ids. An event with no parseable receive time is fenced by any
     matching erasure (fail closed). A lookup failure raises, so the caller
     retries rather than writes.
     """
@@ -209,16 +211,17 @@ async def erasure_fences_event(
         return False
     repo = repo or ErasureMarkerRepository()
     await ensure_markers_backfilled(repo=repo)
+    people = [("user_id", person) for person in {user_id, *named}]
     wanted = {
-        kind: erasure_marker_id(tenant_id, kind, str(identifier))
-        for kind, identifier in zip(_KINDS, (user_id, anonymous_id)) if identifier
+        erasure_marker_id(tenant_id, kind, str(identifier))
+        for kind, identifier in (*people, ("anonymous_id", anonymous_id)) if identifier
     }
     # One keyed read covers the tenant fence and every subject marker.
-    found = await repo.lookup([tenant_fence_id(tenant_id), *wanted.values()])
+    found = await repo.lookup([tenant_fence_id(tenant_id), *sorted(wanted)])
     if tenant_fence_id(tenant_id) in found:
         return True  # the tenant was deleted: nothing more is projected for it
     received: Optional[datetime] = coerce_utc_lenient(received_at)
-    for marker_id in wanted.values():
+    for marker_id in wanted:
         marker = found.get(marker_id)
         if marker is None or marker.get("tenant_id") != tenant_id:
             continue

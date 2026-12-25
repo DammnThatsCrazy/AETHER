@@ -1,4 +1,4 @@
-"""Three alerts about agent choices. They appear inside Aether, once each, and never leave it."""
+"""Three alerts about agent choices. They appear inside Aether, once each, and what they say never leaves it."""
 from __future__ import annotations
 
 import copy
@@ -437,3 +437,73 @@ async def test_the_shared_change_feed_does_not_name_a_private_alert(client, uplo
     for act in ("read", "archive"):
         assert client.post(f"/v1/notifications/inbox/{alert['id']}/{act}").status_code == 200
     assert told == [None, None]
+
+
+# ── email, where it is turned on ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    """Alert emails turned on, and what was sent: (to, subject and body)."""
+    from shared.email import email_service
+
+    monkeypatch.setattr(settings, "choice360", dataclasses.replace(settings.choice360, alert_emails_enabled=True))
+    sent: list[tuple[str, str]] = []
+
+    async def send_email(to, subject, body_html, body_text=None):
+        sent.append((to, subject + body_html))
+        return True
+
+    monkeypatch.setattr(email_service, "send_email", send_email)
+    return sent
+
+
+async def person(user_id, **other):
+    from repositories.repos import UserRepository
+
+    await UserRepository().insert(user_id, {
+        "id": user_id, "tenant_id": T, "email": f"{user_id}@acme.test", "email_verified": True,
+        "status": "active", "membership_status": "active", "role": "viewer", **other})
+
+
+async def test_nothing_is_emailed_unless_it_is_turned_on(client, upload, mailbox, monkeypatch):
+    monkeypatch.undo()
+    from config.settings import Choice360Config
+
+    assert Choice360Config().alert_emails_enabled is False
+
+
+async def test_a_private_alert_is_emailed_to_its_person_only_once_and_says_nothing(client, upload, mailbox):
+    await person("p-1")
+    await person("boss", role="admin")
+    upload(session(1, NOW - timedelta(hours=1), switches=3))
+    upload(session(1, NOW - timedelta(hours=1), switches=3, extra=1))
+    [alert] = inbox_of(client)
+    [(to, text)] = mailbox
+    assert to == "p-1@acme.test" and "needs a look" in text and "/notifications" in text
+    for told in (alert["title"], alert["body"], alert["link"], "pytest", "Bash", "acme.test"):
+        assert told not in text
+
+
+async def test_a_shared_alert_is_emailed_to_the_admins_who_can_still_read_it(client, run_pass, mailbox):
+    await person("boss", role="admin")
+    await person("viewer")
+    await person("left", role="admin", membership_status="removed")
+    await person("unproven", role="admin", email_verified=False)
+    await person("elsewhere", role="admin", tenant_id="t-2")
+    await run_pass(spends("500.00"))
+    assert len(inbox_of(client)) == 1
+    assert [to for to, _ in mailbox] == ["boss@acme.test"]
+
+
+async def test_an_email_that_fails_does_not_lose_the_alert(client, upload, mailbox, monkeypatch):
+    from repositories.repos import UserRepository
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(UserRepository, "find_many", broken)
+    monkeypatch.setattr(UserRepository, "find_by_id", broken)
+    upload(session(1, NOW - timedelta(hours=1), switches=3))
+    upload(session(2, NOW - timedelta(hours=1), switches=3, tools=("git", "ls")))
+    assert len(inbox_of(client)) == 2 and mailbox == []
