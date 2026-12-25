@@ -47,7 +47,7 @@ This is development evidence with synthetic data. It is not a readiness claim:
 | Order | Status | Evidence | Still missing |
 | --- | --- | --- | --- |
 | WO-07 | Partly | `T/agent_correlation/origin/test_ingest.py`, `T/agent_correlation/origin/test_states.py` | Typed helpers in the SDKs |
-| WO-08 | Partly | `T/agent_correlation/origin/test_resolver.py`, `T/unit/test_agent_attribution_timeline.py` | A test of each conflict case in the order. `AGENT_IDENTITY_RESOLUTION_ENABLED`, which nothing read, was retired |
+| WO-08 | Partly | `T/agent_correlation/origin/test_resolver.py`, `T/unit/test_agent_attribution_timeline.py`; two people, revoked grants: `T/agent/test_choice_scenarios.py`; several bindings: `T/agent/test_agent_behavior_canonical_crosswalk.py` | A represented party recorded apart from the person who gave the grant. `AGENT_IDENTITY_RESOLUTION_ENABLED`, which nothing read, was retired |
 | WO-09 | Partly | Response receipts: `T/agent_correlation/origin/test_receipts.py` | An SDK that sends the whole chain by itself. Today a source posts its origin records |
 | WO-10 | Outside | `packages/shared/contracts/agent-name-registry.json`, `T/agent_correlation/origin/test_name_registry.py` | A live run of each combination. Claude Code is the only agent with a passed trust check |
 | WO-11 | Outside | `T/unit/test_device_inventory.py`, `T/unit/test_shared_device_context.py` | Physical devices and a mobile release decision |
