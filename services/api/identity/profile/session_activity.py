@@ -116,6 +116,22 @@ def _zone(zone_id: Any) -> Optional[ZoneInfo]:
     return ZoneInfo(zone_id)
 
 
+def person_event_weight(row: dict) -> int:
+    """Events in a session that the person did: all events less automation's.
+
+    ``automated_event_count`` counts events a validated agent performed in the
+    session (``shared.activity.actor``). A session automation filled entirely
+    weighs 0; a session from before the count existed weighs its whole
+    ``event_count`` (at least 1), as before.
+    """
+    weight = row.get("event_count")
+    weight = weight if isinstance(weight, int) and not isinstance(weight, bool) and weight > 0 else 1
+    automated = row.get("automated_event_count")
+    if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
+        return max(weight - automated, 0)
+    return weight
+
+
 def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
     """Weekday x hour activity cells and a summary, local and UTC.
 
@@ -131,13 +147,19 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
     local_days: Counter = Counter()
     zones: Counter = Counter()
     sources: Counter = Counter()
-    total = located = 0
+    total = located = automated_sessions = 0
+    automated_events = 0
     for row in sessions:
+        automated = row.get("automated_event_count")
+        if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
+            automated_events += automated
         first = _instant(row.get("first_seen_at"))
         if first is None:
             continue
-        weight = row.get("event_count")
-        weight = weight if isinstance(weight, int) and not isinstance(weight, bool) and weight > 0 else 1
+        weight = person_event_weight(row)
+        if weight == 0:
+            automated_sessions += 1
+            continue
         total += weight
         utc_cells[(WEEKDAYS[first.weekday()], first.hour)] += weight
         utc_hours[first.hour] += weight
@@ -181,6 +203,10 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
         "timezones_observed": sorted(zones),
         "local_coverage": round(located / total, 4) if total else None,
         "aggregation_basis": "subject_local" if dominant else "utc",
+        # Agent-performed events are left out of the person's pattern.
+        "excluded_automated_events": automated_events,
+        "excluded_automated_sessions": automated_sessions,
+        "actor_basis": "person_events_only",
     }
     return items, summary
 
@@ -216,6 +242,9 @@ def activity_totals(read: SessionRead, *, now: Optional[datetime] = None) -> dic
         "sessions_30d": len(in30),
         "active_days_30d": len({t.date() for _, t in in30}),
         "events_30d": sum(int(row.get("event_count") or 0) for row, _ in in30),
+        # Of those, events a validated agent performed (actor block); the
+        # person's own are the difference.
+        "automated_events_30d": sum(int(row.get("automated_event_count") or 0) for row, _ in in30),
         "avg_session_duration_ms": (sum(durations) / len(durations) * 1000.0) if durations else None,
         "first_seen_at": min(seen).isoformat() if seen and not read.truncated else None,
         "last_seen_at": max(last).isoformat() if last else None,
@@ -223,3 +252,80 @@ def activity_totals(read: SessionRead, *, now: Optional[datetime] = None) -> dic
         "active_day_zone": "UTC",
         "complete": not read.truncated,
     }
+
+
+#: Routine reading: an earlier baseline compared with the most recent days.
+ROUTINE_BASELINE_DAYS = 90
+ROUTINE_RECENT_DAYS = 14
+#: A local slot is routine when the person was active in it in this many
+#: distinct weeks of the baseline.
+ROUTINE_MIN_WEEKS = 3
+#: Recent share inside the routine has to fall by this much to be a shift.
+ROUTINE_SHIFT_DROP = 0.3
+
+
+def routine_profile(sessions: list[dict], *, now: Optional[datetime] = None) -> dict[str, Any]:
+    """The person's established local routine and whether recent activity left it.
+
+    Only the person's own events count (``person_event_weight``), each in its
+    session's own device zone; sessions without a zone are left out. A slot is
+    (weekday or weekend, local hour). It is routine when it held activity in
+    at least ``ROUTINE_MIN_WEEKS`` distinct weeks of the baseline (the days
+    before the recent window). The change compares how much of the person's
+    activity falls inside routine slots, baseline against recent.
+    """
+    from datetime import timedelta, timezone as _tz
+
+    now = (now or datetime.now(_tz.utc)).astimezone(_tz.utc)
+    recent_from = now - timedelta(days=ROUTINE_RECENT_DAYS)
+    baseline_from = now - timedelta(days=ROUTINE_BASELINE_DAYS)
+    slot_weeks: dict[tuple[str, int], set] = {}
+    baseline_slots: Counter = Counter()
+    recent_slots: Counter = Counter()
+    baseline_weeks: set = set()
+    for row in sessions:
+        first = _instant(row.get("first_seen_at"))
+        zone = _zone(row.get("device_timezone"))
+        weight = person_event_weight(row)
+        if first is None or zone is None or weight == 0 or first < baseline_from or first > now:
+            continue
+        local = first.astimezone(zone)
+        slot = ("weekend" if local.weekday() >= 5 else "weekday", local.hour)
+        if first >= recent_from:
+            recent_slots[slot] += weight
+        else:
+            week = local.isocalendar()[:2]
+            baseline_weeks.add(week)
+            slot_weeks.setdefault(slot, set()).add(week)
+            baseline_slots[slot] += weight
+    routine = sorted(
+        (slot for slot, weeks in slot_weeks.items() if len(weeks) >= ROUTINE_MIN_WEEKS),
+        key=lambda s: (s[0], s[1]),
+    )
+    base: dict[str, Any] = {
+        "basis": "person_events_in_device_local_time",
+        "baseline_days": ROUTINE_BASELINE_DAYS - ROUTINE_RECENT_DAYS,
+        "recent_days": ROUTINE_RECENT_DAYS,
+        "baseline_weeks_observed": len(baseline_weeks),
+        "routine_slots": [{"day_type": d, "hour_local": h, "weeks_active": len(slot_weeks[(d, h)])}
+                          for d, h in routine],
+        "evaluated_at": now.isoformat(),
+    }
+    if len(baseline_weeks) < ROUTINE_MIN_WEEKS or not routine:
+        return {**base, "state": "insufficient_history", "change": None,
+                "baseline_in_routine_share": None, "recent_in_routine_share": None}
+    in_routine = set(routine)
+
+    def _share(counter: Counter) -> Optional[float]:
+        total = sum(counter.values())
+        return round(sum(v for k, v in counter.items() if k in in_routine) / total, 4) if total else None
+
+    baseline_share, recent_share = _share(baseline_slots), _share(recent_slots)
+    if recent_share is None:
+        change = "no_recent_activity"
+    elif baseline_share is not None and baseline_share - recent_share >= ROUTINE_SHIFT_DROP:
+        change = "shifted"
+    else:
+        change = "consistent"
+    return {**base, "state": "established", "change": change,
+            "baseline_in_routine_share": baseline_share, "recent_in_routine_share": recent_share}

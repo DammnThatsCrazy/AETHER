@@ -2516,9 +2516,20 @@ class _SessionStore(BaseRepository):
     def _view_increment(event: dict) -> int:
         return 1 if event.get("event_type") in ANALYTICS_VIEW_EVENT_TYPES else 0
 
+    @staticmethod
+    def _automated_increment(event: dict) -> int:
+        """1 when a validated agent performed the event (``shared.activity.actor``).
+
+        Sessions keep how many of their events automation performed, so a
+        person's activity patterns can leave the agent's work out.
+        """
+        actor = event.get("actor")
+        return 1 if isinstance(actor, dict) and actor.get("automation") == "automated" else 0
+
     def advance_in_memory(self, record_id: str, event: dict, now: str) -> None:
         seen_at = event.get("occurred_at") or canonical_utc_timestamp(now)
         views = self._view_increment(event)
+        automated = self._automated_increment(event)
         existing = self._store.get(record_id)
         if existing is None:
             self._store[record_id] = {
@@ -2528,6 +2539,7 @@ class _SessionStore(BaseRepository):
                 "first_seen_at": seen_at,
                 "last_seen_at": seen_at,
                 "event_count": 1,
+                "automated_event_count": automated,
                 "page_views": views,
                 "created_at": now,
                 "updated_at": now,
@@ -2537,6 +2549,7 @@ class _SessionStore(BaseRepository):
         existing["first_seen_at"] = min(existing.get("first_seen_at") or seen_at, seen_at)
         existing["last_seen_at"] = max(existing.get("last_seen_at") or seen_at, seen_at)
         existing["event_count"] = int(existing.get("event_count") or 0) + 1
+        existing["automated_event_count"] = int(existing.get("automated_event_count") or 0) + automated
         existing["page_views"] = int(existing.get("page_views") or 0) + views
         existing["updated_at"] = now
 
@@ -2551,6 +2564,7 @@ class _SessionStore(BaseRepository):
         """
         seen_at = event.get("occurred_at") or canonical_utc_timestamp(now)
         views = self._view_increment(event)
+        automated = self._automated_increment(event)
         fields = self._session_fields(event)
         initial = {
             **fields,
@@ -2559,6 +2573,7 @@ class _SessionStore(BaseRepository):
             "first_seen_at": seen_at,
             "last_seen_at": seen_at,
             "event_count": 1,
+            "automated_event_count": automated,
             "page_views": views,
             "created_at": now,
             "updated_at": now,
@@ -2573,6 +2588,8 @@ class _SessionStore(BaseRepository):
                         'last_seen_at', GREATEST(s.data->>'last_seen_at', $5::text),
                         'event_count', COALESCE((s.data->>'event_count')::bigint, 0) + 1,
                         'page_views', COALESCE((s.data->>'page_views')::bigint, 0) + $7::bigint,
+                        'automated_event_count',
+                            COALESCE((s.data->>'automated_event_count')::bigint, 0) + $8::bigint,
                         'updated_at', $6::text
                     ),
                     updated_at = NOW()
@@ -2584,6 +2601,7 @@ class _SessionStore(BaseRepository):
             seen_at,
             now,
             views,
+            automated,
         )
 
     async def list_for_tenant(

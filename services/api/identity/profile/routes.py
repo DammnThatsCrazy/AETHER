@@ -1212,6 +1212,34 @@ async def get_subject_timezone(
     return APIResponse(data={"entity_id": user_id, **resolution}).to_dict()
 
 
+@router.get("/{user_id}/routine")
+async def get_subject_routine(
+    user_id: str,
+    request: Request,
+    intel: IntelligenceAggregator = Depends(_get_intel_agg),
+):
+    """The person's established local routine and whether recent activity left it.
+
+    Agent-performed events are left out (``identity.profile.session_activity``
+    ``routine_profile``). Without at least three baseline weeks the state is
+    ``insufficient_history``, never an empty routine.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from identity.profile.session_activity import ROUTINE_BASELINE_DAYS, read_entity_sessions, routine_profile
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    now = datetime.now(timezone.utc)
+    read = await read_entity_sessions(intel._analytics_repo(), tenant.tenant_id, user_id,
+                                      since=now - timedelta(days=ROUTINE_BASELINE_DAYS))
+    if not read.available:
+        return APIResponse(data={"entity_id": user_id, "state": "unavailable",
+                                 "reason": read.reason or "session_rollups_unavailable"}).to_dict()
+    return APIResponse(data={"entity_id": user_id, **routine_profile(read.rows, now=now),
+                             "complete": not read.truncated}).to_dict()
+
+
 @router.get("/{user_id}/social-intelligence")
 async def get_social_intelligence(
     user_id: str,

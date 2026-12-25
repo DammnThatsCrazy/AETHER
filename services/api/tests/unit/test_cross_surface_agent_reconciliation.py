@@ -1,0 +1,150 @@
+"""One activity read the same way on every surface: the audit's London / Virginia case.
+
+A customer lives in London. An agent deployed for them runs from Virginia at
+03:00 London time. Read naively, Aether would say the customer is in
+Virginia, active overnight, and made the decision. Each surface must instead
+say what the original audit called the correct interpretation:
+
+========== ==========================================================
+Location    the agent's infrastructure is in Virginia (agent fact);
+            the customer's own place is not written from this event
+Activity    the agent performed an unattended task (actor: automated)
+Identity    the agent acted for the customer (performer vs principal)
+Patterns    the customer's heatmap, timezone and routine leave it out
+Risk        execution inside the declared territory is expected
+Time        the agent's own operating hours are judged, not the
+            customer's
+========== ==========================================================
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import graph.geo.location_producers as producers
+import intelligence.risk360.assessment_producer as risk_producer
+from graph.geo.location_policy import TenantLocationPolicy
+from identity.profile.session_activity import activity_heatmap, routine_profile
+from identity.profile.subject_timezone import device_evidence_from_sessions, resolve_from_evidence
+from ingestion.ingestion.workers import build_analytics_event_record
+from repositories.repos import AnalyticsRepository, reset_in_memory_stores
+from shared.cache.cache import CacheClient
+
+NOW = datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc)  # 03:00 in London (GMT)
+MARKER = {
+    "deployment_id": "dep-va", "agent_id": "agent-va",
+    "authorized_execution_countries": ["US", "GB"],
+    "authorized_operating_window": {"timezone": "America/New_York",
+                                    "ranges": [{"days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                                                "start": "20:00", "end": "23:59"}]},
+}
+
+
+def _agent_event(event_id="evt-agent", at=NOW):
+    return {
+        "event_id": event_id, "event_type": "track", "timestamp": at.isoformat(),
+        "user_id": "customer-sdk", "session_id": f"sess-{event_id}",
+        "validated_agent_deployment": dict(MARKER),
+        "server_context": {"enrichment_state": "ready", "country_code": "US", "region_code": "VA",
+                           "city": "Ashburn", "asn_class": "datacenter"},
+        "context": {"timezone": "America/New_York"},
+    }
+
+
+def _customer_event(event_id, at):
+    return {
+        "event_id": event_id, "event_type": "page", "timestamp": at.isoformat(),
+        "user_id": "customer-sdk", "session_id": f"sess-{event_id}",
+        "context": {"timezone": "Europe/London"},
+    }
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_in_memory_stores()
+    yield
+    reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+async def test_location_the_agent_place_is_the_agents_and_not_the_customers(monkeypatch):
+    written: list = []
+
+    async def _record(fact, *, source, **kwargs):
+        written.append((fact.subject_type, fact.subject_id, fact.role, source))
+        from graph.geo.location_authority import LocationRecordOutcome
+
+        return LocationRecordOutcome(True)
+
+    class _Policies:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id,
+                                        enabled_sources=["network_egress", "agent_execution"])
+
+    async def _no_risk(**kwargs):
+        return None
+
+    monkeypatch.setattr(producers, "record_location_fact", _record)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Policies)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+    monkeypatch.setattr(risk_producer, "assess_agent_operating_window", _no_risk)
+
+    class _Event:
+        tenant_id = "t1"
+        payload = _agent_event()
+
+    await producers.location_fact_recorder(_Event())
+    assert written == [("agent", "agent-va", "agent_execution_region", "agent_execution")]
+
+
+@pytest.mark.asyncio
+async def test_risk_inside_the_territory_is_expected_and_the_customer_is_not_assessed(monkeypatch):
+    assessed: list = []
+
+    async def _assess(**kwargs):
+        assessed.append((kwargs["subject_kind"], kwargs["subject_id"], kwargs["new_signals"][0].source))
+        return {"ok": True}
+
+    monkeypatch.setattr(risk_producer, "assess_subject_signals", _assess)
+    # Virginia is inside the declared territory: no geographic signal.
+    assert await risk_producer.assess_agent_execution_territory(tenant_id="t1", payload=_agent_event()) is None
+    # 03:00 London is 22:00 New York, inside the agent's own operating hours.
+    assert await risk_producer.assess_agent_operating_window(tenant_id="t1", payload=_agent_event()) is None
+    # Outside its hours the agent, never the customer, is flagged.
+    late = _agent_event("evt-late", NOW + timedelta(hours=6))  # 04:00 New York
+    await risk_producer.assess_agent_operating_window(tenant_id="t1", payload=late)
+    assert assessed == [("agent", "agent-va", "agent.operating_window")]
+
+
+@pytest.mark.asyncio
+async def test_activity_identity_and_patterns_read_the_agent_work_as_the_agents():
+    repo = AnalyticsRepository(CacheClient())
+    # Six weeks of the customer's own weekday mornings in London.
+    for w in range(6):
+        at = (NOW - timedelta(days=16 + 7 * w)).replace(hour=8)
+        await repo.record_processed_event(build_analytics_event_record(
+            _customer_event(f"c{w}", at), tenant_id="t1", event_id=f"c{w}"))
+    # Six weeks of the agent's overnight work in the customer's name.
+    for w in range(6):
+        at = NOW - timedelta(days=16 + 7 * w)
+        await repo.record_processed_event(build_analytics_event_record(
+            _agent_event(f"a{w}", at), tenant_id="t1", event_id=f"a{w}"))
+
+    agent_row = build_analytics_event_record(_agent_event(), tenant_id="t1", event_id="a-now")
+    actor = agent_row["actor"]
+    assert actor["automation"] == "automated"
+    assert actor["performer"]["kind"] == "agent" and actor["principal"]["sdkId"] == "customer-sdk"
+
+    sessions = await repo.query_sessions("t1", {"user_id": "customer-sdk"}, limit=100)
+    assert len(sessions) == 12
+    _, summary = activity_heatmap(sessions)
+    # Not "the customer is active overnight": only their own mornings count.
+    assert summary["peak_hour_local"] == 8
+    assert summary["excluded_automated_sessions"] == 6
+    resolution = resolve_from_evidence(device_evidence_from_sessions(sessions), None, now=NOW)
+    assert resolution["state"] == "known" and resolution["zone"] == "Europe/London"
+    routine = routine_profile(sessions, now=NOW)
+    assert routine["state"] == "established"
+    assert all(slot["hour_local"] == 8 for slot in routine["routine_slots"])
