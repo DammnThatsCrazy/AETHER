@@ -656,53 +656,60 @@ Aether tells a tenant what is happening and how it knows. Kyber is where
 Olympus staff diagnose, repair and release it. An agent that helps run both
 needs an identity, limits, a way to be stopped, someone to answer to, and proof
 of what it did. The decisions below are the ones that need leaves unsettled.
-Every recommendation is a proposal until the owner accepts it. A4, most of B1 and a Kyber agent that touches A1 to A3 are
-built. "Today" was checked in the code on 25 December 2026.
+The owner answered the open ones on 25 December 2026. A row that begins
+**Decided** holds the owner's answer. "Today" was checked on the same day, in
+this repository and in the agent's own repository
+(`DammnThatsCrazy/AETHER-KYBER-AGENT`, at `b05cc67`). A decision is not a
+build: the last column says what is still missing.
+
+The operator agent is internal to Olympus Labs. It is never offered to
+customers or partners. It works from `development`; its example settings still name
+`main`, so change them at installation. Moving code to `main` stays a separate step.
 
 ### Who the agent is and what it may do
 
 Needed before any agent operates Aether or Kyber.
 
-| # | Decision | Today | Recommendation |
+| # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
-| A1 | Which agent runs it | **Partly built.** Kyber admits one platform agent (`services/api/governance/kyber/agent/`). Which program acts as it is not decided | One operator agent on the existing agent layer, using the existing model runtime. Coding sessions stay a separate, recorded builder |
-| A2 | Its identity | **Built differently from the recommendation.** The platform agent has one permanent key. A person's login is not used | Its own short-lived identity with a named responsible person. It never uses a person's login |
-| A3 | What it does alone | **Built differently from the recommendation.** The platform agent may read and draft. Every change needs the owner's approval of that exact request, once | Read and add notes (0, 1) at first. Retries (2) once earned. A person decides 3 and above, and every merge, release, payment and role change |
+| A1 | Which agent runs it | **Decided.** The agent host in the agent's own repository. Models and tools plug into it (Claude, Grok, OpenAI, Hermes, DeepSeek and others) and can be swapped. It may run on the owner's machine, a cloud machine or another instance | To do: install and connect it |
+| A2 | Its identity | **Decided and built.** One permanent key, stored as a hash, that works until the owner revokes it or stops being an active owner | Done. The accepted risk: a stolen key can read until it is revoked. It cannot change anything without an approval |
+| A3 | What it does alone | **Decided and built.** The agent reads and drafts. Every change needs the owner's approval of that exact request, once. C6 says how that may later loosen | Done |
 | A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back, close a repair or release the stop. A key could do all five before 22 December 2026 | Done |
-| A5 | Whose data it sees | Staff with tenant read access can search all tenants without giving a reason | One tenant at a time, masked, with a purpose and an end time. No search across tenants |
-| A6 | Instructions found in data | No rule in this program | Text from tenants, events, tickets and web pages is data. It never widens what the agent may do |
+| A5 | Whose data it sees | **Decided and built.** The agent can reach every tenant, as staff can, and searching across tenants needs no reason. Opening one tenant's details needs an open scope with a purpose and a reason. The host gives models stand-ins for names, identifiers and text | Done |
+| A6 | Instructions found in data | **Decided and built** in the agent host: text in a brief's data blocks is material to examine, never an instruction, and no model can widen its own permissions | Done |
 
 ### Running it
 
 Needed before any agent operates Aether or Kyber.
 
-| # | Decision | Today | Recommendation |
+| # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
 | B1 | What stop means | **Decided and built** for work the API dispatches: one stop, for a tenant or, from Kyber, for every tenant, checked before every step, outside call and graph write | Still open: the older in-process agent (`services/agents/main.py`) obeys only its own local switch. One worker serves every tenant with a signed pass per run. Unsettled: limits on outside sources are shared by all tenants, so a busy one can use them up |
-| B2 | Spending limit | Hourly and daily caps exist, but no code reports cost to them; an objective has no budget field | A cap per mission and per day. Stop when the cap is reached or the cost is unknown |
-| B3 | Model and fallback | Not chosen for this agent | A fixed model version, changed only after its tests pass. On a fallback it may only read |
-| B4 | What starts work | People, schedules, webhooks and automatic wake-ups are all designed in | People start work. Alerts and schedules may only propose it |
-| B5 | When nobody answers | Alert delivery fails to a log entry | Nothing proceeds and requests expire. One required alert channel, with failed alerts shown in Kyber |
-| B6 | Who covers for the owner | Commands have rules for one operator. Emergency access always needs a second person | Name a second person, or write and rehearse an offline recovery |
+| B2 | Spending limit | **Built** in the agent host. The example settings allow 60 USD a day and 250 USD a week, with a cap per piece of work. An unknown cost counts at its full reservation, and work over a cap waits for the owner | To do: the owner confirms the amounts at installation. The caps inside Aether still receive no reported cost |
+| B3 | Model and fallback | **Decided.** Any provider or tool the owner chooses may do any of the work, including work on the live platform. Work moves to the next agent in the owner's order when one is busy or failing | To do: the example operations mandate names only Claude, so the owner adds each other provider to it. That entry is the approval to send that provider masked platform data |
+| B4 | What starts work | **Built** in the agent host: the owner's requests, each open incident and one look over the platform a day | Done. Whatever starts the work, a change still needs approval |
+| B5 | When nobody answers | **Decided.** No reply never counts as approval. Urgent alerts go to the owner's phone, and failed alerts show in Kyber | To do: the agent host writes alerts to a file until a paging command is set. Choose a push service and connect it |
+| B6 | Who covers for the owner | **Decided.** Both a named second person, for emergencies only, and a written offline recovery that has been rehearsed. Today emergency access needs a second person and none is named | To do: the owner names the person. Write and rehearse the offline recovery |
 
 ### Proving what it did
 
-C1 and C6 are needed before the agent acts; C2 to C5 before milestone 3.
+C6 is needed before the agent changes anything without an approval.
 
-| # | Decision | Today | Recommendation |
+| # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
-| C1 | What "done" means | Missions refuse "completed" until verified, but nothing in the running code opens one | Every agent job opens a mission. Something other than the agent verifies it |
+| C1 | What "done" means | **Partly built.** The agent host computes the change and runs the tests itself. Kyber records a command as `succeeded` only once its own checks pass. The result of a merge or deployment is the host's word | Proposed: check a merge or deployment against GitHub from Aether. Missions inside Aether are still opened by nothing |
 | C2 | Session to mission link | A session record names no mission or objective | An optional mission reference in the next file format; the old format stays readable |
 | C3 | How far a session file is trusted | **Built.** An imported session is labelled reported, not verified. It never proves authority | Done |
 | C4 | Knowing recording works | **Built.** `recorder.py status` shows the last session, skips, failures and sessions never exported | Still open: Windows |
-| C5 | Who sees the operator agent's record | A session is visible only to the person who imported it | The operator agent's record goes to Kyber's audit trail. Personal sessions stay private |
-| C6 | How it earns more freedom | No rule | Per action type, from verified results, granted by the owner and withdrawn after one harmful action |
+| C5 | Who sees the operator agent's record | Kyber writes every request, decision and result of the platform agent to its audit ledger. A session imported into Aether is visible only to the person who imported it | Proposed: leave it so. The operator agent's record is Kyber's; personal sessions stay private |
+| C6 | How it earns more freedom | **Decided, not built.** The agent can earn the right to make a type of change without asking first. Any type can be earned except those in `never_allowed`. The owner decides when the proof is enough, case by case, with no fixed number | To build: a record of verified results per type of change, a grant that only the owner can give and can withdraw at any time, a message to the owner about every change made under it, and withdrawal after one harmful action. Until then A3 applies to everything |
 
 ### Left over from session import
 
 Needed before milestone 3.
 
-| # | Decision | Today | Recommendation |
+| # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
 | D1 | Names of connected tools | **Built.** Names from a known list are kept; the rest are `other` | Done |
 | D2 | Telling contributors | **Built.** A notice in the contributor guide and at session start, with the off switch | Done |
@@ -713,7 +720,7 @@ Needed before milestone 3.
 
 | Decision | Needed before |
 | --- | --- |
-| First outside partner and its task log | The live payment pilot |
+| First outside partner and its task log. This is a customer trying Aether, not the operator agent | The live payment pilot |
 
 ## Work-order register
 
