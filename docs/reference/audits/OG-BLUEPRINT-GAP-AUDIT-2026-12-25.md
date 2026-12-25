@@ -1,6 +1,11 @@
 ---
 title: Original audit blueprint, second gap pass (2026-12-25)
-status: working-record
+slug: audits/og-blueprint-gap-audit-2026-12-25
+section: operations
+visibility: I
+audience: [dev-senior, architect]
+status: stable
+since_version: 0.1.0
 ---
 
 # Original audit blueprint: second gap pass
@@ -43,8 +48,8 @@ activity. Done.
 
 | Item | Status |
 |---|---|
-| Agent geographic identity: execution region, network exit, authorized territory, recorded independently | **Not done**. The `agent_execution_region` role exists but nothing records it; an agent's own network place is dropped instead of being recorded as the agent's. No authorized-territory model exists. |
-| Risk interpretation table: an agent outside its authorized region is a policy violation; failover to an approved backup region is expected | **Not done**: needs authorized territories first. |
+| Agent geographic identity: execution region, network exit, authorized territory, recorded independently | **Partly** (`geo-p1`): deployments declare `authorized_execution_countries`. An agent's network place is still not stored as an `agent_execution_region` fact (the location authority's consent gate is per person). |
+| Risk interpretation table: an agent outside its authorized region is a policy violation; failover to an approved backup region is expected | **Done** (`geo-p1`): outside the declared territory the agent gets an inferred geographic signal; inside it (any declared backup country included), or undeclared, nothing is recorded. |
 | Explicit geographic evidence for agents (residence, observed presence, network egress, delegated agent region, `location_conflict`) | **Not done** (part of P1 alignment). |
 | Hierarchy: continent, subregion, county, and overlapping classes (cloud regions, economic regions, customer-defined) | Not done (P2) |
 | Rollout measurement: conflicting roles, regional count changes by role, geographic risk signals involving automation | Not done; needs production data. |
@@ -58,10 +63,15 @@ activity. Done.
 | Phase 4: require current authorization before consequential actions | **Not done**: eligibility checks slot states but not whether the acting agent's delegation is current. |
 | Phase 4: separate human activity from unattended automation | **Partly** (see issue 06) |
 
-## Still open from the first ledger
+## Geography P1, done on `geo-p1`
 
-- Geography P1: align surfaces on shared evidence; finish role separation;
-  combine place and time; check geographic risk against agents and delegation.
+- Geographic risk vs agents: agent territory signal (above).
+- Shared location evidence: `location_basis` on every geography surface;
+  cluster geography counts one place per member.
+- Kinds of where: six perspectives, per-perspective counts and filters.
+- Place and time: place-local activity bins, per event.
+
+## Still open from the first ledger
 - Geography P2: regional/economic/infrastructure/jurisdiction intelligence;
   movement patterns and regional baselines.
 - Measurement contract A (partly), B (observed vs inferred layers), C presets.
