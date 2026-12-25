@@ -193,19 +193,36 @@ async def get_timeline(
     composer: ProfileComposer = Depends(_get_composer),
     limit: int = Query(100, ge=1, le=1000),
     event_type: Optional[str] = Query(None),
+    automation: Optional[str] = Query(
+        None, description="human | automated | assisted | unknown | not_recorded",
+    ),
 ):
-    """Paginated event timeline for a user."""
+    """Paginated event timeline for a user, with who acted on each event.
+
+    ``actors`` counts the returned events by automation class
+    (``shared.activity.actor``); rows recorded before the actor block existed
+    count as ``not_recorded``. ``automation`` keeps only that class.
+    """
+    from shared.activity.actor import AUTOMATION_CLASSES, summarize_actors
+
     tenant = request.state.tenant
     tenant.require_permission("read")
+    if automation is not None and automation not in (*AUTOMATION_CLASSES, "not_recorded"):
+        raise BadRequestError("automation must be human, automated, assisted, unknown or not_recorded")
 
+    # The class is matched in the event query, before ``limit`` applies.
     events = await composer.get_timeline(
         user_id=user_id,
         tenant_id=tenant.tenant_id,
         limit=limit,
         event_type=event_type,
+        automation=automation,
     )
 
-    return APIResponse(data={"user_id": user_id, "events": events, "count": len(events)}).to_dict()
+    return APIResponse(data={
+        "user_id": user_id, "events": events, "count": len(events),
+        "actors": summarize_actors(events),
+    }).to_dict()
 
 
 # ── Graph ─────────────────────────────────────────────────────────────
@@ -1169,6 +1186,54 @@ async def get_temporal_heatmap(
     tenant.require_permission("read")
     _validate_window(window)
     return APIResponse(data=await intel.temporal_heatmap(user_id, tenant.tenant_id, window=window)).to_dict()
+
+
+@router.get("/{user_id}/timezone")
+async def get_subject_timezone(
+    user_id: str,
+    request: Request,
+    intel: IntelligenceAggregator = Depends(_get_intel_agg),
+):
+    """The person's timezone now: known, conflicted or unknown, with its evidence.
+
+    The one resolution that scheduling and agent action checks read
+    (``identity.profile.subject_timezone``). Only ``known`` may be used to
+    schedule anything for the person.
+    """
+    from identity.profile.subject_timezone import resolve_subject_timezone
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    resolution = await resolve_subject_timezone(tenant.tenant_id, user_id, analytics=intel._analytics_repo())
+    return APIResponse(data={"entity_id": user_id, **resolution}).to_dict()
+
+
+@router.get("/{user_id}/routine")
+async def get_subject_routine(
+    user_id: str,
+    request: Request,
+    intel: IntelligenceAggregator = Depends(_get_intel_agg),
+):
+    """The person's established local routine and whether recent activity left it.
+
+    Agent-performed events are left out (``identity.profile.session_activity``
+    ``routine_profile``). Without at least three baseline weeks the state is
+    ``insufficient_history``, never an empty routine.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from identity.profile.session_activity import ROUTINE_BASELINE_DAYS, read_entity_sessions, routine_profile
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    now = datetime.now(timezone.utc)
+    read = await read_entity_sessions(intel._analytics_repo(), tenant.tenant_id, user_id,
+                                      since=now - timedelta(days=ROUTINE_BASELINE_DAYS))
+    if not read.available:
+        return APIResponse(data={"entity_id": user_id, "state": "unavailable",
+                                 "reason": read.reason or "session_rollups_unavailable"}).to_dict()
+    return APIResponse(data={"entity_id": user_id, **routine_profile(read.rows, now=now),
+                             "complete": not read.truncated}).to_dict()
 
 
 @router.get("/{user_id}/social-intelligence")

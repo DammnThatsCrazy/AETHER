@@ -2504,8 +2504,8 @@ class _SessionStore(BaseRepository):
     def __init__(self) -> None:
         super().__init__("sessions")
 
-    @staticmethod
-    def _session_fields(event: dict) -> dict:
+    @classmethod
+    def _session_fields(cls, event: dict) -> dict:
         fields = {
             "tenant_id": event["tenant_id"],
             "session_id": event["session_id"],
@@ -2514,6 +2514,12 @@ class _SessionStore(BaseRepository):
         for key in ("user_id", "anonymous_id", "device_timezone"):
             if event.get(key):
                 fields[key] = event[key]
+        # The zone the person's own events reported. An agent acting in the
+        # session (validated or only claimed) moves ``device_timezone`` but
+        # never this one, so a person's timezone, heatmap and routine can read
+        # where they were.
+        if event.get("device_timezone") and cls._is_person_event(event):
+            fields["person_device_timezone"] = event["device_timezone"]
         # The session's latest platform and device, so a session list read
         # from rollups shows what an event-sampled one did.
         props = event.get("properties") if isinstance(event.get("properties"), dict) else {}
@@ -2527,9 +2533,36 @@ class _SessionStore(BaseRepository):
     def _view_increment(event: dict) -> int:
         return 1 if event.get("event_type") in ANALYTICS_VIEW_EVENT_TYPES else 0
 
+    @staticmethod
+    def _automated_increment(event: dict) -> int:
+        """1 when a validated agent performed the event (``shared.activity.actor``).
+
+        Sessions keep how many of their events automation performed, so a
+        person's activity patterns can leave the agent's work out.
+        """
+        actor = event.get("actor")
+        return 1 if isinstance(actor, dict) and actor.get("automation") == "automated" else 0
+
+    @staticmethod
+    def _unknown_actor_increment(event: dict) -> int:
+        """1 when the client claimed an agent the registry did not validate.
+
+        Such an event is neither verifiably the person's nor verifiably an
+        agent's, so it is counted apart and kept out of person-only evidence.
+        """
+        actor = event.get("actor")
+        return 1 if isinstance(actor, dict) and actor.get("automation") == "unknown" else 0
+
+    @classmethod
+    def _is_person_event(cls, event: dict) -> bool:
+        return not (cls._automated_increment(event) or cls._unknown_actor_increment(event))
+
     def advance_in_memory(self, record_id: str, event: dict, now: str) -> None:
         seen_at = event.get("occurred_at") or canonical_utc_timestamp(now)
         views = self._view_increment(event)
+        automated = self._automated_increment(event)
+        unknown = self._unknown_actor_increment(event)
+        person = not (automated or unknown)
         existing = self._store.get(record_id)
         if existing is None:
             self._store[record_id] = {
@@ -2537,8 +2570,12 @@ class _SessionStore(BaseRepository):
                 "record_type": ANALYTICS_SESSION_RECORD_TYPE,
                 "id": record_id,
                 "first_seen_at": seen_at,
+                "person_first_seen_at": seen_at if person else None,
+                "person_last_seen_at": seen_at if person else None,
                 "last_seen_at": seen_at,
                 "event_count": 1,
+                "automated_event_count": automated,
+                "unknown_actor_event_count": unknown,
                 "page_views": views,
                 "created_at": now,
                 "updated_at": now,
@@ -2546,8 +2583,13 @@ class _SessionStore(BaseRepository):
             return
         existing.update(self._session_fields(event))
         existing["first_seen_at"] = min(existing.get("first_seen_at") or seen_at, seen_at)
+        if person:
+            existing["person_first_seen_at"] = min(existing.get("person_first_seen_at") or seen_at, seen_at)
+            existing["person_last_seen_at"] = max(existing.get("person_last_seen_at") or seen_at, seen_at)
         existing["last_seen_at"] = max(existing.get("last_seen_at") or seen_at, seen_at)
         existing["event_count"] = int(existing.get("event_count") or 0) + 1
+        existing["automated_event_count"] = int(existing.get("automated_event_count") or 0) + automated
+        existing["unknown_actor_event_count"] = int(existing.get("unknown_actor_event_count") or 0) + unknown
         existing["page_views"] = int(existing.get("page_views") or 0) + views
         existing["updated_at"] = now
 
@@ -2562,14 +2604,21 @@ class _SessionStore(BaseRepository):
         """
         seen_at = event.get("occurred_at") or canonical_utc_timestamp(now)
         views = self._view_increment(event)
+        automated = self._automated_increment(event)
+        unknown = self._unknown_actor_increment(event)
+        person = not (automated or unknown)
         fields = self._session_fields(event)
         initial = {
             **fields,
             "record_type": ANALYTICS_SESSION_RECORD_TYPE,
             "id": record_id,
             "first_seen_at": seen_at,
+            "person_first_seen_at": seen_at if person else None,
+            "person_last_seen_at": seen_at if person else None,
             "last_seen_at": seen_at,
             "event_count": 1,
+            "automated_event_count": automated,
+            "unknown_actor_event_count": unknown,
             "page_views": views,
             "created_at": now,
             "updated_at": now,
@@ -2584,6 +2633,16 @@ class _SessionStore(BaseRepository):
                         'last_seen_at', GREATEST(s.data->>'last_seen_at', $5::text),
                         'event_count', COALESCE((s.data->>'event_count')::bigint, 0) + 1,
                         'page_views', COALESCE((s.data->>'page_views')::bigint, 0) + $7::bigint,
+                        'automated_event_count',
+                            COALESCE((s.data->>'automated_event_count')::bigint, 0) + $8::bigint,
+                        'unknown_actor_event_count',
+                            COALESCE((s.data->>'unknown_actor_event_count')::bigint, 0) + $9::bigint,
+                        'person_first_seen_at', CASE WHEN $8::bigint + $9::bigint = 0
+                            THEN LEAST(s.data->>'person_first_seen_at', $5::text)
+                            ELSE s.data->>'person_first_seen_at' END,
+                        'person_last_seen_at', CASE WHEN $8::bigint + $9::bigint = 0
+                            THEN GREATEST(s.data->>'person_last_seen_at', $5::text)
+                            ELSE s.data->>'person_last_seen_at' END,
                         'updated_at', $6::text
                     ),
                     updated_at = NOW()
@@ -2595,6 +2654,8 @@ class _SessionStore(BaseRepository):
             seen_at,
             now,
             views,
+            automated,
+            unknown,
         )
 
     async def list_for_tenant(

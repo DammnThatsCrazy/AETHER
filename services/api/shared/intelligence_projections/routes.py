@@ -11,7 +11,7 @@ or unclassified catalog authorities fail closed before any provider reads.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -142,6 +142,14 @@ async def post_experience360_frame(
     return frame.model_dump(mode="json", exclude_none=True)
 
 
+class Experience360ActionActor(BaseModel):
+    """Who would act: a human operator, or an agent acting for a principal."""
+
+    kind: Literal["human", "agent"] = "human"
+    entityId: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    principalEntityId: Optional[str] = Field(default=None, min_length=1, max_length=256)
+
+
 class Experience360EligibilityBody(Experience360FrameBody):
     """A frame request plus the action an agent intends to take with it."""
 
@@ -150,6 +158,7 @@ class Experience360EligibilityBody(Experience360FrameBody):
     actionSlotIds: Optional[list[Annotated[str, Field(min_length=1, max_length=128)]]] = Field(
         default=None, max_length=_MAX_LENS_IDS * 8
     )
+    actor: Optional[Experience360ActionActor] = None
 
 
 @router.post(
@@ -175,10 +184,52 @@ async def post_experience360_frame_eligibility(
         if set(body.actionSlotIds) - known:
             raise HTTPException(status_code=422, detail="action names an unknown 360 slot")
     frame = await _compose_governed_frame(body, request)
-    return evaluate_action_eligibility(
+    from shared.intelligence_projections.action_requirements import ACTION_PRESETS
+
+    # A known action's own classification is the floor: a caller may treat an
+    # action as consequential, never relax one the preset calls consequential
+    # (outreach without consent must not read as eligible).
+    preset = ACTION_PRESETS.get(str(body.action)) or {}
+    consequential = bool(body.consequential) or bool(preset.get("consequential"))
+    decision = evaluate_action_eligibility(
         frame, action=body.action, required_slot_ids=body.actionSlotIds,
-        consequential=body.consequential,
+        consequential=consequential,
     )
+    if consequential and not body.consequential:
+        decision["consequential_source"] = "action_preset"
+    # Usable data is not enough: the action's own prerequisites (timezone,
+    # consent, the principal's delegation in force now) are checked too.
+    from shared.intelligence_projections.action_requirements import (
+        ActionActor,
+        evaluate_action_requirements,
+    )
+
+    # The prerequisites read the subject's timezone, consent, activity and
+    # delegations, so they are read only when the frame's own read was allowed:
+    # a suppressed or policy-denied frame must not leak them through
+    # ``requirements``.
+    from shared.intelligence_projections.action_eligibility import _field
+
+    frame_policy = _field(_field(frame, "policyDisposition") or {}, "state")
+    denied_slots = [sid for sid, entry in (decision.get("slots") or {}).items()
+                    if isinstance(entry, dict) and entry.get("use") == "do_not_use"]
+    if _field(frame, "state") == "suppressed" or frame_policy != "allowed" or denied_slots:
+        requirements = {
+            "preset": None, "evaluated": False, "met": False, "unmet": [], "requirements": [],
+            "reason": "frame_read_not_allowed",
+        }
+    else:
+        actor = body.actor or Experience360ActionActor()
+        requirements = await evaluate_action_requirements(
+            tenant_id=_tenant_id_for_read(request), subject_id=str(body.subject.id), action=body.action,
+            subject_kind=str(body.subject.kind),
+            actor=ActionActor(kind=actor.kind, entity_id=actor.entityId, principal_entity_id=actor.principalEntityId),
+        )
+        requirements["evaluated"] = True
+    decision["requirements"] = requirements
+    if consequential and not requirements["met"]:
+        decision["eligible"] = False
+    return decision
 
 
 async def _compose_governed_frame(body: Experience360FrameBody, request: Request) -> Any:

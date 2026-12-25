@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:38b3597e6b48f5b72bb2abf222b001ec556dd64517fee96d0584bf3a30b77c71"
+  "apps/aether-web/": "sha256:47cc567d4da844d7729b5cf87d9d166c81cd0a65bc29a19366631610a196e839"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:de3b403342ccb428d7996595761e5fd40472fef9f57fa1b8f0c6f2c5d4e60870"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -69,7 +69,13 @@ Agent 360's external-agent panels read tenant deployment/run evidence and a
 separately source-labelled public marketplace catalog from backend routes. The
 deployment view exposes explicit identity-binding status, and lists the
 deployment's authorized execution countries from the backend record, or "Not
-declared: execution place is not judged" when there are none. Run evidence presents
+declared: execution place is not judged" when there are none. It lists the
+authorized operating hours the same way ("Not declared: execution time is not
+judged"). The decision intelligence investigation renders a
+recommendation's lineage from the backend as sent: each stage keeps its
+observed, resolved, inferred, authorized or measured claim, an empty layer is
+shown as empty, a partial read is labelled partial, and a failed read is
+"Lineage unavailable", never an empty chain. Run evidence presents
 economic matches, canonical delegation resolution, event-time grant evaluation,
 and occurrence as separate states; source assertions are labelled, and an
 external action remains unverified without a server-owned receipt. The catalog

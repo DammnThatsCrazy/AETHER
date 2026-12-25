@@ -46,13 +46,13 @@ ADDRESS_ROLES = frozenset({"billing_address", "shipping_address", "declared_addr
 
 def _fact(tenant_id: str, subject_id: str, role: str, coarse: dict, *, provider: str,
           observed_at: Any = None, source_record_id: Optional[str] = None,
-          evidence: Optional[list[str]] = None) -> Optional[LocationFact]:
+          evidence: Optional[list[str]] = None, subject_type: str = "entity") -> Optional[LocationFact]:
     region = finest_region(coarse.get("country"), coarse.get("region"), coarse.get("city"))
     if region is None:
         return None
     precision = {"country": "country", "admin_region": "region", "city": "city"}[region.region_type]
     return LocationFact(
-        location_id="pending", tenant_id=tenant_id, subject_type="entity", subject_id=subject_id,
+        location_id="pending", tenant_id=tenant_id, subject_type=subject_type, subject_id=subject_id,
         role=role, precision_class=precision, region_type=region.region_type, region=region,
         observed_at=observed_at, valid_from=observed_at, provider=provider,
         source_observation_id=source_record_id, evidence_refs=list(evidence or []),
@@ -75,29 +75,51 @@ class _RecentSeen:
     """
 
     def __init__(self, size: int = 50_000, ttl: float = 3600.0) -> None:
-        self._data: OrderedDict[tuple, tuple[tuple, float]] = OrderedDict()
+        self._data: OrderedDict[tuple, tuple[tuple, float, Optional[str]]] = OrderedDict()
         self._size, self._ttl = size, ttl
 
     def seen(self, key: tuple) -> bool:
+        return self.seen_location(key) is not False
+
+    def seen_location(self, key: tuple) -> "Optional[str] | bool":
+        """``False`` when ``key`` is not the subject's fresh last place; else
+        the stored fact's ``location_id`` (``None`` if it was not given)."""
         subject, place = key[:2], key[2:]
         entry = self._data.get(subject)
         if entry is not None and entry[0] == place and time.monotonic() - entry[1] < self._ttl:
             self._data.move_to_end(subject)
-            return True
+            return entry[2]
         return False
 
-    def mark(self, key: tuple) -> None:
+    def mark(self, key: tuple, location_id: Optional[str] = None) -> None:
         """Remember ``key`` only once its place is stored, so an event that
         arrived before its person resolved (or was refused) does not hide the
         same place on the person's next event."""
         subject, place = key[:2], key[2:]
-        self._data[subject] = (place, time.monotonic())
+        self._data[subject] = (place, time.monotonic(), location_id)
         self._data.move_to_end(subject)
         while len(self._data) > self._size:
             self._data.popitem(last=False)
 
 
 _recent = _RecentSeen()
+
+
+async def _link_suppressed_observation(tenant_id: str, location_id: Any, event_id: Any) -> None:
+    """A suppressed repeat still happened at the stored place: link its event.
+
+    One row update (``observation_ids``), with no re-projection, so lineage
+    can find where this event happened. Best-effort: a failure loses only
+    the link, never the event.
+    """
+    if not (isinstance(location_id, str) and location_id and isinstance(event_id, str) and event_id):
+        return
+    try:
+        from graph.geo.location_facts import LocationFactRepository
+
+        await LocationFactRepository().link_observation(location_id, event_id, tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001
+        metrics.increment("location_observation_link_failed_total")
 
 
 def _acting_agent(payload: dict) -> Optional[str]:
@@ -131,7 +153,8 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         metrics.increment("location_network_egress_skipped_total", labels={"reason": "agent_actor"})
         return None
     key = (tenant_id, user_id, coarse["country"], coarse["region"], coarse["city"])
-    if _recent.seen(key):
+    if (stored := _recent.seen_location(key)) is not False:
+        await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
         return None
     from identity.identity.profile_identity import canonical_entity_for_sdk_user
 
@@ -157,7 +180,7 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         if not getattr(outcome, "superseded_by", None):
             # A late observation is kept only as history: the current place is
             # unchanged, so it must not stand in the cache as the last place.
-            _recent.mark(key)
+            _recent.mark(key, getattr(outcome, "location_id", None))
         # The same server lookup can carry a datacenter indicator: once the
         # place is recorded under the tenant's policy and the person's consent,
         # that indicator becomes the person's geographic risk, citing this event.
@@ -368,6 +391,72 @@ def _parse_instant(value: Any) -> Optional[datetime]:
     return parsed if parsed.tzinfo is not None else None
 
 
+AGENT_EXECUTION_NORMALIZATION_VERSION = "agent_execution_region_fact.v1"
+
+
+async def record_agent_execution_region(payload: dict, tenant_id: str) -> Optional[LocationRecordOutcome]:
+    """A registered agent's network place, as its own ``agent_execution_region`` fact.
+
+    Only the server-validated deployment marker counts, only a ready network
+    lookup names the place, and the tenant must enable the
+    ``agent_execution`` source. The fact is keyed by the agent, never the
+    person it acted for.
+    """
+    from graph.geo.location_policy import SOURCE_AGENT_EXECUTION
+
+    marker = payload.get("validated_agent_deployment")
+    context = payload.get("server_context")
+    if not isinstance(marker, dict) or not isinstance(context, dict):
+        return None
+    agent_id, deployment_id = marker.get("agent_id"), marker.get("deployment_id")
+    if not (isinstance(agent_id, str) and agent_id and isinstance(deployment_id, str) and deployment_id):
+        return None
+    if context.get("enrichment_state") not in (None, "ready"):
+        return None
+    coarse = coarse_address({"country": context.get("country_code"),
+                             "region": context.get("region_code"), "city": context.get("city")})
+    if coarse is None:
+        return None
+    policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
+    if SOURCE_AGENT_EXECUTION not in policy.enabled_sources:
+        return None
+    # The fact belongs to the canonical Agent the deployment is bound to in its
+    # source namespace (the identity Geographic360, Agent360 and Risk360 read),
+    # not to the external reference two namespaces may share. Unbound, the
+    # reference is the only identity; bound two ways or unreadable, nothing is
+    # recorded rather than guessed.
+    from intelligence.risk360.assessment_producer import canonical_agent_subject
+
+    agent_id = await canonical_agent_subject(tenant_id, marker)
+    if agent_id is None:
+        metrics.increment("location_agent_execution_skipped_total", labels={"reason": "agent_identity_unresolved"})
+        return None
+    # The subject is ``key[:2]``: each agent is its own subject (and never
+    # collides with a person id), so agents interleaving in one tenant do not
+    # reset one another's last place.
+    key = (tenant_id, ("agent", agent_id), coarse["country"], coarse["region"], coarse["city"])
+    if (stored := _recent.seen_location(key)) is not False:
+        await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
+        return None
+    event_id = payload.get("event_id")
+    fact = _fact(tenant_id, agent_id, "agent_execution_region", coarse,
+                 provider=str(context.get("provider") or "network_geo"),
+                 observed_at=payload.get("timestamp") or payload.get("received_at"),
+                 source_record_id=event_id, subject_type="agent",
+                 evidence=[f"agent_deployment:{deployment_id}"])
+    if fact is None:
+        return None
+    fact = fact.model_copy(update={
+        "normalization_version": AGENT_EXECUTION_NORMALIZATION_VERSION,
+        "raw_record_ref": f"sdk_event:{event_id}" if isinstance(event_id, str) and event_id else None,
+    })
+    outcome = await record_location_fact(fact, source=SOURCE_AGENT_EXECUTION,
+                                         agent_deployment_id=deployment_id)
+    if outcome is not None and outcome.recorded and not getattr(outcome, "superseded_by", None):
+        _recent.mark(key, getattr(outcome, "location_id", None))
+    return outcome
+
+
 async def location_fact_recorder(event: Any) -> None:
     """Stream consumer: SDK events -> network egress location facts (best-effort)."""
     payload = getattr(event, "payload", None) or {}
@@ -385,6 +474,14 @@ async def location_fact_recorder(event: Any) -> None:
         from intelligence.risk360.assessment_producer import assess_agent_execution_territory
 
         await assess_agent_execution_territory(tenant_id=tenant_id, payload=payload)
+        try:
+            await record_agent_execution_region(payload, tenant_id)
+        except Exception as exc:  # noqa: BLE001 - location never fails ingestion
+            logger.warning("agent execution region recording failed: %s", type(exc).__name__)
+        # And its execution time against the deployment's declared hours.
+        from intelligence.risk360.assessment_producer import assess_agent_operating_window
+
+        await assess_agent_operating_window(tenant_id=tenant_id, payload=payload)
 
 
 # ── Commerce and declared addresses ─────────────────────────────────────────
@@ -487,6 +584,7 @@ async def record_capsule_observation(observation: Any, *, tenant_id: str, entity
 __all__ = [
     "coarse_address",
     "location_fact_recorder",
+    "record_agent_execution_region",
     "record_address",
     "record_capsule_observation",
     "record_commerce_order_addresses",

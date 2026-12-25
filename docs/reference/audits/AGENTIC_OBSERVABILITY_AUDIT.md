@@ -35,7 +35,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
-  "services/api/actions/agent/": "sha256:e85b3758aa231c4fe8e1a5bfe797942c4db8fefa6ff5031a3e54937df07b4d87"
+  "services/api/actions/agent/": "sha256:697eab177ed218a66d3aaef55aeb4d330bc7cb9f83e7bb225def77489dd7c7f1"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -54,11 +54,11 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:42de8020a4ce70f45878db4dc885224d6ed99534eb36239d2d9b8c44761611d8"
+  "services/api/intelligence/risk360/": "sha256:30aef2862f8d77e0da5f388f0d09644ba54182ade5e8ba435ba172d2f66f09ee"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/repositories/repos.py": "sha256:ea5acc7b15e3290fa14d0e3235e07daddc6e2d59aa9adc6d8628d732e1c88013"
+  "services/api/repositories/repos.py": "sha256:9a0e116f1708a4fa6a598133e94fcb046c69d9b05cb22dfe935c61766a65acd6"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:69f2e8d8709e7877d1bab9c06a32933dc1daa3782860e695379618a22fcb19c1"
@@ -853,7 +853,15 @@ agent's own network place is compared with its deployment's declared
 recorded (an authorized agent in a datacenter is expected); outside it, the
 agent gets an inferred `geographic` RiskSignal (`geo.agent_execution_territory`,
 unscored) citing the event and the deployment: a possible policy breach, not a
-compromise.
+compromise. The event's time is compared with the deployment's
+`authorized_operating_window` in the window's own zone; outside it the agent
+gets an inferred `agentic` RiskSignal (`agent.operating_window`), since a
+backlog or a manual run can explain it. Both signals belong to the canonical
+Agent the deployment is bound to in its source namespace, so they reach that
+agent's Risk360 view. With the tenant's `agent_execution`
+location source enabled, the agent's place is stored as its own
+`agent_execution_region` fact. Every analytics event also carries an actor
+block, so automation is separated from the person's own activity.
 
 A reported chargeback is also recorded on each persisted catalog product its
 purchase named, as observed, unscored `payment` risk on `product:<id>`

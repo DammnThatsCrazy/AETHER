@@ -706,6 +706,11 @@ async def validate_event(
                 "deployment_id": str(deployment_id),
                 "agent_id": deployment_record.get("agent_id"),
             }
+            namespace = deployment_record.get("agent_source_namespace")
+            if isinstance(namespace, str) and namespace.strip():
+                # The namespace that, with ``agent_id``, keys the deployment's
+                # canonical-agent binding, so producers can resolve it.
+                normalized["validated_agent_deployment"]["agent_source_namespace"] = namespace.strip().lower()
             territory = deployment_record.get("authorized_execution_countries")
             if isinstance(territory, list) and territory:
                 # The registry's declared territory, so the agent's network
@@ -713,6 +718,9 @@ async def validate_event(
                 normalized["validated_agent_deployment"]["authorized_execution_countries"] = [
                     str(code) for code in territory
                 ]
+            window = deployment_record.get("authorized_operating_window")
+            if isinstance(window, dict) and window:
+                normalized["validated_agent_deployment"]["authorized_operating_window"] = window
             # Added only when a signature verifies against the registered key,
             # so a client cannot claim attestation by setting a field.
             if _event_is_attested(sdk_event, deployment_ctx, deployment_record):

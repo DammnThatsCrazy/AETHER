@@ -84,6 +84,13 @@ export interface AgentMarketplaceOrigin {
  * neither identifies a human by itself and neither is a merge-eligible
  * identity signal.
  */
+export type AgentOperatingWindowDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export interface AgentOperatingWindow {
+  timezone: string;
+  ranges: { days: AgentOperatingWindowDay[]; start: string; end: string }[];
+}
+
 export interface AgentDeploymentContext {
   deploymentId: string;
   agentId: string;
@@ -215,6 +222,12 @@ export interface AgentDeployment extends AgentDeploymentHealth {
    * no territory declared, so an execution place is unknown, never a violation.
    */
   authorizedExecutionCountries?: string[];
+  /**
+   * Weekly hours this deployment is expected to run, in one IANA zone. Absent:
+   * execution time is not judged. A range whose end is at or before its start
+   * crosses midnight and belongs to its start day.
+   */
+  authorizedOperatingWindow?: AgentOperatingWindow;
   /** Optional source lineage, immutable after deployment creation. */
   marketplaceOrigin?: AgentMarketplaceOrigin;
   /** Present on deployment-create responses when an origin was supplied. */

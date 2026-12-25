@@ -74,7 +74,9 @@ every location change.
   place (A, B, A) is written. An event an agent sent for the person (top-level
   `agent_id` or a validated agent deployment) is not written as the person's
   network place and raises no datacenter risk against them: it is the agent's
-  infrastructure.
+  infrastructure. The agent-execution producer applies the same rule per agent:
+  each agent is its own subject in that memory, so agents interleaving in one
+  tenant do not reset one another's last place.
 - A repeat of the same place refreshes the store row and writes nothing to the
   graph, once its edges were written (`graph_projected_at` on the row). If an
   earlier attempt failed after the store write, the repeat finishes the
@@ -98,7 +100,16 @@ last seen for egress, presence and execution region, and 365 days otherwise.
 
 `location_facts` rows are upserted in place by a deterministic `location_id`
 (tenant, subject, role, place), never delete-then-insert. `first_recorded_at`
-survives every refresh. A DSR erasure soft-revokes the rows, and the identity
+survives every refresh. A refresh replaces `source_observation_id` with the
+newer event and appends it to `observation_ids` (the last 500, newest last),
+so `facts_for_observation(tenant, event_id)` still finds the place an earlier
+event was recorded into; it returns active and superseded rows, never revoked
+ones. A repeat from the same place within the producer's one-hour dedup is
+not re-projected, but its event is still appended to the stored row's
+`observation_ids` (`link_observation`), so it too finds the place. That is one
+conditional write of `observation_ids` alone, guarded on the tenant and the
+active lifecycle at write time, so it never restores a row a DSR erasure
+revoked meanwhile. A DSR erasure soft-revokes the rows, and the identity
 plane revokes the subject's location edges with reason `dsr_erasure`.
 
 ## Reads

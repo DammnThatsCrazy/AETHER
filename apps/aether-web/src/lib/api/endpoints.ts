@@ -23,6 +23,7 @@ import {
   tenantIntegrationResponseSchema,
   tenantIntegrationsResponseSchema,
 } from '@aether-app/features/integrations/types';
+import { recommendationLineageSchema } from '@aether-app/features/intelligence/lineage-types';
 import type {
   SessionsResponse, DevicesResponse, JourneysResponse, WalletsResponse,
   RelationshipsResponse, DelegationsResponse,
@@ -1286,6 +1287,10 @@ export const api = {
 
     recommendationInvestigation: (recommendationId: string) =>
       restClient.get(`/v1/intelligence/recommendations/${recommendationId}/investigation`, wrap(unknownSchema)).then(r => r.data),
+
+    /** The loop as layered stages: observed, resolved, inferred, recommended, authorized, measured. */
+    recommendationLineage: (recommendationId: string) =>
+      restClient.get(`/v1/intelligence/recommendations/${recommendationId}/lineage`, wrap(recommendationLineageSchema)).then(r => r.data),
 
     /** Record the tenant's explicit proposal decision; this does not execute an action. */
     recordDecision: (recommendationId: string, payload: {

@@ -147,6 +147,8 @@ class AIOutcomeEfficiencyRecommendationFamily(BaseRecommendationFamily):
                 source_id=f"ai_efficiency:{detector}",
                 summary=summary[:500],
                 weight=0.25,
+                # A detector's candidate with estimated savings, not billed truth.
+                claim="inferred",
                 tenant_id=context.tenant_id,
             ))
         return evidence

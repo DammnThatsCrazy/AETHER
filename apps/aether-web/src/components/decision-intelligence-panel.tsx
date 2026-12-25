@@ -6,6 +6,7 @@ import { useRecommendationInvestigation, useRecommendations, usePlaybooks } from
 import { hasDecisionApprovalPermission } from '@aether-app/features/intelligence/decision-permissions';
 import { useAuth } from '@aether-app/features/auth';
 import { api } from '@aether-app/lib/api/endpoints';
+import { RecommendationLineagePanel } from '@aether-app/components/recommendation-lineage';
 
 const FAMILIES = [
   'all', 'retention', 'expansion', 'fraud_review', 'attribution_optimization',
@@ -227,6 +228,10 @@ function InvestigationModal({ recommendationId, onClose }: { readonly recommenda
         <InvestigationSection title="Governance flags" items={governance.map(String)} />
         <InvestigationSection title="Decision history" items={decisions.map((item) => text(asRecord(item).decision_status))} />
         <InvestigationSection title="Outcome history" items={outcomes.map((item) => `${text(asRecord(item).label)} · ${text(asRecord(item).value)}`)} />
+        <div>
+          <h3 className="text-xs font-medium uppercase tracking-wide text-text-secondary">Lineage: observed to measured</h3>
+          <div className="mt-2"><RecommendationLineagePanel recommendationId={recommendationId} /></div>
+        </div>
       </ModalBody>
     </Modal>
   );

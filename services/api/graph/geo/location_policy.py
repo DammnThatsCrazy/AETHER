@@ -29,16 +29,20 @@ from pydantic import BaseModel, Field
 from repositories.repos import BaseRepository
 from shared.geo.models import LocationFact
 
-# The four producers allowed to write location facts.
+# The producers allowed to write location facts. ``agent_execution`` writes
+# only agent subjects (a registered deployment's network place), never a
+# person's location.
 SOURCE_NETWORK_EGRESS = "network_egress"
 SOURCE_COMMERCE_ADDRESS = "commerce_address"
 SOURCE_CONTEXT_CAPSULE = "context_capsule"
 SOURCE_DECLARED_ADDRESS = "declared_address"
+SOURCE_AGENT_EXECUTION = "agent_execution"
 LOCATION_SOURCES: tuple[str, ...] = (
     SOURCE_NETWORK_EGRESS,
     SOURCE_COMMERCE_ADDRESS,
     SOURCE_CONTEXT_CAPSULE,
     SOURCE_DECLARED_ADDRESS,
+    SOURCE_AGENT_EXECUTION,
 )
 
 LOCATION_CONSENT_PURPOSE = "location"

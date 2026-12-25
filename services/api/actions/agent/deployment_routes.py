@@ -123,8 +123,13 @@ class DeploymentCreate(BaseModel):
     required_consent_purposes: list[str] = Field(default_factory=list)
     capability_scopes: list[str] = Field(default_factory=list)
     authorized_execution_countries: list[str] = Field(default_factory=list)
+    authorized_operating_window: Optional[dict[str, Any]] = None
     marketplace_origin: Optional[AgentMarketplaceOrigin] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+#: PATCH fields a caller may clear with an explicit ``null``.
+CLEARABLE_PATCH_FIELDS: tuple[str, ...] = ("authorized_operating_window",)
 
 
 class DeploymentPatch(BaseModel):
@@ -136,6 +141,7 @@ class DeploymentPatch(BaseModel):
     required_consent_purposes: Optional[list[str]] = None
     capability_scopes: Optional[list[str]] = None
     authorized_execution_countries: Optional[list[str]] = None
+    authorized_operating_window: Optional[dict[str, Any]] = None
     consent_mode: Optional[str] = None
 
 
@@ -530,6 +536,11 @@ async def patch_deployment(deployment_id: str, body: DeploymentPatch, request: R
             request, str(existing.get("agent_id")), body.attestation_public_key, deployment_id,
         )
     changes = body.model_dump(exclude_none=True)
+    # Fields whose absence is itself a supported state: an explicit null
+    # clears them (an operating window returns to undeclared).
+    for field in CLEARABLE_PATCH_FIELDS:
+        if field in body.model_fields_set and getattr(body, field) is None:
+            changes[field] = None
     if not changes:
         raise BadRequestError("No updatable fields provided")
     record = await _repo().update(
