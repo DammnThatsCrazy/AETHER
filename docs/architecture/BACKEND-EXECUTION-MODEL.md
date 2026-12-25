@@ -186,6 +186,25 @@ is metered and leaves the canonical Bronze/outbox evidence available for a
 provider-aware authority/projector path. A relay publish does not itself
 create order, payment, or graph truth.
 
+### Which records take this path
+
+Not every record is a raw event. Each way in has one durable record of its own,
+and nothing writes the same record to two of them.
+
+| Way in | Its durable record | Handed on by the relay | Made from it | Sent again |
+|---|---|---|---|---|
+| SDK events, `POST /v1/batch` | `bronze_sdk_events` | Yes | Silver facts, sessions, identity | Counted under `duplicates` |
+| A provider's order or payment, by webhook or by sync | Its raw provider record, then `bronze_sdk_events` | Yes | A revenue fact and the order's payment ledger | Not accepted twice |
+| An origin record, `POST /v1/observability/agent/origins/records` | `agent_origin_records` | No | One correlation observation | `duplicate: true`, same observation ID |
+| A record from another system, `POST /v1/observability/agent/correlation/observations/{provider}/{kind}` | `agent_correlation_observations` | No | Links to other observations | `duplicate: true` on each |
+| An imported agent session, `POST /v1/agent-sessions` | `agent_session_records` | No | Nothing: it is read as it is, by its own person | `unchanged` |
+
+A fact, an observation and a link each keep the ID of the record they came
+from, so an answer can always name its evidence.
+`tests/unit/experience360/test_seeded_ways_in_journey.py` sends one record down
+each path twice, has the relay deliver its stored events once more, and checks
+every step.
+
 Tuning env vars: `OUTBOX_RELAY_BATCH_SIZE` (100),
 `OUTBOX_RELAY_POLL_INTERVAL_S` (2), `OUTBOX_RELAY_LEASE_SECONDS` (60),
 `OUTBOX_RELAY_MAX_ATTEMPTS` (8) — all on `settings.ingestion_v2`.

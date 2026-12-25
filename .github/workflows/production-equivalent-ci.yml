@@ -222,6 +222,7 @@ jobs:
           python -m pytest -v -n0
           tests/repositories/test_on_conflict_targets_postgres.py
           tests/repositories/test_delegations_table_migration.py
+          tests/repositories/test_upgrade_from_deployed_baselines.py
           tests/social/test_content_evidence.py
           tests/agent_correlation/test_batched_reads_postgres.py
           tests/agent_correlation/test_work_lookup_postgres.py
