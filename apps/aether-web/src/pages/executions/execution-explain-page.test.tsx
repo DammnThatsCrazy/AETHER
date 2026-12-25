@@ -9,6 +9,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "@aether/ui";
 import { ExecutionExplainPage } from "./execution-explain-page";
 
+vi.mock("@aether/ui", async () => ({
+  ...await vi.importActual<typeof import("@aether/ui")>("@aether/ui"),
+  useCapabilities: () => ({ capabilities: { feature_flags: {} }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
+
 const state = vi.hoisted(() => ({
   result: { data: undefined as unknown, isLoading: false, error: null as unknown },
   calls: [] as Array<[string | undefined, string | undefined]>,

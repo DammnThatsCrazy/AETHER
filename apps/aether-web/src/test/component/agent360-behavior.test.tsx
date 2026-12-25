@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { ThemeProvider } from '@aether/ui';
-import { AgentBehaviorPanel } from '@aether-app/features/agent360';
+import { AgentBehaviorPanel, RunDecisions } from '@aether-app/features/agent360';
 
 const state = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
 vi.mock('@aether/ui', async () => ({
@@ -133,5 +133,31 @@ describe('Agent 360 behavior panel', () => {
     expect(screen.getByText('A person changed this decision (corrected amount). Outcome: agent execution succeeded.')).toBeInTheDocument();
     expect(screen.getByText('A person changed this decision. Outcome unconfirmed.')).toBeInTheDocument();
     expect(screen.getByText('A person changed this decision (rejected). Reported outcomes disagree.')).toBeInTheDocument();
+  });
+
+  describe('the decisions of one run', () => {
+    const show = (agent: string, run: string) => render(
+      <ThemeProvider><MemoryRouter><GraphContextProvider scope={{ tenant_id: 'tenant-a', workspace_id: 'w', environment_id: 'production' }}><RunDecisions agentRef={agent} run={run} /></GraphContextProvider></MemoryRouter></ThemeProvider>);
+
+    it('links each decision of this run, and only of this run, to why it was made', async () => {
+      state.flags = { choice360_enabled: true };
+      show('shared-agent', 'run-sam');
+      const link = await screen.findByRole('link', { name: 'd-1' });
+      expect(link).toHaveAttribute('href', '/choice360/d-1?agent=shared-agent&run=run-sam');
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+    });
+
+    it('does not say a run made no decision when only recent activity was read', async () => {
+      state.flags = { choice360_enabled: true };
+      show('agent-demo', 'run-old');
+      expect(await screen.findByText(/older decisions are not shown/i)).toBeInTheDocument();
+      expect(screen.queryByText(/no decision was reported/i)).toBeNull();
+    });
+
+    it('shows nothing where Choice 360 is off', () => {
+      state.flags = {};
+      const { container } = show('shared-agent', 'run-sam');
+      expect(container.textContent).toBe('');
+    });
   });
 });

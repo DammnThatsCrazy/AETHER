@@ -45,7 +45,6 @@ export type OptionRow = Market['options'][number];
 export type Ground = Market['empty_ground'];
 export type SessionGhosts = z.infer<typeof sessionsSchema>;
 
-/** Ghost Market, for one option when one is given. */
 /** Ghost Market, for one option when one is given, for the same agent and period as `within`. */
 export function ghostsOf(option?: string, within?: URLSearchParams): string {
   const query = new URLSearchParams({ view: 'ghosts', ...(option ? { option } : {}) });
