@@ -1159,3 +1159,37 @@ async def test_complete_normalization_lineage_is_available(lineage, state, reaso
     assert sections["normalization"].content == normalization
     claim = next(c for c in result.claims if c.id == "normalization.location_fact_lineage")
     assert ("remain partial" in claim.claims[0]) is (state != "available")
+
+
+@pytest.mark.asyncio
+async def test_activity_density_reads_place_local_bins_without_degrading():
+    utc_row = {
+        "id": "gold-activity-utc", "tenant_id": TENANT, "entity_id": "ent-portland",
+        "metric_name": "location_activity:loc-primary:monday:14",
+        "value": {"location_id": "loc-primary", "day_of_week": "monday", "hour_utc": 14, "activity_count": 7},
+        "materialized_at": T_RECENT,
+    }
+    local_row = {
+        "id": "gold-activity-local", "tenant_id": TENANT, "entity_id": "ent-portland",
+        "metric_name": "location_activity_local:loc-primary:America/Los_Angeles:monday:06",
+        "value": {"location_id": "loc-primary", "local_timezone": "America/Los_Angeles",
+                  "day_of_week_local": "monday", "hour_local": 6, "activity_count": 7},
+        "materialized_at": T_RECENT,
+    }
+    provider = Geographic360Provider(
+        reader=_FakeGeoReader({
+            ("entity", "ent-portland"): _view("entity", "ent-portland", _posture(facts=_portland_facts())),
+        }),
+        activity_reader=_FakeActivityReader(
+            GeographicActivityDensityRead(rows=(utc_row, local_row), available=True, complete=True)),
+    )
+    request = _request()
+    result = await provider.project(request, await _context(request))
+    slot = _sections(result)["activity_density"].content
+    assert slot["state"] == "available"
+    assert [p["hourUtc"] for p in slot["content"]["points"]] == [14]
+    assert slot["content"]["localPoints"] == [{
+        "locationFactId": "loc-primary", "dayOfWeekLocal": "monday", "hourLocal": 6,
+        "localTimezone": "America/Los_Angeles", "activityCount": 7,
+    }]
+    assert slot["content"]["localTimeBasis"] == "place_timezone_at_event_time"

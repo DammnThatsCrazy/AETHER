@@ -239,6 +239,10 @@ async def record_egress_place_timezone(location_id: Optional[str], payload: dict
 #: Gold temporal heatmap metric for activity recorded at one canonical place.
 LOCATION_ACTIVITY_METRIC_PREFIX = "location_activity"
 LOCATION_ACTIVITY_SOURCE_TAG = "graph.geo.network_egress_activity"
+#: The same observations binned in the place's own local time (its zone at
+#: the event's instant, so daylight saving is applied per event). Readers of
+#: the UTC bins must skip these rows (``is_place_local_activity_row``).
+LOCATION_ACTIVITY_LOCAL_METRIC_PREFIX = "location_activity_local"
 #: Source events remembered per bin so a redelivered event never counts twice.
 LOCATION_ACTIVITY_EVENT_MEMORY = 200
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -274,6 +278,7 @@ async def record_location_activity(
     day = _WEEKDAYS[observed.weekday()]
     hour = observed.hour
     metric_name = f"{LOCATION_ACTIVITY_METRIC_PREFIX}:{location_id}:{day}:{hour:02d}"
+    await _record_place_local_activity(tenant_id, entity_id, location_id, event_id.strip(), observed, payload)
     try:
         from repositories.lake import gold_temporal_heatmap
 
@@ -294,6 +299,62 @@ async def record_location_activity(
         )
     except Exception:  # noqa: BLE001 - activity density is best-effort
         logger.warning("location activity materialization failed", exc_info=True)
+        return None
+
+
+def is_place_local_activity_row(row: Any) -> bool:
+    """Whether a Gold heatmap row is a place-local bin, not a UTC bin."""
+    if not isinstance(row, dict):
+        return False
+    name = row.get("metric_name")
+    value = row.get("value") if isinstance(row.get("value"), dict) else {}
+    return (isinstance(name, str) and name.startswith(f"{LOCATION_ACTIVITY_LOCAL_METRIC_PREFIX}:")) or (
+        "hour_local" in value and "hour_utc" not in value
+    )
+
+
+async def _record_place_local_activity(
+    tenant_id: str, entity_id: str, location_id: str, event_id: str,
+    observed: datetime, payload: dict,
+) -> Optional[dict]:
+    """Count the observation in the place's local weekday/hour.
+
+    The zone is the one the same network lookup named for the place
+    (``server_context.time_zone``), never the device's: behind a VPN the two
+    differ. No valid zone records nothing; the UTC bin still counts.
+    """
+    server = payload.get("server_context") if isinstance(payload, dict) else None
+    zone_name = server.get("time_zone") if isinstance(server, dict) else None
+    if not isinstance(zone_name, str) or not zone_name.strip():
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+
+        zone = ZoneInfo(zone_name.strip())
+    except Exception:  # noqa: BLE001 - unknown or malformed zone: no local bin
+        return None
+    local = observed.astimezone(zone)
+    day, hour = _WEEKDAYS[local.weekday()], local.hour
+    zone_key = zone_name.strip()
+    try:
+        from repositories.lake import gold_temporal_heatmap
+
+        return await gold_temporal_heatmap.increment_counted_event(
+            metric_name=f"{LOCATION_ACTIVITY_LOCAL_METRIC_PREFIX}:{location_id}:{zone_key}:{day}:{hour:02d}",
+            entity_id=entity_id,
+            entity_type="entity",
+            tenant_id=tenant_id,
+            event_id=event_id,
+            value={"location_id": location_id, "local_timezone": zone_key,
+                   "day_of_week_local": day, "hour_local": hour},
+            dimensions={"location_id": location_id, "local_timezone": zone_key,
+                        "day_of_week_local": day, "hour_local": hour},
+            source_tag=LOCATION_ACTIVITY_SOURCE_TAG,
+            count_field="activity_count",
+            event_memory=LOCATION_ACTIVITY_EVENT_MEMORY,
+        )
+    except Exception:  # noqa: BLE001 - activity density is best-effort
+        logger.warning("place-local activity materialization failed", exc_info=True)
         return None
 
 
@@ -430,4 +491,6 @@ __all__ = [
     "record_capsule_observation",
     "record_commerce_order_addresses",
     "record_network_egress",
+    "is_place_local_activity_row",
+    "LOCATION_ACTIVITY_LOCAL_METRIC_PREFIX",
 ]

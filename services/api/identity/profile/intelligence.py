@@ -440,11 +440,31 @@ class IntelligenceAggregator:
             return _envelope(entity_id, tenant_id, "temporal_heatmap", window, items, summary, ["analytics_sessions"])
 
         rows = _filter((await _safe("temporal_heatmap", self._temporal_heatmap.get_metrics(entity_id, tenant_id=tenant_id))).value_or([]), tenant_id, None)
+        from graph.geo.location_producers import is_place_local_activity_row
+
         items = []
         hour_totals: dict[int, int] = {}
+        local_hours: dict[int, int] = {}
+        local_zones: dict[str, int] = {}
         for r in rows:
             v, d = _val(r), _dims(r)
             src = v if isinstance(v, dict) and v else d
+            if is_place_local_activity_row(r):
+                # The same place observations in the place's own local time.
+                lhour, lcount, zone = src.get("hour_local"), src.get("activity_count", 0) or 0, src.get("local_timezone")
+                items.append({
+                    "basis": "place_local",
+                    "day_of_week": src.get("day_of_week_local"),
+                    "hour": lhour,
+                    "timezone": zone,
+                    "activity_count": lcount,
+                    "computed_at": r.get("materialized_at"),
+                })
+                if isinstance(lhour, int) and isinstance(lcount, (int, float)):
+                    local_hours[lhour] = local_hours.get(lhour, 0) + lcount
+                    if isinstance(zone, str) and zone:
+                        local_zones[zone] = local_zones.get(zone, 0) + lcount
+                continue
             hour = src.get("hour_utc", d.get("hour_utc"))
             count = src.get("activity_count", d.get("activity_count", 0)) or 0
             items.append({
@@ -462,9 +482,14 @@ class IntelligenceAggregator:
             "sample_size": sum(hour_totals.values()),
             "data_points": len(items),
             "peak_hour_utc": min(h for h, c in hour_totals.items() if c == best) if hour_totals else None,
-            "peak_hour_local": None,
-            "timezone": None,
-            "timezone_known": False,
+            # Local peaks come from the place-local bins: each observation in
+            # the zone of the place it was seen at, at its own instant.
+            "peak_hour_local": (min(h for h, c in local_hours.items() if c == best_local)
+                                if (best_local := max(local_hours.values(), default=None)) is not None else None),
+            "timezone": max(local_zones, key=lambda z: (local_zones[z], z)) if local_zones else None,
+            "timezone_known": bool(local_zones),
+            "timezone_source": "place_network_lookup" if local_zones else None,
+            "timezones_observed": sorted(local_zones),
             "aggregation_basis": "utc",
             # Lifetime counters: the requested window cannot be applied.
             "window_basis": "lifetime_not_windowed",

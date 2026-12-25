@@ -54,6 +54,7 @@ from urllib.parse import quote
 
 # Lightweight plane imports — always importable.
 from graph.geo.location_basis import ROLE_PERSPECTIVE, ROLE_PRIORITY, SELECTION_PRIMARY
+from graph.geo.location_producers import is_place_local_activity_row
 from graph.geographic360.capsule_semantics import (
     CAPSULE_LOCATION_PROVIDER,
     normalise_capsule_fact_row,
@@ -1956,6 +1957,7 @@ def _activity_density_projection(
     invalid_or_unscoped = read.scope_mismatch
     location_link_missing = False
     timestamps: list[str] = []
+    local_points: list[dict[str, Any]] = []
     for row in read.rows:
         if (
             not isinstance(row, dict)
@@ -1967,6 +1969,14 @@ def _activity_density_projection(
         location_link_basis = _exact_activity_location_reference(row, primary)
         if location_link_basis is None:
             location_link_missing = True
+            continue
+        if is_place_local_activity_row(row):
+            # The same observations binned in the place's own local time.
+            local_point = _place_local_point(row, primary.location_id)
+            if local_point is None:
+                invalid_or_unscoped = True
+            else:
+                local_points.append(local_point)
             continue
         row_id = _safe_activity_identifier(row.get("id"))
         value = row.get("value") if isinstance(row.get("value"), dict) else {}
@@ -2052,6 +2062,11 @@ def _activity_density_projection(
                 read.complete and not invalid_or_unscoped and not location_link_missing
             ),
             "locationFactId": primary.location_id,
+            # Where and when together: each observation binned in the place's
+            # zone at its own instant (the zone the network lookup named for
+            # the place, never the device's). Empty when no zone was named.
+            "localPoints": local_points,
+            "localTimeBasis": "place_timezone_at_event_time" if local_points else None,
             "source": "gold_temporal_heatmap",
         },
         "evidenceRefs": [ref.model_dump(mode="json") for ref in evidence_refs],
@@ -2074,6 +2089,22 @@ def _activity_density_projection(
         domainSlotIds=["activity_density"],
     )
     return slot, claim
+
+
+def _place_local_point(row: dict[str, Any], location_id: str) -> Optional[dict[str, Any]]:
+    """One place-local activity bin, or ``None`` when it is malformed."""
+    value = row.get("value") if isinstance(row.get("value"), dict) else {}
+    day = _activity_weekday(value.get("day_of_week_local"))
+    hour, count, zone = value.get("hour_local"), value.get("activity_count"), value.get("local_timezone")
+    if (
+        day is None
+        or isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23
+        or isinstance(count, bool) or not isinstance(count, int) or count < 0
+        or not isinstance(zone, str) or not zone
+    ):
+        return None
+    return {"locationFactId": location_id, "dayOfWeekLocal": day, "hourLocal": hour,
+            "localTimezone": zone, "activityCount": count}
 
 
 def _exact_activity_location_reference(
