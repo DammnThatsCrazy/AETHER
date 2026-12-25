@@ -122,17 +122,54 @@ class LocationFactRepository(BaseRepository):
         """Append one more source observation to an active fact row's ``observation_ids``.
 
         For an observation the producer did not re-record because it repeated
-        the stored place: the fact is unchanged, only the link is added. A row
-        of another tenant, or not active, is left alone.
+        the stored place: the fact is unchanged, only the link is added. It is
+        one conditional write of ``observation_ids`` alone, guarded on the
+        tenant and the active lifecycle at write time, so a revocation (a DSR
+        erasure) that commits first is never overwritten by a stale snapshot.
+        Returns whether the active row now links the observation.
         """
-        row = await self.find_by_id(location_id)
-        if row is None or row.get("tenant_id") != tenant_id or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+        if not (location_id and observation_id and tenant_id):
             return False
-        if observation_id in (row.get("observation_ids") or ()):
+        pool = await self._ensure_pool()
+        if pool is None:
+            row = self._store.get(location_id)
+            if row is None or row.get("tenant_id") != tenant_id or row.get("lifecycle_state") != LOCATION_FACT_ACTIVE:
+                return False
+            row["observation_ids"] = _merge_observations(row, observation_id)
             return True
-        row["observation_ids"] = _merge_observations(row, observation_id)
-        await self.update(location_id, row)
-        return True
+        await self._ensure_table()
+        # ``base``: the kept observations (or, for a row stored before they were
+        # kept, its one source observation). The new id is appended unless it is
+        # already there, and only the newest LOCATION_FACT_OBSERVATION_LIMIT stay.
+        status = await pool.execute(
+            f"""
+            WITH cur AS (
+                SELECT id, CASE
+                    WHEN jsonb_typeof(data->'observation_ids') = 'array' THEN data->'observation_ids'
+                    WHEN COALESCE(data->>'source_observation_id', '') <> ''
+                        THEN jsonb_build_array(data->>'source_observation_id')
+                    ELSE '[]'::jsonb END AS base
+                FROM {self.table_name}
+                WHERE id = $1 AND tenant_id = $2 AND data->>'lifecycle_state' = $4
+                FOR UPDATE
+            )
+            UPDATE {self.table_name} AS t
+            SET data = jsonb_set(t.data, '{{observation_ids}}', (
+                    SELECT COALESCE(jsonb_agg(e.v ORDER BY e.o), '[]'::jsonb)
+                    FROM jsonb_array_elements(
+                        CASE WHEN cur.base ? $3 THEN cur.base ELSE cur.base || to_jsonb($3::text) END
+                    ) WITH ORDINALITY AS e(v, o)
+                    WHERE e.o > jsonb_array_length(
+                        CASE WHEN cur.base ? $3 THEN cur.base ELSE cur.base || to_jsonb($3::text) END
+                    ) - $5
+                )),
+                updated_at = NOW()
+            FROM cur
+            WHERE t.id = cur.id AND t.data->>'lifecycle_state' = $4
+            """,
+            location_id, tenant_id, observation_id, LOCATION_FACT_ACTIVE, LOCATION_FACT_OBSERVATION_LIMIT,
+        )
+        return str(status).endswith(" 1")
 
     async def facts_for_observation(
         self,

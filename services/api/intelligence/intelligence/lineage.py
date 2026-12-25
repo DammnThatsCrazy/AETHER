@@ -181,9 +181,20 @@ def build_lineage(
             continue
         layer, claim = evidence_layer_and_claim(item)
         record_type = f"evidence_{item.get('source_type') or 'unknown'}"
-        stage = _stage(layer, claim, record_type, item.get("source_id") or item.get("evidence_id"),
+        # The evidence item, not its source, is the stage: several findings can
+        # cite one source reference (every finding of one detector shares
+        # ``ai_efficiency:<detector>``), so the unique ``evidence_id`` keys it
+        # and the source stays a field of its own.
+        stage = _stage(layer, claim, record_type, item.get("evidence_id") or item.get("source_id"),
                        at=item.get("observed_at"), summary=item.get("summary"),
-                       evidence_id=item.get("evidence_id"), weight=item.get("weight"))
+                       evidence_id=item.get("evidence_id"), source_id=item.get("source_id"),
+                       weight=item.get("weight"))
+        taken = {s["stage_id"] for s in stages}
+        if stage["stage_id"] in taken:  # no evidence_id and a repeated source
+            n = 2
+            while f"{stage['stage_id']}#{n}" in taken:
+                n += 1
+            stage["stage_id"] = f"{stage['stage_id']}#{n}"
         stages.append(stage)
         evidence_stage_ids.append(stage["stage_id"])
         claims_seen.append(claim)
@@ -253,6 +264,9 @@ def build_lineage(
 
     action_by_id: dict[str, dict] = {}
     action_ran: dict[str, bool] = {}
+    #: When each action first ran: its earliest dispatch that ran, so a queued
+    #: action delivered days later is judged by its delivery, not its creation.
+    action_ran_at: dict[str, datetime] = {}
     for item in actions:
         action_id = str(item.get("action_id"))
         decision = decision_by_id.get(str(item.get("decision_id")))
@@ -280,6 +294,9 @@ def build_lineage(
                              derived_from=[stage["stage_id"]], summary=dispatch.get("target_type"))
             stages.append(d_stage)
             ran = ran or d_status in _EXECUTED_DISPATCH
+            delivered = _instant(dispatch.get("dispatched_at")) if d_status in _EXECUTED_DISPATCH else None
+            if delivered and (action_id not in action_ran_at or delivered < action_ran_at[action_id]):
+                action_ran_at[action_id] = delivered
         action_ran[action_id] = ran
 
     for outcome in outcomes:
@@ -298,7 +315,7 @@ def build_lineage(
             issues.append(_issue("outcome_on_unexecuted_action", stage["stage_id"],
                                  action_status=action_by_id[action_id].get("status")))
         window_end = _instant(window.get("end") if isinstance(window, dict) else None)
-        acted = _instant(action_by_id[action_id].get("created_at"))
+        acted = action_ran_at.get(action_id) or _instant(action_by_id[action_id].get("created_at"))
         if window_end and acted and window_end < acted:
             issues.append(_issue("outcome_window_before_action", stage["stage_id"]))
 

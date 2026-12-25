@@ -83,21 +83,22 @@ def test_each_stage_keeps_its_layer_claim_and_parents():
     out = build_lineage(_rec(), [DECISION], [ACTION], [], [OUTCOME], context)
     stages = {s["stage_id"]: s for s in out["stages"]}
 
-    assert stages["evidence_event:evt-pay"]["claim"] == "observed"
+    assert stages["evidence_event:e1"]["claim"] == "observed"
+    assert stages["evidence_event:e1"]["source_id"] == "evt-pay"
     actor = stages["event_actor:evt-pay"]
     assert (actor["layer"], actor["claim"], actor["derived_from"]) == (
-        "resolved_context", "resolved", ["evidence_event:evt-pay"])
+        "resolved_context", "resolved", ["evidence_event:e1"])
     assert actor["automation"] == "automated"
     place = stages["location_fact:loc-1"]
     assert (place["layer"], place["subject_type"], place["country_code"]) == ("geographic_context", "agent", "US")
     assert place["place_name"] and place["place_name"] in place["summary"]
     assert place["region_type"] in {"admin_region", "city"}
     assert place["provider"] == "agent_execution"
-    assert stages["evidence_economic_state:settle-1"]["layer"] == "economic_outcome"
+    assert stages["evidence_economic_state:e2"]["layer"] == "economic_outcome"
     # The overnight pattern stays an inference even though the recommendation cites it.
-    assert stages["evidence_profile_signal:sig-overnight"]["claim"] == "inferred"
+    assert stages["evidence_profile_signal:e3"]["claim"] == "inferred"
     rec = stages["recommendation:rec-1"]
-    assert "evidence_profile_signal:sig-overnight" in rec["derived_from"]
+    assert "evidence_profile_signal:e3" in rec["derived_from"]
     assert "location_fact:loc-1" in rec["derived_from"]
     assert stages["decision:dec-1"]["claim"] == "authorized"
     assert stages["action:act-1"]["derived_from"] == ["decision:dec-1"]
@@ -217,7 +218,7 @@ def test_two_cited_events_at_one_place_give_one_geographic_stage_derived_from_bo
     ids = [s["stage_id"] for s in out["stages"]]
     assert len(ids) == len(set(ids))
     [place] = [s for s in out["stages"] if s["stage_id"] == "location_fact:loc-1"]
-    assert place["derived_from"] == ["evidence_event:evt-pay", "evidence_event:evt-pay-2"]
+    assert place["derived_from"] == ["evidence_event:e1", "evidence_event:e4"]
 
 
 def test_an_estimated_economic_finding_stays_inferred():
@@ -266,3 +267,37 @@ async def test_the_record_limit_bounds_each_whole_collection_not_each_parent(mon
     assert data["completeness"]["truncated"]["actions"] is True
     assert data["completeness"]["complete"] is False
     reset_in_memory_stores()
+
+
+def test_findings_sharing_one_source_reference_are_distinct_stages():
+    """Two retry-waste findings (one per model) cite ai_efficiency:retry_waste: two stages, not one id twice."""
+    evidence = [
+        {"evidence_id": "ev-a", "source_type": "economic_state", "source_id": "ai_efficiency:retry_waste",
+         "summary": "model A", "claim": "inferred"},
+        {"evidence_id": "ev-b", "source_type": "economic_state", "source_id": "ai_efficiency:retry_waste",
+         "summary": "model B", "claim": "inferred"},
+        {"source_type": "policy", "source_id": "pol-1", "summary": "no evidence id"},
+        {"source_type": "policy", "source_id": "pol-1", "summary": "no evidence id, again"},
+    ]
+    out = build_lineage(_rec(evidence=evidence), [], [], [], [])
+    ids = [s["stage_id"] for s in out["stages"]]
+    assert len(ids) == len(set(ids))
+    found = [s for s in out["stages"] if s.get("source_id") == "ai_efficiency:retry_waste"]
+    assert [s["stage_id"] for s in found] == ["evidence_economic_state:ev-a", "evidence_economic_state:ev-b"]
+    [rec_stage] = [s for s in out["stages"] if s["layer"] == "recommendation"]
+    assert set(rec_stage["derived_from"]) >= {"evidence_economic_state:ev-a", "evidence_economic_state:ev-b"}
+
+
+def test_an_outcome_window_is_judged_against_when_the_action_actually_ran():
+    """Created Dec 1, delivered Dec 5: an outcome measured Dec 2-3 predates execution."""
+    action = {**ACTION, "status": "executed", "created_at": "2026-12-01T00:00:00+00:00"}
+    decision = {**DECISION, "created_at": "2026-11-30T00:00:00+00:00"}
+    dispatch = {"dispatch_id": "d-1", "action_id": "act-1", "status": "delivered",
+                "created_at": "2026-12-01T00:00:00+00:00", "dispatched_at": "2026-12-05T00:00:00+00:00"}
+    early = {**OUTCOME, "observed_window": {"start": "2026-12-02T00:00:00+00:00", "end": "2026-12-03T00:00:00+00:00"}}
+    rec = _rec(computed_at="2026-11-29T00:00:00+00:00")
+    out = build_lineage(rec, [decision], [action], [dispatch], [early])
+    assert "outcome_window_before_action" in _codes(out)
+    assert out["summary"]["consistent"] is False
+    later = {**OUTCOME, "observed_window": {"start": "2026-12-05T00:00:00+00:00", "end": "2026-12-12T00:00:00+00:00"}}
+    assert "outcome_window_before_action" not in _codes(build_lineage(rec, [decision], [action], [dispatch], [later]))

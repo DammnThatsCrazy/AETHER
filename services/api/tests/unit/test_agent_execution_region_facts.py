@@ -165,3 +165,18 @@ async def test_a_suppressed_repeat_still_links_its_event_to_the_stored_place(mon
     # Another tenant's row is never linked.
     assert await facts.link_observation("loc-a", "evt-x", tenant_id="t2") is False
     reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+async def test_linking_never_touches_a_revoked_or_foreign_fact():
+    from graph.geo.location_facts import LocationFactRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    facts = LocationFactRepository()
+    await facts.insert("loc-r", {"location_id": "loc-r", "tenant_id": "t1", "lifecycle_state": "revoked",
+                                  "observation_ids": ["e0"]})
+    assert await facts.link_observation("loc-r", "e1", tenant_id="t1") is False
+    row = await facts.find_by_id("loc-r")
+    assert row["lifecycle_state"] == "revoked" and row["observation_ids"] == ["e0"]
+    reset_in_memory_stores()

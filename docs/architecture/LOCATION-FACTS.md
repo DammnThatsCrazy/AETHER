@@ -106,8 +106,10 @@ so `facts_for_observation(tenant, event_id)` still finds the place an earlier
 event was recorded into; it returns active and superseded rows, never revoked
 ones. A repeat from the same place within the producer's one-hour dedup is
 not re-projected, but its event is still appended to the stored row's
-`observation_ids` (one row update, `link_observation`), so it too finds the
-place. A DSR erasure soft-revokes the rows, and the identity
+`observation_ids` (`link_observation`), so it too finds the place. That is one
+conditional write of `observation_ids` alone, guarded on the tenant and the
+active lifecycle at write time, so it never restores a row a DSR erasure
+revoked meanwhile. A DSR erasure soft-revokes the rows, and the identity
 plane revokes the subject's location edges with reason `dsr_erasure`.
 
 ## Reads

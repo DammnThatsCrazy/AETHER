@@ -17,7 +17,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:969f672c4b0557e055e230ada00724d5a18df5dc749d5dfe85af2d1788086c74"
-  "services/api/intelligence/intelligence/lineage.py": "sha256:46436c5066150a81bb26665587acdd0f281f2bd730cad41a44959ea0318400a8"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:1e6e32b8dbcf69a3fabd5cd63c007c73216adbdd2d97f87452b1be2e5f221d32"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
@@ -124,8 +124,10 @@ the projection's external-effect state from `not_independently_verified`.
 (`intelligence/intelligence/lineage.py`, `lineage/v1`, `read`) lays one
 recommendation's stored loop out as stages. Each stage has one layer, one
 claim and the stages it was derived from (`derived_from`). Stage ids are
-unique: a place several cited events happened at is one `geographic_context`
-stage derived from each of them. A reader can so follow an outcome back to
+unique: an evidence stage is keyed by its `evidence_id` (several findings can
+cite one source reference, such as every finding of one AI-efficiency
+detector) and keeps its `source_id` as a field; a place several cited events
+happened at is one `geographic_context` stage derived from each of them. A reader can so follow an outcome back to
 the facts it rests on:
 
 | Layer | Comes from | Claim |
@@ -144,7 +146,9 @@ turns a pattern into a fact. `integrity` lists where the stored loop breaks
 the order, as `violation`s: `recommendation_without_observed_evidence`,
 `evidence_after_recommendation`, `decision_before_recommendation`,
 `action_without_approved_decision`, `action_before_decision`,
-`outcome_on_unexecuted_action`, `outcome_window_before_action` and
+`outcome_on_unexecuted_action`, `outcome_window_before_action` (judged against
+when the action first ran: its earliest dispatch that ran, else its
+creation) and
 `outcome_without_known_action`; `stale_evidence` is a `warning`.
 `summary.consistent` is false when any violation exists. Evidence may carry
 its own `claim`, which can make its source type's claim more cautious but
