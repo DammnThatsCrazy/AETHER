@@ -53,6 +53,7 @@ from typing import Any, Optional, Protocol
 from urllib.parse import quote
 
 # Lightweight plane imports — always importable.
+from graph.geo.location_basis import ROLE_PRIORITY, SELECTION_PRIMARY
 from graph.geographic360.capsule_semantics import (
     CAPSULE_LOCATION_PROVIDER,
     normalise_capsule_fact_row,
@@ -200,22 +201,9 @@ _ALLOWED_BY_CAP: dict[Optional[str], int] = {
     RENDER_CAP_METRO: _PRECISION_RANK["region"],   # 1 — drop city/place/cell/coordinate
 }
 
-# Which roles best answer "where is the subject now" when picking a primary.
-_ROLE_PRIORITY = {
-    "primary_residence": 10,
-    "likely_residence": 9,
-    "declared_address": 8,
-    "shipping_address": 7,
-    "billing_address": 7,
-    "organization_registered": 6,
-    "workplace": 5,
-    "agent_execution_region": 5,
-    "observed_presence": 4,
-    "commercial_destination": 3,
-    "venue_association": 3,
-    "trip_destination": 2,
-    "network_egress": 1,
-}
+# Which roles best answer "where is the subject now" when picking a primary:
+# shared with every other location surface (graph.geo.location_basis).
+_ROLE_PRIORITY = ROLE_PRIORITY
 
 
 def _utc_now_iso() -> str:
@@ -1126,7 +1114,7 @@ class Geographic360Provider:
                 "precision_class": finest_class,
                 "precision_cap": self._cap,
                 "primary": _row_content(primary) if primary is not None else None,
-                "primary_selection_basis": "canonical_role_priority_then_observation_time",
+                "primary_selection_basis": SELECTION_PRIMARY,
                 "current_presence_asserted": False,
                 "jurisdiction": _jurisdiction_content(rows),
                 "effective_temporal_mode": surface_mode,

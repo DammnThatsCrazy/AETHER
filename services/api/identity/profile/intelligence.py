@@ -396,7 +396,21 @@ class IntelligenceAggregator:
                 })
         items = items[:limit]
         primary = next((i.get("city") for i in items if i.get("classification") == "primary"), None)
-        summary = {"location_count": len(items), "primary_location": primary}
+        from graph.geo.location_basis import (
+            SELECTION_ROLLUP_CLASSIFICATION,
+            SOURCE_GOLD_LOCATION_ROLLUP,
+            location_basis,
+        )
+
+        summary = {
+            "location_count": len(items),
+            "primary_location": primary,
+            # The rollup's own "primary" carries no location role; it is not
+            # the Geographic360 primary, which is chosen from canonical facts.
+            "location_basis": location_basis(
+                SOURCE_GOLD_LOCATION_ROLLUP, selection=SELECTION_ROLLUP_CLASSIFICATION,
+            ),
+        }
         return _envelope(entity_id, tenant_id, "location_history", window, items, summary, ["gold_location_history"], limit=limit)
 
     async def temporal_heatmap(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:

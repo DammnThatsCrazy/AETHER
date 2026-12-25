@@ -24,6 +24,12 @@ from datetime import datetime, timedelta, timezone
 from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
+from graph.geo.location_basis import (
+    SELECTION_ALL_ASSOCIATIONS,
+    SELECTION_ROLE_FILTER,
+    SOURCE_LOCATION_FACTS,
+    location_basis,
+)
 from graph.geo.location_authority import freshness_state
 from graph.geo.location_facts import (
     LOCATION_FACT_ACTIVE,
@@ -271,6 +277,11 @@ async def place_summary(
         "roles": role_list,
         "roles_mixed": len(role_list) > 1,
         "current_presence_asserted": False,
+        "location_basis": location_basis(
+            SOURCE_LOCATION_FACTS,
+            selection=SELECTION_ROLE_FILTER if role else SELECTION_ALL_ASSOCIATIONS,
+            roles=role_list,
+        ),
         # Subjects counted in more than one child bucket (so shares of the
         # distinct total can add up to more than 100%).
         "subjects_in_multiple_children": multi if (multi == 0 or multi >= k) else "suppressed",
