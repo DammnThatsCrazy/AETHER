@@ -195,11 +195,14 @@ class CorrelationService:
         record: Mapping[str, Any],
         *,
         account_bindings: Optional[Mapping[str, Any]] = None,
+        unscoped: Optional[set[str]] = None,
     ) -> list[dict[str, Any]]:
+        """``unscoped`` collects the providers whose objects the record names but no account scopes."""
         refuse_when_paused("collection")
         resolved = await self.resolver.resolve(tenant_id, account_bindings)
         ctx = MapperContext(
-            tenant_id=tenant_id, account_bindings=resolved.defaults, verified_accounts=resolved.verified
+            tenant_id=tenant_id, account_bindings=resolved.defaults, verified_accounts=resolved.verified,
+            unscoped=unscoped if unscoped is not None else set(),
         )
         observations = map_record(provider, kind, ctx, record)
         # WO-15 step 2g: one registry read per record (None when the flag is off).

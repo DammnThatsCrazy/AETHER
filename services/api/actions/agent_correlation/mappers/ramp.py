@@ -14,9 +14,11 @@ from typing import Any, Mapping
 from actions.agent_correlation.mappers._common import (
     MapperContext,
     MappingError,
+    NoAccountBinding,
     find_tokens,
     opt_str,
     parse_time,
+    realm_mark,
     require,
 )
 from shared.integration_contracts.correlation import CorrelationObservation, ObservedObjectRef
@@ -27,7 +29,7 @@ FAMILY = "ramp"
 def _binding(ctx: MapperContext):
     binding = ctx.account_bindings.get(FAMILY)
     if binding is None:
-        raise MappingError("a ramp account binding (business) is required")
+        raise NoAccountBinding(FAMILY, "a ramp account binding (business) is required")
     return binding
 
 
@@ -49,7 +51,7 @@ def map_transaction(ctx: MapperContext, record: Mapping[str, Any]) -> list[Corre
     occurred = parse_time(record.get("user_transaction_time"), field_name="user_transaction_time")
     return [CorrelationObservation(
         tenant_id=ctx.tenant_id,
-        observation_id=f"ramp:transaction:{binding.source_account_key}:{txn_id}",
+        observation_id=f"ramp:transaction:{realm_mark(binding)}{binding.source_account_key}:{txn_id}",
         source_role="system_of_record",
         provider_family=FAMILY,
         occurred_at=occurred,
@@ -75,7 +77,7 @@ def map_limit(ctx: MapperContext, record: Mapping[str, Any]) -> list[Correlation
         raise MappingError("a limit must name the card or the card holder it governs")
     return [CorrelationObservation(
         tenant_id=ctx.tenant_id,
-        observation_id=f"ramp:limit:{binding.source_account_key}:{limit_id}:{occurred.isoformat()}",
+        observation_id=f"ramp:limit:{realm_mark(binding)}{binding.source_account_key}:{limit_id}:{occurred.isoformat()}",
         source_role="authority_issuer",
         provider_family=FAMILY,
         occurred_at=occurred,

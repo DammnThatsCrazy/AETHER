@@ -363,6 +363,9 @@ class WorkAttempt:
     grant_id: Optional[str] = None
     task_ref: Optional[str] = None
     trace_id: Optional[str] = None
+    #: What ran the agent (``claude-code``, ``codex``, the tenant's own runner) and the model it reported.
+    harness: Optional[str] = None
+    model: Optional[str] = None
     artifact: Mapping[str, Any] = field(default_factory=dict)
     actions: tuple[ObservedAction, ...] = ()
 
@@ -389,6 +392,7 @@ class WorkAttempt:
             grant_id=ref(d.get("grant_id"), "grant_id", required=False),
             task_ref=ref(d.get("task_ref"), "task_ref", required=False),
             trace_id=ref(d.get("trace_id"), "trace_id", required=False),
+            harness=ref(d.get("harness"), "harness", required=False), model=ref(d.get("model"), "model", required=False),
             artifact=artifact, actions=actions,
         )
         if attempt.finished_at and parse_time(attempt.finished_at, "finished_at") < parse_time(
@@ -406,6 +410,7 @@ class WorkAttempt:
                 "finished_at": self.finished_at, "deployment_ref": self.deployment_ref,
                 "agent_version": self.agent_version, "idempotency_key": self.idempotency_key,
                 "grant_id": self.grant_id, "task_ref": self.task_ref, "trace_id": self.trace_id,
+                "harness": self.harness, "model": self.model,
                 "artifact": dict(self.artifact), "artifact_digest": self.artifact_digest,
                 "actions": [a.to_dict() for a in self.actions]}
 

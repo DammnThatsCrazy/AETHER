@@ -16,6 +16,7 @@ const s = vi.hoisted(() => ({
   conversions: null as unknown,
   explanation: null as unknown,
   explainCalls: [] as unknown[],
+  agentCases: false,
   listParams: [] as Array<Record<string, unknown> | undefined>,
 }));
 
@@ -49,6 +50,10 @@ vi.mock('@aether-app/features/integrations', () => ({
   useTenantIntegrationReadiness: () => ({ data: { items: [] }, isLoading: false, error: null }),
 }));
 vi.mock('@aether-app/features/targeting-intelligence', () => ({ CampaignTargetingIntelligenceTab: () => <div>TARGETING</div> }));
+vi.mock('@aether-app/features/work-evidence', () => ({
+  useWorkEvidenceEnabled: () => s.agentCases,
+  WorkOutcomesPanel: ({ campaignId }: { campaignId?: string }) => <div>OUTCOMES {campaignId}</div>,
+}));
 vi.mock('@aether-app/features/projection-360', () => ({ ProjectionSurfacePanel: () => <div>PROJECTION</div> }));
 
 function Where() {
@@ -181,6 +186,20 @@ describe('Campaign 360', () => {
       renderPage('/campaigns/c1?tab=attribution');
       expect(await screen.findByText('Attribution credits')).toBeInTheDocument();
       expect(screen.queryByTestId('attribution-drilldown')).not.toBeInTheDocument();
+      vi.unstubAllEnvs();
+    });
+
+    it('agent cases on this campaign follow their own switch', async () => {
+      vi.stubEnv('VITE_FEATURE_FLAGS', '{}');
+      const { unmount } = renderPage('/campaigns/c1?tab=attribution');
+      await screen.findByText('Attribution credits');
+      expect(screen.queryByText("Agent work on this campaign's orders")).not.toBeInTheDocument();
+      unmount();
+      s.agentCases = true;
+      renderPage('/campaigns/c1?tab=attribution');
+      expect(await screen.findByText("Agent work on this campaign's orders")).toBeInTheDocument();
+      expect(screen.getByText('OUTCOMES c1')).toBeInTheDocument();
+      s.agentCases = false;
       vi.unstubAllEnvs();
     });
 

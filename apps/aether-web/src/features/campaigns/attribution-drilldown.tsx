@@ -196,7 +196,7 @@ export function ConversionExplanation({ campaignId, conversionId, model }: {
             )}
             {gaps.length > 0 && (
               <ul className="list-disc pl-4 text-warning">
-                {gaps.map((gap, i) => <li key={`${str(gap.code)}-${i}`}>{str(gap.detail ?? gap.code)}</li>)}
+                {gaps.map((gap, i) => <li key={`${str(gap.code)}-${i}`}>{str(gap.detail ?? gap.code)}{gap.remedy ? ` ${str(gap.remedy)}` : ""}</li>)}
               </ul>
             )}
           </>

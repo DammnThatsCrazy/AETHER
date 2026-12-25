@@ -43,7 +43,7 @@ def test_hyperliquid_fill_is_named_by_order_and_transaction_in_its_wallet() -> N
     (obs,) = map_record("hyperliquid", "fill", CTX, fill)
     wallet = HL["account_ref"].lower()
     assert obs.source_role == "system_of_record"
-    assert obs.observation_id == f"hyperliquid:fill:{fill['tid']}"
+    assert obs.observation_id == f"hyperliquid:fill:{wallet}:{fill['tid']}"
     assert obs.actor_refs == (f"wallet:{wallet}",)
     assert obs.occurred_at == datetime.fromtimestamp(fill["time"] / 1000, tz=timezone.utc)
     refs = {(r.object_type, r.object_id, r.source_account_key, r.source_account_realm) for r in obs.object_refs}
@@ -55,6 +55,14 @@ def test_hyperliquid_testnet_fills_are_the_test_realm() -> None:
     fill = {**HL["user_fills_by_time"][0], "user": HL["account_ref"], "network": "testnet"}
     (obs,) = map_record("hyperliquid", "fill", CTX, fill)
     assert {r.source_account_realm for r in obs.object_refs} == {"test"}
+
+
+def test_one_trade_number_on_two_networks_or_for_two_wallets_is_never_one_fill() -> None:
+    # Both sides of a trade carry the same number, and testnet counts from its own start.
+    fill = {**HL["user_fills_by_time"][0], "user": HL["account_ref"]}
+    other = {**fill, "user": "0x" + "ab" * 20}
+    ids = [map_record("hyperliquid", "fill", CTX, record)[0].observation_id for record in (fill, {**fill, "network": "testnet"}, other)]
+    assert len(set(ids)) == 3
 
 
 def test_polymarket_trade_is_named_by_transaction_in_its_proxy_wallet() -> None:

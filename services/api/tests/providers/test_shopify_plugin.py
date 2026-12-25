@@ -1182,3 +1182,19 @@ def test_normalizer_and_webhook_verify_never_import_httpx() -> None:
     for module in (normalizer, payloads, webhook):
         source = inspect.getsource(module)
         assert "httpx" not in source, f"{module.__name__} must not depend on httpx"
+
+
+def test_a_test_order_never_becomes_a_live_shops_sale() -> None:
+    record = _raw_for({**_load_orders()[0], "test": True})
+    result = ShopifyOrderNormalizer().normalize(record)
+    assert result.events == []
+    assert result.dropped == [f"{record.record_id}:test_order_in_live_account"]
+    # A shop connected as a test account is all test orders, and says so itself.
+    sandbox = record.model_copy(update={"source_account_realm": "test"})
+    assert len(ShopifyOrderNormalizer().normalize(sandbox).events) == 1
+
+
+def test_the_order_pull_asks_whether_an_order_is_a_test() -> None:
+    from connectors.providers.shopify.graphql_pull import ORDERS_QUERY, ORDERS_QUERY_WITH_ADDRESSES
+
+    assert " test " in ORDERS_QUERY and " test " in ORDERS_QUERY_WITH_ADDRESSES

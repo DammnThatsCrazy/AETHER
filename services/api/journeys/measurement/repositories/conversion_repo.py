@@ -384,6 +384,19 @@ class ConversionRepository:
                 "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND source_event_id = ANY($2::text[])", tenant_id, wanted)
         return [dict(row) for row in rows]
 
+    async def list_by_orders(self, tenant_id: str, order_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """The conversions that name one of these orders, in one read."""
+        wanted = sorted(set(order_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            return [r for r in _local_store.values() if r.get("tenant_id") == tenant_id and r.get("order_id") in wanted]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND order_id = ANY($2::text[])", tenant_id, wanted)
+        return [dict(row) for row in rows]
+
     async def list_by_profile(
         self,
         tenant_id: str,

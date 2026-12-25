@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from actions.agent_correlation.mappers._common import (
     MapperContext,
     MappingError,
+    NoAccountBinding,
     find_tokens,
     opt_str,
     parse_time,
@@ -52,10 +53,10 @@ def map_event(ctx: MapperContext, record: Mapping[str, Any]) -> list[Correlation
         or (bound.source_account_key if bound else None)
     )
     if account_key is None:
-        raise MappingError("a stripe account binding or event.account is required")
+        raise NoAccountBinding(FAMILY, "a stripe account binding or event.account is required")
     binding = ctx.binding_for(FAMILY, account_key, realm)
     if binding is None:  # pragma: no cover - account_key is set above
-        raise MappingError("a stripe account binding or event.account is required")
+        raise NoAccountBinding(FAMILY, "a stripe account binding or event.account is required")
 
     refs = [stripe_ref(binding, object_type, object_id)]
     for linked_field, linked_type in (("payment_intent", "payment_intent"), ("charge", "charge")):

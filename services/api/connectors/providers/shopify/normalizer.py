@@ -351,6 +351,15 @@ class ShopifyOrderNormalizer:
                 dropped=[f"{raw.record_id}:{raw.provider_record_type}"],
                 normalizer_version=self.normalizer_version,
             )
+        # An order paid through a test gateway in a live shop is not a sale. A shop
+        # connected as a test account is a sandbox as a whole, and carries that realm.
+        if raw.payload.get("test") is True and raw.source_account_realm != "test":
+            return NormalizationResult(
+                events=[],
+                skipped=0,
+                dropped=[f"{raw.record_id}:test_order_in_live_account"],
+                normalizer_version=self.normalizer_version,
+            )
         # Any parse OR money-conversion failure (e.g. a pathological empty
         # amount string) must surface as a visible drop — the normalizer never
         # raises and never silently zeroes a bad amount.

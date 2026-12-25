@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from actions.agent_correlation.keys import CorrelationKeyError, configured_keyring
 from actions.agent_correlation.mappers import MappingError, catalog
+from actions.agent_correlation.mappers._common import NoAccountBinding, binding_remedy, unscoped_rows
 from actions.agent_correlation.mcp_server import handle_jsonrpc
 from actions.agent_correlation.service import (
     MAX_DELEGATION_ID_LENGTH, CorrelationService, CorrelationUnavailable,
@@ -137,13 +138,18 @@ async def ingest_observation(provider: str, kind: str, req: IngestRequest, reque
     tenant_id = active_tenant_id(request)
     if req.record.get("execution_by_aether") is True:
         raise HTTPException(status_code=422, detail="AETHER observes; it does not execute external actions.")
+    unscoped: set[str] = set()
     try:
         results = await get_service().ingest_record(
-            tenant_id, provider, kind, req.record, account_bindings=req.account_bindings
+            tenant_id, provider, kind, req.record, account_bindings=req.account_bindings, unscoped=unscoped
         )
+    except NoAccountBinding as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "no_account_binding", "message": str(exc), "provider_family": exc.family,
+            "remedy": binding_remedy(exc.family)}) from exc
     except MappingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"observations": results}
+    return {"observations": results, "unscoped": unscoped_rows(unscoped)}
 
 
 @router.put(f"{PREFIX}/account-bindings/{{family}}")

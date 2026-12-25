@@ -106,6 +106,26 @@ export const scorecardSchema = z.object({
 }).passthrough();
 export type Scorecard = z.infer<typeof scorecardSchema>;
 
+const sums = z.record(z.string());
+const cohortSchema = z.object({
+  group: z.string(), cases: z.number(), accepted: z.number(), failed: z.number(), undecided: z.number(), decided: z.number(),
+}).passthrough();
+const outcomeRowSchema = cohortSchema.extend({
+  cost: z.object({ total: sums, per_accepted: sums.nullable(), withheld: z.string().nullable(), not_priced: z.number() }).nullable(),
+  orders: z.object({ count: z.number(), verified: z.number(), not_verified: z.number(), paid: sums, refunded: sums, net: sums }),
+});
+export type OutcomeRow = z.infer<typeof outcomeRowSchema>;
+export const outcomesSchema = z.object({
+  by: z.string(), cases: z.number(), basis: z.literal('observed_association'), groups: z.array(outcomeRowSchema),
+  shared_with_other_campaigns: z.number().nullable(),
+  comparison: z.object({
+    classes: z.array(z.object({ exception_class: z.string(), groups: z.array(cohortSchema) })),
+    minimum: z.number(), withheld: z.string().nullable(),
+  }),
+}).passthrough();
+export type WorkOutcomes = z.infer<typeof outcomesSchema>;
+export type OutcomeGrouping = 'harness' | 'model' | 'agent' | 'campaign';
+
 const disclosureSchema = z.object({
   disclosure_id: z.string(),
   summary: z.record(z.unknown()),
@@ -151,6 +171,18 @@ export function useWorkScorecard() {
   return useQuery({
     key: 'work-evidence-scorecard',
     fetcher: () => restClient.get(`${PREFIX}/scorecard`, scorecardSchema),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** Agent cases by harness, model, agent or campaign; with a campaign, only those about its orders. */
+export function useWorkOutcomes(by: OutcomeGrouping, campaignId?: string) {
+  const enabled = useWorkEvidenceEnabled();
+  const query = new URLSearchParams({ by, ...(campaignId ? { campaign_id: campaignId } : {}) });
+  return useQuery({
+    key: `work-evidence-outcomes:${query}`,
+    fetcher: () => restClient.get(`${PREFIX}/outcomes?${query}`, outcomesSchema),
     enabled,
     staleTime: 60_000,
   });

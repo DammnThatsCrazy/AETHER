@@ -51,6 +51,46 @@ def test_shopify_requires_an_account_binding() -> None:
         map_record("shopify", "order", MapperContext(tenant_id="t1"), {"id": 1, "updated_at": "2026-11-14T12:00:00Z"})
 
 
+def test_a_test_order_in_a_live_shop_is_not_a_live_order() -> None:
+    record = {"id": 1001, "updated_at": "2026-11-14T12:00:00Z"}
+    ctx = MapperContext(tenant_id="t1", account_bindings={"shopify": AccountBinding("acme.myshopify.com", verification_ref="conn:1")})
+    [live], [test] = (map_record("shopify", "order", ctx, {**record, "test": flag}) for flag in (False, True))
+    assert (live.object_refs[0].source_account_realm, live.object_refs[0].account_verification_ref) == ("live", "conn:1")
+    # The connection was verified for the live shop, so it does not vouch for a test order.
+    assert (test.object_refs[0].source_account_realm, test.object_refs[0].account_verification_ref) == ("test", None)
+
+
+@pytest.mark.parametrize("kind, record", [
+    ("transaction", {"id": "x1", "user_transaction_time": "2026-11-14T12:00:00Z"}),
+    ("limit", {"id": "x1", "created_at": "2026-11-14T12:00:00Z", "card_id": "c"}),
+])
+def test_a_ramp_sandbox_record_never_takes_the_place_of_a_live_one(kind, record) -> None:
+    ids = {map_record("ramp", kind, MapperContext(tenant_id="t1", account_bindings={"ramp": AccountBinding("biz", realm)}), record)[0].observation_id
+           for realm in ("live", "test")}
+    assert len(ids) == 2 and f"ramp:{kind}:biz:x1" in " ".join(ids)
+
+
+def test_a_missing_account_says_which_one_and_what_to_do(client) -> None:
+    base = "/v1/observability/agent/correlation"
+    said = client.post(f"{base}/observations/ramp/transaction", json={"record": {"id": "x1", "user_transaction_time": "2026-11-14T12:00:00Z"}})
+    assert said.status_code == 422
+    detail = said.json()["detail"]
+    assert (detail["code"], detail["provider_family"]) == ("no_account_binding", "ramp")
+    assert "business" in detail["remedy"] and "account-bindings/ramp" in detail["remedy"]
+    # An agent's record is kept, and says which of the objects it names cannot be joined yet.
+    token = client.post(f"{base}/tasks", json={"agent_platform": "openai"}).json()["correlation_token"]
+    span = {"record": {"call_id": "c1", "agent_platform": "openai", "correlation_token": token, "occurred_at": "2026-11-14T12:00:00Z",
+                       "output": "paid pi_1Abcdefghij for gid://shopify/Order/12"}}
+    said = client.post(f"{base}/observations/aether_mcp/tool_call_reported", json=span)
+    assert said.status_code == 201, said.text
+    assert [row["provider_family"] for row in said.json()["unscoped"]] == ["shopify", "stripe"]
+    assert "account-bindings/stripe" in said.json()["unscoped"][1]["remedy"]
+    client.put(f"{base}/account-bindings/stripe", json={"source_account_key": "acct_1"})
+    client.put(f"{base}/account-bindings/shopify", json={"source_account_key": "acme.myshopify.com"})
+    span["record"]["call_id"] = "c2"
+    assert client.post(f"{base}/observations/aether_mcp/tool_call_reported", json=span).json()["unscoped"] == []
+
+
 def test_stripe_maps_realm_and_rejects_other_objects() -> None:
     (obs,) = map_record("stripe", "event", MapperContext(tenant_id="t1"), {
         "id": "evt_1", "created": 1763121600, "livemode": False, "account": "acct_9",

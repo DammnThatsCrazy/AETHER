@@ -168,6 +168,8 @@ async def test_reference_gaps(service, tenant_id) -> None:
     assert [g["code"] for g in none["gaps"]] == ["no_reference"]
     assert [g["code"] for g in unknown["gaps"]] == ["unknown_reference_type"]
     assert [g["code"] for g in unbound["gaps"]] == ["no_account_binding"]
+    assert "account-bindings/stripe" in unbound["gaps"][0]["remedy"]
+    assert "remedy" not in none["gaps"][0]
     assert {none["state"], unknown["state"], unbound["state"]} == {"not_proven"}
 
 

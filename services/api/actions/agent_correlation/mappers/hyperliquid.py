@@ -1,7 +1,8 @@
 """Hyperliquid: system of record for perpetual fills on a tenant-linked wallet.
 
 Input is one fill from the ``userFillsByTime`` info request, with the wallet it
-was requested for as ``user`` (the API response does not repeat it). A fill is
+was requested for as ``user`` (the API response does not repeat it). Both sides of
+a trade carry one ``tid``, so the wallet is part of the fill's ID. A fill is
 named by its order ID and its transaction hash, scoped to that wallet, so an
 agent's tool result naming either joins the fill exactly. The wallet is an
 actor reference only: it says which wallet traded, never who holds its keys.
@@ -18,6 +19,7 @@ from actions.agent_correlation.mappers._common import (
     find_tokens,
     opt_str,
     parse_time,
+    realm_mark,
     require,
     venue_ref,
     wallet_address,
@@ -58,7 +60,7 @@ def map_fill(ctx: MapperContext, record: Mapping[str, Any]) -> list[CorrelationO
 
     return [CorrelationObservation(
         tenant_id=ctx.tenant_id,
-        observation_id=f"hyperliquid:fill:{fill_id}",
+        observation_id=f"hyperliquid:fill:{realm_mark(binding)}{wallet}:{fill_id}",
         source_role="system_of_record",
         provider_family=FAMILY,
         occurred_at=occurred,

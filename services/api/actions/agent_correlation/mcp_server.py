@@ -17,6 +17,7 @@ from shared.common.common import ServiceUnavailableError
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.mappers import MappingError
+from actions.agent_correlation.mappers._common import unscoped_rows
 from actions.agent_correlation.service import CorrelationService, CorrelationUnavailable, now_utc
 from shared.integration_contracts.handoff_token import KINDS as HANDOFF_KINDS
 
@@ -149,6 +150,7 @@ def _tool_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
 
 
 async def _call_tool(service: CorrelationService, tenant_id: str, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
+    unscoped: set[str] = set()
     if name == "aether_register_task":
         return await service.register_task(
             tenant_id,
@@ -167,10 +169,12 @@ async def _call_tool(service: CorrelationService, tenant_id: str, name: str, arg
         record = {**args, "occurred_at": args.get("occurred_at") or now_utc().isoformat()}
         record.pop("tool_name", None)
         record["input"] = {"tool_name": args.get("tool_name"), "arguments": args.get("input")}
-        return {"observations": await service.ingest_record(tenant_id, "aether_mcp", "tool_call_reported", record)}
+        found = await service.ingest_record(tenant_id, "aether_mcp", "tool_call_reported", record, unscoped=unscoped)
+        return {"observations": found, "unscoped": unscoped_rows(unscoped)}
     if name == "aether_report_outcome":
         record = {**args, "occurred_at": args.get("occurred_at") or now_utc().isoformat()}
-        return {"observations": await service.ingest_record(tenant_id, "aether_mcp", "outcome_reported", record)}
+        found = await service.ingest_record(tenant_id, "aether_mcp", "outcome_reported", record, unscoped=unscoped)
+        return {"observations": found, "unscoped": unscoped_rows(unscoped)}
     if name == "aether_get_task_chain":
         chain = await service.chain_for_task(tenant_id, str(args.get("task_ref") or ""))
         return chain if chain is not None else {"error": "unknown task_ref"}

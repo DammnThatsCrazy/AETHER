@@ -34,6 +34,7 @@ import {
 } from '@aether-app/components/ae-campaigns-geo-ui';
 import { asList, asRecord, num, pct, ratio, shortDate, statusTone, text, usd } from './campaign-model';
 import { PatternLensPanel } from '@aether-app/features/pattern-discovery';
+import { useWorkEvidenceEnabled, WorkOutcomesPanel } from '@aether-app/features/work-evidence';
 import { AttributionDrilldown } from '@aether-app/features/campaigns/attribution-drilldown';
 import { isFeatureEnabled } from '@aether-app/lib/featureFlags';
 
@@ -1097,6 +1098,7 @@ function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
   ) as AnyRecord[];
 
   const drilldown = isFeatureEnabled('attribution_graph_v1');
+  const agentCases = useWorkEvidenceEnabled();
 
   return (
     <div className="space-y-4">
@@ -1107,6 +1109,12 @@ function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
           {...(timeStart !== undefined ? { timeStart } : {})}
           {...(timeEnd !== undefined ? { timeEnd } : {})}
         />
+      )}
+      {agentCases && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Agent work on this campaign's orders</CardTitle></CardHeader>
+          <CardContent><WorkOutcomesPanel campaignId={campaignId} /></CardContent>
+        </Card>
       )}
       <Card>
         <CardHeader><CardTitle className="text-sm">Attribution credits</CardTitle></CardHeader>

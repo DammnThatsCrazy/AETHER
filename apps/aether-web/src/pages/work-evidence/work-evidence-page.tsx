@@ -5,7 +5,7 @@ import {
 } from '@aether/ui';
 import {
   useAnnotateVerdict, useAuthorizeDisclosure, useCaseEvidence, useDownloadExport, useDownloadReport, useWorkCases,
-  useWorkEvidenceEnabled, useWorkScorecard,
+  useWorkEvidenceEnabled, useWorkScorecard, WorkOutcomesPanel,
   type AttemptRow, type CaseEvidence, type Scorecard,
 } from '@aether-app/features/work-evidence';
 import { CaseEconomics } from '@aether-app/features/agent-economics';
@@ -210,6 +210,7 @@ export function WorkEvidencePage() {
         </Button>
         {report.error && <p className="text-xs text-text-danger">{report.error}</p>}
       </Section>
+      <Section title="Results side by side" testId="work-evidence-outcomes"><WorkOutcomesPanel /></Section>
       <Section title="Cases" testId="work-evidence-cases">
         {cases.isLoading && !cases.data && <LoadingState lines={3} />}
         {cases.error && <ErrorState title="Cases are unavailable" message={cases.error} onRetry={cases.refetch} />}
