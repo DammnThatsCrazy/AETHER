@@ -119,4 +119,24 @@ plane revokes the subject's location edges with reason `dsr_erasure`.
   child carries its `geo_level`. Conversion and anomaly figures are `null`, with
   the reason in `unavailable_metrics`.
 - **Cluster geography** (`/v1/clusters/{id}/geography`) counts members' location
-  facts, not raw vertex properties, with the same suppression.
+  facts, not raw vertex properties, with the same suppression. Each member
+  counts once, at the place Geographic 360 would show as its primary (role
+  priority, then most recent), or its latest fact of a requested `role` or
+  `perspective`, so a shipping address and a network place never put one
+  member in two countries.
+- **Location basis.** Every geography surface returns a `location_basis`
+  (`graph.geo.location_basis`): which source it read (canonical facts, graph
+  node properties, or the Gold location rollup), how it chose one place
+  (primary, a single role, every association, or as stored), and which roles
+  and perspectives it counted. Each role belongs to one perspective:
+  residential, observed presence, network, commercial, organizational or
+  agent execution. `/v1/geo/summary` reports distinct subjects per
+  perspective and accepts a `perspective` filter.
+- **Place and time.** A recorded network-egress place counts each observation
+  in a UTC weekday/hour bin and, when the lookup named the place's IANA zone,
+  in a place-local bin converted at the observation's own instant (daylight
+  saving per event; never the device's zone). Geographic 360 activity density
+  returns both (`points`, `localPoints`).
+- **Agents.** An agent's own network place is never a person's location fact.
+  It is compared with the deployment's declared `authorized_execution_countries`
+  and only a place outside them becomes a Risk360 signal, on the agent.

@@ -342,6 +342,11 @@ async def _compute_overlay_scores(
             ))
         elif overlay_id == "geography":
             # Geography overlay — aggregate country/region distribution from node properties
+            from graph.geo.location_basis import (
+                SELECTION_AS_STORED,
+                SOURCE_GRAPH_NODE_PROPERTY,
+                location_basis,
+            )
             country_dist: dict[str, int] = {}
             region_dist: dict[str, int] = {}
             location_type_dist: dict[str, int] = {}
@@ -374,6 +379,12 @@ async def _compute_overlay_scores(
                     "top_countries": [{"country": c, "count": n} for c, n in top_countries],
                     "region_count": len(region_dist),
                     "location_type_distribution": location_type_dist,
+                    # Untyped node properties: no role, source or time, so these
+                    # counts are not comparable with Geographic360 or the place
+                    # dashboard, which read canonical location facts.
+                    "location_basis": location_basis(
+                        SOURCE_GRAPH_NODE_PROPERTY, selection=SELECTION_AS_STORED,
+                    ),
                     "computed_at": _utc_now(),
                 },
             ))

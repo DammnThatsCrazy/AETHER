@@ -10695,6 +10695,19 @@
       "since_version": "0.1.0"
     },
     {
+      "path": "docs/reference/audits/OG-BLUEPRINT-GAP-AUDIT-2026-12-25.md",
+      "title": "Original audit blueprint, second gap pass (2026-12-25)",
+      "slug": "audits/og-blueprint-gap-audit-2026-12-25",
+      "section": "operations",
+      "visibility": "I",
+      "audience": [
+        "dev-senior",
+        "architect"
+      ],
+      "status": "stable",
+      "since_version": "0.1.0"
+    },
+    {
       "path": "docs/reference/connectors/auth-and-credentials.md",
       "title": "Connector Auth and Credentials",
       "slug": "connectors/auth-and-credentials",

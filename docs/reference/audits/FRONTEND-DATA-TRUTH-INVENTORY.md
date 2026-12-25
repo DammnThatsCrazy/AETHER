@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:4c02f06e53337a0000b2ec876b09118e92ad1ff77baa9989e71dacebbcea2fc6"
+  "apps/aether-web/": "sha256:ca33ca782aee6b5a6767eb69b655279c9b20df61f8ffff6fa91214b662953adc"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:bc44376b2274884bc284f3efec12e9732f25492d7ddc1da153ea6027ea9de619"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -67,7 +67,9 @@ Access Kit interactions as non-billable rather than synthesizing a local count.
 
 Agent 360's external-agent panels read tenant deployment/run evidence and a
 separately source-labelled public marketplace catalog from backend routes. The
-deployment view exposes explicit identity-binding status. Run evidence presents
+deployment view exposes explicit identity-binding status, and lists the
+deployment's authorized execution countries from the backend record, or "Not
+declared: execution place is not judged" when there are none. Run evidence presents
 economic matches, canonical delegation resolution, event-time grant evaluation,
 and occurrence as separate states; source assertions are labelled, and an
 external action remains unverified without a server-owned receipt. The catalog

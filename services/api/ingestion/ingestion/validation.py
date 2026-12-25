@@ -706,6 +706,13 @@ async def validate_event(
                 "deployment_id": str(deployment_id),
                 "agent_id": deployment_record.get("agent_id"),
             }
+            territory = deployment_record.get("authorized_execution_countries")
+            if isinstance(territory, list) and territory:
+                # The registry's declared territory, so the agent's network
+                # place can be judged without a second registry read.
+                normalized["validated_agent_deployment"]["authorized_execution_countries"] = [
+                    str(code) for code in territory
+                ]
             # Added only when a signature verifies against the registered key,
             # so a client cannot claim attestation by setting a field.
             if _event_is_attested(sdk_event, deployment_ctx, deployment_record):

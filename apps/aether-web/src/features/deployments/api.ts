@@ -41,6 +41,7 @@ export const agentDeploymentSchema = z.object({
   allowed_event_families: z.array(z.string()),
   required_consent_purposes: z.array(z.string()),
   capability_scopes: z.array(z.string()),
+  authorized_execution_countries: z.array(z.string()).optional(),
   event_count_24h: z.number(),
   accepted_count_24h: z.number(),
   rejected_count_24h: z.number(),
@@ -191,6 +192,7 @@ export interface CreateAgentDeploymentInput {
   readonly allowed_event_families?: string[];
   readonly required_consent_purposes?: string[];
   readonly capability_scopes?: string[];
+  readonly authorized_execution_countries?: string[];
 }
 
 export function createAgentDeployment(input: CreateAgentDeploymentInput): Promise<AgentDeploymentRecord> {

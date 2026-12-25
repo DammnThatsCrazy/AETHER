@@ -298,10 +298,21 @@ async def entity_profile(
 
     # Geographic dimension
     if not requested_dims or "geographic" in requested_dims:
+        from graph.geo.location_basis import (
+            SELECTION_AS_STORED,
+            SOURCE_GRAPH_NODE_PROPERTY,
+            location_basis,
+        )
+
         dimensions["geographic"] = {
             k: v for k, v in vertex.properties.items()
             if k in ("country", "region", "city", "ip", "timezone", "latitude", "longitude")
         }
+        # The vertex's own properties, not canonical location facts: no role,
+        # so it may be a network place as easily as a residence.
+        dimensions["geographic"]["location_basis"] = location_basis(
+            SOURCE_GRAPH_NODE_PROPERTY, selection=SELECTION_AS_STORED,
+        )
 
     # Wallet dimension — linked wallet vertices via ownership edges
     if not requested_dims or "wallet" in requested_dims:
