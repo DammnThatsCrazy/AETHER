@@ -42,17 +42,20 @@ class EconomicRecordRepository(_TenantRepo):
         return sorted(rows, key=lambda r: int(r["revision"]))
 
     async def append(self, tenant_id: str, record: Any, *, correction_reason: Optional[str] = None,
-                     recorded_at: Optional[str] = None) -> tuple[str, int]:
+                     recorded_at: Optional[str] = None, after: Optional[int] = None) -> tuple[str, int]:
         """Store one record. Returns what happened and the revision that now stands.
 
         ``stored`` (new), ``corrected`` (a reason was given), ``unchanged`` (the same
         content again), ``superseded`` (an older version, arriving late without a reason) or
         ``withdrawn`` (held back: it was taken out before). An erased person stays erased.
+        With ``after``, only on top of that revision: ``changed`` when another one stands.
         """
         stamp = recorded_at or now_iso()
         for _ in range(ATTEMPTS):
             held = await self.revisions(tenant_id, record.kind, record.record_id)
             last = held[-1] if held else None
+            if after is not None and (last is None or int(last["revision"]) != after):
+                return "changed", int(last["revision"]) if last else 0
             record = _keep_erased(last, record)
             digest = record_digest(record)
             if last and last["state"] != "active":
