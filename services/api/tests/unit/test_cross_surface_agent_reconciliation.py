@@ -26,7 +26,7 @@ import pytest
 import graph.geo.location_producers as producers
 import intelligence.risk360.assessment_producer as risk_producer
 from graph.geo.location_policy import TenantLocationPolicy
-from identity.profile.session_activity import activity_heatmap, routine_profile
+from identity.profile.session_activity import activity_heatmap, person_event_weight, routine_profile
 from identity.profile.subject_timezone import device_evidence_from_sessions, resolve_from_evidence
 from ingestion.ingestion.workers import build_analytics_event_record
 from repositories.repos import AnalyticsRepository, reset_in_memory_stores
@@ -176,3 +176,56 @@ async def test_an_agent_acting_in_the_persons_own_session_does_not_move_their_zo
     assert resolution["zone"] == "Europe/London"
     _, summary = activity_heatmap([session])
     assert summary["peak_hour_local"] == 8  # the person's 08:00, not the agent's 07:00
+
+
+async def test_an_unvalidated_agent_claim_is_not_the_persons_zone_or_activity():
+    """A client-claimed agent the registry did not validate is not human evidence."""
+    repo = AnalyticsRepository(CacheClient())
+    person_at = (NOW - timedelta(days=2)).replace(hour=8)
+    claimed = {**_customer_event("c1", person_at + timedelta(hours=2)), "session_id": "shared",
+               "context": {"timezone": "Asia/Tokyo", "agentId": "agent-unregistered"}}
+    person = {**_customer_event("p1", person_at), "session_id": "shared"}
+    await repo.record_processed_event(build_analytics_event_record(person, tenant_id="t1", event_id="p1"))
+    await repo.record_processed_event(build_analytics_event_record(claimed, tenant_id="t1", event_id="c1"))
+
+    [session] = await repo.query_sessions("t1", {"user_id": "customer-sdk"}, limit=10)
+    assert session["unknown_actor_event_count"] == 1
+    assert session["automated_event_count"] == 0
+    assert session["device_timezone"] == "Asia/Tokyo"
+    assert session["person_device_timezone"] == "Europe/London"
+    assert session["person_last_seen_at"] < session["last_seen_at"]
+
+    resolution = resolve_from_evidence(device_evidence_from_sessions([session]), None, now=NOW)
+    assert resolution["zone"] == "Europe/London"
+    _, summary = activity_heatmap([session])
+    assert summary["excluded_unknown_actor_events"] == 1
+    assert summary["peak_hour_local"] == 8
+
+    # A session made only of claimed-agent events gives the person nothing.
+    alone = {**claimed, "event_id": "c2", "session_id": "claimed-only"}
+    await repo.record_processed_event(build_analytics_event_record(alone, tenant_id="t1", event_id="c2"))
+    rows = await repo.query_sessions("t1", {"session_id": "claimed-only"}, limit=10)
+    assert person_event_weight(rows[0]) == 0
+    assert device_evidence_from_sessions(rows) == device_evidence_from_sessions([])
+
+
+async def test_a_session_that_began_before_the_window_still_shows_recent_person_activity():
+    from identity.profile.session_activity import person_events_since
+
+    repo = AnalyticsRepository(CacheClient())
+    cutoff = NOW - timedelta(days=30)
+    first = {**_customer_event("p1", cutoff - timedelta(minutes=10)), "session_id": "straddle"}
+    recent = {**_customer_event("p2", cutoff + timedelta(hours=1)), "session_id": "straddle"}
+    agent = {**_agent_event("a1", cutoff + timedelta(days=20)), "session_id": "straddle"}
+    for event_id, event in (("p1", first), ("p2", recent), ("a1", agent)):
+        await repo.record_processed_event(build_analytics_event_record(event, tenant_id="t1", event_id=event_id))
+    [session] = await repo.query_sessions("t1", {"session_id": "straddle"}, limit=10)
+    assert person_events_since([session], cutoff) == 2
+
+    # Only the agent acted inside the window: the person is inactive in it.
+    quiet = {**_customer_event("q1", cutoff - timedelta(days=1)), "session_id": "quiet"}
+    late_agent = {**_agent_event("a2", cutoff + timedelta(days=5)), "session_id": "quiet"}
+    for event_id, event in (("q1", quiet), ("a2", late_agent)):
+        await repo.record_processed_event(build_analytics_event_record(event, tenant_id="t1", event_id=event_id))
+    [quiet_session] = await repo.query_sessions("t1", {"session_id": "quiet"}, limit=10)
+    assert person_events_since([quiet_session], cutoff) == 0

@@ -22,7 +22,7 @@ source_hashes:
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
-  "services/api/intelligence/intelligence/routes.py": "sha256:02018f7799d442fc8d5d932dcca9eeae155e139123833bc867135266fc3b3adf"
+  "services/api/intelligence/intelligence/routes.py": "sha256:373500cdf1c58814681f0e1e1c1f3208964a346c84f4fdc28dc6347760126a0f"
 ---
 # Decision & Outcome Intelligence
 
@@ -130,7 +130,7 @@ follow an outcome back to the facts it rests on:
 |---|---|---|
 | `observed_fact` | `event` evidence | `observed` |
 | `resolved_context` | `entity`, `edge`, `policy` evidence; the cited event's stored actor block | `resolved` |
-| `geographic_context` | the cited event's active location facts, as `LocationFact` stores them: role, subject type, the place or region it resolved to (name, type, country), jurisdiction, precision, provider and confidence | `resolved` |
+| `geographic_context` | the location facts the cited event was recorded into (`facts_for_observation`: kept across later observations of the same place, superseded ones included, revoked ones never), as `LocationFact` stores them: role, subject type, the place or region it resolved to (name, type, country), jurisdiction, precision, provider and confidence | `resolved` |
 | `economic_outcome` | `economic_state` evidence | `observed` |
 | `behavioral_inference` | `profile_signal`, `ml_prediction`, `attribution_path` evidence; the originating finding | `inferred` |
 | `recommendation` | the recommendation | `recommended` |

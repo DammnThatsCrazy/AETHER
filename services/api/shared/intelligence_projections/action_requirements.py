@@ -257,8 +257,7 @@ def default_providers() -> RequirementProviders:
         from dependencies.providers import get_cache
         from identity.profile.session_activity import (
             ROUTINE_BASELINE_DAYS,
-            person_event_weight,
-            person_session_start_and_zone,
+            person_events_since,
             read_entity_sessions,
             routine_profile,
         )
@@ -270,8 +269,7 @@ def default_providers() -> RequirementProviders:
         if not read.available:
             return {"available": False, "reason": read.reason}
         cutoff = now - timedelta(days=30)
-        person_events = sum(person_event_weight(r) for r in read.rows
-                            if (t := person_session_start_and_zone(r)[0]) is not None and t >= cutoff)
+        person_events = person_events_since(read.rows, cutoff)
         return {"available": True, "complete": not read.truncated, "person_events_30d": person_events,
                 "routine_state": routine_profile(read.rows, now=now)["state"]}
 

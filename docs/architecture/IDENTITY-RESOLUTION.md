@@ -38,7 +38,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/shared/identity.ts": "sha256:574974d03d8c4f8b99ad414c7b738b675cc293723f764e2ca3b76dc2ca40d8a2"
-  "services/api/actions/agent/deployment_routes.py": "sha256:9d990af3f68c7ee5fa2b8977613efebfdfbf1b13903e3bf3999d692b3bd48fb2"
+  "services/api/actions/agent/deployment_routes.py": "sha256:d589996d64a788e14be42cbe9b5d4be953cef6416191f0250a114d31d910e44c"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -49,7 +49,7 @@ source_hashes:
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"
-  "services/api/repositories/repos.py": "sha256:a951ec5aeaac2bc99370ea65bdcb0b53fc8e59fe12d5a9e4445a48702fe530d0"
+  "services/api/repositories/repos.py": "sha256:b92874c7a592732f8f03b93564ddd1e4fbae466014f3145be4367dd7ed90eab3"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
 ---
 # Aether Identity Resolution v0.1.0-alpha.0 — Technical Guide

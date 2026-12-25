@@ -397,7 +397,10 @@ async def record_agent_execution_region(payload: dict, tenant_id: str) -> Option
     policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
     if SOURCE_AGENT_EXECUTION not in policy.enabled_sources:
         return None
-    key = (tenant_id, "agent", agent_id, coarse["country"], coarse["region"], coarse["city"])
+    # The subject is ``key[:2]``: each agent is its own subject (and never
+    # collides with a person id), so agents interleaving in one tenant do not
+    # reset one another's last place.
+    key = (tenant_id, ("agent", agent_id), coarse["country"], coarse["region"], coarse["city"])
     if _recent.seen(key):
         return None
     event_id = payload.get("event_id")

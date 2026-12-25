@@ -100,3 +100,30 @@ async def test_producer_keys_the_fact_by_the_agent_from_the_validated_marker(mon
     recorded.clear()
     await producers.record_agent_execution_region({**payload, "validated_agent_deployment": None}, "t1")
     assert recorded == []
+
+
+@pytest.mark.asyncio
+async def test_interleaved_agents_each_keep_their_own_repeat_suppression(monkeypatch):
+    recorded: list = []
+
+    async def _record_fact(fact, *, source, agent_deployment_id=None, **kwargs):
+        recorded.append(fact.subject_id)
+        return authority.LocationRecordOutcome(True)
+
+    class _Repo:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=["agent_execution"])
+
+    monkeypatch.setattr(producers, "record_location_fact", _record_fact)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Repo)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+
+    def _event(agent, n):
+        return {"event_id": f"evt-{agent}-{n}", "timestamp": "2026-12-01T00:00:00Z",
+                "validated_agent_deployment": {"deployment_id": f"dep-{agent}", "agent_id": agent},
+                "server_context": {"enrichment_state": "ready", "country_code": "US", "city": "Ashburn"}}
+
+    for n, agent in enumerate(["agent-a", "agent-b", "agent-a", "agent-b", "agent-a"]):
+        await producers.record_agent_execution_region(_event(agent, n), "t1")
+    # Each agent's first sighting is stored; its unchanged repeats are not.
+    assert recorded == ["agent-a", "agent-b"]

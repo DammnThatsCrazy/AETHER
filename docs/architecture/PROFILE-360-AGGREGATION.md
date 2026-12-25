@@ -680,12 +680,15 @@ events and not the Gold place counters:
 - **Measure.** Each session adds the events the person did to the weekday
   and hour its first event fell in (`measure: session_event_volume`): its
   `event_count` less its `automated_event_count`, the events a validated
-  agent performed in it (see the actor block below). It is bucketed at the
+  agent performed in it, and its `unknown_actor_event_count`, events that
+  claimed an agent the registry did not validate (see the actor block
+  below): neither is the person's. It is bucketed at the
   person's own first event (`person_first_seen_at`), in the zone their own
   events reported (`person_device_timezone`), so an agent that opened the
   session, or acted in it from another region, moves neither the hour nor the
   zone. A session automation filled entirely adds nothing; the summary reports
-  `excluded_automated_events` and `excluded_automated_sessions`, with
+  `excluded_automated_events`, `excluded_unknown_actor_events` and
+  `excluded_automated_sessions`, with
   `actor_basis: person_events_only`.
 - **Time zone.** Ingestion keeps the SDK's device zone (`context.timezone`)
   on an event only when it is a valid IANA zone, and the session rollup

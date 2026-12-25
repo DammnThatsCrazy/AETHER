@@ -19,7 +19,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
   "packages/shared/graph-contract.ts": "sha256:e1bce032dd577cafeacc0827bd206d334c3c78d1a83365b699a8e2031ceed6bf"
-  "services/api/actions/agent/deployment_routes.py": "sha256:9d990af3f68c7ee5fa2b8977613efebfdfbf1b13903e3bf3999d692b3bd48fb2"
+  "services/api/actions/agent/deployment_routes.py": "sha256:d589996d64a788e14be42cbe9b5d4be953cef6416191f0250a114d31d910e44c"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
@@ -33,7 +33,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/repos.py": "sha256:a951ec5aeaac2bc99370ea65bdcb0b53fc8e59fe12d5a9e4445a48702fe530d0"
+  "services/api/repositories/repos.py": "sha256:b92874c7a592732f8f03b93564ddd1e4fbae466014f3145be4367dd7ed90eab3"
   "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
   "services/api/shared/graph/relationship_layers.py": "sha256:78c3953d147c42a9e899713ac2917abdf05fc050b71fac146d27b4cf22023478"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"

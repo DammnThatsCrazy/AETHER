@@ -797,7 +797,7 @@ async def _lineage_event_context(tenant_id: str, evidence: list) -> dict[str, di
     that cannot be read simply adds no context stage.
     """
     from dependencies.providers import get_cache
-    from graph.geo.location_facts import LOCATION_FACT_ACTIVE, LocationFactRepository
+    from graph.geo.location_facts import LocationFactRepository
     from repositories.repos import AnalyticsRepository
 
     event_ids = []
@@ -819,11 +819,9 @@ async def _lineage_event_context(tenant_id: str, evidence: list) -> dict[str, di
         except Exception:  # noqa: BLE001 - a missing event adds no context
             pass
         try:
-            entry["locations"] = await facts.find_many(
-                filters={"tenant_id": tenant_id, "source_observation_id": event_id,
-                         "lifecycle_state": LOCATION_FACT_ACTIVE},
-                limit=10,
-            )
+            # By the event's own association, which a later observation of
+            # the same place does not overwrite.
+            entry["locations"] = await facts.facts_for_observation(tenant_id, event_id, limit=10)
         except Exception:  # noqa: BLE001
             pass
         if entry:

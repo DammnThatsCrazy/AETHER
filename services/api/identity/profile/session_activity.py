@@ -116,35 +116,70 @@ def _zone(zone_id: Any) -> Optional[ZoneInfo]:
     return ZoneInfo(zone_id)
 
 
-def person_event_weight(row: dict) -> int:
-    """Events in a session that the person did: all events less automation's.
+def _count(row: dict, key: str) -> int:
+    value = row.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
-    ``automated_event_count`` counts events a validated agent performed in the
-    session (``shared.activity.actor``). A session automation filled entirely
-    weighs 0; a session from before the count existed weighs its whole
-    ``event_count`` (at least 1), as before.
+
+def non_person_event_count(row: dict) -> int:
+    """Events in a session that are not verifiably the person's.
+
+    Those a validated agent performed (``automated_event_count``) and those a
+    client attributed to an agent the registry did not validate
+    (``unknown_actor_event_count``, ``shared.activity.actor``).
+    """
+    return _count(row, "automated_event_count") + _count(row, "unknown_actor_event_count")
+
+
+def person_event_weight(row: dict) -> int:
+    """Events in a session that the person did: all events less the others.
+
+    A session filled entirely by agents (validated or only claimed) weighs 0;
+    a session from before the counts existed weighs its whole ``event_count``
+    (at least 1), as before.
     """
     weight = row.get("event_count")
     weight = weight if isinstance(weight, int) and not isinstance(weight, bool) and weight > 0 else 1
-    automated = row.get("automated_event_count")
-    if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
-        return max(weight - automated, 0)
-    return weight
+    others = non_person_event_count(row)
+    return max(weight - others, 0) if others else weight
 
 
 def person_session_start_and_zone(row: dict) -> tuple[Optional[datetime], Optional[str]]:
     """When the person's own activity in a session began, and its zone.
 
-    In a session an agent also acted in, ``first_seen_at`` and
-    ``device_timezone`` may be the agent's, so the person-only
+    In a session an agent also acted in (or claimed to), ``first_seen_at``
+    and ``device_timezone`` may be the agent's, so the person-only
     ``person_first_seen_at`` / ``person_device_timezone`` are read instead.
-    A session without automation (or from before those fields existed) reads
-    its plain fields, as before.
+    A session without them (or from before those fields existed) reads its
+    plain fields, as before.
     """
-    automated = row.get("automated_event_count")
-    if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
+    if non_person_event_count(row):
         return _instant(row.get("person_first_seen_at")), row.get("person_device_timezone")
     return _instant(row.get("first_seen_at")), row.get("device_timezone")
+
+
+def person_last_activity(row: dict) -> Optional[datetime]:
+    """When the person's own activity in a session last happened.
+
+    ``person_last_seen_at`` for a session agents also acted in; a session
+    that holds only person events reads ``last_seen_at``. A session with
+    agent events but no person-only field (written before it existed) has no
+    known last person activity, and returns its ``last_seen_at`` so a check
+    for inactivity never treats it as quiet.
+    """
+    if non_person_event_count(row):
+        return _instant(row.get("person_last_seen_at")) or _instant(row.get("last_seen_at"))
+    return _instant(row.get("last_seen_at")) or _instant(row.get("first_seen_at"))
+
+
+def person_events_since(rows: list[dict], cutoff: datetime) -> int:
+    """The person's own events in sessions whose person activity reached ``cutoff``.
+
+    A session counts by its last person event, not its start, so a session
+    that began before the cutoff cannot hide recent human activity.
+    """
+    return sum(person_event_weight(row) for row in rows
+               if (at := person_last_activity(row)) is not None and at >= cutoff)
 
 
 def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
@@ -163,8 +198,9 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
     zones: Counter = Counter()
     sources: Counter = Counter()
     total = located = automated_sessions = 0
-    automated_events = 0
+    automated_events = unknown_actor_events = 0
     for row in sessions:
+        unknown_actor_events += _count(row, "unknown_actor_event_count")
         automated = row.get("automated_event_count")
         if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
             automated_events += automated
@@ -222,6 +258,9 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
         # Agent-performed events are left out of the person's pattern.
         "excluded_automated_events": automated_events,
         "excluded_automated_sessions": automated_sessions,
+        # Events a client attributed to an agent the registry did not
+        # validate: neither the person's nor a known agent's, so left out too.
+        "excluded_unknown_actor_events": unknown_actor_events,
         "actor_basis": "person_events_only",
     }
     return items, summary
@@ -261,6 +300,7 @@ def activity_totals(read: SessionRead, *, now: Optional[datetime] = None) -> dic
         # Of those, events a validated agent performed (actor block); the
         # person's own are the difference.
         "automated_events_30d": sum(int(row.get("automated_event_count") or 0) for row, _ in in30),
+        "unknown_actor_events_30d": sum(_count(row, "unknown_actor_event_count") for row, _ in in30),
         "avg_session_duration_ms": (sum(durations) / len(durations) * 1000.0) if durations else None,
         "first_seen_at": min(seen).isoformat() if seen and not read.truncated else None,
         "last_seen_at": max(last).isoformat() if last else None,

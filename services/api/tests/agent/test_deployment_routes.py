@@ -138,6 +138,29 @@ async def test_patch_updates_mutable_fields():
 
 
 @pytest.mark.asyncio
+async def test_patch_clears_an_operating_window_with_an_explicit_null():
+    request = FakeRequest(_tenant_id())
+    window = {"timezone": "America/New_York",
+              "ranges": [{"days": ["mon"], "start": "09:00", "end": "17:00"}]}
+    dep_id = (await create_deployment(_create_body(authorized_operating_window=window), request))["data"]["id"]
+
+    # Another change alone leaves the window in place.
+    kept = await patch_deployment(dep_id, DeploymentPatch(display_name="Renamed"), request)
+    assert kept["data"]["authorized_operating_window"]["timezone"] == "America/New_York"
+
+    # An explicit null clears it, alone or beside another change.
+    cleared = await patch_deployment(
+        dep_id, DeploymentPatch.model_validate({"authorized_operating_window": None}), request)
+    assert cleared["data"]["authorized_operating_window"] is None
+    await patch_deployment(dep_id, DeploymentPatch(authorized_operating_window=window), request)
+    both = await patch_deployment(
+        dep_id, DeploymentPatch.model_validate({"authorized_operating_window": None, "display_name": "Again"}),
+        request)
+    assert both["data"]["authorized_operating_window"] is None
+    assert both["data"]["display_name"] == "Again"
+
+
+@pytest.mark.asyncio
 async def test_list_filters_and_health():
     request = FakeRequest(_tenant_id())
     a = (await create_deployment(_create_body(agent_id="agent-a"), request))["data"]

@@ -128,6 +128,10 @@ class DeploymentCreate(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+#: PATCH fields a caller may clear with an explicit ``null``.
+CLEARABLE_PATCH_FIELDS: tuple[str, ...] = ("authorized_operating_window",)
+
+
 class DeploymentPatch(BaseModel):
     attestation_public_key: Optional[str] = Field(default=None, max_length=64)
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=256)
@@ -532,6 +536,11 @@ async def patch_deployment(deployment_id: str, body: DeploymentPatch, request: R
             request, str(existing.get("agent_id")), body.attestation_public_key, deployment_id,
         )
     changes = body.model_dump(exclude_none=True)
+    # Fields whose absence is itself a supported state: an explicit null
+    # clears them (an operating window returns to undeclared).
+    for field in CLEARABLE_PATCH_FIELDS:
+        if field in body.model_fields_set and getattr(body, field) is None:
+            changes[field] = None
     if not changes:
         raise BadRequestError("No updatable fields provided")
     record = await _repo().update(

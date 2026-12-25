@@ -172,3 +172,35 @@ async def test_route_reads_the_loop_and_the_event_context_for_this_tenant_only()
     with pytest.raises(NotFoundError):
         await routes.get_recommendation_lineage("rec-1", _request("t2"))
     reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+async def test_a_later_observation_of_the_same_place_keeps_the_earlier_events_location():
+    from graph.geo.location_facts import LocationFactRepository
+    from graph.geo.location_producers import _fact
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    facts = LocationFactRepository()
+
+    def _observed(event_id):
+        fact = _fact("t1", "agent-va", "agent_execution_region",
+                     {"country": "US", "region": "VA", "city": "Ashburn"}, provider="agent_execution",
+                     source_record_id=event_id, subject_type="agent")
+        return fact.model_copy(update={"location_id": "loc-same"})
+
+    await facts.record(_observed("evt-first"))
+    await facts.record(_observed("evt-later"))  # same place: the row is re-recorded in place
+
+    [row] = await facts.facts_for_observation("t1", "evt-first")
+    assert row["source_observation_id"] == "evt-later"
+    assert row["observation_ids"] == ["evt-first", "evt-later"]
+    assert [r["location_id"] for r in await facts.facts_for_observation("t1", "evt-later")] == ["loc-same"]
+    assert await facts.facts_for_observation("t2", "evt-first") == []
+
+    # A superseded place was still where the event happened; a revoked one is gone.
+    await facts.supersede("loc-same", superseded_by="loc-next", tenant_id="t1")
+    assert len(await facts.facts_for_observation("t1", "evt-first")) == 1
+    await facts.revoke("loc-same", actor_id="dsr", reason="erasure", tenant_id="t1")
+    assert await facts.facts_for_observation("t1", "evt-first") == []
+    reset_in_memory_stores()

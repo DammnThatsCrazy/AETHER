@@ -30,6 +30,7 @@ Coordinates never leave this store as a rendered value: geographic360 echoes a
 
 from __future__ import annotations
 
+import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
@@ -41,6 +42,13 @@ from shared.freshness.source_watermarks import advances_watermark
 LOCATION_FACT_ACTIVE = "active"
 LOCATION_FACT_REVOKED = "revoked"
 LOCATION_FACT_SUPERSEDED = "superseded"
+
+#: How many source observations a fact row keeps (``observation_ids``,
+#: newest last). A re-record replaces ``source_observation_id`` with the
+#: newer event, so these keep each earlier event's link to the place it was
+#: observed at. Producers suppress unchanged repeats for an hour, so this
+#: covers weeks of one place's observations.
+LOCATION_FACT_OBSERVATION_LIMIT = 500
 
 # Default actor stamped on an internal ``record`` (an ingestion authority, not a
 # data subject). The DSR erasure stamps its own actor/reason at revoke time.
@@ -99,6 +107,7 @@ class LocationFactRepository(BaseRepository):
             # from upstream observed_at and from the source's own schema.
             data["normalization_timestamp"] = now
         existing = await self.find_by_id(fact.location_id)
+        data["observation_ids"] = _merge_observations(existing, data.get("source_observation_id"))
         if existing is not None:
             for key in _LIFECYCLE_KEYS + _SUPERSESSION_KEYS:
                 data.setdefault(key, None)
@@ -108,6 +117,45 @@ class LocationFactRepository(BaseRepository):
             return await self.update(fact.location_id, data)
         data["first_recorded_at"] = now
         return await self.insert(fact.location_id, data)
+
+    async def facts_for_observation(
+        self,
+        tenant_id: str,
+        observation_id: str,
+        *,
+        limit: int = 10,
+    ) -> list[dict]:
+        """Location facts one source observation (an event) was recorded into.
+
+        Matches the row's current ``source_observation_id`` or any it kept in
+        ``observation_ids``, so a later observation of the same place does not
+        sever an earlier event's link. Active and superseded rows are returned
+        (a superseded place was still where the event happened); revoked rows
+        never are.
+        """
+        if not tenant_id or not observation_id:
+            return []
+        states = (LOCATION_FACT_ACTIVE, LOCATION_FACT_SUPERSEDED)
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [
+                row for row in self._store.values()
+                if row.get("tenant_id") == tenant_id
+                and row.get("lifecycle_state") in states
+                and (row.get("source_observation_id") == observation_id
+                     or observation_id in (row.get("observation_ids") or ()))
+            ]
+            rows.sort(key=lambda row: str(row.get("location_id", "")))
+            return rows[:limit]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT data FROM {self.table_name} "
+            "WHERE tenant_id = $1 AND data->>'lifecycle_state' = ANY($2::text[]) "
+            "AND (data->>'source_observation_id' = $3 OR data->'observation_ids' ? $3) "
+            "ORDER BY id ASC LIMIT $4",
+            tenant_id, list(states), observation_id, limit,
+        )
+        return [json.loads(row["data"]) for row in rows]
 
     async def supersede(
         self,
@@ -230,9 +278,25 @@ location_fact_repo = LocationFactRepository()
 
 __all__ = [
     "LOCATION_FACT_ACTIVE",
+    "LOCATION_FACT_OBSERVATION_LIMIT",
     "LOCATION_FACT_RECORD_ACTOR",
     "LOCATION_FACT_REVOKED",
     "LOCATION_FACT_SUPERSEDED",
     "LocationFactRepository",
     "location_fact_repo",
 ]
+
+
+def _merge_observations(existing: Optional[dict], observation_id: Any) -> list[str]:
+    """The row's kept source observations with ``observation_id`` appended."""
+    kept: list[str] = []
+    if isinstance(existing, dict):
+        prior = existing.get("observation_ids")
+        if isinstance(prior, list):
+            kept = [str(item) for item in prior if isinstance(item, str) and item]
+        elif isinstance(existing.get("source_observation_id"), str) and existing["source_observation_id"]:
+            kept = [existing["source_observation_id"]]
+    if isinstance(observation_id, str) and observation_id:
+        kept = [item for item in kept if item != observation_id] + [observation_id]
+    return kept[-LOCATION_FACT_OBSERVATION_LIMIT:]
+
