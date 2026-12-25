@@ -235,6 +235,9 @@ class AgentDeployment(BaseModel):
     # expected nor a violation, only unknown. Outside a declared territory,
     # Risk360 records a policy signal on the agent, never on its principal.
     authorized_execution_countries: list[str] = Field(default_factory=list)
+    # Weekly hours the deployment is expected to run, in one IANA zone
+    # (``actions.agent.operating_window``). None: execution time not judged.
+    authorized_operating_window: Optional[dict[str, Any]] = None
     # Source lineage is supplied by the tenant at registration. It is a claim
     # about provenance, not a provider-verified catalog fact or a grant.
     marketplace_origin: Optional[AgentMarketplaceOrigin] = None
@@ -288,6 +291,13 @@ class AgentDeployment(BaseModel):
     @classmethod
     def _validate_execution_countries(cls, v: list[str]) -> list[str]:
         return normalize_execution_countries(v)
+
+    @field_validator("authorized_operating_window")
+    @classmethod
+    def _validate_operating_window(cls, v: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        from actions.agent.operating_window import normalize_operating_window
+
+        return normalize_operating_window(v)
 
     @field_validator("attestation_public_key")
     @classmethod
@@ -460,6 +470,7 @@ class AgentDeploymentRepository:
         "display_name", "description", "metadata", "allowed_event_families",
         "required_consent_purposes", "capability_scopes", "consent_mode",
         "authorized_execution_countries",
+        "authorized_operating_window",
     })
 
     async def update(

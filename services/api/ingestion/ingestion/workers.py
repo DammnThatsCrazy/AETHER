@@ -556,6 +556,16 @@ def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
         ]
         if codes:
             validated["authorized_execution_countries"] = codes
+    window = marker.get("authorized_operating_window")
+    if isinstance(window, dict):
+        from actions.agent.operating_window import normalize_operating_window
+
+        try:
+            normalized_window = normalize_operating_window(window)
+        except ValueError:
+            normalized_window = None
+        if normalized_window:
+            validated["authorized_operating_window"] = normalized_window
     return validated
 
 

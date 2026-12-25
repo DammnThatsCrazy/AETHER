@@ -307,6 +307,44 @@ async def assess_agent_execution_territory(
         return None
 
 
+async def assess_agent_operating_window(
+    *,
+    tenant_id: str,
+    payload: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess an agent that acted outside its deployment's operating window.
+
+    Only the server-validated marker counts, and the window rides on it from
+    the registry record ingestion validation already read. The event's own
+    time is judged. Failures are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_agent_operating_window
+
+    try:
+        marker = payload.get("validated_agent_deployment") if isinstance(payload, Mapping) else None
+        if not isinstance(marker, Mapping):
+            return None
+        deployment_id, agent_id = marker.get("deployment_id"), marker.get("agent_id")
+        window = marker.get("authorized_operating_window")
+        if not (isinstance(deployment_id, str) and isinstance(agent_id, str) and isinstance(window, Mapping)):
+            return None
+        observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
+        signals = signal_from_agent_operating_window(
+            tenant_id=tenant_id, agent_id=agent_id, deployment_id=deployment_id,
+            window=dict(window), observed_at=observed, source_event_id=payload.get("event_id"),
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=agent_id,
+            new_signals=signals, observed_at=observed,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "agent_operating_window"})
+        logger.warning("agent operating window assessment failed: %s", type(exc).__name__)
+        return None
+
+
 #: Transfers read per cycle edge; more than one makes the edge ambiguous.
 _MAX_ROUND_TRIP_EDGE_TRANSFERS = 2
 
@@ -593,7 +631,8 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
-           "assess_agent_execution_territory", "assess_event_device_integrity", "assess_network_egress_risk",
+           "assess_agent_execution_territory",
+    "assess_agent_operating_window", "assess_event_device_integrity", "assess_network_egress_risk",
            "assess_recipients_for_persisted_comms_facts",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]

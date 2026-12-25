@@ -386,6 +386,18 @@ export function DeploymentDetailPage() {
               items={deployment.authorized_execution_countries ?? []}
               emptyLabel="Not declared: execution place is not judged"
             />
+            <ScopeList
+              title="Authorized operating hours"
+              items={
+                deployment.authorized_operating_window
+                  ? deployment.authorized_operating_window.ranges.map(
+                      (range) =>
+                        `${range.days.join(', ')} ${range.start}–${range.end} (${deployment.authorized_operating_window?.timezone})`,
+                    )
+                  : []
+              }
+              emptyLabel="Not declared: execution time is not judged"
+            />
           </CardContent>
         </Card>
 

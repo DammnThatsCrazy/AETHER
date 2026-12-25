@@ -713,6 +713,9 @@ async def validate_event(
                 normalized["validated_agent_deployment"]["authorized_execution_countries"] = [
                     str(code) for code in territory
                 ]
+            window = deployment_record.get("authorized_operating_window")
+            if isinstance(window, dict) and window:
+                normalized["validated_agent_deployment"]["authorized_operating_window"] = window
             # Added only when a signature verifies against the registered key,
             # so a client cannot claim attestation by setting a field.
             if _event_is_attested(sdk_event, deployment_ctx, deployment_record):

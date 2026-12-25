@@ -385,6 +385,10 @@ async def location_fact_recorder(event: Any) -> None:
         from intelligence.risk360.assessment_producer import assess_agent_execution_territory
 
         await assess_agent_execution_territory(tenant_id=tenant_id, payload=payload)
+        # And its execution time against the deployment's declared hours.
+        from intelligence.risk360.assessment_producer import assess_agent_operating_window
+
+        await assess_agent_operating_window(tenant_id=tenant_id, payload=payload)
 
 
 # ── Commerce and declared addresses ─────────────────────────────────────────
