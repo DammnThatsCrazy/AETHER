@@ -13,6 +13,7 @@ import {
 } from '../src/access-operations.mjs';
 import { AccessApiError, classifyHttpStatus } from '../src/api.mjs';
 import { EXPERIENCE360_SURFACES } from '../src/experience360-catalog.mjs';
+import { buildExperience360FrameBody } from '../src/experience360.mjs';
 import { createAccessClient } from '../src/index.mjs';
 import { frameFor } from './experience360-fixtures.mjs';
 
@@ -245,7 +246,8 @@ test('Node client, MCP, and CLI return the same unmodified server frame with par
   const calls = installFetch(t, (call) => frameResponse(call, {
     'x-aether-audit-event-id': 'audit-from-server',
   }));
-  const expectedFrame = frameFor({ surfaceId: 'profile360', subject: validInput().subject });
+  // The frame the server returns for exactly the body the adapter sends.
+  const expectedFrame = frameFor(buildExperience360FrameBody(validInput()));
 
   const client = createAccessClient({ apiUrl: env.AETHER_API_URL, apiKey: env.AETHER_API_KEY });
   const viaClient = await client.experience360.frame(validInput());

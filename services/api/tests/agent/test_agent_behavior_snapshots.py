@@ -308,3 +308,20 @@ async def test_an_unreadable_cutoff_deletes_nothing(delete_as):
     with pytest.raises(BadRequestError):
         await delete_as(before="last tuesday")
     assert await _left(repo) == 2
+
+
+async def test_a_missing_current_snapshot_makes_the_current_assessment_unavailable():
+    # Today's window (D3) was skipped as truncated: the D1→D2 change is history,
+    # kept with its own periods, never today's drift.
+    repo = BehaviorSnapshotRepository()
+    await record_window(repo, T, "a1", facts("22", "succeeded"), D1)
+    await record_window(repo, T, "a1", facts("23", "failed"), D2)
+    d3_end = "2026-10-25T00:00:00Z"
+    drift = await drift_over_stored_windows(repo, T, "a1", expected_window_end=d3_end)
+    assert drift["status"] == "current_assessment_unavailable"
+    assert drift["historical"]["status"] == "drift_detected"
+    assert drift["historical"]["assessment"]["recent_window"] == list(D2)
+    from intelligence.risk360.agent_behavior_signals import signals_from_drift
+    assert signals_from_drift(T, "a1", drift) == []
+    current = await drift_over_stored_windows(repo, T, "a1", expected_window_end=D2[1])
+    assert current["status"] == "drift_detected"

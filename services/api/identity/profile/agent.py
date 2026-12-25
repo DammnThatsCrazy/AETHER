@@ -20,6 +20,7 @@ from repositories.repos import (
     DelegationRepository,
     PaymentIntentRepository,
     SettlementEventRepository,
+    instant_sort_key,
 )
 from shared.common.common import utc_now
 from value.economic.operation_linkage import agent_intent_operation_link
@@ -195,7 +196,7 @@ class AgentProfile360Composer:
                 }
                 for s in settlements
             ],
-            key=lambda row: row.get("timestamp") or "",
+            key=lambda row: instant_sort_key(row.get("timestamp")),
             reverse=True,
         )[:limit]
 

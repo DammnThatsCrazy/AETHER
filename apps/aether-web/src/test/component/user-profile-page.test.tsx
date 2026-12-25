@@ -188,8 +188,25 @@ describe('Profile 360', () => {
     const tl = screen.getByTestId('profile-timeline');
     expect(within(tl).getByText('Timeline · 3 latest events')).toBeInTheDocument();
     expect(within(tl).getAllByRole('listitem')).toHaveLength(3);
+    // Times are viewer display time, and the page says so.
+    expect(within(tl).getByTestId('profile-timeline-zone')).toHaveTextContent(/your display time zone, UTC/);
     await userEvent.click(within(tl).getByRole('button', { name: 'purchase · 1' }));
     expect(within(tl).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('shows an empty funnel stage instead of hiding it', () => {
+    s.reads.useUserFunnel = settled({
+      items: [
+        { stage: 'Impression', count: 100, conversion_rate: null, after_empty_stage: false },
+        { stage: 'Click', count: 0, conversion_rate: 0, after_empty_stage: false },
+        { stage: 'Visit', count: 20, conversion_rate: null, after_empty_stage: true },
+      ],
+    });
+    renderProfile('/users/u1?tab=funnel');
+    const rows = screen.getAllByTestId('funnel-stage');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toHaveTextContent('0%');
+    expect(rows[2]).toHaveTextContent('no prior stage');
   });
 
   it('keeps the journey explorer reachable from the Journeys tab', () => {

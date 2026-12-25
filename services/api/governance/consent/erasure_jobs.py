@@ -299,7 +299,7 @@ async def _erase_population_plane(tenant_id: str, entity_id: str) -> dict[str, i
 async def _erase_location_plane(tenant_id: str, entity_id: str) -> dict[str, int]:
     """Governed geographic-plane erasure for one data subject (G4.5-C3).
 
-    Erases every *active* location fact the subject holds as a **governed
+    Erases every active and superseded location fact the subject holds as a **governed
     soft-revoke** (``graph.geo.location_facts`` — ``lifecycle_state``
     ``active`` -> ``revoked`` + ``revoked_by``/``revoke_reason``/``revoked_at``
     stamp, never a hard delete). The soft-revoke keeps the fact audit-visible

@@ -17,6 +17,8 @@ Endpoints:
 
 from __future__ import annotations
 
+import math
+import statistics
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -121,6 +123,18 @@ async def list_traces(
     return APIResponse(data={"traces": traces, "count": len(traces)}).to_dict()
 
 
+
+def latency_percentiles(durations: list[float]) -> tuple[Optional[float], Optional[float]]:
+    """(p50, p95) of trace durations; (None, None) with no samples.
+
+    p50 is the standard median (mean of the middle two for an even count);
+    p95 is the nearest-rank percentile: the smallest value at or above 95%.
+    """
+    if not durations:
+        return None, None
+    ordered = sorted(durations)
+    return statistics.median(ordered), ordered[math.ceil(len(ordered) * 0.95) - 1]
+
 @router.get("/summary")
 async def summary(request: Request):
     """Compact health summary suitable for top-of-page widgets."""
@@ -136,10 +150,7 @@ async def summary(request: Request):
     durations = [
         float(t["duration_ms"]) for t in traces if t.get("duration_ms") is not None
     ]
-    durations.sort()
-    p50 = durations[len(durations) // 2] if durations else None
-    p95_idx = max(0, int(len(durations) * 0.95) - 1)
-    p95 = durations[p95_idx] if durations else None
+    p50, p95 = latency_percentiles(durations)
 
     return APIResponse(data={
         "trace_sample_size": total,

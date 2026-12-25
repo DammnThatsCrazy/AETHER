@@ -713,7 +713,7 @@ def test_claim_subject_must_match_the_requested_frame_subject() -> None:
         )
 
 
-def test_binding_for_an_unsupported_subject_stays_unknown_without_missing_dependency() -> None:
+def test_binding_for_an_unsupported_subject_is_not_applicable_without_missing_dependency() -> None:
     request = Experience360FrameRequest(
         surfaceId="workflow360",
         tenantId=TENANT,
@@ -729,9 +729,10 @@ def test_binding_for_an_unsupported_subject_stays_unknown_without_missing_depend
     )
 
     slot = frame.slots[0]
-    assert slot.state == "unknown"
+    assert slot.state == "not_applicable"
     assert slot.content is None
     assert "projection_binding_subject_kind_unsupported" in slot.reasonCodes
+    assert "slot_not_applicable_to_subject_kind" in slot.reasonCodes
     assert frame.degradation.missingDependencies is None
 
 
@@ -771,7 +772,7 @@ async def test_frame_runtime_does_not_execute_provider_for_unsupported_binding_s
     )
 
     assert calls == []
-    assert frame.slots[0].state == "unknown"
+    assert frame.slots[0].state == "not_applicable"
     assert "projection_binding_subject_kind_unsupported" in frame.slots[0].reasonCodes
 
 

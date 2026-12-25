@@ -3220,6 +3220,16 @@ def gen_product_360_surface_catalog_md(reg: dict) -> str:
                 "",
                 surface["description"],
                 "",
+                "### Applicability by subject kind",
+                "",
+                "Which slots each subject kind can be answered for: a slot with no binding "
+                "or direct provider for that kind is returned as `not_applicable` (do not "
+                "retry, do not infer absence), never as missing data.",
+                "",
+                "| Subject kind | Required slots that apply | Optional slots that apply | Not applicable |",
+                "|---|---|---|---|",
+                *_surface_applicability_rows(surface),
+                "",
                 "### Domain slots",
                 "",
                 "| Slot | Requirement | Required frame metadata | Canonical authority refs | Explicit projection section bindings | Direct surface provider | Implementation gap | Description |",
@@ -5121,6 +5131,32 @@ def main() -> int:
     for summary in summaries:
         print(f"OK: {summary} — all artifacts up-to-date")
     return 0
+
+
+def _surface_applicability_rows(surface: dict) -> list[str]:
+    """One row per subject kind: which slots have a binding or direct provider for it."""
+    direct: dict[str, set[str]] = {}
+    for binding in surface.get("directProviderBindings", []) or []:
+        kinds = set(binding.get("subjectKinds") or surface["subjectKinds"])
+        for slot_id in binding["domainSlotIds"]:
+            direct.setdefault(slot_id, set()).update(kinds)
+    rows = []
+    for kind in surface["subjectKinds"]:
+        applies = {
+            slot["id"]
+            for slot in surface["domainSlots"]
+            if any(kind in (b.get("subjectKinds") or []) for b in slot.get("projectionBindings", []))
+            or kind in direct.get(slot["id"], set())
+        }
+        required = [s["id"] for s in surface["domainSlots"] if s["requirement"] == "required"]
+        optional = [s["id"] for s in surface["domainSlots"] if s["requirement"] != "required"]
+        na = sorted(s["id"] for s in surface["domainSlots"] if s["id"] not in applies)
+        rows.append(
+            f"| `{kind}` | {sum(1 for x in required if x in applies)}/{len(required)} | "
+            f"{sum(1 for x in optional if x in applies)}/{len(optional)} | "
+            f"{', '.join(f'`{x}`' for x in na) or '—'} |"
+        )
+    return rows
 
 
 if __name__ == "__main__":

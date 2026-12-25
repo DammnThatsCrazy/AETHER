@@ -138,6 +138,50 @@ async def post_experience360_frame(
 ) -> dict[str, Any]:
     """Build any catalogued 360 surface for the authenticated tenant."""
 
+    frame = await _compose_governed_frame(body, request)
+    return frame.model_dump(mode="json", exclude_none=True)
+
+
+class Experience360EligibilityBody(Experience360FrameBody):
+    """A frame request plus the action an agent intends to take with it."""
+
+    action: str = Field(min_length=1, max_length=128)
+    consequential: bool = True
+    actionSlotIds: Optional[list[Annotated[str, Field(min_length=1, max_length=128)]]] = Field(
+        default=None, max_length=_MAX_LENS_IDS * 8
+    )
+
+
+@router.post(
+    "/frames/eligibility",
+    summary="Whether a governed 360 frame supports an intended agent action",
+)
+async def post_experience360_frame_eligibility(
+    body: Experience360EligibilityBody,
+    request: Request,
+) -> dict[str, Any]:
+    """Compose the frame through the same governed path, then judge the action.
+
+    Availability is not permission to act: each slot the action depends on
+    (``actionSlotIds``, default every required slot) is reported with what an
+    agent may do with it, and a consequential action is eligible only when all
+    of them are usable.
+    """
+    from shared.intelligence_projections.action_eligibility import evaluate_action_eligibility
+
+    if body.actionSlotIds is not None:
+        surface = PRODUCT_360_SURFACE_DEFINITIONS.get(str(body.surfaceId)) or {}
+        known = {slot.get("id") for slot in surface.get("domainSlots", []) if isinstance(slot, dict)}
+        if set(body.actionSlotIds) - known:
+            raise HTTPException(status_code=422, detail="action names an unknown 360 slot")
+    frame = await _compose_governed_frame(body, request)
+    return evaluate_action_eligibility(
+        frame, action=body.action, required_slot_ids=body.actionSlotIds,
+        consequential=body.consequential,
+    )
+
+
+async def _compose_governed_frame(body: Experience360FrameBody, request: Request) -> Any:
     tenant_id = _tenant_id_for_read(request)
     surface_id = str(body.surfaceId)
     surface = PRODUCT_360_SURFACE_DEFINITIONS.get(surface_id)
@@ -216,7 +260,7 @@ async def post_experience360_frame(
     from tenancy.rights_authority.projection_shadow import shadow_frame_read
 
     shadow_frame_read(request, frame_request)
-    return frame.model_dump(mode="json", exclude_none=True)
+    return frame
 
 
 @router.get("/catalog", summary="List the registered product 360 surfaces")

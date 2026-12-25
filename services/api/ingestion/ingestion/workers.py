@@ -25,7 +25,7 @@ import ipaddress
 import math
 import os
 import re
-from typing import Any
+from typing import Any, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 from shared.backend_interpretation.flags import (
@@ -300,6 +300,18 @@ def safe_analytics_properties(properties: object) -> dict:
     return safe
 
 
+def _device_timezone(payload: dict) -> Optional[str]:
+    """The SDK-reported device zone (``context.timezone``) if it is a valid IANA id."""
+    context = payload.get("context") if isinstance(payload, dict) else None
+    zone = context.get("timezone") if isinstance(context, dict) else None
+    if not isinstance(zone, str) or not zone.strip() or len(zone) > 64:
+        return None
+    from shared.temporal.zones import is_valid_iana_zone
+
+    zone = zone.strip()
+    return zone if is_valid_iana_zone(zone) else None
+
+
 def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str) -> dict:
     """Project a validated bus payload onto the analytics ``events`` row shape.
 
@@ -355,6 +367,12 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     ):
         if value:
             record[key] = str(value)
+    # The device's own IANA zone at the time of the event, when the SDK sent a
+    # valid one. It lets activity be read in the person's local time; an
+    # absent or invalid zone is left out, never guessed.
+    zone = _device_timezone(payload)
+    if zone is not None:
+        record["device_timezone"] = zone
     # WO-15: keep the ingestion surface stamp so projections need no Bronze read.
     from tenancy.surfaces.projection import analytics_surface_fields
 

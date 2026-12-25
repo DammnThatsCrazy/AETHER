@@ -207,6 +207,59 @@ def _step_display_label(step: dict) -> str:
     return f"{family_label}: {activity_type.replace('_', ' ')}"
 
 
+class JourneyCursorError(ValueError):
+    """A journey page cursor that cannot be used (malformed, or for another version)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def encode_journey_cursor(journey_version_id: str, step_position: int) -> str:
+    """An opaque page cursor bound to one journey version."""
+    import base64
+
+    raw = json.dumps({"jvid": journey_version_id, "pos": int(step_position)})
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_journey_cursor(cursor: str) -> tuple[str, int]:
+    """(journey_version_id, step_position) from a cursor, or ``JourneyCursorError``."""
+    import base64
+
+    try:
+        data = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+        return str(data["jvid"]), int(data["pos"])
+    except Exception as exc:  # noqa: BLE001 - any unreadable cursor is the caller's error
+        raise JourneyCursorError("cursor_invalid", "the page cursor cannot be read") from exc
+
+
+async def _journey_bounds(step_repo: Any, tenant_id: str, journey_version_id: str, step_count: Any) -> dict:
+    """The journey's first and last steps, read by position, not from a page."""
+    out: dict[str, Any] = {"basis": "journey_wide", "first_step_id": None, "first_occurred_at": None,
+                           "last_step_id": None, "last_occurred_at": None, "available": False}
+    try:
+        count = int(step_count or 0)
+    except (TypeError, ValueError):
+        return out
+    if count <= 0:
+        return out
+    first = (await _safe("unified_journey.first_step", step_repo.list_by_version(
+        tenant_id, journey_version_id, limit=1))).value_or([])
+    last = (await _safe("unified_journey.last_step", step_repo.list_by_version(
+        tenant_id, journey_version_id, limit=1,
+        cursor=str(count - 2) if count >= 2 else None))).value_or([])
+    if first and last:
+        out.update({
+            "first_step_id": str(first[0].get("step_id")),
+            "first_occurred_at": str(first[0].get("occurred_at") or "") or None,
+            "last_step_id": str(last[-1].get("step_id")),
+            "last_occurred_at": str(last[-1].get("occurred_at") or "") or None,
+            "available": True,
+        })
+    return out
+
+
 def _parse_optional_ts(value: Optional[str]) -> Optional[datetime]:
     if value is None:
         return None
@@ -218,6 +271,40 @@ def _parse_optional_ts(value: Optional[str]) -> Optional[datetime]:
 
 # A dimension whose newest record is older than this is reported stale.
 _FRESHNESS_SLA_HOURS = 24.0
+
+
+# How long each dimension's newest record stays current. ``None``: the age of
+# the record says nothing about staleness (a wallet link or a past transfer is
+# a fact, not a measurement that decays), so freshness is not_applicable.
+_DIMENSION_FRESHNESS_SLA_HOURS: dict[str, Optional[float]] = {
+    "behavior": _FRESHNESS_SLA_HOURS,
+    "entity": _FRESHNESS_SLA_HOURS,
+    "wallets": None,
+    "transfers": None,
+}
+
+
+def _freshness_state(ts_iso: Optional[str], sla_hours: Optional[float]) -> str:
+    """``fresh``, ``aging`` (past half the SLA), ``stale``, ``unknown`` or ``not_applicable``.
+
+    (``unavailable``, for a dimension whose read failed, is set by the caller.)
+
+    A missing, unparseable or future timestamp is ``unknown``: freshness that
+    cannot be established is never reported as fresh.
+    """
+    if sla_hours is None:
+        return "not_applicable"
+    parsed = _parse_optional_ts(ts_iso)
+    if parsed is None:
+        return "unknown"
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    age_hours = (datetime.now(timezone.utc) - parsed).total_seconds() / 3600.0
+    if age_hours < 0:
+        return "unknown"
+    if age_hours > sla_hours:
+        return "stale"
+    return "aging" if age_hours > sla_hours / 2 else "fresh"
 
 
 def _is_stale(ts_iso: Optional[str], sla_hours: float = _FRESHNESS_SLA_HOURS) -> bool:
@@ -425,8 +512,54 @@ class Profile360Aggregator:
         return _envelope(entity_id, tenant_id, "wallets", items, summary, limit, ["entity_wallets"])
 
     async def sessions(self, entity_id: str, tenant_id: str, limit: int = 100) -> dict:
-        # Sessions live on the analytics event stream and on the identity
-        # graph as Session vertices. We read both and merge by session_id.
+        """The profile's most recently active sessions, ``limit`` sessions deep.
+
+        Read from the analytics session rollups of every SDK user id that
+        resolves to the profile, so ``limit`` counts sessions, not events. If
+        no rollup can be read, falls back to grouping a sample of events, and
+        says so in ``summary.basis``.
+        """
+        from identity.profile.session_activity import read_entity_sessions
+
+        read = await read_entity_sessions(self._analytics, tenant_id, entity_id)
+        if read.available and read.rows:
+            items = []
+            for row in read.rows[:limit]:
+                sid = str(row.get("session_id") or row.get("id"))
+                platform = row.get("platform")
+                device = row.get("device_id")
+                items.append({
+                    "id": sid,
+                    "session_id": sid,
+                    "type": "session",
+                    "displayLabel": sid,
+                    "eventCount": int(row.get("event_count") or 0),
+                    "pageViews": int(row.get("page_views") or 0),
+                    "durationSeconds": row.get("duration"),
+                    "platform": platform,
+                    "platforms": [platform] if platform else [],
+                    "devices": [device] if device else [],
+                    "userAgents": [],
+                    "deviceTimezone": row.get("device_timezone"),
+                    "started_at": row.get("first_seen_at"),
+                    "ended_at": row.get("last_seen_at"),
+                    "timestamps": {
+                        "firstSeen": row.get("first_seen_at"),
+                        "lastSeen": row.get("last_seen_at"),
+                    },
+                    "metadata": {},
+                    "links": {"timeline": f"/v1/profile/{entity_id}/timeline?session_id={sid}"},
+                })
+            summary = {
+                "session_count": len(read.rows),
+                "returned": len(items),
+                "total_events": sum(int(r.get("event_count") or 0) for r in read.rows),
+                "basis": "session_rollups",
+                "complete": not read.truncated,
+            }
+            return _envelope(entity_id, tenant_id, "sessions", items, summary, limit, ["analytics_sessions"])
+
+        # Fallback: group a bounded sample of the profile's events.
         events: list[dict] = []
         if self._analytics is not None:
             events = (await _safe("sessions.analytics", self._analytics.query_events(
@@ -489,6 +622,11 @@ class Profile360Aggregator:
         summary = {
             "session_count": len(items),
             "total_events": sum(i["eventCount"] for i in items),
+            # Grouped from at most ``limit`` events: sessions and their
+            # durations can be cut off, so this is never reported complete.
+            "basis": "event_sample",
+            "complete": len(events) < limit,
+            "sessions_unavailable_reason": read.reason,
         }
         return _envelope(entity_id, tenant_id, "sessions", items, summary, limit, ["analytics_events"])
 
@@ -698,14 +836,31 @@ class Profile360Aggregator:
         *,
         steps_limit: int = 50,
         family: Optional[str] = None,
-        after: Optional[str] = None,
-        before: Optional[str] = None,
+        after: Optional[Any] = None,
+        before: Optional[Any] = None,
+        cursor: Optional[str] = None,
+        zone_id: Optional[str] = None,
     ) -> dict:
         """Return the canonical unified journey for a profile (Web2+Web3 interleaved).
 
         Sources from journey_versions + journey_steps produced by JourneyCompiler v2.0.
         Falls back to a not_provisioned state when no journey version exists yet.
+
+        Pages are keyset pages over ``step_position``, bound to the journey
+        version: ``cursor`` is the ``next_cursor`` of the previous page, and a
+        cursor from another version raises ``JourneyCursorError`` (the journey
+        was rebuilt; start again). ``after``/``before`` are instants, or calendar
+        dates read in ``zone_id``; an unreadable bound raises ``TemporalError``
+        rather than widening the read to every step.
         """
+        from shared.temporal.windows import resolve_filter_bound
+
+        after_dt = after if isinstance(after, datetime) else resolve_filter_bound(after, zone_id=zone_id)
+        before_dt = before if isinstance(before, datetime) else resolve_filter_bound(before, zone_id=zone_id, end=True)
+        cursor_pos: Optional[int] = None
+        cursor_version: Optional[str] = None
+        if cursor:
+            cursor_version, cursor_pos = decode_journey_cursor(cursor)
         try:
             from journeys.measurement.repositories.journey_repo import JourneyRepository
             from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
@@ -727,6 +882,11 @@ class Profile360Aggregator:
         journey = versions[0]
         journey_id = str(journey.get("journey_id"))
         journey_version_id = str(journey.get("journey_version_id"))
+        if cursor_version is not None and cursor_version != journey_version_id:
+            raise JourneyCursorError(
+                "journey_version_changed",
+                "the journey was rebuilt since this page was read; start from the first page",
+            )
 
         # Determine quality status
         compiler_version = journey.get("compiler_version", "1.0")
@@ -736,23 +896,32 @@ class Profile360Aggregator:
             else "Journey was compiled before cross-rail activity was available. A rebuild will include Web3, agent, and x402 steps."
         )
 
-        # Parse time filters
-        after_dt = _parse_optional_ts(after)
-        before_dt = _parse_optional_ts(before)
         families = [family] if family else None
 
+        # One row past the page says whether another page exists.
         steps_read = await _safe(
             "unified_journey.steps",
             step_repo.list_by_version(
                 tenant_id,
                 journey_version_id,
-                limit=steps_limit,
+                limit=steps_limit + 1,
+                cursor=str(cursor_pos) if cursor_pos is not None else None,
                 families=families,
                 after=after_dt,
                 before=before_dt,
             ),
         )
         steps = steps_read.value_or([])
+        has_more = len(steps) > steps_limit
+        steps = steps[:steps_limit]
+        next_cursor = (
+            encode_journey_cursor(journey_version_id, int(steps[-1].get("step_position") or 0))
+            if has_more and steps else None
+        )
+
+        # Journey-wide first and last steps, independent of this page and its
+        # filters: steps are numbered 0..step_count-1 in time order.
+        bounds = await _journey_bounds(step_repo, tenant_id, journey_version_id, journey.get("step_count"))
 
         # Economic values are authoritative attribution-credit outputs, not
         # journey-step columns. Enrich the read model from active immutable
@@ -874,6 +1043,7 @@ class Profile360Aggregator:
             "ended_at": str(journey.get("ended_at") or ""),
             "converted_at": str(journey.get("converted_at") or "") or None,
             "excluded_source_noise_count": journey.get("excluded_source_noise_count", 0),
+            "journey_bounds": bounds,
             "data_quality": {
                 "status": quality_status,
                 "message": quality_message,
@@ -885,6 +1055,15 @@ class Profile360Aggregator:
             ["journey_versions", "journey_steps"],
         )
         envelope["pagination"]["step_count"] = journey.get("step_count", 0)
+        envelope["pagination"]["next_cursor"] = next_cursor
+        envelope["pagination"]["has_more"] = has_more
+        envelope["pagination"]["complete"] = steps_read.available
+        envelope["filters"] = {
+            "after": after_dt.isoformat() if after_dt else None,
+            "before": before_dt.isoformat() if before_dt else None,
+            "time_zone": zone_id,
+            "time_basis": "step_occurred_at",
+        }
         # Stable, flat contract for the existing unified-journey hook. Keep the
         # richer generic Profile360 items above for backward compatibility.
         envelope["steps"] = [
@@ -937,6 +1116,7 @@ class Profile360Aggregator:
             "compiler_version": compiler_version,
             "quality_status": quality_status,
             "excluded_source_noise_count": journey.get("excluded_source_noise_count", 0),
+            "journey_bounds": bounds,
         }
         # Served verbatim by GET /v1/profile/{id}/unified-journey — a consumer
         # can tell "attribution revenue is unknown" apart from "zero revenue".
@@ -952,32 +1132,80 @@ class Profile360Aggregator:
             events = (await _safe("rewards.analytics", self._analytics.query_events(
                 tenant_id, {"canonical_entity_id": entity_id}, limit=limit * 3,
             ))).value_or([])
+        # Each reward event is one lifecycle step. Steps are summed apart, per
+        # unit (currency or points), never together: evaluating, granting and
+        # claiming the same 100 points is 100 points earned, not 300.
         items = []
-        total_value = 0.0
+        by_stage: dict[str, dict[str, Decimal]] = {}
+        unclassified = 0
         for e in events:
             et = (e.get("event_type") or "").lower()
             if not et.startswith("reward") and "reward" not in et:
                 continue
             props = e.get("properties") or {}
-            value = props.get("value") or props.get("amount") or 0
-            try:
-                total_value += float(value)
-            except (TypeError, ValueError):
-                pass
+            value = props.get("value") if props.get("value") is not None else props.get("amount")
+            stage = _reward_stage(et, props)
+            unit = str(props.get("currency") or props.get("unit") or "points")
+            if stage is None:
+                unclassified += 1
+            elif value is not None:
+                try:
+                    amount = Decimal(str(value))
+                except Exception:  # noqa: BLE001 - an unreadable amount is not counted
+                    amount = None
+                if amount is not None:
+                    by_stage.setdefault(stage, {})
+                    by_stage[stage][unit] = by_stage[stage].get(unit, Decimal("0")) + amount
             items.append({
                 "id": e.get("id") or e.get("event_id"),
                 "type": "reward",
+                "stage": stage or "unclassified",
                 "displayLabel": props.get("reason") or et,
                 "value": value,
                 "currency": props.get("currency"),
-                "timestamps": {"awardedAt": e.get("created_at") or e.get("timestamp")},
+                "unit": unit,
+                "timestamps": {"occurredAt": e.get("occurred_at") or e.get("timestamp") or e.get("created_at")},
                 "metadata": props,
                 "links": {"event": f"/v1/profile/{entity_id}/timeline"},
             })
         items = items[:limit]
+
+        def _totals(stage: str) -> dict[str, str]:
+            return {u: format(v, "f") for u, v in sorted(by_stage.get(stage, {}).items())}
+
+        granted = by_stage.get("granted", {})
+        units = set(granted) | set(by_stage.get("claimed", {})) | set(by_stage.get("expired", {})) | set(by_stage.get("revoked", {}))
+        balance = {
+            u: format(
+                granted.get(u, Decimal("0"))
+                - by_stage.get("claimed", {}).get(u, Decimal("0"))
+                - by_stage.get("expired", {}).get(u, Decimal("0"))
+                - by_stage.get("revoked", {}).get(u, Decimal("0")),
+                "f",
+            )
+            for u in sorted(units)
+        }
+        complete = len(events) < limit * 3
         summary = {
             "reward_count": len(items),
-            "total_value": total_value,
+            # Granted value when every grant is in one unit; never a sum of
+            # lifecycle steps or of different units.
+            "total_value": float(next(iter(granted.values()))) if len(granted) == 1 else None,
+            "total_value_basis": "granted",
+            "evaluated": _totals("evaluated"),
+            "eligible": _totals("eligible"),
+            "granted": _totals("granted"),
+            "claimed": _totals("claimed"),
+            "expired": _totals("expired"),
+            "revoked": _totals("revoked"),
+            # Granted less claimed, expired and revoked, per unit. Only from a
+            # complete read: a grant outside the events read with its claim
+            # inside would show a negative balance, so a truncated read reports
+            # none and says why.
+            "available_balance": balance if complete else None,
+            "available_balance_state": "computed" if complete else "not_established_history_truncated",
+            "unclassified_count": unclassified,
+            "complete": complete,
         }
         return _envelope(entity_id, tenant_id, "rewards", items, summary, limit, ["analytics_events"])
 
@@ -1008,7 +1236,9 @@ class Profile360Aggregator:
             if tid and tid not in seen:
                 seen.add(tid)
                 merged.append(r)
-        merged.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        from repositories.repos import instant_sort_key
+
+        merged.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return merged[:limit]
 
     async def financials(
@@ -1047,6 +1277,23 @@ class Profile360Aggregator:
             settlements.extend(_tenant_filter(batch, tenant_id))
         intents = intents[:limit]
         settlements = settlements[:limit]
+        # Who did what: the profile itself, and each agent it owns. The
+        # owner-level totals below include owned agents, so each actor's share
+        # is reported beside them.
+        by_actor: dict[str, dict] = {}
+        for aid in agent_ids_to_query:
+            mine = _resolve_settlement_lifecycle([r for r in settlements if r.get("agent_id") == aid])
+            by_actor[aid] = {
+                "role": "self" if aid == entity_id else "owned_agent",
+                "payment_intent_count": sum(1 for r in intents if r.get("agent_id") == aid),
+                "settlement_attempts": sum(1 for r in settlements if r.get("agent_id") == aid),
+                "settled_operations": len(mine["settled"]),
+                "settled_usd": _profile_rollup(
+                    mine["settled"],
+                    reporting_asset_id=reporting_asset_id,
+                    amount_in_reporting_asset=amount_in_reporting_asset,
+                )["total_usd"],
+            }
 
         # Canonical, currency-safe rollups. Mixed native currencies are NEVER
         # summed into one scalar; unknown/unpriced values are never coerced to 0.
@@ -1062,8 +1309,17 @@ class Profile360Aggregator:
             reporting_asset_id=reporting_asset_id,
             amount_in_reporting_asset=amount_in_reporting_asset,
         )
+        # One economic operation per payment intent: its attempts (submitted,
+        # failed, retried) resolve to the furthest state reached, and only
+        # intents that ended settled, and not reversed, count as settled value.
+        lifecycle = _resolve_settlement_lifecycle(settlements)
         settled_rollup = _profile_rollup(
-            settlements,
+            lifecycle["settled"],
+            reporting_asset_id=reporting_asset_id,
+            amount_in_reporting_asset=amount_in_reporting_asset,
+        )
+        reversed_rollup = _profile_rollup(
+            lifecycle["reversed"],
             reporting_asset_id=reporting_asset_id,
             amount_in_reporting_asset=amount_in_reporting_asset,
         )
@@ -1090,6 +1346,15 @@ class Profile360Aggregator:
             payment_intent_count=len(intents),
             settlement_count=len(settlements),
         )
+        summary["by_actor"] = by_actor
+        summary["includes_owned_agents"] = len(agent_ids) > 0
+        summary["settlement_lifecycle"] = {
+            "basis": "payment_intent",
+            "operations": lifecycle["operations"],
+            "attempts": len(settlements),
+            "by_status": {k: len(v) for k, v in lifecycle.items() if k != "operations"},
+            "reversed_usd": reversed_rollup["total_usd"],
+        }
         return _envelope(
             entity_id, tenant_id, "financials", recent_items, summary, limit,
             ["transfers", "payment_intents", "settlement_events"],
@@ -1320,6 +1585,9 @@ class Profile360Aggregator:
         bx = behavior if isinstance(behavior, dict) and behavior.get("tenant_id") in (None, "", tenant_id) else None
         id_subject = identity_subject if isinstance(identity_subject, dict) else None
         canonical_entity_id = (id_subject or {}).get("canonical_entity_id") or entity_id
+        from identity.profile.session_activity import activity_totals, read_entity_sessions
+
+        activity = activity_totals(await read_entity_sessions(self._analytics, tenant_id, entity_id))
         snapshot = {
             "entity": _normalize_entity(entity, entity_id, tenant_id),
             "canonical_entity_id": canonical_entity_id,
@@ -1335,6 +1603,7 @@ class Profile360Aggregator:
                 "agent_executions": len(execs),
             },
             "financials": _summary_financials(summary_inflow_rollup, summary_outflow_rollup),
+            "activity": activity,
             "behavior": {
                 "automation_ratio": (bx or {}).get("automation_ratio"),
                 "decision_latency_ms": (bx or {}).get("decision_latency_ms"),
@@ -1573,20 +1842,76 @@ class Profile360Aggregator:
     # ── Attribution Method ────────────────────────────────────────────
 
     async def attribution(self, entity_id: str, tenant_id: str, window: str = "30d") -> dict:
-        """Multi-touch attribution touchpoints, first/last touch, and conversion chain."""
-        campaigns_data = await self.campaigns(entity_id, tenant_id, limit=50)
-        items = campaigns_data.get("items", [])
-        first_touch = items[-1] if items else None
-        last_touch = items[0] if items else None
+        """Campaign touchpoints in ``window``: first and last touch by when they happened.
+
+        First touch is the campaign of the earliest event, last touch the
+        campaign of the latest, both on the event's occurrence time; the most
+        frequent campaign is reported on its own. A read that reaches its bound
+        is ``complete: false``: the earliest touch may lie beyond it.
+        """
+        from datetime import timedelta as _td
+
+        days = {"24h": 1, "7d": 7, "30d": 30, "90d": 90, "1y": 365}.get(window)
+        start = (utc_now() - _td(days=days)).isoformat() if days else None
+        read_limit = 1000
+        events: list[dict] = []
+        available = self._analytics is not None
+        if available:
+            params: dict[str, Any] = {"canonical_entity_id": entity_id}
+            if start:
+                params["start_date"] = start
+            read = await _safe("attribution.analytics", self._analytics.query_events(tenant_id, params, limit=read_limit))
+            available = read.available
+            events = read.value_or([])
+
+        touches: dict[str, dict] = {}
+        for e in events:
+            campaign = (e.get("properties") or {}).get("campaign_id") or e.get("campaign_id")
+            at = e.get("occurred_at") or e.get("timestamp") or e.get("created_at")
+            if not campaign or not at:
+                continue
+            if start and _instant_key(at) < _instant_key(start):
+                continue
+            t = touches.setdefault(campaign, {"count": 0, "first": at, "last": at})
+            t["count"] += 1
+            t["first"] = min(t["first"], at, key=_instant_key)
+            t["last"] = max(t["last"], at, key=_instant_key)
+
+        def _item(campaign: str) -> dict:
+            t = touches[campaign]
+            return {
+                "id": campaign,
+                "type": "campaign",
+                "displayLabel": campaign,
+                "interactionCount": t["count"],
+                "timestamps": {"firstSeen": t["first"], "lastSeen": t["last"]},
+                "metadata": {},
+                "links": {"timeline": f"/v1/profile/{entity_id}/timeline?campaign_id={campaign}"},
+            }
+
+        # Chronological order of first contact; ties broken by campaign id.
+        ordered = sorted(touches, key=lambda c: (_instant_key(touches[c]["first"]), c))
+        items = [_item(c) for c in ordered]
+        first_touch = _item(ordered[0]) if ordered else None
+        last_touch = _item(max(touches, key=lambda c: (_instant_key(touches[c]["last"]), c))) if touches else None
+        most_frequent = (
+            _item(max(touches, key=lambda c: (touches[c]["count"], -_instant_key(touches[c]["first"]).timestamp())))
+            if touches else None
+        )
         return {
             "entity_id": entity_id,
             "tenant_id": tenant_id,
             "kind": "attribution",
             "window": window,
+            "window_start": start,
+            "window_basis": "event_occurred_at",
             "first_touch": first_touch,
             "last_touch": last_touch,
+            "most_frequent": most_frequent,
             "touchpoints": items,
             "touchpoint_count": len(items),
+            "available": available,
+            "complete": available and len(events) < read_limit,
             "computed_at": utc_now().isoformat(),
             "provenance": {"sources": ["analytics_events"]},
         }
@@ -1623,17 +1948,24 @@ class Profile360Aggregator:
         risk_score = (behavior or {}).get("risk_score")
         anomaly_flags = (behavior or {}).get("anomaly_flags") or []
 
-        # Real freshness — a present dimension whose newest record is past the
-        # SLA is stale (was previously hardcoded to []).
-        stale_dimensions: list[str] = []
-        if entity and _is_stale(_ts(entity, "updated_at", "created_at")):
-            stale_dimensions.append("entity")
-        if behavior and _is_stale(_ts(behavior, "computed_at", "updated_at", "created_at")):
-            stale_dimensions.append("behavior")
-        if wallets and _is_stale(_ts(wallets[0], "linked_at", "created_at")):
-            stale_dimensions.append("wallets")
-        if transfers and _is_stale(_ts(transfers[0], "occurred_at", "created_at")):
-            stale_dimensions.append("transfers")
+        # Freshness per dimension, against that dimension's own expectation. A
+        # present dimension whose time cannot be read is unknown, not fresh.
+        freshness = {
+            name: _freshness_state(ts, _DIMENSION_FRESHNESS_SLA_HOURS[name])
+            for name, ts, present_dim in (
+                ("entity", _ts(entity, "updated_at", "created_at") if entity else None, bool(entity)),
+                ("behavior", _ts(behavior, "computed_at", "updated_at", "created_at") if behavior else None, bool(behavior)),
+                ("wallets", _ts(wallets[0], "linked_at", "created_at") if wallets else None, bool(wallets)),
+                ("transfers", _ts(transfers[0], "occurred_at", "created_at") if transfers else None, bool(transfers)),
+            )
+            if present_dim
+        }
+        # A dimension whose read failed has no freshness to report.
+        for name, read in (("entity", entity_read), ("behavior", behavior_read)):
+            if not read.available:
+                freshness[name] = "unavailable"
+        stale_dimensions = [k for k, v in freshness.items() if v == "stale"]
+        unknown_freshness = [k for k, v in freshness.items() if v in ("unknown", "unavailable")]
 
         # Behavior anomaly flags describe the subject (spending ten times more
         # than usual), not disagreeing sources, so they are counted as
@@ -1642,13 +1974,16 @@ class Profile360Aggregator:
         anomaly_count = len(anomaly_flags)
         contradiction_count: Optional[int] = None
 
-        # Staleness degrades readiness even when all dimensions are present.
-        if completeness >= 0.75 and not stale_dimensions:
-            readiness_status = "ready"
-        elif completeness >= 0.75 and stale_dimensions:
-            readiness_status = "stale"
-        else:
+        # Staleness, or freshness that cannot be established, degrades
+        # readiness even when all dimensions are present.
+        if completeness < 0.75:
             readiness_status = "incomplete"
+        elif stale_dimensions:
+            readiness_status = "stale"
+        elif unknown_freshness:
+            readiness_status = "freshness_unknown"
+        else:
+            readiness_status = "ready"
 
         return {
             "entity_id": entity_id,
@@ -1658,6 +1993,8 @@ class Profile360Aggregator:
             "present_dimensions": present,
             "missing_dimensions": missing,
             "stale_dimensions": stale_dimensions,
+            "unknown_freshness_dimensions": unknown_freshness,
+            "freshness_by_dimension": freshness,
             "contradiction_count": contradiction_count,
             "anomaly_count": anomaly_count,
             "risk_score": risk_score,
@@ -1698,7 +2035,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "entity",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["entity"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["entity"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["entity"]) == "stale",
                 "source": "entities",
             })
         if behavior:
@@ -1706,7 +2045,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "behavior",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["behavior"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["behavior"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["behavior"]) == "stale",
                 "source": "behavior_profiles",
             })
         if wallets:
@@ -1714,7 +2055,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "wallets",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["wallets"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["wallets"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["wallets"]) == "stale",
                 "source": "entity_wallets",
             })
         if transfers:
@@ -1722,7 +2065,9 @@ class Profile360Aggregator:
             dims.append({
                 "dimension": "transfers",
                 "last_updated": _u,
-                "stale": _is_stale(_u),
+                "freshness_state": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["transfers"]),
+                "freshness_sla_hours": _DIMENSION_FRESHNESS_SLA_HOURS["transfers"],
+                "stale": _freshness_state(_u, _DIMENSION_FRESHNESS_SLA_HOURS["transfers"]) == "stale",
                 "source": "transfers",
             })
 
@@ -1733,6 +2078,7 @@ class Profile360Aggregator:
             "dimensions": dims,
             "dimension_count": len(dims),
             "stale_count": sum(1 for d in dims if d.get("stale")),
+            "unknown_freshness_count": sum(1 for d in dims if d.get("freshness_state") == "unknown"),
             "dependency_status": {
                 read.label: {
                     "status": read.status,
@@ -1947,6 +2293,75 @@ def _summary_financials(inflow_rollup: dict, outflow_rollup: dict) -> dict:
         "net_usd": net_usd,
         "rollup_status": _combine_rollup_status(inflow_rollup, outflow_rollup),
     }
+
+
+def _instant_key(value: Any) -> datetime:
+    """An event time as an aware UTC instant for ordering (equal instants in
+    different offsets compare equal; unparseable values sort first)."""
+    from shared.temporal.instant import ensure_aware_utc
+
+    try:
+        return ensure_aware_utc(datetime.fromisoformat(str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+_REWARD_STAGES = (
+    ("revoked", ("revoked", "reversed", "clawback", "clawed_back", "cancelled", "canceled")),
+    ("expired", ("expired",)),
+    ("claimed", ("claimed", "redeemed")),
+    ("granted", ("granted", "awarded", "earned", "issued", "credited")),
+    ("eligible", ("eligible", "qualified")),
+    ("evaluated", ("evaluated", "evaluation", "assessed")),
+)
+
+
+def _reward_stage(event_type: str, props: dict) -> Optional[str]:
+    """The lifecycle step a reward event records, or None when it says none."""
+    stated = str(props.get("lifecycle_stage") or props.get("status") or "").lower()
+    for stage, words in _REWARD_STAGES:
+        if stated in words or stated == stage:
+            return stage
+    for stage, words in _REWARD_STAGES:
+        if any(w in event_type for w in words):
+            return stage
+    return None
+
+
+_SETTLEMENT_ORDER = {"pending": 10, "submitted": 20, "failed": 30, "timeout": 30, "settled": 40, "reversed": 50}
+
+
+def _resolve_settlement_lifecycle(events: list[dict]) -> dict:
+    """Group settlement events by payment intent and keep each intent's furthest state.
+
+    Retries of one payment are one operation: submitted, failed then settled
+    is one settled payment, not three. Returns the representative event per
+    intent, by resolved status (``settled``, ``reversed``, ``failed``,
+    ``pending``), and the number of operations. An event with no intent id is
+    its own operation.
+    """
+    best: dict[str, dict] = {}
+    for i, event in enumerate(events):
+        key = str(event.get("intent_id") or f"_event:{event.get('settlement_event_id') or event.get('id') or i}")
+        rank = _SETTLEMENT_ORDER.get(str(event.get("status") or "").lower(), -1)
+        current = best.get(key)
+        current_rank = _SETTLEMENT_ORDER.get(str((current or {}).get("status") or "").lower(), -1)
+        if current is None or rank > current_rank or (
+            rank == current_rank and str(event.get("occurred_at") or "") > str(current.get("occurred_at") or "")
+        ):
+            best[key] = event
+    out: dict = {"settled": [], "reversed": [], "failed": [], "pending": [], "operations": len(best)}
+    for event in best.values():
+        status = str(event.get("status") or "").lower()
+        if status == "settled":
+            out["settled"].append(event)
+        elif status == "reversed":
+            out["reversed"].append(event)
+        elif status in ("failed", "timeout"):
+            out["failed"].append(event)
+        else:
+            out["pending"].append(event)
+    return out
 
 
 def _financials_summary(

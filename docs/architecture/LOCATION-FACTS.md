@@ -60,11 +60,21 @@ every location change.
   edge is expired. Nothing is deleted. An edge another active fact still points
   at (a shipping address in the same city as the old billing address) is kept:
   edges are keyed by subject, place and type, not by role.
+- A late-arriving observation older than the subject's current value for a
+  single-valued role does not replace it: the older fact is stored, marked
+  `superseded` by the newer one with `conflict_state: late_observation`, and
+  writes no graph edges (`LocationRecordOutcome.superseded_by`).
 - Multi-valued roles (shipping addresses, venues, trips) accumulate.
 - A writer can retract a fact it made active (`retract_location_fact`; an import
   rollback or replay does this for the facts its commit created): the row is
   revoked and its edges expire, again except an edge another active fact still
   points at. A fact the retracted one superseded stays superseded.
+- The network-egress producer skips an event only when its place is the
+  subject's last stored place, seen within the hour; a move back to an earlier
+  place (A, B, A) is written. An event an agent sent for the person (top-level
+  `agent_id` or a validated agent deployment) is not written as the person's
+  network place and raises no datacenter risk against them: it is the agent's
+  infrastructure.
 - A repeat of the same place refreshes the store row and writes nothing to the
   graph, once its edges were written (`graph_projected_at` on the row). If an
   earlier attempt failed after the store write, the repeat finishes the
@@ -99,6 +109,14 @@ plane revokes the subject's location edges with reason `dsr_erasure`.
   apply as usual. An erased location renders `suppressed`, and an instant before
   any location reads "no location".
 - **`/v1/geo/summary` and `/v1/geo/entities`** aggregate the store with
-  suppression.
+  suppression. A count is distinct subjects with a location association in the
+  roles the response lists (`roles`, `roles_mixed`), never current presence
+  (`current_presence_asserted: false`); one subject can be in several child
+  places (`subjects_in_multiple_children`). `basis=current` (default) counts
+  active associations last recorded in the window; `basis=observed_in_window`
+  also counts superseded ones, for where subjects were during the window. A
+  metro area is its own level (`metro_area` records), never a city, and each
+  child carries its `geo_level`. Conversion and anomaly figures are `null`, with
+  the reason in `unavailable_metrics`.
 - **Cluster geography** (`/v1/clusters/{id}/geography`) counts members' location
   facts, not raw vertex properties, with the same suppression.

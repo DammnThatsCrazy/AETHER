@@ -222,8 +222,14 @@ MCP hosts call it through `access_invoke_read` with `operation_id`
 `experience360.frame.get`; there is no separate tool. `data` is the server's
 frame, unmodified: slot states (for example `available`, `degraded`, `unknown`,
 `suppressed`), evidence references, limitations, policy dispositions, and
-degradation are never promoted or rewritten, and a frame that does not match
-the requested surface and subject is rejected as a contract error. Audit and
+degradation are never promoted or rewritten, and a frame that breaks the frame
+contract is rejected as a contract error naming its violation codes: it must
+match the requested surface and subject, carry each requested (or each catalog)
+slot exactly once and no other, give real zoned instants with a requested
+`as_of` echoed, never call a slot fresh from a future source, never be `ready`
+with an unusable required slot, and never carry content in a suppressed or
+not-applicable slot. The web app enforces the same rules against the same
+shared cases (`tests/fixtures/experience360/frame-contract-cases.json`). Audit and
 usage references appear in `interaction.references` only when the API returns
 them in response headers. The call is made once and is never retried.
 Failures keep the HTTP status and add a non-sensitive `category`

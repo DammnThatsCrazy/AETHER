@@ -10,14 +10,14 @@ export type NotificationPreferences = {
   tenant_id: string;
   quiet_hours?: { start?: string; end?: string; timezone?: string } | null;
   timezone?: string | null;
-  digest?: { enabled?: boolean; frequency?: string; send_time?: string } | null;
+  digest?: { enabled?: boolean; frequency?: string; send_time?: string; day?: string } | null;
 };
 
 export type NotificationPreferencesPatch = {
   /** `null` clears the saved window; omitting the field keeps it. */
   quiet_hours?: { start?: string; end?: string; timezone?: string } | null;
   timezone?: string;
-  digest?: { enabled?: boolean; frequency?: string; send_time?: string };
+  digest?: { enabled?: boolean; frequency?: string; send_time?: string; day?: string };
 };
 
 export function useNotificationPreferences(tenantId: string) {

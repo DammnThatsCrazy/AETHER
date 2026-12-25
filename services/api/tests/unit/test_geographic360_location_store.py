@@ -235,6 +235,23 @@ async def test_revoke_facts_for_subject_receipt_is_real_and_tenant_scoped():
     ) == 0
 
 
+async def test_erasure_also_revokes_the_subjects_superseded_history():
+    """A superseded place is history that history reads show; erasure covers it."""
+    repo = LocationFactRepository()
+    await repo.record(_fact("loc-old", observed_at=_days_ago(10)))
+    await repo.record(_fact("loc-new", observed_at=_days_ago(1)))
+    await repo.supersede("loc-old", superseded_by="loc-new", tenant_id=TENANT_A)
+
+    receipt = await repo.revoke_facts_for_subject(
+        TENANT_A, "entity", "ent-portland",
+        actor_id="dsr_erasure_job", reason="dsr_erasure",
+    )
+    assert receipt == 2
+    old = await repo.find_by_id("loc-old")
+    assert old["lifecycle_state"] == "revoked" and old["revoke_reason"] == "dsr_erasure"
+    assert await repo.find_many(filters={"tenant_id": TENANT_A, "lifecycle_state": "superseded"}) == []
+
+
 # ── store-backed default reader ────────────────────────────────────────────────
 
 

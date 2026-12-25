@@ -55,6 +55,13 @@ def test_other_posts_still_require_write(monkeypatch):
     assert denial is not None
 
 
+def test_frame_eligibility_post_needs_only_read(monkeypatch):
+    _enforced(monkeypatch)
+    path = "/v1/experience360/frames/eligibility"
+    assert mw._evaluate_route_policy(_request(path=path), path, _Ctx(["read"])) is None
+    assert mw._evaluate_route_policy(_request(path=path), path, _Ctx([])) is not None
+
+
 def test_campaign_graph_post_needs_only_read(monkeypatch):
     _enforced(monkeypatch)
     path = "/v1/campaigns/{campaign_id}/graph"
@@ -64,6 +71,8 @@ def test_campaign_graph_post_needs_only_read(monkeypatch):
 def test_read_semantic_set_is_exact_and_mcp_allowlisted():
     assert mw._READ_SEMANTIC_POST_ROUTES == {
         ("POST", "/v1/experience360/frames"),
+        # Eligibility over the same governed frame; nothing written.
+        ("POST", "/v1/experience360/frames/eligibility"),
         # Identifier lookup with the identifier in the body, not the URL.
         ("POST", "/v1/profile/resolve"),
         # Bounded campaign graph query (legacy and the attribution_v1 view).

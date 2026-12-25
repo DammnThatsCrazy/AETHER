@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 if TYPE_CHECKING:
     from journeys.notification_intelligence.projection import MobileNotificationProjection
@@ -194,6 +194,9 @@ class TenantNotificationConfig(BaseModel):
     # existing /v1/notifications/config surface — no second preferences system).
     timezone: Optional[str] = None
     digest: Optional[dict[str, Any]] = None
+    # Severities and channels that also pass quiet hours and the digest, on
+    # top of the fixed floor (P0, webhook). See quiet_hours.exemptions.
+    quiet_hours_exemptions: Optional[dict[str, list[str]]] = None
     operator_review_required: list[str] = Field(default_factory=lambda: ["P0", "P1"])
     auto_propagate_on_approve: bool = True
     auto_suppress_on_expire: bool = True
@@ -331,6 +334,7 @@ class UpdateConfigRequest(BaseModel):
     # /v1/notifications/config model (timezone + digest alongside quiet_hours).
     timezone: Optional[str] = None
     digest: Optional[dict[str, Any]] = None
+    quiet_hours_exemptions: Optional[dict[str, list[str]]] = None
     operator_review_required: Optional[list[str]] = None
     auto_propagate_on_approve: Optional[bool] = None
     auto_suppress_on_expire: Optional[bool] = None
@@ -338,3 +342,45 @@ class UpdateConfigRequest(BaseModel):
     rbac_approve_roles: Optional[list[str]] = None
     rbac_suppress_roles: Optional[list[str]] = None
     rbac_escalate_roles: Optional[list[str]] = None
+
+    # Settings the delivery worker cannot read fail open (deliver now), so
+    # they are refused here rather than silently ignored later.
+    @field_validator("timezone")
+    @classmethod
+    def _valid_zone(cls, value: Optional[str]) -> Optional[str]:
+        from shared.temporal.zones import is_valid_iana_zone
+
+        if value is not None and not is_valid_iana_zone(value):
+            raise ValueError("timezone must be an IANA zone such as America/New_York")
+        return value
+
+    @field_validator("digest")
+    @classmethod
+    def _valid_digest(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        if value is None or not value.get("enabled"):
+            return value
+        from journeys.notification_intelligence.quiet_hours import WEEKDAYS, _parse_hhmm
+
+        if str(value.get("frequency") or "daily").lower() not in ("daily", "weekly"):
+            raise ValueError("digest.frequency must be daily or weekly")
+        if _parse_hhmm(value.get("send_time")) is None:
+            raise ValueError("digest.send_time must be HH:MM")
+        if value.get("day") is not None and str(value["day"]).lower() not in WEEKDAYS:
+            raise ValueError("digest.day must be a weekday name")
+        return value
+
+    @field_validator("quiet_hours_exemptions")
+    @classmethod
+    def _valid_exemptions(cls, value: Optional[dict[str, list[str]]]) -> Optional[dict[str, list[str]]]:
+        if value is None:
+            return value
+        unknown = set(value) - {"severities", "channels"}
+        if unknown:
+            raise ValueError(f"unknown exemption keys: {sorted(unknown)}")
+        severities = {s.value.upper() for s in NotificationSeverity}
+        channels = {c.value for c in ChannelType}
+        bad = [v for v in value.get("severities", []) if v.upper() not in severities]
+        bad += [v for v in value.get("channels", []) if v.lower() not in channels]
+        if bad:
+            raise ValueError(f"unknown severities or channels: {bad}")
+        return value

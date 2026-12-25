@@ -1455,6 +1455,18 @@ def canonical_utc_timestamp(value: Any, *, end_of_day: bool = False) -> Optional
     return parsed.astimezone(timezone.utc).strftime(_CANONICAL_TS_FORMAT)
 
 
+def instant_sort_key(value: Any) -> str:
+    """A sort key that orders ISO timestamps by instant, whatever their offset.
+
+    ``2026-12-20T10:00:00+02:00`` sorts before ``2026-12-20T09:00:00Z``, as it
+    happened first; unparseable or missing values sort first.
+    """
+    try:
+        return canonical_utc_timestamp(value) or ""
+    except (TypeError, ValueError):
+        return ""
+
+
 def _as_utc_datetime(value: Any) -> Optional[datetime]:
     """Best-effort parse of a stored timestamp (``None`` when unparseable)."""
     try:
@@ -2488,9 +2500,16 @@ class _SessionStore(BaseRepository):
             "session_id": event["session_id"],
             "last_event_type": event.get("event_type"),
         }
-        for key in ("user_id", "anonymous_id"):
+        for key in ("user_id", "anonymous_id", "device_timezone"):
             if event.get(key):
                 fields[key] = event[key]
+        # The session's latest platform and device, so a session list read
+        # from rollups shows what an event-sampled one did.
+        props = event.get("properties") if isinstance(event.get("properties"), dict) else {}
+        for key in ("platform", "device_id"):
+            value = event.get(key) or props.get(key)
+            if isinstance(value, str) and value:
+                fields[key] = value[:256]
         return fields
 
     @staticmethod
@@ -3303,7 +3322,7 @@ class TransferRepository(BaseRepository):
             if tid and tid not in seen:
                 seen.add(tid)
                 merged.append(r)
-        merged.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        merged.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return merged[:limit]
 
 
@@ -3465,7 +3484,7 @@ class PaymentIntentRepository(BaseRepository):
 
     async def list_for_agent(self, agent_id: str, tenant_id: str, limit: int = 100) -> list[dict]:
         rows = await self.find_many(filters={"agent_id": agent_id, "tenant_id": tenant_id}, limit=limit)
-        rows.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        rows.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return rows[:limit]
 
     async def find_for_tenant(self, intent_id: str, tenant_id: str) -> Optional[dict]:
@@ -3559,12 +3578,12 @@ class SettlementEventRepository(BaseRepository):
 
     async def list_for_intent(self, intent_id: str, tenant_id: str, limit: int = 100) -> list[dict]:
         rows = await self.find_many(filters={"intent_id": intent_id, "tenant_id": tenant_id}, limit=limit)
-        rows.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        rows.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return rows[:limit]
 
     async def list_for_agent(self, agent_id: str, tenant_id: str, limit: int = 100) -> list[dict]:
         rows = await self.find_many(filters={"agent_id": agent_id, "tenant_id": tenant_id}, limit=limit)
-        rows.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
+        rows.sort(key=lambda r: instant_sort_key(r.get("occurred_at")), reverse=True)
         return rows[:limit]
 
     async def mark_receipt_verified(

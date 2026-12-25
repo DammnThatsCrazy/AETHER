@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:a8ae5a180d95ab846145bc2952bcd4dbe2fc05f580dce4eb12ecaf2a87cd4a02"
+  "apps/aether-web/": "sha256:615f97d7a3deeddd2d01a9d7ba54acb3e6f66756fa5262b89f14664d51086a8c"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:f45b67f60f829c5ad35dd71961f0793f2cb3897f320031b16bf47fc993e39fc7"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -173,11 +173,27 @@ Governed 360 frames (`ExperienceFrameGroup`) on Agent 360, Profile, Journey,
 Episode, Relationships and Cluster 360 show each slot's state, reasons and
 evidence count exactly as `POST /v1/experience360/frames` returns them; a
 surface that fails shows its own error without hiding the others, and slot
-content is never formatted in the client.
+content is never formatted in the client. A frame that breaks the frame
+contract (wrong subject, unrequested or missing slots, invalid or mismatched
+instants, a fresh slot from a future source, `ready` with an unusable required
+slot, content in a withheld slot) is shown as an error with its violation
+codes, never rendered.
 
 The user profile's identity confidence is the server's `overall_confidence`;
 when it is null (no scored identity cluster) the page shows "not scored", never
 0%.
+
+The profile page reads the summary, rewards, platforms, journeys, financials
+and wallets envelopes through `pages/user-profile/profile-contract.ts`, whose
+tests use fixtures regenerated from the backend aggregator, so a field the API
+does not send cannot read as empty data. Activity counts come from
+`snapshot.activity` and show "—" when the session rollups are unavailable (a
+bounded read's counts carry "+"); rewards show granted and available value per
+unit, never summed across units, and no tier or points the API does not
+report; when the server read only the latest reward events, the available
+balance reads "Not established" with a note that totals cover those events; financial totals are the USD summary, or say that some amounts have no
+USD rate; a journey chain or a journey still under way shows no completion
+rather than 0%.
 
 The Agents page's connected-tools section renders `GET /v1/agent-interface/activity`
 as returned: counts come from audit ledger rows and cover only the loaded pages

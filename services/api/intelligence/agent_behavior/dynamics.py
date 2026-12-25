@@ -133,15 +133,24 @@ def snapshot(model: dict[str, Any], window: tuple[str, str]) -> dict[str, Any]:
     }
 
 
+# Fewest observations a feature needs in each window before the two windows
+# are compared on it. Below this a stable reading proves nothing.
+MIN_COMPARABLE_N = 10
+
+
 def delta(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     out = {}
     for k in _RATE_FEATURES:
         ra, rb = a["rates"].get(k), b["rates"].get(k)
         if not ra or not rb or ra["value"] is None or rb["value"] is None:
-            out[k] = {"change": None, "reason": "insufficient evidence in one window"}
+            out[k] = {"change": None, "comparable": False, "reason": "insufficient evidence in one window"}
+            continue
+        if min(ra.get("n", 0), rb.get("n", 0)) < MIN_COMPARABLE_N:
+            out[k] = {"change": None, "comparable": False, "n": [ra.get("n", 0), rb.get("n", 0)],
+                      "reason": f"fewer than {MIN_COMPARABLE_N} observations in one window"}
             continue
         out[k] = {"from": ra["value"], "to": rb["value"], "change": round(rb["value"] - ra["value"], 4),
-                  "n": [ra["n"], rb["n"]],
+                  "n": [ra["n"], rb["n"]], "comparable": True,
                   "separated": ra["interval"][1] < rb["interval"][0] or rb["interval"][1] < ra["interval"][0]}
     return {"features": out,
             "tools_added": sorted(set(b["top_tools"]) - set(a["top_tools"])),
@@ -152,13 +161,27 @@ def delta(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
 def detect_drift(baseline: dict[str, Any], recent: dict[str, Any],
                  config_changes: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     d = delta(baseline, recent)
+    comparable = [k for k, v in d["features"].items() if v.get("comparable")]
+    assessment = {
+        "baseline_window": list(baseline.get("window") or []),
+        "recent_window": list(recent.get("window") or []),
+        "sample_sizes": {k: v.get("n") for k, v in d["features"].items() if v.get("n") is not None},
+        "comparable_features": comparable,
+        "coverage": round(len(comparable) / len(_RATE_FEATURES), 4),
+        "min_comparable_n": MIN_COMPARABLE_N,
+        "model_version": recent.get("version"),
+        "baseline_model_version": baseline.get("version"),
+    }
+    if not comparable:
+        return {"status": "insufficient_evidence", "dimensions": [], "delta": d, "assessment": assessment,
+                "note": "no feature is measured often enough in both windows to compare"}
     moved = [{"feature": k, **v, "evidence": recent["rates"][k]["evidence"][:10]}
              for k, v in d["features"].items() if v.get("separated")]
     changes = [cfg for cfg in config_changes
                if baseline["window"][1] <= (cfg.get("first_seen") or "") <= recent["window"][1]]
     if not moved:
-        return {"status": "no_drift_detected", "dimensions": [], "delta": d,
-                "note": "only interval-separated changes count as drift"}
+        return {"status": "no_drift_detected", "dimensions": [], "delta": d, "assessment": assessment,
+                "note": "stable on the comparable features; only interval-separated changes count as drift"}
     return {
         "status": "drift_detected",
         "dimensions": moved,
@@ -167,6 +190,7 @@ def detect_drift(baseline: dict[str, Any], recent: dict[str, Any],
         "coincident_configuration_changes": changes,
         "explanation_note": "a coincident configuration change is a candidate explanation, not a proven cause",
         "delta": d,
+        "assessment": assessment,
     }
 
 

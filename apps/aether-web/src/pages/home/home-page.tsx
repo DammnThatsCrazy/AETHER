@@ -415,7 +415,7 @@ export function HomePage() {
             label="Revenue"
             value={kpis?.revenue != null ? usdShort(kpis.revenue) : '—'}
             notReported={kpis?.revenue == null}
-            sub={economic.error ? 'unavailable right now' : !kpis ? 'loading…' : kpis.revenue != null ? `attributed · ${windowLabel}` : kpis.failed ? 'computation failed' : 'no attribution credits yet'}
+            sub={economic.error ? 'unavailable right now' : !kpis ? 'loading…' : kpis.revenue != null ? `attributed · ${windowLabel}${kpis.truncated ? ' · partial' : ''}` : kpis.failed ? 'computation failed' : kpis.unpricedRevenue ? 'some revenue has no USD rate' : 'no attribution credits yet'}
           />
           <KpiTile testId="kpi-orders" label="Orders" value="—" notReported sub="not reported" delta=" " />
           <KpiTile testId="kpi-new-users" label="New users" value="—" notReported sub="not reported" delta=" " />
@@ -424,7 +424,7 @@ export function HomePage() {
             label="Blended ROAS"
             value={kpis?.roas != null ? `${kpis.roas.toFixed(1)}x` : '—'}
             notReported={kpis?.roas == null}
-            sub={economic.error ? 'unavailable right now' : !kpis ? 'loading…' : kpis.spend != null ? `ad spend ${usdShort(kpis.spend)}` : 'no spend reported'}
+            sub={economic.error ? 'unavailable right now' : !kpis ? 'loading…' : kpis.spend != null ? `ad spend ${usdShort(kpis.spend)}${kpis.truncated ? ' · partial' : ''}` : kpis.unpricedSpend ? 'some spend has no USD rate' : 'no spend reported'}
           />
           <KpiTile testId="kpi-aov" label="Average order" value="—" notReported sub="not reported" delta=" " />
           <KpiTile testId="kpi-repeat" label="Repeat purchase" value="—" notReported sub="not reported" delta=" " />

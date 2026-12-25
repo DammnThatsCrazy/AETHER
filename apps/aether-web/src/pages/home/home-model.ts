@@ -77,6 +77,12 @@ export interface EconomicKpis {
   readonly noAttribution: boolean;
   readonly noSpend: boolean;
   readonly failed: boolean;
+  /** Some spend has no USD rate, so no USD spend total is stated. */
+  readonly unpricedSpend: boolean;
+  /** Some attributed revenue could not be converted, so no revenue total is stated. */
+  readonly unpricedRevenue: boolean;
+  /** The window held more records than the overview reads. */
+  readonly truncated: boolean;
 }
 
 export function economicKpis(overview: TenantEconomicOverview | null | undefined): EconomicKpis | null {
@@ -90,7 +96,12 @@ export function economicKpis(overview: TenantEconomicOverview | null | undefined
   const revenue = failed || noAttribution ? null : rawRevenue;
   const spend = failed || noSpend || rawSpend === null || rawSpend <= 0 ? null : rawSpend;
   const roas = revenue !== null && spend !== null ? revenue / spend : null;
-  return { revenue, spend, roas, noAttribution, noSpend, failed };
+  return {
+    revenue, spend, roas, noAttribution, noSpend, failed,
+    unpricedSpend: codes.has('UNPRICED_SPEND'),
+    unpricedRevenue: codes.has('UNPRICED_REVENUE'),
+    truncated: codes.has('TRUNCATED'),
+  };
 }
 
 // ── Since you last visited ───────────────────────────────────────────────────

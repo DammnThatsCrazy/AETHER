@@ -44,13 +44,30 @@ def _encode_cursor(journey_version_id: str, step_position: int) -> str:
     return base64.urlsafe_b64encode(raw.encode()).decode()
 
 
-def _decode_step_cursor(cursor: str) -> Optional[int]:
+def _decode_step_cursor(cursor: str, journey_version_id: str) -> int:
+    """The step position a cursor resumes after.
+
+    An unreadable cursor is a 400 and a cursor from another journey version a
+    409: neither silently restarts at the first page, which would repeat steps.
+    """
     try:
         raw = base64.urlsafe_b64decode(cursor.encode()).decode()
         data = json.loads(raw)
-        return int(data["pos"])
-    except Exception:
+        position = int(data["pos"])
+        version = str(data.get("jvid") or "")
+    except Exception as exc:  # noqa: BLE001 - any unreadable cursor is the caller's error
+        raise BadRequestError("the page cursor cannot be read") from exc
+    if version and version != journey_version_id:
+        raise ConflictError("the journey was rebuilt since this page was read; start from the first page")
+    return position
+
+
+def _strict_bound(value: Optional[datetime], name: str) -> Optional[datetime]:
+    if value is None:
         return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise BadRequestError(f"{name} needs a time zone offset (for example Z or +02:00)")
+    return value.astimezone(timezone.utc)
 
 
 class RebuildRequest(BaseModel):
@@ -196,12 +213,16 @@ async def list_journey_steps(
     journey_version_id = str(journey.get("journey_version_id"))
     families = [family] if family else None
     statuses = [status] if status else None
-    pos_cursor = _decode_step_cursor(cursor) if cursor else None
+    pos_cursor = _decode_step_cursor(cursor, journey_version_id) if cursor else None
+    after = _strict_bound(after, "after")
+    before = _strict_bound(before, "before")
 
+    # One row past the page says whether another page exists; the cursor
+    # comes from the page read, before the in-process risk filters.
     steps = await _step_repo.list_by_version(
         tenant.tenant_id,
         journey_version_id,
-        limit=limit,
+        limit=limit + 1,
         cursor=str(pos_cursor) if pos_cursor is not None else None,
         families=families,
         statuses=statuses,
@@ -213,16 +234,19 @@ async def list_journey_steps(
         before=before,
     )
 
-    # Apply risk-layer filters in-process (no additional DB query)
+    has_more = len(steps) > limit
+    steps = steps[:limit]
+    next_cursor = (
+        _encode_cursor(journey_version_id, steps[-1].get("step_position", 0))
+        if has_more and steps else None
+    )
+
+    # Apply risk-layer filters in-process (no additional DB query). A filtered
+    # page can hold fewer than ``limit`` steps while more pages remain.
     if risk_tier:
         steps = [s for s in steps if s.get("risk_tier") == risk_tier]
     if fraud_disposition:
         steps = [s for s in steps if s.get("fraud_disposition") == fraud_disposition]
-
-    next_cursor = None
-    if len(steps) == limit and steps:
-        last_pos = steps[-1].get("step_position", 0)
-        next_cursor = _encode_cursor(journey_version_id, last_pos)
 
     return {
         "data": steps,

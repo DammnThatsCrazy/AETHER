@@ -44,12 +44,23 @@ export interface JourneyStep {
   fraud_disposition: string | null;
 }
 
+export interface JourneyBounds {
+  /** Journey-wide first and last steps, independent of the loaded pages. */
+  basis: 'journey_wide';
+  first_step_id: string | null;
+  first_occurred_at: string | null;
+  last_step_id: string | null;
+  last_occurred_at: string | null;
+  available: boolean;
+}
+
 export interface JourneyMeta {
   journey_id: string;
   journey_version_id: string;
   step_count: number;
   compiler_version: string | null;
   quality_status: 'complete' | 'partial' | 'empty' | 'not_provisioned';
+  journey_bounds?: JourneyBounds;
 }
 
 export interface UnifiedJourneyResult {
@@ -65,14 +76,23 @@ export interface UnifiedJourneyResult {
 interface Params {
   profileId: string;
   family?: ActivityFamily;
+  /** Calendar dates (YYYY-MM-DD) read in ``timeZone``, or instants with an offset. */
   after?: string;
   before?: string;
+  /** IANA zone the date filters are read in; required for date-only bounds. */
+  timeZone?: string;
   limit?: number;
+}
+
+/** Append a page, keeping one copy of each step. */
+export function appendSteps(prev: readonly JourneyStep[], next: readonly JourneyStep[]): JourneyStep[] {
+  const seen = new Set(prev.map(s => s.step_id));
+  return [...prev, ...next.filter(s => !seen.has(s.step_id))];
 }
 
 export async function fetchJourneyPage(
   profileId: string,
-  params: { family?: string; after?: string; before?: string; limit?: number; cursor?: string },
+  params: { family?: string; after?: string; before?: string; tz?: string; limit?: number; cursor?: string },
 ): Promise<{ steps: JourneyStep[]; meta: JourneyMeta | null; next_cursor: string | null; has_more: boolean }> {
   const data = await api.profile.unifiedJourney(profileId, params);
   const record = data && typeof data === 'object' && !Array.isArray(data)
@@ -87,7 +107,7 @@ export async function fetchJourneyPage(
 }
 
 export function useUnifiedJourney(params: Params): UnifiedJourneyResult {
-  const { profileId, family, after, before, limit = 50 } = params;
+  const { profileId, family, after, before, timeZone, limit = 50 } = params;
   const [steps, setSteps] = useState<JourneyStep[]>([]);
   const [meta, setMeta] = useState<JourneyMeta | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -105,20 +125,29 @@ export function useUnifiedJourney(params: Params): UnifiedJourneyResult {
         if (family) pageParams.family = family;
         if (after) pageParams.after = after;
         if (before) pageParams.before = before;
+        if ((after || before) && timeZone) pageParams.tz = timeZone;
         if (cursor != null) pageParams.cursor = cursor;
         const page = await fetchJourneyPage(profileId, pageParams);
-        setSteps(prev => append ? [...prev, ...page.steps] : page.steps);
+        setSteps(prev => append ? appendSteps(prev, page.steps) : page.steps);
         setMeta(page.meta);
         setHasMore(page.has_more);
         setNextCursor(page.next_cursor);
         cursorRef.current = page.next_cursor;
       } catch (e) {
+        if (append && (e as { status?: number } | null)?.status === 409) {
+          // The journey was rebuilt between pages: start again from the first
+          // page of the new version instead of mixing two versions.
+          cursorRef.current = null;
+          setError('This journey was rebuilt while you were reading it. Showing the latest version.');
+          void load(null, false);
+          return;
+        }
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         setLoading(false);
       }
     },
-    [profileId, family, after, before, limit],
+    [profileId, family, after, before, timeZone, limit],
   );
 
   useEffect(() => {

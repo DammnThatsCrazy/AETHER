@@ -89,11 +89,17 @@ class PolicyEngine:
 
     @staticmethod
     def _channels_for_severity(severity: str, config) -> list[str]:
-        channel_map = {
-            "P0": ["slack", "discord", "telegram", "webhook"],
-            "P1": ["slack", "discord", "telegram", "webhook"],
-            "P2": ["slack", "discord"],
-            "P3": ["slack"],
-            "info": ["slack"],
-        }
-        return channel_map.get(severity, ["slack"])
+        return list(SEVERITY_CHANNELS.get(severity, ["slack"]))
+
+
+# The external channel types the policy routes by severity. Job creation keeps
+# a configured channel of one of these types only for the severities listed;
+# any other type (the in-app ``notification`` channel) is not routed by it.
+SEVERITY_CHANNELS: dict[str, tuple[str, ...]] = {
+    "P0": ("slack", "discord", "telegram", "webhook"),
+    "P1": ("slack", "discord", "telegram", "webhook"),
+    "P2": ("slack", "discord"),
+    "P3": ("slack",),
+    "info": ("slack",),
+}
+POLICY_ROUTED_CHANNELS = frozenset(c for chans in SEVERITY_CHANNELS.values() for c in chans)

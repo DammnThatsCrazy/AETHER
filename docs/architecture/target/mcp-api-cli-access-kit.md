@@ -244,6 +244,16 @@ Access Kit returns the frame unmodified and never promotes a slot state.
   `content`. `partial`, `unknown`, `degraded`, `stale`, and `conflicted` mean the
   conclusion is not established. A catalog entry or an existing frame does not
   mean its surface is complete.
+- **Frame contract.** A frame is accepted only if it keeps the server's
+  guarantees (`frameContractViolations` in `src/experience360.mjs`): requested
+  surface and subject; each requested, or each catalog, slot exactly once and no
+  other; real zoned `generatedAt`/`asOf` with a requested `asOf` echoed; no
+  slot fresh from a future source; never `ready` with an unusable required slot;
+  no content in a suppressed or not-applicable slot; a denied, redacted or
+  unknown policy always suppressed. Otherwise it is a contract error naming the
+  codes. The web app enforces the same rules; both run the shared cases in
+  `tests/fixtures/experience360/frame-contract-cases.json`, generated from real
+  frames by `services/api/tests/unit/test_experience360_frame_contract_fixture.py`.
 - **Errors.** 401, 403, 404, 409, 422, 429, and 5xx map to typed categories
   without echoing server `detail`. For 429, `Retry-After` is surfaced. The
   adapter makes one attempt and does not retry.
