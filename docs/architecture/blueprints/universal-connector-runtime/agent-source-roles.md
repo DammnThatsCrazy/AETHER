@@ -33,12 +33,12 @@ source_hashes:
   "services/api/actions/agent_correlation/certification/record.py": "sha256:24b8570f342f378362ae5fdd3c2502b13d1dbcd2253c42202eff474ce599a37b"
   "services/api/actions/agent_correlation/certification/recorders.py": "sha256:c275b92b8020e3c1e65392084affffd72ab970298e176c0aa6c58cd3981f66be"
   "services/api/actions/agent_correlation/certification/runner.py": "sha256:f6a73c32909978d0e554ac9888d3cdccca1c049c28d615e66ca90f8840620bd8"
-  "services/api/actions/agent_correlation/engine.py": "sha256:ec82849fff4a299aac21c7daa3751356042ca84fc5b73f82d548b69a0bc24c91"
+  "services/api/actions/agent_correlation/engine.py": "sha256:0d7fd8989dbd480ca1007789227099e8c75fbeac6566865887378f382347fc63"
   "services/api/actions/agent_correlation/mappers/__init__.py": "sha256:59e5f0cf7cc580e896fc6a7e2f615a3b5b91ab9d73c2068dbaf05ccc2a47fa03"
-  "services/api/actions/agent_correlation/mcp_server.py": "sha256:ebc984316cd1cca5c21324d154be3889ee90cac4bed455b3ed69e9d4776d8710"
+  "services/api/actions/agent_correlation/mcp_server.py": "sha256:7874fd5ca9122b5edd60e8bf52009341e33be001d5fa091d7552eb777385e3c5"
   "services/api/actions/agent_correlation/projection.py": "sha256:533ba53fd6932921a34e84667f6c7461eec8099906893da7f1852698ddbeb4bc"
-  "services/api/actions/agent_correlation/routes.py": "sha256:b2800ecad2196a8f64e0a9d0710594027ac8f0302e9931e9482a402a571a337c"
-  "services/api/actions/agent_correlation/service.py": "sha256:ac5f6b8cb47c4db0075c57358f16a4b638545990e58a216a2558a2d2a0e21458"
+  "services/api/actions/agent_correlation/routes.py": "sha256:3398cc2a70217722f6aefcc5b69df2a4819e71ed77b7d5af273584b56aedc247"
+  "services/api/actions/agent_correlation/service.py": "sha256:f543861f02c1b13cbaeac3b8c705fbf51535e093eeeb3af7ca84dec47aa11f67"
   "services/api/shared/integration_contracts/correlation.py": "sha256:2f2074fedca1438b4f18aa2bbc339dabf82ee91275a96db6f9eb0bd783c78513"
   "services/api/shared/integration_contracts/correlation_token.py": "sha256:bdc1861aad5f6d2afcb6f07ad0f9ab67e3f28bca7cfea49b11dda2aa0d0c9ae7"
   "services/api/shared/integration_contracts/source_roles.py": "sha256:002bcc66f8960fec8b92f7d63f8e665cd1a20b6679957bd9459be8d8d81d94ae"
@@ -319,6 +319,13 @@ another wallet of that venue are rejected, as for any verified family; an
 unreadable link or evidence store verifies nothing. The `hyperliquid/fill` and
 `polymarket/trade` kinds are `uncertified` in the certification report until
 venue fixtures are recorded.
+
+A stored record's ID keeps apart what the provider's own number does not. A
+Hyperliquid fill's ID holds the wallet, because both sides of a trade carry one
+`tid`, and a sandbox record's ID holds its realm. A fill stored before that change
+keeps its old ID, so the same fill sent again is stored a second time. A record of a
+provider whose account the workspace has not named is answered with the family and the
+step that makes it joinable (`unscoped`, `remedy`).
 
 When a record arrives, the engine:
 

@@ -8,8 +8,8 @@ status: stable
 since_version: "0.1.0"
 source_files: [apps/kyber-web/src/pages/fraud/, apps/kyber-web/src/components/fraud/]
 source_hashes:
-  "apps/kyber-web/src/components/fraud/": "sha256:a81bdfc56e40a2369256609b50020f75f9616f6e1160d7f856d3aa06a6100f85"
-  "apps/kyber-web/src/pages/fraud/": "sha256:b67f52e7797dfe8794c7223dafd7917517e4b8ce03d749db628d971e0edf82d6"
+  "apps/kyber-web/src/components/fraud/": "sha256:6ad484dcb0f5e9e3adc38c61cec91e7cae049d340137f646214c6b06c4cc7411"
+  "apps/kyber-web/src/pages/fraud/": "sha256:972d487ecad15d7b64b6d2b72e0eede908294da72c1f43052121dff2200007bc"
 ---
 
 # Kyber Fraud Investigations Workspace
@@ -142,6 +142,7 @@ The result card shows:
 
 - Anchor entity, direction, source count, sink count
 - **Cycle Detected** badge (red) if a cycle was found
+- The **evidence of the trace**: disputes and risk findings on its exact transfers, each counted once
 - The **Flow Trace Paths** component below: each path card shows hop count, pattern tags, risk score and the USD total, or "No USD total" when a transfer is not in USD or cannot be read
 - Path node chain rendered as `e1 → e2 → e3`, with each transfer's own amount and asset
 - "This trace is partial", with the reasons, when a limit was reached or a transfer could not be read in full

@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:a13b924f9e1d9cf8bcee9d955fe39266fbc23a9034820a635f1fd658a76c0207"
-  "apps/kyber-web/src/": "sha256:da228792ebc2a40d3ca47e8ec9ac4ac79cca582ec2af751376ee76cdc91ad0a7"
+  "apps/aether-web/src/": "sha256:ff285544e43eadf5c5f41927a11fe04db0005e968c6042fd280848fe785e2a0f"
+  "apps/kyber-web/src/": "sha256:b6ea34aeaf2d74345c26abd3550449d9d5684dcb0d243a9eb5c084fe454a627b"
   "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
 ---
 
@@ -150,7 +150,7 @@ the root.
   (which resolves to onboarding or Home; login and `/callback` share this
   fallback).
 - The intelligence **graph canvas** showing the tenant's users, organizations, and AI agents — layer/overlay toggles (H2H/H2A/A2H/A2A, risk, trust, campaign, economic, fraud), path finder with multi-hop traversal modes (Shortest / Strongest / K-Shortest), cluster panel, and cluster drill-down to Cluster360; summary strip (entity/relationship/cluster/risk-alert counts), truncation warning when entity set exceeds 200, replay mode with date picker, observation-class node styling (solid/dashed/dotted borders), Recommendation/Prediction outcome panel in Inspector, **PathInspector** panel (shown in right panel when a path is active — Overview/Hops/Evidence/Score tabs, save-to-investigation action) A cluster link is drawn dashed as a *shared group*: it shows under All and H2H, but is not human contact.
-- **Cluster360** (`/clusters/:clusterId`) — 7-tab cluster surface: Overview (type, state, formation reason, confidence, risk score, properties), Members (paginated DataTable with confidence + join date), Timeline (merge/split/growth events), Economic (revenue, spend, LTV, value tier, top-member breakdown), Campaigns (attributed campaigns, top channel, conversion rate), Risk (aggregate score, fraud network link, alert count, evidence refs, high-risk members), Geography (country distribution bars, concentration score)
+- **Cluster360** (`/clusters/:clusterId`) — 7-tab cluster surface: Overview (type, state, formation reason, confidence, risk score, properties), Members (paginated, now or at a chosen moment, with the source of each link), Timeline (merge/split/growth events), Economic (revenue, spend, LTV, value tier, top-member breakdown), Campaigns (attributed campaigns, top channel, conversion rate), Risk (aggregate score, fraud network link, alert count, evidence refs, high-risk members), Geography (country distribution bars, concentration score)
 - **Semantic zoom** — graph canvas supports server-backed macro→cluster→entity zoom: macro level uses a `depth: 1` query scoped to cluster node types (the backend minimum depth is 1; depth-0 is rejected); clicking a cluster fetches depth-1 member expansion via `useGraphZoom(tenantId?)`. The helper derives tenant authority from `GraphContext` and fails closed if a legacy tenant argument conflicts; the current traversal API is tenant-only until a separate workspace/environment contract migration.
 - **Entity Profile360** panels — what tenants drill into when they click a graph node
 - **Geographic Intelligence** view — their users by location
@@ -506,10 +506,21 @@ counted. An estimate stays locked, with both scores, until it beats the simple g
 An account that may write can save the question and delete it. It is reached from Choice
 360, from a rule in Ghost Market and from the agent city.
 
-Agent patterns (`features/agent-patterns`, `/explore?view=choices`) answers one of five
+Agent patterns (`features/agent-patterns`, `/explore?view=choices`) answers one of six
 questions at a time (`about`): how options were selected and replaced, what standing
-instructions did, which work relied on a corrected version, what many tasks share, and
-how work agreed with somebody outside went. A withheld rate says why it is withheld.
+instructions did, which work relied on a corrected version, what many tasks share,
+how work agreed with somebody outside went, and how many people the agents worked for. A withheld rate says why it is withheld.
+
+Agent work (`/agent-work`, `pages/agent-work`) finds the runs behind a payment, order,
+task, person, agent or model. A payment on a run page leads there and back. Where an
+answer leaves something open, "Who can fill the gaps" (`features/agent-work/gap-owners.tsx`)
+names who can close it and how.
+
+The propagation page draws every possible route next to the list of them, compares one
+relationship before, during and after, and shows the tests that a claim of effect needs.
+In Campaign 360 the attribution view shows one story as a graph, a table and an inspector
+that share a saved address. Case Evidence also has "Results side by side": accepted and
+failed cases by the tool, model or agent that worked on them.
 
 The agent leaderboard (`features/agent-leaderboard`, `/explore?view=leaderboard`) draws
 each ranked agent's share of accepted work that held as a mark within its range, with a

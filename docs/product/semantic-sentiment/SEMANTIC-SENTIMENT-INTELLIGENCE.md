@@ -16,7 +16,7 @@ canonical_owner: platform-intelligence@aether
 estimated_read_minutes: 8
 source_hashes:
   "packages/shared/semantic-sentiment.ts": "sha256:85333759d1977c54a8655e634b30a1ee90a644c0a6fe357f1bfc6132a2b0cda0"
-  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:e5a9c6b8018a11541cd1d2b4675a20abecdcc011308625d8720c51c360317dae"
+  "services/api/intelligence/semantic_intelligence/consumer.py": "sha256:7760022530aa5c0584a9070bc0e546f5144b6e7493555a4f2d7501bacd56387c"
   "services/api/intelligence/semantic_intelligence/engine.py": "sha256:bc9108433ee39c3e19eb0a25733c2adba758ba385cdbd69d9efadf6cc1f926b6"
   "services/api/intelligence/semantic_intelligence/models.py": "sha256:ab92fd86b05450401286413d7b153e24bc4eb830f2de434a5b08032cbad85e9b"
   "services/api/intelligence/semantic_intelligence/routes.py": "sha256:7b90740e9968576ceb603350151486b15411860815e3558571f59a9363361c18"

@@ -12,11 +12,13 @@ canonical_owner: platform@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
+  "packages/sdk/python/aether_agentic/origin.py": "sha256:2e8f344a19c48514ef7b6823c385acd397e1f68f2d2cdaf83138885f29fedc50"
+  "packages/sdk/server/src/origin.ts": "sha256:530d65f6a3d57ff04d07a644c611cee9677461fb3fe6ec20eee7eb08973e6853"
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
-  "services/api/actions/origin/": "sha256:801df1229852257b7a5e0e45ee7752c18054b548e33a76a572bc7e0dea64a5ea"
+  "services/api/actions/origin/": "sha256:5e50e9c7b6bdce9b514baa07c01e3328959ef48388d810180fc2868c8538a89f"
   "services/api/shared/agents/field_states.py": "sha256:9c718f8b0b40a9bc8906cbc85e956ca6bcde7f8e0ee4b771d134cf0814d8749d"
   "services/api/shared/agents/name_registry.py": "sha256:0e30914d074f871fededb0200331417b3d98123fbebf66cf5568e8767f4f552d"
-  "services/api/shared/integration_contracts/origin.py": "sha256:0276a5b0470afefcb6d93114f9f3d4769dad6c66406ce21c652122f75d89a48d"
+  "services/api/shared/integration_contracts/origin.py": "sha256:d3586b2e68464a1dcc1084acb0f008e10bb1d6c85ee564665b92e0eb3536f66e"
 ---
 
 # Origin Attribution
