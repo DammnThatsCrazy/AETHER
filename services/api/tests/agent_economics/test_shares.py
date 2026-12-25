@@ -9,8 +9,10 @@ from datetime import timedelta
 import pytest
 
 from config.settings import settings
-from intelligence.work_evidence.economics import routes, shares
+from intelligence.work_evidence.economics import reviews, routes, shares
+from intelligence.work_evidence.economics.service import AgentEconomicsService
 from intelligence.work_evidence.economics.store import EconomicRecordRepository, read_rows
+from journeys.notification_intelligence import inbox
 
 from .test_accounts import day, mandate, row
 from .test_routes import P, World, load, world  # noqa: F401 (fixture)
@@ -224,3 +226,52 @@ def test_the_code_is_never_kept_and_a_share_is_in_no_figure_list_or_export(two):
     assert a.get(f"{P}/overview").json()["projection"]["digest"] == before
     assert "share" not in {r["kind"] for r in a.get(f"{P}/records").json()["records"]}
     assert "share" not in a.get(f"{P}/diagnostics").json()["records"]
+
+
+# ------------------------------------------------------------------ alerts
+
+def told(tenant: str) -> list[str]:
+    return sorted(a["title"] for a in asyncio.run(inbox.alerts_of(tenant, category=reviews.CATEGORY)))
+
+
+def test_each_side_is_told_when_it_is_its_turn_and_when_it_ends(two):
+    a, b = two
+    made = offer(a).json()
+    assert told("a") == told("b") == []
+    answer(b, made["code"])
+    assert told("a") == ["Someone answered your shared orders"] and told("b") == []
+    a.post(f"{P}/shares/confirm", json={"share_id": made["share_id"]})
+    assert told("b") == ["Shared orders are open"]
+    for _ in range(2):
+        b.post(f"{P}/shares/end", json={"share_id": made["share_id"]})
+    assert told("a") == ["Shared orders were ended", "Someone answered your shared orders"]
+    assert told("b") == ["Shared orders are open"]  # nobody is told of their own act
+    alerts = json.dumps(asyncio.run(inbox.alerts_of("a", category=reviews.CATEGORY)))
+    assert "The Shop" not in alerts and "INV-7" not in alerts and '"b"' not in alerts
+
+
+def test_an_offer_nobody_answered_ends_quietly(two):
+    a, _ = two
+    share = offer(a).json()["share_id"]
+    a.post(f"{P}/shares/end", json={"share_id": share})
+    assert told("a") == told("b") == []
+
+
+def test_both_are_told_once_before_the_date_passes(two):
+    a, b = two
+    opened(a, b)
+    assert "Shared orders end within a week" not in told("a")
+    now = routes.service().clock()
+    later = AgentEconomicsService(clock=lambda: now + timedelta(days=24))
+    for tenant in ("a", "b", "a"):
+        asyncio.run(later.alert(tenant))
+    assert told("a").count("Shared orders end within a week") == told("b").count("Shared orders end within a week") == 1
+
+
+def test_an_alert_that_cannot_be_written_stops_nothing(two, monkeypatch):
+    async def broken(*_a, **_k):
+        raise RuntimeError("inbox down")
+
+    monkeypatch.setattr(reviews, "write", broken)
+    opened(*two)
+    assert state(two[0]) == "open"

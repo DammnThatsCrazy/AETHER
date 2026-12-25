@@ -20,7 +20,6 @@ from shared.logger.logger import get_logger, metrics
 
 from value.value.models import to_decimal
 
-from .usdc_chains import network_id
 from .models import (
     CapturedX402Transaction,
     PaymentProof,
@@ -74,7 +73,7 @@ class X402Interceptor:
         return PaymentTerms(
             amount=data.get("amount", 0.0),
             token=data.get("token", "USDC"),
-            chain=network_id(data.get("chain") or data.get("network")),
+            chain=data.get("chain") or data.get("network"),
             recipient=data.get("recipient", ""),
             memo=data.get("memo"),
             expires_at=data.get("expires_at"),
@@ -97,7 +96,7 @@ class X402Interceptor:
         return PaymentProof(
             tx_hash=data.get("tx_hash", ""),
             payer=data.get("payer", ""),
-            chain=network_id(data.get("chain") or data.get("network")),
+            chain=data.get("chain") or data.get("network"),
             amount=data.get("amount", 0.0),
             token=data.get("token", "USDC"),
         )

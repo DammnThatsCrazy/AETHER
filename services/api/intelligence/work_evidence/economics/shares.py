@@ -33,6 +33,7 @@ from .orders import OrderMoney, asset_rows, order_money
 SYSTEM = "aether_shares"
 CODE_LASTS = timedelta(days=7)
 LONGEST = timedelta(days=366)
+SOON = timedelta(days=7)
 STATES: dict[str, str] = {
     "offered": "The code has not been used yet.",
     "confirm": "They answered. Confirm that it is them, and you both see the orders.",
@@ -42,6 +43,21 @@ STATES: dict[str, str] = {
     "ended_by_them": "It is no longer open on their side.",
     "expired": "Its time is over.",
 }
+
+
+# No name is in these: an alert cannot be erased the way a record can.
+_ALERTS: dict[str, tuple[str, str]] = {
+    "answered": ("Someone answered your shared orders", "Check who it is. Nothing opens until you confirm."),
+    "open": ("Shared orders are open", "The other company confirmed. You can both look at the orders now."),
+    "ended": ("Shared orders were ended", "The other company ended it. Neither side sees the other's orders any more."),
+    "soon": ("Shared orders end within a week", "Agree on new ones if you both still need them."),
+}
+
+
+def alert(share_id: str, what: str) -> dict[str, Any]:
+    title, body = _ALERTS[what]
+    return {"key": f"agent-economics:{share_id}:{what}", "severity": "P2" if what == "answered" else "P3", "title": title,
+            "body": body, "unknown": "", "evidence": [f"share/{share_id}"], "link": "/agent-economics?tab=shared"}
 
 
 def new_code(tenant_id: str, share_id: str) -> tuple[str, str]:
@@ -145,4 +161,4 @@ def compare(mine: Optional[Mapping[str, Any]], theirs: Optional[Mapping[str, Any
     return out
 
 
-__all__ = ["CODE_LASTS", "LONGEST", "STATES", "SYSTEM", "compare", "new_code", "opens", "read_code", "shown", "sides", "status"]
+__all__ = ["CODE_LASTS", "LONGEST", "SOON", "STATES", "SYSTEM", "alert", "compare", "new_code", "opens", "read_code", "shown", "sides", "status"]

@@ -35,8 +35,8 @@ source_hashes:
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
-  "services/api/value/x402/commerce_store.py": "sha256:d5c4c420c678008dac13d8da1c1e9cd05e3ef7dd4a82b9736239e9534ef9cb73"
+  "services/api/value/x402/commerce_models.py": "sha256:459bb0df43ec7aa8bf2593d5dd496a69c5cb5b46f19d3c58cfc0c36d6707275c"
+  "services/api/value/x402/commerce_store.py": "sha256:f23c170455a806afdc035481546554bd49b6847980a1f836c633ad88b82bf6b2"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
 ---
 

@@ -341,6 +341,12 @@ class PaymentReceipt(BaseModel):
     verification_error: Optional[str] = None
     # Confirmations observed at verification time (finality gate).
     confirmations: Optional[int] = None
+    # Kept only while a reported payment is pending, so that it can be checked
+    # again (recheck.py). A final receipt is written without them.
+    agent_id: Optional[str] = None
+    payee_service_id: Optional[str] = None
+    reported_at: Optional[str] = None
+    checked_at: Optional[str] = None
 
 
 # ─── Settlement ───────────────────────────────────────────────────────

@@ -12,7 +12,8 @@ chain and records what it found:
   amount below the requirement, no matching transfer, malformed hash). Emits
   ``COMMERCE_SETTLEMENT_FAILED``.
 * ``pending``  — not final yet, or the RPC was unreachable. Nothing terminal
-  is recorded; reporting the same payment again re-checks the chain.
+  is recorded; ``recheck.py`` looks again for three days, and so does
+  reporting the same payment again.
 * ``not_observable`` — no proof in the report, or an asset/chain Aether cannot
   verify. No settlement claim is made either way.
 * ``conflicting`` — the transaction already has a verified receipt, but this
@@ -29,6 +30,7 @@ resolved here. The observation identity is deterministic per
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -36,6 +38,7 @@ from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 
 from .commerce_models import PaymentAuthorization
+from .commerce_store import get_commerce_store
 from .models import CapturedX402Transaction
 from .verification import (
     VerificationEngine,
@@ -85,6 +88,8 @@ async def observe_settlement(
     *,
     engine: Optional[VerificationEngine] = None,
     producer: Optional[EventProducer] = None,
+    reported_at: Optional[str] = None,
+    now: Optional[datetime] = None,
 ) -> dict[str, Any]:
     """Verify one reported x402 payment on-chain and record what the chain says."""
     proof = tx.proof
@@ -132,6 +137,12 @@ async def observe_settlement(
         state = FAILED
     else:
         state = PENDING
+
+    if state == PENDING:  # keep what a later check needs
+        checked_at = (now or datetime.now(timezone.utc)).isoformat()
+        await get_commerce_store().put_receipt(receipt.model_copy(update={
+            "agent_id": tx.payer_agent_id, "payee_service_id": tx.payee_service_id,
+            "reported_at": reported_at or checked_at, "checked_at": checked_at}))
 
     result: dict[str, Any] = {
         "state": state,

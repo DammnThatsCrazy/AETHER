@@ -89,7 +89,9 @@ A row under "Needs people" stays open. Code cannot close it.
 `decision` and `move`.
 Each carries its source, its verification grade and whether it is synthetic.
 A thirteenth kind, `review`, is written only by Aether when a person opens or
-closes a review. Nobody can send one, and no figure reads it.
+closes a review. A fourteenth, `share`, is a workspace's half of a shared order
+agreement, written only through the shared order steps. Nobody can send either
+as a record, and no figure reads them.
 
 A line's `operation` names the real-world event. Every report of it (each
 stage, webhook and transport leg) shares that id, and it counts once.
@@ -142,7 +144,8 @@ Each tenant keeps its half of the agreement in its own records. A look needs bot
 to stand at that moment, so nothing is copied and either side ends it alone. It also
 closes when its date passes, when one side loses the feature or its right to read its
 records, or when its half is deleted. There is no search across tenants. Ending it
-does not take back what the other side already saw.
+does not take back what the other side already saw. The notification center tells each
+side when the other answered, confirmed or ended, and a week before the date passes.
 
 ## Limits
 

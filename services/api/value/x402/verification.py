@@ -97,7 +97,7 @@ def _verdict_token(error: Optional[str]) -> str:
 # of the same payment re-checks the chain. Caching a retryable verdict would
 # strand a not-yet-final payment behind a permanent-looking failure — so
 # retryable verdicts must NEVER be cached or emitted as settlement failures.
-_RETRYABLE_VERDICTS = frozenset({"not_finalized", "verification_unavailable"})
+RETRYABLE_VERDICTS = frozenset({"not_finalized", "verification_unavailable"})
 
 
 def is_terminal_verdict(verdict: Optional[str]) -> bool:
@@ -105,7 +105,7 @@ def is_terminal_verdict(verdict: Optional[str]) -> bool:
     payment-identifier idempotency store. False for a retryable verdict
     (``not_finalized`` / ``verification_unavailable``), where the caller must
     let the next attempt re-check the chain instead of caching the failure."""
-    return verdict not in _RETRYABLE_VERDICTS
+    return verdict not in RETRYABLE_VERDICTS
 
 # x402 network names (chain ID → x402 network identifier)
 _CHAIN_TO_NETWORK: dict[str, str] = {c.chain: c.slug for c in USDC_CHAINS}

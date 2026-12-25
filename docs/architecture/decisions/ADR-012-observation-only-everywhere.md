@@ -18,7 +18,7 @@ source_hashes:
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/journeys/comms/suppression_authority.py": "sha256:bed3da364d61525d840253f935c6584443771143ab8516f37e1bd70ea4ba34dc"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
-  "services/api/value/x402/settlement_observer.py": "sha256:46522979888495ad174b1dae683766579b6376561b456c0c2138fd43316f7a1d"
+  "services/api/value/x402/settlement_observer.py": "sha256:d75557f80d3f4bde0f7104a189133c999c8972ce6435e80979f3a71e4497b089"
 ---
 
 # ADR-012: Observation-Only Everywhere
@@ -85,7 +85,7 @@ Aether may:
   the one outbound-call class allowed alongside this decision.
 - Agent attribution on observed payments stays as reported until an identity
   binding resolves it.
-- An x402 payment that is not final yet is `pending`; reporting it again
-  re-checks the chain. There is no background re-check loop.
+- An x402 payment that is not final yet is `pending`. Aether reads the chain
+  again for three days (added 2026-12-25), and whenever it is reported again.
 - Tables written by the retired paths are kept for history and erasure; no
   migration drops them.

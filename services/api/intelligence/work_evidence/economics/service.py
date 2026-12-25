@@ -377,6 +377,7 @@ class AgentEconomicsService:
         if done != "corrected":  # someone else used the code first, or the offer has just ended
             await self._end(tenant_id, mine, by)
             raise Refused("code_not_usable")
+        await self._tell(peer, share_id, "answered")
         return {"share_id": share_id, "state": "waiting"}
 
     async def confirm_share(self, tenant_id: str, share_id: str) -> dict[str, Any]:
@@ -384,13 +385,19 @@ class AgentEconomicsService:
         if (await self._share_state(tenant_id, own))[0] != "confirm":
             raise Refused("share_not_open")
         await self._keep_share(tenant_id, {**own, "state": "active"}, "Confirmed", after=revision)
+        await self._tell(own["peer"], share_id, "open")
         return {"share_id": share_id, "state": "open"}
 
     async def end_share(self, tenant_id: str, share_id: str, *, by: str) -> dict[str, Any]:
         """Either side, alone and at once."""
         for _ in range(ATTEMPTS):
             own, revision = await self._share(tenant_id, share_id)
-            if own["state"] == "ended" or await self._end(tenant_id, own, by, after=revision):
+            if own["state"] == "ended":
+                return {"share_id": share_id, "state": "ended"}
+            before, _ = await self._share_state(tenant_id, own)
+            if await self._end(tenant_id, own, by, after=revision):
+                if before in ("open", "waiting", "confirm"):
+                    await self._tell(own["peer"], share_id, "ended")
                 return {"share_id": share_id, "state": "ended"}
         raise Refused("share_changed")
 
@@ -420,6 +427,13 @@ class AgentEconomicsService:
             raise Refused("share_not_open")
         return {**shares.shown(own, "open"), "as_of": iso(mine.now), "found": found,
                 "only_you": [ref for ref in here if ref not in there]}
+
+    async def _tell(self, tenant_id: str, share_id: str, what: str) -> None:
+        """An alert is a help: the agreement stands whether or not it could be written."""
+        try:
+            await reviews.write(tenant_id, [shares.alert(share_id, what)])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("shared order alert failed: %s", type(exc).__name__)
 
     async def _half(self, tenant_id: str, share_id: str, orders: Mapping[str, str], **fields: Any) -> dict[str, Any]:
         held = {r["natural_id"] for r in standing(await self.records.list_all(tenant_id, kind="engagement"))}
@@ -471,7 +485,10 @@ class AgentEconomicsService:
     async def alert(self, tenant_id: str) -> int:
         """Tell the workspace about recent signals that nobody has reviewed. Each is told once."""
         r = await self.reading(tenant_id, Window())
-        return await reviews.write(tenant_id, reviews.alerts(
+        soon = [s for s in (await self.shares(tenant_id))["shares"]
+                if s["state"] == "open" and parse_time(s["until"], "until") - r.now <= shares.SOON]
+        told = await reviews.write(tenant_id, [shares.alert(s["share_id"], "soon") for s in soon])
+        return told + await reviews.write(tenant_id, reviews.alerts(
             await _signals(r), recorded={(x["kind"], x["natural_id"]): x["recorded_at"] for x in r.used},
             reviewed=[x["record_id"] for x in r.reviews], quiet=QUIET, now=r.now))
 

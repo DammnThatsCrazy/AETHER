@@ -424,6 +424,8 @@ class CommerceStore:
                             "approval_id": approval_ids,
                         },
                     )
+                elif name == "receipts":
+                    counts[name] = await collection.erase_subject_refs(tenant_id, refs, additional_refs={"agent_id": refs})
                 else:
                     counts[name] = await collection.erase_subject_refs(tenant_id, refs)
         return counts
