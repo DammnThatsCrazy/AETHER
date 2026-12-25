@@ -434,9 +434,9 @@ export function Cluster360Page() {
   return (
     <div className="p-6 space-y-4">
       {/* Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>← Back</Button>
             <Badge variant="accent">{cluster.cluster_type}</Badge>
             <Badge variant={lifecycleBadge(cluster.lifecycle_state)}>{cluster.lifecycle_state}</Badge>
@@ -456,7 +456,7 @@ export function Cluster360Page() {
       <Card>
         <CardContent className="pt-4">
           <Tabs defaultValue="overview">
-            <TabsList>
+            <TabsList className="overflow-x-auto whitespace-nowrap">
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="members">Members ({cluster.member_count})</TabsTrigger>
               <TabsTrigger value="timeline">Timeline</TabsTrigger>

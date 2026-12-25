@@ -105,7 +105,7 @@ export function GraphMaturityPanel() {
           <p>Graph foundations are building — {maturity.blocking.length} check{maturity.blocking.length === 1 ? '' : 's'} still blocking verification.</p>
           <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Blocking graph foundation checks">
             {maturity.blocking.map((check) => (
-              <li key={check} className="ae-mono rounded-full px-2 py-px text-[11px]" style={{ background: 'var(--ae-amber-tint)', color: 'var(--ae-amber)' }}>{check}</li>
+              <li key={check} className="ae-mono break-all rounded-full px-2 py-px text-[11px]" style={{ background: 'var(--ae-amber-tint)', color: 'var(--ae-amber)' }}>{check}</li>
             ))}
           </ul>
         </div>

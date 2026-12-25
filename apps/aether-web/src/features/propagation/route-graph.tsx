@@ -54,6 +54,14 @@ export function RouteGraph({ episode }: { readonly episode: Row }) {
   const points = placed(members, width);
   const at = new Map(points.map(p => [p.id, p]));
   const read = pointed ? at.get(pointed) : undefined;
+  /** How far a route between two on one row hangs down: further for each member it passes, so routes stay apart. */
+  const sag = (r: Route) => {
+    const [a, b] = [at.get(r.from)!, at.get(r.to)!];
+    if (a.y !== b.y) return 0;
+    const passed = points.filter(p => p.y === a.y && p.x > Math.min(a.x, b.x) && p.x < Math.max(a.x, b.x)).length;
+    return Math.min(10 + passed * 18, 64);
+  };
+  const height = Math.max(...points.map(p => p.y + 20), ...routes.map(r => at.get(r.from)!.y + sag(r) + 6));
   const near = (r: Route) => !pointed || r.from === pointed || r.to === pointed;
   return (
     <figure className="space-y-1">
@@ -62,12 +70,13 @@ export function RouteGraph({ episode }: { readonly episode: Row }) {
         <span className="text-text-secondary"> from {formatDateTime(new Date(members[0]!.at).toISOString(), time)} to {formatDateTime(new Date(members.at(-1)!.at).toISOString(), time)}</span>
       </figcaption>
       <div ref={ref} className="overflow-hidden rounded border border-border-default bg-surface-raised [contain:inline-size]">
-        <svg width={width} height={Math.max(...points.map(p => p.y)) + 20} role="img" className="block"
+        <svg width={width} height={height} role="img" className="block"
           aria-label={`${members.length} members in the order they entered, with ${routes.length} possible routes between them. The list below has the same routes.`}>
           {[...routes].sort((a, b) => Number(a.nearest) - Number(b.nearest)).map(r => {
             const [a, b] = [at.get(r.from)!, at.get(r.to)!];
-            const bend = Math.max(Math.abs(b.x - a.x) / 2, 12);
-            return <path key={`${r.from}:${r.to}`} d={`M${a.x} ${a.y}C${a.x + bend} ${a.y + (a.y === b.y ? 14 : 0)} ${b.x - bend} ${b.y + (a.y === b.y ? 14 : 0)} ${b.x} ${b.y}`}
+            const bend = Math.max(Math.abs(b.x - a.x) / 3, 12);
+            const down = sag(r);
+            return <path key={`${r.from}:${r.to}`} d={`M${a.x} ${a.y}C${a.x + bend} ${a.y + down} ${b.x - bend} ${b.y + down} ${b.x} ${b.y}`}
               fill="none" stroke={r.nearest ? INFO : INK} strokeWidth={r.nearest ? 2 : 1.5} strokeDasharray={r.nearest ? undefined : '4 4'}
               opacity={near(r) ? 1 : 0.15} data-route={`${r.from}>${r.to}`} />;
           })}

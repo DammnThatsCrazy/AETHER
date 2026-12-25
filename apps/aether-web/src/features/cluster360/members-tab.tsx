@@ -26,7 +26,7 @@ const origin = ({ links }: Member) => {
 const day = (at: string | null) => (at ? new Date(at).toLocaleDateString() : 'Not recorded');
 
 const COLUMNS = [
-  { key: 'label', header: 'Label', render: (m: Member) => <span className="break-all font-mono text-xs text-text-primary">{m.label}</span> },
+  { key: 'label', header: 'Label', render: (m: Member) => <span className="inline-block min-w-40 break-all font-mono text-xs text-text-primary">{m.label}</span> },
   { key: 'entity_type', header: 'Type', render: (m: Member) => <Badge size="sm">{m.entity_type}</Badge> },
   { key: 'confidence', header: 'Confidence', render: (m: Member) => <span className="text-xs">{m.membership_confidence === null ? 'Not recorded' : `${Math.round(m.membership_confidence * 100)}%`}</span> },
   { key: 'joined_at', header: 'Joined', render: (m: Member) => <span className="text-xs text-text-secondary">{day(m.joined_at)}</span> },

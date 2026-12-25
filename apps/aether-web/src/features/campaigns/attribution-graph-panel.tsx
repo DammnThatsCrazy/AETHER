@@ -218,7 +218,7 @@ export function AttributionGraphPanel({ campaignId, conversionId, workspace = ''
                       <td><input type="checkbox" aria-label={`Compare ${e.type} from ${e.source} to ${e.target}`} checked={compare.includes(e.id)}
                         onChange={() => setHeld({ scope, pages, compare: compare.includes(e.id) ? compare.filter(id => id !== e.id) : [...compare.slice(-1), e.id] })} /></td>
                       <td className="pr-2"><button type="button" className={`${LINK} font-mono`} aria-pressed={focus === e.id} onClick={() => select(e.id)}>{e.type}</button></td>
-                      <td className="pr-2">{event_(e.source)}</td><td className="pr-2">{event_(e.target)}</td>
+                      <td className="min-w-24 pr-2">{event_(e.source)}</td><td className="min-w-24 pr-2">{event_(e.target)}</td>
                       <td className="pr-2">{kindOf(e)}{e.counted ? '' : ', not counted'}</td><td><When at={e.valid_from} /></td>
                     </tr>
                   ))}

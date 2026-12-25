@@ -58,6 +58,10 @@ it('draws both routes to a member who could have seen two others', async () => {
   const line = (route: string) => graph.querySelector(`[data-route="${route}"]`)!;
   expect(line('cat>dee').getAttribute('stroke-dasharray')).toBeNull();
   expect(line('bob>dee').getAttribute('stroke-dasharray')).toBe('4 4');
+  // A route past somebody hangs lower than one between neighbours, so that the two do not lie on each other.
+  const lowest = (route: string) => Number(line(route).getAttribute('d')!.match(/C\S+ (\S+)/)![1]);
+  expect(lowest('ana>cat')).toBeGreaterThan(lowest('ana>bob') + 10);
+  expect(Number(graph.getAttribute('height'))).toBeGreaterThan(lowest('ana>cat'));
 });
 
 it('compares one relationship over equal periods and claims no cause', async () => {
