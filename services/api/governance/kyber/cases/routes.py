@@ -12,7 +12,7 @@
     POST   /v1/kyber/tenants/{tenant_id}/fraud-networks/{network_id}/open-investigation
     GET    /v1/kyber/tenants/{tenant_id}/flow-traces
     POST   /v1/kyber/tenants/{tenant_id}/flow-traces
-    GET    /v1/kyber/tenants/{tenant_id}/flow-traces/{trace_id}[/paths]
+    GET    /v1/kyber/tenants/{tenant_id}/flow-traces/{trace_id}[/paths|/evidence]
     GET    /v1/kyber/tenants/{tenant_id}/held-changes
     POST   /v1/kyber/tenants/{tenant_id}/held-changes/{mutation_id}/approve
     POST   /v1/kyber/tenants/{tenant_id}/held-changes/{mutation_id}/quarantine
@@ -340,6 +340,13 @@ async def get_trace_paths(
 ) -> dict[str, Any]:
     return await _answer(
         traces.get_paths, tenant_id, "fraud:read", trace_id=trace_id, tenant_id=tenant_id, limit=limit)
+
+
+@router.get("/flow-traces/{trace_id}/evidence")
+async def get_trace_evidence(
+    trace_id: str, tenant_id: str = TenantId, context: KyberAccessContext = _READ,
+) -> dict[str, Any]:
+    return await _answer(traces.get_evidence, tenant_id, "fraud:read", trace_id=trace_id, tenant_id=tenant_id)
 
 
 # ── Held changes ─────────────────────────────────────────────────────────────

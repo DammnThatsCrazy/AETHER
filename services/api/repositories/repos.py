@@ -3363,6 +3363,18 @@ class TransferRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("transfers")
 
+    async def by_ids(self, tenant_id: str, transfer_ids: Iterable[str]) -> list[dict]:
+        """The named transfers of one tenant, in one read."""
+        wanted = list(dict.fromkeys(transfer_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            return [row for ref in wanted if (row := self._store.get(ref)) and row.get("tenant_id") == tenant_id]
+        await self._ensure_table()
+        rows = await pool.fetch(f"SELECT data FROM {self.table_name} WHERE id = ANY($1::text[]) AND tenant_id = $2", wanted, tenant_id)
+        return [json.loads(row["data"]) for row in rows]
+
     async def record_transfer(
         self,
         transfer_id: str,
@@ -4515,6 +4527,21 @@ class FlowTracePathRepository(BaseRepository):
 
     async def list_by_trace(self, trace_id: str) -> list[dict]:
         return await self.find_many(filters={"trace_id": trace_id}, limit=1000)
+
+    async def list_by_transfers(self, tenant_id: str, transfer_ids: Iterable[str], limit: int = 200) -> list[dict]:
+        """Paths of one tenant, newest first, that hold any of these transfers."""
+        wanted = list(dict.fromkeys(transfer_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [row for row in self._store.values() if row.get("tenant_id") == tenant_id and set(row.get("path_edges") or ()) & set(wanted)]
+            return sorted(rows, key=lambda row: (str(row.get("created_at") or ""), str(row.get("id"))), reverse=True)[:limit]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT data FROM {self.table_name} WHERE tenant_id = $1 AND data->'path_edges' ?| $2::text[] "
+            "ORDER BY created_at DESC, id DESC LIMIT $3", tenant_id, wanted, limit)
+        return [json.loads(row["data"]) for row in rows]
 
 
 class RiskOverlaySnapshotRepository(BaseRepository):

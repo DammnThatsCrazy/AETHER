@@ -1534,6 +1534,9 @@ export const api = {
 
     paths: (tenantId: string, traceId: string) =>
       restClient.get(kyberTenantPath(tenantId, 'flow-traces', traceId, 'paths'), wrap(z.array(unknownSchema))).then(r => r.data),
+
+    evidence: (tenantId: string, traceId: string) =>
+      restClient.get(kyberTenantPath(tenantId, 'flow-traces', traceId, 'evidence'), wrap(unknownSchema)).then(r => r.data),
   },
 
   // ── Traffic ────────────────────────────────────────────────────────────────

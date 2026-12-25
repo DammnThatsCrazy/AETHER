@@ -1177,6 +1177,7 @@ class RepositoryRiskSourceReader:
             FlowTraceRepository,
             TransferRepository,
         )
+        from value.flow_trace.path_evidence import edges_of, transfers_on
 
         path = await FlowTracePathRepository().find_by_id(path_id)
         if (
@@ -1201,34 +1202,24 @@ class RepositoryRiskSourceReader:
         ):
             raise RiskSourceReadIncomplete("financial flow trace scope is incomplete")
 
-        transfer_repo = TransferRepository()
+        # The path names its transfers, so two between the same accounts are never confused.
+        rows, not_exact = await transfers_on(
+            tenant_id, edges_of(path), repo=TransferRepository(), limit=_MAX_TRANSFERS_PER_PATH_EDGE
+        )
+        if not_exact:
+            return {
+                "tenant_id": tenant_id,
+                "path_id": path_id,
+                "trace_id": trace_id,
+                "path_nodes": list(path_nodes),
+                "hop_count": len(path_nodes) - 1,
+                "path_discovered_at": path_discovered_at.isoformat(),
+                "trace_completed_at": trace.get("completed_at"),
+                "transfer_edges": [],
+                "linkage_reason": not_exact,
+            }
         transfer_edges: list[dict[str, Any]] = []
-        for from_entity_id, to_entity_id in zip(path_nodes, path_nodes[1:]):
-            rows = await transfer_repo.find_many(
-                filters={
-                    "tenant_id": tenant_id,
-                    "from_entity_id": from_entity_id,
-                    "to_entity_id": to_entity_id,
-                },
-                limit=_MAX_TRANSFERS_PER_PATH_EDGE,
-            )
-            if not isinstance(rows, list) or len(rows) != 1:
-                return {
-                    "tenant_id": tenant_id,
-                    "path_id": path_id,
-                    "trace_id": trace_id,
-                    "path_nodes": list(path_nodes),
-                    "hop_count": len(path_nodes) - 1,
-                    "path_discovered_at": path_discovered_at.isoformat(),
-                    "trace_completed_at": trace.get("completed_at"),
-                    "transfer_edges": [],
-                    "linkage_reason": (
-                        "financial_transfer_edge_missing"
-                        if not rows
-                        else "financial_transfer_edge_ambiguous"
-                    ),
-                }
-            row = rows[0]
+        for (from_entity_id, to_entity_id), row in zip(zip(path_nodes, path_nodes[1:]), rows):
             if not isinstance(row, dict):
                 raise RiskSourceReadIncomplete("financial transfer row is malformed")
             transfer_id = row.get("transfer_id")

@@ -5,6 +5,8 @@ Endpoints:
     GET  /v1/flow-trace                     List traces for a tenant
     GET  /v1/flow-trace/{trace_id}          Get trace details
     GET  /v1/flow-trace/{trace_id}/paths    List discovered paths
+    GET  /v1/flow-trace/{trace_id}/evidence Disputes and risk findings on the exact transfers of a trace
+    GET  /v1/flow-trace/by-evidence/{ref}   Paths that hold a transfer, or a disputed purchase, dispute or finding
     GET  /v1/flow-trace/{trace_id}/sources  Source nodes
     GET  /v1/flow-trace/{trace_id}/sinks    Sink nodes
     GET  /v1/flow-trace/{trace_id}/cycles   Cycle information
@@ -34,6 +36,7 @@ from value.flow_trace.models import (
     FlowTraceRequest,
     FlowTraceResponse,
 )
+from value.flow_trace.path_evidence import evidence_of, paths_holding
 from value.flow_trace.scoring import score_path, score_trace
 from value.flow_trace.traversal import FlowTraceEngine
 from graph.operational_intelligence.models import EvidenceRef
@@ -286,6 +289,17 @@ async def list_traces(
     return APIResponse(data=traces, meta={"count": len(traces)}).to_dict()
 
 
+@router.get("/by-evidence/{ref}", response_model=None)
+async def get_paths_by_evidence(
+    ref: str,
+    request: Request,
+    tenant_id: str = Query(...),
+) -> dict:
+    """From one record back to the paths that hold its transfers."""
+    _require(request, tenant_id, "fraud:read")
+    return APIResponse(data=await paths_holding(tenant_id, ref)).to_dict()
+
+
 @router.get("/{trace_id}", response_model=None)
 async def get_trace(
     trace_id: str,
@@ -313,6 +327,20 @@ async def get_paths(
         data=path_rows[:limit],
         meta={"count": len(path_rows)},
     ).to_dict()
+
+
+@router.get("/{trace_id}/evidence", response_model=None)
+async def get_evidence(
+    trace_id: str,
+    request: Request,
+    tenant_id: str = Query(...),
+) -> dict:
+    """What is on record about the exact transfers of this trace, each dispute counted once."""
+    _require(request, tenant_id, "fraud:read")
+    trace = await _get_trace(trace_id, tenant_id)
+    paths = await _paths_repo.list_by_trace(trace_id)
+    return APIResponse(data=await evidence_of(
+        request.state.tenant, paths, partial=trace.get("partial") is not False)).to_dict()
 
 
 @router.get("/{trace_id}/sources", response_model=None)

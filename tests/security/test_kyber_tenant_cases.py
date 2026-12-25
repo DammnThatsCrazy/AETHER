@@ -214,6 +214,9 @@ async def test_a_fund_trace_is_run_and_read(world: World):
     assert (await world.call("ops", "GET", one)).json()["data"] == trace
     paths = (await world.call("ops", "GET", one + "/paths")).json()["data"]
     assert paths and paths[0]["path_nodes"][0] == "e1"
+    evidence = (await world.call("ops", "GET", one + "/evidence")).json()["data"]
+    assert {t["id"] for t in evidence["transfers"]} == {ref for path in paths for ref in path["path_edges"]}
+    assert (evidence["disputes"], evidence["loss"]) == ([], None)
     assert [t["id"] for t in (await world.call("ops", "GET", BASE + "/flow-traces")).json()["data"]] == [trace["id"]]
 
 
@@ -224,7 +227,7 @@ async def test_another_tenants_records_are_not_found(world: World):
     trace = (await world.call("ops", "POST", BASE + "/flow-traces", json={"anchor_entity_id": "e1"})).json()["data"]
     net = (await world.call("ops", "POST", BASE + "/fraud-networks", json={"anchor_entity_ids": ["e1"]})).json()["data"]
     await world.enter("ops", OTHER)
-    for path in (f"investigations/{case['id']}", f"flow-traces/{trace['id']}", f"fraud-networks/{net['id']}"):
+    for path in (f"investigations/{case['id']}", f"flow-traces/{trace['id']}", f"flow-traces/{trace['id']}/evidence", f"fraud-networks/{net['id']}"):
         got = await world.call("ops", "GET", f"/v1/kyber/tenants/{OTHER}/{path}")
         assert got.status_code == 404, (path, got.text)
 

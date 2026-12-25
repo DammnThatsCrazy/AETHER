@@ -7,7 +7,7 @@ import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
@@ -370,6 +370,19 @@ class ConversionRepository:
                 tenant_id, conversion_id,
             )
             return dict(row) if row else None
+
+    async def list_by_source_events(self, tenant_id: str, event_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """The conversions that these events reported, in one read."""
+        wanted = sorted(set(event_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            return [r for r in _local_store.values() if r.get("tenant_id") == tenant_id and r.get("source_event_id") in wanted]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND source_event_id = ANY($2::text[])", tenant_id, wanted)
+        return [dict(row) for row in rows]
 
     async def list_by_profile(
         self,

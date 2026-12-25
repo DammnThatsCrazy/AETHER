@@ -10,6 +10,7 @@ import {
   useFlowTraceDetail,
   useCreateFlowTrace,
 } from '@kyber/features/fraud/use-fraud';
+import { FlowTraceEvidence } from '@kyber/components/fraud/flow-trace-evidence';
 import { FlowTracePaths } from '@kyber/components/fraud/flow-trace-paths';
 import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { flowTraceDetailPath } from '@kyber/routes';
@@ -198,6 +199,7 @@ function FlowTrace({ tenantId }: { readonly tenantId: string }) {
                     </p>
                   )}
                   <FlowTracePaths tenantId={tenantId} traceId={traceId} />
+                  <FlowTraceEvidence tenantId={tenantId} traceId={traceId} />
                 </div>
               )}
             </CardContent>

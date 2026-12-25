@@ -320,8 +320,9 @@ async def assess_round_trip_flow_paths(
 
     A flow-trace path that ends by revisiting one of its nodes
     (``contains_cycle``) is cut to that closed cycle (a feeder prefix is not
-    part of it) and read back edge by edge against the canonical transfers: each consecutive pair
-    must have exactly one transfer, or the cycle is skipped (ambiguous). The
+    part of it) and read back by the transfer IDs the path keeps. A path stored
+    before IDs were kept needs exactly one transfer for each pair, or it is
+    skipped (ambiguous). The
     cycle's entities and the cycle path itself each get a derived
     ``transaction`` signal citing all its transfers
     (``signals_from_round_trip_transfers``) and a persisted assessment.
@@ -330,6 +331,7 @@ async def assess_round_trip_flow_paths(
     """
     from intelligence.risk360.signals import signals_from_round_trip_transfers
     from repositories.repos import TransferRepository
+    from value.flow_trace.path_evidence import transfers_on
 
     assessed = 0
     transfers_repo = TransferRepository()
@@ -344,20 +346,13 @@ async def assess_round_trip_flow_paths(
                 or not isinstance(nodes, list)
             ):
                 continue
-            cycle = _closed_cycle_suffix(nodes)
-            if cycle is None:
+            steps = _closed_cycle(path)
+            if steps is None:
                 continue
-            transfers: list[Mapping[str, Any]] = []
-            for src, dst in zip(cycle, cycle[1:]):
-                rows = await transfers_repo.find_many(
-                    filters={"tenant_id": tenant_id, "from_entity_id": src, "to_entity_id": dst},
-                    limit=_MAX_ROUND_TRIP_EDGE_TRANSFERS,
-                )
-                if not isinstance(rows, list) or len(rows) != 1:
-                    transfers = []
-                    break
-                transfers.append(rows[0])
-            if not transfers:
+            cycle = [steps[0][0], *(dst for _, dst, _ in steps)]
+            transfers, not_exact = await transfers_on(
+                tenant_id, steps, repo=transfers_repo, limit=_MAX_ROUND_TRIP_EDGE_TRANSFERS)
+            if not_exact:
                 metrics.increment("risk_assessment_producer_skipped", labels={"source": "round_trip_edge_not_exact"})
                 continue
             signals = signals_from_round_trip_transfers(
@@ -373,6 +368,18 @@ async def assess_round_trip_flow_paths(
             metrics.increment("risk_assessment_producer_failed", labels={"source": "round_trip_transfers"})
             logger.warning("round trip transfer assessment failed: %s", type(exc).__name__)
     return assessed
+
+
+def _closed_cycle(path: Mapping[str, Any]) -> Optional[list[tuple[str, str, Optional[str]]]]:
+    """The steps of the cycle a path closes. A path into its anchor closes it at its start, any other at its end."""
+    from value.flow_trace.path_evidence import edges_of
+
+    nodes, steps = path["path_nodes"], edges_of(path)
+    cycle = _closed_cycle_suffix(nodes)
+    if cycle is not None:
+        return steps[len(steps) - (len(cycle) - 1):]
+    cycle = _closed_cycle_suffix(nodes[::-1])
+    return steps[:len(cycle) - 1] if cycle is not None else None
 
 
 def _closed_cycle_suffix(nodes: list[Any]) -> Optional[list[Any]]:
