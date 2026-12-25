@@ -2493,8 +2493,8 @@ class _SessionStore(BaseRepository):
     def __init__(self) -> None:
         super().__init__("sessions")
 
-    @staticmethod
-    def _session_fields(event: dict) -> dict:
+    @classmethod
+    def _session_fields(cls, event: dict) -> dict:
         fields = {
             "tenant_id": event["tenant_id"],
             "session_id": event["session_id"],
@@ -2503,6 +2503,11 @@ class _SessionStore(BaseRepository):
         for key in ("user_id", "anonymous_id", "device_timezone"):
             if event.get(key):
                 fields[key] = event[key]
+        # The zone the person's own events reported. An agent acting in the
+        # session moves ``device_timezone`` but never this one, so a person's
+        # timezone, heatmap and routine can read where they were.
+        if event.get("device_timezone") and not cls._automated_increment(event):
+            fields["person_device_timezone"] = event["device_timezone"]
         # The session's latest platform and device, so a session list read
         # from rollups shows what an event-sampled one did.
         props = event.get("properties") if isinstance(event.get("properties"), dict) else {}
@@ -2537,6 +2542,7 @@ class _SessionStore(BaseRepository):
                 "record_type": ANALYTICS_SESSION_RECORD_TYPE,
                 "id": record_id,
                 "first_seen_at": seen_at,
+                "person_first_seen_at": None if automated else seen_at,
                 "last_seen_at": seen_at,
                 "event_count": 1,
                 "automated_event_count": automated,
@@ -2547,6 +2553,8 @@ class _SessionStore(BaseRepository):
             return
         existing.update(self._session_fields(event))
         existing["first_seen_at"] = min(existing.get("first_seen_at") or seen_at, seen_at)
+        if not automated:
+            existing["person_first_seen_at"] = min(existing.get("person_first_seen_at") or seen_at, seen_at)
         existing["last_seen_at"] = max(existing.get("last_seen_at") or seen_at, seen_at)
         existing["event_count"] = int(existing.get("event_count") or 0) + 1
         existing["automated_event_count"] = int(existing.get("automated_event_count") or 0) + automated
@@ -2571,6 +2579,7 @@ class _SessionStore(BaseRepository):
             "record_type": ANALYTICS_SESSION_RECORD_TYPE,
             "id": record_id,
             "first_seen_at": seen_at,
+            "person_first_seen_at": None if automated else seen_at,
             "last_seen_at": seen_at,
             "event_count": 1,
             "automated_event_count": automated,
@@ -2590,6 +2599,9 @@ class _SessionStore(BaseRepository):
                         'page_views', COALESCE((s.data->>'page_views')::bigint, 0) + $7::bigint,
                         'automated_event_count',
                             COALESCE((s.data->>'automated_event_count')::bigint, 0) + $8::bigint,
+                        'person_first_seen_at', CASE WHEN $8::bigint = 0
+                            THEN LEAST(s.data->>'person_first_seen_at', $5::text)
+                            ELSE s.data->>'person_first_seen_at' END,
                         'updated_at', $6::text
                     ),
                     updated_at = NOW()

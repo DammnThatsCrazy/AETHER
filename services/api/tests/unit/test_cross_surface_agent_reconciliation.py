@@ -148,3 +148,31 @@ async def test_activity_identity_and_patterns_read_the_agent_work_as_the_agents(
     routine = routine_profile(sessions, now=NOW)
     assert routine["state"] == "established"
     assert all(slot["hour_local"] == 8 for slot in routine["routine_slots"])
+
+
+@pytest.mark.asyncio
+async def test_an_agent_acting_in_the_persons_own_session_does_not_move_their_zone_or_hour():
+    repo = AnalyticsRepository(CacheClient())
+    person_at = (NOW - timedelta(days=2)).replace(hour=8)
+    agent_at = person_at - timedelta(hours=1)  # the agent acted first, from New York
+    person = {**_customer_event("p1", person_at), "session_id": "shared"}
+    agent = {**_agent_event("a1", agent_at), "session_id": "shared"}
+    await repo.record_processed_event(build_analytics_event_record(agent, tenant_id="t1", event_id="a1"))
+    await repo.record_processed_event(build_analytics_event_record(person, tenant_id="t1", event_id="p1"))
+
+    [session] = await repo.query_sessions("t1", {"user_id": "customer-sdk"}, limit=10)
+    assert session["device_timezone"] == "Europe/London"  # latest event's zone, as before
+    assert session["person_device_timezone"] == "Europe/London"
+    assert session["automated_event_count"] == 1
+
+    # Agent last: device_timezone now reads New York, the person's does not.
+    later = {**_agent_event("a2", person_at + timedelta(hours=1)), "session_id": "shared"}
+    await repo.record_processed_event(build_analytics_event_record(later, tenant_id="t1", event_id="a2"))
+    [session] = await repo.query_sessions("t1", {"user_id": "customer-sdk"}, limit=10)
+    assert session["device_timezone"] == "America/New_York"
+    assert session["person_device_timezone"] == "Europe/London"
+
+    resolution = resolve_from_evidence(device_evidence_from_sessions([session]), None, now=NOW)
+    assert resolution["zone"] == "Europe/London"
+    _, summary = activity_heatmap([session])
+    assert summary["peak_hour_local"] == 8  # the person's 08:00, not the agent's 07:00

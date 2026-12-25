@@ -132,6 +132,21 @@ def person_event_weight(row: dict) -> int:
     return weight
 
 
+def person_session_start_and_zone(row: dict) -> tuple[Optional[datetime], Optional[str]]:
+    """When the person's own activity in a session began, and its zone.
+
+    In a session an agent also acted in, ``first_seen_at`` and
+    ``device_timezone`` may be the agent's, so the person-only
+    ``person_first_seen_at`` / ``person_device_timezone`` are read instead.
+    A session without automation (or from before those fields existed) reads
+    its plain fields, as before.
+    """
+    automated = row.get("automated_event_count")
+    if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
+        return _instant(row.get("person_first_seen_at")), row.get("person_device_timezone")
+    return _instant(row.get("first_seen_at")), row.get("device_timezone")
+
+
 def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
     """Weekday x hour activity cells and a summary, local and UTC.
 
@@ -153,22 +168,23 @@ def activity_heatmap(sessions: list[dict]) -> tuple[list[dict], dict]:
         automated = row.get("automated_event_count")
         if isinstance(automated, int) and not isinstance(automated, bool) and automated > 0:
             automated_events += automated
-        first = _instant(row.get("first_seen_at"))
-        if first is None:
-            continue
         weight = person_event_weight(row)
         if weight == 0:
-            automated_sessions += 1
+            if _instant(row.get("first_seen_at")) is not None:
+                automated_sessions += 1
+            continue
+        first, zone_id = person_session_start_and_zone(row)
+        if first is None:
             continue
         total += weight
         utc_cells[(WEEKDAYS[first.weekday()], first.hour)] += weight
         utc_hours[first.hour] += weight
-        zone = _zone(row.get("device_timezone"))
+        zone = _zone(zone_id)
         if zone is None:
             continue
         local = first.astimezone(zone)
         located += weight
-        zones[row["device_timezone"]] += weight
+        zones[zone_id] += weight
         sources["device_reported"] += weight
         day = WEEKDAYS[local.weekday()]
         local_cells[(day, local.hour)] += weight
@@ -284,8 +300,8 @@ def routine_profile(sessions: list[dict], *, now: Optional[datetime] = None) -> 
     recent_slots: Counter = Counter()
     baseline_weeks: set = set()
     for row in sessions:
-        first = _instant(row.get("first_seen_at"))
-        zone = _zone(row.get("device_timezone"))
+        first, zone_id = person_session_start_and_zone(row)
+        zone = _zone(zone_id)
         weight = person_event_weight(row)
         if first is None or zone is None or weight == 0 or first < baseline_from or first > now:
             continue

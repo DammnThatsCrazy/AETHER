@@ -382,6 +382,8 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     from shared.activity.actor import actor_block
 
     record["actor"] = actor_block(payload, validated_marker=_validated_agent_deployment_marker(payload))
+    # Top level too, so a read filters by it in the query, before its limit.
+    record["automation"] = record["actor"]["automation"]
     return record
 
 

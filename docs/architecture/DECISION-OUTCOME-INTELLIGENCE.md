@@ -17,7 +17,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:fa7574a7f99bcebb21ff58d6cd61ffbb761a58b0022b5a247a13387c8c9853d8"
-  "services/api/intelligence/intelligence/lineage.py": "sha256:9b39a698277ad261f6bb523024366fd5b6d4b7ca21d36955f7bcac464027b4de"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:04702c095a24f1795852a6203712bffbab2ee60f48b91ba05b5ef7d78498314c"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
@@ -130,7 +130,7 @@ follow an outcome back to the facts it rests on:
 |---|---|---|
 | `observed_fact` | `event` evidence | `observed` |
 | `resolved_context` | `entity`, `edge`, `policy` evidence; the cited event's stored actor block | `resolved` |
-| `geographic_context` | the cited event's active location facts (role, subject type, coarse place) | `resolved` |
+| `geographic_context` | the cited event's active location facts, as `LocationFact` stores them: role, subject type, the place or region it resolved to (name, type, country), jurisdiction, precision, provider and confidence | `resolved` |
 | `economic_outcome` | `economic_state` evidence | `observed` |
 | `behavioral_inference` | `profile_signal`, `ml_prediction`, `attribution_path` evidence; the originating finding | `inferred` |
 | `recommendation` | the recommendation | `recommended` |

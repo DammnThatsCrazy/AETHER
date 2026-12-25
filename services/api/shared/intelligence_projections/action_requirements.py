@@ -68,7 +68,8 @@ class RequirementProviders:
     """Lookups the checks read; injected so the checks stay testable."""
 
     timezone: Optional[Callable[[str, str], Awaitable[dict]]] = None
-    consent: Optional[Callable[[str, str, str], Awaitable[bool]]] = None
+    #: (tenant, subject, purpose) -> bool, or {"granted": bool, "reason": str}
+    consent: Optional[Callable[[str, str, str], Awaitable[Any]]] = None
     active_delegations: Optional[Callable[[str, str], Awaitable[list[dict]]]] = None
     #: (tenant, subject) -> {"available", "complete", "person_events_30d", "routine_state"}
     activity: Optional[Callable[[str, str], Awaitable[dict]]] = None
@@ -122,6 +123,10 @@ async def _check(
             if providers.consent is None:
                 return {**out, "met": False, "reason": "consent_unavailable"}
             granted = await providers.consent(tenant_id, subject_id, purpose)
+            if isinstance(granted, dict):
+                met = granted.get("granted") is True
+                return {**out, "met": met,
+                        "reason": None if met else (granted.get("reason") or "consent_not_granted")}
             return {**out, "met": bool(granted), "reason": None if granted else "consent_not_granted"}
         if requirement in {"human_inactive", "routine_established"}:
             if providers.activity is None:
@@ -188,6 +193,44 @@ async def evaluate_action_requirements(
     }
 
 
+async def consent_across_identifiers(consent_repo: Any, tenant_id: str, subject_id: str, purpose: str,
+                                    *, resolve_user_ids: Any) -> dict:
+    """Consent for a subject recorded under its own id or its SDK user ids.
+
+    Consent is often recorded under the SDK user id rather than the canonical
+    profile id, so both are read: every SDK id that verifiably resolves to the
+    subject, and the subject id itself. It is granted only when at least one
+    record grants ``purpose`` and no record refuses it. An identity read that
+    fails or is cut short fails closed: consent is never assumed.
+    """
+    from shared.privacy.consent_enforcement import check_consent
+
+    try:
+        ids = await resolve_user_ids(tenant_id, subject_id)
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        return {"granted": False, "reason": f"identity_{type(exc).__name__}"}
+    if not getattr(ids, "available", True):
+        return {"granted": False, "reason": getattr(ids, "reason", None) or "identity_unavailable"}
+    if getattr(ids, "truncated", False):
+        return {"granted": False, "reason": "identity_read_incomplete"}
+    identifiers = [subject_id] + [u for u in (getattr(ids, "user_ids", ()) or ()) if u and u != subject_id]
+    granted = refused = False
+    for identifier in identifiers:
+        try:
+            record = await consent_repo.get_consent(tenant_id, identifier)
+            if not record:
+                continue
+            if await check_consent(consent_repo, tenant_id, identifier, purpose):
+                granted = True
+            else:
+                refused = True
+        except Exception as exc:  # noqa: BLE001
+            return {"granted": False, "reason": f"consent_{type(exc).__name__}"}
+    if refused:
+        return {"granted": False, "reason": "consent_refused_under_an_identifier"}
+    return {"granted": granted, "reason": None if granted else "consent_not_granted"}
+
+
 def default_providers() -> RequirementProviders:
     """The production lookups: shared timezone, consent store, delegation store."""
 
@@ -196,11 +239,12 @@ def default_providers() -> RequirementProviders:
 
         return await resolve_subject_timezone(tenant_id, subject_id)
 
-    async def _consent(tenant_id: str, subject_id: str, purpose: str) -> bool:
+    async def _consent(tenant_id: str, subject_id: str, purpose: str) -> dict:
+        from identity.identity.profile_identity import resolved_sdk_user_ids
         from repositories.repos import ConsentRepository
-        from shared.privacy.consent_enforcement import check_consent
 
-        return await check_consent(ConsentRepository(), tenant_id, subject_id, purpose)
+        return await consent_across_identifiers(
+            ConsentRepository(), tenant_id, subject_id, purpose, resolve_user_ids=resolved_sdk_user_ids)
 
     async def _delegations(grantee: str, tenant_id: str) -> list[dict]:
         from repositories.repos import DelegationRepository
@@ -213,8 +257,8 @@ def default_providers() -> RequirementProviders:
         from dependencies.providers import get_cache
         from identity.profile.session_activity import (
             ROUTINE_BASELINE_DAYS,
-            _instant,
             person_event_weight,
+            person_session_start_and_zone,
             read_entity_sessions,
             routine_profile,
         )
@@ -227,7 +271,7 @@ def default_providers() -> RequirementProviders:
             return {"available": False, "reason": read.reason}
         cutoff = now - timedelta(days=30)
         person_events = sum(person_event_weight(r) for r in read.rows
-                            if (t := _instant(r.get("first_seen_at"))) is not None and t >= cutoff)
+                            if (t := person_session_start_and_zone(r)[0]) is not None and t >= cutoff)
         return {"available": True, "complete": not read.truncated, "person_events_30d": person_events,
                 "routine_state": routine_profile(read.rows, now=now)["state"]}
 
@@ -237,6 +281,7 @@ def default_providers() -> RequirementProviders:
 
 __all__ = [
     "ACTION_PRESETS",
+    "consent_across_identifiers",
     "ActionActor",
     "RequirementProviders",
     "default_providers",

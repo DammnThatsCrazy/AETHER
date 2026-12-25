@@ -195,11 +195,27 @@ async def post_experience360_frame_eligibility(
         evaluate_action_requirements,
     )
 
-    actor = body.actor or Experience360ActionActor()
-    requirements = await evaluate_action_requirements(
-        tenant_id=_tenant_id_for_read(request), subject_id=str(body.subject.id), action=body.action,
-        actor=ActionActor(kind=actor.kind, entity_id=actor.entityId, principal_entity_id=actor.principalEntityId),
-    )
+    # The prerequisites read the subject's timezone, consent, activity and
+    # delegations, so they are read only when the frame's own read was allowed:
+    # a suppressed or policy-denied frame must not leak them through
+    # ``requirements``.
+    from shared.intelligence_projections.action_eligibility import _field
+
+    frame_policy = _field(_field(frame, "policyDisposition") or {}, "state")
+    denied_slots = [sid for sid, entry in (decision.get("slots") or {}).items()
+                    if isinstance(entry, dict) and entry.get("use") == "do_not_use"]
+    if _field(frame, "state") == "suppressed" or frame_policy != "allowed" or denied_slots:
+        requirements = {
+            "preset": None, "evaluated": False, "met": False, "unmet": [], "requirements": [],
+            "reason": "frame_read_not_allowed",
+        }
+    else:
+        actor = body.actor or Experience360ActionActor()
+        requirements = await evaluate_action_requirements(
+            tenant_id=_tenant_id_for_read(request), subject_id=str(body.subject.id), action=body.action,
+            actor=ActionActor(kind=actor.kind, entity_id=actor.entityId, principal_entity_id=actor.principalEntityId),
+        )
+        requirements["evaluated"] = True
     decision["requirements"] = requirements
     if body.consequential and not requirements["met"]:
         decision["eligible"] = False

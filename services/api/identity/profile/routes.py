@@ -210,18 +210,14 @@ async def get_timeline(
     if automation is not None and automation not in (*AUTOMATION_CLASSES, "not_recorded"):
         raise BadRequestError("automation must be human, automated, assisted, unknown or not_recorded")
 
+    # The class is matched in the event query, before ``limit`` applies.
     events = await composer.get_timeline(
         user_id=user_id,
         tenant_id=tenant.tenant_id,
         limit=limit,
         event_type=event_type,
+        automation=automation,
     )
-    if automation is not None:
-        def _cls(event: dict) -> str:
-            actor = event.get("actor")
-            return actor.get("automation", "unknown") if isinstance(actor, dict) else "not_recorded"
-
-        events = [e for e in events if _cls(e) == automation]
 
     return APIResponse(data={
         "user_id": user_id, "events": events, "count": len(events),

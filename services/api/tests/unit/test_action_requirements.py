@@ -127,7 +127,8 @@ async def test_route_makes_a_consequential_action_ineligible_when_prerequisites_
     from shared.intelligence_projections import action_eligibility, action_requirements, routes
 
     async def _frame(body, request):
-        return {"slots": [], "surfaceId": "profile360"}
+        return {"slots": [], "surfaceId": "profile360", "state": "ready",
+                "policyDisposition": {"state": "allowed"}}
 
     def _eligible(frame, **kwargs):
         return {"action": kwargs["action"], "eligible": True, "verdict": "use"}
@@ -162,3 +163,79 @@ async def test_drift_needs_an_established_routine():
     out = await _eval(action="evaluate_behavioral_drift",
                       activity={"available": True, "complete": True, "routine_state": "insufficient_history"})
     assert out["unmet"] == ["routine_established"]
+
+
+class _Ids:
+    def __init__(self, user_ids=(), available=True, truncated=False, reason=None):
+        self.user_ids, self.available, self.truncated, self.reason = tuple(user_ids), available, truncated, reason
+
+
+class _Consents:
+    def __init__(self, records):
+        self.records = records
+
+    async def get_consent(self, tenant_id, user_id):
+        return self.records.get(user_id)
+
+
+def _grant_record(granted=True):
+    return {"granted": granted, "purposes": ["marketing"] if granted else []}
+
+
+@pytest.mark.asyncio
+async def test_consent_recorded_under_the_sdk_user_id_counts_for_the_canonical_profile():
+    from shared.intelligence_projections.action_requirements import consent_across_identifiers
+
+    async def _resolve(tenant_id, subject_id):
+        return _Ids(["sdk-1"])
+
+    repo = _Consents({"sdk-1": _grant_record()})
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing",
+                                             resolve_user_ids=_resolve))["granted"] is True
+    # A refusal under any identifier wins over a grant under another.
+    repo = _Consents({"sdk-1": _grant_record(), "ent-1": _grant_record(False)})
+    out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve)
+    assert out == {"granted": False, "reason": "consent_refused_under_an_identifier"}
+
+    async def _down(tenant_id, subject_id):
+        return _Ids(available=False, reason="source_identities_Timeout")
+
+    async def _cut(tenant_id, subject_id):
+        return _Ids(["sdk-1"], truncated=True)
+
+    repo = _Consents({"sdk-1": _grant_record()})
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_down)) == {
+        "granted": False, "reason": "source_identities_Timeout"}
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_cut))["reason"] == \
+        "identity_read_incomplete"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("frame,slots", [
+    ({"state": "suppressed", "policyDisposition": {"state": "denied"}}, {}),
+    ({"state": "ready", "policyDisposition": {"state": "unknown"}}, {}),
+    ({"state": "ready", "policyDisposition": {"state": "allowed"}}, {"identity": {"use": "do_not_use"}}),
+])
+async def test_route_reads_no_prerequisite_when_the_frame_read_was_not_allowed(monkeypatch, frame, slots):
+    from shared.intelligence_projections import action_eligibility, action_requirements, routes
+
+    async def _frame(body, request):
+        return {"slots": [], "surfaceId": "profile360", **frame}
+
+    def _eligible(frame, **kwargs):
+        return {"action": kwargs["action"], "eligible": False, "verdict": "do_not_use", "slots": slots}
+
+    def _no_reads():
+        raise AssertionError("a prerequisite was read for a frame the caller may not read")
+
+    monkeypatch.setattr(routes, "_compose_governed_frame", _frame)
+    monkeypatch.setattr(action_eligibility, "evaluate_action_eligibility", _eligible)
+    monkeypatch.setattr(action_requirements, "default_providers", _no_reads)
+    monkeypatch.setattr(routes, "_tenant_id_for_read", lambda request: "t1")
+    body = routes.Experience360EligibilityBody(
+        surfaceId="profile360", subject={"kind": "entity", "id": "person-1"}, action="schedule_outreach",
+    )
+    out = await routes.post_experience360_frame_eligibility(body, request=None)
+    assert out["eligible"] is False
+    assert out["requirements"] == {"preset": None, "evaluated": False, "met": False, "unmet": [],
+                                   "requirements": [], "reason": "frame_read_not_allowed"}

@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
-from identity.profile.session_activity import person_event_weight
+from identity.profile.session_activity import person_event_weight, person_session_start_and_zone
 
 #: Share of device-reported activity the leading zone needs to be the zone.
 DOMINANT_SHARE = 0.6
@@ -81,18 +81,12 @@ def device_evidence_from_sessions(rows: list[dict]) -> DeviceZoneEvidence:
     """Fold session rollups into per-zone device evidence."""
     evidence = DeviceZoneEvidence()
     for row in rows:
-        zone = _valid_zone(row.get("device_timezone"))
-        raw = row.get("first_seen_at")
-        if zone is None or not isinstance(raw, str):
-            continue
-        try:
-            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if at.tzinfo is None:
-            continue
         # Only the person's own events say where their devices are; an agent
-        # acting in the session does not.
+        # acting in the session does not, even when it reported a zone there.
+        at, raw_zone = person_session_start_and_zone(row)
+        zone = _valid_zone(raw_zone)
+        if zone is None or at is None:
+            continue
         weight = person_event_weight(row)
         if weight == 0:
             continue

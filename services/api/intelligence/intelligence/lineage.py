@@ -108,15 +108,27 @@ def _event_context_stages(event_stage_id: str, event_id: str, context: dict[str,
     for fact in context.get("locations") or []:
         if not isinstance(fact, dict):
             continue
-        coarse = fact.get("coarse") or {}
+        # The canonical ``LocationFact`` shape: the place it resolved to is
+        # ``place`` (finest) or ``region``, the legal one ``jurisdiction``.
+        place = fact.get("place") if isinstance(fact.get("place"), dict) else {}
+        region = fact.get("region") if isinstance(fact.get("region"), dict) else {}
+        jurisdiction = fact.get("jurisdiction") if isinstance(fact.get("jurisdiction"), dict) else {}
+        name = place.get("name") or region.get("name")
+        subject = fact.get("subject_type") or "entity"
+        role = fact.get("role") or "location"
         stages.append(_stage(
             "geographic_context", "resolved", "location_fact", fact.get("location_id"),
             at=fact.get("observed_at"), derived_from=[event_stage_id],
-            summary=f"{fact.get('subject_type') or 'entity'} {fact.get('role') or 'location'}",
+            summary=f"{subject} {role}" + (f" in {name}" if name else ""),
             role=fact.get("role"), subject_type=fact.get("subject_type"),
-            country_code=coarse.get("country_code") if isinstance(coarse, dict) else None,
-            region_code=coarse.get("region_code") if isinstance(coarse, dict) else None,
-            source=fact.get("source"),
+            place_name=name,
+            region_type=(place.get("region_type") or region.get("region_type") or fact.get("region_type")),
+            country_code=place.get("country_code") or region.get("country_code"),
+            region_id=region.get("region_id"),
+            jurisdiction=jurisdiction.get("name"),
+            precision=fact.get("precision_class"),
+            provider=fact.get("provider"),
+            confidence=fact.get("confidence"),
         ))
     return stages
 

@@ -58,6 +58,17 @@ OUTCOME = {"outcome_id": "out-1", "action_id": "act-1", "recommendation_id": "re
            "computed_at": "2026-12-30T12:00:00+00:00"}
 
 
+def _stored_fact(location_id, tenant_id="t1", event_id="evt-pay"):
+    """A location fact as the real producer builds and the repository stores it."""
+    from graph.geo.location_producers import _fact
+
+    fact = _fact(tenant_id, "agent-va", "agent_execution_region",
+                 {"country": "US", "region": "VA", "city": "Ashburn"}, provider="agent_execution",
+                 source_record_id=event_id, subject_type="agent")
+    assert fact is not None
+    return {**fact.model_dump(mode="json"), "location_id": location_id, "lifecycle_state": "active"}
+
+
 def _codes(lineage):
     return [issue["code"] for issue in lineage["integrity"]]
 
@@ -67,8 +78,7 @@ def test_each_stage_keeps_its_layer_claim_and_parents():
         "actor": {"automation": "automated", "basis": "validated_agent_deployment",
                   "performer": {"kind": "agent", "id": "agent-va"},
                   "principal": {"kind": "person", "sdkId": "customer"}},
-        "locations": [{"location_id": "loc-1", "role": "agent_execution_region", "subject_type": "agent",
-                       "coarse": {"country_code": "US", "region_code": "VA"}, "source": "agent_execution"}],
+        "locations": [_stored_fact("loc-1")],
     }}
     out = build_lineage(_rec(), [DECISION], [ACTION], [], [OUTCOME], context)
     stages = {s["stage_id"]: s for s in out["stages"]}
@@ -79,7 +89,10 @@ def test_each_stage_keeps_its_layer_claim_and_parents():
         "resolved_context", "resolved", ["evidence_event:evt-pay"])
     assert actor["automation"] == "automated"
     place = stages["location_fact:loc-1"]
-    assert (place["layer"], place["subject_type"], place["region_code"]) == ("geographic_context", "agent", "VA")
+    assert (place["layer"], place["subject_type"], place["country_code"]) == ("geographic_context", "agent", "US")
+    assert place["place_name"] and place["place_name"] in place["summary"]
+    assert place["region_type"] in {"admin_region", "city"}
+    assert place["provider"] == "agent_execution"
     assert stages["evidence_economic_state:settle-1"]["layer"] == "economic_outcome"
     # The overnight pattern stays an inference even though the recommendation cites it.
     assert stages["evidence_profile_signal:sig-overnight"]["claim"] == "inferred"
@@ -145,16 +158,15 @@ async def test_route_reads_the_loop_and_the_event_context_for_this_tenant_only()
         "actor": {"automation": "automated", "performer": {"kind": "agent", "id": "agent-va"},
                   "principal": {"kind": "person"}}})
     facts = LocationFactRepository()
-    await facts.insert("loc-1", {"location_id": "loc-1", "tenant_id": "t1", "source_observation_id": "evt-pay",
-                                 "lifecycle_state": "active", "role": "agent_execution_region",
-                                 "subject_type": "agent", "coarse": {"country_code": "US"}})
-    await facts.insert("loc-x", {"location_id": "loc-x", "tenant_id": "t2", "source_observation_id": "evt-pay",
-                                 "lifecycle_state": "active", "role": "network_egress"})
+    await facts.insert("loc-1", _stored_fact("loc-1"))
+    await facts.insert("loc-x", _stored_fact("loc-x", tenant_id="t2"))
 
     data = (await routes.get_recommendation_lineage("rec-1", _request()))["data"]
     ids = {s["stage_id"] for s in data["stages"]}
     assert {"event_actor:evt-pay", "location_fact:loc-1", "decision:dec-1", "action:act-1", "outcome:out-1"} <= ids
     assert "location_fact:loc-x" not in ids
+    [place] = [s for s in data["stages"] if s["stage_id"] == "location_fact:loc-1"]
+    assert place["country_code"] == "US" and place["place_name"]
     assert data["completeness"]["complete"] is True
 
     with pytest.raises(NotFoundError):

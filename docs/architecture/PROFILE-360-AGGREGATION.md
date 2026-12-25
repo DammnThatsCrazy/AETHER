@@ -14,7 +14,7 @@ source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
   "services/api/identity/profile/intelligence.py": "sha256:e3a0971e03a2fc3d8db67671b6ed54709bc11f717059ef5000007b0c3f266897"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:122e1599e961168bac567dd6ed0988f90a61bc878190e06c62399fd8222be977"
+  "services/api/identity/profile/routes.py": "sha256:48a02ed840089ed165814fd0c54abc8c04a69d6360572ed4c002d300965b81ae"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -680,8 +680,11 @@ events and not the Gold place counters:
 - **Measure.** Each session adds the events the person did to the weekday
   and hour its first event fell in (`measure: session_event_volume`): its
   `event_count` less its `automated_event_count`, the events a validated
-  agent performed in it (see the actor block below). A session automation
-  filled entirely adds nothing; the summary reports
+  agent performed in it (see the actor block below). It is bucketed at the
+  person's own first event (`person_first_seen_at`), in the zone their own
+  events reported (`person_device_timezone`), so an agent that opened the
+  session, or acted in it from another region, moves neither the hour nor the
+  zone. A session automation filled entirely adds nothing; the summary reports
   `excluded_automated_events` and `excluded_automated_sessions`, with
   `actor_basis: person_events_only`.
 - **Time zone.** Ingestion keeps the SDK's device zone (`context.timezone`)
@@ -733,8 +736,10 @@ is the performer with the person as principal (`automation: automated`); a
 person in their own session is `human`; an agent the client claims but the
 registry did not validate is `unknown`, with the claim under
 `sourceReported`. The timeline returns the block and counts by class (rows
-from before it existed are `not_recorded`). Session rollups count
-`automated_event_count`, and `activity_totals` reports
+from before it existed are `not_recorded`). Its `automation=` filter is
+matched in the event query, on the class ingestion also stores at the top
+of the event row, so `limit` counts only matching events. Session rollups
+count `automated_event_count`, and `activity_totals` reports
 `automated_events_30d`.
 
 When no session can be read the heatmap returns the older Gold

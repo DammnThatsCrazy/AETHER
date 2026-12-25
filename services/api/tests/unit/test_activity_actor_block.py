@@ -74,14 +74,16 @@ async def test_timeline_reports_actors_and_filters_by_automation():
     from shared.common.common import BadRequestError
 
     rows = [
-        {"event_id": "a", "actor": actor_block({"user_id": "u1"})},
-        {"event_id": "b", "actor": actor_block({"user_id": "u1"}, validated_marker=MARKER)},
+        {"event_id": "a", "actor": actor_block({"user_id": "u1"}), "automation": "human"},
+        {"event_id": "b", "actor": actor_block({"user_id": "u1"}, validated_marker=MARKER),
+         "automation": "automated"},
         {"event_id": "c"},
     ]
 
     class _Composer:
-        async def get_timeline(self, **kwargs):
-            return list(rows)
+        async def get_timeline(self, *, automation=None, **kwargs):
+            want = None if automation == "not_recorded" else automation
+            return [r for r in rows if automation is None or r.get("automation") == want]
 
     tenant = SimpleNamespace(tenant_id="t1", require_permission=lambda _p: None)
     request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
@@ -92,3 +94,34 @@ async def test_timeline_reports_actors_and_filters_by_automation():
     assert [e["event_id"] for e in agents["events"]] == ["b"]
     with pytest.raises(BadRequestError):
         await get_timeline("u1", request, _Composer(), limit=100, event_type=None, automation="robot")
+
+
+@pytest.mark.asyncio
+async def test_automation_filter_runs_before_the_limit():
+    """Many recent agent events must not crowd the person's events out of a filtered page."""
+    from identity.profile.composer import ProfileComposer
+    from ingestion.ingestion.workers import build_analytics_event_record
+    from repositories.repos import AnalyticsRepository
+
+    from dependencies.providers import get_cache
+
+    repo = AnalyticsRepository(get_cache())
+    for i in range(3):
+        record = build_analytics_event_record(
+            {"user_id": "u-limit", "event": "page", "occurred_at": f"2026-12-01T09:0{i}:00Z"},
+            tenant_id="t-limit", event_id=f"h{i}")
+        assert record["automation"] == "human"
+        await repo._events.insert(f"h{i}", {**record, "canonical_entity_id": "u-limit",
+                                            "created_at": f"2026-12-01T09:0{i}:00Z"})
+    for i in range(10):
+        await repo._events.insert(f"a{i}", {"event_id": f"a{i}", "tenant_id": "t-limit",
+                                            "canonical_entity_id": "u-limit", "automation": "automated",
+                                            "created_at": f"2026-12-02T09:{i:02d}:00Z"})
+    await repo._events.insert("old", {"event_id": "old", "tenant_id": "t-limit",
+                                      "canonical_entity_id": "u-limit", "created_at": "2026-11-01T00:00:00Z"})
+    composer = ProfileComposer.__new__(ProfileComposer)
+    composer._analytics = repo
+    humans = await composer.get_timeline("u-limit", "t-limit", limit=3, automation="human")
+    assert sorted(e["event_id"] for e in humans) == ["h0", "h1", "h2"]
+    legacy = await composer.get_timeline("u-limit", "t-limit", limit=3, automation="not_recorded")
+    assert [e["event_id"] for e in legacy] == ["old"]
