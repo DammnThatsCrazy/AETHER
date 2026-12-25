@@ -10,7 +10,7 @@ validation time.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import (
     BaseModel,
@@ -61,6 +61,7 @@ USAGE_DIMENSIONS: tuple[str, ...] = (
 )
 
 _MAX_FREE_TEXT = 256
+FileDigest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 
 
 def _serialize_money(value: Optional[Decimal]) -> Optional[float]:
@@ -139,6 +140,21 @@ class AIInvocationObserved(BaseModel):
     request_installation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     retry_of_invocation_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     routing_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    # What the provider's own answer said. ``model_evidence`` is ``requested`` when the answer named
+    # no model: ``model`` then only repeats the name that was asked for.
+    model_evidence: Optional[Literal["provider_response", "requested"]] = None
+    wire_protocol: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    endpoint: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    provider_response_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    finish_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    # The file a local engine loaded, by its digest. A name alone never proves which file ran.
+    artifact_digest: Optional[FileDigest] = None
+    artifact_format: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    quantization: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    adapter_digests: Optional[list[FileDigest]] = Field(default=None, max_length=8)
+    artifact_loaded_at: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
 
     prompt_id: Optional[str] = None
     prompt_version: Optional[str] = None
@@ -236,6 +252,21 @@ class AIInvocationClientObserved(BaseModel):
     model_version: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
     compute_site: Optional[ComputeSite] = None
     routing_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    # What the provider's own answer said. ``model_evidence`` is ``requested`` when the answer named
+    # no model: ``model`` then only repeats the name that was asked for.
+    model_evidence: Optional[Literal["provider_response", "requested"]] = None
+    wire_protocol: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    endpoint: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    provider_response_id: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    finish_reason: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+
+    # The file a local engine loaded, by its digest. A name alone never proves which file ran.
+    artifact_digest: Optional[FileDigest] = None
+    artifact_format: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    quantization: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
+    adapter_digests: Optional[list[FileDigest]] = Field(default=None, max_length=8)
+    artifact_loaded_at: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)
 
     status: AIInvocationStatus
     error_code: Optional[str] = Field(default=None, max_length=_MAX_FREE_TEXT)

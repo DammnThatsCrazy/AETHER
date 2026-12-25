@@ -12,6 +12,7 @@ import {
 } from '@aether-app/features/agent360';
 import { AgentCommunicationPanel } from '@aether-app/features/agent-communication';
 import { AgentEconomicsPanel } from '@aether-app/features/agent-economics';
+import { AgentRunsSection } from '@aether-app/features/agent-work';
 import { AgentWorkEvidencePanel } from '@aether-app/features/work-evidence';
 import { AgentTradingPanel } from '@aether-app/features/trading';
 import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
@@ -170,7 +171,7 @@ export function Agent360Page() {
       <Card>
         <CardHeader><CardTitle>Active delegation evidence</CardTitle></CardHeader>
         <CardContent>
-          {delegations.length ? <ul className="divide-y divide-border-default">
+          {delegations.length ? <ul className="divide-y divide-border-default [overflow-wrap:anywhere]">
             {delegations.map((item, index) => (
               <li className="grid gap-1 py-2 text-xs sm:grid-cols-3" key={display(item.delegation_id, String(index))}>
                 <span className="font-mono text-text-primary">{display(item.delegation_id)}</span>
@@ -194,6 +195,7 @@ export function Agent360Page() {
       <AgentEconomicsPanel agentRef={agentId} />
       <AgentTradingPanel agentId={agentId} />
       <AgentRunEvidencePanel agentId={agentId} />
+      <AgentRunsSection title="Runs of this agent" by="agent" from={agentId} />
     </main>
   );
 }

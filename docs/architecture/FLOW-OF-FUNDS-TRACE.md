@@ -22,8 +22,8 @@ reviewed_source_commits:
   - commit: "2db88c7cc"
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "services/api/repositories/repos.py": "sha256:9a0e116f1708a4fa6a598133e94fcb046c69d9b05cb22dfe935c61766a65acd6"
-  "services/api/value/flow_trace/": "sha256:bb471b2e13c7732d46405320bf337cd143d604904c83b6fab5cbd4aebda7f059"
+  "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
+  "services/api/value/flow_trace/": "sha256:a86d72cc2a725c60dfd9a000169e93ed24ce5e4ed4cc6d520d37208ba6940fde"
 ---
 
 # Flow of Funds Trace
@@ -150,7 +150,7 @@ moved on.
 A persisted cycle path is cut to the closed cycle it ends in (the trace keeps
 the whole anchor-to-cycle path, so X→A→B→A is assessed as A→B→A and the
 feeder X is not on it), then read back edge by edge against the canonical
-transfers. With exactly one transfer per edge, each
+transfers that the path names (a path stored without names needs exactly one transfer per edge). Each
 entity on the cycle and the cycle path itself get a derived `transaction`
 RiskSignal citing those transfers. The score is the measured return ratio
 (amount returned over amount sent, capped at 1) when every transfer moves the

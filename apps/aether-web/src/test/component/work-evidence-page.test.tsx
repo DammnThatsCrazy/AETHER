@@ -61,6 +61,19 @@ const SCORECARD = {
   },
 };
 
+const none = { count: 0, verified: 0, not_verified: 0, paid: {}, refunded: {}, net: {} };
+const OUTCOMES = {
+  by: 'harness', cases: 5, basis: 'observed_association', shared_with_other_campaigns: null, campaign_id: null,
+  groups: [
+    { group: 'claude-code', cases: 3, accepted: 2, failed: 1, undecided: 0, decided: 3,
+      cost: { total: { USD: '9' }, per_accepted: { USD: '4.5' }, withheld: null, not_priced: 0 },
+      orders: { count: 2, verified: 1, not_verified: 1, paid: { USD: '100' }, refunded: { USD: '20' }, net: { USD: '80' } } },
+    { group: 'not_reported', cases: 2, accepted: 1, failed: 0, undecided: 1, decided: 1,
+      cost: { total: {}, per_accepted: null, withheld: 'cost_not_complete', not_priced: 2 }, orders: none },
+  ],
+  comparison: { classes: [], minimum: 30, withheld: 'no_shared_kind_with_enough_cases' },
+};
+
 const calls: { path: string; body: unknown }[] = [];
 const server = setupServer(
   http.get(`${API}/v1/work-evidence/cases`, () => HttpResponse.json({ cases: CASES })),
@@ -74,6 +87,10 @@ const server = setupServer(
     });
   }),
   http.get(`${API}/v1/work-evidence/scorecard`, () => HttpResponse.json(SCORECARD)),
+  http.get(`${API}/v1/work-evidence/outcomes`, ({ request }) => {
+    calls.push({ path: `outcomes${new URL(request.url).search}`, body: null });
+    return HttpResponse.json(OUTCOMES);
+  }),
   http.get(`${API}/v1/work-evidence/report.csv`, () =>
     new HttpResponse('case_id,exception_class\ncase_dup,duplicate_payment\n', { headers: { 'Content-Type': 'text/csv' } })),
   http.post(`${API}/v1/work-evidence/verdicts/annotate`, async ({ request }) => {
@@ -116,12 +133,28 @@ describe('Case Evidence page', () => {
     expect(await screen.findByTestId('work-evidence-gates')).toHaveTextContent('Not enough cases yet: 1 of 30 needed.');
     expect(screen.getByTestId('work-evidence-gates')).toHaveTextContent('cost per accepted case 0.12 USD');
     expect(await screen.findByTestId('work-evidence-digest')).toHaveTextContent('sha256:abc123');
+    // 64 characters without a space would push a phone page sideways.
+    expect(screen.getByTestId('work-evidence-digest')).toHaveClass('break-all');
     expect(screen.getByTestId('work-evidence-packet')).toHaveTextContent('coverage 2/2 · difference 40 USD');
     const attempt = screen.getByTestId('work-evidence-attempt-att_1');
     expect(attempt).toHaveTextContent('evaluator pass');
     expect(attempt).toHaveTextContent('1 of 3 actions were outside the recorded grant');
     expect(attempt).toHaveTextContent('accepted (case_tool)');
     expect(screen.getByTestId('work-evidence-timing')).toHaveTextContent('4.5 active operator minutes');
+  });
+
+  it('puts agent results side by side, withholds a cost that is not complete and claims no lift', async () => {
+    renderPage();
+    const row = (await screen.findByRole('rowheader', { name: 'claude-code' })).closest('tr');
+    expect(row).toHaveTextContent('4.5 USD');
+    expect(row).toHaveTextContent('1 of 3');
+    expect(row).toHaveTextContent('80 USD, after 20 USD refunded · 1 of 2 without a confirmed payment');
+    expect(screen.getByRole('rowheader', { name: 'Not reported' }).closest('tr')).toHaveTextContent('Not shown: some cases have no complete cost');
+    const panel = screen.getByTestId('work-outcomes');
+    expect(panel).toHaveTextContent('Not compared: no kind of case has 30 decided cases in two groups.');
+    expect(panel).toHaveTextContent('does not show that one group works better');
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'campaign' } });
+    await waitFor(() => expect(calls.map(c => c.path)).toContain('outcomes?by=campaign'));
   });
 
   it('says whether acceptances lasted, and why a cost is not shown', async () => {

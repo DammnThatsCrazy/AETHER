@@ -29,7 +29,8 @@ from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_
 from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
 #: 2: actions that reuse an order ID are told apart; daily limits hold per currency.
-READ_MODEL_VERSION = "2"
+#: 3: a limit counts what was spent under its own grant or shared budget, at stated rates only.
+READ_MODEL_VERSION = "3"
 
 
 def _section(state: str, data: Any, reason: Optional[str] = None) -> dict[str, Any]:
@@ -80,19 +81,32 @@ def _approval_timeline(facts: Iterable[AgentFact]) -> dict[str, list[tuple[Any, 
     return timeline
 
 
-def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str, str, AgentFact]]],
-                          facts: Iterable[AgentFact] = (), *, links: Optional[WorkLinks] = None) -> Optional[str]:
-    """The action's authorization reference only when that authorization's latest
-    status at the action's time is ``granted``. The same id is used for requested,
+def _approval_state(f: AgentFact, timeline: dict[str, list[tuple[Any, str, str, AgentFact]]],
+                    facts: Iterable[AgentFact] = (), *, links: Optional[WorkLinks] = None) -> Optional[str]:
+    """``granted`` when the latest status of the action's authorization at the action's time is that,
+    ``unclear`` when the records cannot tell, and otherwise None. The same id is used for requested,
     granted and denied, so the reference alone is not evidence of approval. An
     approval recorded for another run's reuse of the id approves nothing here."""
-    ref = f.authorization_ref
-    if not ref:
+    from shared.temporal.instant import MIN_INSTANT
+
+    if not f.authorization_ref:
         return None
     links = links or WorkLinks(facts)
     at = _instant(f.occurred_at)
-    at_or_before = [e for e in timeline.get(ref, []) if e[0] <= at and links.same_work(e[3], f)]
-    return ref if at_or_before and at_or_before[-1][2] == "granted" else None
+    mine = [(e[0], e[2]) for e in timeline.get(f.authorization_ref, []) if links.same_work(e[3], f)]
+    timed = [(when, status) for when, status in mine if MIN_INSTANT < when <= at]
+    last = {status for when, status in timed if when == timed[-1][0]} - {"requested"} if timed else set()
+    # Two answers at one moment have no order, and neither has one whose time cannot be read.
+    undated = {status for when, status in mine if when == MIN_INSTANT} - {"requested"}
+    if len(last) > 1 or undated - last:
+        return "unclear"
+    return "granted" if last == {"granted"} else None
+
+
+def _granted_approval_ref(f: AgentFact, timeline: dict[str, list[tuple[Any, str, str, AgentFact]]],
+                          facts: Iterable[AgentFact] = (), *, links: Optional[WorkLinks] = None) -> Optional[str]:
+    """The action's authorization reference, only when it was granted."""
+    return f.authorization_ref if _approval_state(f, timeline, facts, links=links) == "granted" else None
 
 
 def _agreed(actions: Iterable[AgentFact], keys: dict[str, Any], name: str) -> dict[Any, str]:
@@ -107,7 +121,7 @@ def _agreed(actions: Iterable[AgentFact], keys: dict[str, Any], name: str) -> di
     return {key: next(iter(values)) for key, values in found.items() if len(values) == 1}
 
 
-def _observed_action(f: AgentFact, approval_ref: Optional[str] = None,
+def _observed_action(f: AgentFact, approval: Optional[str] = None,
                      grant_ref: Optional[str] = None, currency: Optional[str] = None):
     """``grant_ref`` and ``currency``: what the action's phases agree on, for one that omits it."""
     from actions.delegation.authority_boundary import ObservedAction
@@ -117,7 +131,8 @@ def _observed_action(f: AgentFact, approval_ref: Optional[str] = None,
         action=f.action_type or ("purchase" if f.event_type.startswith("agent_transaction_") else f.event_type),
         resource=f.resource_ref, amount=str(f.amount) if f.amount is not None else None,
         merchant=f.attr("merchant", "merchantId"), protocol=f.attr("protocol"), asset=f.currency or currency,
-        human_approval_ref=approval_ref, grant_ref=f.delegation_id or grant_ref,
+        human_approval_ref=f.authorization_ref if approval == "granted" else None,
+        human_approval_unclear=approval == "unclear", grant_ref=f.delegation_id or grant_ref,
     )
 
 
@@ -197,10 +212,22 @@ def authority_checks(facts: list[AgentFact], agent_ref: str, grants: list[dict[s
     links = WorkLinks(facts)
     keys = action_keys(mine)
     cited, currencies = _agreed(actions, keys, "delegation_id"), _agreed(actions, keys, "currency")
-    observed = [_observed_action(f, _granted_approval_ref(f, approvals, links=links),
+    observed = [_observed_action(f, _approval_state(f, approvals, links=links),
                                  cited.get(keys[f.event_id]), currencies.get(keys[f.event_id])) for f in actions]
     return [check_action(a, grants, _prior_spends(actions, observed, i, keys)).to_dict() | {"event_id": a.event_id}
             for i, a in enumerate(observed) if only is None or a.event_id in only]
+
+
+def spends_of(facts: list[AgentFact], agent_ref: str) -> list[Any]:
+    """Every report of a value-moving action by one agent, each marked with the action it belongs to."""
+    import dataclasses
+
+    mine = [f for f in facts if f.agent_ref == agent_ref]
+    actions, keys = _value_actions(mine), action_keys(mine)
+    cited, currencies = _agreed(actions, keys, "delegation_id"), _agreed(actions, keys, "currency")
+    return [dataclasses.replace(
+        _observed_action(f, None, cited.get(keys[f.event_id]), currencies.get(keys[f.event_id])),
+        same_as=(agent_ref, keys[f.event_id]) if keys[f.event_id] else None) for f in actions]
 
 
 def _value_actions(mine: Iterable[AgentFact]) -> list[AgentFact]:

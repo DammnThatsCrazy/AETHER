@@ -395,6 +395,8 @@ suites:
         "services/api/journeys/measurement/connectors",
         "services/api/tests/measurement/test_google_meta_adapters.py",
         "services/api/tests/measurement/test_spend_writer_grain.py",
+        "services/api/tests/measurement/test_experiment_effect.py",
+        "services/api/tests/measurement/test_experiment_routes.py",
       ]
     runner:
       [
@@ -404,6 +406,8 @@ suites:
         "services/api/tests/campaign",
         "services/api/tests/measurement/test_google_meta_adapters.py",
         "services/api/tests/measurement/test_spend_writer_grain.py",
+        "services/api/tests/measurement/test_experiment_effect.py",
+        "services/api/tests/measurement/test_experiment_routes.py",
         "-v",
         "--tb=short",
       ]
@@ -541,6 +545,7 @@ suites:
         "services/api/value/value",
         "services/api/tests/valuation",
         "services/api/tests/value/test_flow_trace.py",
+        "services/api/tests/value/test_path_evidence.py",
       ]
     runner:
       [
@@ -549,6 +554,7 @@ suites:
         "pytest",
         "services/api/tests/valuation",
         "services/api/tests/value/test_flow_trace.py",
+        "services/api/tests/value/test_path_evidence.py",
         "-v",
         "--tb=short",
       ]
@@ -851,8 +857,8 @@ suites:
     profiles: [local, ci, release]
     expected_runtime_seconds: 120
     hard_runtime_budget_seconds: 600
-    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "services/api/tests/model_runtime/test_observed_models.py"]
-    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "services/api/tests/model_runtime/test_observed_models.py", "--workers", "4"]
+    paths: ["services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "services/api/tests/model_runtime/test_observed_models.py", "services/api/tests/model_runtime/test_model_evidence.py", "services/api/tests/propagation/test_relationship_and_recompute.py", "services/api/tests/repositories/test_on_conflict_targets_postgres.py", "services/api/tests/repositories/test_upgrade_from_deployed_baselines.py", "services/api/tests/social/test_content_evidence.py"]
+    runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/agent_correlation", "services/api/tests/agent_economics", "services/api/tests/agent_sessions", "services/api/tests/demo_seed", "services/api/tests/model_runtime/test_observed_models.py", "services/api/tests/model_runtime/test_model_evidence.py", "services/api/tests/propagation/test_relationship_and_recompute.py", "services/api/tests/repositories/test_on_conflict_targets_postgres.py", "services/api/tests/repositories/test_upgrade_from_deployed_baselines.py", "services/api/tests/social/test_content_evidence.py", "--workers", "4"]
     requires:
       python_packages: []
       services: []
@@ -1466,6 +1472,8 @@ suites:
       "tests/unit/test_runtime_roles.py",
       "tests/unit/test_runtime_topology.py",
       "tests/unit/test_agent_attribution_alerts.py",
+      "tests/unit/test_alerts_can_fire.py",
+      "tests/unit/test_agent_derived_records.py",
       "tests/unit/test_agent_fact_readers.py",
       "tests/unit/test_service_classification.py",
       "tests/unit/test_settings_flags.py",

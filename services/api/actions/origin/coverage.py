@@ -11,17 +11,20 @@ counts under ``chains_truncated``: the hops it never reached are
 ``unresolved``, not ``missing``, and it adds nothing to ``no_initiation`` or
 ``user_unknown``.
 
-``reporting`` compares those records with an independent count: the agent tasks
-Aether received in the same window. Agents working while no origin record arrives
-is ``silent`` (or ``stopped``), which is different from a ``quiet`` workspace.
-The two are only counted side by side; a task is never matched to a request here.
+``reporting`` compares those records with two independent counts: the agent tasks
+Aether received in the same window, and the records that payment, shop and other
+providers sent. Agents working while no origin record arrives is ``silent`` (or
+``stopped``), which is different from a ``quiet`` workspace. Provider records alone
+are ``outcomes_only``: people act too, so they do not show that an agent did.
+The three are only counted side by side; nothing is matched to a request here.
+``check_reporting`` runs the same check for every workspace without being asked.
 """
 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from actions.origin.resolver import HOP_ORDER, IDENTITY_FIELD, resolve_chain
 from shared.agents.name_registry import resolve_agent_name
@@ -42,6 +45,7 @@ MAX_WORK_PAGES = 20
 WORK_PAGE = 1000
 #: Work this long after the last origin record means the reports stopped.
 STOPPED_AFTER = timedelta(hours=24)
+NOT_REPORTING = ("silent", "stopped", "unknown")
 MAX_WINDOW = timedelta(days=31)
 DEFAULT_WINDOW = timedelta(days=7)
 #: Resolver gaps that mean the chain was not fully walked.
@@ -89,57 +93,119 @@ async def _agent_tasks(tenant_id: str, start: datetime, end: datetime) -> tuple[
     return tasks, False
 
 
-async def _origin_records(tenant_id: str, start: datetime, end: datetime, records_repo) -> tuple[int, Optional[datetime], bool]:
-    """Origin records of any kind in the window, when the last one happened, and whether every record was read."""
-    count, last, scanned = 0, None, 0
+async def _origin_records(tenant_id: str, start: datetime, end: datetime,
+                          records_repo) -> tuple[Counter, Optional[datetime], bool]:
+    """Origin records in the window by kind (and the different requests among them), when the last one
+    happened, and whether every record was read."""
+    count, last, scanned = Counter(), None, 0
+    requests: set[str] = set()
     before: Optional[tuple[str, str]] = None
     while scanned < MAX_SCAN:
         page = await records_repo.find_page_desc({"tenant_id": tenant_id}, before=before, limit=PAGE)
         for row in page:
             at = coerce_utc_lenient(row.get("occurred_at"))
             if at is not None and start <= at < end:
-                count += 1
+                count[row.get("kind")] += 1
+                if row.get("kind") == "application_entry":
+                    requests.add(str((row.get("record") or {}).get("request_id") or row["record_id"]))
                 last = at if last is None else max(last, at)
         scanned += len(page)
+        count["unique_requests"] = len(requests)
         if len(page) < PAGE:
             return count, last, True
         before = (str(page[-1].get("created_at") or ""), str(page[-1].get("id") or ""))
     return count, last, False
 
 
+async def _provider_outcomes(tenant_id: str, start: datetime, end: datetime) -> tuple[Counter, bool]:
+    """What systems of record say happened in the window, per provider, and whether every record was read."""
+    from actions.agent_correlation.repository import CorrelationObservationRepository
+
+    repo, found, scanned = CorrelationObservationRepository(), Counter(), 0
+    before: Optional[tuple[str, str]] = None
+    while scanned < MAX_SCAN:
+        page = await repo.find_page_desc({"tenant_id": tenant_id, "source_role": "system_of_record"},
+                                         before=before, limit=PAGE)
+        for row in page:
+            at = coerce_utc_lenient(row.get("occurred_at"))
+            if at is not None and start <= at < end:
+                found[str(row.get("provider"))] += 1
+        scanned += len(page)
+        if len(page) < PAGE:
+            return found, True
+        before = (str(page[-1].get("created_at") or ""), str(page[-1].get("id") or ""))
+    return found, False
+
+
 _NEXT_STEP = {
     "silent": "Agents worked in this window, but no origin record arrived. Check that a client sends them.",
     "stopped": "Origin records stopped arriving while agents kept working. Check the client that sent them.",
+    "outcomes_only": "Providers recorded events, but no agent work and no origin record arrived. Aether cannot tell "
+                     "whether agents took part. If they do, connect the client they run in.",
     "unknown": "The agents' work could not be read, so Aether cannot say whether origin records are missing.",
+    "unread_outcomes": "What providers recorded could not be read, so Aether cannot say whether nothing happened.",
 }
 _NOT_ALL_READ = "There are more origin records than one report reads, so Aether cannot say whether any are missing. Ask for a later window."
 
 
 async def _reporting(tenant_id: str, start: datetime, end: datetime, records_repo) -> dict[str, Any]:
-    records, last, records_complete = await _origin_records(tenant_id, start, end, records_repo)
+    kinds, last, records_complete = await _origin_records(tenant_id, start, end, records_repo)
+    records = sum(n for kind, n in kinds.items() if kind != "unique_requests")
     try:
         tasks, complete = await _agent_tasks(tenant_id, start, end)
     except Exception as exc:  # noqa: BLE001 - an unread count is unknown, never zero
         logger.warning("origin coverage could not count agent tasks: %s", type(exc).__name__)
         tasks, complete = None, False
+    try:
+        outcomes, outcomes_complete = await _provider_outcomes(tenant_id, start, end)
+    except Exception as exc:  # noqa: BLE001 - an unread count is unknown, never zero
+        logger.warning("origin coverage could not count provider records: %s", type(exc).__name__)
+        outcomes, outcomes_complete = None, False
+    step = None
     after = None if tasks is None else sum(last is None or at - last > STOPPED_AFTER for at in tasks.values())
     if tasks is None or not (tasks or complete):
         state = "unknown"
     elif not tasks:
-        state = "reporting" if records else "quiet"
+        state = "reporting" if records else "outcomes_only" if outcomes else "quiet"
+        if state == "quiet" and not outcomes_complete:
+            state, step = "unknown", "unread_outcomes"
     elif not records:
         state = "silent"
     else:
         state = "stopped" if after else "reporting"
-    unread = not records_complete and state in ("silent", "stopped", "quiet")
+    unread = not records_complete and state in ("silent", "stopped", "quiet", "outcomes_only")
     if unread:  # the records that are missing here may be the ones that were not read
         state = "unknown"
     if state in ("silent", "stopped"):
         metrics.increment("agent_origin_reports_missing_total", labels={"state": state})
     return {"state": state, "agent_tasks": None if tasks is None else len(tasks), "tasks_complete": complete,
+            "provider_outcomes": {"count": None if outcomes is None else sum(outcomes.values()),
+                                  "by_provider": dict(sorted((outcomes or {}).items())), "complete": outcomes_complete},
+            "attempts": kinds["application_entry"], "unique_requests": kinds["unique_requests"], "active_runs": kinds["run"],
             "origin_records": records, "last_record_at": last.isoformat() if last else None,
             "records_complete": records_complete,
-            "tasks_after_last_record": after, "next_step": _NOT_ALL_READ if unread else _NEXT_STEP.get(state)}
+            "tasks_after_last_record": after, "next_step": _NOT_ALL_READ if unread else _NEXT_STEP.get(step or state)}
+
+
+async def check_reporting(tenant_ids: Iterable[str], *, now: Optional[datetime] = None, records_repo=None) -> dict[str, int]:
+    """How many of these workspaces have agents at work and no origin reports now (last 7 days), as gauges.
+
+    A workspace that cannot be read counts as ``unknown`` and never stops the others."""
+    from actions.origin.repository import OriginRecordRepository
+
+    end = now or utc_now()
+    found = dict.fromkeys(NOT_REPORTING, 0)
+    for tenant_id in tenant_ids:
+        try:
+            state = (await _reporting(tenant_id, end - DEFAULT_WINDOW, end, records_repo or OriginRecordRepository()))["state"]
+        except Exception as exc:  # noqa: BLE001 - one workspace must not stop the check
+            logger.warning("origin reporting check failed for a workspace: %s", type(exc).__name__)
+            state = "unknown"
+        if state in found:
+            found[state] += 1
+    for state, count in found.items():
+        metrics.gauge("agent_origin_workspaces_not_reporting", count, labels={"state": state})
+    return found
 
 
 async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, caller_is_admin: bool,
@@ -225,4 +291,4 @@ async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, cal
     }
 
 
-__all__ = ["MAX_ENTRIES", "origin_coverage", "parse_window"]
+__all__ = ["MAX_ENTRIES", "check_reporting", "origin_coverage", "parse_window"]

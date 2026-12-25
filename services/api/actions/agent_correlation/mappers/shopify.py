@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import replace
 from typing import Any, Mapping
 
 from actions.agent_correlation.mappers._common import (
     MapperContext,
     MappingError,
+    NoAccountBinding,
     find_tokens,
     opt_str,
     parse_time,
@@ -34,7 +36,7 @@ _GID_NUMBER = re.compile(r"gid://shopify/[A-Za-z]+/(\d+)")
 def _binding(ctx: MapperContext):
     binding = ctx.account_bindings.get(FAMILY)
     if binding is None:
-        raise MappingError("a shopify account binding (shop domain) is required")
+        raise NoAccountBinding(FAMILY, "a shopify account binding (shop domain) is required")
     return binding
 
 
@@ -49,6 +51,8 @@ def _actors(record: Mapping[str, Any]) -> tuple[str, ...]:
 
 def map_order(ctx: MapperContext, record: Mapping[str, Any]) -> list[CorrelationObservation]:
     binding = _binding(ctx)
+    if record.get("test") is True:  # paid through a test gateway, in a shop that is otherwise live
+        binding = replace(binding, source_account_realm="test", verification_ref=None)
     order_id = str(require(record, "id"))
     occurred = parse_time(record.get("updated_at") or record.get("created_at"), field_name="updated_at")
     note_attributes = [
@@ -198,6 +202,7 @@ def map_order_graphql(ctx: MapperContext, record: Mapping[str, Any]) -> list[Cor
         "id": _gid_number(require(record, "id"), "id"),
         "updated_at": record.get("updatedAt") or record.get("createdAt"),
         "created_at": record.get("createdAt"),
+        "test": record.get("test"),
         "note": record.get("note"),
         "note_attributes": [
             {"name": a.get("key"), "value": a.get("value")}

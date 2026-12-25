@@ -7,7 +7,7 @@ import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
@@ -370,6 +370,32 @@ class ConversionRepository:
                 tenant_id, conversion_id,
             )
             return dict(row) if row else None
+
+    async def list_by_source_events(self, tenant_id: str, event_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """The conversions that these events reported, in one read."""
+        wanted = sorted(set(event_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            return [r for r in _local_store.values() if r.get("tenant_id") == tenant_id and r.get("source_event_id") in wanted]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND source_event_id = ANY($2::text[])", tenant_id, wanted)
+        return [dict(row) for row in rows]
+
+    async def list_by_orders(self, tenant_id: str, order_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """The conversions that name one of these orders, in one read."""
+        wanted = sorted(set(order_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            return [r for r in _local_store.values() if r.get("tenant_id") == tenant_id and r.get("order_id") in wanted]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND order_id = ANY($2::text[])", tenant_id, wanted)
+        return [dict(row) for row in rows]
 
     async def list_by_profile(
         self,
@@ -867,6 +893,28 @@ class ConversionRepository:
         """
         async with pool.acquire() as conn:
             rows = await conn.fetch(sql, *params)
+            return [dict(r) for r in rows]
+
+    async def list_without_active_run(self, *, after: datetime, before: datetime, limit: int) -> list[dict[str, Any]]:
+        """Eligible conversions of every tenant, written in the window, that have no active attribution run."""
+        pool = await self._pool()
+        if pool is None:
+            from journeys.measurement.repositories.attribution_run_repo import _local_runs
+
+            done = {(r.get("tenant_id"), str(r.get("conversion_id"))) for r in _local_runs.values() if r.get("is_active")}
+            rows = [r for r in _local_store.values()
+                    if r.get("attribution_eligible", True) and (r.get("tenant_id"), str(r.get("conversion_id"))) not in done
+                    and after < (_parse_ts(r.get("created_at") or r.get("observed_at")) or before) < before]
+            return sorted(rows, key=lambda r: str(r.get("created_at") or r.get("observed_at")))[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT c.* FROM canonical_conversions c
+                WHERE c.attribution_eligible = TRUE AND c.created_at > $1 AND c.created_at < $2
+                  AND NOT EXISTS (SELECT 1 FROM attribution_runs r
+                                  WHERE r.tenant_id = c.tenant_id AND r.conversion_id = c.conversion_id AND r.is_active)
+                ORDER BY c.created_at LIMIT $3
+                """, after, before, limit)
             return [dict(r) for r in rows]
 
     async def tombstone_for_profile(self, tenant_id: str, profile_id: str) -> int:

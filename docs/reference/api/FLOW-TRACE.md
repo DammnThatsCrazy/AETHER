@@ -8,7 +8,7 @@ status: stable
 since_version: "0.1.0"
 source_files: [services/api/value/flow_trace/routes.py, services/api/value/flow_trace/traversal.py]
 source_hashes:
-  "services/api/value/flow_trace/routes.py": "sha256:2f15567d218fdb9bb75be2fe8c3ff22527a7f18dbbd030fc586e58fd5eef3ce4"
+  "services/api/value/flow_trace/routes.py": "sha256:b0725e04cd471ca7b92920e7c0e1bfed398b74baaec41f7ec5ca65c6e6f10e31"
   "services/api/value/flow_trace/traversal.py": "sha256:aea1626f3e8b74ff9beb61ce77627cd5869fbe75bd9433b664bca6d9f33062a4"
 ---
 
@@ -41,7 +41,7 @@ closes a cycle (`contains_cycle`), the path is cut to that closed cycle (a
 feeder prefix is not assessed), and each entity on it and the cycle path itself
 (Risk360 subject `contagion_path:<path id>`) get a derived `transaction`
 RiskSignal citing the cycle's exact transfers and a persisted assessment
-(a cycle edge with more than one transfer is ambiguous and skipped). This is
+(each path names its transfers; only a path stored without those names is skipped, when an edge has more than one). This is
 risk observability for Risk360 `financial_contagion`; a Risk360 write failure
 does not fail the trace.
 
@@ -194,6 +194,23 @@ registered as `fiat` with the symbol `USD` and no chain is shown and counted as
 `USD`.
 
 ---
+
+## GET /v1/flow-trace/{trace_id}/evidence
+
+The disputes and risk findings on the exact transfers of a trace. One dispute that
+touches two paths is counted once, and a transfer beside it gets none. Transfers that
+follow each other do not show that the same money moved on, and every possible
+explanation is named without choosing one. A trace that was cut says so instead of
+saying that nothing was found.
+
+**Permission**: `fraud:read`
+
+## GET /v1/flow-trace/by-evidence/{ref}
+
+The caller's paths that hold a transfer, or that a disputed purchase, dispute or
+finding (`ref`) leads to.
+
+**Permission**: `fraud:read`
 
 ## GET /v1/flow-trace/{trace_id}/sources
 

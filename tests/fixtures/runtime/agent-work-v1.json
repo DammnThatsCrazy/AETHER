@@ -1,0 +1,269 @@
+{
+ "payment": {
+  "found_by": {
+   "by": "payment",
+   "ref": "pi-sam"
+  },
+  "state": "found",
+  "runs": [
+   {
+    "run_id": "r-sam",
+    "agent_ref": "bot",
+    "deployment_id": "d1",
+    "parent_run_id": null,
+    "tasks": [
+     "task-sam"
+    ],
+    "decisions": [],
+    "actions": [
+     "a-1"
+    ],
+    "copies": [],
+    "models": [
+     {
+      "model": "m-1",
+      "version": null
+     }
+    ],
+    "started_at": "2026-12-10T10:01:00+00:00",
+    "last_at": "2026-12-10T10:03:00+00:00",
+    "person": {
+     "ref": "sam",
+     "state": "known"
+    },
+    "on_behalf_of": {
+     "ref": null,
+     "state": "unknown"
+    },
+    "purpose": null,
+    "states": {
+     "invocation": "succeeded",
+     "authority": "applied",
+     "settlement": "settled",
+     "outcome": "not_recorded"
+    },
+    "effects": [
+     {
+      "action_ref": "a-1",
+      "object": "order:order-sam",
+      "amount": "20.00",
+      "currency": "USD",
+      "status": "settled",
+      "at": "2026-12-10T10:02:00+00:00",
+      "evidence": "sam-pay"
+     }
+    ],
+    "evidence": [
+     "sam-pick",
+     "sam-pay",
+     "sam-end"
+    ],
+    "gaps": [],
+    "matched": [
+     "sam-pay"
+    ]
+   }
+  ],
+  "gaps": [],
+  "next_before": null
+ },
+ "run": {
+  "found_by": {
+   "by": "run",
+   "ref": "r-sam"
+  },
+  "state": "found",
+  "runs": [
+   {
+    "run_id": "r-sam",
+    "agent_ref": "bot",
+    "deployment_id": "d1",
+    "parent_run_id": null,
+    "tasks": [
+     "task-sam"
+    ],
+    "decisions": [],
+    "actions": [
+     "a-1"
+    ],
+    "copies": [],
+    "models": [
+     {
+      "model": "m-1",
+      "version": null
+     }
+    ],
+    "started_at": "2026-12-10T10:01:00+00:00",
+    "last_at": "2026-12-10T10:03:00+00:00",
+    "person": {
+     "ref": "sam",
+     "state": "known"
+    },
+    "on_behalf_of": {
+     "ref": null,
+     "state": "unknown"
+    },
+    "purpose": null,
+    "states": {
+     "invocation": "succeeded",
+     "authority": "applied",
+     "settlement": "settled",
+     "outcome": "not_recorded"
+    },
+    "effects": [
+     {
+      "action_ref": "a-1",
+      "object": "order:order-sam",
+      "amount": "20.00",
+      "currency": "USD",
+      "status": "settled",
+      "at": "2026-12-10T10:02:00+00:00",
+      "evidence": "sam-pay"
+     }
+    ],
+    "evidence": [
+     "sam-pick",
+     "sam-pay",
+     "sam-end"
+    ],
+    "gaps": [],
+    "matched": [
+     "sam-pick",
+     "sam-pay",
+     "sam-end"
+    ]
+   }
+  ],
+  "gaps": [],
+  "next_before": null
+ },
+ "action": {
+  "found_by": {
+   "by": "action",
+   "ref": "a-1"
+  },
+  "state": "ambiguous",
+  "runs": [
+   {
+    "run_id": "r-pat",
+    "agent_ref": "bot",
+    "deployment_id": "d1",
+    "parent_run_id": null,
+    "tasks": [
+     "task-pat"
+    ],
+    "decisions": [],
+    "actions": [
+     "a-1"
+    ],
+    "copies": [],
+    "models": [
+     {
+      "model": "m-1",
+      "version": null
+     }
+    ],
+    "started_at": "2026-12-10T10:11:00+00:00",
+    "last_at": "2026-12-10T10:13:00+00:00",
+    "person": {
+     "ref": "pat",
+     "state": "known"
+    },
+    "on_behalf_of": {
+     "ref": null,
+     "state": "unknown"
+    },
+    "purpose": null,
+    "states": {
+     "invocation": "succeeded",
+     "authority": "applied",
+     "settlement": "settled",
+     "outcome": "not_recorded"
+    },
+    "effects": [
+     {
+      "action_ref": "a-1",
+      "object": "order:order-pat",
+      "amount": "20.00",
+      "currency": "USD",
+      "status": "settled",
+      "at": "2026-12-10T10:12:00+00:00",
+      "evidence": "pat-pay"
+     }
+    ],
+    "evidence": [
+     "pat-pick",
+     "pat-pay",
+     "pat-end"
+    ],
+    "gaps": [],
+    "matched": [
+     "pat-pick",
+     "pat-pay",
+     "pat-end"
+    ]
+   },
+   {
+    "run_id": "r-sam",
+    "agent_ref": "bot",
+    "deployment_id": "d1",
+    "parent_run_id": null,
+    "tasks": [
+     "task-sam"
+    ],
+    "decisions": [],
+    "actions": [
+     "a-1"
+    ],
+    "copies": [],
+    "models": [
+     {
+      "model": "m-1",
+      "version": null
+     }
+    ],
+    "started_at": "2026-12-10T10:01:00+00:00",
+    "last_at": "2026-12-10T10:03:00+00:00",
+    "person": {
+     "ref": "sam",
+     "state": "known"
+    },
+    "on_behalf_of": {
+     "ref": null,
+     "state": "unknown"
+    },
+    "purpose": null,
+    "states": {
+     "invocation": "succeeded",
+     "authority": "applied",
+     "settlement": "settled",
+     "outcome": "not_recorded"
+    },
+    "effects": [
+     {
+      "action_ref": "a-1",
+      "object": "order:order-sam",
+      "amount": "20.00",
+      "currency": "USD",
+      "status": "settled",
+      "at": "2026-12-10T10:02:00+00:00",
+      "evidence": "sam-pay"
+     }
+    ],
+    "evidence": [
+     "sam-pick",
+     "sam-pay",
+     "sam-end"
+    ],
+    "gaps": [],
+    "matched": [
+     "sam-pick",
+     "sam-pay",
+     "sam-end"
+    ]
+   }
+  ],
+  "gaps": [],
+  "next_before": null
+ }
+}

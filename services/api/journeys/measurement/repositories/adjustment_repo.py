@@ -6,8 +6,8 @@ import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Optional
-from uuid import uuid4
+from typing import Any, Iterable, Optional
+from uuid import UUID, uuid4
 
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
@@ -152,6 +152,35 @@ class AdjustmentRepository:
                     query + " LIMIT $5", tenant_id, conversion_id, after, before, limit
                 )
             return [dict(r) for r in rows]
+
+    async def get(self, tenant_id: str, adjustment_id: str) -> Optional[dict[str, Any]]:
+        try:
+            ref = UUID(adjustment_id)
+        except ValueError:
+            return None
+        pool = await self._pool()
+        if pool is None:
+            return next((r for r in _local_store.values()
+                         if r.get("tenant_id") == tenant_id and str(r.get("adjustment_id")) == str(ref)), None)
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow("SELECT * FROM revenue_adjustments WHERE tenant_id = $1 AND adjustment_id = $2", tenant_id, ref)
+        return dict(row) if row else None
+
+    async def disputes_of(self, tenant_id: str, conversion_ids: Iterable[str]) -> list[dict[str, Any]]:
+        """Every reported dispute of these conversions, in one read."""
+        wanted = sorted(set(conversion_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            rows = [r for r in _local_store.values() if r.get("tenant_id") == tenant_id
+                    and r.get("adjustment_type") == "chargeback" and str(r.get("conversion_id")) in wanted]
+        else:
+            async with pool.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT * FROM revenue_adjustments WHERE tenant_id = $1 AND adjustment_type = 'chargeback' "
+                    "AND conversion_id::text = ANY($2::text[])", tenant_id, wanted)
+        return sorted((dict(r) for r in rows), key=lambda r: (str(r.get("occurred_at") or ""), str(r.get("adjustment_id"))))
 
     async def net_adjustment(self, tenant_id: str, conversion_id: str) -> Decimal:
         """Sum all adjustment amounts for a conversion (can be negative for refunds)."""

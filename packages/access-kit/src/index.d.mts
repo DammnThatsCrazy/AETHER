@@ -9,6 +9,7 @@ export type AccessOperationId =
   | 'agents.behavior'
   | 'agents.decision'
   | 'agents.choices'
+  | 'agents.work'
   | 'experience360.frame.get'
   | 'profile360.get'
   | 'profile360.slot.get'
@@ -165,10 +166,16 @@ export interface AccessClient {
     behavior(agentRef: string): Promise<AccessResult>;
     /** One reconstructed decision. The API requires agent:manage. */
     decision(agentRef: string, decisionId: string): Promise<AccessResult>;
-    /** One pattern across the workspace's own agents; `option` and `agent` apply to `selection` only. The API requires agent:manage. */
+    /** One pattern across the workspace's own agents; `option` applies to `selection` only, `agent` also to `assignments`, `used` to `dependencies`, and `after` is the `next` of an `assignments` page. The API requires agent:manage. */
     choices(
-      about: 'selection' | 'instructions' | 'corrections' | 'dependencies' | 'commitments',
-      input?: { option?: string; agent?: string; from?: string; to?: string },
+      about: 'selection' | 'instructions' | 'corrections' | 'dependencies' | 'commitments' | 'assignments',
+      input?: { option?: string; agent?: string; used?: string; after?: string; from?: string; to?: string },
+    ): Promise<AccessResult>;
+    /** The agent runs behind one exact reference; `version` narrows a model only. The API requires agent:manage. */
+    work(
+      by: 'run' | 'task' | 'action' | 'event' | 'object' | 'payment' | 'agent' | 'model' | 'person',
+      ref: string,
+      input?: { version?: string; before?: string },
     ): Promise<AccessResult>;
   };
   usage: { summary(): Promise<AccessResult> };

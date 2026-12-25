@@ -96,7 +96,9 @@ fields are rejected at validation; `contains_prompt_content` /
 - **Cost selection hierarchy** (`ai_costs.py`):
   `billed_cost → actual_cost (provider_reported) → calculated (price card)
   → estimated_cost → unknown`. **Unknown cost stays unknown — it never
-  silently becomes zero.** Currency safety: calculation only proceeds when
+  silently becomes zero.** A served model is priced by the card of the model that
+  was asked for only when its name adds a date (`x-20251001`); `x-mini` is another
+  model. Currency safety: calculation only proceeds when
   event and card currencies agree; mismatches degrade to estimated/unknown
   with `data_quality_status="suspect"`. Aggregates report per-currency
   totals and never sum mixed currencies into one scalar.

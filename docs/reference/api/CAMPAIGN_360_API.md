@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:1f953e002cfaf44181303ca88a298d76f2e508a705fda61de594c57b6611cb6d"
+  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
 ---
 
@@ -510,7 +510,11 @@ in four directed layers: `H2H`, `H2A`, `A2H`, `A2A`.
 | `max_nodes` / `max_edges` | integer | 200 / 600 | **500 / 1500** | Page size |
 | `relationship_layers` | array | all four | — | Subset of `H2H`, `H2A`, `A2H`, `A2A` |
 | `time_range` | object | — | — | Keeps edges whose `valid_from` is inside the window; a date-only `end` includes that day, as on the list and coverage routes; an unparseable value is `400` |
-| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot |
+| `actor_roles` | array | both | — | `human`, `agent`: a link with an actor of another kind is left out |
+| `channels` / `payment_states` | array | any | 20 | Keeps links that state one of these values |
+| `min_confidence` | number | any | 1 | Keeps links at least this sure. Credits and subject links are ledger records and always stay |
+| `focus` | string | — | — | Explain one event (a node ID), one link (`e_…`) or `campaign:{id}` |
+| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters, data snapshot and the links the filters let through, not to `focus` |
 
 The response carries `view`, `state`, `nodes`, `edges`, `credits` (the same
 credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
@@ -525,7 +529,10 @@ seed the walk, linked by uncounted `TOUCHPOINT_SUBJECT` edges; a touchpoint
 with neither a ledger row nor a vertex is reported as the gap
 `touchpoint_unresolved`. Edges
 correlated only by time window are shown with `counted: false` and never
-enter a count. Actors are counted by kind: `Entity` vertices are people when
+enter a count. Since `counting: "contact_v2"` only contact between two people
+or agents is counted, in the layer its two ends say (`shared/graph/edge_meaning.py`):
+a device used, a page viewed, a likeness or a grant is shown with `counted: false`,
+so counts are lower than before this value appeared. Actors are counted by kind: `Entity` vertices are people when
 they carry `entity_type: human` or `identity_resolved`. A campaign-level
 graph walks at most 200 credited touchpoints; beyond that it reports the gap
 `seed_limit` and `truncation_reason: "seed_limit"` (no continuation; explain
@@ -537,6 +544,21 @@ stale. Every page carries at least one edge, even when that edge needs more
 nodes than `max_nodes`. A token minted for
 different filters or rights is `403 ATTRIBUTION_CURSOR_DENIED`; a token whose
 data changed underneath it is `409 ATTRIBUTION_CURSOR_STALE`.
+
+Every link states its `channel`, `payment_state` and `confidence`, or `null` when
+it does not say. A link that does not say what a filter asks for is left out and
+counted in the gap `filter_not_stated`. `conversion` carries the conversion's
+state and its money after refunds. Filters and `focus` choose what is shown; they
+never change the `snapshot`, the credits or the money.
+
+`focus` in the response has `kind` (`node`, `edge`, `campaign` or `missing`), the
+links it mentions (`edges`), its own links in time order (`timeline`, undated
+last), every shortest way from the conversion (`paths`, at most 25, then
+`more_paths`), every link that points to it (`parents`, with `on_path`), its
+`evidence`, the 360 that owns it (`owner`) and `stops`: where the view ends and
+why (`depth`, `walk_ceiling` or `no_record`). A node that was reached but not
+followed carries the same reason in `stopped`; what lies beyond it is not known
+to be nothing.
 
 ---
 

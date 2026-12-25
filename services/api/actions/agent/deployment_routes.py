@@ -13,9 +13,9 @@ agentic observability operator pattern (admin permission).
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
@@ -823,7 +823,8 @@ async def record_behavior_snapshot(agent_ref: str, body: BehaviorSnapshotRequest
         return APIResponse(data={"snapshot": None, "recorded": False,
                                  "source_truncated": True}).to_dict()
     snap = await record_window(BehaviorSnapshotRepository(), tenant.tenant_id, agent_ref, facts, window)
-    return APIResponse(data={"snapshot": snap, "recorded": True, "source_truncated": False}).to_dict()
+    # None: this window was deleted, and a deleted window is not stored again.
+    return APIResponse(data={"snapshot": snap, "recorded": snap is not None, "source_truncated": False}).to_dict()
 
 
 @lineage_router.delete("/{agent_ref}/behavior/snapshots")
@@ -879,6 +880,44 @@ async def behavior_calibration(agent_ref: str, request: Request):
 
     report = await calibration_over_stored_windows(BehaviorSnapshotRepository(), tenant.tenant_id, agent_ref)
     return APIResponse(data={"agent_ref": agent_ref, "calibration": report}).to_dict()
+
+
+@lineage_router.get("/work")
+async def agent_work(
+    request: Request,
+    by: Literal["run", "task", "action", "event", "object", "payment", "agent", "model", "person"],
+    ref: Annotated[str, Query(min_length=1, max_length=256)],
+    version: Annotated[Optional[str], Query(min_length=1, max_length=256)] = None,
+    before: Annotated[Optional[str], Query(max_length=40)] = None,
+):
+    """The agent runs behind one payment, order, task, person, agent or model, with what each run's own facts show.
+
+    Matched by exact reference only. Several runs for one payment are ``ambiguous``, and a fact that names no run is a
+    gap. A caller who may not read people gets ``withheld`` for every run and cannot look up a person."""
+    _require_registry_enabled()
+    tenant = _tenant(request)
+    from actions.agent.work_lookup import find_work
+    from intelligence.agent_choice.routes import may_read_people, refuse
+    from shared.agents.gap_owners import with_owners
+
+    show_people = await may_read_people(request, f"{by}:{ref}")
+    if by == "person" and not show_people:
+        raise refuse(403, "people_not_allowed")
+    try:
+        found = await find_work(tenant.tenant_id, by, ref, show_people=show_people, version=version, before=before)
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
+    return APIResponse(data=with_owners(found)).to_dict()
+
+
+@lineage_router.get("/work/events/{event_id}/made-from")
+async def agent_event_effects(request: Request, event_id: Annotated[str, Path(min_length=1, max_length=128)]):
+    """Everything stored that was made from one event, and whether each part has read it yet."""
+    _require_registry_enabled()
+    tenant = _tenant(request)
+    from actions.agent.event_effects import made_from
+
+    return APIResponse(data=await made_from(tenant.tenant_id, event_id)).to_dict()
 
 
 @lineage_router.get("/{agent_ref}/decisions/{decision_id}")

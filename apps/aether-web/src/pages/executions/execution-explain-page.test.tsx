@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<[string | undefined, string | undefined]>,
 }));
 
+// The list of the whole run reads its own answer and has its own test (pages/agent-work).
+vi.mock("@aether-app/features/agent-work", () => ({ AgentRunsSection: () => null }));
 vi.mock("@aether-app/features/executions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aether-app/features/executions")>();
   return {
@@ -96,6 +98,28 @@ describe("ExecutionExplainPage", () => {
     expect(within(rows[0]!).getAllByText("declared").length).toBeGreaterThan(0);
     expect(within(rows[1]!).getByText("inv-cloud")).toBeTruthy();
     expect(within(rows[1]!).getByText(/0\.012 USD/)).toBeTruthy();
+  });
+
+  it("shows the provider's own answer, a loaded file and a model nobody named", () => {
+    const base = T14.attempts[1]!;
+    const data = { ...T14, attempts: [
+      { ...base, wire_protocol: "openai_chat_completions", provider_response_id: "chatcmpl-7", finish_reason: "length" },
+      { ...base, invocation_id: "inv-file", artifact_digest: "sha256:a1", artifact_format: "gguf", quantization: "q4_k_m",
+        model_file: { state: "matched", external_id: "Qwen/Qwen3-8B-GGUF", revision: "b968826", file: "q4.gguf" } },
+      { ...base, invocation_id: "inv-silent", model: null, grades: { ...base.grades, model: "unavailable" } },
+    ] };
+    state.result = { data, isLoading: false, error: null };
+    renderAt("/executions/exec-1?run=run-1");
+    const [answered, local, silent] = screen.getAllByTestId("explain-attempt");
+    expect(answered).toHaveTextContent("chatcmpl-7");
+    expect(answered).toHaveTextContent("openai_chat_completions");
+    expect(answered).toHaveTextContent("length");
+    expect(local).toHaveTextContent("Qwen/Qwen3-8B-GGUF at revision b968826 lists this exact file (q4.gguf)");
+    expect(local).toHaveTextContent("gguf, q4_k_m");
+    // 64 characters without a space would push a phone page sideways.
+    expect(within(local!).getByText("sha256:a1")).toHaveClass("break-all");
+    // The provider alone must not read as a model that answered.
+    expect(silent).not.toHaveTextContent("openai");
   });
 
   it("shows who asked, from which device, where each call ran and what it retried", () => {

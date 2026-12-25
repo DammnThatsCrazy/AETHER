@@ -13,10 +13,13 @@ Every tool observes; none executes anything in a provider system.
 from __future__ import annotations
 
 import json
+from shared.common.common import ServiceUnavailableError
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.mappers import MappingError
+from actions.agent_correlation.mappers._common import unscoped_rows
 from actions.agent_correlation.service import CorrelationService, CorrelationUnavailable, now_utc
+from shared.integration_contracts.handoff_token import KINDS as HANDOFF_KINDS
 
 SERVER_NAME = "aether-correlation"
 SERVER_VERSION = "1"
@@ -46,8 +49,30 @@ TOOLS: list[dict[str, Any]] = [
                                    "so the task appears on the right person's timeline.",
                 },
                 "description": {"type": "string", "description": "What the task is."},
+                "handoff_token": {"type": "string", "description": "The handoff_token another client gave you with "
+                                                                   "this work. It works once."},
             },
             "required": ["agent_platform"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "aether_hand_off_task",
+        "description": (
+            "Pass a registered task on to an agent in another client. Returns a handoff_token that works once, for "
+            "an hour. Give it to that agent with the work: it registers its own task with it. Your person and your "
+            "grant are not passed on."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "correlation_token": _TOKEN,
+                "to_platform": {**_PLATFORM, "description": "The agent platform that goes on with the work."},
+                "to_agent_ref": {"type": "string", "maxLength": 128, "description": "That agent's identifier, if you know it."},
+                "kind": {"type": "string", "enum": list(HANDOFF_KINDS),
+                         "description": "continue: you stop. fork: both go on. delegate: you pass on a part."},
+            },
+            "required": ["correlation_token", "to_platform"],
             "additionalProperties": False,
         },
     },
@@ -125,6 +150,7 @@ def _tool_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
 
 
 async def _call_tool(service: CorrelationService, tenant_id: str, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
+    unscoped: set[str] = set()
     if name == "aether_register_task":
         return await service.register_task(
             tenant_id,
@@ -133,15 +159,22 @@ async def _call_tool(service: CorrelationService, tenant_id: str, name: str, arg
             principal_ref=args.get("principal_ref"),
             delegation_id=args.get("delegation_id"),
             description=args.get("description"),
+            handoff_token=args.get("handoff_token"),
         )
+    if name == "aether_hand_off_task":
+        return await service.hand_off(
+            tenant_id, correlation_token=args.get("correlation_token") or "", to_platform=str(args.get("to_platform") or ""),
+            to_agent_ref=args.get("to_agent_ref"), kind=str(args.get("kind") or "continue"))
     if name == "aether_report_tool_call":
         record = {**args, "occurred_at": args.get("occurred_at") or now_utc().isoformat()}
         record.pop("tool_name", None)
         record["input"] = {"tool_name": args.get("tool_name"), "arguments": args.get("input")}
-        return {"observations": await service.ingest_record(tenant_id, "aether_mcp", "tool_call_reported", record)}
+        found = await service.ingest_record(tenant_id, "aether_mcp", "tool_call_reported", record, unscoped=unscoped)
+        return {"observations": found, "unscoped": unscoped_rows(unscoped)}
     if name == "aether_report_outcome":
         record = {**args, "occurred_at": args.get("occurred_at") or now_utc().isoformat()}
-        return {"observations": await service.ingest_record(tenant_id, "aether_mcp", "outcome_reported", record)}
+        found = await service.ingest_record(tenant_id, "aether_mcp", "outcome_reported", record, unscoped=unscoped)
+        return {"observations": found, "unscoped": unscoped_rows(unscoped)}
     if name == "aether_get_task_chain":
         chain = await service.chain_for_task(tenant_id, str(args.get("task_ref") or ""))
         return chain if chain is not None else {"error": "unknown task_ref"}
@@ -185,6 +218,6 @@ async def handle_jsonrpc(service: CorrelationService, tenant_id: str, message: A
             return _error(req_id, -32602, "arguments must be an object")
         try:
             return _result(req_id, _tool_result(await _call_tool(service, tenant_id, str(name), args)))
-        except (MappingError, CorrelationUnavailable, ValueError) as exc:
+        except (MappingError, CorrelationUnavailable, ServiceUnavailableError, ValueError) as exc:
             return _result(req_id, _tool_result(str(exc), is_error=True))
     return _error(req_id, -32601, f"method not found: {method}")

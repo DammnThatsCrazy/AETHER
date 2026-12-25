@@ -76,8 +76,8 @@ class World:
     async def ledger_record(self, tenant_id, ref):
         return await self.ledger.get(tenant_id, ref)
 
-    async def chain(self, tenant_id, task_ref):
-        return await self.correlation.chain_for_task(tenant_id, task_ref)
+    async def chains(self, tenant_id, task_refs):
+        return await self.correlation.chains_for_tasks(tenant_id, task_refs)
 
     async def entitled(self, tenant_id):
         return True
@@ -89,7 +89,7 @@ class World:
 @pytest.fixture
 def world(service, tenant_id, monkeypatch: pytest.MonkeyPatch):
     w = World(service)
-    svc = WorkEvidenceService(ledger=w.ledger_record, chain=w.chain, entitled=w.entitled, meter=w.meter,
+    svc = WorkEvidenceService(ledger=w.ledger_record, chains=w.chains, entitled=w.entitled, meter=w.meter,
                               allowance=10, verify=None)
     monkeypatch.setattr(routes, "service", lambda: svc)
     monkeypatch.setattr(routes.settings, "work_evidence", SimpleNamespace(

@@ -474,6 +474,7 @@ shows:
 aether attribution conversions CAMPAIGN_ID --start 2026-10-01 --end 2026-10-31 --json
 aether attribution explain CAMPAIGN_ID CONVERSION_ID --json
 aether attribution graph CAMPAIGN_ID --conversion CONVERSION_ID --layers H2A,A2A --json
+aether attribution graph CAMPAIGN_ID --conversion CONVERSION_ID --focus TOUCHPOINT_ID --json
 aether attribution coverage CAMPAIGN_ID --model linear --json
 ```
 
@@ -490,7 +491,13 @@ drill-down (carrying the requested `attribution_model`, `start` and `end`, so
 the page opens on the same read) or the graph overlay. List and graph cursors are bound to the
 filters they were minted with: reuse one with other filters and it is refused
 (`ATTRIBUTION_CURSOR_DENIED`); if the data changed, start again
-(`ATTRIBUTION_CURSOR_STALE`). Nothing here starts an attribution run.
+(`ATTRIBUTION_CURSOR_STALE`). `--focus` explains one event, one link (`e_…`) or
+`campaign:ID`: its links in order, every shortest path from the conversion, every
+other possible source, and where the view stops and why. `--roles`, `--channels`,
+`--payment-states` and `--min-confidence` choose which links are shown; links that
+do not say what was asked for are counted in the `filter_not_stated` gap. Neither
+changes the snapshot, the credits or the money, and the `deep_link` opens the page
+on the same question. Nothing here starts an attribution run.
 
 ## Agent communication reads
 
@@ -545,11 +552,22 @@ cannot carry `agent:manage`.
 `agents choices show ABOUT` (operation `agents.choices`, MCP `agents_choices`,
 Node `access.agents.choices(about)`) calls `GET /v1/choice360/patterns/{about}`
 and is offered only where the server has Choice 360 on. `ABOUT` is `selection`,
-`instructions`, `corrections`, `dependencies` or `commitments`. `--option` and
-`--agent` narrow `selection`, `--used` searches `dependencies` by the words of a
+`instructions`, `corrections`, `dependencies`, `commitments` or `assignments`
+(how many people the agents worked for, counted and never named). `--option`
+narrows `selection`, `--agent` that and `assignments`, `--after` takes the `next`
+of an `assignments` page together with the `from` and `to` of its `window`, `--used` searches `dependencies` by the words of a
 name and version, and each is refused elsewhere. The answer covers the
 tenant's own tracked agents, is reported by them and not verified, and names no
 person. A rate without its denominator is `null`, with the reason in `withheld`.
+
+`agents work find BY REF` (operation `agents.work`, MCP `agents_work`, Node
+`access.agents.work(by, ref)`) calls `GET /v1/agent/agents/work` and lists the
+agent runs behind one exact reference. `BY` is `run`, `task`, `action`, `event`,
+`object` (an order, a post, an incident), `payment`, `agent`, `model` or
+`person`; `--model-version` narrows a `model`. The same run has the same facts
+whichever way it was found. Several runs for one payment are `ambiguous`, and a
+fact that names no run is listed in `gaps`. People are `withheld` unless the
+caller may read them. Pass `--before` with `next_before` for older runs.
 
 ## Tenant entity reads
 

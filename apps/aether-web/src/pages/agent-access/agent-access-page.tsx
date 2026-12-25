@@ -1145,6 +1145,9 @@ export function AgentAccessPage() {
             from observation — it is not a proof of total reach, and anything that could not be
             computed reads as “Unknown”, never as zero.
           </p>
+          <Link className="ae-focus self-start text-[13px] hover:underline" style={{ color: 'var(--ae-blue-ink)' }} to="/agent-work">
+            Find the agent work behind a payment, order or person
+          </Link>
         </div>
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
           <input

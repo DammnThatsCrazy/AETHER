@@ -641,6 +641,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
 
     run(
+        [sys.executable, "scripts/validate_agent_derived_records.py"],
+        name="Agent derived records",
+        results=results,
+        stop_on_failure=stop,
+        remediation="list the table in config/agent_derived_records.yaml and say how it catches up with a late event, with a test",
+    )
+
+    run(
+        [sys.executable, "scripts/validate_agent_switches.py"],
+        name="Agent switches",
+        results=results,
+        stop_on_failure=stop,
+        remediation="correct config/agent_switches.yaml, or the release profile that turns on a switch that cannot work",
+    )
+
+    run(
         [sys.executable, "scripts/validate_frontend_reachability.py"],
         name="Frontend reachability",
         results=results,

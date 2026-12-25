@@ -85,6 +85,7 @@ const PropagationPage = lazy(() => import('@aether-app/pages/derivatives').then(
 const VenueOAuthReturnPage = lazy(() => import('@aether-app/pages/derivatives').then(m => ({ default: m.VenueOAuthReturnPage })));
 const AgentAccessPage = lazy(() => import('@aether-app/pages/agent-access').then(m => ({ default: m.AgentAccessPage })));
 const Agent360Page = lazy(() => import('@aether-app/pages/agent360').then(m => ({ default: m.Agent360Page })));
+const AgentWorkPage = lazy(() => import('@aether-app/pages/agent-work').then(m => ({ default: m.AgentWorkPage })));
 const ExecutionExplainPage = lazy(() => import('@aether-app/pages/executions').then(m => ({ default: m.ExecutionExplainPage })));
 const InteropPage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropPage })));
 const InteropMessagePage = lazy(() => import('@aether-app/pages/interop').then(m => ({ default: m.InteropMessagePage })));
@@ -96,9 +97,10 @@ const IdentityReviewQueue = lazy(() => import('@aether-app/features/identity/Ide
  * the shell's glass panel (`ae-legacy` neutralises their own full-page
  * background); rebuilt pages pass `frameless` and render their own frame.
  */
-function PageSuspense({ children, frameless = false }: { readonly children: React.ReactNode; readonly frameless?: boolean }) {
+export function PageSuspense({ children, frameless = false }: { readonly children: React.ReactNode; readonly frameless?: boolean }) {
+  const { pathname } = useLocation();
   const content = (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<LoadingState lines={5} className="p-8" />}>
         {children}
       </Suspense>
@@ -256,6 +258,7 @@ export function AppRouter() {
                 <Route path="/derivatives/oauth/return" element={<PageSuspense><VenueOAuthReturnPage /></PageSuspense>} />
                 <Route path="/agent-access" element={<PageSuspense><AgentAccessPage /></PageSuspense>} />
                 <Route path="/agents/:agentId" element={<PageSuspense><Agent360Page /></PageSuspense>} />
+                <Route path="/agent-work" element={<PageSuspense><AgentWorkPage /></PageSuspense>} />
                 <Route path="/executions/:actionId" element={<PageSuspense><ExecutionExplainPage /></PageSuspense>} />
                 <Route path="/interoperability" element={<PageSuspense><InteropPage /></PageSuspense>} />
                 <Route path="/interoperability/messages/:messageId" element={<PageSuspense><InteropMessagePage /></PageSuspense>} />

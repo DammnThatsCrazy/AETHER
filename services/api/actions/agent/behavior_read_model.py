@@ -351,7 +351,59 @@ async def load_grant_history(tenant_id: str, agent_ref: str,
     if canonical_agent_id and canonical_agent_id != agent_ref:
         grants += [{**g, "grantee_entity_id": agent_ref}
                    for g in await repo.history_for(canonical_agent_id, tenant_id) or []]
-    return grants
+    return await _with_shared_budgets(tenant_id, agent_ref, grants)
+
+
+MAX_BUDGET_AGENTS = 25
+
+
+async def _with_shared_budgets(tenant_id: str, agent_ref: str, grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each grant that names a shared budget, with what the person's other agents spent under it.
+
+    An agent whose spends cannot be read, or read whole, leaves the budget ``budget_unread``."""
+    from actions.delegation.authority_boundary import budget_of, spent_under
+    from intelligence.agent_behavior.facts import normalize_rows
+    from intelligence.agent_behavior.read_models import spends_of
+    from repositories.repos import AnalyticsRepository, DelegationRepository
+
+    budgets = {budget for g in grants if (budget := budget_of(g))}
+    if not budgets:
+        return grants
+    from dependencies.providers import get_cache
+
+    repo, analytics = DelegationRepository(), AnalyticsRepository(get_cache())
+    given: list[dict[str, Any]] = []
+    for grantor in sorted({person for person, _ in budgets}):
+        start = len(given)
+        while True:
+            page = await repo.find_many({"tenant_id": tenant_id, "grantor_entity_id": grantor},
+                                        limit=GRANT_READ_PAGE, offset=len(given) - start)
+            given += page
+            if len(page) < GRANT_READ_PAGE:
+                break
+    own = {g.get("delegation_id") for g in grants}
+    shared = [g for g in given if budget_of(g) in budgets and g.get("delegation_id") not in own]
+    agents = sorted({str(g["grantee_entity_id"]) for g in shared if g.get("grantee_entity_id")})
+    unread = {budget_of(g) for g in shared if g.get("grantee_entity_id") in agents[MAX_BUDGET_AGENTS:]}
+    spends: dict[Any, list[Any]] = {}
+    for grantee in agents[:MAX_BUDGET_AGENTS]:
+        theirs = [g for g in shared if g.get("grantee_entity_id") == grantee]
+        runtime_ref, _, deployments = await resolve_runtime_ref(tenant_id, grantee)
+        rows, more = [], True
+        if runtime_ref is not None:
+            rows, _, more = await analytics.query_silver_page(
+                SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": runtime_ref}, limit=BEHAVIOR_FACT_LIMIT)
+        if more:
+            unread |= {budget_of(g) for g in theirs}
+        if runtime_ref in (None, agent_ref):
+            continue
+        facts = within_deployments(normalize_rows(rows, tenant_id), runtime_ref, deployments)
+        known = await repo.history_for(grantee, tenant_id) or []
+        for budget in {budget_of(g) for g in theirs}:
+            wanted = {g.get("delegation_id") for g in theirs if budget_of(g) == budget}
+            spends.setdefault(budget, []).extend((s, spent_under(s, wanted, known)) for s in spends_of(facts, runtime_ref))
+    return [{**g, "budget_spends": spends.get(budget, []), "budget_unread": budget in unread}
+            if (budget := budget_of(g)) else g for g in grants]
 
 
 async def bound_agents(tenant_id: str, agent_ref: str) -> dict[str, set[str]]:
@@ -487,6 +539,72 @@ async def build_agent_behavior_read_model(tenant_id: str, agent_ref: str, *,
 PRINCIPAL_AGENTS_CAP = 25       # agents whose activity is read
 PRINCIPAL_AGENTS_LISTED = 100   # agents returned
 GRANT_READ_PAGE = 100
+PERSON_WORK_PAGES = 20          # of 1,000 facts, for one person across all their agents
+_REFS_AT_ONCE = 500
+
+
+class _PagesSpent(Exception):
+    """The person's work is longer than what one answer reads."""
+
+
+def _reached(facts: list[Any], agent_ref: str) -> list[Any]:
+    """The facts of one agent, and of the agents that its runs started or handed work to."""
+    agents, runs, grew = {agent_ref}, set(), True
+    while grew:
+        own = [f for f in facts if f.agent_ref in agents or f.parent_run_id in runs]
+        reached = agents | {name for f in own for name in (f.agent_ref, f.child_agent_ref, f.delegated_to_ref) if name}
+        started = {f.run_id for f in own if f.run_id}
+        grew = not (reached <= agents and started <= runs)
+        agents, runs = reached, runs | started
+    return [f for f in facts if f.agent_ref in agents or f.parent_run_id in runs or f.agent_ref is None]
+
+
+async def load_person_work(tenant_id: str, entity_id: str, delegation_ids: list[str]) -> tuple[list[Any], bool]:
+    """The facts of the runs in which agents worked for one person, and whether all of them were read.
+
+    It starts from the facts that name the person or one of their grants, and goes on to the whole of those runs,
+    to the runs that these started and to the tasks that they handed over. What an agent does for others is not read,
+    however much of it there is."""
+    from dependencies.providers import get_cache
+    from intelligence.agent_behavior.facts import normalize_rows
+    from intelligence.agent_behavior.taxonomy import DELEGATION_EVENTS
+    from repositories.repos import AnalyticsRepository
+
+    analytics, left = AnalyticsRepository(get_cache()), PERSON_WORK_PAGES
+    found: dict[str, Any] = {}
+
+    async def read(column: str, values: list[str], **more: Any) -> list[Any]:
+        nonlocal left
+        new = []
+        for begin in range(0, len(values), _REFS_AT_ONCE):
+            cursor, unread = None, True
+            while unread:
+                if left == 0:
+                    raise _PagesSpent
+                left -= 1
+                rows, cursor, unread = await analytics.query_silver_page(
+                    SILVER_TABLE, {"tenant_id": tenant_id, column: values[begin:begin + _REFS_AT_ONCE], **more},
+                    limit=WINDOW_FACT_PAGE_LIMIT, cursor=cursor)
+                new += [f for f in normalize_rows(rows, tenant_id) if f.event_id not in found]
+                found.update({f.event_id: f for f in new})
+        return new
+
+    try:
+        new = await read("principal_id", [entity_id]) + await read("delegation_id", sorted(delegation_ids))
+        runs: set[str] = set()
+        handed: set[tuple[str, str]] = set()
+        while new:
+            more_runs = sorted({f.run_id for f in new if f.run_id} - runs)
+            tasks = {(to, f.task_ref) for f in new if f.event_type in DELEGATION_EVENTS and f.task_ref
+                     and (to := f.delegated_to_ref or f.child_agent_ref)} - handed
+            runs.update(more_runs)
+            handed |= tasks
+            new = await read("run_id", more_runs) + await read("parent_run_id", more_runs)
+            for to in sorted({to for to, _ in tasks}):
+                new += await read("task_ref", sorted(ref for name, ref in tasks if name == to), agent_id=to)
+    except _PagesSpent:
+        return list(found.values()), False
+    return list(found.values()), True
 
 
 async def read_agent_behavior(tenant_id: str, agent_id: str, *, include_handoffs: bool = True) -> dict[str, Any]:
@@ -553,7 +671,7 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
     seen: set[tuple[Any, ...]] = set()
     runtime_refs: dict[str, list[str]] = {}
     refs = sorted({g["grantee_entity_id"] for g in grants if g.get("grantee_entity_id")})
-    truncated = len(refs) > PRINCIPAL_AGENTS_CAP
+    truncated, own_work = len(refs) > PRINCIPAL_AGENTS_CAP, None
     for ref in refs[:PRINCIPAL_AGENTS_CAP]:
         sources = await _roster_sources(tenant_id, ref)
         if sources is None:
@@ -562,6 +680,11 @@ async def build_principal_agents(tenant_id: str, entity_id: str, *, grants_repo:
         runtime_refs[ref] = sorted({source for source, _ in sources})
         for source_ref, deployment_id in sources:
             agent_facts, was_truncated = await load_behavior_facts(tenant_id, source_ref)
+            if was_truncated:
+                # The newest facts of a busy agent can all be somebody else's, so this person's are read by themselves.
+                if own_work is None:
+                    own_work = await load_person_work(tenant_id, entity_id, [str(g["delegation_id"]) for g in history if g.get("delegation_id")])
+                agent_facts, was_truncated = [*agent_facts, *_reached(own_work[0], source_ref)], not own_work[1]
             # Each load includes spawned descendants' activity and the tenant's spawn
             # edges, so a child granted alongside its parent would repeat; keep one.
             for fact in agent_facts:

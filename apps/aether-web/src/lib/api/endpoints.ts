@@ -985,7 +985,7 @@ export const api = {
     attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
       restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/coverage${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
-    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string }) =>
+    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string; time_range?: { start?: string; end?: string }; actor_roles?: string[]; channels?: string[]; payment_states?: string[]; min_confidence?: number; focus?: string }) =>
       restClient.post(`/v1/campaigns/${encodeURIComponent(campaignId)}/graph`, wrap(unknownSchema), { view: 'attribution_v1', ...body }).then(r => r.data),
 
     // ── Campaign 360 Exploration ──────────────────────────────────────────────
@@ -1534,7 +1534,7 @@ export const api = {
   clusters: {
     get: (clusterId: string, params?: { tenant_id?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),
-    members: (clusterId: string, params?: { tenant_id?: string; limit?: number; cursor?: string }) =>
+    members: (clusterId: string, params?: { tenant_id?: string; limit?: number; cursor?: string; as_of?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}/members${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),
     timeline: (clusterId: string, params?: { tenant_id?: string }) =>
       restClient.get(`/v1/clusters/${clusterId}/timeline${buildQS({ ...(params ?? {}) })}`, wrap(unknownSchema)).then(r => r.data),
@@ -2368,6 +2368,12 @@ export const api = {
       restClient.get(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}`, wrap(unknownSchema)).then(r => r.data),
     recompute: (runId: string) =>
       restClient.post(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}/recompute`, wrap(unknownSchema), {}).then(r => r.data),
+    relationship: (body: { source: string; recipient: string; window_start: string; window_end: string; days: number }) =>
+      restClient.post('/v1/social360/propagation/relationship', wrap(unknownSchema), body).then(r => r.data),
+  },
+
+  experiments: {
+    finished: () => restClient.get('/v1/experiments?status=complete', wrap(z.array(z.unknown()))).then(r => r.data),
   },
 
   // ─── Interoperability Intelligence (observation-only; raw {items,count}) ─────

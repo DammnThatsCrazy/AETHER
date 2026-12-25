@@ -12,6 +12,7 @@ from aether_agentic.agentic import (
     build_tool_invocation,
 )
 from aether_agentic.ingestion import BatchHealth, parse_batch_health
+from aether_agentic.origin import AETHER_API, OriginReporter, OriginRun, origin_record_id
 from aether_agentic.protocol_identity import (
     capture_a2a_caller_identity,
     capture_mcp_client_identity,
@@ -31,6 +32,10 @@ __all__ = [
     "EXTERNAL_PLATFORMS",
     "AGENT_DEPLOYMENT_ENVIRONMENTS",
     "AGENT_DEPLOYMENT_CONSENT_MODES",
+    "AETHER_API",
+    "OriginReporter",
+    "OriginRun",
+    "origin_record_id",
     "BatchHealth",
     "parse_batch_health",
     "capture_request_evidence",

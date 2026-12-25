@@ -11,7 +11,7 @@ canonical conversion (for example an order webhook after a checkout event)
 re-runs attribution. The payload carries the deduplication key, not a
 conversion id, because a Postgres merge keeps the canonical row's original id.
 Enqueue is fail-soft: a jobs-plane outage never fails ingestion, and
-``POST /v1/attribution/runs`` or a backfill still recovers a missed run.
+``attribution_repair`` finds and queues a conversion that got no run.
 The job is internal-only; tenants cannot enqueue it. Kill switch:
 ``ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED``.
 """
@@ -43,6 +43,14 @@ def enabled() -> bool:
     from config.settings import settings
 
     return bool(settings.measurement_attribution.auto_on_conversion_enabled)
+
+
+def held() -> bool:
+    """With accounting paused these jobs are still queued, and wait: a conversion that already has a run is
+    found by no repair, so only its waiting job knows that something changed."""
+    from shared.agents.pause import paused
+
+    return paused("accounting")
 
 
 async def queue_conversion_attribution(row: dict[str, Any]) -> bool:
@@ -137,6 +145,9 @@ async def run_conversion_attribution(tenant_id: str, payload: dict[str, Any]) ->
     """Run attribution for the tenant's canonical conversion behind ``payload``."""
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
 
+    from shared.agents.pause import refuse_when_paused
+
+    refuse_when_paused("accounting")  # the worker takes no such job meanwhile; never call one done that was not
     key = str(payload.get("deduplication_key") or "")
     source_event_id = str(payload.get("source_event_id") or "")
     journey_version_id = str(payload.get("journey_version_id") or "")
@@ -181,7 +192,7 @@ def register_conversion_attribution_handler() -> None:
     if JOB_TYPE in HANDLER_REGISTRY:
         return
 
-    @register_handler(JOB_TYPE, tenant_invocable=False)
+    @register_handler(JOB_TYPE, tenant_invocable=False, held=held)
     async def _handle(payload: dict, ctx: JobContext) -> JobOutcome:
         try:
             result = await run_conversion_attribution(ctx.tenant_id, payload)

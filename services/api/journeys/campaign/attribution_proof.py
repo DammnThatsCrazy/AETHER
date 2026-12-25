@@ -16,7 +16,8 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.engine import _object_key
-from actions.agent_correlation.mappers._common import _STRIPE_TYPES, shopify_ref, stripe_ref
+from actions.agent_correlation.mappers._common import _STRIPE_TYPES, binding_remedy, shopify_ref, stripe_ref
+from shared.agents.gap_owners import NEXT_STEP, owner_of
 
 _AGENT_ROLES = frozenset({"agent_runtime", "tool_bridge"})
 _TASK_PREFIX = "aether_mcp:task:"
@@ -32,8 +33,9 @@ GAP_DETAIL: Mapping[str, str] = {
 }
 
 
-def _gap(code: str) -> dict[str, str]:
-    return {"code": code, "detail": GAP_DETAIL[code]}
+def _gap(code: str, family: Optional[str] = None) -> dict[str, str]:
+    remedy = binding_remedy(family) if family else NEXT_STEP[owner_of(code) or "aether"]
+    return {"code": code, "detail": GAP_DETAIL[code], "remedy": remedy}
 
 
 def _result(state: str, *, references: Optional[list] = None, chain: Optional[dict] = None,
@@ -82,7 +84,7 @@ class AttributionProof:
         resolved = await self._service.resolver.resolve(tenant_id)
         binding = resolved.defaults.get(family)
         if binding is None:
-            return _result("not_proven", gaps=("no_account_binding",))
+            return {**_result("not_proven"), "gaps": [_gap("no_account_binding", family)]}
         if binding.source_account_realm != "live":
             return _result("not_proven", gaps=("test_realm_binding",))
         make_ref = stripe_ref if family == "stripe" else shopify_ref

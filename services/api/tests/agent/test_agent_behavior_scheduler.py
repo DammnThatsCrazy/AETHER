@@ -457,13 +457,48 @@ async def test_facts_that_arrive_late_are_added_to_their_day():
 
 
 @pytest.mark.asyncio
-async def test_a_day_older_than_the_late_period_is_left_as_it_was():
-    for day in ("01", "02", "03", "04", "05"):
+async def test_a_fact_that_arrives_weeks_late_reopens_its_day_once():
+    for day in ("01", "25"):
         await _facts(day, "succeeded")
     await scheduler.run_once(NOW, agents=[(T, "a1")])
+    later = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)
+    while (await scheduler.run_once(later, agents=[(T, "a1")])).missed_days_pending:
+        pass
     await _late("01", 0)
-    report = await scheduler.run_once(datetime(2026, 11, 6, 3, 0, tzinfo=timezone.utc), agents=[(T, "a1")])
-    assert (await _counted())["01"] == 30 and report.late_days_updated == 0
+    report = await scheduler.run_once(later, agents=[(T, "a1")])
+    assert (await _counted())["01"] == 31 and report.late_days_updated == 1
+    assert (await scheduler.run_once(later, agents=[(T, "a1")])).late_days_updated == 0
+
+
+@pytest.mark.asyncio
+async def test_a_day_too_large_to_read_stays_pending_until_it_can_be_read(monkeypatch):
+    from actions.agent import behavior_read_model
+
+    await _facts("01", "succeeded", n=30)
+    with monkeypatch.context() as small:
+        small.setattr(behavior_read_model, "WINDOW_FACT_PAGE_LIMIT", 5)
+        small.setattr(behavior_read_model, "WINDOW_FACT_MAX_PAGES", 2)
+        report = await scheduler.run_once(NOW, agents=[(T, "a1")])
+    assert (report.snapshots_recorded, report.missed_days_pending) == (0, 1)
+    again = await scheduler.run_once(NOW, agents=[(T, "a1")])
+    assert (again.snapshots_recorded, again.missed_days_pending) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_day_is_not_brought_back_by_the_job():
+    from datetime import timedelta
+
+    for day in ("01", "02", "03"):
+        await _facts(day, "succeeded")
+        await scheduler.run_once(NOW + timedelta(days=int(day) - 1), agents=[(T, "a1")])
+    repo = BehaviorSnapshotRepository()
+    assert await repo.purge_before(T, "a1", "2026-11-03T00:00:00Z") == 1
+    await _late("01", 0)
+    again = await scheduler.run_once(NOW + timedelta(days=2), agents=[(T, "a1")])
+    assert await _starts() == ["2026-11-02", "2026-11-03"] and again.missed_days_pending == 0
+    assert await repo.delete_by_agent(T, "a1") == 2
+    gone = await scheduler.run_once(NOW + timedelta(days=2), agents=[(T, "a1")])
+    assert await _starts() == [] and (gone.snapshots_recorded, gone.missed_days_pending) == (0, 0)
 
 
 @pytest.mark.asyncio

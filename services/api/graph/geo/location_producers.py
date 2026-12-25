@@ -23,6 +23,7 @@ from datetime import datetime
 from collections import OrderedDict
 from typing import Any, Optional
 
+from governance.consent.erasure_fence import holds_back_erased
 from graph.geo.location_authority import (
     LocationRecordOutcome,
     finest_region,
@@ -488,6 +489,7 @@ async def record_agent_execution_region(payload: dict, tenant_id: str) -> Option
     return outcome
 
 
+@holds_back_erased
 async def location_fact_recorder(event: Any) -> None:
     """Stream consumer: SDK events -> network egress location facts (best-effort)."""
     payload = getattr(event, "payload", None) or {}

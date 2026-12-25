@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:afd86511fe27536280433592f8176e63e398f7cf8074690844962c321a1913f1"
-  "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
+  "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
+  "services/api/main.py": "sha256:2cd77913c7f7dc141c1fc7a27b27a105c6273c119052dcda86a0df15e83445d8"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:538965cd659e98a849330039622da2132e1193d2fee4bbfc29eeb8d603fbfdb8"
-  "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"
-  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
+  "services/api/workers/runtime/roles.py": "sha256:49f1703a7aed75b2e3d4baa35c258c30937707666b2b109af110f465effd380e"
+  "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
+  "services/api/workers/runtime/specs.py": "sha256:279bf50d52d1121dddf473d9d032008cd3d8f008a9a67e24dc325256b5a03a8e"
 ---
 
 # Backend Execution Model
@@ -186,6 +186,25 @@ is metered and leaves the canonical Bronze/outbox evidence available for a
 provider-aware authority/projector path. A relay publish does not itself
 create order, payment, or graph truth.
 
+### Which records take this path
+
+Not every record is a raw event. Each way in has one durable record of its own,
+and nothing writes the same record to two of them.
+
+| Way in | Its durable record | Handed on by the relay | Made from it | Sent again |
+|---|---|---|---|---|
+| SDK events, `POST /v1/batch` | `bronze_sdk_events` | Yes | Silver facts, sessions, identity | Counted under `duplicates` |
+| A provider's order or payment, by webhook or by sync | Its raw provider record, then `bronze_sdk_events` | Yes | A revenue fact and the order's payment ledger | Not accepted twice |
+| An origin record, `POST /v1/observability/agent/origins/records` | `agent_origin_records` | No | One correlation observation | `duplicate: true`, same observation ID |
+| A record from another system, `POST /v1/observability/agent/correlation/observations/{provider}/{kind}` | `agent_correlation_observations` | No | Links to other observations | `duplicate: true` on each |
+| An imported agent session, `POST /v1/agent-sessions` | `agent_session_records` | No | Nothing: it is read as it is, by its own person | `unchanged` |
+
+A fact, an observation and a link each keep the ID of the record they came
+from, so an answer can always name its evidence.
+`tests/unit/experience360/test_seeded_ways_in_journey.py` sends one record down
+each path twice, has the relay deliver its stored events once more, and checks
+every step.
+
 Tuning env vars: `OUTBOX_RELAY_BATCH_SIZE` (100),
 `OUTBOX_RELAY_POLL_INTERVAL_S` (2), `OUTBOX_RELAY_LEASE_SECONDS` (60),
 `OUTBOX_RELAY_MAX_ATTEMPTS` (8) — all on `settings.ingestion_v2`.
@@ -297,11 +316,21 @@ depending on an operator manually draining a queue:
   `AGENT_CORRELATION_TOKEN_KEYS`, because joining without them loses the task.
   A pass reads at most 1,000 rows per queue and the next one goes on below them,
   so rows that keep failing never hide older ones.
-- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS`, empty
-  by default) — once a day, reads the public description of each named Hugging
+- **`observed_model_refresh`** (`maintenance`, `OBSERVED_MODELS_HUB_IDS` and
+  `OBSERVED_MODELS_VENDORS`, both empty by default) — once a day, reads the public description of each named Hugging
   Face model, one per second, into `observed_model_history`. It reads no weights
   and makes no model selectable. A model that cannot be read keeps its last
-  good record.
+  good record. It also reads the named vendors' own model lists; a whole list
+  closes the names it leaves out. A workspace's private list is never sent anywhere.
+- **`attribution_run_repair`** (`maintenance`,
+  `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, default on) — every hour, finds
+  conversions of the last seven days that still have no attribution run after 30
+  minutes, and queues each again once a day.
+
+`AGENT_ATTRIBUTION_PAUSED` stops one part of this work without stopping its role
+(see the operations runbook). A job type registered with `held` stays queued, with
+no attempt used, for as long as that function says so; the worker takes the others. Every worker process serves its own metrics at
+`/metrics` on its health port, `worker_oldest_pending_seconds` among them.
 
 Every loop is cancellation-safe and isolates a failing tick (one bad tick logs
 and continues rather than killing the supervised loop). The `/v1/ready`

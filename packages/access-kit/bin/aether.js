@@ -30,8 +30,10 @@ Usage:
   aether agents capabilities show CAPABILITY_ID [--json]
   aether agents behavior show AGENT_REF [--json]
   aether agents decisions show AGENT_REF DECISION_ID [--json]
-  aether agents choices show selection|instructions|corrections|dependencies|commitments
-                             [--option NAME] [--agent AGENT_REF] [--used NAME] [--from TIME] [--to TIME] [--json]
+  aether agents choices show selection|instructions|corrections|dependencies|commitments|assignments
+                             [--option NAME] [--agent AGENT_REF] [--used NAME] [--after CURSOR] [--from TIME] [--to TIME] [--json]
+  aether agents work find run|task|action|event|object|payment|agent|model|person REF
+                          [--model-version NAME] [--before TIME] [--json]
   aether entities list [--entity-type TYPE] [--limit N] [--offset N] [--json]
   aether entities show ENTITY_ID [--json]
   aether entities neighborhood ENTITY_ID [--limit N] [--json]
@@ -62,7 +64,8 @@ Usage:
   aether attribution conversions CAMPAIGN_ID [--model M] [--start D] [--end D] [--limit N] [--cursor C] [--json]
   aether attribution graph CAMPAIGN_ID [--conversion ID] [--model M] [--start D] [--end D]
                            [--layers H2H,H2A,A2H,A2A] [--depth N] [--max-nodes N] [--max-edges N]
-                           [--cursor C] [--json]
+                           [--roles human,agent] [--channels A,B] [--payment-states S] [--min-confidence 0-1]
+                           [--focus EVENT|LINK|campaign:ID] [--cursor C] [--json]
   aether attribution coverage CAMPAIGN_ID [--model M] [--start D] [--end D] [--json]
   aether trading activity ENTITY_ID [--json]
   aether trading agent AGENT_ID [--json]
@@ -587,10 +590,12 @@ async function main() {
       conversions: { id: 'attribution.conversions', positionals: 3,
         flags: ['model', 'start', 'end', 'limit', 'cursor'] },
       graph: { id: 'attribution.campaign_graph', positionals: 3,
-        flags: ['conversion', 'model', 'start', 'end', 'layers', 'depth', 'max-nodes', 'max-edges', 'cursor'] },
+        flags: ['conversion', 'model', 'start', 'end', 'layers', 'depth', 'max-nodes', 'max-edges', 'cursor',
+          'roles', 'channels', 'payment-states', 'min-confidence', 'focus'] },
       coverage: { id: 'attribution.coverage', positionals: 3, flags: ['model', 'start', 'end'] },
     };
-    const NUMERIC = new Set(['limit', 'depth', 'max-nodes', 'max-edges']);
+    const NUMERIC = new Set(['limit', 'depth', 'max-nodes', 'max-edges', 'min-confidence']);
+    const LISTS = new Set(['layers', 'roles', 'channels', 'payment-states']);
     if (READS[command]) {
       const spec = READS[command];
       if (positionals.length !== spec.positionals || optionKeys.some((k) => !spec.flags.includes(k))
@@ -600,7 +605,7 @@ async function main() {
       if (command === 'explain') input.conversion_id = positionals[3];
       for (const key of optionKeys) {
         const field = key === 'conversion' ? 'conversion_id' : key.replace('-', '_');
-        if (key === 'layers') input.layers = options.layers.split(',').map((layer) => layer.trim());
+        if (LISTS.has(key)) input[field] = options[key].split(',').map((one) => one.trim());
         else input[field] = NUMERIC.has(key) ? Number(options[key]) : options[key];
       }
     } else if (command === 'timeline') {
@@ -1126,11 +1131,17 @@ async function main() {
     return;
   }
 
-  if (area === 'agents' && command === 'choices' && subcommand === 'show') {
-    if (positionals.length !== 4 || Object.keys(options).some((key) => !['option', 'agent', 'used', 'from', 'to'].includes(key))) {
-      throw new Error(`Unexpected arguments for agents choices show.\n\n${HELP}`);
+  if (area === 'agents' && ((command === 'choices' && subcommand === 'show') || (command === 'work' && subcommand === 'find'))) {
+    const finding = command === 'work';
+    const allowed = finding ? ['model-version', 'before'] : ['option', 'agent', 'used', 'after', 'from', 'to'];
+    if (positionals.length !== (finding ? 5 : 4) || Object.keys(options).some((key) => !allowed.includes(key))) {
+      throw new Error(`Unexpected arguments for agents ${command} ${subcommand}.\n\n${HELP}`);
     }
-    const result = await invokeAccessOperation('agents.choices', { about: arg, ...options });
+    const result = finding
+      ? await invokeAccessOperation('agents.work', {
+        by: arg, ref: positionals[4], version: options['model-version'], before: options.before,
+      })
+      : await invokeAccessOperation('agents.choices', { about: arg, ...options });
     const output = { ...result.data, ...writeRequestIds(result), ...writeInteraction(result) };
     if (json) writeJson(output);
     else {

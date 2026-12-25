@@ -86,6 +86,21 @@ export interface AIInvocationObserved {
   retry_of_invocation_id?: string;
   routing_reason?: string;
 
+  // What the provider's own answer said. `requested` means that it named no
+  // model, so `model` only repeats the name that was asked for.
+  model_evidence?: 'provider_response' | 'requested';
+  wire_protocol?: string;
+  endpoint?: string;
+  provider_response_id?: string;
+  finish_reason?: string;
+
+  // The file a local engine loaded, as `sha256:` and 64 hex digits.
+  artifact_digest?: string;
+  artifact_format?: string;
+  quantization?: string;
+  adapter_digests?: string[];
+  artifact_loaded_at?: string;
+
   prompt_id?: string;
   prompt_version?: string;
   prompt_hash?: string;

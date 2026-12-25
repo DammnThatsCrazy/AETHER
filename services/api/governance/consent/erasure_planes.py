@@ -105,7 +105,7 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
   agent_lineage_projection principal_agent_lineage + summary, clusters, nodes,
                            restatements, tenant-declared bindings and delegations naming
                            the subject (hard delete); Delegation vertices projected from
-                           those grants tombstoned and the active-grant cache dropped;
+                           those grants tombstoned;
                            owner cleared on agent_configs; legal holds checked per affected
                            row and per deleted table. The rest is derived and rebuildable
                            from already-erased evidence
@@ -1837,7 +1837,7 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
 
     tenant = subject.tenant_id
     refs = subject.refs
-    delegations = DelegationRepository(cache=get_registry().cache)
+    delegations = DelegationRepository()
     configs = AgentConfigRepository()
     bindings = PrincipalBindingRepository()
     adjudications = AdjudicationRepository()
@@ -1916,10 +1916,6 @@ async def erase_agent_lineage_plane(subject: ErasureSubject) -> dict[str, Receip
             }
             await delegations.update(grant_id, {**row, **scrubbed})
             changed += 1
-    # The hot-path cache would keep serving these rows as active until its TTL.
-    for row in {**grants, **grants_asserted}.values():
-        if row.get("grantee_entity_id"):
-            await delegations._invalidate_cache(str(row["grantee_entity_id"]), tenant)  # noqa: SLF001
     for config_id, row in agents_owned.items():
         if config_id not in agents_subject:
             cleared = {"asserted_by_entity_id": None} if row.get("asserted_by_entity_id") in refs else {}

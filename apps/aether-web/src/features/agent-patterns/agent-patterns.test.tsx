@@ -41,6 +41,13 @@ const ANSWERS: Record<string, object> = {
       acceptance: { state: 'not_recorded', at: null, evidence: [] }, dispute: { state: 'open', at: null, evidence: [] },
       settlement: { state: 'claimed', at: null, evidence: [] }, roles: { creator: 'not_recorded', worker: 'recorded', signer: 'not_recorded', payer: 'recorded', beneficiary: 'not_recorded' } }],
   },
+  assignments: {
+    ...base, people: 2, agents_total: 120, shared: 80, at_once: 3, next: 'c1', copies: { seen: 4, tasks_without: 6 }, messages: { sent: 1, reached: 3 },
+    tasks: { all: 200, bound: 197, ambiguous: 1, unassigned: 2, began_earlier: 1 }, kinds: { exclusive: 0, several: 80, one_seen: 40, unknown: 0 },
+    agents: [{ agent: 'bot', kind: 'several', people: 2, copies: { seen: 2, tasks_without: 1 }, at_once: 3, more: true, active_total: 1,
+      tasks: { all: 5, bound: 3, ambiguous: 1, unassigned: 1 }, active: [{ start: '2026-12-10T10:00:00Z', end: '2026-12-11T10:00:00Z' }],
+      work: [{ task: 't1', run: 'r1', at: '2026-12-10T10:00:00Z', until: '2026-12-10T11:00:00Z', end: 'completed', person: 'ambiguous' }] }],
+  },
 };
 
 let reply: (about: string) => Response;
@@ -61,6 +68,13 @@ const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><Age
 const table = async (name: string) => within(await screen.findByRole('table', { name }));
 
 describe('agent patterns', () => {
+  it('says once who can fill the gaps', async () => {
+    const step = { owner: 'agent_team', next_step: 'Whoever runs the agent: send it.' };
+    reply = about => HttpResponse.json({ ...ANSWERS[about]!, owners: { no_independent_log: step, basis_not_recorded: step } });
+    open(patternsOf('selection'));
+    expect(within(await screen.findByRole('region', { name: 'Who can fill the gaps' })).getAllByRole('listitem').map(item => item.textContent)).toEqual([step.next_step]);
+  });
+
   it('shows each rate with its count and what was left out, and says why one is withheld', async () => {
     open(patternsOf('selection', { option: 'relay' }));
     const rows = (await table('How relay was used')).getAllByRole('row');
@@ -140,6 +154,29 @@ describe('agent patterns', () => {
     expect(row).toHaveTextContent('Claimed');
     expect(row).toHaveTextContent('Open');
     expect(row).toHaveTextContent('Not recorded');
+  });
+
+  it('counts people, tasks and agents apart, and keeps the period in every link', async () => {
+    open(patternsOf('assignments'));
+    expect(await screen.findByText('2 people, 200 tasks, 120 agents')).toBeInTheDocument();
+    expect(screen.getByText(/80 agents worked for more than one person/)).toBeInTheDocument();
+    expect(screen.getByText(/1 message reached agents 3 times/)).toBeInTheDocument();
+    const row = (await table('Agents and how many people they worked for')).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent('Several people');
+    expect(row).toHaveTextContent('1 names two people');
+    await userEvent.click(screen.getByRole('link', { name: 'Next agents' }));
+    await waitFor(() => expect(asked.at(-1)!.searchParams.get('after')).toBe('c1'));
+    expect(asked.at(-1)!.searchParams.get('to')).toBe('2026-12-31T00:00:00Z');
+    await userEvent.click(await screen.findByRole('link', { name: 'bot' }));
+    expect((await table('Tasks of bot')).getAllByRole('row')[1]).toHaveTextContent('names two people, so it counts for neither');
+    expect(asked.at(-1)!.searchParams.get('agent')).toBe('bot');
+    expect(asked.at(-1)!.searchParams.get('after')).toBeNull();
+  });
+
+  it('offers the first page when the list changed under a later one', async () => {
+    reply = () => HttpResponse.json({ detail: { code: 'evidence_changed' } }, { status: 409 });
+    open(patternsOf('assignments', { after: 'old', from: '2026-12-01T00:00:00Z' }));
+    expect(await screen.findByRole('link', { name: 'Start from the first page' })).toHaveAttribute('href', patternsOf('assignments', { from: '2026-12-01T00:00:00Z' }));
   });
 
   it('says so when this account may not see it, and when nothing is recorded', async () => {

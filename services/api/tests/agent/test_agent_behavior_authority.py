@@ -527,3 +527,26 @@ def test_an_unreadable_amount_in_another_currency_or_without_a_limit_changes_not
     assert check_action(act(), [_daily()], [_earlier("NaN", "JPY")]).status == INSIDE
     no_limit = {**GRANT, "scope": {"actions": ["purchase"]}}
     assert check_action(act(), [no_limit], [_earlier("NaN", "USD")]).status == INSIDE
+
+
+@pytest.mark.parametrize("asks", [
+    [("granted", "10:00:00Z"), ("denied", "10:00:00Z")],                 # at the same moment
+    [("denied", "10:00:00Z"), ("granted", "10:00:00.000Z")],
+    [("granted", "10:00:00Z"), ("denied", None)],                        # nobody knows when it was denied
+    [("granted", None)],                                                 # or when it was approved
+])
+def test_an_approval_that_cannot_be_told_from_a_denial_is_a_gap_and_not_an_answer(asks):
+    import dataclasses
+
+    from intelligence.agent_behavior.read_models import authority_checks
+
+    facts = _facts(*[(f"agent_authorization_{status}", "agent-1", {"authorizationId": "appr-1"}) for status, _ in asks],
+                   ("agent_transaction_settled", "agent-1", {
+                       "amount": "90.00", "currency": "USD", "actionType": "purchase", "merchant": "shop-1",
+                       "resourceRef": "merchant:shop-1", "authorizationId": "appr-1"}))
+    facts = [dataclasses.replace(f, occurred_at=f"2026-10-22T{at}" if at else "sometime") for f, (_, at) in zip(facts, asks)] + [
+        dataclasses.replace(facts[-1], occurred_at="2026-10-22T10:05:00Z")]
+    for order in (facts, facts[::-1]):
+        [check] = authority_checks(order, "agent-1", [GRANT])
+        assert check["status"] == "unknown" and check["human_approval_observed"] is False
+        assert "human_approval_unclear" in check["reasons"] and "human_approval_required_not_observed" not in check["reasons"]

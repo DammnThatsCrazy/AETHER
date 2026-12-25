@@ -5,6 +5,8 @@ import { log } from '@aether-app/lib/logging';
 interface Props {
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
+  /** A shown error clears when this changes. What rendered well is not remounted. */
+  readonly resetKey?: string;
   readonly onError?: (error: Error, info: ErrorInfo) => void;
 }
 
@@ -26,6 +28,13 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo): void {
     log.error('[ErrorBoundary]', { message: error.message, componentStack: info.componentStack });
     this.props.onError?.(error, info);
+  }
+
+  componentDidUpdate(before: Props, beforeState: State): void {
+    // Only an error from before the change: one from the new content stays.
+    if (beforeState.hasError && this.state.hasError && before.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   render(): ReactNode {

@@ -14,9 +14,12 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from shared.logger.logger import get_logger
+
+if TYPE_CHECKING:
+    from intelligence.model_runtime.models import ModelResponse
 
 logger = get_logger("aether.noesis.ai_telemetry")
 
@@ -50,8 +53,12 @@ async def record_noesis_invocation(
     retry_count: int = 0,
     error_code: Optional[str] = None,
     trace_id: Optional[str] = None,
+    answer: Optional["ModelResponse"] = None,
 ) -> None:
     """Record one Noesis LLM invocation as an AI execution fact.
+
+    ``model`` is the model asked for; ``answer`` says which one replied. Without an
+    answer no served model is claimed.
 
     Flag-gated on ``settings.ai_economics.execution_facts_enabled`` and
     fail-open: any error is swallowed so telemetry can never break planning.
@@ -75,7 +82,13 @@ async def record_noesis_invocation(
             trace_id=trace_id,
             task_type=NOESIS_TASK_TYPE,
             provider=provider,
-            model=model,
+            model=(answer and answer.served_model) or model,
+            requested_model=model,
+            model_evidence="provider_response" if answer and answer.served_model else "requested",
+            provider_response_id=answer and answer.response_id,
+            wire_protocol=answer and answer.wire_protocol,
+            endpoint=answer and answer.endpoint,
+            finish_reason=answer and answer.finish_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             latency_ms=latency_ms,

@@ -23,9 +23,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:47cc567d4da844d7729b5cf87d9d166c81cd0a65bc29a19366631610a196e839"
+  "apps/aether-web/": "sha256:8364464f764d2b2b7631decfc670fc4002986604c5078809e461adba359cfa60"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:de3b403342ccb428d7996595761e5fd40472fef9f57fa1b8f0c6f2c5d4e60870"
+  "apps/kyber-web/": "sha256:e53eb41ed0d3047f83a2b6afee2cdaeb00c763bd5e0b7f2a25246ff6b687f087"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -184,6 +184,16 @@ Agent patterns (`features/agent-patterns/`, `/explore?view=choices`) reads
 server's. The client puts them in words and says why a rate is withheld. `used` finds a
 provider, model or rule on the server, and each row lists its 20 newest tasks. Work that began before
 the period (`began_earlier`) is stated apart and is in none of the counts.
+
+Agent work (`pages/agent-work/`, `/agent-work`) reads `/v1/agent/agents/work`. The server
+finds the runs by exact reference, and the page shows its state (`found`, `ambiguous`,
+`not_found`) and every gap. Who can close a gap (`owners`) is the server's answer as well. A plan
+without agent work and a role without the right are told apart, by the server's code.
+
+The propagation page's comparison of one relationship, the attribution view of Campaign 360,
+the disputes on a fund trace, the cluster members at a chosen moment and "Results side by
+side" in Case Evidence draw what their routes return. A total, rate or claim of effect that
+the server withholds stays withheld, with its reason.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The

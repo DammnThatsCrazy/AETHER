@@ -11,7 +11,7 @@ source_hashes:
   "packages/ui/core/src/components/noesis-workspace.tsx": "sha256:27b447f218b3972453d3ce78d5f6bf4b7c0b0955294b079064611fe071d93fb6"
   "services/api/intelligence/noesis/flags.py": "sha256:6069ab729ca23b7a1d4c2be58ef12b39b7761ee7c96d35c0db8253158253f877"
   "services/api/intelligence/noesis/models.py": "sha256:8074780a825f74e9bfbb7de48517e42a9e235ea52a3f68b6d4bddca200795700"
-  "services/api/intelligence/noesis/provider.py": "sha256:a391409eba9cc92102f93082ded535354fad7c73ba34f4c7e4c7d7444b930244"
+  "services/api/intelligence/noesis/provider.py": "sha256:136af3996973cf53faf174399b2ce4c2e4f7782feb801dca32cca152c37709a6"
   "services/api/intelligence/noesis/routes.py": "sha256:aab16a72c04293078fb629ed0d15518e19a6a681ae4081293599ec3be3d6ea76"
   "services/api/intelligence/noesis/service.py": "sha256:0165390cfb24980d9cae111cfe1e70f4a49ba521d395cb06cf12252b8906e615"
 ---

@@ -25,22 +25,21 @@ from shared.common.common import APIResponse, BadRequestError, NotFoundError, Co
 from shared.events.events import Event, EventProducer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient
 from shared.logger.logger import get_logger, metrics
-from dependencies.providers import get_cache, get_graph, get_producer
+from dependencies.providers import get_graph, get_producer
 from repositories.repos import DelegationRepository
 from actions.delegation.engine import DelegationEngine
 
 logger = get_logger("aether.service.delegation")
 router = APIRouter(prefix="/v1/delegations", tags=["Profile 360 / Delegation"])
 
-# Singletons constructed lazily so the cache provider is wired up first.
 _repo: Optional[DelegationRepository] = None
 _engine: Optional[DelegationEngine] = None
 
 
-def _get_repo(cache=Depends(get_cache)) -> DelegationRepository:
+def _get_repo() -> DelegationRepository:
     global _repo
     if _repo is None:
-        _repo = DelegationRepository(cache=cache)
+        _repo = DelegationRepository()
     return _repo
 
 
@@ -64,6 +63,9 @@ class DelegationGrant(BaseModel):
     starts_at: Optional[str] = None
     ends_at: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    #: The party the grantor gives this for, when that is not the grantor: a company, a client.
+    on_behalf_of_entity_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    purpose: Optional[str] = Field(default=None, min_length=1, max_length=256)
 
 
 class ValidateRequest(BaseModel):
@@ -104,6 +106,8 @@ async def grant(
         starts_at=body.starts_at,
         ends_at=body.ends_at,
         metadata=body.metadata,
+        on_behalf_of_entity_id=body.on_behalf_of_entity_id,
+        purpose=body.purpose,
         # Server-derived, never from the body: only a grant its own grantor made
         # counts as proof of a principal link.
         asserted_by_entity_id=getattr(tenant, "user_id", None),

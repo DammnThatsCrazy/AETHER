@@ -22,9 +22,11 @@ readers:
   services/api/actions/agent/behavior_read_model.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_read_models.py}
   services/api/actions/agent/agent360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/agent/test_agent360_execution_verification.py}
   services/api/actions/agent/deployment_routes.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_snapshots.py}
+  services/api/actions/agent/event_effects.py: {owner: agent-behavior, answer: technical, test: services/api/tests/agent/test_event_effects.py}
   services/api/actions/agent/execution360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/unit/test_execution360_provider.py}
   services/api/actions/agent/identity_hierarchy.py: {owner: agent-control, answer: name_only}
   services/api/actions/agent/lineage.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_execution_lineage_hardening.py}
+  services/api/actions/agent/work_lookup.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_work_lookup.py}
   services/api/actions/agent_access_intelligence/__init__.py: {owner: agent-access, answer: name_only}
   services/api/actions/agent_access_intelligence/catalog_service.py: {owner: agent-access, answer: technical, test: services/api/tests/unit/test_agent_access_canonical_spine.py}
   services/api/actions/agent_lineage/jobs.py: {owner: agent-lineage, answer: technical, test: services/api/tests/agent_lineage/test_lineage_service.py}
@@ -62,3 +64,29 @@ readers:
   services/api/shared/privacy/retention.py: {owner: privacy, answer: name_only}
   services/api/tenancy/activation/readiness.py: {owner: activation, answer: name_only}
   services/api/value/attribution/agent_activity_reader.py: {owner: value, answer: whole_agent, test: services/api/tests/agent/test_value360_agent_activity.py}
+
+# The same question for the web pages: every module that calls an agent endpoint. The endpoint keeps
+# people apart; the answer here says what the page may therefore claim, and the test holds it to that.
+web_sections:
+  apps/aether-web/src/features/agent-access/use-agent-access.ts: {owner: agent-access, answer: technical, test: apps/aether-web/src/test/unit/agent-access-page.test.tsx}
+  apps/aether-web/src/features/agent-city/api.ts: {owner: agent-choice, answer: technical, test: apps/aether-web/src/features/agent-city/agent-city.test.tsx}
+  apps/aether-web/src/features/agent-communication/use-agent-communication.ts: {owner: experience-360, answer: whole_agent, test: apps/aether-web/src/test/component/agent-communication-panels.test.tsx}
+  apps/aether-web/src/features/agent-leaderboard/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/agent-leaderboard/agent-leaderboard.test.tsx}
+  apps/aether-web/src/features/agent-patterns/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/agent-patterns/agent-patterns.test.tsx}
+  apps/aether-web/src/features/agent-sessions/api.ts: {owner: agent-choice, answer: one_person, test: apps/aether-web/src/test/component/agent-sessions-page.test.tsx}
+  apps/aether-web/src/features/agent-weather/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/agent-weather/agent-weather.test.tsx}
+  apps/aether-web/src/features/agent-work/api.ts: {owner: agent-behavior, answer: whole_agent, test: apps/aether-web/src/pages/executions/execution-explain-page.test.tsx}
+  apps/aether-web/src/features/agent360/use-agent-lineage.ts: {owner: agent-lineage, answer: one_person, test: apps/aether-web/src/test/component/agent-lineage-panels.test.tsx}
+  apps/aether-web/src/features/agent360/use-agent360.ts: {owner: experience-360, answer: whole_agent, test: apps/aether-web/src/test/component/agent360-run-evidence.test.tsx}
+  apps/aether-web/src/features/case-files/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/case-files/case-files.test.tsx}
+  apps/aether-web/src/features/choice-360/afterwards.tsx: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/choice-360/afterwards.test.tsx}
+  apps/aether-web/src/features/choice-360/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/choice-360/people.test.tsx}
+  apps/aether-web/src/features/deployments/api.ts: {owner: agent-control, answer: technical, test: apps/aether-web/src/test/unit/deployments-page.test.tsx}
+  apps/aether-web/src/features/flight-recorder/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/flight-recorder/flight-recorder.test.tsx}
+  apps/aether-web/src/features/ghost-market/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/ghost-market/ghost-market.test.tsx}
+  apps/aether-web/src/features/parallel-worlds/api.ts: {owner: agent-choice, answer: whole_agent, test: apps/aether-web/src/features/parallel-worlds/parallel-worlds.test.tsx}
+  apps/aether-web/src/features/pattern-discovery/use-patterns.ts: {owner: intelligence, answer: technical, test: apps/aether-web/src/test/component/pattern-discovery-surfaces.test.tsx}
+  apps/aether-web/src/lib/api/endpoints.ts: {owner: aether-web, answer: name_only}
+  apps/aether-web/src/pages/agent-access/agent-tools-section.tsx: {owner: agent-access, answer: technical, test: apps/aether-web/src/test/component/agent-tools-section.test.tsx}
+  apps/kyber-web/src/lib/api/endpoints.ts: {owner: kyber-web, answer: name_only}
+  apps/kyber-web/src/pages/command/command-center-ops.tsx: {owner: kyber-web, answer: technical, test: apps/kyber-web/src/test/component/command-center-ops.test.tsx}

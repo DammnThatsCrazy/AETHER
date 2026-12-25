@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from shared.agents.gap_owners import with_owners
 from shared.auth.auth import Permissions
 from shared.common.common import APIResponse, BadRequestError, NotFoundError, ServiceUnavailableError
 
@@ -30,6 +31,15 @@ class PropagationRunRequest(BaseModel):
     max_hops: int = Field(default=4, ge=1, le=16)
     include_live: bool = Field(default=False, description="Sync linked accounts (through rights admission) before computing")
     save: bool = Field(default=False, description="Keep the run for later reads, staleness checks and recompute")
+
+
+class RelationshipRequest(BaseModel):
+    window_start: str
+    window_end: str
+    source: str = Field(min_length=1, max_length=256)
+    recipient: str = Field(min_length=1, max_length=256)
+    days: float = Field(default=14, gt=0, le=180, description="Length of each period, the same for all of them")
+    exposure_window_seconds: int = Field(default=72 * 3600, ge=60, le=30 * 24 * 3600)
 
 
 def _require_enabled() -> None:
@@ -104,7 +114,7 @@ async def create_propagation_run(body: PropagationRunRequest, request: Request) 
     await _require_entitlement(tenant_id)
     result = await _run(body, tenant_id)
     await _meter(tenant_id, result, kind="run", include_live=body.include_live)
-    return APIResponse(data=result.to_dict()).to_dict()
+    return APIResponse(data=with_owners(result.to_dict())).to_dict()
 
 
 @router.post("/subjects/{subject_id}/summary")
@@ -117,7 +127,25 @@ async def subject_propagation_summary(subject_id: str, body: PropagationRunReque
     await _require_entitlement(tenant_id)
     result = await _run(body, tenant_id)
     await _meter(tenant_id, result, kind="subject_summary", include_live=body.include_live)
-    return APIResponse(data=subject_summary(result, subject_id)).to_dict()
+    return APIResponse(data=with_owners(subject_summary(result, subject_id))).to_dict()
+
+
+@router.post("/relationship")
+async def compare_one_relationship(body: RelationshipRequest, request: Request) -> dict:
+    """Two members before, during and after their relationship, over periods of one length."""
+    from intelligence.propagation.contracts import PropagationQuery
+    from intelligence.propagation.service import PropagationService
+
+    _require_enabled()
+    tenant_id = _require_permissions(request)
+    await _require_entitlement(tenant_id)
+    try:
+        query = PropagationQuery(tenant_id=tenant_id, window_start=body.window_start, window_end=body.window_end,
+                                 exposure_window_seconds=body.exposure_window_seconds)
+        found = await PropagationService().compare(query, source=body.source, recipient=body.recipient, days=body.days)
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
+    return APIResponse(data=with_owners(found)).to_dict()
 
 
 @router.get("/runs")

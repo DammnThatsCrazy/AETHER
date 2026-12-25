@@ -608,6 +608,47 @@ class BaseRepository(ABC):
             return [json.loads(row["data"]) for row in rows]
         return [self._explicit_record(row, column_types) for row in rows]
 
+    async def find_by_ids(self, record_ids: Iterable[str]) -> list[dict]:
+        """The stored records of these IDs, read together. JSONB tables only."""
+        if not self._jsonb_mode:
+            raise NotImplementedError("find_by_ids supports JSONB repositories only")
+        wanted = list(dict.fromkeys(record_ids))
+        if not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            return [self._store[each] for each in wanted if each in self._store]
+        await self._ensure_table()
+        rows = await pool.fetch(f"SELECT data FROM {self.table_name} WHERE id = ANY($1::text[])", wanted)
+        return [json.loads(row["data"]) for row in rows]
+
+    async def find_many_in(self, tenant_id: str, field: str, values: Iterable[str], *, each: int) -> list[dict]:
+        """One tenant's rows whose ``field`` is one of ``values``: the newest ``each`` per value, in one read.
+
+        JSONB tables only. A caller that asks per record must not cost one query per record.
+        """
+        if not self._jsonb_mode or not tenant_id:
+            raise NotImplementedError("find_many_in needs a JSONB repository and a tenant")
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", field):
+            raise ValueError(f"Invalid filter key: {field!r}")
+        wanted = list(dict.fromkeys(values))
+        if not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            groups: dict[str, list[dict]] = {value: [] for value in wanted}
+            for row in self._store.values():
+                if row.get("tenant_id") == tenant_id and row.get(field) in groups:
+                    groups[row[field]].append(row)
+            return [row for group in groups.values()
+                    for row in sorted(group, key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")), reverse=True)[:each]]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT found.data FROM unnest($2::text[]) AS wanted(value) CROSS JOIN LATERAL ("
+            f"SELECT data, created_at, id FROM {self.table_name} WHERE tenant_id = $1 AND data->>'{field}' = wanted.value "
+            f"ORDER BY created_at DESC, id DESC LIMIT $3) AS found", tenant_id, wanted, each)
+        return [json.loads(row["data"]) for row in rows]
+
     async def find_page_desc(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -1794,12 +1835,42 @@ class AnalyticsRepository:
         )
         return _decoded_silver_rows(records, columns)
 
+    async def count_silver_by_day(
+        self, table: str, filters: dict[str, Any], start: datetime, end: datetime,
+    ) -> dict[datetime, int]:
+        """How many of a tenant's facts happened on each UTC day in ``[start, end)``; a day without any is left out."""
+        if not _SILVER_TABLE_RE.fullmatch(table or ""):
+            raise ValueError(f"not a Silver fact table: {table!r}")
+        if not filters.get("tenant_id"):
+            raise ValueError("a Silver query must be scoped to a tenant")
+        from ingestion.silver import writer as silver_writer
+
+        pool = await get_pool()
+        if pool is None:
+            days: Counter[datetime] = Counter()
+            for row in silver_writer._local_tables.get(table, {}).values():
+                at = _as_utc_datetime(row.get("occurred_at"))
+                if at is not None and start <= at < end and all(str(row.get(k)) == str(v) for k, v in filters.items()):
+                    days[at.replace(hour=0, minute=0, second=0, microsecond=0)] += 1
+            return dict(days)
+        columns = dict(await silver_writer.SilverFactWriter()._table_columns(pool, table))
+        if unknown := sorted(set(filters) - set(columns)):
+            raise ValueError(f"unknown {table} columns: {', '.join(unknown)}")
+        keys = sorted(filters)
+        where = " AND ".join(f"{key}::text = ${i}" for i, key in enumerate(keys, start=3))
+        rows = await pool.fetch(
+            f"SELECT date_trunc('day', occurred_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day, COUNT(*) AS found "
+            f"FROM {table} WHERE occurred_at >= $1 AND occurred_at < $2 AND {where} GROUP BY 1",
+            start, end, *(str(filters[key]) for key in keys))
+        return {row["day"].astimezone(timezone.utc): row["found"] for row in rows}
+
     async def query_silver_page(
         self, table: str, filters: dict[str, Any], *, limit: int = 50,
         cursor: Optional[str] = None, before: Optional[datetime] = None,
     ) -> tuple[list[dict], Optional[str], bool]:
         """Page one tenant-scoped Silver fact query with a fact-key cursor, newest first.
 
+        A list as a filter's value means any one of them.
         ``before`` leaves out facts at or after that instant."""
         if not _SILVER_TABLE_RE.fullmatch(table or ""):
             raise ValueError(f"not a Silver fact table: {table!r}")
@@ -1834,7 +1905,8 @@ class AnalyticsRepository:
         if pool is None:
             rows = [
                 dict(row) for row in silver_writer._local_tables.get(table, {}).values()
-                if all(str(row.get(key)) == str(value) for key, value in equals.items())
+                if all(str(row.get(key)) in ([str(v) for v in value] if isinstance(value, list) else (str(value),))
+                       for key, value in equals.items())
             ]
             utc_min = datetime(1, 1, 1, tzinfo=timezone.utc)
 
@@ -1864,8 +1936,9 @@ class AnalyticsRepository:
             if "occurred_at" not in columns or "fact_id" not in columns:
                 raise ValueError(f"{table} lacks the stable keys required for paged reads")
             keys = sorted(equals)
-            clauses = [f"{key}::text = ${index + 1}" for index, key in enumerate(keys)]
-            params: list[Any] = [str(equals[key]) for key in keys]
+            clauses = [f"{key}::text = " + (f"ANY(${index + 1}::text[])" if isinstance(equals[key], list) else f"${index + 1}")
+                       for index, key in enumerate(keys)]
+            params: list[Any] = [[str(v) for v in equals[key]] if isinstance(equals[key], list) else str(equals[key]) for key in keys]
             if before is not None:
                 params.append(before)
                 clauses.append(f"occurred_at < ${len(params)}")
@@ -3219,14 +3292,13 @@ def delegation_in_force(grant: dict, now: datetime) -> bool:
 class DelegationRepository(BaseRepository):
     """Scoped, time-bound, revocable entity-to-entity delegations.
 
-    Hot-path lookup `active_for(grantee_entity_id)` is cached in Redis with a
-    60-second TTL, invalidated on grant/revoke. The DelegationProjector worker
-    mirrors active rows to Neptune as DELEGATES edges for graph traversal.
+    `active_for(grantee_entity_id)` is one indexed read and is not cached: a kept
+    list outlives the end of a grant and a revocation made elsewhere. The
+    DelegationProjector worker mirrors active rows to the graph as DELEGATES edges.
     """
 
-    def __init__(self, cache: Optional[CacheClient] = None) -> None:
+    def __init__(self) -> None:
         super().__init__("delegations")
-        self._cache = cache
 
     @advances_watermark("agent_access")
     async def grant(
@@ -3240,8 +3312,12 @@ class DelegationRepository(BaseRepository):
         ends_at: Optional[str] = None,
         metadata: Optional[dict] = None,
         asserted_by_entity_id: Optional[str] = None,
+        on_behalf_of_entity_id: Optional[str] = None,
+        purpose: Optional[str] = None,
     ) -> dict:
-        record = await self.insert(delegation_id, {
+        return await self.insert(delegation_id, {
+            "on_behalf_of_entity_id": on_behalf_of_entity_id,
+            "purpose": purpose,
             "asserted_by_entity_id": asserted_by_entity_id,
             "delegation_id": delegation_id,
             "tenant_id": tenant_id,
@@ -3254,8 +3330,6 @@ class DelegationRepository(BaseRepository):
             "revoked_by_entity_id": None,
             "metadata": metadata or {},
         })
-        await self._invalidate_cache(grantee_entity_id, tenant_id)
-        return record
 
     @advances_watermark("agent_access")
     async def revoke(
@@ -3266,14 +3340,12 @@ class DelegationRepository(BaseRepository):
             return record
         record["revoked_at"] = utc_now().isoformat()
         record["revoked_by_entity_id"] = revoked_by_entity_id
-        updated = await self.update(delegation_id, record)
-        await self._invalidate_cache(record["grantee_entity_id"], record.get("tenant_id", ""))
-        return updated
+        return await self.update(delegation_id, record)
 
     async def history_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Every delegation recorded for an entity in a tenant, including expired
         and revoked ones, for judging historical actions against the grant that
-        applied at the time. Uncached; the caller evaluates each grant's window."""
+        applied at the time. The caller evaluates each grant's window."""
         filters = {"grantee_entity_id": grantee_entity_id, "tenant_id": tenant_id}
         grants: dict[str, dict] = {}
         offset, page = 0, 200
@@ -3289,25 +3361,10 @@ class DelegationRepository(BaseRepository):
     async def active_for(self, grantee_entity_id: str, tenant_id: str) -> list[dict]:
         """Return every currently-active delegation for an entity scoped to tenant.
 
-        Cached for 60s; invalidated on grant/revoke. The caller iterates and
-        applies scope checks; this repo does no policy interpretation.
+        The caller iterates and applies scope checks; this repo does no policy interpretation.
         """
-        cache_key = f"delegations:active:{tenant_id}:{grantee_entity_id}"
-        if self._cache is not None:
-            cached = await self._cache.get_json(cache_key)
-            if cached is not None:
-                return cached
-
         now = utc_now()
-        active = [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
-
-        if self._cache is not None:
-            await self._cache.set_json(cache_key, active, TTL.SHORT)
-        return active
-
-    async def _invalidate_cache(self, grantee_entity_id: str, tenant_id: str) -> None:
-        if self._cache is not None:
-            await self._cache.delete(f"delegations:active:{tenant_id}:{grantee_entity_id}")
+        return [g for g in await self.history_for(grantee_entity_id, tenant_id) if delegation_in_force(g, now)]
 
 
 class WalletRepository(BaseRepository):
@@ -3346,6 +3403,18 @@ class TransferRepository(BaseRepository):
 
     def __init__(self) -> None:
         super().__init__("transfers")
+
+    async def by_ids(self, tenant_id: str, transfer_ids: Iterable[str]) -> list[dict]:
+        """The named transfers of one tenant, in one read."""
+        wanted = list(dict.fromkeys(transfer_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            return [row for ref in wanted if (row := self._store.get(ref)) and row.get("tenant_id") == tenant_id]
+        await self._ensure_table()
+        rows = await pool.fetch(f"SELECT data FROM {self.table_name} WHERE id = ANY($1::text[]) AND tenant_id = $2", wanted, tenant_id)
+        return [json.loads(row["data"]) for row in rows]
 
     async def record_transfer(
         self,
@@ -4500,6 +4569,21 @@ class FlowTracePathRepository(BaseRepository):
     async def list_by_trace(self, trace_id: str) -> list[dict]:
         return await self.find_many(filters={"trace_id": trace_id}, limit=1000)
 
+    async def list_by_transfers(self, tenant_id: str, transfer_ids: Iterable[str], limit: int = 200) -> list[dict]:
+        """Paths of one tenant, newest first, that hold any of these transfers."""
+        wanted = list(dict.fromkeys(transfer_ids))
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [row for row in self._store.values() if row.get("tenant_id") == tenant_id and set(row.get("path_edges") or ()) & set(wanted)]
+            return sorted(rows, key=lambda row: (str(row.get("created_at") or ""), str(row.get("id"))), reverse=True)[:limit]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            f"SELECT data FROM {self.table_name} WHERE tenant_id = $1 AND data->'path_edges' ?| $2::text[] "
+            "ORDER BY created_at DESC, id DESC LIMIT $3", tenant_id, wanted, limit)
+        return [json.loads(row["data"]) for row in rows]
+
 
 class RiskOverlaySnapshotRepository(BaseRepository):
     def __init__(self) -> None:
@@ -4900,6 +4984,13 @@ class BehaviorRotationRepository(BaseRepository):
         if expected is None:
             return await self.insert_if_absent(self.ROW_ID, record, "platform")
         return await self.replace_if_matches(self.ROW_ID, record, "platform", self._fields(expected))
+
+
+class IncrementalityExperimentRepository(BaseRepository):
+    """Tests with a control group: their design and the counts they gave. Names no person."""
+
+    def __init__(self) -> None:
+        super().__init__("incrementality_experiments")
 
 
 class PropagationRunRepository(BaseRepository):

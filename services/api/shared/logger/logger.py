@@ -111,7 +111,7 @@ def log_event(
 # ---------------------------------------------------------------------------
 
 try:
-    from prometheus_client import Counter, Histogram, CollectorRegistry, generate_latest
+    from prometheus_client import Counter, Gauge, Histogram, CollectorRegistry, generate_latest
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     PROMETHEUS_AVAILABLE = False
@@ -130,6 +130,8 @@ class MetricsCollector:
         self._histograms: dict[str, list[float]] = defaultdict(list)
         self._prom_counters: dict[str, Any] = {}
         self._prom_histograms: dict[str, Any] = {}
+        self._gauges: dict[str, float] = {}
+        self._prom_gauges: dict[str, Any] = {}
         self._prom_registry: Optional[Any] = None
         if PROMETHEUS_AVAILABLE:
             self._prom_registry = CollectorRegistry()
@@ -189,10 +191,24 @@ class MetricsCollector:
         self.observe(name, value_ms, labels)
 
     def gauge(self, name: str, value: float, labels: Optional[dict] = None) -> None:
-        """Record a point-in-time value. Backed by the histogram store so the
-        latest observation is queryable; Prometheus export reuses Histogram to
-        avoid a third metric family."""
-        self.observe(name, value, labels)
+        """Record a point-in-time value, exported under ``name`` itself: a histogram
+        would export only ``name_bucket``/``_sum``/``_count``, and an alert on ``name``
+        would never fire."""
+        self._gauges[self._key(name, labels)] = value
+        if PROMETHEUS_AVAILABLE and self._prom_registry:
+            label_names = tuple(sorted(labels)) if labels else ()
+            key = f"{name}:{','.join(label_names)}"
+            try:
+                if key not in self._prom_gauges:
+                    self._prom_gauges[key] = Gauge(name.replace(".", "_").replace("-", "_"), f"Aether gauge: {name}",
+                                                   label_names, registry=self._prom_registry)
+                gauge = self._prom_gauges[key]
+                (gauge.labels(*(str(labels[k]) for k in label_names)) if labels else gauge).set(value)
+            except Exception:
+                pass  # Prometheus errors never break application logic
+
+    def get_gauge(self, name: str, labels: Optional[dict] = None) -> Optional[float]:
+        return self._gauges.get(self._key(name, labels))
 
     def get_counter(self, name: str, labels: Optional[dict] = None) -> int:
         return self._counters.get(self._key(name, labels), 0)
@@ -200,6 +216,7 @@ class MetricsCollector:
     def snapshot(self) -> dict[str, Any]:
         return {
             "counters": dict(self._counters),
+            "gauges": dict(self._gauges),
             "histograms": {
                 k: {"count": len(v), "avg": sum(v) / len(v) if v else 0}
                 for k, v in self._histograms.items()

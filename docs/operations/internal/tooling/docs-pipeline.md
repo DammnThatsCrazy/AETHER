@@ -30,7 +30,7 @@ source_hashes:
   "scripts/docs_idempotency.py": "sha256:fe8628ef3a9b9d824645a5db062857754d2984b0f3f4d866b571df6232302f17"
   "scripts/docs_schema.json": "sha256:66f1e4236336bb272f649f44edb89da7547ae09be21e678729c49bf548edf6f9"
   "scripts/sync_docs.py": "sha256:5926b4e418067063a721fd8a0a875a114ca0b7ba6d0112d6beab7ee850471e49"
-  "scripts/validate_contracts.py": "sha256:00b5fcb85c2e9c749d647d488784dcd762de9b372f42b9e9f03355e46b5bc096"
+  "scripts/validate_contracts.py": "sha256:9648ddc8c66de8ca401da49edbc261d235c20d7ccc87c4f9ae1e11ed2d2ca9b6"
   "scripts/validate_docs.py": "sha256:6402a54386b9610be8d5acaad9bde294cad4a293a19507309df3a3f05d54b5e9"
   "scripts/validate_frontmatter.py": "sha256:bca720067d28914df95e3b34b78551aec334d1bfc09a085515728fe55900325b"
 ---

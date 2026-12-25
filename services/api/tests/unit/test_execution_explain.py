@@ -141,6 +141,9 @@ class FakeSources:
     async def model_record(self, tenant_id: str, provider: str, model: str, at: datetime) -> dict[str, Any]:
         return {"state": "unknown"}
 
+    async def model_file(self, tenant_id: str, digest: str, at: datetime) -> dict[str, Any]:
+        return {"state": "not_listed"}
+
 
 def _execution(**over: Any) -> dict[str, Any]:
     row = {

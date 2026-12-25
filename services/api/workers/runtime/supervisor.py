@@ -491,6 +491,9 @@ class WorkerSupervisor:
         elif record.pending_since is not None:
             record.pending_since = None
             record.last_success_at = now
+        metrics.gauge("worker_oldest_pending_seconds",
+                      0 if record.pending_since is None else round(now - record.pending_since, 3),
+                      labels={"worker": record.spec.name, "role": record.spec.role or UNATTRIBUTED_ROLE})
 
     @staticmethod
     def _resolve_first_start(record: _WorkerRecord, exc: Optional[BaseException]) -> None:

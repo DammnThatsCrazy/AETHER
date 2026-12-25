@@ -57,23 +57,73 @@ def economic_key(f: AgentFact) -> Optional[tuple[str, str]]:
 def action_keys(facts: Iterable[AgentFact]) -> dict[str, Optional[tuple]]:
     """Event id -> the one economic action the fact reports, or None when nothing correlates it.
 
-    Two deployments can use the same action or object id for different actions, so
-    the key holds the deployment. A fact that omits its deployment belongs to the
-    only one that reported the id; when several did, it stays apart from them all.
+    The last part of a key is where the action happened. It is None when several places used the
+    reference and the fact does not say which it means; such a fact stays apart from them all.
     """
-    keys = {f.event_id: (economic_key(f), f.deployment_id) for f in facts}
-    deployments: dict[tuple, set[str]] = {}
-    for key, deployment in keys.values():
-        if key and deployment:
-            deployments.setdefault(key, set()).add(deployment)
+    facts = list(facts)
+    groups: dict[tuple, list[AgentFact]] = {}
+    for f in facts:
+        if key := economic_key(f):
+            groups.setdefault(key, []).append(f)
+    out: dict[str, Optional[tuple]] = {f.event_id: None for f in facts}
+    for key, group in groups.items():
+        places = _places(group)
+        out.update({f.event_id: (*key, places[f.event_id]) for f in group})
+    return out
 
-    def full(key: Optional[tuple], deployment: Optional[str]) -> Optional[tuple]:
-        if key is None:
-            return None
-        known = deployments.get(key) or set()
-        return (*key, deployment or (next(iter(known)) if len(known) == 1 else None))
 
-    return {event_id: full(*found) for event_id, found in keys.items()}
+def _places(group: list[AgentFact]) -> dict[str, Optional[tuple]]:
+    """Which of the actions that share one reference each fact reports.
+
+    Two deployments can use the same reference for different actions, and so can two runs of one
+    deployment. Two different objects are two actions. Two runs are two actions too, unless both name
+    the same object or one run started the other.
+    """
+    named = {f.deployment_id for f in group if f.deployment_id}
+    only = next(iter(named)) if len(named) == 1 else None
+    parts: dict[Optional[str], list[AgentFact]] = {}
+    for f in group:
+        parts.setdefault(f.deployment_id or only, []).append(f)
+    out: dict[str, Optional[tuple]] = {}
+    for deployment, part in parts.items():
+        if deployment is None and named:
+            out.update({f.event_id: None for f in part})
+            continue
+        run_of = _first_runs(part)
+        object_of = {f.event_id: f"{f.object_type}:{f.object_id}" for f in part if f.object_type and f.object_id}
+        objects: dict[Optional[str], set[str]] = {}
+        for f in part:
+            objects.setdefault(run_of.get(f.run_id), set()).update({object_of.get(f.event_id)} - {None})
+        actions: dict[str, Optional[tuple]] = {}
+        for f in part:
+            if f.event_id in object_of:
+                actions[f.event_id] = ("object", object_of[f.event_id])
+            elif f.run_id and len(objects[run_of[f.run_id]]) < 2:
+                [found] = objects[run_of[f.run_id]] or [None]
+                actions[f.event_id] = ("object", found) if found else ("run", run_of[f.run_id])
+        known = set(actions.values())
+        for f in part:
+            if f.event_id in actions:
+                place = actions[f.event_id]
+            elif not f.run_id and len(known) < 2:
+                place = next(iter(known), ("run", None))
+            else:
+                place = None
+            out[f.event_id] = (deployment, *place) if place else None
+    return out
+
+
+def _first_runs(facts: list[AgentFact]) -> dict[Optional[str], str]:
+    """Each run -> the first run of the chain it was started in, as far as these facts tell."""
+    parent = {f.run_id: f.parent_run_id for f in facts if f.run_id and f.parent_run_id}
+    out = {}
+    for run in {f.run_id for f in facts if f.run_id}:
+        top, seen = run, {run}
+        while (above := parent.get(top)) and above not in seen:
+            seen.add(above)
+            top = above
+        out[run] = top
+    return out
 
 
 def _agrees(a: Optional[str], b: Optional[str]) -> bool:

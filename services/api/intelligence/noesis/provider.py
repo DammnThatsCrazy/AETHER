@@ -218,6 +218,7 @@ class AnthropicNoesisPlanProvider:
                     input_tokens=result.get("input_tokens"),
                     output_tokens=result.get("output_tokens"),
                     latency_ms=latency_ms, retry_count=attempt - 1,
+                    answer=result.get("answer"),
                 )
                 return plan
             except asyncio.TimeoutError:
@@ -270,6 +271,7 @@ class AnthropicNoesisPlanProvider:
             "tokens_used": tokens_used,
             "input_tokens": resp.usage.input_tokens,
             "output_tokens": resp.usage.output_tokens,
+            "answer": resp,
         }
 
 
@@ -347,6 +349,7 @@ class OpenAINoesisPlanProvider:
                     input_tokens=result.get("input_tokens"),
                     output_tokens=result.get("output_tokens"),
                     latency_ms=latency_ms, retry_count=attempt - 1,
+                    answer=result.get("answer"),
                 )
                 return plan
             except asyncio.TimeoutError:
@@ -401,6 +404,7 @@ class OpenAINoesisPlanProvider:
             "tokens_used": tokens_used,
             "input_tokens": resp.usage.input_tokens,
             "output_tokens": resp.usage.output_tokens,
+            "answer": resp,
         }
 
 

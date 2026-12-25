@@ -15,7 +15,10 @@ import hmac
 import io
 import os
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Iterable, Optional
+
+from shared.temporal.instant import coerce_utc_lenient
 
 from .agenc import AgencError, SourceBatch, Verifier, check_solana_transfer, corroborate, normalize_task, owned
 from .assess import assess_scope, evaluate, handling_time
@@ -34,6 +37,7 @@ from .contracts import (
     sha256_digest,
 )
 from .durable import case_history, cost_per_durable_resolution, durable_acceptance
+from .outcomes import DIMENSIONS, by_group
 from .packet import build_packet
 from .scorecard import scorecard
 from .store import (
@@ -53,7 +57,7 @@ from .store import (
 
 USAGE_EVENT = "work_evidence_case"
 # Fixed once an attempt is recorded: a replay that changes one is a conflict, not a retry.
-IMMUTABLE_ATTEMPT_FIELDS = ("agent_ref", "case_revision", "grant_id", "deployment_ref", "task_ref", "trace_id")
+IMMUTABLE_ATTEMPT_FIELDS = ("agent_ref", "case_revision", "grant_id", "deployment_ref", "task_ref", "trace_id", "harness", "model")
 DEFAULT_MONTHLY_CASES = 500
 
 
@@ -93,10 +97,24 @@ async def ledger_record(tenant_id: str, commerce_order_ref: str) -> Optional[dic
     return await CommerceOrderPaymentLedger().get(tenant_id, commerce_order_ref)
 
 
-async def correlation_chain(tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+async def ledger_record_at(tenant_id: str, commerce_order_ref: str, as_of: str) -> Optional[dict[str, Any]]:
+    """The order as the ledger knew it then: without what it first saw later."""
+    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+
+    return await CommerceOrderPaymentLedger().get_as_of(tenant_id, commerce_order_ref, as_of)
+
+
+async def correlation_chains(tenant_id: str, task_refs: list[str]) -> dict[str, Optional[dict[str, Any]]]:
     from actions.agent_correlation.service import CorrelationService
 
-    return await CorrelationService(keyring=None).chain_for_task(tenant_id, task_ref)
+    return await CorrelationService(keyring=None).chains_for_tasks(tenant_id, task_refs)
+
+
+def campaign_repositories() -> Any:
+    from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
+    from journeys.measurement.repositories.conversion_repo import ConversionRepository
+
+    return SimpleNamespace(conversions=ConversionRepository(), runs=AttributionRunRepository())
 
 
 def _month(at: Optional[datetime] = None) -> str:
@@ -106,13 +124,14 @@ def _month(at: Optional[datetime] = None) -> str:
 class WorkEvidenceService:
     def __init__(self, *,
                  ledger: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record,
-                 chain: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = correlation_chain,
+                 ledger_at: Callable[[str, str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record_at,
+                 chains: Callable[[str, list[str]], Awaitable[dict[str, Optional[dict[str, Any]]]]] = correlation_chains,
                  entitled: Callable[[str], Awaitable[bool]] = is_entitled,
                  meter: Callable[[str, str, dict[str, Any]], Awaitable[None]] = record_usage,
                  allowance: Optional[int] = None,
                  verify: Optional[Verifier] = check_solana_transfer) -> None:
-        self.ledger, self.chain, self.entitled, self.meter = ledger, chain, entitled, meter
-        self.verify = verify
+        self.ledger, self.chains, self.entitled, self.meter = ledger, chains, entitled, meter
+        self.verify, self.ledger_at = verify, ledger_at
         self.marketplace = MarketplaceTaskRepository()
         self.allowance = monthly_allowance() if allowance is None else allowance
         self.cases, self.grants, self.attempts = CaseRepository(), GrantRepository(), AttemptRepository()
@@ -309,9 +328,8 @@ class WorkEvidenceService:
         ledger = await self.ledger(tenant_id, case.commerce_order_ref)
         # Provenance is per attempt: each is judged against its own task's correlation chain,
         # so one attempt's observed work can neither lend nor withdraw another's provenance.
-        chains: dict[str, Any] = {}
-        for ref in {a["task_ref"] for a in rows["attempts"] if a.get("task_ref")}:
-            chains[ref] = await self.chain(tenant_id, ref)
+        refs = sorted({a["task_ref"] for a in rows["attempts"] if a.get("task_ref")})
+        chains = await self.chains(tenant_id, refs) if refs else {}
         packets = {ref: build_packet(case, ledger, chain=c) for ref, c in chains.items()}
         unlinked = build_packet(case, ledger, chain=None)
         # The case view follows its latest attempt on the current revision, the same attempt the
@@ -488,6 +506,76 @@ class WorkEvidenceService:
             "durable": kept,
             "cost_per_durable_resolution": cost_per_durable_resolution(
                 kept, [cost for cost in costs if parse_time(cost["at"], "cost at") <= known])}
+
+    async def outcomes(self, tenant_id: str, *, by: str, campaign_id: Optional[str] = None, since: Optional[str] = None,
+                       until: Optional[str] = None, as_of: Optional[str] = None) -> dict[str, Any]:
+        """Agent cases by harness, model, agent or campaign, or those about one campaign's orders."""
+        if by not in DIMENSIONS:
+            raise Refused("unknown_grouping", {"by": by, "allowed": list(DIMENSIONS)})
+        now = datetime.now(timezone.utc)
+        known = min(parse_time(as_of, "as_of"), now) if as_of else now
+        start = parse_time(since, "since") if since else None
+        end = parse_time(until, "until") if until else None
+        cases = [r for r in await self.cases.list_all(tenant_id) if r.get("cohort", "agent") == "agent"
+                 and (start is None or parse_time(r["opened_at"], "opened_at") >= start)
+                 and (end is None or parse_time(r["opened_at"], "opened_at") < end)
+                 and parse_time(r["opened_at"], "opened_at") <= known]
+        refs = sorted({r["commerce_order_ref"] for r in cases})
+        orders = {ref: row for ref in refs if (row := await (
+            self.ledger_at(tenant_id, ref, known.isoformat()) if as_of else self.ledger(tenant_id, ref)))}
+        credited: dict[str, set[str]] = {}
+        if by == "campaign" or campaign_id:
+            credited = await self._campaigns_of(tenant_id, orders)
+        if campaign_id:
+            cases = [r for r in cases if campaign_id in credited.get(r["commerce_order_ref"], ())]
+        ids = {r["case_id"] for r in cases}
+        attempts = [a for a in await self.attempts.list_all(tenant_id)
+                    if a["case_id"] in ids and parse_time(a["started_at"], "started_at") <= known]
+        values: dict[str, set[Optional[str]]] = {case_id: set() for case_id in ids}
+        if by == "campaign":
+            values = {r["case_id"]: credited.get(r["commerce_order_ref"], set()) for r in cases}
+        else:
+            used = await self._models_of_runs(tenant_id, known if as_of else None) if by == "model" and any(not a.get("model") for a in attempts) else {}
+            for a in attempts:
+                named = a["agent_ref"] if by == "agent" else a.get(by)
+                values[a["case_id"]] |= {named} if named else used.get(a.get("task_ref")) or used.get(a.get("trace_id")) or {None}
+        verdicts = [v for v in await self.verdicts.list_all(tenant_id) if v.get("attempt_id")]
+        history = case_history(await self.events.list_all(tenant_id), verdicts, {a["attempt_id"]: a["case_id"] for a in attempts}, as_of=known)
+        kept = durable_acceptance({r["case_id"]: r["opened_at"] for r in cases}, history, as_of=known)
+        costs = [c for c in await self.costs.list_all(tenant_id) if parse_time(c["at"], "cost at") <= known]
+        found = by_group(cases, values, kept, costs, orders)
+        shared = sum(len(credited.get(r["commerce_order_ref"], ())) > 1 for r in cases)
+        return {"by": by, "as_of": kept["as_of"], "campaign_id": campaign_id,
+                "shared_with_other_campaigns": shared if credited or campaign_id else None, **found}
+
+    async def _campaigns_of(self, tenant_id: str, orders: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
+        """Order reference → campaigns with an active credit. The shop and its own order number must both match."""
+        ref_of = {(o["provider"], o["providerOrderId"]): ref for ref, row in orders.items()
+                  if (o := row.get("order")) and o.get("provider") and o.get("providerOrderId")}
+        if not ref_of:
+            return {}
+        repos = campaign_repositories()
+        conversions = await repos.conversions.list_by_orders(tenant_id, sorted({number for _, number in ref_of}))
+        order_of = {str(c["conversion_id"]): ref for c in conversions
+                    if (ref := ref_of.get((str(c.get("conversion_source") or "").lower(), str(c.get("order_id")))))}
+        found: dict[str, set[str]] = {}
+        for credit in await repos.runs.list_active_credits_for_conversions(tenant_id, sorted(order_of)):
+            if credit.get("campaign_id"):
+                found.setdefault(order_of[str(credit["conversion_id"])], set()).add(str(credit["campaign_id"]))
+        return found
+
+    async def _models_of_runs(self, tenant_id: str, known: Optional[datetime] = None) -> dict[Optional[str], set[Optional[str]]]:
+        """The models that each recorded run used, for attempts that name none themselves; with ``known``, by then."""
+        from value.economic import ai_aggregation
+
+        found: dict[Optional[str], set[Optional[str]]] = {}
+        for fact in await ai_aggregation.list_facts(tenant_id):
+            seen = coerce_utc_lenient(fact.get("observed_at")) if known else None
+            if known and (seen is None or seen > known):
+                continue
+            if fact.get("workflow_run_id") and fact.get("model"):
+                found.setdefault(str(fact["workflow_run_id"]), set()).add(str(fact["model"]))
+        return found
 
     async def _live_reviews(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
         """Verdicts per attempt as recorded now: a review that arrives after evaluation still counts."""

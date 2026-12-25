@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => ({
   notificationChannelsGetConfig: vi.fn(),
   notificationChannelsUpdateConfig: vi.fn(),
   propagationListRuns: vi.fn(),
+  experimentsFinished: vi.fn(),
   venueLinksList: vi.fn(),
 }));
 
@@ -125,6 +126,7 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
       updateConfig: mocks.notificationChannelsUpdateConfig,
     },
     propagation: { listRuns: mocks.propagationListRuns },
+    experiments: { finished: mocks.experimentsFinished },
     venueLinks: { list: mocks.venueLinksList },
   },
 }));
@@ -837,8 +839,8 @@ const cases: RouteStateCase[] = [
     route: '/derivatives/propagation',
     Page: PropagationPage,
     // This page reads through the shared query cache; start each case cold.
-    empty: () => { queryCache.clear(); mocks.propagationListRuns.mockResolvedValue({ items: [] }); },
-    fail: () => { queryCache.clear(); mocks.propagationListRuns.mockRejectedValue(new Error('propagation offline')); },
+    empty: () => { queryCache.clear(); mocks.propagationListRuns.mockResolvedValue({ items: [] }); mocks.experimentsFinished.mockResolvedValue([]); },
+    fail: () => { queryCache.clear(); mocks.propagationListRuns.mockRejectedValue(new Error('propagation offline')); mocks.experimentsFinished.mockRejectedValue(new Error('propagation offline')); },
     emptyText: 'No saved runs',
     errorText: 'Propagation is unavailable',
   },

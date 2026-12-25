@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from actions.agent_attribution.timeline import TASK_OBSERVATION_PREFIX, wallet_ref
 
@@ -132,21 +132,11 @@ class GovernedTimelineReads:
         }
 
     async def tasks_for_agent_refs(
-        self, tenant_id: str, agent_refs: set[str], limit: int
+        self, tenant_id: str, agent_refs: set[str], limit: int, *,
+        mine: Optional[set[str]] = None, others: Iterable[str] = (),
     ) -> tuple[list[dict[str, Any]], bool]:
-        found: list[dict[str, Any]] = []
-        truncated = False
-        for ref in sorted(agent_refs):
-            rows = await self._task_repo().find_many(
-                filters={"tenant_id": tenant_id, "agent_ref": ref}, limit=limit + 1,
-            )
-            rows = [r for r in rows or [] if isinstance(r, dict) and r.get("tenant_id") == tenant_id]
-            truncated |= len(rows) > limit
-            found.extend(rows[:limit])
-        if len(found) > limit:
-            truncated = True
-            found = sorted(found, key=lambda t: str(t.get("issued_at") or ""), reverse=True)[:limit]
-        return found, truncated
+        rows, truncated = await self._task_repo().for_agents(tenant_id, agent_refs, limit=limit, mine=mine, others=others)
+        return [r for r in rows if isinstance(r, dict) and r.get("tenant_id") == tenant_id], truncated
 
     async def grants_for_agent(self, tenant_id: str, agent_refs: set[str]) -> Optional[list[dict[str, Any]]]:
         from actions.agent_lineage.service import with_grant_maker
@@ -159,18 +149,17 @@ class GovernedTimelineReads:
         except Exception:  # noqa: BLE001 - unreadable grants are unknown, not "no grants"
             return None
 
-    async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+    async def chains_for_tasks(self, tenant_id: str, task_refs: list[str]) -> dict[str, Optional[dict[str, Any]]]:
         try:
-            return await self._correlation_service().chain_for_task(tenant_id, task_ref)
-        except Exception:  # noqa: BLE001 - reported by the builder as an unavailable chain
-            return None
+            return await self._correlation_service().chains_for_tasks(tenant_id, task_refs)
+        except Exception:  # noqa: BLE001 - reported by the builder as unavailable chains
+            return dict.fromkeys(task_refs)
 
-    async def tasks_proving_record(self, tenant_id: str, observation_id: str) -> Optional[set[str]]:
-        chain = await self._correlation_service().chain_for_observation(tenant_id, observation_id)
-        if chain is None or chain.get("truncated"):
-            return None
-        return {str(n["observation_id"])[len(TASK_OBSERVATION_PREFIX):] for n in chain["observations"]
-                if str(n["observation_id"]).startswith(TASK_OBSERVATION_PREFIX)}
+    async def tasks_proving_records(self, tenant_id: str, observation_ids: list[str]) -> dict[str, Optional[set[str]]]:
+        chains = await self._correlation_service().chains_for_observations(tenant_id, observation_ids)
+        return {each: None if chain is None or chain.get("truncated") else {
+            str(n["observation_id"])[len(TASK_OBSERVATION_PREFIX):] for n in chain["observations"]
+            if str(n["observation_id"]).startswith(TASK_OBSERVATION_PREFIX)} for each, chain in chains.items()}
 
     async def proven_wallets(self, tenant_id: str, principal_entity_id: str) -> Optional[set[str]]:
         """Wallets the person proved control of by signature.

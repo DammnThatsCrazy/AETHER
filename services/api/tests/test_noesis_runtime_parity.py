@@ -185,7 +185,7 @@ async def test_anthropic_call_api_returns_legacy_dict_shape(monkeypatch):
     monkeypatch.setattr(provider_module, "AnthropicModelProvider", fake)
 
     result = await provider._call_api("user message")
-    assert set(result.keys()) == {"text", "tokens_used", "input_tokens", "output_tokens"}
+    assert set(result.keys()) == {"text", "tokens_used", "input_tokens", "output_tokens", "answer"}
     assert result["text"] == resp.content
     assert result["tokens_used"] == 15
     assert result["input_tokens"] == 10
@@ -268,7 +268,7 @@ async def test_openai_call_api_returns_legacy_dict_shape(monkeypatch):
     monkeypatch.setattr(provider_module, "OpenAIModelProvider", fake)
 
     result = await provider._call_api("user message")
-    assert set(result.keys()) == {"text", "tokens_used", "input_tokens", "output_tokens"}
+    assert set(result.keys()) == {"text", "tokens_used", "input_tokens", "output_tokens", "answer"}
     assert result["text"] == resp.content
     assert result["tokens_used"] == 27
     assert result["input_tokens"] == 20

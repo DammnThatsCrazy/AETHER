@@ -238,7 +238,7 @@ async def test_anthropic_success_maps_response(monkeypatch):
     assert resp.model == "claude-test"
     assert resp.provider == ModelProvider.ANTHROPIC
     assert resp.usage == TokenUsage(input_tokens=10, output_tokens=20, total_tokens=30)
-    assert resp.finish_reason == "stop"
+    assert resp.finish_reason is None  # the reply did not say why it ended
     assert resp.raw == {}
     assert resp.latency_ms >= 0
 
@@ -394,7 +394,7 @@ async def test_openai_success_maps_response(monkeypatch):
     assert resp.model == "claude-test"
     assert resp.provider == ModelProvider.OPENAI
     assert resp.usage == TokenUsage(input_tokens=5, output_tokens=7, total_tokens=12)
-    assert resp.finish_reason == "stop"
+    assert resp.finish_reason is None  # the reply did not say why it ended
     assert resp.raw == {}
     assert resp.latency_ms >= 0
 

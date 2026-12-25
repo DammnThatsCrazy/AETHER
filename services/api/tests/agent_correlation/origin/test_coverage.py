@@ -137,3 +137,80 @@ async def test_records_that_were_not_all_read_are_unknown_not_missing(service, k
     monkeypatch.setattr(coverage_mod, "MAX_SCAN", 10)
     out = await _reporting(tenant_id)
     assert (out["state"], out["records_complete"]) == ("reporting", True)
+
+
+# ── What providers say happened, and the check that nobody has to ask for ─────────
+
+
+async def _provider(service, tenant_id, name, at, *, role="system_of_record", provider="stripe"):
+    from shared.integration_contracts.correlation import CorrelationObservation
+
+    await service.observations.save(CorrelationObservation(
+        tenant_id=tenant_id, observation_id=name, source_role=role, occurred_at=at,
+        provider_family=provider), provider=provider, kind="payment")
+
+
+async def test_what_providers_recorded_is_counted_by_itself(service, tenant_id):
+    for n, (at, role, provider) in enumerate([
+            ("2026-12-18T10:00:00Z", "system_of_record", "stripe"), ("2026-12-18T11:00:00Z", "system_of_record", "shopify"),
+            ("2026-12-18T12:00:00Z", "system_of_record", "stripe"), ("2026-12-18T12:00:00Z", "agent_runtime", "openai"),
+            ("2026-12-01T12:00:00Z", "system_of_record", "stripe")]):
+        await _provider(service, tenant_id, f"o{n}", at, role=role, provider=provider)
+    await _provider(service, tenant_id + "x", "other", "2026-12-18T10:00:00Z")
+    out = await _reporting(tenant_id)
+    assert out["provider_outcomes"] == {"count": 3, "by_provider": {"shopify": 1, "stripe": 2}, "complete": True}
+    # Something did happen, so this is not a quiet workspace; whether an agent did it is not known.
+    assert out["state"] == "outcomes_only" and "cannot tell" in out["next_step"]
+
+
+async def test_requests_runs_and_results_are_counted_apart(service, keyring, tenant_id):
+    await put(service, keyring, tenant_id, rec("run", "run-1", root_task="ctk_rootrootrootroot", child_task="c1"))
+    for name, request in (("a1", "r1"), ("a2", "r1"), ("a3", "r2")):   # one request was tried twice
+        await put(service, keyring, tenant_id, rec("application_entry", name, request_id=request))
+    out = await _reporting(tenant_id)
+    assert (out["attempts"], out["unique_requests"], out["active_runs"], out["origin_records"]) == (3, 2, 1, 4)
+
+
+async def test_outcomes_that_could_not_be_read_are_unknown(tenant_id, monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise ConnectionError("store")
+
+    monkeypatch.setattr(coverage_mod, "_provider_outcomes", fail)
+    out = await _reporting(tenant_id)
+    assert out["provider_outcomes"] == {"count": None, "by_provider": {}, "complete": False} and out["state"] == "unknown"
+
+
+async def test_workspaces_whose_reports_stopped_are_found_without_anybody_asking(service, keyring, tenant_id, monkeypatch):
+    sent = {}
+    name = "agent_origin_workspaces_not_reporting"
+    monkeypatch.setattr(coverage_mod.metrics, "gauge", lambda gauge, value, labels=None: sent.update(
+        {(gauge, *(labels or {}).values()): value} if gauge == name else {}))
+    silent, stopped, quiet = tenant_id, tenant_id + "-b", tenant_id + "-c"
+    await _work(silent, "t1", "2026-12-19T10:00:00Z")
+    await put(service, keyring, stopped, rec("initiation", "i1", occurred_at="2026-12-18T01:00:00Z"))
+    await _work(stopped, "t2", "2026-12-19T12:00:00Z")
+    found = await coverage_mod.check_reporting([silent, stopped, quiet], now=END)
+    assert found == {"silent": 1, "stopped": 1, "unknown": 0}
+    assert sent == {(name, "silent"): 1, (name, "stopped"): 1, (name, "unknown"): 0}
+    assert (await coverage_mod.check_reporting([quiet], now=END))["silent"] == 0 and sent[(name, "silent")] == 0
+
+
+async def test_the_repair_worker_checks_every_workspace_with_a_registered_agent(monkeypatch):
+    from types import SimpleNamespace
+
+    from actions.agent import deployments
+    from actions.agent_correlation import repair
+
+    asked = []
+
+    async def deployed():
+        return [{"tenant_id": "b"}, {"tenant_id": "a"}, {"tenant_id": "b"}, {}]
+
+    async def check(tenants, **_kwargs):
+        asked.extend(tenants)
+        return {}
+
+    monkeypatch.setattr(deployments, "get_deployment_repository", lambda: SimpleNamespace(list_all=deployed))
+    monkeypatch.setattr(coverage_mod, "check_reporting", check)
+    await repair.check_origins()
+    assert asked == ["a", "b"]

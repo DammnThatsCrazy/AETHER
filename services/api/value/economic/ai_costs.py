@@ -24,6 +24,7 @@ float wire/JSON shape is produced only by the Pydantic ``@field_serializer`` on
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Optional
@@ -55,6 +56,10 @@ class CostSelection:
     pricing_version: Optional[str]
     currency: str
     currency_mismatch: bool = False
+
+
+#: What a provider puts after a model's name to say which day's version it is: 20251001, 2025-10-01, 0613 or 05-06.
+_DATED = re.compile(r"(20\d{2}-?)?(0[1-9]|1[0-2])-?(0[1-9]|[12]\d|3[01])")
 
 
 def calculate_card_cost(observed: AIInvocationObserved, card: AIPriceCard) -> Optional[float]:
@@ -103,13 +108,21 @@ async def select_cost(
     currency_mismatch = False
     card = None
     try:
-        card = await registry.get_active_card(
-            observed.provider,
-            observed.model,
-            region=observed.region,
-            at=observed.observed_at,
-            tenant_id=observed.tenant_id,
-        )
+        names = [observed.model]
+        # A provider answers with a dated name ("x-20251001") for the listed one ("x"). Another
+        # model altogether is never priced as the one that was asked for.
+        # Any other ending ("x-mini") is another model too.
+        asked = observed.requested_model
+        if asked and observed.model.startswith(f"{asked}-") and _DATED.fullmatch(observed.model[len(asked) + 1:]):
+            names.append(asked)
+        for name in names:
+            card = card or await registry.get_active_card(
+                observed.provider,
+                name,
+                region=observed.region,
+                at=observed.observed_at,
+                tenant_id=observed.tenant_id,
+            )
     except Exception:
         card = None
 

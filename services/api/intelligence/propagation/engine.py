@@ -45,7 +45,7 @@ import hashlib
 import json
 import statistics
 from collections import defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -419,6 +419,21 @@ def _episode(
     )
 
 
+@dataclass
+class EpisodeCache:
+    """Episodes of an earlier run and what each was worked out from. An episode whose inputs did not
+    change is taken over; the rest are worked out again. Afterwards ``inputs`` are this run's."""
+
+    inputs: dict[str, str] = field(default_factory=dict)
+    episodes: dict[str, DiffusionEpisode] = field(default_factory=dict)
+    reused: int = 0
+    computed: int = 0
+
+
+def episode_key(instrument_key: str, side: str) -> str:
+    return json.dumps([instrument_key, side])
+
+
 def compute_propagation(
     query: PropagationQuery,
     adoptions: Iterable[AdoptionEvent],
@@ -427,6 +442,7 @@ def compute_propagation(
     *,
     computed_at: Optional[str] = None,
     limitations: Iterable[str] = (),
+    cache: Optional[EpisodeCache] = None,
 ) -> PropagationRun:
     """Run the propagation computation for one tenant. Pure and deterministic."""
     start, end = _parse(query.window_start), _parse(query.window_end)
@@ -470,11 +486,33 @@ def compute_propagation(
             in_an_untimed_exposure |= {exposure.from_subject, exposure.to_subject}
         elif observed <= end and (valid_to is None or valid_to > start):
             in_an_exposure |= {exposure.from_subject, exposure.to_subject}
-    episodes = [
-        _episode(query, instrument, side, members, by_pair, by_from, population_set,
-                 in_an_exposure, in_an_untimed_exposure)
-        for (instrument, side), members in sorted(groups.items())
-    ]
+    base = _digest([asdict(query), ALGORITHM_VERSION, sorted(population_set)])
+    touching: dict[str, dict[str, str]] = defaultdict(dict)
+    if cache is not None:
+        for i, exposure in enumerate(scoped):
+            digest = _digest(asdict(exposure))
+            touching[exposure.from_subject][f"{i:09d}"] = touching[exposure.to_subject][f"{i:09d}"] = digest
+
+    def worked_out(instrument: str, side: str, members: list[AdoptionEvent]) -> DiffusionEpisode:
+        def fresh() -> DiffusionEpisode:
+            return _episode(query, instrument, side, members, by_pair, by_from, population_set,
+                            in_an_exposure, in_an_untimed_exposure)
+
+        if cache is None:
+            return fresh()
+        # All an episode reads: its members, the exposures that touch one of them, and the population.
+        near = {at: digest for a in members for at, digest in touching[a.subject_id].items()}
+        inputs = _digest([base, sorted((asdict(a) for a in members), key=lambda a: a["subject_id"]), sorted(near.values())])
+        key = episode_key(instrument, side)
+        kept = cache.episodes.get(key) if cache.inputs.get(key) == inputs else None
+        now[key] = inputs
+        cache.reused, cache.computed = cache.reused + (kept is not None), cache.computed + (kept is None)
+        return kept or fresh()
+
+    now: dict[str, str] = {}
+    episodes = [worked_out(instrument, side, members) for (instrument, side), members in sorted(groups.items())]
+    if cache is not None:
+        cache.inputs = now
     input_digest = _digest({
         "adoptions": sorted((asdict(a) for a in first.values()), key=lambda d: (d["subject_id"], d["instrument_key"])),
         "exposures": [asdict(e) for e in scoped],
@@ -534,4 +572,4 @@ def subject_summary(run: PropagationRun, subject_id: str) -> dict[str, Any]:
     }
 
 
-__all__ = ["LIMITATIONS", "compute_propagation", "subject_summary"]
+__all__ = ["LIMITATIONS", "EpisodeCache", "compute_propagation", "episode_key", "subject_summary"]

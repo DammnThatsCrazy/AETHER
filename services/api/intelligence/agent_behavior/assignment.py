@@ -56,6 +56,22 @@ def _grant(group: list[AgentFact], by_id: dict[str, dict[str, Any]]) -> dict[str
     return {"state": next(state for state in _WORST if state in states), "ref": refs.pop(), "evidence": evidence}
 
 
+def _grant_terms(group: list[AgentFact], by_id: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Whom the person gave the grant for, and what for. Both are the grantor's own words, so they are declared,
+    and neither says who the person is. Grants that say different things name nobody."""
+    applied = [(f, g) for f in group if (g := by_id.get(f.delegation_id or "")) and _grant_state(f, g) == APPLIED]
+    terms = {}
+    for name, key in (("represented", "on_behalf_of_entity_id"), ("purpose", "purpose")):
+        said = {g.get(key) or None for _, g in applied}
+        if len(said) == 1 and None not in said:
+            claim = c.Claim(said.pop(), c.DECLARED, tuple(f.event_id for f, _ in applied))
+        else:
+            claim = c.unknown("no grant that applied then was cited" if not applied else
+                              "the cited grant does not say" if said == {None} else "the cited grants say different things")
+        terms[name] = claim.to_dict()
+    return terms
+
+
 def decision_assignment(group: Iterable[AgentFact], facts: Iterable[AgentFact],
                         grants: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
     """``state``: ``bound``, ``ambiguous`` or ``unassigned``. ``group``: the decision's facts, out of ``facts``."""
@@ -68,12 +84,12 @@ def decision_assignment(group: Iterable[AgentFact], facts: Iterable[AgentFact],
         tasks = [f for f in group if f.task_ref]
         people = _named((f for f in sorted(facts, key=fact_order) if f.event_id not in own and f.task_ref
                          and any(f.task_ref == g.task_ref and links.same_work(f, g) for g in tasks)), by_id)
-    grant = _grant(group, by_id)
+    grant = {"grant": _grant(group, by_id), **_grant_terms(group, by_id)}
     if len(people) > 1:
         person = {**c.unknown("the facts name more than one person").to_dict(), "evidence": _evidence(people)}
-        return {"state": "ambiguous", "person": person, "grant": grant}
+        return {"state": "ambiguous", "person": person, **grant}
     if not people:
-        return {"state": "unassigned", "person": c.unknown("no fact of this work names a person").to_dict(), "grant": grant}
+        return {"state": "unassigned", "person": c.unknown("no fact of this work names a person").to_dict(), **grant}
     [(ref, bases)] = people.items()
     basis = c.DERIVED if on_task else c.RESOLVED if c.RESOLVED in bases else c.DECLARED
-    return {"state": "bound", "person": c.Claim(ref, basis, tuple(_evidence(people))).to_dict(), "grant": grant}
+    return {"state": "bound", "person": c.Claim(ref, basis, tuple(_evidence(people))).to_dict(), **grant}

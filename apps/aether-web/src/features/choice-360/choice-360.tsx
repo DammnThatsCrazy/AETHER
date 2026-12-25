@@ -12,7 +12,7 @@ import {
 import { Fingerprint, Timeline } from './timeline';
 import {
   PEOPLE_NAMES, askedBy, choiceWords, differences, evidenceWords, factRows, gapWords, headline, kindWords, known, laterWords, noJourneyWords, outcome,
-  grantWords, permissionWords, reasonWords, resultWords, selectionWords, shapeWords,
+  grantTerms, grantWords, permissionWords, reasonWords, resultWords, selectionWords, shapeWords,
 } from './words';
 
 interface Choice360Props extends DecisionAddress {
@@ -232,6 +232,7 @@ export function Explained({ decision, cut, group }: { readonly decision: Explain
         <section>
           <h3 className="font-medium text-text-primary">Permission</h3>
           <p className="text-text-secondary">{grantWords(decision)}</p>
+          {grantTerms(decision).map(line => <p key={line} className="break-words text-text-secondary">{line}</p>)}
         </section>
       )}
       {decision.permission && (

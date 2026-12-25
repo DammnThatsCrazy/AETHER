@@ -1183,6 +1183,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "agent-work",
+      "aether_route": "/agent-work",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Agent work lookup reads agent execution facts and delegation records by exact reference; it is not projected into the tenant graph and has no tenant-mirror store reader, so it is not a byte-parity Tenant Mirror surface (same class as /executions/:actionId). Operators read it through the same agent:manage API, audited as agents.work.read for the CLI and MCP",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "executions-actionId",
       "aether_route": "/executions/:actionId",
       "tenant_parity_required": false,

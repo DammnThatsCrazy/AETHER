@@ -136,6 +136,9 @@ async def ingest_social_records(
             properties.setdefault("observed_at", record.occurred_at)
         event_type = SOCIAL_RECORD_EVENT_TYPES[record.kind]
         event_id = f"social:{body.platform}:{record.kind}:{record.provider_record_id}"
+        if record.kind == "content" and (version := fields.get("deleted_at") or fields.get("edited_at")):
+            # An edit or a deletion is a new fact about the same post. Under the first one's ID it would be dropped.
+            event_id += f":{'deleted' if fields.get('deleted_at') else 'edited'}:{version}"
         if record.kind == "connection":
             connections.append({"event_id": event_id, "fields": fields, "occurred_at": record.occurred_at})
         normalized = {

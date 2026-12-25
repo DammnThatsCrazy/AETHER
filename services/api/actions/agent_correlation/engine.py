@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import timedelta
+from shared.agents.pause import paused
 from typing import Any, Optional
 
 from actions.agent_correlation.projection import GraphProjector
@@ -143,6 +144,8 @@ class CorrelationEngine:
 
     async def finish(self, obs: CorrelationObservation, result: "IngestResult") -> None:
         """Index and join a stored observation, then mark it done. Safe to repeat."""
+        if paused("resolution"):  # the repair pass joins it afterwards
+            return
         await self._correlate(obs, result)
         await self._observations.mark_correlated(obs.tenant_id, obs.observation_id)
 

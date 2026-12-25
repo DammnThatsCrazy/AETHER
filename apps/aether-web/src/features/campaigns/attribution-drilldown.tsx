@@ -113,7 +113,7 @@ export function ConversionExplanation({ campaignId, conversionId, model }: {
   model: string;
 }) {
   const { data, loading, error } = useConversionExplanation(campaignId, conversionId, { model });
-  const graphHref = `/graph?overlay=campaign&campaign=${encodeURIComponent(campaignId)}&conversion=${encodeURIComponent(conversionId)}`;
+  const graphHref = `/graph?overlay=campaign&campaign=${encodeURIComponent(campaignId)}&conversion=${encodeURIComponent(conversionId)}&attribution_model=${encodeURIComponent(model)}`;
   const d = rec(data);
   const conversion = rec(d.conversion);
   const amounts = d.conversion && conversion.money ? rec(conversion.money) : null;
@@ -164,7 +164,8 @@ export function ConversionExplanation({ campaignId, conversionId, model }: {
                   >
                     <td>{str(c.campaign_id)}{c.this_campaign === true ? ' (this campaign)' : ''}</td>
                     <td>{str(c.channel)}</td>
-                    <td className="font-mono">{str(c.touchpoint_id)}</td>
+                    <td className="font-mono">{c.touchpoint_id
+                      ? <Link className="underline" to={`${graphHref}&focus=${encodeURIComponent(String(c.touchpoint_id))}`}>{str(c.touchpoint_id)}</Link> : '—'}</td>
                     <td>{str(c.weight)}</td>
                     <td>{money(c.gross, c.currency)}</td>
                     <td>{money(c.net, c.currency)}</td>
@@ -195,7 +196,7 @@ export function ConversionExplanation({ campaignId, conversionId, model }: {
             )}
             {gaps.length > 0 && (
               <ul className="list-disc pl-4 text-warning">
-                {gaps.map((gap, i) => <li key={`${str(gap.code)}-${i}`}>{str(gap.detail ?? gap.code)}</li>)}
+                {gaps.map((gap, i) => <li key={`${str(gap.code)}-${i}`}>{str(gap.detail ?? gap.code)}{gap.remedy ? ` ${str(gap.remedy)}` : ""}</li>)}
               </ul>
             )}
           </>

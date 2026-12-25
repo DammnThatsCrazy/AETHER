@@ -217,8 +217,10 @@ class AnthropicModelProvider(BaseModelProvider):
         return ModelResponse(
             content=text,
             model=returned_text(getattr(response, "model", None)) or model,
+            served_model=returned_text(getattr(response, "model", None)),
             requested_model=model,
             response_id=returned_text(getattr(response, "id", None)),
+            wire_protocol="anthropic_messages",
             provider=ModelProvider.ANTHROPIC,
             usage=TokenUsage(
                 input_tokens=input_tokens,
@@ -226,6 +228,6 @@ class AnthropicModelProvider(BaseModelProvider):
                 total_tokens=input_tokens + output_tokens,
             ),
             latency_ms=latency_ms,
-            finish_reason="stop",
+            finish_reason=returned_text(getattr(response, "stop_reason", None)),
             raw={},
         )

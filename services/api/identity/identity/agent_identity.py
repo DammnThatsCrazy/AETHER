@@ -206,6 +206,15 @@ def agent_continuity(*, tenant_id: str, agent_ref: str, facts: Iterable[Any]) ->
         if f.task_ref:
             inst["sessions"].add(f.task_ref)
         inst["action_count"] += 1
+    copies: dict[tuple[str, str], dict[str, Any]] = {}
+    for f in mine:
+        if f.instance_ref:
+            copy = copies.setdefault((f.deployment_id or "", f.instance_ref), {
+                "instance_ref": f.instance_ref, "deployment_id": f.deployment_id, "runs": [], "first_seen": f.occurred_at})
+            copy["last_seen"] = f.occurred_at
+            if f.run_id and f.run_id not in copy["runs"]:
+                copy["runs"].append(f.run_id)
+    placed = {(f.deployment_id, run) for f in mine if f.instance_ref and (run := f.run_id)}
     relations = []
     for f in mine:
         relation = f.attr("continuityRelation", "continuity_relation")
@@ -226,6 +235,12 @@ def agent_continuity(*, tenant_id: str, agent_ref: str, facts: Iterable[Any]) ->
         "runtime_instances": [
             {**i, "sessions": sorted(i["sessions"])} for i in instances.values()
         ],
+        # Which copy of the agent did which run, only as the source names it. A run is not a copy: one copy can do
+        # many runs, and the same name in two deployments is two copies.
+        "running_instances": {
+            "observed": [{**copy, "reused": len(copy["runs"]) > 1} for copy in copies.values()],
+            "runs_without_instance": list(dict.fromkeys(f.run_id for f in mine if f.run_id and (f.deployment_id, f.run_id) not in placed)),
+        },
         "relations": relations,
     }
 

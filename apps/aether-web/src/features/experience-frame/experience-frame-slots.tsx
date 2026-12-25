@@ -152,7 +152,7 @@ export interface ExperienceFrameGroupProps {
 export function ExperienceFrameGroup({ frames, subjectId, title = 'Governed 360 frames' }: ExperienceFrameGroupProps) {
   if (!subjectId) return null;
   return (
-    <section aria-label={title} className="grid gap-4 lg:grid-cols-2">
+    <section aria-label={title} className="grid gap-4 [overflow-wrap:anywhere] lg:grid-cols-2">
       {frames.map(({ surfaceId, kind }) => (
         <ExperienceFramePanel key={surfaceId} request={{ surfaceId, subject: { kind, id: subjectId } }} />
       ))}

@@ -325,3 +325,80 @@ async def test_mounted_frame_route_enforces_tenant_policy_and_composes_every_sur
             assert all(call_kind == subject_kind for _, call_kind, _ in runtime.calls)
 
     assert checked_cases > len(PRODUCT_360_SURFACE_DEFINITIONS)
+
+
+class _DeniedPolicy(_AllowedPolicy):
+    """Denies the whole frame, or one slot of it."""
+
+    def __init__(self, events, slot: str | None = None) -> None:
+        super().__init__(events)
+        self.slot = slot
+
+    async def evaluate(self, request: Experience360FrameRequest) -> Experience360PolicyEvaluation:
+        allowed = await super().evaluate(request)
+        denied = Experience360PolicyDisposition(state="denied")
+        if self.slot is None:
+            return allowed.model_copy(update={"frameDisposition": denied})
+        return allowed.model_copy(update={"slotDispositions": {self.slot: denied}})
+
+
+class _FullProjectionRuntime(_EmptyProjectionRuntime):
+    """Every section holds something that a denied caller must not see."""
+
+    async def execute_projection(self, request, **kwargs) -> ProjectionResult:
+        result = await super().execute_projection(request, **kwargs)
+        return result.model_copy(update={"sections": [
+            section.model_copy(update={"state": "available", "content": {"secret": "hidden-principal", "count": 7}}) for section in result.sections]})
+
+
+async def _frame(surface_id: str, subject_kind: str, policy, runtime, events):
+    kwargs: dict[str, Any] = {}
+    if surface_id == "account360":
+        kwargs["account360_provider"] = Account360Provider(source=_AccountSource(events))
+    if surface_id == "identity360":
+        kwargs["identity360_provider"] = _IdentityReader(events)
+    return await build_experience360_frame(
+        Experience360FrameRequest(surfaceId=surface_id, tenantId=TENANT_ID, includeEvidence=True,
+                                  subject=ProjectionSubject(kind=subject_kind, id="the-subject")),
+        policy_evaluator=policy, projection_runtime=runtime, generated_at=GENERATED_AT, **kwargs)
+
+
+_EVERY = [(surface_id, kind) for surface_id, surface in PRODUCT_360_SURFACE_DEFINITIONS.items() for kind in surface["subjectKinds"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("surface_id, subject_kind", _EVERY)
+async def test_a_denied_caller_reads_nothing_on_any_surface_and_learns_nothing_from_it(surface_id, subject_kind) -> None:
+    events: list[tuple[str, str, str]] = []
+    runtime = _FullProjectionRuntime(events)
+    frame = await _frame(surface_id, subject_kind, _DeniedPolicy(events), runtime, events)
+    assert runtime.calls == [] and events == [("policy", surface_id, subject_kind)]        # refused before anything was read
+    assert "hidden-principal" not in frame.model_dump_json() and '"count":7' not in frame.model_dump_json()
+    assert not [slot.id for slot in frame.slots if slot.content or slot.evidenceRefs]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("surface_id, subject_kind", _EVERY)
+async def test_one_denied_slot_is_never_read_and_every_other_slot_stays_the_same(surface_id, subject_kind) -> None:
+    sections = _expected_projection_sections(PRODUCT_360_SURFACE_DEFINITIONS[surface_id], subject_kind)
+
+    async def read(slot):
+        events: list[tuple[str, str, str]] = []
+        policy = _DeniedPolicy(events, slot) if slot else _AllowedPolicy(events)
+        runtime = _FullProjectionRuntime(events)
+        frame = await _frame(surface_id, subject_kind, policy, runtime, events)
+        return {s.id: s for s in frame.slots}, {(p, section) for p, _, asked in runtime.calls for section in asked}
+
+    whole, _ = await read(None)
+    for slot in PRODUCT_360_SURFACE_DEFINITIONS[surface_id]["domainSlots"]:
+        bound = {(b["projectionId"], section) for b in slot.get("projectionBindings", []) if subject_kind in b.get("subjectKinds", [])
+                 for section in b.get("sectionIds", [])}
+        if not bound:
+            continue
+        elsewhere = {(b["projectionId"], section) for other in PRODUCT_360_SURFACE_DEFINITIONS[surface_id]["domainSlots"] if other is not slot
+                     for b in other.get("projectionBindings", []) if subject_kind in b.get("subjectKinds", []) for section in b.get("sectionIds", [])}
+        frame, asked = await read(slot["id"])
+        assert "hidden-principal" not in frame[slot["id"]].model_dump_json(), slot["id"]
+        assert not (bound - elsewhere) & asked, slot["id"]
+        assert {k: v.state for k, v in frame.items() if k != slot["id"]} == {k: v.state for k, v in whole.items() if k != slot["id"]}
+    assert sections or not any(s.content for s in whole.values())

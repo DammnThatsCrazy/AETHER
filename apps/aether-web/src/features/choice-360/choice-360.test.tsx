@@ -225,6 +225,12 @@ describe('Choice360', () => {
     expect(screen.getByText(words)).toBeInTheDocument();
   });
 
+  it('says whom the permission was given for and what for', async () => {
+    await open({ source: 'tracked_agent', grant: 'applied', on_behalf_of: { ref: 'acme', state: 'known' }, purpose: 'office supplies' });
+    expect(screen.getByText('It was given on behalf of acme.')).toBeInTheDocument();
+    expect(screen.getByText('It was given for: office supplies.')).toBeInTheDocument();
+  });
+
   it('says nothing about a permission where none can be recorded', async () => {
     await open({ grant: 'not_recorded' });
     expect(screen.queryByRole('heading', { name: 'Permission' })).not.toBeInTheDocument();

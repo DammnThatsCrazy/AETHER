@@ -46,6 +46,13 @@ export const attributionGraphInput = z.object({
   depth: z.number().int().min(1).max(3).optional(),
   max_nodes: z.number().int().min(1).max(500).optional(),
   max_edges: z.number().int().min(1).max(1500).optional(),
+  // Filters choose which links are shown; focus explains one event, one link or campaign:<id>.
+  // None of them changes the snapshot, the counts of the run or its money.
+  roles: z.array(z.enum(['human', 'agent'])).min(1).max(2).optional(),
+  channels: z.array(z.string().trim().min(1).max(64)).min(1).max(20).optional(),
+  payment_states: z.array(z.string().trim().min(1).max(64)).min(1).max(20).optional(),
+  min_confidence: z.number().min(0).max(1).optional(),
+  focus: z.string().min(1).max(256).optional(),
   cursor: z.string().min(1).max(4096).optional(),
 }).strict();
 
@@ -111,6 +118,11 @@ export async function getAttributionGraph(input, env = process.env) {
     ...(input.model ? { model: input.model } : {}),
     ...(input.layers ? { relationship_layers: input.layers } : {}),
     ...(input.depth ? { depth: input.depth } : {}),
+    ...(input.roles ? { actor_roles: input.roles } : {}),
+    ...(input.channels ? { channels: input.channels } : {}),
+    ...(input.payment_states ? { payment_states: input.payment_states } : {}),
+    ...(input.min_confidence !== undefined ? { min_confidence: input.min_confidence } : {}),
+    ...(input.focus ? { focus: input.focus } : {}),
     ...(input.max_nodes ? { max_nodes: input.max_nodes } : {}),
     ...(input.max_edges ? { max_edges: input.max_edges } : {}),
     ...(input.start || input.end ? {
@@ -120,7 +132,11 @@ export async function getAttributionGraph(input, env = process.env) {
   };
   const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/graph`, undefined, env,
     { method: 'POST', body });
+  // The page reads the same question from its address, so the link opens on this very view.
+  const asked = { conversion: input.conversion_id, attribution_model: input.model, start: input.start, end: input.end,
+    layers: input.layers?.join(','), depth: input.depth, roles: input.roles?.join(','), channels: input.channels?.join(','),
+    payment: input.payment_states?.join(','), confidence: input.min_confidence, focus: input.focus };
   const link = `/graph?overlay=campaign&campaign=${enc(input.campaign_id)}`
-    + (input.conversion_id ? `&conversion=${enc(input.conversion_id)}` : '');
+    + Object.entries(asked).filter(([, value]) => value !== undefined).map(([key, value]) => `&${key}=${enc(value)}`).join('');
   return pass(result, link);
 }

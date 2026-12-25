@@ -2728,15 +2728,15 @@ class _PersonTimelineReads:
     async def source_refs_for_agent(self, tenant_id, agent):
         return {("claude", "claude-src-7")}
 
-    async def tasks_for_agent_refs(self, tenant_id, refs, limit):
+    async def tasks_for_agent_refs(self, tenant_id, refs, limit, *, mine=None, others=()):
         return [{"task_ref": "t-1", "agent_ref": "claude-src-7", "agent_platform": "claude",
                  "issued_at": "2026-12-01T10:00:00+00:00"}], False
 
-    async def chain_for_task(self, tenant_id, task_ref):
+    async def chains_for_tasks(self, tenant_id, task_refs):
         node = lambda oid, role, fam: {  # noqa: E731
             "observation_id": oid, "source_role": role, "provider": fam, "kind": "record",
             "provider_family": fam, "occurred_at": "2026-12-01T10:01:00+00:00", "actor_refs": []}
-        return {
+        return {"t-1": {
             "observations": [node("claude:report:1", "agent_runtime", "claude"),
                              node("hl:fill:1", "system_of_record", "hyperliquid")],
             "proven_links": [{"verdict_id": "v1", "from": "claude:report:1", "to": "hl:fill:1",
@@ -2744,7 +2744,7 @@ class _PersonTimelineReads:
                               "key_kind": "aether_correlation_token",
                               "supporting_keys": ["aether_correlation_token"], "reason": "matched"}],
             "unproven_links": [], "gaps": [], "truncated": False,
-        }
+        }}
 
     async def proven_wallets(self, tenant_id, principal):
         return set() if self.wallets_readable else None

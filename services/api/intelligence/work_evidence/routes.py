@@ -202,6 +202,18 @@ async def get_scorecard(request: Request, since: Optional[str] = Query(default=N
     return await _call(service().scorecard(active_tenant_id(request), since=since, until=until, as_of=as_of))
 
 
+@router.get(f"{PREFIX}/outcomes")
+async def get_outcomes(request: Request, by: str = Query(default="harness", max_length=16),
+                       campaign_id: Optional[str] = Query(default=None, max_length=128),
+                       since: Optional[str] = Query(default=None, max_length=64),
+                       until: Optional[str] = Query(default=None, max_length=64),
+                       as_of: Optional[str] = Query(default=None, max_length=64)) -> dict[str, Any]:
+    """Accepted and failed cases, their cost and their orders by ``harness``, ``model``, ``agent`` or ``campaign``."""
+    _enabled()
+    require_permission(request, "analytics")
+    return await _call(service().outcomes(active_tenant_id(request), by=by, campaign_id=campaign_id, since=since, until=until, as_of=as_of))
+
+
 @router.get(f"{PREFIX}/agents/{{agent_ref:path}}/attempts")
 async def agent_attempts(request: Request, agent_ref: str) -> dict[str, Any]:
     """The Agent 360 work-evidence view for one agent: the id as given and as ``agent:<id>``, matched exactly."""

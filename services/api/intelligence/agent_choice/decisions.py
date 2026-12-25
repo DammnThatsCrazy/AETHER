@@ -291,6 +291,7 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         },
         "permission": None,                 # a session file holds no grant to check against
         "grant": "not_recorded",
+        "on_behalf_of": {"ref": None, "state": "unknown"}, "purpose": None,
         "gaps": [gap for gap in run["gaps"] if gap["kind"] in _ALWAYS_RELEVANT or (
             gap["from_seq"] is not None and gap["from_seq"] <= finish and (gap["to_seq"] or gap["from_seq"]) >= begin)],
         "evidence_count": _evidence_count(facts, asked_by),
@@ -452,6 +453,7 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
                      if selection["fulfilled"] else _fact("unknown"),
     }
     asked_by = _tracked_chain(envelope, detail["assignment"], detail["responsibility"] or {}, show_people)
+    represented = detail["assignment"]["represented"]
     decision = {
         "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
         "decided_at": envelope["opened_at"], "trigger": envelope["disposition"]["disposition"],
@@ -466,6 +468,10 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
                    "held": "reopened" if any(item["outcome"] == "reopened" for item in later) else "not_recorded"},
         "permission": detail["permission"],
         "grant": detail["assignment"]["grant"]["state"],
+        # Withheld whether or not the grant says anything: that it does is itself about the person.
+        "on_behalf_of": {"ref": represented["value"], "state": "known" if represented["value"] else "unknown"}
+                        if show_people else {"ref": None, "state": "withheld"},
+        "purpose": detail["assignment"]["purpose"]["value"] if show_people else None,
         "gaps": [{"kind": f"{name}_not_recorded", "count": 1, "from_seq": None, "to_seq": None}
                  for name in [*envelope["missing"], *(["executed_option"] if len(ran) < len(runs) else [])]],
         "evidence_count": _evidence_count(facts, asked_by),

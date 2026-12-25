@@ -113,6 +113,12 @@ const GRANTS: Record<string, string> = {
 /** How the permission that the agent named stood, or null where none can be recorded. */
 export const grantWords = ({ grant }: ExplainedDecision): string | null => (grant ? GRANTS[grant] ?? null : null);
 
+/** What the person who gave that permission said about it. Nothing is said about a party that the reader may not see. */
+export const grantTerms = ({ on_behalf_of: party, purpose }: ExplainedDecision): readonly string[] => [
+  ...(party?.ref ? [`It was given on behalf of ${party.ref}.`] : []),
+  ...(purpose ? [`It was given for: ${purpose}.`] : []),
+];
+
 export function permissionWords({ status, reasons }: NonNullable<ExplainedDecision['permission']>): string {
   if (status === 'inside') return 'Within the recorded permission.';
   if (status === 'unknown') return 'Aether cannot tell whether this was within a permission.';

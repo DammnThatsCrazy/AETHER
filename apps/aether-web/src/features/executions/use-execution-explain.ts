@@ -39,6 +39,14 @@ const modelRecord = z.object({
   license: z.string().nullable().optional(),
 }).passthrough().nullable();
 
+/** Which listed model holds the exact file that was loaded. */
+const modelFile = z.object({
+  state: z.string(),
+  external_id: z.string().nullable().optional(),
+  revision: z.string().nullable().optional(),
+  file: z.string().nullable().optional(),
+}).passthrough().nullable();
+
 const attemptSchema = z.object({
   invocation_id: z.string(),
   requested_model: z.string().nullable(),
@@ -53,6 +61,15 @@ const attemptSchema = z.object({
   client_report: z.string(),
   client_reported: clientReported.optional(),
   model_record: modelRecord.optional(),
+  wire_protocol: z.string().nullable().optional(),
+  endpoint: z.string().nullable().optional(),
+  provider_response_id: z.string().nullable().optional(),
+  finish_reason: z.string().nullable().optional(),
+  artifact_digest: z.string().nullable().optional(),
+  artifact_format: z.string().nullable().optional(),
+  quantization: z.string().nullable().optional(),
+  adapter_digests: z.array(z.string()).nullable().optional(),
+  model_file: modelFile.optional(),
   retry_of_invocation_id: z.string().nullable().optional(),
   executing_installation: installation.optional(),
   grades: z.record(grade),

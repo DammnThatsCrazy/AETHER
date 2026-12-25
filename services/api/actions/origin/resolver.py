@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from shared.agents.pause import refuse_when_paused
 from typing import Any, Optional
 
 from actions.origin.ingest import observation_id_for
@@ -210,6 +211,8 @@ class _Resolver:
             "served_model": _reported(rid, rec.get("served_model"), at),
             "requested_model": _reported(rid, rec.get("requested_model"), at),
             "runtime": _reported(rid, rec.get("runtime"), at),
+            **{name: _reported(rid, rec.get(name), at)
+               for name in ("provider", "wire_protocol", "endpoint", "provider_response_id", "finish_reason")},
         }
 
     async def grade_entry(self, row: dict) -> dict[str, OriginField]:
@@ -276,6 +279,7 @@ async def resolve_chain(
     from actions.agent_correlation.repository import CorrelationKeyIndexRepository, CorrelationVerdictRepository
     from actions.origin.repository import OriginAccountMappingRepository, OriginRecordRepository
 
+    refuse_when_paused("reads")
     r = _Resolver(
         tenant_id, caller_is_admin,
         records_repo or OriginRecordRepository(), mappings_repo or OriginAccountMappingRepository(),

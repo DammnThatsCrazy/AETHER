@@ -174,3 +174,16 @@ class TestDecimalPrecisionPreserved:
         assert selection.cost_basis == "estimated"
         assert isinstance(selection.selected_cost, Decimal)
         assert selection.selected_cost == precision_cost
+
+
+@pytest.mark.parametrize("suffix, basis", [
+    ("20251001", "calculated"), ("2025-10-01", "calculated"), ("0613", "calculated"), ("05-06", "calculated"),
+    ("mini", "estimated"), ("pro", "estimated"), ("128k", "estimated"), ("2", "estimated"), ("mini-20251001", "estimated"),
+    ("20259999", "estimated"),
+])
+async def test_only_a_dated_name_is_priced_as_the_model_that_was_asked_for(suffix, basis):
+    provider, model = _unique("prov"), _unique("model")
+    registry = await _card_for(provider, model)
+    observed = make_observed(provider=provider, model=f"{model}-{suffix}", requested_model=model,
+                             input_tokens=2000, output_tokens=500, estimated_cost=99.0)
+    assert (await select_cost(observed, registry)).cost_basis == basis

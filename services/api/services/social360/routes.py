@@ -120,6 +120,20 @@ async def record_social_contagion_evidence(
 records_router = APIRouter(prefix="/v1/social360", tags=["Social360 Records"])
 
 
+@records_router.get("/content/{content_id}")
+async def read_content_evidence(content_id: str, request: Request) -> dict:
+    """The versions of one post, and who met which. Accounts are counted, never named."""
+    from services.social360.content_evidence import content_evidence
+    from shared.common.common import APIResponse, NotFoundError
+
+    tenant = request.state.tenant
+    tenant.require_permission(Permissions.ANALYTICS)
+    found = await content_evidence(tenant.tenant_id, content_id)
+    if found is None:
+        raise NotFoundError("content")
+    return APIResponse(data=found).to_dict()
+
+
 @records_router.post("/records", status_code=202)
 async def ingest_social_records_route(request: Request) -> dict:
     """Tenant social records (identity, connection, interaction, content,

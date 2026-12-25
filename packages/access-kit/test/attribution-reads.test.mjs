@@ -116,7 +116,41 @@ test('graph posts the opt-in view with limits and the cursor', async (t) => {
     max_edges: 100, time_range: { start: '2026-10-01', end: '2026-10-31' }, continuation_token: 'tok-1',
   });
   assert.equal(result.data.continuation_token, 'tok-2');
-  assert.equal(result.data.deep_link, '/graph?overlay=campaign&campaign=cmp-1&conversion=conv-1');
+  assert.equal(result.data.deep_link, '/graph?overlay=campaign&campaign=cmp-1&conversion=conv-1'
+    + '&start=2026-10-01&end=2026-10-31&layers=H2A%2CA2A&depth=2');
+});
+
+test('the question about one event reaches the server, and the link repeats it', async (t) => {
+  const calls = captureFetch(t, { data: { view: 'attribution_v1', state: 'available', focus: { id: 'tp 1' } } });
+  const result = await invokeAccessOperation('attribution.campaign_graph', {
+    campaign_id: 'cmp-1', conversion_id: 'conv-1', model: 'linear', roles: ['human'], channels: ['x', 'email'],
+    payment_states: ['refunded'], min_confidence: 0, focus: 'tp 1',
+  }, keyEnv);
+  assert.deepEqual(calls[0].body, {
+    view: 'attribution_v1', conversion_id: 'conv-1', model: 'linear', actor_roles: ['human'], channels: ['x', 'email'],
+    payment_states: ['refunded'], min_confidence: 0, focus: 'tp 1',
+  });
+  assert.equal(result.data.deep_link, '/graph?overlay=campaign&campaign=cmp-1&conversion=conv-1&attribution_model=linear'
+    + '&roles=human&channels=x%2Cemail&payment=refunded&confidence=0&focus=tp%201');
+});
+
+test('the CLI sends the same question as the tool', async (t) => {
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  let body = '';
+  const server = createServer((req, res) => {
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end('{"data":{}}'); });
+  });
+  await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
+  t.after(() => server.close());
+  const child = spawn(process.execPath, [cliPath, 'attribution', 'graph', 'cmp-1', '--roles', 'human, agent', '--channels', 'x',
+    '--payment-states', 'refunded', '--min-confidence', '0.5', '--focus', 'campaign:c2', '--json'], {
+    env: { ...process.env, AETHER_API_KEY: 'k-1', AETHER_SESSION_TOKEN: '', AETHER_API_URL: `http://127.0.0.1:${server.address().port}` },
+  });
+  await new Promise((done) => { child.on('close', done); });
+  assert.deepEqual(JSON.parse(body), { view: 'attribution_v1', actor_roles: ['human', 'agent'], channels: ['x'],
+    payment_states: ['refunded'], min_confidence: 0.5, focus: 'campaign:c2' });
 });
 
 test('coverage and list pass the window, model and cursor as query parameters', async (t) => {

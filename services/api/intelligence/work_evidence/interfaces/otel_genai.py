@@ -28,7 +28,9 @@ from typing import Any, Iterable, Mapping, Optional
 ALLOWED = frozenset({
     "gen_ai.operation.name", "gen_ai.agent.id", "gen_ai.agent.name", "gen_ai.provider.name", "gen_ai.system",
     "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id", "gen_ai.conversation.id",
-    "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.tool.name", "gen_ai.tool.call.id",
+    "gen_ai.response.finish_reasons", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+    "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens",
+    "gen_ai.usage.reasoning.output_tokens", "gen_ai.tool.name", "gen_ai.tool.call.id",
     "gen_ai.tool.type", "error.type",
     "aether.case_id", "aether.task_ref", "aether.attempt_id", "aether.resource", "aether.action",
 })
@@ -40,6 +42,10 @@ MAX_SPANS = 2000
 _AGENT_OPS = ("invoke_agent", "create_agent")
 _SUMMARY_OPS = (*_AGENT_OPS, "invoke_workflow")
 _USAGE = ("input_tokens", "output_tokens")
+#: Parts of the two above, never added to them.
+_PARTS = {"cache_read_input_tokens": "cache_read.input_tokens",
+          "cache_creation_input_tokens": "cache_creation.input_tokens",
+          "reasoning_output_tokens": "reasoning.output_tokens"}
 
 
 def _value(v: Any, depth: int = 0) -> Any:
@@ -105,6 +111,8 @@ class _Reporter:
     summary: bool
     models: tuple[str, ...]
     usage: dict[str, Optional[int]]
+    #: What this one call asked for and what its answer said.
+    call: dict[str, Any] = field(default_factory=dict)
     response_id: Optional[str] = None
     #: The spans above it that report its usage again; ``placed`` is false when
     #: its place is not known.
@@ -189,16 +197,24 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
         op = kept.get("gen_ai.operation.name")
         usage = {name: None if kept.get(f"gen_ai.usage.{name}") is None else int(kept[f"gen_ai.usage.{name}"])
                  for name in _USAGE}
+        usage.update({name: None if kept.get(f"gen_ai.usage.{key}") is None else int(kept[f"gen_ai.usage.{key}"])
+                      for name, key in _PARTS.items()})
         model = kept.get("gen_ai.response.model") or kept.get("gen_ai.request.model")
         reporter = _Reporter(_span_id(span), op in _SUMMARY_OPS, (str(model),) if model else (), usage)
         response_id = None if reporter.summary else kept.get("gen_ai.response.id")
         reporter.response_id = str(response_id) if response_id else None
+        reporter.call = {
+            "span_id": _span_id(span), "operation": op, "provider": kept.get("gen_ai.provider.name") or kept.get("gen_ai.system"),
+            "requested_model": kept.get("gen_ai.request.model"), "returned_model": kept.get("gen_ai.response.model"),
+            "response_id": reporter.response_id, "finish_reasons": kept.get("gen_ai.response.finish_reasons"),
+            "started_at": _time(span, "start"), "failed": bool(kept.get("error.type"))}
         first = responses.setdefault(str(response_id), reporter) if response_id else reporter
         if first is reporter:
             reporters.append(reporter)
         else:  # The same response reported by another span: fill in what the first one lacked.
             first.models = first.models or reporter.models
             first.usage = {name: usage[name] if have is None else have for name, have in first.usage.items()}
+            first.call = {name: reporter.call[name] if have is None else have for name, have in first.call.items()}
         if op in _AGENT_OPS:
             agents.add(_span_id(span))
         if op in _AGENT_OPS and agent is None:
@@ -227,6 +243,16 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
     _place(reporters, parents, agents, tools)
     again = {outer for r in reporters if any(v is not None for v in r.usage.values()) for outer in r.above}
     costs = []
+    # A wrapper that reports the same call again is not a second call.
+    calls = [r for r in reporters if not r.summary and r.span_id not in again
+             and (r.models or r.response_id or any(v is not None for v in r.usage.values()))]
+    by_operation: dict[str, dict[str, Any]] = {}
+    for reporter in calls:
+        total = by_operation.setdefault(str(reporter.call["operation"]), {"calls": 0, **dict.fromkeys(_USAGE)})
+        total["calls"] += 1
+        for name in _USAGE:
+            if reporter.usage[name] is not None:
+                total[name] = (total[name] or 0) + reporter.usage[name]
     totals = {name: _count(reporters, name) for name in _USAGE}
     if any(total for total, _ in totals.values()):
         # A summary names the model it asked for; its calls name the ones that answered.
@@ -237,10 +263,11 @@ def map_spans(payload: Mapping[str, Any], *, include_content: bool = False) -> d
                       "amount": str(sum(total or 0 for total, _ in totals.values())),
                       # None when no span reported it, which is not zero.
                       **{name: total for name, (total, _) in totals.items()},
+                      "parts": {name: _count(reporters, name)[0] for name in _PARTS}, "by_operation": by_operation,
                       "models": sorted(models), "verification": "provider_reported",
                       **({"summary_differs": differs} if differs else {})})
     out = {"attempt": {**(agent or {}), "actions": actions} if agent else None,
-           "actions": actions, "costs": costs, "dropped_content_attributes": dropped,
+           "actions": actions, "costs": costs, "calls": [{**r.call, **r.usage} for r in calls], "dropped_content_attributes": dropped,
            "grade": "provider_reported"}
     if include_content:
         out["content"] = content

@@ -169,6 +169,29 @@ def test_a_grant_to_the_bound_agent_explains_only_the_deployment_it_is_bound_in(
     assert elsewhere["instructions"][0]["grants"] == {"not_on_record": 1}
 
 
+def _in(facts, deployment, **more):
+    return [dataclasses.replace(f, event_id=f"{f.event_id}-{deployment}", deployment_id=deployment, **more) for f in facts]
+
+
+def test_a_run_id_two_deployments_share_is_two_runs():
+    east = _in(scheduled(1), "east")
+    west = [dataclasses.replace(f, run_id="r1", task_ref="t-west") for f in _in(scheduled(3, grant=None), "west")]
+    one, = standing([*east, *west], FROM, TO, grants=[SAM_GRANT], as_of=TO)["instructions"]
+    assert (one["runs"], one["grants"]) == (2, {"applied": 1, "not_cited": 1})
+    later, = standing([*east, *west], (DAY + timedelta(days=2)).isoformat(), TO, grants=[SAM_GRANT], as_of=TO)["instructions"]
+    assert [run["task"] for run in later["list"]] == ["t-west"]
+    unplaced = [dataclasses.replace(east[1], deployment_id=None)]        # a step that leaves it out belongs to the only one
+    assert standing([east[0], *unplaced], FROM, TO, grants=[SAM_GRANT], as_of=TO)["instructions"][0]["runs"] == 1
+
+
+def test_two_agents_bound_to_one_agent_each_keep_its_grant():
+    first, other = scheduled(1), _in(scheduled(2), scheduled(2)[0].deployment_id, agent_ref="second")
+    grants = [{**SAM_GRANT, "grantee_entity_id": agent, "bound_deployment": first[0].deployment_id} for agent in (first[0].agent_ref, "second")]
+    for order in (grants, grants[::-1]):
+        one, = standing([*first, *other], FROM, TO, grants=order, as_of=TO)["instructions"]
+        assert one["grants"] == {"applied": 2}
+
+
 # ── S12: a correction ────────────────────────────────────────────────────────
 
 def met(agent, day, version, level, **extra):

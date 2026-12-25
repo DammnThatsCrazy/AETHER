@@ -29,7 +29,7 @@ groups:
           description: "p95 latency is {{ $value }}s."
 
       - alert: RateLimitSpike
-        expr: rate(http_rate_limited[5m]) > 10
+        expr: rate(http_rate_limited_total[5m]) > 10
         for: 3m
         labels:
           severity: info
@@ -40,7 +40,7 @@ groups:
   - name: aether_data_health
     rules:
       - alert: LakeIngestionFailure
-        expr: rate(lake_bronze_ingested[10m]) == 0 and rate(lake_ingest_api[10m]) > 0
+        expr: rate(lake_bronze_ingested_total[10m]) == 0 and rate(lake_ingest_api_total[10m]) > 0
         for: 10m
         labels:
           severity: warning
@@ -49,7 +49,7 @@ groups:
           description: "Ingest API is called but Bronze records are not being created."
 
       - alert: LakeRollbackSpike
-        expr: rate(lake_bronze_rollback[5m]) > 0
+        expr: rate(lake_bronze_rollback_total[5m]) > 0
         for: 1m
         labels:
           severity: info
@@ -58,7 +58,7 @@ groups:
           description: "A source_tag rollback is in progress."
 
       - alert: ProviderFailureSpike
-        expr: rate(provider_request{status="error"}[5m]) / rate(provider_request[5m]) > 0.3
+        expr: rate(provider_request_total{status="error"}[5m]) / rate(provider_request_total[5m]) > 0.3
         for: 5m
         labels:
           severity: warning
@@ -69,7 +69,7 @@ groups:
   - name: aether_intelligence_health
     rules:
       - alert: ExpectationContradictionSpike
-        expr: rate(expectation_contradictions_detected[5m]) > 5
+        expr: rate(expectation_contradictions_detected_total[5m]) > 5
         for: 3m
         labels:
           severity: info
@@ -78,7 +78,7 @@ groups:
           description: "{{ $value }} contradictions/sec detected."
 
       - alert: FraudHeuristicFallback
-        expr: rate(rewards_fraud_heuristic_fallback[5m]) > 0
+        expr: rate(rewards_fraud_heuristic_fallback_total[5m]) > 0
         for: 5m
         labels:
           severity: warning
@@ -87,7 +87,7 @@ groups:
           description: "ML serving unavailable — fraud scoring using rule-based heuristics."
 
       - alert: ExtractionDefenseBlocked
-        expr: rate(extraction_defense_blocked[5m]) > 1
+        expr: rate(extraction_defense_blocked_total[5m]) > 1
         for: 3m
         labels:
           severity: info
@@ -191,7 +191,7 @@ groups:
           description: "Event replay rate has exceeded the safety threshold. Check for stuck retry loops."
 
       - alert: SDKStaleVersionSpike
-        expr: sum by (tenant_id) (aether_sdk_stale_count) > 10
+        expr: sum by (tenant_id) (aether_sdk_stale_count_total) > 10
         for: 10m
         labels:
           severity: warning
@@ -303,7 +303,7 @@ groups:
 
       - alert: MLExtractionAttackSustained
         expr: >
-          rate(extraction_defense_blocked[5m])
+          rate(extraction_defense_blocked_total[5m])
           / rate(aether_ml_predictions_total[5m]) > 0.3
         for: 5m
         labels:
@@ -879,13 +879,49 @@ groups:
         annotations:
           summary: "Daily agent behavior is not catching up"
           description: "{{ $value }} agent day(s) have been unfilled through three days of passes."
-      # Counted when someone opens origin coverage, so a workspace nobody looks at raises nothing.
+      # The correlation repair worker checks every workspace with a registered agent once an hour.
       - alert: AgentOriginReportsStopped
-        expr: sum by (state) (increase(agent_origin_reports_missing_total[1h])) > 0
-        for: 0m
+        expr: max by (state) (agent_origin_workspaces_not_reporting) > 0
+        for: 2h
         labels:
-          severity: info
+          severity: warning
           plane: agent_attribution
         annotations:
           summary: "Agents are working but their origins are not reported"
-          description: "Origin coverage read {{ $labels.state }}: tasks continue while no source says where the work came from."
+          description: "{{ $value }} workspace(s) read {{ $labels.state }}: tasks continue while no source says where the work came from, or it could not be checked."
+      - alert: AttributionRunsMissing
+        expr: min_over_time(attribution_runs_missing[3h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "Conversions stay without an attribution run"
+          description: "{{ $value }} conversion(s) have no credits after three repair passes. Check the attribution.conversion_run jobs, or whether accounting is paused."
+      - alert: WorkerConsumerLagging
+        expr: max by (worker, role) (worker_oldest_pending_seconds) > 600
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "{{ $labels.worker }} has not finished what it took"
+          description: "{{ $labels.worker }} ({{ $labels.role }}) took work {{ $value | humanizeDuration }} ago and has acknowledged none of it since. What it feeds is out of date."
+      - alert: ObservedModelsNotRefreshed
+        expr: min_over_time(observed_models_refresh_failed[3d]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "Public model descriptions cannot be read"
+          description: "{{ $value }} named model(s) failed every daily refresh for three days. Their last good record stays in use and gets older."
+      - alert: AgentAttributionPaused
+        expr: min_over_time(agent_attribution_paused[24h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          plane: agent_attribution
+        annotations:
+          summary: "Agent attribution: {{ $labels.part }} has been paused for a day"
+          description: "AGENT_ATTRIBUTION_PAUSED still names {{ $labels.part }}. Take it out and restart; the repairs then finish what waited."

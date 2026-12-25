@@ -119,6 +119,15 @@ export function useFlowTracePaths(tenantId: string | null, traceId: string) {
   });
 }
 
+export function useFlowTraceEvidence(tenantId: string | null, traceId: string) {
+  return useQuery({
+    key: `flow-trace-evidence:${tenantId}:${traceId}`,
+    fetcher: () => api.flowTrace.evidence(tenantId ?? '', traceId),
+    staleTime: STALE,
+    enabled: Boolean(tenantId && traceId),
+  });
+}
+
 export function useCreateFlowTrace(tenantId: string) {
   return useMutation({
     mutationFn: (body: Parameters<typeof api.flowTrace.create>[1]) => api.flowTrace.create(tenantId, body),

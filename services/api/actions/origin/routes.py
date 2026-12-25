@@ -13,6 +13,7 @@ Observation only (ADR-012): nothing here gates a request.
 from __future__ import annotations
 
 import logging
+from shared.agents.pause import refuse_when_paused
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Path, Query, Request
@@ -56,6 +57,7 @@ def _ok(data: Any) -> dict[str, Any]:
 @router.post("/records", status_code=201)
 async def post_origin_record(request: Request, body: dict = Body(...)) -> dict[str, Any]:
     require_permission(request, "write")
+    refuse_when_paused("collection")
     tenant_id = active_tenant_id(request)
     try:
         record = parse_origin_record(body)
@@ -134,12 +136,13 @@ async def explain_request(
     request_ref: str = Path(min_length=1, max_length=256),
 ) -> dict[str, Any]:
     from actions.origin.resolver import resolve_chain
+    from shared.agents.gap_owners import with_owners
 
     require_permission(request, "read")
     chain = await resolve_chain(active_tenant_id(request), request_ref, caller_is_admin=_is_admin(request))
     if chain is None:
         raise HTTPException(status_code=404, detail="No origin record matches this request in this workspace.")
-    return _ok(chain.to_dict())
+    return _ok(with_owners(chain.to_dict()))
 
 
 @router.get("/coverage")

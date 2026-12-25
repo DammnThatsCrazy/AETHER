@@ -1622,6 +1622,19 @@ class AgentCorrelationConfig:
 
 
 @dataclass(frozen=True)
+class AgentAttributionPauseConfig:
+    """Emergency pauses, by part (``shared.agents.pause``). Empty, the default, pauses nothing.
+    A name that is no part stops startup: a misspelt pause would otherwise look like one that works.
+    """
+    parts: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("AGENT_ATTRIBUTION_PAUSED")))
+
+    def __post_init__(self) -> None:
+        unknown = sorted(set(self.parts) - {"collection", "enrichment", "resolution", "reads", "accounting"})
+        if unknown:
+            raise ValueError(f"AGENT_ATTRIBUTION_PAUSED names no such part: {', '.join(unknown)}")
+
+
+@dataclass(frozen=True)
 class ObservedModelsConfig:
     """Public Hugging Face model IDs (``owner/name``, comma-separated) whose public
     descriptions are read once a day for the observed-model history. Empty, the
@@ -1629,6 +1642,8 @@ class ObservedModelsConfig:
     sent to the Hub.
     """
     hub_ids: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("OBSERVED_MODELS_HUB_IDS")))
+    #: Vendors (``openai``, ``anthropic``) whose own model list is read once a day with the platform's key.
+    vendors: tuple[str, ...] = field(default_factory=lambda: tuple(_env_list("OBSERVED_MODELS_VENDORS")))
 
 
 @dataclass(frozen=True)
@@ -2424,6 +2439,7 @@ class Settings:
 
     # Cross-role agent correlation (source roles, join rules, correlation tokens)
     agent_correlation: AgentCorrelationConfig = field(default_factory=AgentCorrelationConfig)
+    agent_attribution_pause: AgentAttributionPauseConfig = field(default_factory=AgentAttributionPauseConfig)
 
     # Import of content-free agent session files (default OFF)
     agent_session_import: AgentSessionImportConfig = field(default_factory=AgentSessionImportConfig)

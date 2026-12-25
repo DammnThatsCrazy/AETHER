@@ -195,6 +195,7 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             "agent_behavior_jobs",
             # Finishes cross-source links that an outage left half written.
             "agent_correlation_repair",
+            "attribution_run_repair",
             "observed_model_refresh",
             # Kyber workforce directory reconciliation. A single periodic loop,
             # so it rides the existing maintenance role rather than justifying a

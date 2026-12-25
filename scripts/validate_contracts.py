@@ -245,10 +245,11 @@ def check_graph_contracts() -> list[str]:
         stub = types.ModuleType("shared")
         stub.__path__ = [str(Path(backend) / "shared")]
         sys.modules["shared"] = stub
-    from shared.graph import economic_schema, graph_contract
+    from shared.graph import economic_schema, edge_meaning, graph_contract
     from shared.graph.graph import EdgeType, VertexType
 
     errors = [f"graph contract: {v}" for v in graph_contract.validate_contract()]
+    errors += [f"graph contract: {v}" for v in edge_meaning.problems()]
     vertex_types = {v for k, v in vars(VertexType).items() if not k.startswith("_") and isinstance(v, str)}
     edge_types = {v for k, v in vars(EdgeType).items() if not k.startswith("_") and isinstance(v, str)}
     for schema in economic_schema.VERTEX_SCHEMA_MAP.values():

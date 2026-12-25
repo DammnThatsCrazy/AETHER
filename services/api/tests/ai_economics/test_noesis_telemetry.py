@@ -131,3 +131,54 @@ class TestProviderIntegration:
         assert facts[0]["output_tokens"] == 20
         assert facts[0]["status"] == "succeeded"
         assert facts[0]["latency_ms"] is not None
+
+    async def test_the_fact_names_the_model_that_answered_and_is_priced_by_the_one_asked_for(self, ai_flags_on, monkeypatch):
+        from types import SimpleNamespace
+
+        from intelligence.model_runtime.models import ModelProvider, ModelResponse, TokenUsage
+        from intelligence.noesis import provider as noesis
+        from intelligence.noesis.models import NoesisQueryRequest
+        from value.economic.ai_pricing import get_price_card_registry
+
+        await get_price_card_registry().ensure_seed_cards()
+
+        async def go(*_args):
+            return True
+
+        async def answer(_self, request):
+            served = answer.served
+            return ModelResponse(
+                content="{}", model=served or request.model, served_model=served, requested_model=request.model,
+                response_id="msg_7", wire_protocol="anthropic_messages", finish_reason="end_turn",
+                provider=ModelProvider.ANTHROPIC, latency_ms=1, usage=TokenUsage(input_tokens=1000, output_tokens=1000))
+
+        monkeypatch.setattr(noesis.AnthropicModelProvider, "complete", answer)
+        monkeypatch.setenv("NOESIS_LLM_ENABLED", "true")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        budget = SimpleNamespace(check_and_reserve=go, release=go, charge=go)
+        provider = noesis.AnthropicNoesisPlanProvider(budget=budget)
+        provider.model = "claude-haiku-4-5"
+        for served, model, evidence in (("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001", "provider_response"),
+                                        (None, "claude-haiku-4-5", "requested")):
+            answer.served = served
+            tenant = new_tenant()
+            await provider.plan(NoesisQueryRequest(message="how many?", surface="aether"), tenant)
+            [fact] = await ai_aggregation.list_facts(tenant)
+            assert (fact["model"], fact["requested_model"], fact["model_evidence"]) == (model, "claude-haiku-4-5", evidence)
+            assert (fact["provider_response_id"], fact["wire_protocol"], fact["finish_reason"]) == (
+                "msg_7", "anthropic_messages", "end_turn")
+            assert fact["cost_basis"] == "calculated" and fact["selected_cost"] == pytest.approx(0.006)
+
+
+async def test_another_model_is_never_priced_as_the_one_asked_for(ai_flags_on):
+    from types import SimpleNamespace
+
+    from value.economic.ai_pricing import get_price_card_registry
+
+    await get_price_card_registry().ensure_seed_cards()
+    tenant = new_tenant()
+    other = SimpleNamespace(served_model="something-else", response_id=None, wire_protocol=None, endpoint=None, finish_reason=None)
+    await record_noesis_invocation(tenant_id=tenant, provider="anthropic", model="claude-haiku-4-5",
+                                   input_tokens=1000, output_tokens=1000, answer=other)
+    [fact] = await ai_aggregation.list_facts(tenant)
+    assert (fact["model"], fact["cost_basis"], fact["selected_cost"]) == ("something-else", "unknown", None)

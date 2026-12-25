@@ -45,6 +45,16 @@ const PATH = {
   hop_count: 3, total_amount_usd: 1500, risk_score: 42.7349, pattern_tags: ['round_trip', 'layering'], contains_cycle: true,
   passes_through_sink: false, passes_through_source: false, discovered_at: '2026-12-23T03:40:59.192166+00:00', metadata: {},
 };
+const move = (id: string, from: string, to: string, disputes: string[]) =>
+  ({ id, from, to, asset: 'USD', amount: '500', paths: ['path-1'], disputes });
+const ON_TRANSFERS = {
+  transfers: [move('tx0', 'e1', 'e2', ['d-1']), move('tx1', 'e2', 'e3', []), move('tx2', 'e3', 'e1', [])],
+  disputes: [{ id: 'd-1', amount: '500', currency: 'USD', at: '', transfers: ['tx0'], paths: ['path-1', 'path-2'] }],
+  accounts: [{ id: 'e1', findings: [] }, { id: 'e2', findings: [{ id: 's', about: 'payment', claim: 'observed' }] }, { id: 'e3', findings: [] }],
+  moved: { USD: '1500' }, disputed: { USD: '500' }, loss: null, loss_reason: 'a_dispute_is_not_a_final_loss', same_money: 'not_known',
+  explanations: [{ kind: 'circular_funding', state: 'found', evidence: ['path-1'] }, { kind: 'same_market_move', state: 'not_permitted', evidence: [] }],
+  missing: [], steps_without_an_id: 0, partial: false,
+};
 const EVIDENCE = {
   id: 'ev-1', type: 'transaction', source: 'aether.fraud.detector.circular',
   observedAt: '2026-12-23T03:40:59.514549+00:00', confidence: 0.92, uri: 'aether://fraud-networks/net-1/evidence',
@@ -122,6 +132,7 @@ function serve(method: string, url: URL, body: Record<string, unknown> | null): 
     case 'GET flow-traces': return [200, ok([TRACE])];
     case 'GET flow-traces/trace-1': return [200, ok(TRACE)];
     case 'GET flow-traces/trace-1/paths': return [200, ok([PATH])];
+    case 'GET flow-traces/trace-1/evidence': return [200, ok(ON_TRANSFERS)];
     case 'POST fraud-networks':
       return NETWORK_TYPES.includes(String(body?.network_type)) ? [200, ok(NETWORK)] : [422, invalid];
     case 'GET fraud-networks': return [200, ok([NETWORK])];
@@ -233,6 +244,18 @@ describe('the fund trace page against the real answers', () => {
     expect(await screen.findByText('Could not load this trace')).toBeInTheDocument();
     expect(screen.queryByText('No traces yet')).not.toBeInTheDocument();
     expect(screen.queryByText('No paths')).not.toBeInTheDocument();
+  });
+
+  it('places a dispute on its own transfer, once, and marks no neighbour', async () => {
+    show('/fraud-networks/flow-trace/trace-1');
+    const box = await screen.findByRole('region', { name: 'Evidence on these transfers' });
+    expect(box).toHaveTextContent('500 USD disputed. Each dispute is counted once');
+    expect(box).toHaveTextContent('500 USD, on e1 → e2, in 2 paths');
+    expect(box).toHaveTextContent('e2 payment (observed)');
+    expect(box).not.toHaveTextContent('e3 ');
+    expect(box).toHaveTextContent('Money sent round in a circle: Seen here');
+    expect(box).toHaveTextContent('Accounts reacting to the same market move: Not open to you');
+    expect(box).not.toHaveTextContent(/fraud/i);
   });
 
   it('starts from the entity a network page sent it', async () => {

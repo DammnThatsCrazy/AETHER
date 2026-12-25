@@ -181,6 +181,13 @@ class CampaignGraphRequest(BaseModel):
     view: Optional[Literal["attribution_v1"]] = None
     conversion_id: Optional[str] = Field(default=None, max_length=128)
     model: Optional[str] = Field(default=None, max_length=64)
+    # attribution_v1 only. Filters choose which links are shown; ``focus`` explains one event, link or
+    # ``campaign:<id>``. None of them changes the snapshot.
+    actor_roles: Optional[list[str]] = Field(default=None, max_length=2)
+    channels: Optional[list[str]] = Field(default=None, max_length=20)
+    payment_states: Optional[list[str]] = Field(default=None, max_length=20)
+    min_confidence: Optional[float] = Field(default=None, ge=0, le=1)
+    focus: Optional[str] = Field(default=None, min_length=1, max_length=256)
 
 
 # ── CRUD Routes ──────────────────────────────────────────────────────
@@ -1106,7 +1113,8 @@ async def get_campaign_graph(
         metrics.increment("campaign_graph_queries")
         return APIResponse(data=result).to_dict()
 
-    legacy = body.model_dump(exclude={"view", "conversion_id", "model"})
+    legacy = body.model_dump(exclude={"view", "conversion_id", "model", "actor_roles", "channels", "payment_states",
+                                       "min_confidence", "focus"})
     result = await _explorer.get_graph_anchor(
         tenant.tenant_id, campaign_id,
         request=legacy,
@@ -1123,8 +1131,10 @@ async def get_campaign_graph(
 def _attribution_reader() -> AttributionReader:
     from actions.agent_correlation.routes import get_service
     from journeys.campaign.attribution_proof import AttributionProof
+    from shared.agents.pause import refuse_when_paused
     from shared.graph.graph import get_graph_client
 
+    refuse_when_paused("reads")
     return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client(),
                              touchpoint_repo=TouchpointRepository())
 

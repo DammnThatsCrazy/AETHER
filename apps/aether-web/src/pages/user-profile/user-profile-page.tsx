@@ -24,6 +24,7 @@ import {
 import { useUnifiedJourney, TouchpointEvidenceInspector } from '@aether-app/features/journey';
 import { Profile360IdentityPanel } from '@aether-app/features/identity/Profile360IdentityPanel';
 import { PrincipalAgentLineagePanel } from '@aether-app/features/agent360';
+import { AgentRunsSection } from '@aether-app/features/agent-work';
 import { PatternSectionPanel } from '@aether-app/features/pattern-discovery';
 import { api } from '@aether-app/lib/api/endpoints';
 import {
@@ -434,6 +435,7 @@ function OverviewTab({ userId, identity, onTab }: { userId: string; identity: Pr
         <SemanticSentimentSection userId={userId} />
 
         <PrincipalAgentLineagePanel principalId={userId} />
+        <AgentRunsSection title="Agent work for this person" by="person" from={userId} />
 
         <PatternSectionPanel surface="profile360" entityId={userId} />
 

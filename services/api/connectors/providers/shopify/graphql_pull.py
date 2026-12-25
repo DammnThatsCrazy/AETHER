@@ -77,7 +77,7 @@ query AetherOrders($first: Int!, $after: String, $search: String!) {{
   orders(first: $first, after: $after, sortKey: UPDATED_AT, query: $search) {{
     nodes {{
       id legacyResourceId name email createdAt updatedAt cancelledAt closedAt
-      currencyCode displayFinancialStatus displayFulfillmentStatus note
+      currencyCode displayFinancialStatus displayFulfillmentStatus test note
       customAttributes {{ key value }}
       {_MONEY_FIELDS}
       refunds {{ id processedAt totalRefundedSet {{ shopMoney {{ amount currencyCode }} }} }}

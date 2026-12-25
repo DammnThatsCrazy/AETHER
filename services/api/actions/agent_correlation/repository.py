@@ -45,9 +45,41 @@ class CorrelationTaskRepository(BaseRepository):
     async def save(self, tenant_id: str, task: dict[str, Any]) -> dict[str, Any]:
         return await self.insert(self.row_id(tenant_id, task["task_ref"]), {**task, "tenant_id": tenant_id})
 
+    async def save_new(self, tenant_id: str, task: dict[str, Any]) -> bool:
+        """Store the task unless its reference is taken; says whether it was stored."""
+        return await self.insert_if_absent(self.row_id(tenant_id, task["task_ref"]), {**task, "tenant_id": tenant_id}, tenant_id)
+
     async def get(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
         row = await self.find_by_id(self.row_id(tenant_id, task_ref))
         return row if row and row.get("tenant_id") == tenant_id else None
+
+    async def for_agents(self, tenant_id: str, agent_refs: Iterable[str], *, limit: int,
+                         mine: Optional[Iterable[str]] = None, others: Iterable[str] = ()) -> tuple[list[dict[str, Any]], bool]:
+        """The newest tasks these agents registered, and whether some were left out.
+
+        For one person: ``mine`` are the grants they made and ``others`` the ones made by somebody else.
+        Tasks that cite ``others`` are left out by the store itself, so another person's work never uses
+        up the room for this person's, and tasks that cite ``mine`` are read on their own.
+        """
+        refs, others = sorted(set(agent_refs)), sorted(set(others))
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = sorted((r for r in self._store.values() if r.get("tenant_id") == tenant_id and r.get("agent_ref") in refs),
+                          key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")), reverse=True)
+            cited = None if mine is None else [r for r in rows if r.get("delegation_id") in set(mine)]
+            rest = [r for r in rows if r.get("delegation_id") not in {*others, *(mine or ())}]
+        else:
+            await self._ensure_table()
+            order = "ORDER BY created_at DESC, id DESC LIMIT $3"
+            where = f"SELECT data FROM {self.table_name} WHERE tenant_id = $1 AND data->>'agent_ref' = ANY($2::text[])"
+            cited = None
+            if mine is not None:
+                cited = [json.loads(r["data"]) for r in await pool.fetch(
+                    f"{where} AND data->>'delegation_id' = ANY($4::text[]) {order}", tenant_id, refs, limit + 1, sorted(set(mine)))]
+            rest = [json.loads(r["data"]) for r in await pool.fetch(
+                f"{where} AND NOT COALESCE(data->>'delegation_id' = ANY($4::text[]), FALSE) {order}",
+                tenant_id, refs, limit + 1, sorted({*others, *(mine or ())}))]
+        return [*(cited or [])[:limit], *rest[:limit]], len(cited or []) > limit or len(rest) > limit
 
 
 class CorrelationObservationRepository(BaseRepository):
@@ -90,6 +122,10 @@ class CorrelationObservationRepository(BaseRepository):
         row = await self.find_by_id(self.row_id(tenant_id, observation_id))
         return row if row and row.get("tenant_id") == tenant_id else None
 
+    async def get_many(self, tenant_id: str, observation_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        rows = await self.find_by_ids(self.row_id(tenant_id, each) for each in observation_ids)
+        return {row["observation_id"]: row for row in rows if row.get("tenant_id") == tenant_id}
+
     async def mark_correlated(self, tenant_id: str, observation_id: str) -> None:
         """Ingestion checkpoint: indexing and correlation finished for this row."""
         await self.update(self.row_id(tenant_id, observation_id), {
@@ -129,6 +165,14 @@ class CorrelationKeyIndexRepository(BaseRepository):
             limit=MAX_CANDIDATES_PER_KEY + 1,
         )
         return [r["observation_id"] for r in rows if r.get("tenant_id") == tenant_id]
+
+    async def observations_for_many(self, tenant_id: str, key_kind: str, values: Iterable[str]) -> dict[str, list[str]]:
+        wanted = list(dict.fromkeys(values))
+        found: dict[str, list[str]] = {value: [] for value in wanted}
+        for row in await self.find_many_in(tenant_id, "key_value", wanted, each=MAX_CANDIDATES_PER_KEY + 1):
+            if row.get("key_kind") == key_kind:
+                found[row["key_value"]].append(row["observation_id"])
+        return found
 
 
 class CorrelationVerdictRepository(BaseRepository):
@@ -197,6 +241,15 @@ class CorrelationVerdictRepository(BaseRepository):
         for side in ("left_observation_id", "right_observation_id"):
             rows.extend(await self.find_many({"tenant_id": tenant_id, side: observation_id}, limit=500))
         return [r for r in rows if r.get("tenant_id") == tenant_id]
+
+    async def for_observations(self, tenant_id: str, observation_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+        """:meth:`for_observation` for many records, in two reads."""
+        wanted = list(dict.fromkeys(observation_ids))
+        found: dict[str, list[dict[str, Any]]] = {each: [] for each in wanted}
+        for side in ("left_observation_id", "right_observation_id"):
+            for row in await self.find_many_in(tenant_id, side, wanted, each=500):
+                found[row[side]].append(row)
+        return found
 
 
 def time_buckets(occurred_at: datetime, window: timedelta) -> tuple[str, ...]:

@@ -4,6 +4,7 @@ Consent is enforced when an event is accepted, but projections (the analytics
 event store) run later from an at-least-once queue. An event accepted before a
 DSR erasure can still be queued, or be redelivered, after the erasure job has
 deleted the subject's rows — and writing it then silently undoes the erasure.
+Every reader of accepted events is therefore wrapped in :func:`holds_back_erased`.
 
 ``submit_dsr`` records an **erasure marker** per erased identifier (the DSR's
 ``user_id`` and optional ``anonymous_id``) before it persists the request, so
@@ -25,10 +26,11 @@ the request is new data and is not fenced.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from repositories.repos import BaseRepository, canonical_utc_timestamp
 from shared.temporal.instant import coerce_utc_lenient
@@ -233,12 +235,53 @@ async def erasure_fences_event(
     return False
 
 
+async def erasure_covers(tenant_id: str, payload: dict[str, Any]) -> bool:
+    """:func:`erasure_fences_event` for one accepted event as the bus carries it."""
+    from ingestion.ingestion.spine import normalization_spine_enabled, to_observation_view
+    from shared.privacy.named_people import named_people
+
+    view = to_observation_view(payload) if normalization_spine_enabled() else None
+    return await erasure_fences_event(
+        tenant_id,
+        user_id=getattr(view, "user_id", None) or payload.get("user_id") or payload.get("userId"),
+        anonymous_id=getattr(view, "anonymous_id", None) or payload.get("anonymous_id") or payload.get("anonymousId"),
+        # A replayed event is judged by its original receipt time (PC-06).
+        received_at=payload.get("original_received_at") or payload.get("received_at") or payload.get("timestamp"),
+        named=named_people(payload),
+    )
+
+
+def holds_back_erased(reader: Optional[Callable[..., Awaitable[Any]]] = None, *,
+                      then: Optional[Callable[[Any], Awaitable[None]]] = None) -> Any:
+    """Every reader of accepted events wears this, so that a queued or redelivered event never writes
+    an erased person back. ``then`` runs for a held-back event, which counts as handled.
+
+    A failed lookup raises, so the message is retried and not read."""
+    if reader is None:
+        return functools.partial(holds_back_erased, then=then)
+
+    @functools.wraps(reader)
+    async def guarded(*args: Any, **kwargs: Any) -> Any:
+        from shared.logger.logger import metrics
+
+        event = next(a for a in (*args, *kwargs.values()) if hasattr(a, "payload"))  # after ``self``, if any
+        payload = event.payload or {}
+        if await erasure_covers(event.tenant_id or payload.get("tenant_id", ""), payload):
+            metrics.increment("erased_subject_events_held_back_total", labels={"reader": reader.__name__})
+            return await then(event) if then else None
+        return await reader(*args, **kwargs)
+
+    return guarded
+
+
 __all__ = [
     "ERASURE_MARKERS_TABLE",
     "ErasureMarkerRepository",
     "ensure_markers_backfilled",
+    "erasure_covers",
     "erasure_fences_event",
     "erasure_marker_id",
+    "holds_back_erased",
     "record_erasure_markers",
     "record_tenant_erasure_fence",
     "reset_backfill_state",

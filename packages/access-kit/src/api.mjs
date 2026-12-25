@@ -733,7 +733,7 @@ export async function getAgentDecision(agentRef, decisionId, env = process.env) 
   return result;
 }
 
-/** Read one of five patterns across the workspace's own tracked agents. The API requires ``agent:manage``. */
+/** Read one of six patterns across the workspace's own tracked agents. The API requires ``agent:manage``. */
 export async function getAgentChoices(input, env = process.env) {
   const { about, ...narrowed } = input;
   const query = new URLSearchParams(Object.entries(narrowed).filter(([, value]) => value !== undefined));
@@ -742,6 +742,18 @@ export async function getAgentChoices(input, env = process.env) {
   );
   if (typeof result.data.source_truncated !== 'boolean' || result.data.trust !== 'reported_not_verified') {
     throw contractError(result, 'Aether API returned an unexpected agent choices response.');
+  }
+  return result;
+}
+
+/** The agent runs behind one payment, order, task, person, agent or model. The API requires ``agent:manage``. */
+export async function getAgentWork(input, env = process.env) {
+  const query = new URLSearchParams(Object.entries(input).filter(([, value]) => value !== undefined));
+  const result = await requestAether(`/v1/agent/agents/work?${query}`, undefined, env);
+  const { found_by: foundBy, state, runs, gaps } = result.data;
+  if (foundBy?.by !== input.by || foundBy?.ref !== input.ref || typeof state !== 'string'
+    || !Array.isArray(runs) || !Array.isArray(gaps)) {
+    throw contractError(result, 'Aether API returned an unexpected agent work response.');
   }
   return result;
 }
