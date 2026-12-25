@@ -6,7 +6,8 @@ keeps the failed, unobserved and inactive cases, because dropping them makes
 any method look better than it is. Nothing here reads a store or a clock.
 
 Run it from ``services/api`` with ``python -m intelligence.work_evidence.economics.study``:
-``controls``, ``register QUESTION --cutoff DATE`` or ``score PROTOCOL.json CASES.json --digest DIGEST``.
+``controls``, ``register QUESTION --cutoff DATE``, ``answer PROTOCOL.json RECORDS.json SUBJECT...`` or
+``score PROTOCOL.json CASES.json --digest DIGEST``.
 
 Rates and intervals are floats. Money is an int inside and an atomic string outside.
 """
@@ -25,7 +26,7 @@ from typing import Any, Callable, Iterable, Literal, Mapping, Optional, Sequence
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..contracts import iso, parse_time, sha256_digest
-from . import engine, synthetic
+from . import engine, methods, synthetic
 from .contracts import SUPPORTED, Atomic, Ref, parse_record
 
 METHODS: tuple[str, ...] = ("chain_only", "registry", "instrumented")
@@ -410,6 +411,9 @@ def _score(group: Sequence[tuple[Case, str]], method: str, protocol: Protocol) -
         "recall": _rate(right, labelled, confidence),
         "abstention": _rate(abstained, answers, confidence),
         "false_merges": len({(a.answer, c.truth) for c, _, a in given if c.truth not in (None, a.answer)}),
+        # One actor taken for two: the other way round from a false merge.
+        "missed_continuations": sum(c.truth == "same" and a.answer == "different" for c, _, a in given),
+        "net_error": str(sum(abs(int(a.amount or 0) - int(c.value)) for c, a in money)),
         "overstatement": str(sum(max(0, int(a.amount or 0) - int(c.value)) for c, a in money)),
         "reconciled_value": _share(sum(int(c.value) for c, a in money if a.amount == c.value),
                                    sum(int(c.value) for c, _, _ in answers)),
@@ -584,6 +588,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     fix = steps.add_parser("register", help="fix a question and its cutoff, and print the digest")
     fix.add_argument("question", choices=[q.key for q in QUESTIONS])
     fix.add_argument("--cutoff", required=True, help="end of the freeze window, as an ISO date and time")
+    said = steps.add_parser("answer", help="what each method says about each subject, from the frozen records")
+    said.add_argument("protocol", type=Path, help="the output of register")
+    said.add_argument("records", type=Path, help="a JSON list of records of one operator")
+    said.add_argument("subjects", nargs="+", help="operations, scopes, payees, orders, permissions or before>after pairs")
     score = steps.add_parser("score", help="score the holdout against the registered protocol")
     score.add_argument("protocol", type=Path, help="the output of register")
     score.add_argument("cases", type=Path, help="a JSON list of cases")
@@ -599,6 +607,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             out = register(Protocol.model_validate({**chosen.model_dump(), "cutoff": args.cutoff}))
         else:
             held = Protocol.model_validate(json.loads(args.protocol.read_text(encoding="utf-8"))["protocol"])
+        if args.step == "answer":
+            out = methods.answer(held.key, json.loads(args.records.read_text(encoding="utf-8")), args.subjects,
+                                 cutoff=held.cutoff, days=held.freeze_days, unit=held.asset, decimals=held.decimals)
+        elif args.step == "score":
             out = evaluate(json.loads(args.cases.read_text(encoding="utf-8")), protocol=held, digest=args.digest)
     except (StudyError, ValueError, KeyError, OSError) as exc:
         print(json.dumps({"state": "refused", "reason": str(exc)}))

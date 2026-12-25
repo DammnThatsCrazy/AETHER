@@ -56,17 +56,17 @@ Code is under `services/api/intelligence/work_evidence/economics/`.
 |---|---|---|
 | EC-01 | `scripts/release/agent_economics_baseline.py`: refs, subtrees and flags in one matrix | Attach the reviewed deploy policy in AWS, then rehearse |
 | EC-02 | `rights` records, retention, erasure, withdrawal that cannot be undone by a replay; `intake.py` brings in what Aether already holds, `importer.py` reads a CSV file | Legal review of purposes and retention |
-| EC-03 | `accounts.py`: roles on accounts by interval, and the statement each supports; `continuity.py`: who chose an action, and an agent's stated moves; `limits.py`: spending rules and what broke them | |
+| EC-03 | `accounts.py`: roles on accounts by interval, and the statement each supports; `continuity.py`: who chose an action, and an agent's stated moves; `limits.py`: spending rules and what broke them; `rules.py`: a change that made a rule looser, field by field | |
 | EC-04 | `orders.py`: subcontract trees, acceptance, expired authority, cycles, one payment split over several orders, part deliveries | |
 | EC-05 | `engine.py`: every line classified; only independent collected money is earned | |
-| EC-06 | `transport.py`: NEAR Intents legs, LayerZero packets and Dune rows compared, from a request or a landed run; a payment the network dropped stops counting | Approved live Dune and RPC access |
+| EC-06 | `transport.py`: NEAR Intents legs, LayerZero packets and Dune rows compared, from a request or a landed run; a payment the network dropped stops counting; `freshness.py`: results that rest on a source that went quiet are out of date | Approved live Dune and RPC access |
 | EC-07 | `bills.py`: usage against bills, prepaid credit pools, unallocated cost | |
 | EC-08 | `cash.py`: nested caps, commitments, liquid balances, days to depletion per asset, and the same without the largest customer or with compute at half as much again; `earned.py`: the earned cost ratio, a stricter checklist and the first purchase after earning | |
-| EC-09 | `engine.py`, `lenses.py`, `platform_view.py`: mandate, actor, organization and group views, read four ways | |
+| EC-09 | `engine.py`, `lenses.py`, `platform_view.py`: mandate, actor, organization and group views, read four ways; a seller sees one account that pays for several customers | |
 | EC-10 | `store.py`: revisions, snapshots, replay check, purge; migration | |
 | EC-11 | Agent Economics page, Agent 360, run evidence and Case Evidence panels, record counts on Kyber's agent telemetry page | |
-| EC-12 | `study.py`: pre-registration, blinded comparison, intervals, negative controls; `counts.py`: registry steps, jobs per payment and days to reconcile | Consenting participants |
-| EC-13 | Flag, allowlist, `rehearsal.py` over the controls | The staging rehearsal and one shadow pilot |
+| EC-12 | `study.py`: pre-registration, blinded comparison, intervals, negative controls; `counts.py`: registry steps, jobs per payment and days to reconcile; `methods.py`: what a registry, a chain, a balance and a money-in check would have said; `measures.py`: every measure the study names; `minimum.py`: the least data that keeps the answers | Consenting participants |
+| EC-13 | Flag, allowlist, `rehearsal.py` over the controls; `signals.py` and `reviews.py`: patterns to look at, a review of each, and alerts in the notification center | The staging rehearsal and one shadow pilot |
 | EC-14 | `gates.py`: each release gate, and what is missing | Legal, pilot and security sign-off |
 | EC-15 | `gates.py`: the cohort scorecard | Real cohorts |
 
@@ -88,6 +88,8 @@ A row under "Needs people" stays open. Code cannot close it.
 `line`, `coverage`, `balance`, `commitment`, `route_leg`, `group`, `rights`,
 `decision` and `move`.
 Each carries its source, its verification grade and whether it is synthetic.
+A thirteenth kind, `review`, is written only by Aether when a person opens or
+closes a review. Nobody can send one, and no figure reads it.
 
 A line's `operation` names the real-world event. Every report of it (each
 stage, webhook and transport leg) shares that id, and it counts once.
@@ -98,7 +100,10 @@ Three ways: the API, a CSV file, or `POST /intake` over what Aether already
 holds. Intake joins only on an exact id and lists what it left out, with the
 reason. It keeps the source's grade: a calculated AI price stays an estimate, and
 an order payment's payer stays `unknown` until a record says who they are. It
-never reports a model cost that the case already reported. A person starts it
+never reports a model cost that the case already reported. A linked wallet or
+venue account comes in only for an agent that already has a permission on record.
+Intake asks for those agents by id, so it never reads a customer's own wallet. A
+wallet counts as proven only with a completed ownership proof. A person starts intake
 once; after that the daily worker repeats it for that tenant.
 
 ## Time
@@ -108,7 +113,27 @@ time machine reads the same cut at two moments of knowledge and names the
 records that changed the answer. A withdrawn record leaves every reading,
 including past ones.
 
+## Out of date
+
+A source is quiet when it has sent nothing for 35 days, so one that bills monthly is
+not quiet between two bills. What rests on it is marked out of date from its last
+record, for the scopes and periods it feeds and no others. A result with a marked
+period cannot be kept or signed. Reading
+it as known on that day gives the last good answer.
+
+## Reviews and alerts
+
+A signal has the same id for as long as the records raise it. A person with write
+access starts a review and closes it as explained, records fixed or loss confirmed.
+A possible duplicate charge also opens a payment case. The daily worker sends one
+alert for each new signal, at most 20 a run and a line about the rest. An alert
+names the record, what is missing and the next step. It names no person, agent or
+account, and it goes when a record behind it is withdrawn.
+
 ## Limits
+
+- A rule change is found by comparing stored versions. A change made and undone between two reports is not seen.
+- The comparison of methods reads what happened from the same ledger. It shows what a quick check misses. It does not prove the ledger right.
 
 - Spending rules are compared after the fact. Limit periods are counted from the
   start of the permission, and the provider may use another clock.
@@ -123,7 +148,8 @@ including past ones.
   source states that its costs are complete.
 
 `python -m intelligence.work_evidence.economics.study controls` runs these cases
-from `services/api` and names the ones that are known limits.
+from `services/api` and names the ones that are known limits. `... study answer PROTOCOL.json RECORDS.json SUBJECT`
+prints every method's answer from records known at the cutoff.
 
 ## Open decisions (owner)
 

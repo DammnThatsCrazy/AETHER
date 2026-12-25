@@ -39,7 +39,11 @@ const CATEGORY_LABELS: Record<string, string> = {
   operational: 'Operational',
   digest: 'Digest',
   'agent-choice': 'Agent choice',
+  'agent-economics': 'Agent economics',
 };
+
+/** These end with what is not known, so they are never cut short, and their link opens in this window. */
+const IN_APP = new Set(['agent-choice', 'agent-economics']);
 
 function categoryLabel(category: string): string {
   return CATEGORY_LABELS[category] ?? category.replace(/-/g, ' ');
@@ -61,7 +65,7 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
   const timeCtx = useTimeContext();
   const isBusy = busy === notification.id;
   const severity = notification.severity ?? 'info';
-  const agentChoice = notification.category === 'agent-choice';
+  const wholeInApp = IN_APP.has(notification.category);
 
   return (
     <div
@@ -94,18 +98,17 @@ function NotificationRow({ notification, busy, onMarkRead, onArchive }: Notifica
             {notification.title}
           </p>
           {notification.body && (
-            // An agent choice alert ends with what is not known, so it is never cut short.
-            <p className={`mt-0.5 whitespace-pre-wrap break-words ${agentChoice ? 'text-text-secondary' : 'text-text-muted line-clamp-2'}`}>
+            <p className={`mt-0.5 whitespace-pre-wrap break-words ${wholeInApp ? 'text-text-secondary' : 'text-text-muted line-clamp-2'}`}>
               {notification.body}
             </p>
           )}
-          {notification.link && agentChoice && (
+          {notification.link && wholeInApp && (
             // A new tab would not be signed in, so this opens here.
             <Link to={notification.link} className="mt-1 inline-block text-text-primary underline">
               Open {notification.link.startsWith('/choice360/') ? 'the decision' : 'the evidence'}
             </Link>
           )}
-          {notification.link && !agentChoice && (
+          {notification.link && !wholeInApp && (
             <a
               href={notification.link}
               target="_blank"

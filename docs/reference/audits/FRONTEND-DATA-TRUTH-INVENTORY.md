@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:72c0c31a1249129e0cafdfb72b32068ed76c4d261fa59aa6add7b3d969f9cf05"
+  "apps/aether-web/": "sha256:c7901de91edfa27678588fc6c0ef408264e81560aab06eebb3d8e847daf42f7e"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:bc44376b2274884bc284f3efec12e9732f25492d7ddc1da153ea6027ea9de619"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -106,7 +106,9 @@ each answer. The client adds whole periods of one unit for the agent panel and
 draws the rest as returned. `unknown` keeps its own label and is never shown as
 zero or as a pass. Samples carry a notice on every tab. The Add records
 tab shows the server's dry run first, with every skipped source and unreadable row,
-and stores only on a second click. The Kyber agent telemetry
+and stores only on a second click. A review is started and closed only on today's own
+records. The out-of-date notice, the methods and the least-data counts are drawn as
+returned. The Kyber agent telemetry
 page reads `/diagnostics` for the open tenant, which holds counts and codes only.
 Nothing is read while `agent_economics_enabled` is off.
 

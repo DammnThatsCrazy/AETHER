@@ -371,10 +371,16 @@ async def alerts_of(tenant_id: str, *, category: Any, recipient_id: Optional[str
     return [row for row in await _every_row(filters) if row.get("recipient_id") == recipient_id]
 
 
-async def forget_alerts(tenant_id: str, recipient_id: str, about: Optional[set[str]] = None) -> int:
-    """Delete a person's private alerts: those drawn from any of ``about``, or all of them."""
-    rows = await _every_row({"tenant_id": tenant_id, "recipient_id": recipient_id})
-    ids = [row["id"] for row in rows if about is None or about & set(row.get("about") or ())]
+async def forget_alerts(tenant_id: str, recipient_id: Optional[str], about: Optional[set[str]] = None) -> int:
+    """Delete a person's private alerts: those drawn from any of ``about``, or all of them.
+
+    Without a person it deletes shared alerts, and then ``about`` must say which.
+    """
+    if recipient_id is None and not about:
+        return 0
+    rows = await _every_row({"tenant_id": tenant_id, **({"recipient_id": recipient_id} if recipient_id else {})})
+    ids = [row["id"] for row in rows if row.get("recipient_id") == recipient_id
+           and (about is None or about & set(row.get("about") or ()))]
     return await get_inbox_repository().delete_for_tenant_where(tenant_id, "id", ids) if ids else 0
 
 

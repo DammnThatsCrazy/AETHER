@@ -1,5 +1,5 @@
 import { TonePill } from '@aether-app/components/ae-ui';
-import { useAccounts, useCounts, useMoney, useOrders, useReference, useSignals, type Reading } from './api';
+import { useAccounts, useCounts, useMoney, useOrders, useReference, type Reading } from './api';
 import { day, many, money, words } from './format';
 import { Block, Loaded, Table, TextButton } from './parts';
 
@@ -138,28 +138,6 @@ export function CountsBlock({ reading }: { reading: Reading }) {
           ))}
         </dl>
       )}</Loaded>
-    </Block>
-  );
-}
-
-export function SignalsBlock({ reading, onExplain }: { reading: Reading; onExplain: (o: string) => void }) {
-  const query = useSignals(reading);
-  return (
-    <Block title="Worth a look" note="Each of these can have an ordinary explanation. Aether reports it. A person decides." testId="economics-signals">
-      <Loaded query={query} what="Signals">{({ signals }) => signals.length === 0
-        ? <p className="text-xs text-text-secondary">Nothing stands out in these records.</p>
-        : (
-          <ul className="space-y-3">
-            {signals.map((s, i) => (
-              <li key={`${s.kind}-${i}`} className="space-y-1 text-xs">
-                <p className="font-medium"><TonePill tone="amber">{words(s.state)}</TonePill> {s.title} <span className="font-normal text-text-secondary">{day(s.first_seen)}</span></p>
-                <p>{s.summary}</p>
-                <p className="text-text-secondary">Next: {s.review}</p>
-                {s.operation && <TextButton onClick={() => onExplain(s.operation ?? '')}>Explain {s.operation}</TextButton>}
-              </li>
-            ))}
-          </ul>
-        )}</Loaded>
     </Block>
   );
 }

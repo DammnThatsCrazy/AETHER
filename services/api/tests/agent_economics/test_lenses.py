@@ -234,3 +234,39 @@ def test_an_amount_in_another_asset_is_kept_in_that_asset():
     _get(rows, "job-0")["money"] = {"amount": "40000000", "asset": "USDC", "decimals": 6}
     got = buyer(cut_of(rows), "mandate/desk", now=NOW)
     assert got["unvalued"] == [{"asset": "USDC", "decimals": 6, "amount": "40000000"}] and got["spend"] == "20000"
+
+
+# ------------------------------------------------------------------ one account behind several customers
+
+def _paid(order, buyer, payer="eip155:8453:0xhub"):
+    return [{"kind": "engagement", "record_id": order, "source_system": "s", "source_ref": order, "verification": "verified",
+             "buyer": buyer, "supplier": "desk", "ordered_at": synthetic.day(1)},
+            {"kind": "line", "record_id": f"p-{order}", "source_system": "s", "source_ref": f"p-{order}",
+             "verification": "verified", "operation": f"p-{order}", "line_kind": "sale", "stage": "collected", "mandate": "desk",
+             "at": synthetic.day(2), "payer": payer, "relation": "independent", "order": order,
+             "money": {"amount": "100", "asset": "USD", "decimals": 2}}]
+
+
+def test_a_shared_account_is_shown_and_is_not_one_loyal_customer():
+    rows = [*raw(), *_paid("x1", "north-co"), *_paid("x2", "south-co")]
+    seen = seller(cut_of(rows), "mandate/desk", now=NOW)
+    [found] = seen["shared_payers"]
+    assert (found["payer"], found["buyers"], found["known"]) == ("eip155:8453:0xhub", ["north-co", "south-co"], [])
+    assert found["not_known"] == ["north-co", "south-co"]
+    assert "eip155:8453:0xhub" not in {c["payer"] for c in seen["repeat_customers"]}
+
+
+def test_only_a_supported_link_says_which_customer_is_behind_the_account():
+    link = {"kind": "account_link", "record_id": "l", "source_system": "s", "source_ref": "l", "account_ref": "eip155:8453:0xhub",
+            "network": "eip155:8453", "role": "payer", "actor_ref": "north-co", "valid_from": synthetic.day(0),
+            "proof": "provider_record"}
+    for grade, known in (("claimed", []), ("verified", ["north-co"])):
+        rows = [*raw(), *_paid("x1", "north-co"), *_paid("x2", "south-co"), {**link, "verification": grade}]
+        [found] = seller(cut_of(rows), "mandate/desk", now=NOW)["shared_payers"]
+        assert found["known"] == known
+
+
+def test_one_customer_with_two_orders_is_no_shared_account():
+    rows = [*raw(), *_paid("x1", "north-co", "north-co"), *_paid("x2", "north-co", "north-co")]
+    seen = seller(cut_of(rows), "mandate/desk", now=NOW)
+    assert seen["shared_payers"] == [] and "north-co" in {c["payer"] for c in seen["repeat_customers"]}

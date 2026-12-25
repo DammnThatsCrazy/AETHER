@@ -18,7 +18,11 @@ const coverage = z.enum(['covered', 'shortfall', 'unknown']);
 const overall = z.enum(['covered_every_period', 'shortfall', 'unknown']);
 export type Coverage = z.infer<typeof coverage> | z.infer<typeof overall>;
 
+const freshness = z.object({ state: z.string(), since: z.string().nullable(), text: z.string().nullable(), periods: z.array(z.number()) }).passthrough();
+export type Freshness = z.infer<typeof freshness>;
+
 const frame = {
+  freshness,
   window: z.object({ start: z.string(), end: z.string(), periods: z.number(), days: z.number(), unit: z.string(),
     decimals: z.number() }).passthrough(),
   as_of: z.string(),
@@ -38,6 +42,7 @@ export type Period = z.infer<typeof periodSchema>;
 
 const overviewSchema = z.object({
   ...frame,
+  freshness: freshness.and(z.object({ scopes: z.record(freshness) })),
   projection: z.object({
     unit: z.string(), decimals: z.number(), digest: z.string(), gap_text: z.record(z.string()),
     views: z.record(z.object({ scope: z.string(), periods: z.array(periodSchema), independent_coverage: overall }).passthrough()),
@@ -77,6 +82,8 @@ const sellerSchema = framed(z.object({
     ordered_units: units.nullable(), delivered_units: units.nullable(), inside_scope: z.boolean(), operations: z.array(z.string()) }).passthrough()),
   totals: z.record(z.object({ orders: z.number(), net: units.nullable() }).passthrough()),
   repeat_customers: z.array(z.object({ payer: z.string(), orders: z.array(z.string()), net: units }).passthrough()),
+  shared_payers: z.array(z.object({ payer: z.string(), buyers: z.array(z.string()), known: z.array(z.string()),
+    not_known: z.array(z.string()), text: z.string() }).passthrough()),
   no_order: z.object({ collected: units, payments: z.array(z.unknown()) }),
 }).passthrough());
 export type SellerLens = z.infer<typeof sellerSchema>['result'];
@@ -200,11 +207,33 @@ const accountsSchema = framed(z.object({
   routes: z.array(z.object({ operation: z.string(), state: z.string(), text: z.string() }).passthrough()),
 }).passthrough());
 
+const review = z.object({ state: z.string(), opened_at: z.string(), opened_by: z.string().nullable(), closed_at: z.string().nullable(),
+  case_id: z.string().nullable(), text: z.string() }).passthrough().nullable();
 const signalsSchema = z.object({
   ...frame,
-  signals: z.array(z.object({ kind: z.string(), state: z.string(), title: z.string(), summary: z.string(), review: z.string(),
+  outcomes: z.record(z.string()),
+  settled: z.array(z.object({ signal_id: z.string(), kind: z.string(), operation: z.string().nullable(), order: z.string().nullable(),
+    mandate: z.string().nullable(), case: review }).passthrough()),
+  signals: z.array(z.object({ signal_id: z.string(), case: review, kind: z.string(), state: z.string(), title: z.string(), summary: z.string(), review: z.string(),
     operation: z.string().nullable(), first_seen: z.string(), missing: z.array(z.string()) }).passthrough()),
 }).passthrough();
+
+export type Review = z.infer<typeof review>;
+
+const said = z.object({ method: z.string(), answer: z.string().nullable(), amount: units.nullable(), result: z.string() }).passthrough();
+const methodsSchema = framed(z.object({
+  unit: z.string(), decimals: z.number(),
+  forecast: z.object({ state: z.string(), text: z.string(), start: z.string().optional(), end: z.string().optional(),
+    happened: z.string().optional(), methods: z.array(said) }).passthrough(),
+  actors: z.object({ operations: z.number(), named: z.record(z.number()), on_a_shared_account: z.number() }),
+}).passthrough());
+
+const minimumSchema = framed(z.object({
+  answers: z.number(), not_needed: z.array(z.string()),
+  groups: z.array(z.object({ group: z.string(), label: z.string(), in_use: z.boolean(), kept: z.number(), lost: z.number(), wrong: z.number() })),
+  with_tokens: z.object({ kept: z.number() }).passthrough(),
+  deletion: z.object({ withdrawn: z.number(), still_holding_content: z.number(), same_as_never_sent: z.boolean() }),
+}).passthrough());
 
 const countsSchema = framed(z.object({
   registry: z.object({ listed: z.number(), answered: z.number().nullable(), answered_reason: z.string(), finished_a_paid_job: z.number(),
@@ -318,6 +347,8 @@ export const useOrders = (r: Reading) => useRead('/orders', ordersSchema, window
 export const useMoney = (r: Reading) => useRead('/money', moneySchema, windowOf(r));
 export const useAccounts = (r: Reading) => useRead('/accounts', accountsSchema, windowOf(r));
 export const useSignals = (r: Reading) => useRead('/signals', signalsSchema, windowOf(r));
+export const useMethods = (r: Reading, scope: string) => useRead('/methods', methodsSchema, { ...windowOf(r), scope }, Boolean(scope));
+export const useMinimumData = (r: Reading) => useRead('/minimum-data', minimumSchema, windowOf(r));
 export const useAgentJobs = (agentRef: string) =>
   useRead(`/agents/${encodeURIComponent(agentRef)}`, jobsSchema, {}, Boolean(agentRef));
 export const useTaskLines = (taskRef: string | null) =>
@@ -373,6 +404,11 @@ export const useReadFile = () => useAction((kind: string, text: string, dryRun: 
 
 export const useKeepResult = () => useAction((scope: string | null) =>
   restClient.post(`${PREFIX}/snapshots`, snapshotSchema, scope ? { scope } : {}));
+
+const reviewedSchema = z.object({ signal_id: z.string(), state: z.string() }).passthrough();
+export const useOpenReview = () => useAction((id: string) => restClient.post(`${PREFIX}/reviews`, reviewedSchema, { signal_id: id }));
+export const useCloseReview = () => useAction((id: string, outcome: string) =>
+  restClient.post(`${PREFIX}/reviews/close`, reviewedSchema, { signal_id: id, outcome }));
 
 export const useCheckResult = () => useAction((id: string) =>
   restClient.get(`${PREFIX}/snapshots/${encodeURIComponent(id)}`, checkedSchema));

@@ -23,6 +23,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from fractions import Fraction
+from functools import cached_property
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Collection, Iterable, Mapping, Optional
 
@@ -107,8 +108,13 @@ class Cut:
     def end(self) -> datetime:
         return self.bounds[-1]
 
-    def by_operation(self) -> dict[str, CutLine]:
+    @cached_property
+    def _operations(self) -> dict[str, CutLine]:
         return {line.operation: line for line in self.lines}
+
+    def by_operation(self) -> Mapping[str, CutLine]:
+        """Read only: one index serves every read of this cut."""
+        return self._operations
 
     def with_lines(self, lines: Iterable[CutLine]) -> "Cut":
         """The same cut over other lines. For scenarios only: the inputs digest no longer applies."""
