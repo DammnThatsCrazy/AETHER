@@ -79,7 +79,7 @@ export function askedBy(decision: ExplainedDecision, group: Group = null): strin
   return decision.asked_by.map(({ kind, ref, state }) => {
     if (kind === 'person' && group?.state === 'known') return `Someone in ${group.name}`;
     if (kind === 'person' && group?.state === 'none_large_enough') return 'Someone, in no group large enough to name';
-    if (kind === 'person') return state === 'withheld' ? 'A person you may not see' : ref ?? 'Person not recorded';
+    if (kind === 'person') return state === 'withheld' ? 'A person you may not see' : state === 'ambiguous' ? 'More than one person was named' : ref ?? 'Person not recorded';
     return ref ? productName(ref) : 'Agent not recorded';
   }).join(' → ');
 }
@@ -100,6 +100,18 @@ export const factRows = (decision: ExplainedDecision) => FACTS.map(name => ({ na
 
 export const reasonWords = ({ reason }: ExplainedDecision) =>
   (reason ? `The agent said: ${say(REASONS, reason.category)}. ${VERDICTS[reason.verdict]}` : 'The agent gave no reason.');
+
+const GRANTS: Record<string, string> = {
+  applied: 'The permission it named was in force then.',
+  not_in_force: 'The permission it named was not in force then.',
+  not_cited: 'The agent did not name a permission.',
+  not_on_record: 'The agent named a permission that Aether has no record of.',
+  for_another_agent: 'The permission it named was given to another agent.',
+  several: 'The agent named more than one permission.',
+  unknown: 'Aether cannot tell whether the permission it named was in force then.',
+};
+/** How the permission that the agent named stood, or null where none can be recorded. */
+export const grantWords = ({ grant }: ExplainedDecision): string | null => (grant ? GRANTS[grant] ?? null : null);
 
 export function permissionWords({ status, reasons }: NonNullable<ExplainedDecision['permission']>): string {
   if (status === 'inside') return 'Within the recorded permission.';

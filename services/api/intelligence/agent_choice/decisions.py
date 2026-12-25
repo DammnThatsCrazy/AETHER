@@ -289,6 +289,7 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
             "later": [],
         },
         "permission": None,                 # a session file holds no grant to check against
+        "grant": "not_recorded",
         "gaps": [gap for gap in run["gaps"] if gap["kind"] in _ALWAYS_RELEVANT or (
             gap["from_seq"] is not None and gap["from_seq"] <= finish and (gap["to_seq"] or gap["from_seq"]) >= begin)],
         "evidence_count": _evidence_count(facts, asked_by),
@@ -302,15 +303,13 @@ def _seen(claim: Optional[dict[str, Any]]) -> bool:
     return bool(claim) and claim["basis"] not in ABSENT_BASES
 
 
-def _tracked_chain(envelope: dict[str, Any], roles: dict[str, Any], show_people: bool) -> list[dict[str, Any]]:
+def _tracked_chain(envelope: dict[str, Any], assignment: dict[str, Any], roles: dict[str, Any],
+                   show_people: bool) -> list[dict[str, Any]]:
     """The person the work was for, then each agent from the top down to the one that decided."""
-    person = roles.get("beneficiary_actor")
-    if not _seen(person):
-        chain = [{"kind": "person", "ref": None, "state": "unknown"}]
-    elif show_people:
-        chain = [{"kind": "person", "ref": person["value"], "state": "known"}]
-    else:
-        chain = [{"kind": "person", "ref": None, "state": "withheld"}]
+    state = {"bound": "known", "ambiguous": "ambiguous"}.get(assignment["state"], "unknown")
+    if state != "unknown" and not show_people:
+        state = "withheld"          # also for several people: how many there are says something about them
+    chain = [{"kind": "person", "ref": assignment["person"]["value"] if state == "known" else None, "state": state}]
     above = (roles.get("instruction_source"), roles.get("initiating_actor"))
     if any(claim and not _seen(claim) and claim.get("reason") not in _NOBODY_ABOVE for claim in above):
         chain.append({"kind": "agent", "ref": None, "state": "unknown"})        # somebody, but not known who
@@ -449,7 +448,7 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         # An execution that succeeded does not say that what was asked for was delivered.
         "fulfilled": _fact("unknown"),
     }
-    asked_by = _tracked_chain(envelope, detail["responsibility"] or {}, show_people)
+    asked_by = _tracked_chain(envelope, detail["assignment"], detail["responsibility"] or {}, show_people)
     decision = {
         "decision_ref": envelope["decision_id"], "source": "tracked_agent", "state": "available",
         "decided_at": envelope["opened_at"], "trigger": envelope["disposition"]["disposition"],
@@ -462,6 +461,7 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         "result": {"state": result, "tests": [], "pull_request": None, "later": later,
                    "held": "reopened" if any(item["outcome"] == "reopened" for item in later) else "not_recorded"},
         "permission": detail["permission"],
+        "grant": detail["assignment"]["grant"]["state"],
         "gaps": [{"kind": f"{name}_not_recorded", "count": 1, "from_seq": None, "to_seq": None}
                  for name in [*envelope["missing"], *(["executed_option"] if len(ran) < len(runs) else [])]],
         "evidence_count": _evidence_count(facts, asked_by),

@@ -208,6 +208,26 @@ describe('Choice360', () => {
     expect(screen.queryByText(/Person not recorded/)).not.toBeInTheDocument();
   });
 
+  it('says that two people were named instead of picking one', async () => {
+    await open({ asked_by: [{ kind: 'person', ref: null, state: 'ambiguous' }, { kind: 'agent', ref: 'bot', state: 'known' }] });
+    expect(screen.getByText(/More than one person was named/)).toBeInTheDocument();
+    expect(screen.queryByText(/Person not recorded/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['applied', 'The permission it named was in force then.'],
+    ['not_in_force', 'The permission it named was not in force then.'],
+    ['not_cited', 'The agent did not name a permission.'],
+  ])('says how the permission stood at the time: %s', async (grant, words) => {
+    await open({ source: 'tracked_agent', grant });
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
+  it('says nothing about a permission where none can be recorded', async () => {
+    await open({ grant: 'not_recorded' });
+    expect(screen.queryByRole('heading', { name: 'Permission' })).not.toBeInTheDocument();
+  });
+
   it('says what people did later without changing the result', async () => {
     await open({ result: { ...DECISION.result, held: 'reopened', later: [
       { outcome: 'accepted', at: FIRST, amount: null, currency: null, evidence: ['a'] },

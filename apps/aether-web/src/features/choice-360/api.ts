@@ -14,7 +14,7 @@ export const explainedSchema = z.object({
   decided_at: z.string().nullable(),
   trigger: z.string(),
   asked_by: z.array(z.object({
-    kind: z.enum(['person', 'agent', 'child_agent']), ref: z.string().nullable(), state: z.enum(['known', 'unknown', 'withheld']),
+    kind: z.enum(['person', 'agent', 'child_agent']), ref: z.string().nullable(), state: z.enum(['known', 'unknown', 'withheld', 'ambiguous']),
   })),
   facts: z.object({
     available: factSchema, permitted: factSchema, recommended: factSchema, selected: factSchema,
@@ -34,6 +34,8 @@ export const explainedSchema = z.object({
     })),
   }),
   permission: z.object({ status: z.enum(['inside', 'outside', 'unknown']), reasons: z.array(z.string()), evidence: refs }).nullable(),
+  /** How the permission that the agent named stood at the time. Absent from case files sealed before it was read. */
+  grant: z.string().optional(),
   gaps: z.array(z.object({
     kind: z.string(), count: z.number(), from_seq: z.number().nullable(), to_seq: z.number().nullable(),
   })),

@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
 
 from intelligence.agent_behavior import contracts as c
+from intelligence.agent_behavior.assignment import decision_assignment
 from intelligence.agent_behavior.activity import agent_journey
 from intelligence.agent_behavior.decisions import decision_groups, project_decisions
 from intelligence.agent_behavior.dynamics import (
@@ -418,10 +419,12 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
     group = [f for f in facts if f.event_id in of_decision]
     grants = list(grants)
     responsibility = decompose(action_fact, facts, grants=grants) if action_fact else None
+    assignment = decision_assignment(group, facts, grants)
     return {
         "state": "available",
         "envelope": env,
-        "own_grant": _own_grant((responsibility or {}).get("beneficiary_actor"), group, grants),
+        "assignment": assignment,
+        "own_grant": _own_grant(assignment["person"], group, grants),
         **decision_parts(group),
         "stated_reason": _stated_reason(env, group),
         "permission": _permission(facts, actor, grants, of_decision) if actor else None,

@@ -43,6 +43,6 @@ def assert_seed_allowed(*, environment: str, tenant_id: str) -> None:
             raise SeedPolicyError(
                 "demo operations in local/test must target a loopback database "
                 "(unset DATABASE_URL, or localhost/127.0.0.1/::1); refusing "
-                f"{os.getenv('DATABASE_URL')!r} — set AETHER_ALLOW_NONLOCAL_DB=1 "
+                "the one configured — set AETHER_ALLOW_NONLOCAL_DB=1 "
                 "to explicitly allow a non-local database"
             )
