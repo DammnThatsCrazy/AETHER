@@ -525,7 +525,10 @@ seed the walk, linked by uncounted `TOUCHPOINT_SUBJECT` edges; a touchpoint
 with neither a ledger row nor a vertex is reported as the gap
 `touchpoint_unresolved`. Edges
 correlated only by time window are shown with `counted: false` and never
-enter a count. Actors are counted by kind: `Entity` vertices are people when
+enter a count. Since `counting: "contact_v2"` only contact between two people
+or agents is counted, in the layer its two ends say (`shared/graph/edge_meaning.py`):
+a device used, a page viewed, a likeness or a grant is shown with `counted: false`,
+so counts are lower than before this value appeared. Actors are counted by kind: `Entity` vertices are people when
 they carry `entity_type: human` or `identity_resolved`. A campaign-level
 graph walks at most 200 credited touchpoints; beyond that it reports the gap
 `seed_limit` and `truncation_reason: "seed_limit"` (no continuation; explain

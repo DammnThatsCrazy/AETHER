@@ -6,9 +6,10 @@ row, not a graph vertex: it is read back through the touchpoint repository,
 shown as a virtual ``Touchpoint`` node, and its person and session vertices
 seed the walk (linked by uncounted ``TOUCHPOINT_SUBJECT`` edges). A breadth-first walk follows tenant-owned
 edges up to ``depth``. Every edge keeps its stored direction and is
-classified into H2H, H2A, A2H or A2A; excluded edges (cross-source
-correlation, location, ...) are shown with ``counted: false`` and never enter
-``layer_counts``. Devices and models are shown but are not actors.
+classified into H2H, H2A, A2H or A2A. Only contact between two people or agents
+is counted (``shared.graph.edge_meaning``), in the layer its two ends say; every
+other edge (a device used, a page viewed, a likeness, a correlation) is shown
+with ``counted: false`` and never enters ``layer_counts``.
 
 The walk is done whole (under a hard ceiling), sorted by ``(type, id)`` and
 paged by offset, so a resumed page neither skips nor repeats an edge. The
@@ -29,6 +30,7 @@ from typing import Any, Iterable, Mapping, Optional
 from actions.agent_correlation.projection import action_record_id
 from journeys.campaign import attribution_cursor as cursors
 from journeys.campaign.attribution_reader import attribution_boundary
+from shared.graph.edge_meaning import counts_as, meaning_of
 from shared.graph.graph import tenant_of
 from shared.graph.relationship_layers import (
     SHOWN_WITH_LAYER,
@@ -46,6 +48,8 @@ WALK_CEILING = 5000
 MAX_CAMPAIGN_SEEDS = 200
 TOUCHPOINT_READ_CONCURRENCY = 16
 LAYERS = ("H2H", "H2A", "A2H", "A2A")
+#: v1 counted every edge of a layer, a device or a page view included.
+COUNTING = "contact_v2"
 _NON_ACTORS = frozenset({"Device", "DeviceFingerprint", "IpAddress", "IPAddress"})
 _AGENT_TYPES = frozenset({"Agent", "ExternalAgent", "AgentInstance", "SubAgent"})
 _HUMAN_TYPES = frozenset({"User", "Customer", "Person", "Contact"})
@@ -229,6 +233,7 @@ async def build_graph(
         "credits": credits_out,
         "gaps": gaps,
         "layer_counts": layer_counts,
+        "counting": COUNTING,
         "actor_counts": actor_counts,
         "as_of": now.isoformat(),
         "snapshot": snapshot,
@@ -322,7 +327,9 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
                 unknown_types.add(edge.edge_type)
                 continue
             always_shown = layer is RelationshipLayer.EXCLUDED and edge.edge_type not in SHOWN_WITH_LAYER
-            if not always_shown and not in_layers(edge.edge_type, q["layers"]):
+            # For contact the ends decide the layer, so it is filtered once both ends are read.
+            wanted = always_shown or in_layers(edge.edge_type, q["layers"])
+            if not wanted and meaning_of(edge.edge_type) != "contact":
                 continue
             valid_from_raw = edge.properties.get("valid_from") or edge.created_at
             valid_from = coerce_utc_lenient(valid_from_raw)
@@ -332,15 +339,21 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
             ):
                 continue
             other = edge.to_vertex_id if edge.from_vertex_id == vertex_id else edge.from_vertex_id
+            known = other in nodes
             if await visible(other) is None:
+                continue
+            contact = counts_as(edge.edge_type, *(nodes[end]["actor_kind"] for end in (edge.from_vertex_id, edge.to_vertex_id)))
+            if not (contact in q["layers"] if contact else wanted):
+                if not known:
+                    del nodes[other]
                 continue
             valid_text = valid_from.isoformat() if valid_from else None
             edge_id = _edge_id(edge.edge_type, edge.from_vertex_id, edge.to_vertex_id, valid_text or "")
             if edge_id not in edges:
                 edges[edge_id] = {
                     "id": edge_id, "source": edge.from_vertex_id, "target": edge.to_vertex_id,
-                    "type": edge.edge_type, "layer": layer.value,
-                    "counted": layer is not RelationshipLayer.EXCLUDED,
+                    "type": edge.edge_type, "layer": contact or layer.value,
+                    "counted": contact is not None,
                     "evidence": _edge_evidence(edge.properties),
                     "valid_from": valid_text,
                 }
@@ -375,7 +388,7 @@ def _edge_evidence(properties: dict[str, Any]) -> list[str]:
 def _withheld(reason: Optional[str], now: datetime) -> dict[str, Any]:
     return {
         "view": "attribution_v1", "state": "unavailable", "reason": reason,
-        "nodes": [], "edges": [], "credits": [], "gaps": [], "layer_counts": {}, "actor_counts": {},
+        "nodes": [], "edges": [], "credits": [], "gaps": [], "layer_counts": {}, "counting": COUNTING, "actor_counts": {},
         "as_of": now.isoformat(), "snapshot": None, "truncated": False, "truncation_reason": None,
         "continuation_token": None,
     }

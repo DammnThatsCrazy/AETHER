@@ -52,6 +52,7 @@ VERTICES = {"tp-cr-1": "Touchpoint", "user-1": "User", "agent-1": "Agent", "user
             "other-tenant": "User"}
 EDGES = [
     ("VIEWED_PAGE", "user-1", "tp-cr-1", T),
+    ("REFERRED_BY", "user-2", "user-1", T),
     ("USED_DEVICE", "user-1", "device-1", T),
     ("INTERACTS_WITH", "user-1", "agent-1", T),
     ("NOTIFIES", "agent-1", "user-2", T),
@@ -95,7 +96,7 @@ async def test_t26_four_layers_each_one_direction() -> None:
     out = await _graph(_reader(FakeGraph(VERTICES, EDGES)))
 
     assert out["view"] == "attribution_v1" and out["state"] == "available"
-    assert out["layer_counts"] == {"H2H": 2, "H2A": 1, "A2H": 1, "A2A": 1}
+    assert out["layer_counts"] == {"H2H": 1, "H2A": 1, "A2H": 1, "A2A": 1}
     by_type = {e["type"]: e for e in out["edges"]}
     assert (by_type["NOTIFIES"]["source"], by_type["NOTIFIES"]["target"]) == ("agent-1", "user-2")
     assert by_type["INTERACTS_WITH"]["layer"] == "H2A"
