@@ -432,11 +432,18 @@ class IntelligenceAggregator:
         read = await read_entity_sessions(self._analytics_repo(), tenant_id, entity_id, since=since)
         if read.available and read.user_id_count:
             items, summary = activity_heatmap(read.rows)
-            # The person's zone comes from the one shared resolution, over the
-            # same rows: a split between zones is conflicted, not the larger.
-            from identity.profile.subject_timezone import device_evidence_from_sessions, resolve_from_evidence
+            # Cells stay in each session's own zone. The person's current zone
+            # is the one shared resolution (``GET /timezone`` and action
+            # prerequisites read the same): its own evidence window, device
+            # and residence evidence, a disagreement conflicted.
+            from identity.profile.subject_timezone import resolve_subject_timezone
 
-            resolution = resolve_from_evidence(device_evidence_from_sessions(read.rows), None)
+            try:
+                resolution = await resolve_subject_timezone(
+                    tenant_id, entity_id, analytics=self._analytics_repo())
+            except Exception as exc:  # noqa: BLE001 - the cells stand; the zone is unknown
+                resolution = {"state": "unknown", "zone": None, "source": None, "confidence": None,
+                              "reason": f"timezone_resolution_{type(exc).__name__}"}
             known = resolution["state"] == "known"
             summary.update({
                 "timezone": resolution["zone"],

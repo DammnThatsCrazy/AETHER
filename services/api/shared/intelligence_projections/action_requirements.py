@@ -108,6 +108,7 @@ def _delegation_covers(row: dict, *, action: str, resource: str, principal: str,
 async def _check(
     requirement: str, *, tenant_id: str, subject_id: str, action: str,
     actor: ActionActor, providers: RequirementProviders, now: datetime,
+    subject_kind: str = "entity",
 ) -> dict[str, Any]:
     out: dict[str, Any] = {"requirement": requirement}
     try:
@@ -151,7 +152,9 @@ async def _check(
             if providers.active_delegations is None:
                 return {**out, "met": False, "reason": "delegations_unavailable"}
             rows = await providers.active_delegations(actor.entity_id, tenant_id)
-            resource = f"entity:{subject_id}"
+            # The delegation names its resource in the subject's own namespace
+            # (``agent:agent-2`` is not ``entity:agent-2``).
+            resource = f"{subject_kind or 'entity'}:{subject_id}"
             for row in rows:
                 if _delegation_covers(row, action=action, resource=resource,
                                       principal=actor.principal_entity_id, now=now):
@@ -171,8 +174,13 @@ async def evaluate_action_requirements(
     actor: Optional[ActionActor] = None,
     providers: Optional[RequirementProviders] = None,
     now: Optional[datetime] = None,
+    subject_kind: str = "entity",
 ) -> dict[str, Any]:
-    """Each prerequisite of ``action``, checked now; ``met`` only if all are."""
+    """Each prerequisite of ``action``, checked now; ``met`` only if all are.
+
+    ``subject_kind`` is the 360 subject's kind (``entity``, ``agent``, ...),
+    the namespace a delegation's resources name it in.
+    """
     preset = preset_for(action)
     actor = actor or ActionActor()
     providers = providers or default_providers()
@@ -181,7 +189,7 @@ async def evaluate_action_requirements(
         return {"preset": False, "met": True, "requirements": [], "evaluatedAt": now.isoformat()}
     checks = [
         await _check(req, tenant_id=tenant_id, subject_id=subject_id, action=action,
-                     actor=actor, providers=providers, now=now)
+                     actor=actor, providers=providers, now=now, subject_kind=subject_kind)
         for req in preset["requirements"]
     ]
     return {

@@ -239,3 +239,18 @@ async def test_route_reads_no_prerequisite_when_the_frame_read_was_not_allowed(m
     assert out["eligible"] is False
     assert out["requirements"] == {"preset": None, "evaluated": False, "met": False, "unmet": [],
                                    "requirements": [], "reason": "frame_read_not_allowed"}
+
+
+@pytest.mark.asyncio
+async def test_a_delegation_is_matched_in_the_subjects_own_namespace():
+    grant = _grant(scope={"actions": ["adjust_spend"], "resources": ["agent:agent-2"]})
+
+    async def _run(kind):
+        return await evaluate_action_requirements(
+            tenant_id="t1", subject_id="agent-2", action="adjust_spend", actor=AGENT,
+            providers=_providers(grants=[grant]), now=NOW, subject_kind=kind)
+
+    assert (await _run("agent"))["met"] is True
+    # The same id in another namespace is not what the principal delegated.
+    entity = await _run("entity")
+    assert entity["unmet"] == ["current_delegation"]

@@ -12,7 +12,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
-  "services/api/identity/profile/intelligence.py": "sha256:e3a0971e03a2fc3d8db67671b6ed54709bc11f717059ef5000007b0c3f266897"
+  "services/api/identity/profile/intelligence.py": "sha256:731bec299ead635bb695029d34e5f00436619ce220c789a3c4d329c223480dff"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:48a02ed840089ed165814fd0c54abc8c04a69d6360572ed4c002d300965b81ae"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
@@ -696,9 +696,11 @@ events and not the Gold place counters:
   the instant, so a person who travels keeps their local hours. Items carry
   `basis: utc` and `basis: subject_local`. The summary's `timezone`,
   `timezone_known`, `timezone_state`, `timezone_reason`, `timezone_source`
-  and `timezone_confidence` come from the shared resolution below over the
-  same rows, so an even split between two offsets is `conflicted`, not the
-  larger share; `timezones_observed` and `local_coverage` are also given.
+  and `timezone_confidence` are the shared resolution below itself
+  (`resolve_subject_timezone`, the one `GET /timezone` and action
+  prerequisites read: its own evidence window, device and residence
+  evidence), so an even split between two offsets, or device evidence that
+  disagrees with the residence, is `conflicted`, not the larger share; `timezones_observed` and `local_coverage` are also given.
   No zone is assumed: with no zoned session, `peak_hour_local` is null and
   `aggregation_basis` is `utc`.
 - **Peaks.** `peak_hour_*` comes from each hour's total across weekdays, not

@@ -204,3 +204,17 @@ async def test_a_later_observation_of_the_same_place_keeps_the_earlier_events_lo
     await facts.revoke("loc-same", actor_id="dsr", reason="erasure", tenant_id="t1")
     assert await facts.facts_for_observation("t1", "evt-first") == []
     reset_in_memory_stores()
+
+
+def test_two_cited_events_at_one_place_give_one_geographic_stage_derived_from_both():
+    second = {"evidence_id": "e4", "source_type": "event", "source_id": "evt-pay-2",
+              "summary": "second payment request", "observed_at": "2026-12-16T04:30:00+00:00"}
+    rec = _rec()
+    rec["evidence"] = [*rec["evidence"], second]
+    context = {"evt-pay": {"locations": [_stored_fact("loc-1")]},
+               "evt-pay-2": {"locations": [_stored_fact("loc-1", event_id="evt-pay-2")]}}
+    out = build_lineage(rec, [DECISION], [ACTION], [], [OUTCOME], context)
+    ids = [s["stage_id"] for s in out["stages"]]
+    assert len(ids) == len(set(ids))
+    [place] = [s for s in out["stages"] if s["stage_id"] == "location_fact:loc-1"]
+    assert place["derived_from"] == ["evidence_event:evt-pay", "evidence_event:evt-pay-2"]

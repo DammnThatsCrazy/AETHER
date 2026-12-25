@@ -213,6 +213,7 @@ async def post_experience360_frame_eligibility(
         actor = body.actor or Experience360ActionActor()
         requirements = await evaluate_action_requirements(
             tenant_id=_tenant_id_for_read(request), subject_id=str(body.subject.id), action=body.action,
+            subject_kind=str(body.subject.kind),
             actor=ActionActor(kind=actor.kind, entity_id=actor.entityId, principal_entity_id=actor.principalEntityId),
         )
         requirements["evaluated"] = True

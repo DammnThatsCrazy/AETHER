@@ -170,8 +170,18 @@ def build_lineage(
         if item.get("source_type") == "event" and item.get("source_id") in event_context:
             context_stages = _event_context_stages(stage["stage_id"], item["source_id"],
                                                    event_context[item["source_id"]])
-            stages.extend(context_stages)
-            evidence_stage_ids.extend(s["stage_id"] for s in context_stages)
+            for context_stage in context_stages:
+                # One place can be where several cited events happened: one
+                # stage per fact, derived from every one of them, so stage
+                # ids stay unique.
+                earlier = next((s for s in stages if s["stage_id"] == context_stage["stage_id"]), None)
+                if earlier is not None:
+                    for parent in context_stage["derived_from"]:
+                        if parent not in earlier["derived_from"]:
+                            earlier["derived_from"].append(parent)
+                    continue
+                stages.append(context_stage)
+                evidence_stage_ids.append(context_stage["stage_id"])
 
     finding_id = recommendation.get("finding_id")
     if finding_id:

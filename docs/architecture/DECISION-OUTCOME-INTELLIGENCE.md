@@ -17,7 +17,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:fa7574a7f99bcebb21ff58d6cd61ffbb761a58b0022b5a247a13387c8c9853d8"
-  "services/api/intelligence/intelligence/lineage.py": "sha256:04702c095a24f1795852a6203712bffbab2ee60f48b91ba05b5ef7d78498314c"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:a82ddbc6b14936edd192dad639284eb5143170ea004793d100a703f32fd4dd21"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
@@ -123,8 +123,10 @@ the projection's external-effect state from `not_independently_verified`.
 `GET /v1/intelligence/recommendations/{id}/lineage`
 (`intelligence/intelligence/lineage.py`, `lineage/v1`, `read`) lays one
 recommendation's stored loop out as stages. Each stage has one layer, one
-claim and the stages it was derived from (`derived_from`), so a reader can
-follow an outcome back to the facts it rests on:
+claim and the stages it was derived from (`derived_from`). Stage ids are
+unique: a place several cited events happened at is one `geographic_context`
+stage derived from each of them. A reader can so follow an outcome back to
+the facts it rests on:
 
 | Layer | Comes from | Claim |
 |---|---|---|

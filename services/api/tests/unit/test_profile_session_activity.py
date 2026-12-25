@@ -310,3 +310,29 @@ async def test_funnel_keeps_zero_stages_and_never_skips_one_for_a_rate():
     # Visit is not 20% of impressions: the stage before it is empty.
     assert by["Visit"]["conversion_rate"] is None and by["Visit"]["after_empty_stage"] is True
     assert out["summary"]["stages_after_an_empty_stage"] == ["Visit"]
+
+
+@pytest.mark.asyncio
+async def test_heatmap_timezone_agrees_with_the_timezone_endpoint_when_residence_disagrees(monkeypatch):
+    """Tokyo device evidence against a Chicago residence is conflicted here, as in GET /timezone."""
+    from identity.identity import profile_identity
+    from identity.profile import subject_timezone
+    from shared.common.common import utc_now
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", _ids("u1"))
+
+    async def _chicago(tenant_id, entity_id, now):
+        return subject_timezone.PlaceZoneEvidence(zone="America/Chicago", location_id="loc-home")
+
+    monkeypatch.setattr(subject_timezone, "_residence_place_zone", _chicago)
+    recent = utc_now().replace(minute=0, second=0, microsecond=0).isoformat()
+    analytics = _Analytics({"u1": [_session("s1", recent, 9, "Asia/Tokyo")]})
+
+    endpoint = await subject_timezone.resolve_subject_timezone("t1", "e1", analytics=analytics)
+    summary = (await _intel(analytics).temporal_heatmap("e1", "t1", window="30d"))["summary"]
+    assert endpoint["state"] == "conflicted"
+    assert (summary["timezone_state"], summary["timezone_known"], summary["timezone"]) == (
+        "conflicted", False, None)
+    assert summary["timezone_reason"] == endpoint["reason"]
+    # The cells themselves are still in the session's own zone.
+    assert summary["aggregation_basis"] == "subject_local"
