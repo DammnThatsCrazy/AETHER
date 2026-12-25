@@ -445,12 +445,52 @@ class Review(_Record):
         return self
 
 
+Words = Annotated[str, Field(min_length=1, max_length=500, pattern=r"^[^\x00-\x1f]+$")]
+
+
+class SharedOrder(_Model):
+    reference: Ref  # what both sides call it
+    order: Ref  # this tenant's own order
+
+
+class Share(_Record):
+    """This tenant's half of an agreement to look at named orders with another tenant. Aether writes it.
+
+    Nothing is shown unless the other tenant holds the other half and both are active.
+    """
+
+    kind: Literal["share"]
+    state: Literal["offered", "answered", "active", "ended"]
+    own_name: Words  # how this tenant chose to be called
+    purpose: Words
+    orders: list[SharedOrder] = Field(min_length=1, max_length=100)
+    until: str
+    opened_at: str
+    opened_by: Ref
+    code_digest: Optional[Ref] = None
+    peer: Optional[Ref] = None
+    ended_at: Optional[str] = None
+    ended_by: Optional[Ref] = None
+
+    _t = field_validator("until", "opened_at", "ended_at", mode="before")(_time)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Share":
+        if len({o.reference for o in self.orders}) != len(self.orders) or len({o.order for o in self.orders}) != len(self.orders):
+            raise ValueError("a reference or an order appears twice")
+        if (self.state == "offered") != (self.code_digest is not None):
+            raise ValueError("an offer has a code until it is answered or ended")
+        if self.state in ("answered", "active") and self.peer is None:
+            raise ValueError("an answered share names the other side")
+        return self
+
+
 Record = Annotated[
     Union[Mandate, AccountLink, Engagement, Line, Coverage, Balance, Commitment, RouteLeg, ReportingGroup, Rights,
-          Decision, Move, Review],
+          Decision, Move, Review, Share],
     Field(discriminator="kind"),
 ]
-# What a tenant may send. A review is left out: only Aether writes one.
+# What a tenant may send, and all that a figure may read. Reviews and shares are left out: only Aether writes them.
 KINDS: tuple[str, ...] = ("mandate", "account_link", "engagement", "line", "coverage", "balance",
                           "commitment", "route_leg", "group", "rights", "decision", "move")
 _ADAPTER: TypeAdapter[Any] = TypeAdapter(Record)
@@ -468,6 +508,7 @@ PERSON_FIELDS: dict[str, tuple[str, ...]] = {
     "decision": ("approver_ref",),
     "move": ("actor_ref", "before", "after"),
     "review": ("opened_by", "closed_by"),
+    "share": ("opened_by", "ended_by", "own_name"),  # a person can trade in their own name
 }
 
 
