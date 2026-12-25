@@ -139,6 +139,36 @@ def test_a_repeat_after_the_period_but_within_thirty_days_counts():
     assert found(10, as_of="2026-12-16T00:00:00Z") == (0, 0, {"follow_up_not_over": 1})   # not known yet on that day
 
 
+def test_one_who_repeated_early_waits_for_the_end_of_the_thirty_days_like_everybody_else():
+    def ask(day, task, person):
+        return on(day, task, "agent_task_started", run=task, task_ref=task, principal_id=person, attributes={"taskType": "refund"})
+
+    facts = [ask(-9, "s1", "sam"), ask(-4, "s2", "sam"), ask(-9, "p1", "pat")]
+    early = standing(facts, FROM, TO, as_of="2026-12-10T12:00:00Z")["repeat"]
+    assert (early["rate"], early["denominator"], early["excluded"]) == (None, 0, {"follow_up_not_over": 2})
+    late = standing(facts, FROM, TO, as_of="2027-01-20T00:00:00Z")["repeat"]
+    assert (late["numerator"], late["denominator"]) == (1, 2)
+
+
+def test_work_that_began_before_what_was_read_is_not_new_in_the_period():
+    old = [on(0, "old", "agent_tool_called", run="r-old", task_ref="t-old", tool_name="relay", principal_id="sam",
+              attributes={"taskType": "refund", "instructionRef": "weekly-refunds"})]
+    begun = frozenset({("assistant", "r-old", "t-old")})
+    found = standing(old, FROM, TO, as_of="2027-01-20T00:00:00Z", begun=begun)
+    assert (found["instructions"], found["unlinked"], found["began_earlier"], found["repeat"]["denominator"]) == ([], 0, 1, 0)
+    shared = exposure([*old, *worker(1)], FROM, TO, as_of=TO, begun=begun)
+    assert shared["tasks"] == {"all": 1, "known": 1, "unknown": 0, "began_earlier": 1}
+    assert exposure(worker(1), FROM, TO, as_of=TO)["tasks"]["began_earlier"] == 0                # control
+
+
+def test_a_grant_to_the_bound_agent_explains_only_the_deployment_it_is_bound_in():
+    facts = scheduled(1)
+    bound = {**SAM_GRANT, "bound_deployment": facts[0].deployment_id}
+    assert standing(facts, FROM, TO, grants=[bound], as_of=TO)["instructions"][0]["grants"] == {"applied": 1}
+    elsewhere = standing(facts, FROM, TO, grants=[{**bound, "bound_deployment": "other"}], as_of=TO)
+    assert elsewhere["instructions"][0]["grants"] == {"not_on_record": 1}
+
+
 # ── S12: a correction ────────────────────────────────────────────────────────
 
 def met(agent, day, version, level, **extra):
@@ -206,7 +236,7 @@ def test_s13_ten_workers_on_one_update_are_one_shared_exposure():
     one, = found["dependencies"]
     assert (one["name"], one["version"], one["agents"], one["paths"]) == ("relay", "2", 10, [])
     assert (one["share"]["numerator"], one["share"]["denominator"]) == (10, 10)
-    assert found["tasks"] == {"all": 11, "known": 10, "unknown": 1}
+    assert found["tasks"] == {"all": 11, "known": 10, "unknown": 1, "began_earlier": 0}
 
 
 def test_s13_only_the_evidenced_handoff_is_a_path():

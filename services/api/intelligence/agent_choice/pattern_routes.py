@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Optional
 from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime
 
-from actions.agent.behavior_read_model import load_grant_history
+from actions.agent.behavior_read_model import bound_agents, load_grant_history
 from actions.agentic_observability.foundation import active_tenant_id
 from intelligence.agent_behavior.facts import AgentFact
 from intelligence.agent_choice.commitments import commitments
@@ -34,14 +34,18 @@ _AT_ONCE = 8
 
 
 async def _grants(tenant_id: str, facts: list[AgentFact]) -> list[dict[str, Any]]:
-    """The grants of every agent that cites one, ended ones included."""
+    """The grants of every agent that cites one, ended ones included, and those of the Agent it is bound to."""
     gate = asyncio.Semaphore(_AT_ONCE)
+    agents = sorted({f.agent_ref for f in facts if f.agent_ref and f.delegation_id})
 
     async def one(agent: str) -> list[dict[str, Any]]:
         async with gate:
-            return await load_grant_history(tenant_id, agent)
+            own = list(await load_grant_history(tenant_id, agent))
+            for canonical, deployments in (await bound_agents(tenant_id, agent)).items():
+                given = await load_grant_history(tenant_id, canonical) if canonical != agent else []
+                own += [{**g, "grantee_entity_id": agent, "bound_deployment": place} for g in given for place in sorted(deployments)]
+            return own
 
-    agents = sorted({f.agent_ref for f in facts if f.agent_ref and f.delegation_id})
     try:
         found = await asyncio.gather(*(one(agent) for agent in agents))
     except Exception as error:  # noqa: BLE001 - grants that were not read are not missing grants
@@ -57,7 +61,7 @@ async def read_pattern(
     end: Annotated[Optional[AwareDatetime], Query(alias="to")] = None,
 ) -> dict[str, Any]:
     """``option`` and ``agent`` narrow ``selection`` only, and ``used`` the list of ``dependencies``."""
-    read = await read_facts(request, start, end)
+    read = await read_facts(request, start, end, whole_tasks=about in ("instructions", "dependencies"))
     now = datetime.now(timezone.utc).isoformat()
     grants = await _grants(active_tenant_id(request), read.facts) if about == "instructions" else []
 
@@ -66,11 +70,11 @@ async def read_pattern(
         if about == "selection":
             return measures(*window, option=option, agent=agent, truncated=read.truncated, earlier=read.earlier)
         if about == "instructions":
-            return standing(*window, grants=grants, as_of=now, truncated=read.truncated)
+            return standing(*window, grants=grants, as_of=now, truncated=read.truncated, begun=read.begun)
         if about == "corrections":
             return corrections(*window, truncated=read.truncated)
         if about == "dependencies":
-            return exposure(*window, as_of=now, truncated=read.truncated, used=used)
+            return exposure(*window, as_of=now, truncated=read.truncated, used=used, begun=read.begun)
         return commitments(*window)
 
     # In a thread: many facts take long enough to hold up every other request.

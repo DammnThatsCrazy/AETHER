@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior.decisions import _OUTCOME as ENDS
-from intelligence.agent_behavior.facts import AgentFact
+from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.read_models import decision_parts
 from intelligence.agent_behavior.selection import read_selection
 from intelligence.agent_choice.ghosts import moment
@@ -37,6 +37,14 @@ def _followed_up(envelope: dict[str, Any], group: list[AgentFact]) -> bool:
         return True
     until = max((at for f in group if (at := coerce_utc_lenient(f.attr("followUpThrough", "follow_up_through") or ""))), default=None)
     return until is not None and until >= moment(envelope["opened_at"]) + FOLLOW_UP
+
+
+def _recovered(option: str, said: dict[str, Any], group: list[AgentFact]) -> bool:
+    """Whether somebody else confirmed that a replacement worked, after it took over."""
+    at = {f.event_id: place for place, f in enumerate(sorted(group, key=fact_order))}
+    left = next(at[move["evidence"][0]] for move in said["switches"] if move["from"] == option)
+    return any(at[done] > at[move["evidence"][0]] >= left
+               for move in said["switches"] if move["to"] != option for done in said["fulfilled"].get(move["to"], ()))
 
 
 def measures(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str], *, option: Optional[str] = None,
@@ -68,12 +76,12 @@ def measures(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
 
     began = [item for item in about if item[2]["first"] == option]
     followed = [item for item in began if _followed_up(item[0], item[1])]
-    replaced = [(said, next(move for move in said["switches"] if move["from"] == option))
-                for _, _, said in followed if any(move["from"] == option for move in said["switches"])]
+    replaced = [(said, next(move for move in said["switches"] if move["from"] == option), group)
+                for _, group, said in followed if any(move["from"] == option for move in said["switches"])]
     answer["substitution"] = rate(
         len(replaced), len(followed), excluded=+Counter(follow_up_not_recorded=len(began) - len(followed)), withheld=cut,
-        reasons=dict(sorted(Counter(move["reason"] or "unknown" for _, move in replaced).items())),
-        replaced_by=dict(sorted(Counter(move["to"] for _, move in replaced).items())),
-        recovered=sum(any(name != option for name in said["fulfilled"]) for said, _ in replaced))
+        reasons=dict(sorted(Counter(move["reason"] or "unknown" for _, move, _ in replaced).items())),
+        replaced_by=dict(sorted(Counter(move["to"] for _, move, _ in replaced).items())),
+        recovered=sum(_recovered(option, said, group) for said, _, group in replaced))
     answer["fulfilled"] = sum(option in said["fulfilled"] for _, _, said in about)
     return answer

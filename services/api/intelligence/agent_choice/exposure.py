@@ -70,12 +70,16 @@ def _paths(facts: list[AgentFact], first: Any, last: Any) -> dict[tuple[str, str
 
 
 def exposure(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str], *, as_of: Optional[str] = None,
-             truncated: bool = False, used: Optional[str] = None) -> dict[str, Any]:
-    """``used`` keeps the rows whose name and version hold its words. The base of every rate stays the same."""
+             truncated: bool = False, used: Optional[str] = None, begun: frozenset = frozenset()) -> dict[str, Any]:
+    """``begun``: agent, run and task of work with facts from before those given here, which is not of this period.
+
+    ``used`` keeps the rows whose name and version hold its words. The base of every rate stays the same."""
     first, last = moment(start), moment(end)
     facts = sorted((f for f in facts if f.agent_ref), key=fact_order)
     named = {f.event_id: _used(f) for f in facts}
     tasks = [task for task in tasks_of(facts, named) if first <= moment(task.facts[0].occurred_at) <= last]
+    older = sum((task.agent, task.run, task.ref) in begun for task in tasks)
+    tasks = [task for task in tasks if (task.agent, task.run, task.ref) not in begun]
     known = [task for task in tasks if task.met]
     users: dict[Any, list[Any]] = defaultdict(list)
     for task in known:
@@ -98,4 +102,4 @@ def exposure(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
             "paths": between[:MAX_PATHS], "paths_total": len(between)})
     rows.sort(key=lambda row: (-row["share"]["numerator"], KINDS.index(row["kind"]), row["name"], row["version"] or ""))
     return {"dependencies": rows[:MAX_DEPENDENCIES], "dependencies_total": len(rows), "ends": list(ENDS),
-            "tasks": {"all": len(tasks), "known": len(known), "unknown": len(tasks) - len(known)}}
+            "tasks": {"all": len(tasks), "known": len(known), "unknown": len(tasks) - len(known), "began_earlier": older}}

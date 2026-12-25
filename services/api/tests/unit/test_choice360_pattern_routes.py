@@ -16,20 +16,24 @@ from ..agent.test_choice_scenarios_work import REVOKED, corrected, outside, sche
 URL = "/v1/choice360/patterns"
 
 
-def _client(monkeypatch, facts=(), truncated=False, grants=()):
+def _client(monkeypatch, facts=(), truncated=False, grants=(), bound=None, begun=()):
     seen = {"grants_for": []}
 
     async def read_facts(request, start, end, **more):
-        seen["window"] = (start, end)
+        seen["window"], seen["more"] = (start, end), more
         return SimpleNamespace(facts=list(facts), start="2026-12-01T00:00:00+00:00", end="2026-12-31T00:00:00+00:00",
-                               truncated=truncated, earlier=frozenset(), begun=frozenset())
+                               truncated=truncated, earlier=frozenset(), begun=frozenset(begun))
 
     async def load_grant_history(tenant_id, agent_ref, canonical_agent_id=None):
         seen["grants_for"].append((tenant_id, agent_ref))
-        return list(grants)
+        return list(grants.get(agent_ref, ())) if isinstance(grants, dict) else list(grants)
+
+    async def bound_agents(tenant_id, agent_ref):
+        return bound or {}
 
     monkeypatch.setattr(pattern_routes, "read_facts", read_facts)
     monkeypatch.setattr(pattern_routes, "load_grant_history", load_grant_history)
+    monkeypatch.setattr(pattern_routes, "bound_agents", bound_agents)
     monkeypatch.setattr(pattern_routes, "active_tenant_id", lambda request: "acme")
     app = FastAPI()
     app.include_router(pattern_routes.router)
@@ -63,6 +67,27 @@ def test_instructions_read_the_grants_of_the_agents_that_cite_one(monkeypatch):
     one, = client.get(f"{URL}/instructions").json()["instructions"]
     assert one["grants"] == {"applied": 9, "not_in_force": 1}
     assert len(seen["grants_for"]) == 1 and seen["grants_for"][0][0] == "acme"
+
+
+def test_a_grant_to_the_agent_that_a_runtime_reference_is_bound_to_applies(monkeypatch):
+    facts = scheduled(1)
+    grants = {"canonical": [{**SAM_GRANT, "grantee_entity_id": "canonical"}]}
+
+    def found(place):
+        client, _ = _client(monkeypatch, facts, grants=grants, bound={"canonical": {place}})
+        return client.get(f"{URL}/instructions").json()["instructions"][0]["grants"]
+
+    assert found(facts[0].deployment_id) == {"applied": 1}
+    assert found("elsewhere") == {"not_on_record": 1}
+
+
+@pytest.mark.parametrize("about", ["instructions", "dependencies"])
+def test_older_work_is_asked_for_and_not_taken_for_new_work(monkeypatch, about):
+    facts = scheduled(1)
+    client, seen = _client(monkeypatch, facts, begun=[(facts[0].agent_ref, facts[0].run_id, facts[0].task_ref)])
+    body = client.get(f"{URL}/{about}").json()
+    assert seen["more"] == {"whole_tasks": True}
+    assert body.get("began_earlier", body.get("tasks", {}).get("began_earlier")) == 1
 
 
 def test_grants_that_cannot_be_read_are_not_missing_grants(monkeypatch):

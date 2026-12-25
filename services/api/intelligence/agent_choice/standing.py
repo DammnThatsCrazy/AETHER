@@ -32,6 +32,12 @@ def _scheduled(fact: AgentFact) -> bool:
     return fact.attr("triggerType", "trigger_type") in ("schedule", "scheduled", "cron")
 
 
+def _for(grants: list[dict[str, Any]], group: list[AgentFact]) -> list[dict[str, Any]]:
+    """The grants that can explain a run: one given to a bound Agent counts only in the deployment of that binding."""
+    places = {f.deployment_id for f in group}
+    return [g for g in grants if g.get("bound_deployment") is None or places == {g["bound_deployment"]}]
+
+
 def _instruction(name: str, runs: list[tuple[tuple, list[AgentFact]]], states: list[tuple[Any, str]],
                  grants: list[dict[str, Any]]) -> dict[str, Any]:
     listed = []
@@ -44,7 +50,7 @@ def _instruction(name: str, runs: list[tuple[tuple, list[AgentFact]]], states: l
             "agent": agent, "run": run, "at": first.occurred_at, "task": first.task_ref,
             "version": next((v for f in group if (v := code_of(f.attr(*_VERSION)))), None),
             "trigger": next((str(t) for f in group if (t := f.attr(*_TRIGGER))), None),
-            "grant": decision_assignment(group, group, grants)["grant"]["state"],
+            "grant": decision_assignment(group, group, _for(grants, group))["grant"]["state"],
             "end": _ENDS[end.event_type] if end else None, "after_stop": bool(before) and before[-1] != "active",
         })
     listed.sort(key=lambda run: (moment(run["at"]), run["run"]), reverse=True)
@@ -59,10 +65,15 @@ def _instruction(name: str, runs: list[tuple[tuple, list[AgentFact]]], states: l
     }
 
 
-def _repeat(runs: dict[tuple, list[AgentFact]], first: Any, last: Any, now: Any) -> dict[str, Any]:
+def _older(key: tuple, group: list[AgentFact], begun: frozenset) -> bool:
+    """Whether the run has facts from before those that were read, so that its first one here did not open it."""
+    return any((*key, f.task_ref) in begun for f in group)
+
+
+def _repeat(runs: dict[tuple, list[AgentFact]], begun: frozenset, first: Any, last: Any, now: Any) -> dict[str, Any]:
     """How many people who asked for a kind of work asked for it again. Retries, helpers and schedules are not requests."""
     asked: dict[tuple, dict[str, Any]] = defaultdict(dict)
-    for group in runs.values():
+    for key, group in runs.items():
         start = group[0]
         person = next((f.principal_id for f in group if f.principal_id), None)
         kind = next((v for f in group if (v := code_of(f.attr(*_KIND)))), None)
@@ -71,7 +82,8 @@ def _repeat(runs: dict[tuple, list[AgentFact]], first: Any, last: Any, now: Any)
             continue
         # A documented instruction is one request, however often it runs.
         request = next((v for f in group if (v := f.attr(*_REF))), None) or start.task_ref
-        at = moment(start.occurred_at)
+        # When older work was asked for is not known here, only that it was before the period.
+        at = first - timedelta(days=1) if _older(key, group, begun) else moment(start.occurred_at)
         asked[(person, kind)][request] = min(at, asked[(person, kind)].get(request, at))
     done, again, open_ = 0, 0, 0
     for requests in asked.values():
@@ -79,8 +91,8 @@ def _repeat(runs: dict[tuple, list[AgentFact]], first: Any, last: Any, now: Any)
         if began is None:
             continue
         # The period picks the first request; its thirty days may end after the period does.
-        repeated = sum(began <= at <= min(began + REPEAT, now) for at in requests.values()) > 1
-        if not repeated and now < began + REPEAT:
+        repeated = sum(began <= at <= began + REPEAT for at in requests.values()) > 1
+        if now < began + REPEAT:        # also for one who repeated: only people watched equally long compare
             open_ += 1
             continue
         done += 1
@@ -89,7 +101,8 @@ def _repeat(runs: dict[tuple, list[AgentFact]], first: Any, last: Any, now: Any)
 
 
 def standing(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str], *, grants: Iterable[dict[str, Any]] = (),
-             as_of: Optional[str] = None, truncated: bool = False) -> dict[str, Any]:
+             as_of: Optional[str] = None, truncated: bool = False, begun: frozenset = frozenset()) -> dict[str, Any]:
+    """``begun``: agent, run and task of work with facts from before those given here."""
     facts, grants = sorted((f for f in facts if f.agent_ref), key=fact_order), list(grants)
     first, last = moment(start), moment(end)
     runs: dict[tuple, list[AgentFact]] = defaultdict(list)
@@ -101,9 +114,12 @@ def standing(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
         if name and isinstance(state, str) and state in STATES:
             states[name].append((moment(f.occurred_at), state))
     linked: dict[str, list[tuple[tuple, list[AgentFact]]]] = defaultdict(list)
-    unlinked = 0
+    unlinked, older = 0, 0
     for key, group in runs.items():
         if not first <= moment(group[0].occurred_at) <= last:
+            continue
+        if _older(key, group, begun):
+            older += 1
             continue
         names = {name for f in group if (name := code_of(f.attr(*_REF)))}
         unlinked += not names
@@ -111,7 +127,8 @@ def standing(facts: Iterable[AgentFact], start: Optional[str], end: Optional[str
             linked[name].append((key, group))
     made = [_instruction(name, found, states[name], grants) for name, found in linked.items()]
     made.sort(key=lambda one: (-one["runs"], one["name"]))
-    repeat = _repeat(runs, first, last, moment(as_of or end))
+    repeat = _repeat(runs, begun, first, last, moment(as_of or end))
     if truncated:
         repeat.update(rate=None, withheld="source_truncated")
-    return {"instructions": made[:MAX_INSTRUCTIONS], "instructions_total": len(made), "unlinked": unlinked, "repeat": repeat}
+    return {"instructions": made[:MAX_INSTRUCTIONS], "instructions_total": len(made), "unlinked": unlinked,
+            "began_earlier": older, "repeat": repeat}

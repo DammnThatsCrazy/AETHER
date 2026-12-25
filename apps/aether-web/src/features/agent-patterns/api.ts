@@ -19,7 +19,7 @@ const schemas = {
     substitution: rate.extend({ reasons: counts, replaced_by: counts, recovered: count }).nullable(), fulfilled: count.nullable(),
   }),
   instructions: z.object({
-    ...base, instructions_total: count, unlinked: count, repeat: rate.extend({ days: count }),
+    ...base, instructions_total: count, unlinked: count, began_earlier: count, repeat: rate.extend({ days: count }),
     instructions: z.array(z.object({
       name: z.string(), state: z.string(), versions: z.array(z.string()), triggers: count, runs: count, grants: counts, after_stop: count, last: word,
       list: z.array(z.object({ agent: word, run: z.string(), at: z.string(), task: word, version: word, grant: z.string(), end: word, after_stop: z.boolean() })),
@@ -36,7 +36,7 @@ const schemas = {
     })),
   }),
   dependencies: z.object({
-    ...base, dependencies_total: count, tasks: z.object({ all: count, known: count, unknown: count }),
+    ...base, dependencies_total: count, tasks: z.object({ all: count, known: count, unknown: count, began_earlier: count }),
     dependencies: z.array(z.object({
       kind: z.string(), name: z.string(), version: word, agents: count, share: rate, paths_total: count,
       work: z.array(z.object({ agent: z.string(), task: word, run: word, at: z.string(), end: word })),
