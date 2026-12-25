@@ -157,9 +157,10 @@ class AgentEconomicsService:
         for i in range(0, len(found.records), MAX_BATCH):
             done = await self.store(tenant_id, found.records[i:i + MAX_BATCH], intake.REASON)
             outcomes.update(done["outcomes"])
-        for i in range(0, len(found.restated), MAX_BATCH):
-            done = await self.store(tenant_id, found.restated[i:i + MAX_BATCH], intake.RESTATED)
-            outcomes.update(done["outcomes"])
+        for changed, why in ((found.restated, intake.RESTATED), (found.doubted, intake.DOUBTED)):
+            for i in range(0, len(changed), MAX_BATCH):
+                done = await self.store(tenant_id, changed[i:i + MAX_BATCH], why)
+                outcomes.update(done["outcomes"])
         return {**out, "outcomes": dict(outcomes)}
 
     async def read_file(self, tenant_id: str, kind: str, text: str, *, dry_run: bool,

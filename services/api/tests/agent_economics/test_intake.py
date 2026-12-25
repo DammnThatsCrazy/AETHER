@@ -224,3 +224,30 @@ def test_a_charge_and_its_fee_on_one_transaction_both_count():
 
     assert spent(charge, fee) == (2, 130, 0)
     assert spent(charge, twice)[2] == 1  # the same charge told twice is not two charges
+
+
+@pytest.mark.parametrize("change", [{"conflictReason": "x"}, {"conflictReason": "x", "payments": {}}, {"payments": {
+    "p": {**ORDER["payments"]["p"], "status": "failed"}}, "adjustments": {}}])
+def test_a_payment_its_source_no_longer_confirms_becomes_a_claim_and_can_come_back(change):
+    refund = {"provider": "stripe", "adjustmentId": "re_1", "reversesPaymentId": "pi_1", "amount": "4.00",
+              "currency": "USD", "occurredAt": day(4)}
+    ledger = {**ORDER, "adjustments": {"r": refund}}
+    base = [mandate("ma", "a"), row("engagement", "o1", buyer="client", supplier="ma", ordered_at=day(1))]
+    held = [*base, *of(run(base, orders=[ledger]), "pay:")]
+    found = run(held, orders=[{**ledger, **change}])
+    assert of(found, "pay:") == [] and found.show()["doubted"] == len(found.doubted) >= 1
+    assert "pay:stripe:pi_1" in {r["record_id"] for r in found.doubted}
+    ids = {r["record_id"] for r in found.doubted}
+    after = [*(r for r in held if r["record_id"] not in ids), *found.doubted]
+    cut = engine.build_cut([parse_record(r) for r in after], tenant="t", start=day(0))
+    assert "unproven_receipts" in engine.tally(cut, ["ma"], 0).gaps
+    assert run(after, orders=[{**ledger, **change}]).doubted == []  # nothing left to change
+    assert {r["verification"] for r in of(run(after, orders=[ledger]), "pay:")} == {"provider_reported"}
+
+
+def test_a_receipt_that_loses_its_check_becomes_a_claim():
+    base = [mandate("ma", "a"), link("got", None, "payout_beneficiary", account_ref="0xCd", network="eip155:8453",
+                                     mandate="ma")]
+    held = [*base, *of(run(base, x402=[RECEIPT]), "x402:")]
+    [doubted] = run(held, x402=[{**RECEIPT, "verified": False}]).doubted
+    assert (doubted["record_id"], doubted["verification"]) == ("x402:r1", "claimed")

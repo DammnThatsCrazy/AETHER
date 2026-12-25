@@ -14,6 +14,8 @@ from datetime import datetime
 from typing import Any, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time
+from .accounts import MISSING as ACCOUNT_GAPS
+from .accounts import links_for
 from .contracts import SUPPORTED, Line
 from .engine import GAPS, Cut, CutLine, Tally, scopes
 from .orders import STATE_WORDS, delivery, lineage, mandate_span, out_of_force, probe, with_original
@@ -184,8 +186,13 @@ def _account(trail: _Trail, cut: Cut, row: Line, at: datetime) -> None:
         return
     m = cut.mandates.get(row.mandate)
     # A link with no mandate still speaks for the actor it names. A role held for another mandate does not.
-    links = [x for x in cut.account_links if x.account_ref == row.account_ref and (
+    recorded = links_for(cut, row)
+    links = [x for x in recorded if (
         x.mandate == row.mandate or (x.mandate is None and m is not None and x.actor_ref == m.actor_ref))]
+    if len({x.network for x in recorded}) > 1:
+        trail.add("account", "unknown", ACCOUNT_GAPS["network_not_known"], [row.account_ref, *(x.record_id for x in links)],
+                  "account_role_not_recorded")
+        return
     live, over = [], []
     for x in links:
         ends = [(parse_time(t, "end"), word) for t, word in ((x.withdrawn_at, "withdrawn"), (x.valid_to, "expired"))

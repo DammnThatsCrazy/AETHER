@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Iterable, Optional
 
 from ..contracts import iso, parse_time
-from .contracts import SUPPORTED, AccountLink, Mandate
+from .contracts import SUPPORTED, AccountLink, Line, Mandate
 from .engine import Cut
 
 SPEND_ROLES = frozenset({"signer", "authorized_spender", "custodian"})
@@ -146,35 +146,39 @@ def accounts(cut: Cut, *, at: datetime) -> list[dict[str, Any]]:
     """Every account with each role held on it, and what is known about its control at ``at``.
 
     An account that a line or a balance names, and no role record covers, is listed
-    with no network and every question unknown.
+    with every question unknown, and with a network only if a line names one.
     """
     links: dict[tuple[str, str], list[AccountLink]] = defaultdict(list)
     for link in cut.account_links:
         links[(link.account_ref, link.network)].append(link)
-    used: dict[str, list[str]] = defaultdict(list)
+    used: dict[str, list[tuple[Optional[str], str]]] = defaultdict(list)
     for line in cut.lines:
         if line.record.account_ref and line.moved_at <= at:
-            used[line.record.account_ref].append(line.operation)
-    seen = set(used) | {b.account_ref for b in cut.balances if parse_time(b.at, "at") <= at}
-    linked = {ref for ref, _ in links}
-    keys: list[tuple[str, Optional[str]]] = [*sorted(links), *((ref, None) for ref in sorted(seen - linked))]
+            used[line.record.account_ref].append((line.record.network, line.operation))
+    balanced = {b.account_ref for b in cut.balances if parse_time(b.at, "at") <= at}
+    seen = set(used) | balanced
+    held = set(links) | {(ref, name) for ref, uses in used.items() for name, _ in uses if name}
     networks: dict[str, set[str]] = defaultdict(set)
-    for ref, name in links:
+    for ref, name in held:
         networks[ref].add(name)
+    keys: list[tuple[str, Optional[str]]] = [*sorted(held), *((ref, None) for ref in sorted(seen - set(networks)))]
     out = []
     for ref, network in keys:
-        rows = links[(ref, network)] if network is not None else []
+        rows = links.get((ref, network), []) if network is not None else []
         roles = [_role(cut, x, at) for x in sorted(rows, key=lambda x: (parse_time(x.valid_from, "from"), x.record_id))]
         spenders = sorted({r["actor_ref"] for r in roles
                            if r["role"] in SPEND_ROLES and r["state"] == "active" and r["actor_ref"]})
-        # A line carries no network, so with two networks it cannot say which account it used.
-        activity = "unknown" if len(networks[ref]) > 1 and ref in seen else "seen" if ref in seen else "not_seen"
+        # With two networks, a line that names none cannot say which account it used, and neither can a balance.
+        several = len(networks[ref]) > 1
+        named = [op for name, op in used[ref] if name == network or (name is None and not several)]
+        unplaced = several and (ref in balanced or any(name is None for name, _ in used[ref]))
+        activity = "seen" if named or (ref in seen and not several) else "unknown" if unplaced else "not_seen"
         out.append({
             "account_ref": ref, "network": network, "roles": roles,
             "actors": sorted({r["actor_ref"] for r in roles if r["actor_ref"]}),
             "shared": len(spenders) > 1, "shared_by": spenders if len(spenders) > 1 else [],
             "questions": {name: _answer(name, roles) for name in QUESTIONS},
-            "activity": activity, "operations": used[ref] if activity == "seen" else [],
+            "activity": activity, "operations": named,
             "statement": _account_text(roles, spenders, activity),
         })
     return out
@@ -227,6 +231,12 @@ def _order_actor(cut: Cut, line: Any) -> Optional[str]:
             else order.commissioned_by if order.buyer == line.mandate else None)
 
 
+def links_for(cut: Cut, line: Line) -> list[AccountLink]:
+    """The roles recorded on the account a line used. The same address on another network is another account."""
+    return [x for x in cut.account_links if line.account_ref and x.account_ref == line.account_ref
+            and line.network in (None, x.network)]
+
+
 def who_acted(cut: Cut, operation: str) -> dict[str, Any]:
     """Which actor the evidence supports for one operation. Raises ``KeyError`` when there is no such operation."""
     found = cut.by_operation().get(operation)
@@ -240,7 +250,7 @@ def who_acted(cut: Cut, operation: str) -> dict[str, Any]:
     mandate = cut.mandates[line.mandate]
     actor, incoming = mandate.actor_ref, line.line_kind in INCOMING
     roles = SPEND_ROLES | {"payout_beneficiary"} if incoming else SPEND_ROLES
-    links = [x for x in cut.account_links if line.account_ref and x.account_ref == line.account_ref]
+    links = links_for(cut, line)
     mixed = len({x.network for x in links}) > 1
     # Every named holder stays a candidate. Only a supported role can back the actor.
     in_force = [] if mixed else [x for x in links if x.role in roles and x.actor_ref

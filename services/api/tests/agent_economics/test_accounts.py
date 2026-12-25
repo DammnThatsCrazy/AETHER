@@ -8,6 +8,7 @@ import pytest
 
 from intelligence.work_evidence.contracts import parse_time
 from intelligence.work_evidence.economics.accounts import accounts, changes, who_acted
+from intelligence.work_evidence.economics.explain import explain
 from intelligence.work_evidence.economics.synthetic import day
 
 from .conftest import cut_of, raw
@@ -266,3 +267,19 @@ def test_a_limit_written_with_other_decimals_is_compared_by_its_value(amount, la
     rows = [mandate("m1", "a", cap=cap(5)), mandate("m2", "a", cap={"amount": amount, "asset": "USDC", "decimals": 8}),
             link("1", "a", mandate="m1"), link("2", "a", mandate="m2", valid_from=day(3))]
     assert [c["label"] for c in changes(cut_of(rows))][-1] == label
+
+
+def test_the_same_address_on_another_network_is_another_account():
+    rows = [mandate("ma", "a"), link("k", "a", "signer", mandate="ma", network="base")]
+
+    def acted(network):
+        cut = cut_of([*rows, spend("op", "ma", network=network)])
+        step = next(s for s in explain(cut, "op")["steps"] if s["step"] == "account")
+        seen_on = {a["network"]: (a["activity"], a["operations"]) for a in accounts(cut, at=AT)}
+        return "account_role" in who_acted(cut, "op")["basis"], step["state"], seen_on
+
+    assert acted("base") == (True, "observed", {"base": ("seen", ["op"])})
+    assert acted(None) == (True, "observed", {"base": ("seen", ["op"])})  # the only network on record
+    assert acted("ethereum") == (False, "unknown", {"base": ("not_seen", []), "ethereum": ("seen", ["op"])})
+    rows.append(link("k2", "a", "signer", mandate="ma", network="ethereum"))
+    assert acted("base")[:2] == (True, "observed") and acted(None)[:2] == (False, "unknown")

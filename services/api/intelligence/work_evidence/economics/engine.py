@@ -228,14 +228,18 @@ def _worth(legs: list[RouteLeg], asset: str) -> Optional[Fraction]:
     return sum((x.money.exact for x in legs if x.money), Fraction(0))
 
 
+def _as_good(best: Line, reports: Iterable[Line]) -> list[Line]:
+    """The reports that may add to the line shown. A mere claim adds nothing to a supported one."""
+    return [x for x in reports if x.verification in SUPPORTED or best.verification not in SUPPORTED]
+
+
 def _agreed(best: Line, reports: Iterable[Line], unit: str) -> Optional[Line]:
     """The line with who funded it and at what rate, as its reports say, whichever report is shown.
 
     A report that leaves a field out says nothing about it. Two that name different
     funders disagree on the fact, so there is no line. Two rates leave it without a value.
     """
-    peers = [x for x in reports if x.stage == best.stage
-             and (x.verification in SUPPORTED or best.verification not in SUPPORTED)]
+    peers = [x for x in _as_good(best, reports) if x.stage == best.stage]
     said: dict[str, Any] = {}
     for name in ("paid_by", "credit_pool"):
         names = {getattr(x, name) for x in peers} - {None}
@@ -314,7 +318,7 @@ def build_cut(records: Iterable[Any], *, tenant: str, start: Any, periods: int =
             continue
         best = settled
         # An expense belongs to the period it was incurred in, whenever it was paid.
-        first = min((x for x in reports if x.stage in ("incurred", "billed", best.stage)),
+        first = min((x for x in _as_good(best, reports) if x.stage in ("incurred", "billed", best.stage)),
                     key=lambda x: (_RANK[x.stage], parse_time(x.at, "at")))
         at = parse_time((first if best.line_kind in ("cost", "hire") else best).at, "at")
         counted += reports
@@ -408,7 +412,8 @@ def scopes(cut: Cut) -> dict[str, frozenset[str]]:
         out[f"org/{m.organization}"].add(key)
         orgs = works_for[m.actor_ref]
         joined = len(orgs) == 1 or any(orgs <= group_orgs for group_orgs in allowed)
-        out[f"actor/{m.actor_ref}" if joined else f"actor/{m.actor_ref}@{m.organization}"].add(key)
+        # No name can hold a space, so this can never read as the name of another actor.
+        out[f"actor/{m.actor_ref}" if joined else f"actor/{m.actor_ref} @ {m.organization}"].add(key)
     return {name: frozenset(keys) for name, keys in sorted(out.items())}
 
 

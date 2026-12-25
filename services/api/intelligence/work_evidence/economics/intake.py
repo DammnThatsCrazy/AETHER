@@ -24,6 +24,7 @@ from .contracts import SUPPORTED, not_on, parse_record
 SYSTEM = "aether_work_evidence"
 AI_SYSTEM = "aether_ai_calls"
 REASON = "The source record changed."
+DOUBTED = "The source no longer stands behind this payment, so it is only a claim."
 RESTATED = "A newer figure replaces this cost, so it stays only as an estimate."
 MAX_DIGITS = 78  # as many as the largest amount a record can hold
 MAX_SHOWN = 20
@@ -66,6 +67,7 @@ class Plan:
     records: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
     restated: list[dict[str, Any]] = field(default_factory=list)  # held costs that count for nothing now
+    doubted: list[dict[str, Any]] = field(default_factory=list)  # held payments the source no longer confirms
     held: Mapping[tuple[str, str], Mapping[str, Any]] = field(default_factory=dict)
     withdrawn: Collection[str] = ()
     before: Optional[datetime] = None  # nothing older than this may come in
@@ -76,13 +78,19 @@ class Plan:
         if old and old["source_system"] == system and old["stage"] != "estimated":
             self.restated.append({**{k: v for k, v in old.items() if v is not None}, "stage": "estimated"})
 
+    def doubt(self, record_id: str) -> None:
+        """Keep a payment that intake stored earlier as a claim, which is shown and never counted as earned."""
+        old = self.held.get(("line", record_id))
+        if old and old["verification"] in SUPPORTED and all(x["record_id"] != record_id for x in self.doubted):
+            self.doubted.append({**{k: v for k, v in old.items() if v is not None}, "verification": "claimed"})
+
     def skip(self, source: str, ref: Any, reason: str) -> None:
         self.skipped.append({"source": source, "ref": str(ref), "reason": reason})
 
     def show(self) -> dict[str, Any]:
         counts = Counter((s["source"], s["reason"]) for s in self.skipped)
         return {
-            "records": len(self.records), "restated": len(self.restated),
+            "records": len(self.records), "restated": len(self.restated), "doubted": len(self.doubted),
             "by_kind": dict(sorted(Counter(r["kind"] for r in self.records).items())),
             "skipped": [{"source": source, "reason": reason, "count": n, "text": SKIPPED[reason],
                          "refs": sorted(s["ref"] for s in self.skipped
@@ -121,6 +129,8 @@ def plan(sources: Sources, held: Iterable[Mapping[str, Any]], *, organization: s
     _orders(out, sources, bodies)
     _x402(out, sources, bodies)
     out.records = _not_held(out)
+    sent = {r["record_id"] for r in out.records}  # another ledger may still confirm the same payment
+    out.doubted = [r for r in out.doubted if r["record_id"] not in sent]
     return out
 
 
@@ -249,16 +259,29 @@ def _orders(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> Non
                   else "source_disagrees" if ledger.get("conflictReason") else None)
         if reason or order is None:
             out.skip("orders", ref, reason or "no_order_recorded")
+            if ledger.get("conflictReason"):
+                _doubt_order(out, ledger)
             continue
         for p in (ledger.get("payments") or {}).values():
             key = f"{p.get('provider')}:{p.get('providerPaymentId')}"
             if p.get("status") != "completed":
                 out.skip("orders", key, "not_final")
+                out.doubt(f"pay:{key}")
                 continue
             _paid(out, key, order["supplier"], p, line_kind="sale", payer=order["buyer"], relation="unknown", order=ref)
         for a in (ledger.get("adjustments") or {}).values():
             _paid(out, f"{a.get('provider')}:{a.get('adjustmentId')}", order["supplier"], a, line_kind="refund",
                   original=f"{a.get('provider')}:{a.get('reversesPaymentId')}")
+
+
+def _doubt_order(out: Plan, ledger: Mapping[str, Any]) -> None:
+    """The source disagrees with itself on this order, so what came in from it earlier is no longer settled."""
+    paid = {f"{p.get('provider')}:{p.get('providerPaymentId')}" for p in (ledger.get("payments") or {}).values()}
+    ours = [b for (kind, name), b in out.held.items() if kind == "line" and name.startswith("pay:")]
+    paid |= {b["operation"] for b in ours if b.get("order") == str(ledger.get("commerceOrderRef"))}
+    for b in ours:
+        if b["operation"] in paid or b.get("original") in paid:
+            out.doubt(b["record_id"])
 
 
 def _paid(out: Plan, key: str, seller: str, fact: Mapping[str, Any], **fields: Any) -> None:
@@ -279,6 +302,7 @@ def _x402(out: Plan, sources: Sources, bodies: list[Mapping[str, Any]]) -> None:
         key = r["receipt_id"]
         if not r.get("verified") or not r.get("verified_at"):
             out.skip("x402", key, "not_final")
+            out.doubt(f"x402:{key}")
             continue
         if r.get("environment") != "live":
             out.skip("x402", key, "test_payment")
@@ -356,4 +380,4 @@ def _not_held(out: Plan) -> list[dict[str, Any]]:
     return kept
 
 
-__all__ = ["REASON", "RESTATED", "SKIPPED", "SYSTEM", "Plan", "Sources", "money", "plan"]
+__all__ = ["DOUBTED", "REASON", "RESTATED", "SKIPPED", "SYSTEM", "Plan", "Sources", "money", "plan"]

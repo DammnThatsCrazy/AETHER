@@ -103,7 +103,9 @@ def first_purchase(cut: Cut, keys: Iterable[str], *, now: datetime) -> list[dict
                        and x.record.line_kind in ("cost", "hire", "prepay")
                        and x.record.paid_by in (None, key)), None)
         same = bool(bought and first.record.account_ref and first.record.account_ref == bought.record.account_ref
-                    and first.record.money.asset == bought.record.money.asset)
+                    and first.record.money.asset == bought.record.money.asset
+                    and (first.record.network == bought.record.network
+                         or None in (first.record.network, bought.record.network)))
         out.append({
             "mandate": key, "earned": first.operation, "earned_at": iso(first.at),
             "bought": bought.operation if bought else None, "bought_at": iso(bought.at) if bought else None,

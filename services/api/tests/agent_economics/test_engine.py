@@ -127,7 +127,7 @@ def test_borrowed_money_is_not_income():
 def test_two_organizations_are_joined_only_with_a_group():
     rows = [r for r in raw() if r["kind"] != "group"]
     names = set(engine.scopes(cut_of(rows)))
-    assert "actor/atlas" not in names and {"actor/atlas@north", "actor/atlas@south", "actor/iris"} <= names
+    assert "actor/atlas" not in names and {"actor/atlas @ north", "actor/atlas @ south", "actor/iris"} <= names
 
 
 def test_a_statement_that_bills_are_missing_beats_one_that_they_are_not():
@@ -231,3 +231,22 @@ def test_paying_a_bill_late_moves_the_suppliers_income_and_not_the_buyers_expens
     assert [i > 0 for i in income] == [False, True, False]
     [counted] = [c for c in explain(cut_of([*owed, paid]), hire["operation"])["counted_in"] if c["scope"] == supplier]
     assert counted["period"] == 1
+
+
+def test_an_actor_whose_name_looks_like_a_split_scope_is_not_joined_to_it():
+    rows = [r for r in raw() if r["kind"] != "group"]
+    job = next(r for r in rows if r["kind"] == "mandate" and r["organization"] == "south")
+    rows.append({**job, "record_id": "other", "source_ref": "other", "actor_ref": "atlas@north"})
+    found = engine.scopes(cut_of(rows))
+    assert found["actor/atlas@north"] == {"other"} and "other" not in found["actor/atlas @ north"]
+
+
+@pytest.mark.parametrize(("verification", "period"), [("claimed", 1), ("provider_reported", 0)])
+def test_only_a_supported_report_dates_a_supported_expense(verification, period):
+    rows = raw()
+    cost = next(r for r in rows if r.get("line_kind") == "cost" and r["mandate"] == "desk")
+    paid = {**cost, "stage": "settled", "at": synthetic.day(45), "verification": "verified"}
+    early = {**cost, "record_id": "early", "source_ref": "early", "stage": "incurred", "at": synthetic.day(5),
+             "verification": verification}
+    cut = cut_of([*(paid if r is cost else r for r in rows), early])
+    assert cut.by_operation()[cost["operation"]].period == period

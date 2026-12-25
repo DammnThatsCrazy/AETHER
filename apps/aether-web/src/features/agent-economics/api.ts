@@ -259,7 +259,7 @@ const signedSchema = z.object({ disclosure_id: z.string(), summary: z.record(z.u
 
 const tallySchema = z.record(z.number());
 const broughtSchema = z.object({
-  records: z.number(), restated: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
+  records: z.number(), restated: z.number(), doubted: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
   skipped: z.array(z.object({ source: z.string(), reason: z.string(), count: z.number(), text: z.string() }).passthrough()),
 }).passthrough();
 export type Brought = z.infer<typeof broughtSchema>;

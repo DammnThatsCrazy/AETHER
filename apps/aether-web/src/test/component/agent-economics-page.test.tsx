@@ -29,7 +29,7 @@ const SIGNAL = {
   evidence: [{ kind: 'line', record_id: 'client-0' }], missing: [], review: 'Ask who asked for it.', first_seen: '2026-01-06T00:00:00Z',
 };
 const BROUGHT = {
-  records: 2, restated: 0, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
+  records: 2, restated: 0, doubted: 0, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
 };
 const answers = new Map<string, unknown>(Object.entries(fixture));
 
@@ -211,6 +211,15 @@ describe('Agent economics page', () => {
     fireEvent.click(run);
     expect(await screen.findByTestId('economics-stress-result')).toHaveTextContent('A scenario, not a forecast.');
     expect(last('stress')?.body).toMatchObject({ scope: 'group/portfolio', shocks: [{ kind: 'lose_payer', payer: 'largest' }] });
+  });
+
+  it('says when a source no longer confirms a payment', async () => {
+    server.use(http.post(`${API}/intake`, () => HttpResponse.json({ ...BROUGHT, records: 0, by_kind: {}, doubted: 1, dry_run: true, outcomes: {} })));
+    page('tab=add');
+    fireEvent.change(await screen.findByLabelText('Organization these agents belong to'), { target: { value: 'north' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show what would come in' }));
+    expect(await screen.findByText(/no longer confirms, kept as claims 1/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update 1' })).toBeEnabled();
   });
 
   it('drops a scenario that answers after a reset', async () => {
