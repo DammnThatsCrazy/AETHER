@@ -334,15 +334,32 @@ def _opens_pull_request(call: list[str]) -> bool:
         return False
     if call[1:3] == ["pr", "create"]:
         return not {"--dry-run", "--web", "-w", "--help"} & set(call)
-    if call[1:2] != ["api"] or not any(re.fullmatch(r"/?repos/[^/]+/[^/]+/pulls", word) for word in call):
-        return False
+    return (call[1:2] == ["api"] and any(re.fullmatch(r"/?repos/[^/]+/[^/]+/pulls", word) for word in call)
+            and _method(call) == "POST")
+
+
+def _method(call: list[str]) -> str:
     method = "POST" if any(re.match(r"-[fF]|--(raw-)?field|--input", word) for word in call) else "GET"
     for index, word in enumerate(call):
         if word in ("-X", "--method") and index + 1 < len(call):
             method = call[index + 1]
         elif re.match(r"-X\w|--method=", word):
             method = re.sub(r"-X|--method=", "", word)
-    return method.upper() == "POST"
+    return method.upper()
+
+
+def _merged_pull_request(call: list[str], output: str, repository: Optional[str]) -> Optional[int]:
+    """The number of the pull request this call merged, or None where that is not certain."""
+    if _program(call[0]) != "gh":
+        return None
+    if call[1:3] == ["pr", "merge"]:
+        if {"--auto", "--disable-auto", "--help", "-h"} & set(call) or len(call) < 4:
+            return None
+        return _pull_request_number(call[3], repository)
+    path = next((match for word in call if (match := re.fullmatch(r"/?repos/([^/]+/[^/]+)/pulls/(\d{1,9})/merge", word))), None)
+    if call[1:2] != ["api"] or path is None or _method(call) != "PUT" or not re.search(r'"merged"\s*:\s*true\b', output):
+        return None
+    return int(path[2]) if repository is None or path[1].lower() == repository.lower() else None
 
 
 def _pull_request_number(text: str, repository: Optional[str]) -> Optional[int]:
@@ -361,6 +378,10 @@ def _pull_request(read: _Command, output: str, log: "_Log") -> Optional[dict]:
         number = _pull_request_number(output, log.repository)
         certain = read.complete and not read.negated and set(read.joins) <= {"&&"}
         return {"action": "opened", "number": number} if number is not None or certain else None
+    if read.complete and not read.negated and set(read.joins) <= {"&&"}:
+        for call in read.calls:
+            if (number := _merged_pull_request(call, output, log.repository)) is not None:
+                return {"action": "merged", "number": number}
     pushes = any(_program(call[0]) == "git" and "push" in call for call in read.calls)
     if pushes and "rejected" not in output and re.search(r"[0-9a-f]{7,}\.\.\.?[0-9a-f]{7,}\s+\S+\s+->", output):
         known = [event for event in log.events if event["kind"] == "pull_request"]
@@ -744,7 +765,7 @@ def record_hook(payload: dict, *, home: Path, now: datetime, agent: str = "claud
         log.append({"kind": event.pop("kind"), "at": _stamp(now), **event})
     if events and "action" in events[-1]:
         return _reply(hook, (
-            "A pull request was opened or updated. Offer the person this session's record for Aether: run "
+            "A pull request was opened, updated or merged. Offer the person this session's record for Aether: run "
             f"`{COMMAND} export --session {session_ref}` and give them the file it names."
         ))
     return None
@@ -855,6 +876,7 @@ def describe_status(*, home: Path) -> str:
     return "\n".join([
         *lines,
         f"Sessions recorded: {len(logs)}",
+        f"Never exported here: {sum(not log.path.with_suffix('.json').exists() for log in logs)}",
         f"Sessions skipped: {sum(skipped.values())}" + (f" ({reasons})" if reasons else ""),
         f"Recorder failures: {failures}",
         f"These counts cover the last {VOCABULARY['limits']['retention_days']} days.",

@@ -29,7 +29,7 @@
     "permission_without_call", "program_not_read", "recorder_error"
   ],
   "test_results": ["failed", "passed", "unknown"],
-  "pull_request_actions": ["opened", "updated"],
+  "pull_request_actions": ["opened", "updated", "merged"],
   "fork_actions": ["gave_up", "switched"],
   "fork_reasons": [
     "cost", "failed", "instructed", "missing_capability", "not_permitted", "other", "quality", "slow"

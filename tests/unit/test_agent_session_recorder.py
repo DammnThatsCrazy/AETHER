@@ -410,6 +410,36 @@ def test_a_push_updates_the_known_pull_request(session):
     assert len(session.only("pull_request")) == 2
 
 
+@pytest.mark.parametrize("command, stdout, number", [
+    ("gh pr merge 12 --squash", "", 12),
+    ("gh pr merge https://github.com/acme/app/pull/12 --squash", "", 12),
+    ("gh api -X PUT repos/acme/app/pulls/12/merge -f merge_method=squash", '{"merged": true}', 12),
+])
+def test_merging_a_pull_request_records_that_it_was_merged(session, command, stdout, number):
+    session.shell(command, stdout=stdout)
+    assert [(e["action"], e["number"]) for e in session.only("pull_request")] == [("merged", number)]
+
+
+@pytest.mark.parametrize("command, stdout", [
+    ("gh pr merge 12 --auto --squash", ""),                              # merges later, if at all
+    ("gh pr merge 12 --help", ""),
+    ("gh pr merge", ""),                                                 # which one is not said
+    ("gh pr merge 12 || true", ""),
+    ("gh pr merge 12; echo done", "done"),
+    ("gh api repos/acme/app/pulls/12/merge", ""),                        # only asks
+    ("gh api -X PUT repos/acme/app/pulls/12/merge", '{"message": "Head branch was modified"}'),
+])
+def test_a_merge_that_is_not_certain_is_not_recorded(session, command, stdout):
+    session.shell(command, stdout=stdout)
+    assert session.only("pull_request") == []
+
+
+def test_a_merge_in_another_repository_is_not_this_ones(rec):
+    call = ["gh", "pr", "merge", "https://github.com/other/app/pull/12"]
+    assert rec._merged_pull_request(call, "", "acme/app") is None
+    assert rec._merged_pull_request(call, "", "other/app") == 12
+
+
 def test_a_push_with_no_known_pull_request_offers_nothing(session):
     assert session.shell("git push", stdout=PUSHED) is None
     assert session.only("pull_request") == []
@@ -509,6 +539,7 @@ def test_status_reports_last_session_skips_and_failures(rec, tmp_path):
     assert "Recording is on." in shown
     assert f"Last session: {rec.reference('s-2')}" in shown and "1 event" in shown
     assert "Sessions recorded: 2" in shown
+    assert "Never exported here: 2" in shown
     assert "Sessions skipped: 1 (1 began before recording)" in shown
     assert "Recorder failures: 1" in shown
 
