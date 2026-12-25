@@ -38,17 +38,42 @@ def _text(value: Any) -> Optional[str]:
     return None
 
 
-def _agent_claim(payload: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+#: The only fields of a client's agent claim that are kept, and only after the
+#: analytics safety filter (emails and IPs dropped, URLs stripped of query,
+#: fragment and credentials, strings bounded). Anything else in the claim is
+#: discarded: the actor block is persisted next to the filtered properties and
+#: must not carry back what that filter removed.
+_AGENT_CLAIM_FIELDS = (
+    "id", "agentId", "agent_id", "deploymentId", "deployment_id", "name",
+    "version", "provider", "model", "namespace", "kind",
+)
+
+
+def _safe_claim(claim: Mapping[str, Any]) -> dict[str, Any]:
+    from ingestion.ingestion.workers import safe_analytics_properties
+
+    allowed = {k: claim[k] for k in _AGENT_CLAIM_FIELDS if k in claim}
+    return safe_analytics_properties(allowed)
+
+
+def _agent_claim(payload: Mapping[str, Any]) -> tuple[bool, dict[str, Any]]:
+    """Whether the client claims an agent, and the claim's safe fields.
+
+    The two are kept apart: the filter decides what may be stored, never
+    whether an agent was claimed. A claim whose every field is filtered out
+    (an email as its id, say) is still a claim, so the event stays
+    ``unknown`` rather than falling through to ``human``.
+    """
     for container in (payload.get("context"), payload.get("properties")):
         if not isinstance(container, Mapping):
             continue
         for key in _AGENT_CLAIM_KEYS:
             value = container.get(key)
-            if isinstance(value, Mapping):
-                return {k: v for k, v in value.items() if isinstance(v, (str, int, float, bool))}
+            if isinstance(value, Mapping) and value:
+                return True, _safe_claim(value)
             if _text(value):
-                return {"id": _text(value)}
-    return None
+                return True, _safe_claim({"id": _text(value)})
+    return False, {}
 
 
 def actor_block(payload: Mapping[str, Any], *, validated_marker: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
@@ -61,7 +86,7 @@ def actor_block(payload: Mapping[str, Any], *, validated_marker: Optional[Mappin
     person = _text(payload.get("user_id")) or _text(payload.get("anonymous_id"))
     person_ref = {"kind": "person", "sdkId": person} if person else None
     session = _text(payload.get("session_id"))
-    claim = _agent_claim(payload)
+    claimed, claim = _agent_claim(payload)
     block: dict[str, Any] = {
         "version": ACTOR_BLOCK_VERSION,
         "performer": None,
@@ -73,7 +98,7 @@ def actor_block(payload: Mapping[str, Any], *, validated_marker: Optional[Mappin
         "delegationRef": None,
         "automation": "unknown",
         "basis": None,
-        "sourceReported": {"agent": claim} if claim else {},
+        "sourceReported": {"agent": claim} if claimed else {},
     }
     if validated_marker and _text(validated_marker.get("agent_id")):
         deployment = _text(validated_marker.get("deployment_id"))
@@ -88,7 +113,7 @@ def actor_block(payload: Mapping[str, Any], *, validated_marker: Optional[Mappin
             "basis": "validated_agent_deployment",
         })
         return block
-    if claim:
+    if claimed:
         # An agent is claimed but the registry did not validate it: who acted
         # is unknown, and the person is not assumed to have acted.
         block.update({"principal": person_ref, "basis": "unvalidated_agent_claim"})

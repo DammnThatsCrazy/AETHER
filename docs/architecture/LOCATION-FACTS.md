@@ -106,7 +106,12 @@ so `facts_for_observation(tenant, event_id)` still finds the place an earlier
 event was recorded into; it returns active and superseded rows, never revoked
 ones. A repeat from the same place within the producer's one-hour dedup is
 not re-projected, but its event is still appended to the stored row's
-`observation_ids` (`link_observation`), so it too finds the place. That is one
+`observation_ids` (`link_observation`), so it too finds the place. For a
+person, the link first re-asks the consent authority for `location` consent
+(under the SDK id, then the canonical entity): withdrawal leaves the row
+active, so a cached place is no licence. Without consent the event is not
+linked and the cached place is forgotten, so the next event takes the full
+check. That is one
 conditional write of `observation_ids` alone, guarded on the tenant and the
 active lifecycle at write time, so it never restores a row a DSR erasure
 revoked meanwhile. A DSR erasure soft-revokes the rows, and the identity

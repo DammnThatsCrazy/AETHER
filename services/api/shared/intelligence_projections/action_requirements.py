@@ -202,16 +202,24 @@ async def evaluate_action_requirements(
 
 
 async def consent_across_identifiers(consent_repo: Any, tenant_id: str, subject_id: str, purpose: str,
-                                    *, resolve_user_ids: Any) -> dict:
+                                    *, resolve_user_ids: Any, evaluate_receipt: Any = None) -> dict:
     """Consent for a subject recorded under its own id or its SDK user ids.
 
     Consent is often recorded under the SDK user id rather than the canonical
     profile id, so both are read: every SDK id that verifiably resolves to the
-    subject, and the subject id itself. It is granted only when at least one
-    record grants ``purpose`` and no record refuses it. An identity read that
-    fails or is cut short fails closed: consent is never assumed.
+    subject, and the subject id itself. Each identifier is decided by the
+    authoritative consent evaluator (``evaluate_consent_with_receipt``), which
+    enforces revocation, expiry and recorded GPC/DNT signals; a legacy record
+    that refuses the purpose also counts as a refusal. It is granted only when
+    the authority allows ``purpose`` under at least one identifier and nothing
+    refuses it under any. An identity read that fails or is cut short fails
+    closed: consent is never assumed.
     """
+    from governance.consent.authority import CONSENT_RECEIPT_MISSING
     from shared.privacy.consent_enforcement import check_consent
+
+    if evaluate_receipt is None:
+        from governance.consent.authority import evaluate_consent_with_receipt as evaluate_receipt
 
     try:
         ids = await resolve_user_ids(tenant_id, subject_id)
@@ -223,19 +231,21 @@ async def consent_across_identifiers(consent_repo: Any, tenant_id: str, subject_
         return {"granted": False, "reason": "identity_read_incomplete"}
     identifiers = [subject_id] + [u for u in (getattr(ids, "user_ids", ()) or ()) if u and u != subject_id]
     granted = refused = False
+    refusal: Optional[str] = None
     for identifier in identifiers:
         try:
-            record = await consent_repo.get_consent(tenant_id, identifier)
-            if not record:
-                continue
-            if await check_consent(consent_repo, tenant_id, identifier, purpose):
+            decision = await evaluate_receipt(tenant_id, identifier, None, purpose)
+            if decision.allowed:
                 granted = True
-            else:
-                refused = True
+            elif decision.reason_code != CONSENT_RECEIPT_MISSING:
+                refused, refusal = True, refusal or decision.reason_code
+            record = await consent_repo.get_consent(tenant_id, identifier)
+            if record and not await check_consent(consent_repo, tenant_id, identifier, purpose):
+                refused, refusal = True, refusal or "legacy_consent_refused"
         except Exception as exc:  # noqa: BLE001
             return {"granted": False, "reason": f"consent_{type(exc).__name__}"}
     if refused:
-        return {"granted": False, "reason": "consent_refused_under_an_identifier"}
+        return {"granted": False, "reason": "consent_refused_under_an_identifier", "authority_reason": refusal}
     return {"granted": granted, "reason": None if granted else "consent_not_granted"}
 
 

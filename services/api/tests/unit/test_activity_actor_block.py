@@ -125,3 +125,33 @@ async def test_automation_filter_runs_before_the_limit():
     assert sorted(e["event_id"] for e in humans) == ["h0", "h1", "h2"]
     legacy = await composer.get_timeline("u-limit", "t-limit", limit=3, automation="not_recorded")
     assert [e["event_id"] for e in legacy] == ["old"]
+
+
+def test_a_client_agent_claim_keeps_only_safe_identity_fields():
+    """An email, IP or token-bearing URL in a claim never reaches the stored actor block."""
+    payload = {
+        "event_type": "page", "user_id": "u1", "session_id": "s1",
+        "properties": {"agent": {
+            "id": "agent-x", "name": "helper", "owner": "a@b.com", "ip": "10.0.0.1",
+            "version": "203.0.113.9", "model": "https://ex.com/m?token=secret#frag",
+            "provider": "alice@example.com",
+        }},
+    }
+    block = actor_block(payload)
+    claim = block["sourceReported"]["agent"]
+    assert claim == {"id": "agent-x", "name": "helper", "model": "https://ex.com/m"}
+    record = build_analytics_event_record(payload, tenant_id="t1", event_id="e1")
+    blob = repr(record)
+    for leaked in ("a@b.com", "10.0.0.1", "203.0.113.9", "token=secret", "alice@example.com"):
+        assert leaked not in blob
+
+
+def test_a_claim_the_filter_empties_still_keeps_the_event_unknown():
+    """Filtering decides what is stored, never whether an agent was claimed."""
+    for agent in ({"id": "alice@example.com"}, "alice@example.com"):
+        payload = {"event_type": "page", "user_id": "u1", "session_id": "s1", "context": {"agent": agent}}
+        block = actor_block(payload)
+        assert block["automation"] == "unknown"
+        assert block["basis"] == "unvalidated_agent_claim"
+        assert block["sourceReported"] == {"agent": {}}
+        assert "alice@example.com" not in repr(block)

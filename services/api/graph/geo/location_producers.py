@@ -91,6 +91,10 @@ class _RecentSeen:
             return entry[2]
         return False
 
+    def forget(self, key: tuple) -> None:
+        """Drop the subject's remembered place (for example once consent is gone)."""
+        self._data.pop(key[:2], None)
+
     def mark(self, key: tuple, location_id: Optional[str] = None) -> None:
         """Remember ``key`` only once its place is stored, so an event that
         arrived before its person resolved (or was refused) does not hide the
@@ -120,6 +124,27 @@ async def _link_suppressed_observation(tenant_id: str, location_id: Any, event_i
         await LocationFactRepository().link_observation(location_id, event_id, tenant_id=tenant_id)
     except Exception:  # noqa: BLE001
         metrics.increment("location_observation_link_failed_total")
+
+
+async def _person_location_consent(tenant_id: str, user_id: str) -> bool:
+    """Whether the person's ``location`` consent stands now, by the authority.
+
+    The same identifiers ``record_location_fact`` accepts: the SDK user id,
+    then the canonical entity it resolves to. A cached place is no licence to
+    link a new event to it: withdrawal advances the consent state but leaves
+    the stored row active, so the link must re-ask. Fails closed.
+    """
+    try:
+        from graph.geo.location_authority import _consent_receipt
+
+        if await _consent_receipt(tenant_id, user_id):
+            return True
+        from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+        entity_id = await canonical_entity_for_sdk_user(tenant_id, user_id)
+        return bool(entity_id and entity_id != user_id and await _consent_receipt(tenant_id, entity_id))
+    except Exception:  # noqa: BLE001 - fail closed
+        return False
 
 
 def _acting_agent(payload: dict) -> Optional[str]:
@@ -154,7 +179,13 @@ async def record_network_egress(payload: dict, tenant_id: str) -> Optional[Locat
         return None
     key = (tenant_id, user_id, coarse["country"], coarse["region"], coarse["city"])
     if (stored := _recent.seen_location(key)) is not False:
-        await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
+        if await _person_location_consent(tenant_id, user_id):
+            await _link_suppressed_observation(tenant_id, stored, payload.get("event_id"))
+        else:
+            # Consent is gone: link nothing, and forget the place so the next
+            # event goes through the authority's full check.
+            _recent.forget(key)
+            metrics.increment("location_observation_link_skipped_total", labels={"reason": "consent"})
         return None
     from identity.identity.profile_identity import canonical_entity_for_sdk_user
 
