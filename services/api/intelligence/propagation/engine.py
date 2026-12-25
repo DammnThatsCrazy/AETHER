@@ -12,7 +12,8 @@ its linked population, this builds one :class:`DiffusionEpisode` per
    and had not ended before A's. An in-app exposure must fall between A's and
    B's adoptions (B saw A's trade after A made it). The parent is the closest
    earlier qualifying adopter; more than one qualifying parent counts as
-   repeated exposure. Adopters with no parent are independent roots.
+   repeated exposure, and all of them are listed in ``exposed_by``. Adopters
+   with no parent are independent roots.
 3. **Paths** — root -> adopter chains of observed hops. Each path also carries
    the governed influence coverage from ``decompose_influence_propagation``;
    ``certified_depth`` is the longest prefix the predicate registry allows to
@@ -50,6 +51,7 @@ from typing import Any, Iterable, Optional
 
 from intelligence.propagation.contracts import (
     ALGORITHM_VERSION,
+    MAX_PARENTS,
     AdoptionEvent,
     BaselineComparison,
     ClaimType,
@@ -57,9 +59,11 @@ from intelligence.propagation.contracts import (
     DiffusionEpisode,
     EpisodeClassification,
     EpisodeMetrics,
+    ExposedAdopter,
     ExposureChannel,
     ExposureRef,
     InfluenceAssessment,
+    PossibleParent,
     PropagationHop,
     PropagationPath,
     PropagationQuery,
@@ -182,10 +186,11 @@ def _episode(
     unknown: set[str] = set()
 
     parent: dict[str, tuple[str, ExposureRef, int]] = {}
+    exposed_by: list[ExposedAdopter] = []
     repeated = 0
     for i, child in enumerate(adopters[1:], start=1):
         child_at = at[child.subject_id]
-        qualifying: list[tuple[datetime, str, ExposureRef]] = []
+        qualifying: list[tuple[datetime, str, ExposureRef, int]] = []
         for candidate in adopters[:i]:
             cand_at = at[candidate.subject_id]
             if cand_at is None or child_at is None or not cand_at < child_at:
@@ -201,13 +206,19 @@ def _episode(
                     options.append(exposure)
             if options:
                 options.sort(key=lambda e: (_parse(e.observed_at) or _FAR_FUTURE, e.exposure_id))
-                qualifying.append((cand_at, candidate.subject_id, options[0]))
+                qualifying.append((cand_at, candidate.subject_id, options[0], len(options)))
         if not qualifying:
             continue
         if len(qualifying) > 1:
             repeated += 1
         qualifying.sort(key=lambda q: (q[0], q[1]), reverse=True)
-        _, parent_id, exposure = qualifying[0]
+        _, parent_id, exposure, _ = qualifying[0]
+        exposed_by.append(ExposedAdopter(
+            subject_id=child.subject_id, parents_total=len(qualifying),
+            parents=tuple(PossibleParent(
+                from_subject=subject, exposure_id=first.exposure_id, channel=first.channel, predicate=first.predicate,
+                exposures=count, lag_seconds=int((child_at - since).total_seconds()), on_path=subject == parent_id)
+                for since, subject, first, count in qualifying[:MAX_PARENTS])))
         lag = int((child_at - at[parent_id]).total_seconds())
         parent[child.subject_id] = (parent_id, exposure, lag)
 
@@ -404,6 +415,7 @@ def _episode(
         coordination=coordination,
         paths=tuple(sorted(paths, key=lambda p: (p.target_subject, p.path_id))),
         adopters=tuple(adopters),
+        exposed_by=tuple(exposed_by),
     )
 
 
