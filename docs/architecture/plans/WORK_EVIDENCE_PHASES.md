@@ -203,6 +203,10 @@ newest 200 attempts; case `provider_refs` kinds are limited to `order`,
 8. **Staging (with approval):** promotion plan from development to staging,
    then the WO-12 staging pass with one live payment exception.
 
+9. **Agent economics (2026-12-24):** whether agents earn what they spend, from
+   the same evidence grades. The scope, decisions and open items are in the
+   [delivery program](AGENT_ECONOMICS_PROGRAM.md).
+
 ## Acceptance
 
 - The seeded journey proves, for each class: grant observed, attempt observed,

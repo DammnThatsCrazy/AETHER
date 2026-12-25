@@ -28,7 +28,7 @@ source_hashes:
   "scripts/bootstrap_aws_secrets.py": "sha256:5b2de4996ccda59fbc90921033829d4432ae37dc59f08d61215be75621e074ee"
   "scripts/lib/preflight_env.py": "sha256:e465c85941e68d7e0375827096a51a2783a03e99606d137090a4bec9582fbc94"
   "scripts/release/check_staging_task_definition_contract.py": "sha256:bacb7137644328be95c7ddc027d197449413e9beb7bd7ff4451761a9f61985c6"
-  "services/api/config/settings.py": "sha256:bb0208d1ec439d6b145c07cdf67f2cf3a71fb4124f824081a3c8936f53dfc91b"
+  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
 ---
 
 # Deployment Profile Matrix

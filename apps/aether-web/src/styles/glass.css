@@ -227,3 +227,21 @@
 .ae-pulse {
   animation: ae-pulse 1.4s infinite;
 }
+
+/* Agent economics chart: five sources of money in a fixed order, checked for color blindness on both surfaces. */
+.econ-chart {
+  --econ-1: #257de0;
+  --econ-2: #f47230;
+  --econ-3: #00b894;
+  --econ-4: #f2a600;
+  --econ-5: #ee7fac;
+  --econ-cost: #8b8a84;
+}
+.dark .econ-chart {
+  --econ-1: #338ced;
+  --econ-2: #e76624;
+  --econ-3: #00a888;
+  --econ-4: #d28e05;
+  --econ-5: #e24d8b;
+  --econ-cost: #8b8a84;
+}

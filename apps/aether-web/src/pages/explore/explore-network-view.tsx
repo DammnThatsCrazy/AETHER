@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Icon, cn } from '@aether/ui';
+import { Icon, UTC_CONTEXT, cn, formatDate } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { Eyebrow, InlineNotice, LinkButton, Panel, PrimaryButton, SecondaryButton, Spinner } from '@aether-app/components/ae-ui';
 import { nodePlace, objectLinks, type GraphSnapshot } from './explore-model';
@@ -47,7 +47,7 @@ const PERSPECTIVES: ReadonlyArray<{ readonly id: Perspective; readonly label: st
 export const DEFAULT_HOPS = 2;
 
 function day(t: number): string {
-  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return formatDate(t, UTC_CONTEXT);
 }
 
 function describe(node: GraphNode): string {

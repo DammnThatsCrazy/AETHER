@@ -25,8 +25,8 @@ source_hashes:
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:bb0208d1ec439d6b145c07cdf67f2cf3a71fb4124f824081a3c8936f53dfc91b"
-  "services/api/main.py": "sha256:9a9055c44d487afd709ce3c385a9a14d885d2dff1bae425f5ad30c36a5137853"
+  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
+  "services/api/main.py": "sha256:b9ddbdbad70b0b71b9c0d37815b672a37975b091c4faa325dd42136eb919227c"
 ---
 
 # Target Architecture

@@ -70,6 +70,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/patterns` | `/v1/intelligence/patterns*` | no | A | A | A | A | A | `pattern-discovery-surfaces.test.tsx` |
 | `/ai-visibility` | `/v1/ai-visibility/*` | no | I | A | A | A | A | `ai-visibility-page.test.tsx` |
 | `/work-evidence` | `/v1/work-evidence/*` | no | I | A | A | A | A | `work-evidence-page.test.tsx` |
+| `/agent-economics` | `/v1/work-evidence/economics/*` | no | I | A | A | A | A | `agent-economics-page.test.tsx` |
 | `/syndicates` | population groups and discovered graph clusters | no | A | A | A | A | I | `syndicates-page.test.tsx` |
 | `/syndicates/:syndicateId` | population group, rules and members | no | I | A | A | A | I | `syndicates-page.test.tsx` |
 | `/relationships` | graph traverse and path reads | no | A | A | A | A | I | `relationships-page.test.tsx` |
@@ -212,15 +213,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 183 data-bearing route patterns above: 91 Aether and
+The denominator is the 184 data-bearing route patterns above: 92 Aether and
 92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 183 (20.8%) | tracked for every route |
-| Empty-state assertions | 166 / 183 (90.7%) | at least 90% overall |
-| Error/unavailable assertions | 151 / 183 (82.5%) | 100% of critical routes |
-| Populated-state assertions | 83 / 183 (45.4%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 184 (20.7%) | tracked for every route |
+| Empty-state assertions | 167 / 184 (90.8%) | at least 90% overall |
+| Error/unavailable assertions | 152 / 184 (82.6%) | 100% of critical routes |
+| Populated-state assertions | 84 / 184 (45.7%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

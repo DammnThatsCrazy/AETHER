@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:b125e32836799b1328a97f99323432b3b61669bca50b10a7b41688aaee3c2077"
+  "config/storage_policies.yaml": "sha256:4ff24333dad515be7281eb0f9eb68e9d58df8a0dfc4de3d5244b9dff5764eb34"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
@@ -87,7 +87,7 @@ source_hashes:
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
-  "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
+  "services/api/value/x402/commerce_store.py": "sha256:d5c4c420c678008dac13d8da1c1e9cd05e3ef7dd4a82b9736239e9534ef9cb73"
 ---
 
 # PostgreSQL / Repository Subsystem
@@ -224,6 +224,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `propagation_runs` | `PropagationRunRepository` | Saved propagation runs: query, computed run, the grants of the fills used and a digest of the linked population (for staleness), and the subjects the run names; erased whole by the `propagation_runs` DSR plane when it names the subject |
 | `ai_visibility_question_sets`, `ai_visibility_brand_facts`, `ai_visibility_probe_runs`, `ai_visibility_answers`, `ai_visibility_site_checks`, `ai_visibility_source_snapshots`, `ai_visibility_fixes`, `ai_visibility_harness_runs`, `ai_visibility_budget_ledger` | `intelligence/ai_visibility/store.py` repositories | AI visibility (WO-16): question sets (consented, redacted mined questions), the tenant's facts, probe runs (scheduled runs admitted once per cadence period by an atomic insert), engine answers with their analysis, site checks, read-only source snapshots (no secrets; credentials live in the broker), drafted fixes, harness runs and the per-tenant monthly budget ledger (answers and spend reserved at run admission by compare-and-set, released when the run finishes). All erased by the `ai_visibility_records` DSR component; a mined question is removed from its set by a revision-checked write, re-read and retried if the set changed meanwhile, and the component fails (so the job retries) rather than report success if it keeps changing |
 | `work_evidence_cases`, `work_evidence_grants`, `work_evidence_attempts`, `work_evidence_verdicts`, `work_evidence_case_events`, `work_evidence_costs`, `work_evidence_disclosures`, `work_evidence_marketplace_tasks`, `work_evidence_case_meter` | `intelligence/work_evidence/store.py` repositories | Work evidence (WO-17, ADR-014): payment-exception cases and their revisions, grants observed in the tenant's identity system, agent attempts with their actions, verdicts from the case tool or Aether annotations, case-tool timestamps, reported costs, authorized disclosures, read-only marketplace task snapshots, and the once-per-revision case meter. Row ids are scoped to the tenant; person references are scrubbed by the `work_evidence_records` DSR component |
+| `work_evidence_economic_records`, `work_evidence_economic_snapshots` | `intelligence/work_evidence/economics/store.py` repositories | Agent economics (WO-17): append-only revisions of twelve reported record kinds (mandates, account roles, orders, amounts, coverage, balances, commitments, route legs, groups, data rights, decisions, moves), each with the time it was learned, and results a tenant kept with the exact revisions they used. A withdrawal empties the record and every kept result that used it. Person references are scrubbed by the `work_evidence_records` DSR component; records past a tenant's own retention right are deleted by the daily retention worker |
 | `trading_observations`, `trading_intake_stats`, `trading_platform_label_snapshots`, `trading_platform_label_grants`, `trading_platform_label_feeds`, `trading_platform_tenant_registry` | `connectors/external_account_observability/trading_service.py`, `connectors/dune_feeder/platform_labels.py` repositories | Trading observability (WO-18, ADR-015): reported trading observations keyed by a digest (duplicate or conflict on replay), per-source daily intake counters, and the tenant's Dune and Olympus label snapshots, grants, feed schedules and tenant registry rows. Observations naming a subject as actor, principal or owner are erased by the `agentic_observability_records` DSR component; the other tables hold no personal data |
 
 The risk evidence and intervention migrations index immutable tenant and subject
@@ -682,6 +683,8 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   same file from being imported again.
 - `20261225_cis_hold_by_kyber` adds `held_by_kyber` to `cis_quarantine_records`,
   so a change Kyber put on hold is released only by Kyber.
+- `20261225_agent_economics` creates `work_evidence_economic_records` and
+  `work_evidence_economic_snapshots`, with a tenant index on each. Both start empty.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

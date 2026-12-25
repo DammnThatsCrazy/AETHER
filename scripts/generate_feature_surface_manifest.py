@@ -191,6 +191,11 @@ NON_SURFACE: dict[str, str] = {
         "reader for them and no operator page yet, so it is not a byte-parity Tenant Mirror surface "
         "(same class as /compare)"
     ),
+    "/agent-economics": (
+        "Agent economics (WO-17, ADR-014) is worked out on each read from the tenant's own reported records in "
+        "work_evidence_economic_records, not from the tenant graph; Kyber sees only counts and codes on the "
+        "agent telemetry page, so it is not a byte-parity Tenant Mirror surface (same class as /compare)"
+    ),
     "/work-evidence": (
         "Case Evidence (WO-17, ADR-014) is the tenant's own record of agent work on payment exceptions: "
         "cases, observed grants, attempts, verdicts, costs and disclosures live in the work_evidence_* "

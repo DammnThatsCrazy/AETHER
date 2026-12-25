@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "contractVersion": "2026-12-17",
   "entitlement": "work_evidence.enabled",
-  "usage_event_types": ["work_evidence_case"],
+  "usage_event_types": ["work_evidence_case", "agent_economics_snapshot"],
   "exception_classes": {
     "amount_mismatch": "The order and its completed payment disagree on amount or currency.",
     "missing_reference": "An order has no completed payment, or a payment names no order.",

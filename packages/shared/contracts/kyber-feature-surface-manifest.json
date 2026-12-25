@@ -563,6 +563,14 @@
       "minimum_disclosure": "D0"
     },
     {
+      "feature_id": "agent-economics",
+      "aether_route": "/agent-economics",
+      "tenant_parity_required": false,
+      "parity_exception_reason": "Agent economics (WO-17, ADR-014) is worked out on each read from the tenant's own reported records in work_evidence_economic_records, not from the tenant graph; Kyber sees only counts and codes on the agent telemetry page, so it is not a byte-parity Tenant Mirror surface (same class as /compare)",
+      "kyber_mirror_route": null,
+      "minimum_disclosure": "D0"
+    },
+    {
       "feature_id": "syndicates",
       "aether_route": "/syndicates",
       "tenant_parity_required": true,

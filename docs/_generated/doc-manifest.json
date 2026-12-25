@@ -2725,6 +2725,54 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ECONOMICS.md",
+      "title": "Measuring economic activity across agent teams",
+      "slug": "plans/agent-economics",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_ECONOMICS_PROGRAM.md",
+      "title": "Agent economics — delivery program",
+      "slug": "plans/agent-economics-program",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
+      "path": "docs/architecture/plans/AGENT_WALLET_EVIDENCE.md",
+      "title": "Agent wallet evidence from development through production",
+      "slug": "plans/agent-wallet-evidence",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops",
+        "security"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "backend@aether"
+    },
+    {
       "path": "docs/architecture/plans/AI_VISIBILITY_PHASES.md",
       "title": "WO-16 — AI Visibility (Answer Engine Optimisation)",
       "slug": "plans/ai-visibility-phases",

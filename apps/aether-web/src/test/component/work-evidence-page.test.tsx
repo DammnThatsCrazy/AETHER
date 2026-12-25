@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { WorkEvidencePage } from '@aether-app/pages/work-evidence';
 import { queryCache } from '@aether/ui';
+import { GraphContextProvider } from '@aether/ui/exploration';
 
 const state = vi.hoisted(() => ({
   flags: { work_evidence_enabled: true } as Record<string, boolean>,
@@ -96,7 +97,11 @@ beforeEach(() => {
 });
 
 function renderPage() {
-  return render(<MemoryRouter><WorkEvidencePage /></MemoryRouter>);
+  return render(
+    <GraphContextProvider scope={{ tenant_id: 't', workspace_id: 'w', environment_id: 'test' }}>
+      <MemoryRouter><WorkEvidencePage /></MemoryRouter>
+    </GraphContextProvider>,
+  );
 }
 
 describe('Case Evidence page', () => {

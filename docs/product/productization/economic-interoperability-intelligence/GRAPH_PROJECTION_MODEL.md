@@ -37,7 +37,7 @@ source_hashes:
   "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
   "services/api/shared/graph/relationship_layers.py": "sha256:78c3953d147c42a9e899713ac2917abdf05fc050b71fac146d27b4cf22023478"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"
-  "services/api/value/x402/commerce_store.py": "sha256:c55caae3f9e9f81830f493b729c8bc5ef8ba1f4f6244628c7059580e429f216e"
+  "services/api/value/x402/commerce_store.py": "sha256:d5c4c420c678008dac13d8da1c1e9cd05e3ef7dd4a82b9736239e9534ef9cb73"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
   "services/api/value/x402/lifecycle_mapper.py": "sha256:77066a174bdf8e3feed32e1a7b81feb321983975b5cd9e6116a4fa5a588c473e"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"

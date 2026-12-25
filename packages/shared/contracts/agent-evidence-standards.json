@@ -1,0 +1,1050 @@
+{
+  "_comment": "WO-17 agent economics. What each public protocol, standard or provider record can and cannot establish. Shared by the API (services/api/intelligence/work_evidence/economics/standards.py) and the web app. record_kinds are kinds in economics/contracts.py. A listing says nothing about support, quality or adoption.",
+  "schemaVersion": 1,
+  "contractVersion": "2026-12-24",
+  "layers": {
+    "account": "Accounts and how they are controlled.",
+    "permission": "Limits one party set for another.",
+    "identity": "Names for agents and workloads.",
+    "account_proof": "Proof of control at one moment.",
+    "payment": "One payment for one request.",
+    "session": "One settlement for many calls.",
+    "intent": "What the buyer asked for and approved.",
+    "job": "Work held in escrow until it is judged.",
+    "route": "A payment that crosses networks.",
+    "attestation": "A claim signed by an issuer.",
+    "index": "A copy of public records, for finding things."
+  },
+  "statuses": {
+    "standard": "A published specification.",
+    "draft": "A specification that may still change.",
+    "vendor": "One provider's own record or format."
+  },
+  "traps": [
+    {
+      "id": "acp_names",
+      "text": "Two protocols are called ACP: the Agent Commerce Protocol for jobs, and the Agentic Commerce Protocol for checkout. Record the full name and version.",
+      "entries": [
+        "virtuals-acp",
+        "agentic-commerce-protocol"
+      ]
+    },
+    {
+      "id": "http_402",
+      "text": "An HTTP 402 status alone does not mean x402. The Machine Payments Protocol uses it too. Read the payment terms.",
+      "entries": [
+        "x402",
+        "mpp"
+      ]
+    },
+    {
+      "id": "payee_is_not_signer",
+      "text": "A payment address does not show who can sign or spend.",
+      "entries": [
+        "erc-8004"
+      ]
+    },
+    {
+      "id": "limit_is_not_spend",
+      "text": "A spending limit or a locked amount is not money spent.",
+      "entries": [
+        "spend-permissions",
+        "mpp",
+        "payment-channels"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "id": "caip-10",
+      "name": "CAIP-10 account id",
+      "layer": "account",
+      "status": "standard",
+      "record_kinds": [
+        "account_link",
+        "balance"
+      ],
+      "can_show": [
+        "Which network an address belongs to."
+      ],
+      "cannot_show": [
+        "Who controls the address.",
+        "That the same address on another network is the same account."
+      ],
+      "url": "https://github.com/ChainAgnostic/CAIPs/blob/main/CAIPs/caip-10.md",
+      "sources": [
+        {
+          "id": "S28",
+          "url": "https://github.com/ChainAgnostic/CAIPs/blob/main/CAIPs/caip-10.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-4337",
+      "name": "ERC-4337 smart accounts",
+      "layer": "account",
+      "status": "standard",
+      "record_kinds": [
+        "account_link",
+        "line"
+      ],
+      "can_show": [
+        "Which account sent an operation, who submitted it and who paid the network fee.",
+        "The factory that can derive an address before the account is deployed."
+      ],
+      "cannot_show": [
+        "Why the action was taken.",
+        "That the submitter is the sender."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-4337.md",
+      "sources": [
+        {
+          "id": "S23",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-4337.md"
+        }
+      ]
+    },
+    {
+      "id": "eip-7702",
+      "name": "EIP-7702 account code",
+      "layer": "account",
+      "status": "standard",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "Which code an ordinary account pointed to, and from which block."
+      ],
+      "cannot_show": [
+        "Who made a call. A code pointer alone does not name the caller."
+      ],
+      "url": "https://github.com/ethereum/EIPs/blob/master/EIPS/eip-7702.md",
+      "sources": [
+        {
+          "id": "S24",
+          "url": "https://github.com/ethereum/EIPs/blob/master/EIPS/eip-7702.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-7579",
+      "name": "ERC-7579 modular accounts",
+      "layer": "account",
+      "status": "draft",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "Which modules were added to an account or removed from it."
+      ],
+      "cannot_show": [
+        "What a module allows, unless its own rules are read."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-7579.md",
+      "sources": [
+        {
+          "id": "S55",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-7579.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-6551",
+      "name": "ERC-6551 token-bound accounts",
+      "layer": "account",
+      "status": "draft",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "Which token an account is bound to."
+      ],
+      "cannot_show": [
+        "Who operates the account.",
+        "A payout address in an agent registry. That is a different design."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-6551.md",
+      "sources": [
+        {
+          "id": "S54",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-6551.md"
+        }
+      ]
+    },
+    {
+      "id": "agent-provisioned-wallets",
+      "name": "Wallets made with the agent or at sign-in",
+      "layer": "account",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link",
+        "mandate"
+      ],
+      "can_show": [
+        "The provider's account id, who created it, when, and the rules set at creation."
+      ],
+      "cannot_show": [
+        "A public address for every account. Some providers show only a pooled one.",
+        "Whether the agent, a script or a person chose an action."
+      ],
+      "url": "https://github.com/coinbase/cdp-agentcore-template/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S11",
+          "url": "https://github.com/coinbase/cdp-agentcore-template/blob/main/README.md"
+        },
+        {
+          "id": "S12",
+          "url": "https://github.com/privy-io/aws-agentcore-sdk/blob/main/README.md"
+        },
+        {
+          "id": "S13",
+          "url": "https://github.com/aws-samples/sample-agentic-serverless-payments/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "runtime-created-wallet",
+      "name": "Wallets a runtime makes at first start",
+      "layer": "account",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "The runtime's own record that it made an account."
+      ],
+      "cannot_show": [
+        "A public creation event. Making a local key leaves none.",
+        "That only one copy of the runtime holds the key."
+      ],
+      "url": "https://github.com/Conway-Research/automaton/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S2",
+          "url": "https://github.com/Conway-Research/automaton/blob/main/README.md"
+        },
+        {
+          "id": "S3",
+          "url": "https://github.com/Conway-Research/automaton/blob/main/src/identity/wallet.ts"
+        }
+      ]
+    },
+    {
+      "id": "wallet-toolkits",
+      "name": "Wallet toolkits and agent interfaces",
+      "layer": "account",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link",
+        "line"
+      ],
+      "can_show": [
+        "Which wallet and session the tool reports, and the transactions it sent.",
+        "Which control mode was on, when the session record says so."
+      ],
+      "cannot_show": [
+        "The control mode in general. Hosted and local keys differ, so check each session.",
+        "That an account carried over after a move to another tool. Treat it as a new account."
+      ],
+      "url": "https://github.com/MetaMask/agent-skills/blob/main/skills/metamask-agent-wallet/workflows/onboarding.md",
+      "sources": [
+        {
+          "id": "S4",
+          "url": "https://github.com/MetaMask/agent-skills/blob/main/skills/metamask-agent-wallet/workflows/onboarding.md"
+        },
+        {
+          "id": "S5",
+          "url": "https://github.com/phantom/phantom-agent-kit/blob/main/README.md"
+        },
+        {
+          "id": "S6",
+          "url": "https://github.com/coinbase/agentkit/blob/main/README.md"
+        },
+        {
+          "id": "S7",
+          "url": "https://github.com/coinbase/agentic-wallet-skills/blob/main/README.md"
+        },
+        {
+          "id": "S14",
+          "url": "https://github.com/Crossmint/crossmint-agentic-finance/blob/main/README.md"
+        },
+        {
+          "id": "S15",
+          "url": "https://github.com/okx/onchainos-skills/blob/main/README.md"
+        },
+        {
+          "id": "S16",
+          "url": "https://github.com/tetherto/wdk/blob/main/README.md"
+        },
+        {
+          "id": "S17",
+          "url": "https://github.com/sendaifun/solana-agent-kit/blob/v2/README.md"
+        }
+      ]
+    },
+    {
+      "id": "delegations",
+      "name": "On-chain delegations",
+      "layer": "permission",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "account_link"
+      ],
+      "can_show": [
+        "The limits of a delegation, and when it was used or turned off."
+      ],
+      "cannot_show": [
+        "A delegation that was signed and never used. It may stay off-chain."
+      ],
+      "url": "https://github.com/MetaMask/delegation-framework/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S21",
+          "url": "https://github.com/MetaMask/delegation-framework/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "spend-permissions",
+      "name": "Recurring spend permissions",
+      "layer": "permission",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "account_link"
+      ],
+      "can_show": [
+        "The spender, asset, limit, period and end date, and each use."
+      ],
+      "cannot_show": [
+        "Spending. A limit is not an amount spent."
+      ],
+      "url": "https://github.com/coinbase/spend-permissions/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S22",
+          "url": "https://github.com/coinbase/spend-permissions/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-7715",
+      "name": "ERC-7715 permission requests",
+      "layer": "permission",
+      "status": "draft",
+      "record_kinds": [
+        "mandate"
+      ],
+      "can_show": [
+        "Which permission an app asked a wallet for."
+      ],
+      "cannot_show": [
+        "That the permission was granted or used, without the wallet's answer."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-7715.md",
+      "sources": [
+        {
+          "id": "S25",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-7715.md"
+        }
+      ]
+    },
+    {
+      "id": "provider-policies",
+      "name": "Provider wallet rules and spend controls",
+      "layer": "permission",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "account_link",
+        "line"
+      ],
+      "can_show": [
+        "The rules in force, the signer, and whether a request was allowed or refused."
+      ],
+      "cannot_show": [
+        "That an allowed request settled.",
+        "A real payment, when the receipt came from a simulation."
+      ],
+      "url": "https://github.com/privy-io/privy-agentic-wallets-skill/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S8",
+          "url": "https://github.com/privy-io/privy-agentic-wallets-skill/blob/main/README.md"
+        },
+        {
+          "id": "S9",
+          "url": "https://github.com/circlefin/agent-stack-starter-kits/blob/master/README.md"
+        },
+        {
+          "id": "S10",
+          "url": "https://github.com/circlefin/circle-agent-spend-lab/blob/master/README.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-8004",
+      "name": "ERC-8004 agent registry",
+      "layer": "identity",
+      "status": "draft",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "That a registration listed a recipient during an interval.",
+        "Mints, transfers and changes of the listed recipient."
+      ],
+      "cannot_show": [
+        "That the agent runs, or who controls it.",
+        "That the recipient can sign or spend.",
+        "Who bought anything."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8004.md",
+      "sources": [
+        {
+          "id": "S29",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8004.md"
+        },
+        {
+          "id": "S30",
+          "url": "https://github.com/erc-8004/erc-8004-contracts/blob/master/README.md"
+        },
+        {
+          "id": "S31",
+          "url": "https://github.com/erc-8004/erc-8004-contracts/blob/master/contracts/IdentityRegistryUpgradeable.sol"
+        }
+      ]
+    },
+    {
+      "id": "spiffe",
+      "name": "SPIFFE workload id",
+      "layer": "identity",
+      "status": "standard",
+      "record_kinds": [
+        "mandate"
+      ],
+      "can_show": [
+        "Which workload was running, inside one trust domain."
+      ],
+      "cannot_show": [
+        "Which wallet the workload used. That needs a separate record."
+      ],
+      "url": "https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE-ID.md",
+      "sources": [
+        {
+          "id": "S48",
+          "url": "https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE-ID.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-1271",
+      "name": "ERC-1271 contract signatures",
+      "layer": "account_proof",
+      "status": "standard",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "That a contract account accepted a signature at one block."
+      ],
+      "cannot_show": [
+        "That it would accept it later. The contract can change."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-1271.md",
+      "sources": [
+        {
+          "id": "S26",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-1271.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-4361",
+      "name": "ERC-4361 sign-in with Ethereum",
+      "layer": "account_proof",
+      "status": "standard",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "That someone who controls the account answered a fresh challenge for one site."
+      ],
+      "cannot_show": [
+        "Sole control, the human owner, or any payment."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-4361.md",
+      "sources": [
+        {
+          "id": "S27",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-4361.md"
+        }
+      ]
+    },
+    {
+      "id": "x402-siwx",
+      "name": "x402 sign-in with X",
+      "layer": "account_proof",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "That a returning account proved control again."
+      ],
+      "cannot_show": [
+        "A new payment. A return visit may need none."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/main/specs/extensions/sign-in-with-x.md",
+      "sources": [
+        {
+          "id": "S36",
+          "url": "https://github.com/x402-foundation/x402/blob/main/specs/extensions/sign-in-with-x.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-3009",
+      "name": "ERC-3009 authorized transfers",
+      "layer": "payment",
+      "status": "draft",
+      "record_kinds": [
+        "line"
+      ],
+      "can_show": [
+        "A token transfer the holder authorized, and its amount."
+      ],
+      "cannot_show": [
+        "That the transfer was a machine payment. Other uses look the same."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-3009.md",
+      "sources": [
+        {
+          "id": "S33",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-3009.md"
+        }
+      ]
+    },
+    {
+      "id": "x402",
+      "name": "x402 payments",
+      "layer": "payment",
+      "status": "standard",
+      "record_kinds": [
+        "line",
+        "engagement"
+      ],
+      "can_show": [
+        "The resource, price, network, check and settlement of one request.",
+        "Which service task a payment belongs to, when the task extension is used."
+      ],
+      "cannot_show": [
+        "That the service was delivered.",
+        "Who is behind the payer."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/main/specs/x402-specification-v2.md",
+      "sources": [
+        {
+          "id": "S34",
+          "url": "https://github.com/x402-foundation/x402/blob/main/specs/x402-specification-v2.md"
+        },
+        {
+          "id": "S37",
+          "url": "https://github.com/google-agentic-commerce/a2a-x402/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "x402-transaction-proof",
+      "name": "x402 transaction proof",
+      "layer": "payment",
+      "status": "standard",
+      "record_kinds": [
+        "line",
+        "route_leg"
+      ],
+      "can_show": [
+        "That the buyer sent a transaction first and used it once as payment."
+      ],
+      "cannot_show": [
+        "That the transaction is final, until the network says so."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_transaction_proof.md",
+      "sources": [
+        {
+          "id": "S58",
+          "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_transaction_proof.md"
+        }
+      ]
+    },
+    {
+      "id": "x402-near",
+      "name": "x402 on NEAR",
+      "layer": "payment",
+      "status": "standard",
+      "record_kinds": [
+        "line",
+        "route_leg"
+      ],
+      "can_show": [
+        "A token transfer on NEAR that a relayer sent for the payer."
+      ],
+      "cannot_show": [
+        "A route across networks. That is a separate scheme.",
+        "That the relayer is the payer."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_near.md",
+      "sources": [
+        {
+          "id": "S59",
+          "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_near.md"
+        }
+      ]
+    },
+    {
+      "id": "mpp",
+      "name": "Machine Payments Protocol",
+      "layer": "session",
+      "status": "draft",
+      "record_kinds": [
+        "line",
+        "commitment"
+      ],
+      "can_show": [
+        "A single charge, or a session whose one settlement covers many calls."
+      ],
+      "cannot_show": [
+        "Spending from a session limit alone. Count what was used."
+      ],
+      "url": "https://github.com/tempoxyz/mpp-specs/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S38",
+          "url": "https://github.com/tempoxyz/mpp-specs/blob/main/README.md"
+        },
+        {
+          "id": "S39",
+          "url": "https://github.com/wevm/mppx/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "payment-channels",
+      "name": "Payment channels",
+      "layer": "session",
+      "status": "vendor",
+      "record_kinds": [
+        "line",
+        "commitment",
+        "balance"
+      ],
+      "can_show": [
+        "The locked amount, the signed vouchers and the net settlement."
+      ],
+      "cannot_show": [
+        "Spending from the locked amount alone.",
+        "Each call, without the vouchers."
+      ],
+      "url": "https://github.com/solana-foundation/payment-channels/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S40",
+          "url": "https://github.com/solana-foundation/payment-channels/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "paid-api-catalogs",
+      "name": "Paid API catalogs",
+      "layer": "session",
+      "status": "vendor",
+      "record_kinds": [
+        "line"
+      ],
+      "can_show": [
+        "Which paid service was called, and that a confirmation was asked for."
+      ],
+      "cannot_show": [
+        "That the result was usable."
+      ],
+      "url": "https://github.com/solana-foundation/pay/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S41",
+          "url": "https://github.com/solana-foundation/pay/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "ap2",
+      "name": "Agent Payments Protocol (AP2)",
+      "layer": "intent",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "engagement"
+      ],
+      "can_show": [
+        "The buyer's limits, the final checkout and the payment mandate."
+      ],
+      "cannot_show": [
+        "That the payment settled or the goods arrived."
+      ],
+      "url": "https://github.com/google-agentic-commerce/AP2/blob/main/docs/index.md",
+      "sources": [
+        {
+          "id": "S42",
+          "url": "https://github.com/google-agentic-commerce/AP2/blob/main/docs/index.md"
+        }
+      ]
+    },
+    {
+      "id": "verifiable-intent",
+      "name": "Verifiable Intent",
+      "layer": "intent",
+      "status": "draft",
+      "record_kinds": [
+        "mandate"
+      ],
+      "can_show": [
+        "A signed chain from the buyer's instruction to the action."
+      ],
+      "cannot_show": [
+        "That the action happened."
+      ],
+      "url": "https://github.com/agent-intent/verifiable-intent/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S43",
+          "url": "https://github.com/agent-intent/verifiable-intent/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "trusted-agent-protocol",
+      "name": "Trusted Agent Protocol",
+      "layer": "intent",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "engagement"
+      ],
+      "can_show": [
+        "That a merchant received a signed request from a known agent, in one session."
+      ],
+      "cannot_show": [
+        "That the request led to a payment."
+      ],
+      "url": "https://github.com/visa/trusted-agent-protocol/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S44",
+          "url": "https://github.com/visa/trusted-agent-protocol/blob/main/README.md"
+        },
+        {
+          "id": "S45",
+          "url": "https://github.com/visa/vic-reference-agent/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "agentic-commerce-protocol",
+      "name": "Agentic Commerce Protocol (checkout)",
+      "layer": "intent",
+      "status": "vendor",
+      "record_kinds": [
+        "engagement",
+        "line"
+      ],
+      "can_show": [
+        "The checkout, the order and the delegated payment token."
+      ],
+      "cannot_show": [
+        "A public address. Keep the processor's reference in its place.",
+        "A job in the other protocol called ACP."
+      ],
+      "url": "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S46",
+          "url": "https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "ucp",
+      "name": "Universal Commerce Protocol",
+      "layer": "intent",
+      "status": "vendor",
+      "record_kinds": [
+        "engagement",
+        "line"
+      ],
+      "can_show": [
+        "The checkout and the payment token passed between a platform and a merchant."
+      ],
+      "cannot_show": [
+        "That the merchant was paid or delivered."
+      ],
+      "url": "https://github.com/Universal-Commerce-Protocol/ucp/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S47",
+          "url": "https://github.com/Universal-Commerce-Protocol/ucp/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "virtuals-acp",
+      "name": "Agent Commerce Protocol (Virtuals)",
+      "layer": "job",
+      "status": "vendor",
+      "record_kinds": [
+        "engagement",
+        "line",
+        "account_link",
+        "mandate"
+      ],
+      "can_show": [
+        "Who funded a job, who delivered and judged it, and whether the money was released or returned.",
+        "The account made with an agent identity, and its signer rules."
+      ],
+      "cannot_show": [
+        "Net income. Costs are not in the job record.",
+        "An order in the other protocol called ACP."
+      ],
+      "url": "https://github.com/Virtual-Protocol/acp-cli/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S1",
+          "url": "https://github.com/Virtual-Protocol/acp-cli/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "erc-8183",
+      "name": "ERC-8183 job escrow",
+      "layer": "job",
+      "status": "draft",
+      "record_kinds": [
+        "engagement",
+        "line"
+      ],
+      "can_show": [
+        "The funding, the evaluator's decision and the payout of one job."
+      ],
+      "cannot_show": [
+        "That the evaluator is independent.",
+        "States that one implementation adds."
+      ],
+      "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8183.md",
+      "sources": [
+        {
+          "id": "S32",
+          "url": "https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8183.md"
+        }
+      ]
+    },
+    {
+      "id": "x402-near-intents",
+      "name": "x402 through NEAR Intents",
+      "layer": "route",
+      "status": "standard",
+      "record_kinds": [
+        "route_leg",
+        "line"
+      ],
+      "can_show": [
+        "The quote, the single-use deposit address, the payout on the other network, and a refund or hold."
+      ],
+      "cannot_show": [
+        "A merchant payment from the deposit alone.",
+        "The fee, from the difference between two quoted amounts.",
+        "That any facilitator offers the route today."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_nearintents.md",
+      "sources": [
+        {
+          "id": "S57",
+          "url": "https://github.com/x402-foundation/x402/blob/f8fe731b2ee50426f360a2814964b8391a083975/specs/schemes/exact/scheme_exact_nearintents.md"
+        },
+        {
+          "id": "S60",
+          "url": "https://github.com/x402-foundation/x402/pull/3370"
+        }
+      ]
+    },
+    {
+      "id": "w3c-credentials",
+      "name": "W3C Verifiable Credentials",
+      "layer": "attestation",
+      "status": "standard",
+      "record_kinds": [
+        "mandate",
+        "account_link"
+      ],
+      "can_show": [
+        "What an issuer claimed about a subject, and that the claim was not changed."
+      ],
+      "cannot_show": [
+        "That the claim is true.",
+        "That the subject controls an account, without a separate link."
+      ],
+      "url": "https://github.com/w3c/vc-data-model/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S56",
+          "url": "https://github.com/w3c/vc-data-model/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "solana-attestations",
+      "name": "Solana attestations",
+      "layer": "attestation",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "What one issuer claimed, under a published schema."
+      ],
+      "cannot_show": [
+        "Anything outside that schema."
+      ],
+      "url": "https://github.com/solana-foundation/solana-attestation-service/blob/master/README.md",
+      "sources": [
+        {
+          "id": "S53",
+          "url": "https://github.com/solana-foundation/solana-attestation-service/blob/master/README.md"
+        }
+      ]
+    },
+    {
+      "id": "confidential-workloads",
+      "name": "Confidential workloads",
+      "layer": "attestation",
+      "status": "vendor",
+      "record_kinds": [
+        "mandate",
+        "account_link"
+      ],
+      "can_show": [
+        "Which code was measured, by whom, and that a key was derived for it."
+      ],
+      "cannot_show": [
+        "Facts the measurement does not cover, such as later upgrades or who runs the host."
+      ],
+      "url": "https://github.com/Phala-Network/dstack/blob/master/README.md",
+      "sources": [
+        {
+          "id": "S19",
+          "url": "https://github.com/Phala-Network/dstack/blob/master/README.md"
+        }
+      ]
+    },
+    {
+      "id": "threshold-signing",
+      "name": "Threshold signing and multi-operator services",
+      "layer": "attestation",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "That a group signed, and which request it signed."
+      ],
+      "cannot_show": [
+        "What each signer did, or which operator acted."
+      ],
+      "url": "https://github.com/valory-xyz/open-autonomy/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S18",
+          "url": "https://github.com/valory-xyz/open-autonomy/blob/main/README.md"
+        },
+        {
+          "id": "S20",
+          "url": "https://github.com/near/mpc/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "x402-bazaar",
+      "name": "x402 Bazaar listings",
+      "layer": "index",
+      "status": "vendor",
+      "record_kinds": [
+        "engagement"
+      ],
+      "can_show": [
+        "That a service was listed, with its terms."
+      ],
+      "cannot_show": [
+        "That the service works or was ever bought."
+      ],
+      "url": "https://github.com/x402-foundation/x402/blob/main/specs/extensions/bazaar.md",
+      "sources": [
+        {
+          "id": "S35",
+          "url": "https://github.com/x402-foundation/x402/blob/main/specs/extensions/bazaar.md"
+        }
+      ]
+    },
+    {
+      "id": "registry-explorers",
+      "name": "Agent registry explorers and indexers",
+      "layer": "index",
+      "status": "vendor",
+      "record_kinds": [
+        "account_link"
+      ],
+      "can_show": [
+        "Registry events, sooner than reading each network."
+      ],
+      "cannot_show": [
+        "A second proof of an event. An index repeats what the network recorded.",
+        "The same meaning on every network. Programs differ."
+      ],
+      "url": "https://github.com/agent0lab/subgraph/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S49",
+          "url": "https://github.com/agent0lab/subgraph/blob/main/README.md"
+        },
+        {
+          "id": "S50",
+          "url": "https://github.com/alt-research/8004scan-issue-tracker/blob/master/README.md"
+        },
+        {
+          "id": "S52",
+          "url": "https://github.com/QuantuLabs/8004-solana-indexer/blob/main/README.md"
+        }
+      ]
+    },
+    {
+      "id": "x402scan",
+      "name": "x402 explorers",
+      "layer": "index",
+      "status": "vendor",
+      "record_kinds": [
+        "line"
+      ],
+      "can_show": [
+        "Server activity and payment volume that the index matched."
+      ],
+      "cannot_show": [
+        "Who paid, or whether a transfer was really an x402 payment, without a merchant record."
+      ],
+      "url": "https://github.com/Merit-Systems/x402scan/blob/main/README.md",
+      "sources": [
+        {
+          "id": "S51",
+          "url": "https://github.com/Merit-Systems/x402scan/blob/main/README.md"
+        }
+      ]
+    }
+  ]
+}

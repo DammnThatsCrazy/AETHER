@@ -176,6 +176,8 @@ known_prefixes:
   - /v1/ai-visibility
   # WO-17 work evidence (FEATURE_WORK_EVIDENCE): reads need analytics, case,
   # grant, attempt and cost records write, reviewer annotations write.
+  # /economics also needs FEATURE_WORK_EVIDENCE_ECONOMICS and the tenant on
+  # WORK_EVIDENCE_ECONOMICS_TENANTS; signed exports need admin.
   - /v1/work-evidence
   # Workstream E runtime reads (always mounted): execution explain and the
   # caller's own device inventory; both need read and are capability-audited.

@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [services/api/shared/plans/service_catalog.py, services/api/billing/billing/revops.py]
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/billing/billing/revops.py": "sha256:10e3581931426a9c69481717f79278829413fc9a1aeeb362c553646b6a6947ed"
+  "services/api/billing/billing/revops.py": "sha256:70503fedaf2d4033c7c3cff69d5c66b7a98744af3c619818f6e461bd5b348d25"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
 ---
 
@@ -55,7 +55,9 @@ evaluated case revision, keyed on the case and revision, so re-evaluating the
 same revision is never billed twice. It is a separate dimension from the
 economic meters, evaluation requires the tenant's `work_evidence.enabled`
 entitlement, and a monthly case allowance refuses evaluation before anything is
-stored.
+stored. Keeping an agent economics result records `agent_economics_snapshot` once
+per kept result, under the same entitlement. Reading, exporting and trying a
+scenario are not metered.
 
 Access Kit interaction accounting is a separate, visibility-only dimension
 (`access_interaction`). It is explicitly non-billable until a pricing contract

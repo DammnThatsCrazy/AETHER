@@ -47,17 +47,17 @@ reviewed_source_commits:
 source_hashes:
   "services/api/actions/": "sha256:4200e137c1eb5cd808bdb33090d62c0ff79a91b641b739bef578e030a6d2e294"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
-  "services/api/billing/": "sha256:7ffd5995f744483333975af04bc00bf12f2b254562401dee8c7a9a1af238f023"
+  "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:3b3783dcefc90b34af4ead438e699faa23f8afd79852874a1effa016c9cd943f"
+  "services/api/governance/": "sha256:f8e800fa6c6fae7fcc64f810b3b73faa513089e225e3b83efa15fe090988fcfc"
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
   "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
   "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:dec317b27253f6ced97b6473a460ef624477fc5a1bdaa703f994bfa6efdafc82"
+  "services/api/intelligence/": "sha256:7678939197379f9b54c1993fe86653e4ffa9a60b47b195a1c21c76b31d556810"
   "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:dd53d52e1a16029164909769cd464ba75b4d287db67c7fe3e8d916788a4b01fd"
-  "services/api/value/": "sha256:cbc304c90a77883fc47c477c3d8a06d3926ea7e48920a8e28758671f60d2f861"
+  "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
+  "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
   "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -5224,6 +5224,46 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | POST | `/v1/work-evidence/interfaces/{interface}/map` | `analytics`. Body `{record, include_content}`. Maps one external record into work-evidence shape and stores nothing: `otel_genai` (OpenTelemetry GenAI spans → attempt with its `trace_id`, tool actions, token cost (each model call counts once, by span ID and response ID; an agent span is a summary used only when no call reports that token kind, and a kind nobody reports is `null`); prompt, response and tool-argument content dropped and counted unless `include_content`, which returns it with structured OTLP `arrayValue` / `kvlistValue` attributes decoded to JSON; one batch is one attempt, so spans from more than one trace or invoking more than one agent are `unreadable_record`), `x402_v2` (V2 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` and legacy `X-PAYMENT` headers → a payment observation and a settlement cost `claimed`, `provider_reported` or `failed`; signatures never returned), `a2a_agent_card` (Agent Card → `declared` identity claim; task → attempt fields with `a2a:task` / `a2a:context` transport refs and digested artifacts), `erc8004` (registration → `erc8004:eip155:<chain>:<registry>:<agentId>` external reference; feedback → a source-qualified signal with `aether_score: null`, whose `agent_ref` is the identity registration's reference and whose `source` is the reputation registry). `unknown_interface` 404, `unreadable_record` 422 |
 | POST | `/v1/work-evidence/verdicts/annotate` | `admin` and a named user. The caller's own verdict, kept as an `aether_annotation` attributed to them, stamped with the server's time (a caller `at` or `verdict_id` is ignored) |
 | POST | `/v1/work-evidence/cases/{case_id}/disclosures` | `admin` and a named user. Authorize and sign a minimal summary for one audience and purpose |
+
+### Agent economics (`/v1/work-evidence/economics/*`)
+
+Whether an agent team earns what it spends, worked out from records the tenant
+reports. Needs `FEATURE_WORK_EVIDENCE_ECONOMICS` and the tenant's id on
+`WORK_EVIDENCE_ECONOMICS_TENANTS`. Without either, every route answers 404. An
+empty list admits nobody. Nothing here pays, signs a transaction, blocks or revokes.
+
+Reads need `analytics` and share one window: `start`, `periods`, `days`, `unit`,
+`decimals`, `known_at` (what was known then) and `sample` (a synthetic scenario).
+A scope is `mandate/{id}`, `actor/{id}`, `org/{id}` or `group/{id}`. Amounts are
+whole numbers of the smallest unit, sent as strings. Only final money from a payer
+recorded as independent counts as earned. A gap gives `unknown` with its reason.
+A tenant that recorded a right to reconcile and ended it gets 403 `rights_ended`
+on every reading, including one for an earlier `known_at` and a kept result.
+
+| Method | Path | Authorization and behavior |
+|---|---|---|
+| GET | `/v1/work-evidence/economics/reference` | `analytics`. Record kinds, gap codes, samples and what each payment standard can and cannot show |
+| GET | `/v1/work-evidence/economics/overview` | `analytics`. Every scope by period: money by source, costs by kind, the answer and its gaps. A hire is the buyer's expense when it is billed and the supplier's income when it is paid. A group is read only when a provider reported or verified its record. An actor split by organization is named `actor/<actor> @ <organization>`, with spaces |
+| GET | `/v1/work-evidence/economics/lenses/{operator\|seller\|buyer\|platform}?scope=` | `analytics`. One scope for a team that runs agents, a seller, a buyer, or a wallet platform. `operator` has the earned cost ratio and a stricter checklist. `platform` names permissions that ended and are still open on an account |
+| GET | `/v1/work-evidence/economics/explain?operation=` | `analytics`. The trail behind one amount: authority, account, order, payer, reports, refunds and who chose it |
+| GET | `/v1/work-evidence/economics/next-evidence?scope=` | `analytics`. The missing records that would settle the most, each with what every answer would lead to |
+| POST | `/v1/work-evidence/economics/stress` | `analytics`. Up to 10 changes (`lose_payer`, `sponsor_leaves`, `cost_change`, `receipts_change`, `supplier_change`). Stores nothing |
+| GET | `/v1/work-evidence/economics/compare?scope=&then=` | `analytics`. The answer as known then and now, and the records that changed it |
+| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review. An order's `net` is null when a part refund of a payment for several orders does not say which order it was for |
+| GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |
+| GET | `/v1/work-evidence/economics/agents/{agent_ref}`, `.../tasks/{task_ref}`, `.../cases/{case_id}` | `analytics`. The records that name this exact agent, task or case |
+| GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
+| POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict`. A reason can also restore an earlier value |
+| POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. When a source changes what it says, your own additions stay, except a split or a rate given for the old amount. A record they no longer fit is skipped as `needs_review`. After the first stored run, the daily worker repeats it. `doubted` counts stored payments that their source no longer confirms: they become claims, which are never counted as earned |
+| POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
+| GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once). If a record behind it is taken out meanwhile, nothing is kept or metered, and the answer is `409 records_changed` |
+| GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |
+| POST | `/v1/work-evidence/economics/export/signed` | `admin` and a named user. Signed totals for an organization or group, for one reader and purpose. No person or customer is named |
+| GET | `/v1/work-evidence/economics/casebook`, `.../casebook/{shared-wallet\|cross-chain}` | `analytics`. Two worked examples |
+| POST | `/v1/work-evidence/economics/sources/compare` | `analytics`. LayerZero packets against Dune rows, sent as `dune` or named by `source_tag` from a run this tenant already landed. Stores nothing |
+| GET, POST | `/v1/work-evidence/economics/pilot`, `.../pilot/{gates\|scorecard}` | `analytics`. Study questions, controls and release gates. Approves nothing |
+| GET | `/v1/work-evidence/economics/diagnostics` | `analytics`. Counts and codes only, with reporting delay, quiet sources and how many kept results still match. Kyber reads this one for an open tenant |
 
 ## Trading observability (WO-18)
 

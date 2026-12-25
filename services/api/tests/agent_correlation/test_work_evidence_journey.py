@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -293,3 +294,27 @@ async def test_attempt_views_for_agent_and_run(world, tenant_id) -> None:
     assert c.get("/v1/work-evidence/agents/agent:nobody/attempts").json()["state"] == "empty"
     assert c.get("/v1/work-evidence/runs/run-none/attempts").json()["state"] == "empty"
     assert _client(tenant_id, Role.VIEWER).get("/v1/work-evidence/agents/a/attempts").status_code == 403
+
+
+async def test_near_map_preserves_feature_gate_and_does_not_book_a_case(world, tenant_id, monkeypatch):
+    client = _client(tenant_id)
+    path = "/v1/work-evidence/interfaces/x402_v2/map"
+    terms = {
+        "scheme": "exact", "network": "eip155:42161", "asset": "usdc", "amount": "1005000",
+        "payTo": "deposit", "extra": {
+            "assetDeliveryMethod": "near-intents", "assetTransferMethod": "transaction-proof",
+            "bindingMode": "instrument", "paymentFlow": "upfront", "operationToken": "test-secret",
+            "destination": {"network": "eip155:8453", "asset": "usdc", "amount": "1000000",
+                            "recipient": "merchant"},
+        },
+    }
+    payload = {"record": {
+        "PAYMENT-SIGNATURE": json.dumps({"accepted": terms, "payload": {"transactionId": "tx"}}),
+        "PAYMENT-RESPONSE": json.dumps({"success": False, "errorReason": "settlement_pending"}),
+    }}
+    result = client.post(path, json=payload)
+    assert result.status_code == 200 and result.json()["payment"]["route"]["state"] == "pending"
+    assert result.json()["cost"] is None and "test-secret" not in result.text
+    assert client.get("/v1/work-evidence/cases").json()["cases"] == [] and not world.metered
+    monkeypatch.setattr(routes.settings.work_evidence, "enabled", False)
+    assert client.post(path, json=payload).status_code == 404

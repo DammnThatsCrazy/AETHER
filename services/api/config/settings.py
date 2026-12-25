@@ -1472,12 +1472,21 @@ class WorkEvidenceConfig:
     verifies and assesses; it never executes, approves or pays (ADR-012).
     ``marketplace_enabled`` turns on the read-only marketplace connectors
     (AgenC), ``chain_checks_enabled`` the Solana corroboration through the
-    tenant's or operator's RPC.
+    tenant's or operator's RPC. ``economics_enabled`` mounts
+    ``/v1/work-evidence/economics`` for the tenants in ``economics_tenants``;
+    an empty list admits nobody.
     """
 
     enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE", False)
     marketplace_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_MARKETPLACE", False)
     chain_checks_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_CHAIN_CHECKS", False)
+    economics_enabled: bool = _env_bool("FEATURE_WORK_EVIDENCE_ECONOMICS", False)
+    economics_tenants: tuple[str, ...] = field(default_factory=lambda: tuple(
+        t.strip() for t in os.getenv("WORK_EVIDENCE_ECONOMICS_TENANTS", "").split(",") if t.strip()
+    ))
+
+    def economics_for(self, tenant_id: str) -> bool:
+        return self.enabled and self.economics_enabled and tenant_id in self.economics_tenants
 
 
 @dataclass(frozen=True)

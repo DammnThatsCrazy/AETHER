@@ -39,6 +39,7 @@ const RiskPage = lazy(() => import('@aether-app/pages/risk').then(m => ({ defaul
 const PatternsPage = lazy(() => import('@aether-app/pages/patterns').then(m => ({ default: m.PatternsPage })));
 const AiVisibilityPage = lazy(() => import('@aether-app/pages/ai-visibility').then(m => ({ default: m.AiVisibilityPage })));
 const WorkEvidencePage = lazy(() => import('@aether-app/pages/work-evidence').then(m => ({ default: m.WorkEvidencePage })));
+const AgentEconomicsPage = lazy(() => import('@aether-app/pages/agent-economics').then(m => ({ default: m.AgentEconomicsPage })));
 const SyndicatesPage = lazy(() => import('@aether-app/pages/syndicates').then(m => ({ default: m.SyndicatesPage })));
 const RelationshipsPage = lazy(() => import('@aether-app/pages/relationships').then(m => ({ default: m.RelationshipsPage })));
 const CommunicationsPage = lazy(() => import('@aether-app/pages/communications').then(m => ({ default: m.CommunicationsPage })));
@@ -213,6 +214,7 @@ export function AppRouter() {
                 <Route path="/patterns" element={<PageSuspense><PatternsPage /></PageSuspense>} />
                 <Route path="/ai-visibility" element={<PageSuspense><AiVisibilityPage /></PageSuspense>} />
                 <Route path="/work-evidence" element={<PageSuspense><WorkEvidencePage /></PageSuspense>} />
+                <Route path="/agent-economics" element={<PageSuspense><AgentEconomicsPage /></PageSuspense>} />
                 <Route path="/syndicates" element={<PageSuspense frameless><SyndicatesPage /></PageSuspense>} />
                 <Route path="/syndicates/:syndicateId" element={<PageSuspense frameless><SyndicatesPage /></PageSuspense>} />
                 <Route path="/relationships" element={<PageSuspense frameless><RelationshipsPage /></PageSuspense>} />

@@ -1,5 +1,6 @@
 import { Badge } from './badge';
 import { EmptyState } from './empty-state';
+import { formatDateTime, isValidInstant, useTimeContext } from '../time';
 
 /**
  * Reported trading activity (WO-18, ADR-015). Aether observes trading that
@@ -106,6 +107,7 @@ const STATE_COPY: Readonly<Record<Exclude<TradingActivityState, 'available'>, { 
 export function TradingActivity({
   state, items, reason, suppressed = 0, truncated = false, title = 'Reported trading activity', className,
 }: TradingActivityProps) {
+  const time = useTimeContext();
   if (state !== 'available') {
     const copy = STATE_COPY[state];
     return (
@@ -148,7 +150,7 @@ export function TradingActivity({
             ) : null}
             <TradingRoute route={item.route} />
             <div className="text-xs text-text-muted">
-              {item.provider} · {new Date(item.observed_at).toLocaleString()} · as {item.roles.join(', ')}
+              {item.provider} · {isValidInstant(item.observed_at) ? formatDateTime(item.observed_at, time) : item.observed_at} · as {item.roles.join(', ')}
               {item.principal ? ` · ${item.actor.id} for ${item.principal.id}` : ''}
             </div>
           </li>

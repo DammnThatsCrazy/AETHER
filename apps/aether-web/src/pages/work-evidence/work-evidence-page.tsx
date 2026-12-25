@@ -8,6 +8,7 @@ import {
   useWorkEvidenceEnabled, useWorkScorecard,
   type AttemptRow, type CaseEvidence, type Scorecard,
 } from '@aether-app/features/work-evidence';
+import { CaseEconomics } from '@aether-app/features/agent-economics';
 
 const REVIEW_VERDICTS = ['accepted', 'returned', 'escalated'] as const;
 
@@ -129,6 +130,7 @@ function Evidence({ evidence, onChanged }: { evidence: CaseEvidence; onChanged: 
           </ul>
         )}
       </Section>
+      <CaseEconomics caseId={evidence.case.case_id} />
       <Section title="Exports" testId="work-evidence-exports">
         <p className="text-xs text-text-secondary">
           Anyone can recompute the digest from the JSON export. A signed summary is made only when you authorize it for a named audience.

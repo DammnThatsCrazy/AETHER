@@ -9,6 +9,8 @@
 * ``work_evidence_disclosures`` — tenant authorizations to release a signed summary.
 * ``work_evidence_marketplace_tasks`` — tasks read from marketplace connectors (AgenC).
 * ``work_evidence_case_meter`` — cases metered per tenant per month.
+* ``work_evidence_economic_records`` and ``work_evidence_economic_snapshots`` — agent economics,
+  written by ``economics/store.py``.
 
 Every table is erased by the ``work_evidence_records`` DSR component; person
 references (reviewer, requester, sponsor, case-tool actor) are scrubbed by
@@ -31,6 +33,8 @@ TABLES = (
     "work_evidence_disclosures",
     "work_evidence_marketplace_tasks",
     "work_evidence_case_meter",
+    "work_evidence_economic_records",
+    "work_evidence_economic_snapshots",
 )
 ERASED_REF = "[erased]"
 PAGE_SIZE = 500
@@ -249,14 +253,17 @@ _PERSON_FIELDS = {
 
 def held_tables() -> tuple[str, ...]:
     """Every table ``erase_subject_refs`` rewrites: a legal hold on any of them keeps the subject's refs."""
-    return tuple(repo_cls().table_name for repo_cls in _PERSON_FIELDS)
+    return (*(repo_cls().table_name for repo_cls in _PERSON_FIELDS),
+            "work_evidence_economic_records", "work_evidence_economic_snapshots")
 
 
 async def erase_tenant(tenant_id: str) -> dict[str, int]:
     """Delete every work evidence row the tenant owns (tenant offboarding / DSR component)."""
     if not tenant_id:
         raise ValueError("tenant_id is required")
-    return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in REPOSITORIES}
+    from .economics.store import REPOSITORIES as economic  # that module builds on this one
+
+    return {repo().table_name: await repo().purge_tenant(tenant_id) for repo in (*REPOSITORIES, *economic)}
 
 
 async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
@@ -277,7 +284,9 @@ async def erase_subject_refs(tenant_id: str, subject_refs: list[str]) -> int:
                 continue
             if await _scrub_row(repo, tenant_id, row.get("record_id") or row["id"], row, fields, refs):
                 changed += 1
-    return changed
+    from .economics.store import erase_economic_refs  # that module builds on this one
+
+    return changed + await erase_economic_refs(tenant_id, refs)
 
 
 def _scrubbed(row: dict[str, Any], fields: tuple[str, ...], refs: set[str]) -> Optional[dict[str, Any]]:

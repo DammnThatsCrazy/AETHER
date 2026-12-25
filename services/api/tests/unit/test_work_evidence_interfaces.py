@@ -247,3 +247,136 @@ def test_different_calls_that_are_nested_both_count():                      # co
     through_a_tool = _tokens(_call("a", out=10), _call("t", op="execute_tool", parent="a"),
                              _call("b", parent="t", out=20))
     assert through_a_tool["amount"] == "30"
+
+
+def _near_terms():
+    return {
+        "scheme": "exact", "network": "eip155:42161", "asset": "origin-usdc",
+        "amount": "1005000", "payTo": "temporary-deposit",
+        "extra": {
+            "assetTransferMethod": "transaction-proof", "bindingMode": "instrument",
+            "assetDeliveryMethod": "near-intents", "paymentFlow": "upfront",
+            "operationToken": "private-credential", "depositMemo": "private-memo",
+            "destination": {"network": "eip155:8453", "asset": "dest-usdc",
+                            "amount": "1000000", "recipient": "merchant"},
+        },
+    }
+
+
+def _near_result(terms, response):
+    return interfaces.map_record("x402_v2", {
+        "PAYMENT-SIGNATURE": _b64({"x402Version": 2, "accepted": terms,
+                                   "payload": {"transactionId": "deposit-tx", "signature": "private-signature"}}),
+        "PAYMENT-RESPONSE": _b64(response),
+    }, include_content=True)
+
+
+def _delivery():
+    return {"success": True, "transaction": "deposit-tx", "network": "eip155:42161",
+            "payer": "payer", "amount": "1005000",
+            "extra": {"destinationNetwork": "eip155:8453", "destinationAmount": "1000000"}}
+
+
+def test_near_intents_deposit_is_neither_merchant_nor_verified_cost():
+    response = _delivery()
+    response["extra"]["destinationTxHash"] = "delivery-tx"
+    result = _near_result(_near_terms(), response)
+    payment = result["payment"]
+    assert result["cost"] is None and payment["settled"] is False
+    assert payment["pay_to"] is None and payment["transaction"] == "deposit-tx"
+    assert payment["amount_atomic"] == "1005000"
+    route = payment["route"]
+    assert route["state"] == "delivery_reported" and route["deposit_address"] == "temporary-deposit"
+    assert route["destination"] == {"network": "eip155:8453", "amount_atomic": "1000000",
+                                    "asset": "dest-usdc", "recipient": "merchant", "transaction": "delivery-tx"}
+    assert "private-" not in json.dumps(result)
+    assert _near_result(_near_terms(), _delivery())["payment"]["route"]["destination"]["transaction"] is None
+
+
+@pytest.mark.parametrize(("reason", "status", "expected"), [
+    ("settlement_pending", "PROCESSING", "pending"),
+    ("settlement_pending", "INCOMPLETE_DEPOSIT", "pending"),
+    ("invalid_exact_near_intents_payment_failed", "REFUNDED", "refund_reported"),
+    ("invalid_exact_near_intents_payment_failed", "FAILED", "failed"),
+    ("invalid_exact_near_intents_payment_failed", "KYT_BLOCKED", "held"),
+    ("duplicate_settlement", None, "duplicate"),
+    ("invalid_exact_near_intents_quote_mismatch", None, "conflicting"),
+    ("unknown", "SUCCESS", "unknown"),
+])
+def test_near_intents_non_success_never_books_a_cost(reason, status, expected):
+    result = _near_result(_near_terms(), {"success": False, "errorReason": reason,
+                                         "extra": {"status": status, "refundTo": "private-return"}})
+    assert result["payment"]["route"]["state"] == expected
+    assert result["cost"] is None and not result["payment"]["settled"]
+    assert "private-" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("change", [
+    {"network": "other"}, {"transaction": "other"}, {"amount": "1"},
+    {"extra": {"destinationNetwork": "other", "destinationAmount": "1000000"}},
+    {"extra": {"destinationNetwork": "eip155:8453", "destinationAmount": "1"}},
+    {"extra": {"status": "REFUNDED", "destinationNetwork": "eip155:8453", "destinationAmount": "1000000"}},
+])
+def test_near_intents_conflicting_receipt_is_not_a_payment(change):
+    result = _near_result(_near_terms(), {**_delivery(), **change})
+    assert result["payment"]["route"]["state"] == "conflicting"
+    assert result["cost"] is None and result["payment"]["settled"] is False
+
+
+def test_near_intents_offer_is_not_a_purchase_or_proof_of_route_selection():
+    offer = _near_terms()
+    offer["payTo"] = "x402:unresolved"
+    del offer["extra"]["operationToken"]
+    h = {"PAYMENT-REQUIRED": _b64({"x402Version": 2, "accepts": [offer]})}
+    mapped = interfaces.map_record("x402_v2", h)
+    assert mapped["payment"]["route"]["state"] == "offered" and mapped["cost"] is None
+    assert mapped["payment"]["route"]["deposit_address"] is None
+    assert _near_result(offer, _delivery())["payment"]["route"]["state"] != "delivery_reported"
+    direct = {"scheme": "exact", "amount": "2", "payTo": "other"}
+    h["PAYMENT-REQUIRED"] = _b64({"x402Version": 2, "accepts": [offer, direct]})
+    h["PAYMENT-SIGNATURE"] = _b64({"x402Version": 2, "accepted": direct})
+    assert interfaces.map_record("x402_v2", h)["payment"]["pay_to"] == "other"
+
+
+def test_near_intents_do_not_coerce_floats_or_nested_values():
+    for value in [1.005, {"operationToken": "secret"}, "1.005", "-2", "NaN"]:
+        with pytest.raises(interfaces.InterfaceError, match="atomic"):
+            _near_result({**_near_terms(), "amount": value}, _delivery())
+
+
+def test_no_inferred_cost_for_mixed_offers_and_no_choice():
+    direct = {"scheme": "exact", "amount": "2", "payTo": "merchant"}
+    for offers in ([_near_terms(), direct], [direct, _near_terms()]):
+        mapped = interfaces.map_record("x402_v2", {"PAYMENT-REQUIRED": _b64({"accepts": offers})})
+        assert mapped["payment"]["route"]["state"] == "unselected"
+        assert mapped["cost"] is None and mapped["payment"]["pay_to"] is None
+
+
+def test_near_quoted_terms_stay_declared_until_matching_evidence():
+    terms = _near_terms()
+    mapped = interfaces.map_record("x402_v2", {"PAYMENT-REQUIRED": _b64({"accepts": [terms]})})
+    assert mapped["payment"]["route"]["state"] == "quoted" and mapped["grade"] == "declared"
+    for field in ("network", "transaction", "amount", "payer", "extra"):
+        response = _delivery()
+        del response[field]
+        assert _near_result(terms, response)["payment"]["route"]["state"] == "unknown"
+    assert _near_result(terms, {"success": False, "errorReason": "settlement_pending",
+                                "extra": {"status": "SUCCESS"}})["payment"]["route"]["state"] == "conflicting"
+
+
+def test_near_malformed_route_rejected_without_echoing_credentials():
+    terms = _near_terms()
+    for key in ("assetTransferMethod", "paymentFlow", "bindingMode", "destination"):
+        malformed = {**terms, "extra": {**terms["extra"], key: "private-credential"}}
+        with pytest.raises(interfaces.InterfaceError) as exc:
+            _near_result(malformed, _delivery())
+        assert "private-" not in str(exc.value)
+    with pytest.raises(interfaces.InterfaceError):
+        _near_result(terms, {"success": False, "errorReason": "invalid_exact_near_intents_payment_failed",
+                             "extra": {"status": []}})
+
+
+def test_routed_receipt_without_terms_cannot_fall_back_to_direct_settlement():
+    receipt = interfaces.map_record("x402_v2", {"PAYMENT-RESPONSE": _b64(_delivery())})
+    assert receipt["payment"]["route"]["state"] == "unselected"
+    assert receipt["payment"]["settled"] is False and receipt["cost"] is None
