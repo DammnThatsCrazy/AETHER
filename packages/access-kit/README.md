@@ -545,8 +545,10 @@ cannot carry `agent:manage`.
 `agents choices show ABOUT` (operation `agents.choices`, MCP `agents_choices`,
 Node `access.agents.choices(about)`) calls `GET /v1/choice360/patterns/{about}`
 and is offered only where the server has Choice 360 on. `ABOUT` is `selection`,
-`instructions`, `corrections`, `dependencies` or `commitments`. `--option` and
-`--agent` narrow `selection`, `--used` searches `dependencies` by the words of a
+`instructions`, `corrections`, `dependencies`, `commitments` or `assignments`
+(how many people the agents worked for, counted and never named). `--option`
+narrows `selection`, `--agent` that and `assignments`, `--after` takes the `next`
+of an `assignments` page together with the `from` and `to` of its `window`, `--used` searches `dependencies` by the words of a
 name and version, and each is refused elsewhere. The answer covers the
 tenant's own tracked agents, is reported by them and not verified, and names no
 person. A rate without its denominator is `null`, with the reason in `withheld`.

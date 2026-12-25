@@ -5855,7 +5855,7 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 
 #### Patterns
 
-`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` and `agent` narrow `selection` only, and `used` keeps the `dependencies` whose name and version hold its words (`?used=glm-5 0711`) without changing the base of any rate.
+`GET /v1/choice360/patterns/{about}`, behind the same `CHOICE360_ENABLED`, needs `agent:manage`. It reads the workspace's own tracked agents, stores nothing and names no person. `from` and `to` set the period; `option` narrows `selection` only, `agent` that and `assignments`, and `used` keeps the `dependencies` whose name and version hold its words (`?used=glm-5 0711`) without changing the base of any rate.
 
 | `about` | What it answers |
 | --- | --- |
@@ -5864,6 +5864,9 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 | `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
 | `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off. `work` lists the 20 newest tasks for each. A model has a `version` only when the agent reported one (`modelRevision` or `modelVersion`) |
 | `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
+| `assignments` | How many people the agents worked for. `tasks`, `people`, `agents_total`, `copies` (running copies that the source named) and `messages` are counted apart, so sharing an agent never changes how much work there was, and one message that reached three agents is one. A task that names two people is `ambiguous` and belongs to neither. Each agent is `exclusive` (one person, and a permission in force says `"exclusive": true` in its scope), `several`, `one_seen` or `unknown`, with its periods of activity and the most tasks `at_once`. Sharing an agent is no tie between people, and nothing is written to the graph |
+
+`assignments` lists 50 agents, or with `agent` 50 tasks of that one. The totals are of the whole period on every page. `next` is passed back as `after`, with `from` and `to` as `window` gave them. When the evidence changed in between the answer is `409 evidence_changed`, so a task is never listed twice or skipped.
 
 - Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.
 - `began_earlier` (in `instructions`, and in `tasks` of `dependencies`) counts work with facts from before the period. It is not new, so it is counted nowhere else.

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { useCapabilities } from '@aether/ui';
-import { restClient } from '@aether-app/lib/api/rest/client';
+import { RestClientError, restClient } from '@aether-app/lib/api/rest/client';
 import { allowed } from '../ghost-market/api';
 
-export const ABOUT = ['selection', 'instructions', 'corrections', 'dependencies', 'commitments'] as const;
+export const ABOUT = ['selection', 'instructions', 'corrections', 'dependencies', 'commitments', 'assignments'] as const;
 export type About = (typeof ABOUT)[number];
 
 const count = z.number();
@@ -12,6 +12,9 @@ const word = z.string().nullable();
 const rate = z.object({ numerator: count, denominator: count.nullable(), withheld: word, rate: count.nullable(), excluded: counts });
 const base = { window: z.object({ start: word, end: word }), source_truncated: z.boolean() };
 const part = z.object({ state: z.string(), at: word });
+
+const tasks = z.object({ all: count, bound: count, ambiguous: count, unassigned: count });
+const copies = z.object({ seen: count, tasks_without: count });
 
 const schemas = {
   selection: z.object({
@@ -51,6 +54,15 @@ const schemas = {
       delivery: part, acceptance: part, dispute: part, settlement: part, roles: z.record(z.string(), z.string()),
     })),
   }),
+  assignments: z.object({
+    ...base, people: count, agents_total: count, shared: count, at_once: count, next: word, copies, messages: z.object({ sent: count, reached: count }),
+    tasks: tasks.extend({ began_earlier: count }), kinds: counts,
+    agents: z.array(z.object({
+      agent: z.string(), kind: z.string(), people: count, copies, at_once: count, tasks, more: z.boolean(), active_total: count,
+      active: z.array(z.object({ start: z.string(), end: z.string() })),
+      work: z.array(z.object({ task: z.string(), run: word, at: z.string(), until: z.string(), end: word, person: z.string() })),
+    })),
+  }),
 } satisfies Record<About, z.ZodType>;
 
 export type Answers = { readonly [K in About]: z.infer<(typeof schemas)[K]> };
@@ -64,7 +76,10 @@ export type Rate = z.infer<typeof rate>;
 export const patternsOf = (about: About = 'selection', narrowed: Readonly<Record<string, string>> = {}) =>
   `/explore?${new URLSearchParams({ view: 'choices', about, ...narrowed })}`;
 
-export function fetchPattern<K extends About>(about: K, query: string): Promise<Answers[K] | 'not_allowed'> {
+export function fetchPattern<K extends About>(about: K, query: string): Promise<Answers[K] | 'not_allowed' | 'outdated'> {
   const schema = schemas[about] as unknown as z.ZodType<Answers[K]>;
-  return allowed(restClient.get(`/v1/choice360/patterns/${about}${query && `?${query}`}`, schema));
+  return allowed(restClient.get(`/v1/choice360/patterns/${about}${query && `?${query}`}`, schema)).catch((error: unknown) => {
+    if (error instanceof RestClientError && error.status === 409) return 'outdated' as const;   // the list changed under a later page
+    throw error;
+  });
 }

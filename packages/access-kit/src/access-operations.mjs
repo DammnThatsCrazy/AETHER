@@ -251,7 +251,7 @@ const definitions = [
   },
   {
     id: 'agents.choices',
-    description: 'Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies or commitments; reported by agents, not verified, and withheld rates say why.',
+    description: 'Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies, commitments or assignments; reported by agents, not verified, and withheld rates say why.',
     api: 'GET /v1/choice360/patterns/{about}',
     owner: 'agent_behavior',
     required_server_permission: 'agent:manage',

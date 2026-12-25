@@ -664,7 +664,7 @@ export const AGENT_CATALOG = {
     {
       "name": "agents_choices",
       "title": "Read a pattern across the workspace’s agents",
-      "description": "Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, or kept outside commitments, through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.",
+      "description": "Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, kept outside commitments, or worked for several people (assignments), through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -678,7 +678,8 @@ export const AGENT_CATALOG = {
               "instructions",
               "corrections",
               "dependencies",
-              "commitments"
+              "commitments",
+              "assignments"
             ]
           },
           "option": {
@@ -695,6 +696,11 @@ export const AGENT_CATALOG = {
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "from": {
             "type": "string",
@@ -2200,7 +2206,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "agents.choices",
-      "description": "Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies or commitments; reported by agents, not verified, and withheld rates say why.",
+      "description": "Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies, commitments or assignments; reported by agents, not verified, and withheld rates say why.",
       "operation": "query",
       "required_server_permission": "agent:manage",
       "api": "GET /v1/choice360/patterns/{about}",

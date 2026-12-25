@@ -733,7 +733,7 @@ export async function getAgentDecision(agentRef, decisionId, env = process.env) 
   return result;
 }
 
-/** Read one of five patterns across the workspace's own tracked agents. The API requires ``agent:manage``. */
+/** Read one of six patterns across the workspace's own tracked agents. The API requires ``agent:manage``. */
 export async function getAgentChoices(input, env = process.env) {
   const { about, ...narrowed } = input;
   const query = new URLSearchParams(Object.entries(narrowed).filter(([, value]) => value !== undefined));

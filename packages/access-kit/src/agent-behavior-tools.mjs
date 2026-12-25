@@ -5,16 +5,19 @@ import { interactionSchema } from './interaction-schema.mjs';
 
 const agentRefSchema = z.string().trim().min(1).max(256);
 
-/** Which pattern to read. ``option`` and ``agent`` narrow ``selection`` only and ``used`` only ``dependencies``, so any other use of them is refused. */
+/** Which pattern to read. ``option`` narrows ``selection`` only, ``agent`` that and ``assignments``, ``used`` only ``dependencies``, and ``after`` is the next page of ``assignments``. Any other use of them is refused. */
 export const agentChoicesInput = z.object({
-  about: z.enum(['selection', 'instructions', 'corrections', 'dependencies', 'commitments']),
+  about: z.enum(['selection', 'instructions', 'corrections', 'dependencies', 'commitments', 'assignments']),
   option: z.string().trim().min(1).max(256).optional(),
   agent: agentRefSchema.optional(),
   used: z.string().trim().min(1).max(256).optional(),
+  after: z.string().trim().min(1).max(2048).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-}).strict().refine((input) => input.about === 'selection' || (input.option === undefined && input.agent === undefined),
-  { message: 'option and agent apply to selection only' }).refine((input) => input.about === 'dependencies' || input.used === undefined,
+}).strict().refine((input) => input.about === 'selection' || input.option === undefined,
+  { message: 'option applies to selection only' }).refine((input) => ['selection', 'assignments'].includes(input.about) || input.agent === undefined,
+  { message: 'agent applies to selection and assignments only' }).refine((input) => input.about === 'assignments' || input.after === undefined,
+  { message: 'after applies to assignments only' }).refine((input) => input.about === 'dependencies' || input.used === undefined,
   { message: 'used applies to dependencies only' });
 
 /** Where to start and the exact reference. ``version`` narrows a model only. */
@@ -117,7 +120,7 @@ export function registerAgentBehaviorTools(
     'agents_choices',
     {
       title: 'Read a pattern across the workspace’s agents',
-      description: 'Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, or kept outside commitments, through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.',
+      description: 'Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, kept outside commitments, or worked for several people (assignments), through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.',
       inputSchema: agentChoicesInput,
       outputSchema: z.object({
         choices: z.record(z.string(), z.unknown()),

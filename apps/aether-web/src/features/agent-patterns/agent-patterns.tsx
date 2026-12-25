@@ -8,7 +8,7 @@ import { plural } from '../flight-recorder/model';
 import { ABOUT, fetchPattern, patternsOf, type About, type Answers, type Rate } from './api';
 
 const NAMES: Record<About, string> = {
-  selection: 'Selection', instructions: 'Standing instructions', corrections: 'Corrections', dependencies: 'Shared causes', commitments: 'Outside commitments',
+  selection: 'Selection', instructions: 'Standing instructions', corrections: 'Corrections', dependencies: 'Shared causes', commitments: 'Outside commitments', assignments: 'Who agents work for',
 };
 const INTRO: Record<About, string> = {
   selection: 'How options came to be used, and what replaced them. Only decisions that Aether observed are counted.',
@@ -16,14 +16,15 @@ const INTRO: Record<About, string> = {
   corrections: 'Which work relied on a version of a source that was replaced later. A later use is shown as recorded, not as caused by anything.',
   dependencies: 'Agents that share a provider, model or rule met one common cause. That is not many separate endorsements.',
   commitments: 'Work agreed with somebody outside. Delivery, acceptance, dispute and payment are recorded apart, and none proves another.',
+  assignments: 'How many people the agents worked for. Two people who share an agent are not tied to each other by it. People are counted and never named.',
 };
 const FILTERS: Record<About, readonly string[]> = {
-  selection: ['option', 'agent', 'from', 'to'], instructions: ['from', 'to'], corrections: ['from', 'to'], dependencies: ['used', 'from', 'to'], commitments: ['from', 'to'],
+  selection: ['option', 'agent', 'from', 'to'], instructions: ['from', 'to'], corrections: ['from', 'to'], dependencies: ['used', 'from', 'to'], commitments: ['from', 'to'], assignments: ['agent', 'after', 'from', 'to'],
 };
 const EMPTY: Record<About, (data: never) => boolean> = {
   selection: (data: Answers['selection']) => !data.decisions, instructions: (data: Answers['instructions']) => !data.instructions.length && !data.unlinked && !data.began_earlier,
   corrections: (data: Answers['corrections']) => !data.sources.length && !data.not_named, dependencies: (data: Answers['dependencies']) => !data.tasks.all && !data.tasks.began_earlier,
-  commitments: (data: Answers['commitments']) => !data.commitments.length,
+  commitments: (data: Answers['commitments']) => !data.commitments.length, assignments: (data: Answers['assignments']) => !data.tasks.all && !data.tasks.began_earlier,
 };
 
 const LEFT_OUT: Record<string, string> = {
@@ -108,6 +109,10 @@ function Reading({ about }: { readonly about: About }) {
     return error ? <ErrorState title="This could not be loaded" message="Try again in a moment." onRetry={refetch} /> : <LoadingState lines={8} />;
   }
   if (data === 'not_allowed') return <EmptyState title="Nothing here for this account" description="You may not see the agents of this workspace, or no agent is connected." />;
+  if (data === 'outdated') {
+    query.delete('after');
+    return <EmptyState title="This list has changed" description="New work was recorded since the page before." action={<Link className={LINK} to={patternsOf(about, Object.fromEntries(query))}>Start from the first page</Link>} />;
+  }
   const { start, end } = data.window;
   return (
     <>
@@ -127,6 +132,7 @@ function Shown({ about, data }: { readonly about: About; readonly data: Answers[
   if (about === 'instructions') return <Instructions data={data as Answers['instructions']} />;
   if (about === 'corrections') return <Corrections data={data as Answers['corrections']} />;
   if (about === 'dependencies') return <Dependencies data={data as Answers['dependencies']} />;
+  if (about === 'assignments') return <Assignments data={data as Answers['assignments']} />;
   return <Commitments data={data as Answers['commitments']} />;
 }
 
@@ -318,6 +324,78 @@ function Dependencies({ data }: { readonly data: Answers['dependencies'] }) {
         {data.dependencies_total > data.dependencies.length && ` ${data.dependencies_total - data.dependencies.length} more are not listed.`}
       </p>
     </>
+  );
+}
+
+type Agent = Answers['assignments']['agents'][number];
+const SERVES: Record<string, string> = {
+  exclusive: 'One person, and its permission is for that person only', several: 'Several people', one_seen: 'One person seen so far', unknown: 'Not recorded',
+};
+const FOR: Record<string, string> = { bound: 'for one person', ambiguous: 'names two people, so it counts for neither', unassigned: 'names nobody' };
+
+/** Tasks by whether their person is known. */
+function TaskCount({ tasks }: { readonly tasks: Agent['tasks'] }) {
+  return <>
+    <span className="tabular-nums">{tasks.all}</span>
+    {tasks.ambiguous > 0 && <Quiet>{tasks.ambiguous} {tasks.ambiguous === 1 ? 'names' : 'name'} two people</Quiet>}
+    {tasks.unassigned > 0 && <Quiet>{tasks.unassigned} {tasks.unassigned === 1 ? 'names' : 'name'} nobody</Quiet>}
+  </>;
+}
+
+function Assignments({ data }: { readonly data: Answers['assignments'] }) {
+  const [params] = useSearchParams();
+  const agent = params.get('agent');
+  const { start, end } = data.window;
+  // A page belongs to the period that it was cut from, so the links keep that period.
+  const kept = { ...(start && { from: start }), ...(end && { to: end }) };
+  const one = agent ? data.agents[0] : undefined;
+  const copies = data.copies.seen ? `${plural(data.copies.seen, 'running copy was', 'running copies were')} named` : 'No running copy was named';
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <p className="text-base font-semibold">{plural(data.people, 'person', 'people')}, {plural(data.tasks.all, 'task', 'tasks')}, {plural(data.agents_total, 'agent', 'agents')}</p>
+        <p>{plural(data.shared, 'agent', 'agents')} worked for more than one person. At most {plural(data.at_once, 'task', 'tasks')} went on at once.</p>
+        <p className="text-text-secondary">
+          {copies}{data.copies.tasks_without > 0 && `, and ${plural(data.copies.tasks_without, 'task names', 'tasks name')} none`}.
+          {data.messages.sent > 0 && ` ${plural(data.messages.sent, 'message', 'messages')} reached agents ${plural(data.messages.reached, 'time', 'times')}.`}
+          <Older count={data.tasks.began_earlier} what="task" />
+        </p>
+      </div>
+      {agent && <p><Link className={LINK} to={patternsOf('assignments', kept)}>All agents</Link></p>}
+      {agent ? (one ? <AgentTasks row={one} /> : <p>No task of “{agent}” in this period.</p>) : <DataTable
+        caption="Agents and how many people they worked for"
+        columns={[
+          { key: 'agent', header: 'Agent', render: (row: Agent) => <><Link className={`${LINK} break-all`} to={patternsOf('assignments', { ...kept, agent: row.agent })}>{row.agent}</Link><Quiet>{row.copies.seen > 0 ? plural(row.copies.seen, 'running copy', 'running copies') : 'Copies not named'}</Quiet></> },
+          { key: 'people', header: 'Worked for', render: (row: Agent) => <>{say(SERVES, row.kind)}{row.kind === 'several' && <Quiet>{row.people} people</Quiet>}</> },
+          { key: 'tasks', header: 'Tasks', render: (row: Agent) => <TaskCount tasks={row.tasks} /> },
+          { key: 'once', header: 'Most at once', className: 'max-sm:hidden tabular-nums', render: (row: Agent) => row.at_once },
+          { key: 'last', header: 'Last active', className: 'max-sm:hidden', render: (row: Agent) => { const span = row.active.at(-1); return span ? <When at={span.end} /> : null; } },
+        ]}
+        data={data.agents}
+        keyExtractor={(row: Agent) => row.agent}
+      />}
+      {data.next && <p><Link className={LINK} to={patternsOf('assignments', { ...kept, ...(agent && { agent }), after: data.next })}>{agent ? 'Next tasks' : 'Next agents'}</Link></p>}
+    </>
+  );
+}
+
+function AgentTasks({ row }: { readonly row: Agent }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-2">
+      <h2 className="break-all text-base font-semibold">{row.agent}</h2>
+      <p>{say(SERVES, row.kind)}. {plural(row.tasks.all, 'task', 'tasks')}, at most {row.at_once} at once, in {plural(row.active_total, 'period', 'periods')} of activity.</p>
+      <DataTable
+        caption={`Tasks of ${row.agent}`}
+        columns={[
+          { key: 'task', header: 'Task', render: item => <span className="break-all">{item.task}</span> },
+          { key: 'person', header: 'Person', render: item => say(FOR, item.person) },
+          { key: 'at', header: 'Began', render: item => <When at={item.at} /> },
+          { key: 'end', header: 'Result', className: 'max-sm:hidden', render: item => (item.end ? say(ENDED, item.end) : 'no result recorded') },
+        ]}
+        data={row.work}
+        keyExtractor={item => `${item.task}:${item.run}`}
+      />
+    </section>
   );
 }
 
