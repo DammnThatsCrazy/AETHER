@@ -87,7 +87,7 @@ source_hashes:
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/attribution_model_validation.py": "sha256:d2ea75981effed3f2aaba070ddcf29c9156acbab9a285a6601cb045a48774719"
-  "services/api/value/x402/commerce_store.py": "sha256:f23c170455a806afdc035481546554bd49b6847980a1f836c633ad88b82bf6b2"
+  "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
 ---
 
 # PostgreSQL / Repository Subsystem

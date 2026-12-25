@@ -48,13 +48,13 @@ class EconomicRecordRepository(_TenantRepo):
         ``stored`` (new), ``corrected`` (a reason was given), ``unchanged`` (the same
         content again), ``superseded`` (an older version, arriving late without a reason) or
         ``withdrawn`` (held back: it was taken out before). An erased person stays erased.
-        With ``after``, only on top of that revision: ``changed`` when another one stands.
+        With ``after``, only on top of that revision (0: no record yet): ``changed`` when another one stands.
         """
         stamp = recorded_at or now_iso()
         for _ in range(ATTEMPTS):
             held = await self.revisions(tenant_id, record.kind, record.record_id)
             last = held[-1] if held else None
-            if after is not None and (last is None or int(last["revision"]) != after):
+            if after is not None and (int(last["revision"]) if last else 0) != after:
                 return "changed", int(last["revision"]) if last else 0
             record = _keep_erased(last, record)
             digest = record_digest(record)

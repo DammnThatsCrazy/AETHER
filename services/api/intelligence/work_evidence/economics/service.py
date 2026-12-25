@@ -362,20 +362,25 @@ class AgentEconomicsService:
 
     async def answer_share(self, tenant_id: str, code: str, *, own_name: str, orders: Mapping[str, str],
                            by: str) -> dict[str, Any]:
+        _, share_id, _ = shares.read_code(code) or ("", "", "")
+        held = await self.records.revisions(tenant_id, "share", share_id)  # before the offer, so that it is still open
         peer, offer, revision = await self._offer(tenant_id, code)
         if not set(orders) <= {o["reference"] for o in offer["orders"]}:
             raise ContractError("orders: a reference is not in the offer")
-        share_id = offer["record_id"]
         mine = await self._half(tenant_id, share_id, orders, state="active", own_name=own_name, purpose=offer["purpose"],
                                 until=offer["until"], opened_at=iso(self.clock()), opened_by=by, peer=peer,
                                 peer_name=offer["own_name"])
-        await self._keep_share(tenant_id, mine, "Answered")  # first, so that a crash leaves an offer that still opens
+        # Our half goes first, so that a crash leaves an offer that still opens.
+        written = await self._keep_share(tenant_id, mine, "Answered", after=int(held[-1]["revision"]) if held else 0)
         claimed = {k: v for k, v in offer.items() if k != "code_digest"}
         done, _ = await self.records.append(peer, parse_record(
             {**claimed, "state": "answered", "peer": tenant_id, "peer_name": own_name}),
             correction_reason="Answered by the other side.", after=revision)
         if done != "corrected":  # someone else used the code first, or the offer has just ended
-            await self._end(tenant_id, mine, by)
+            now = standing(await self.records.revisions(peer, "share", share_id))
+            if now and now[0]["body"].get("peer") == tenant_id and now[0]["body"]["state"] != "ended":
+                return {"share_id": share_id, "state": "waiting"}  # a colleague did, for this same workspace
+            await self._end(tenant_id, mine, by, after=written)
             raise Refused("code_not_usable")
         await self._tell(peer, share_id, "answered")
         return {"share_id": share_id, "state": "waiting"}
@@ -469,11 +474,12 @@ class AgentEconomicsService:
                 return peer, rows[0]["body"], int(rows[0]["revision"])
         raise Refused("code_not_usable")
 
-    async def _keep_share(self, tenant_id: str, half: Mapping[str, Any], reason: str, after: Optional[int] = None) -> None:
-        done, _ = await self.records.append(tenant_id, parse_record(half), correction_reason=f"{reason} by this workspace.",
+    async def _keep_share(self, tenant_id: str, half: Mapping[str, Any], reason: str, after: Optional[int] = None) -> int:
+        done, revision = await self.records.append(tenant_id, parse_record(half), correction_reason=f"{reason} by this workspace.",
                                             after=after)
         if done not in ("stored", "corrected", "unchanged"):
             raise Refused("share_changed")
+        return revision
 
     async def _end(self, tenant_id: str, half: Mapping[str, Any], by: str, after: Optional[int] = None) -> bool:
         kept = {k: v for k, v in half.items() if k != "code_digest"}

@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 from decimal import Decimal, ROUND_CEILING
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 
@@ -97,7 +97,7 @@ def _verdict_token(error: Optional[str]) -> str:
 # of the same payment re-checks the chain. Caching a retryable verdict would
 # strand a not-yet-final payment behind a permanent-looking failure — so
 # retryable verdicts must NEVER be cached or emitted as settlement failures.
-RETRYABLE_VERDICTS = frozenset({"not_finalized", "verification_unavailable"})
+_RETRYABLE_VERDICTS = frozenset({"not_finalized", "verification_unavailable"})
 
 
 def is_terminal_verdict(verdict: Optional[str]) -> bool:
@@ -105,7 +105,7 @@ def is_terminal_verdict(verdict: Optional[str]) -> bool:
     payment-identifier idempotency store. False for a retryable verdict
     (``not_finalized`` / ``verification_unavailable``), where the caller must
     let the next attempt re-check the chain instead of caching the failure."""
-    return verdict not in RETRYABLE_VERDICTS
+    return verdict not in _RETRYABLE_VERDICTS
 
 # x402 network names (chain ID → x402 network identifier)
 _CHAIN_TO_NETWORK: dict[str, str] = {c.chain: c.slug for c in USDC_CHAINS}
@@ -165,6 +165,10 @@ def _validate_tx_hash(chain: str, tx_hash: str) -> bool:
     return False
 
 
+class ReceiptChanged(Exception):
+    """The receipt being checked again was erased or checked by someone else meanwhile."""
+
+
 class VerificationEngine:
     """Verifies payment proofs against authorizations."""
 
@@ -179,8 +183,15 @@ class VerificationEngine:
         authorization: PaymentAuthorization,
         tx_hash: str,
         prefer_facilitator: bool = True,
+        while_pending: Optional[dict[str, Any]] = None,
+        replacing: Optional[PaymentReceipt] = None,
     ) -> PaymentReceipt:
-        """Verify a submitted tx_hash. Returns a PaymentReceipt."""
+        """Verify a submitted tx_hash. Returns a PaymentReceipt.
+
+        ``while_pending`` is kept on the receipt only if the verdict is retryable.
+        With ``replacing``, the result is stored only in place of that receipt, and
+        ``ReceiptChanged`` is raised when it no longer stands.
+        """
         await self._emit(
             Topic.COMMERCE_VERIFICATION_STARTED,
             tenant_id,
@@ -258,12 +269,15 @@ class VerificationEngine:
             verification_verdict=verdict,
             verified_at=_now_iso() if verified else None,
             verification_error=error if not verified else None,
+            **({} if is_terminal_verdict(verdict) else while_pending or {}),
         )
+        if replacing is not None and not await self._store.replace_receipt(replacing, receipt):
+            raise ReceiptChanged(receipt.receipt_id)
         # The deterministic receipt id makes put_receipt an upsert. Never let a
         # NON-verified re-verification (a retryable facilitator/RPC outage on a
         # later retry) downgrade an already-VERIFIED receipt that a settlement
         # still references — keep and return the existing terminal receipt.
-        if not verified:
+        if replacing is None and not verified:
             existing = await self._store.get_receipt(tenant_id, receipt.receipt_id)
             if existing is not None and getattr(existing, "verified", False):
                 logger.info(
@@ -272,7 +286,8 @@ class VerificationEngine:
                     receipt.receipt_id, verdict,
                 )
                 return existing
-        await self._store.put_receipt(receipt)
+        if replacing is None:
+            await self._store.put_receipt(receipt)
 
         if verified:
             await self._emit(

@@ -92,8 +92,17 @@ class TenantCollection:
             items = [x for x in items if getattr(x, k, None) == v]
         return items
 
-    async def list_every(self, tenant_id: str) -> list[Any]:
-        return await self.list(tenant_id)
+    async def list_every(self, tenant_id: str, **filters: Any) -> list[Any]:
+        return await self.list(tenant_id, **filters)
+
+    async def replace_if(self, tenant_id: str, obj: Any, **expected: Any) -> bool:
+        async with self._lock:
+            key = getattr(obj, self._id_field)
+            held = self._data[tenant_id].get(key)
+            if held is None or any(getattr(held, k) != v for k, v in expected.items()):
+                return False
+            self._data[tenant_id][key] = obj
+            return True
 
     async def delete(self, tenant_id: str, obj_id: str) -> bool:
         async with self._lock:
@@ -210,11 +219,19 @@ class _RepoCollection:
         raws = await self._repo.find_many(filters=f, limit=1000)
         return [self._model_class.model_validate(r) for r in raws]
 
-    async def list_every(self, tenant_id: str) -> list[Any]:
+    async def replace_if(self, tenant_id: str, obj: Any, **expected: Any) -> bool:
+        """Replace a row in one step, only while it still holds ``expected``. A deleted row is never written back."""
+        row_id, raw = await self._find(tenant_id, getattr(obj, self._id_field))
+        if row_id is None:
+            return False
+        data = {**obj.model_dump(mode="json"), "created_at": raw.get("created_at")}
+        return await self._repo.replace_if_matches(row_id, data, tenant_id, expected)
+
+    async def list_every(self, tenant_id: str, **filters: Any) -> list[Any]:
         """Every row, page by page. ``list`` stops at 1000."""
         rows: dict[str, Any] = {}
         while True:
-            page = await self._repo.find_many(filters={"tenant_id": tenant_id}, limit=1000, offset=len(rows),
+            page = await self._repo.find_many(filters={"tenant_id": tenant_id, **filters}, limit=1000, offset=len(rows),
                                               sort_by="id", sort_order="asc")
             before = len(rows)
             rows.update((str(r.get("id")), r) for r in page)
@@ -569,6 +586,10 @@ class CommerceStore:
 
     async def put_receipt(self, r: PaymentReceipt) -> PaymentReceipt:
         return await self.receipts.put(r.tenant_id, r)
+
+    async def replace_receipt(self, old: PaymentReceipt, new: PaymentReceipt) -> bool:
+        """False when ``old`` was erased or checked by someone else since it was read."""
+        return await self.receipts.replace_if(old.tenant_id, new, checked_at=old.checked_at)
 
     async def get_receipt(self, tenant_id: str, receipt_id: str) -> Optional[PaymentReceipt]:
         return await self.receipts.get(tenant_id, receipt_id)

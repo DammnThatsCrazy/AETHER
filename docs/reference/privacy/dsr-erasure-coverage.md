@@ -18,7 +18,7 @@ source_hashes:
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
   "services/api/shared/storage/lifecycle.py": "sha256:f3b29c33d13c88baff4ab2049cd5fd3df16ac8d889704cecf7733614bbe5fb31"
-  "services/api/value/x402/commerce_store.py": "sha256:f23c170455a806afdc035481546554bd49b6847980a1f836c633ad88b82bf6b2"
+  "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
 ---
 
 # DSR Erasure Coverage — Every Component, Every Store

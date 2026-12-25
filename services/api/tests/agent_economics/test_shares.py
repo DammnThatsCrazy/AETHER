@@ -187,6 +187,50 @@ def test_two_answers_at_once_leave_one_other_side(two, world, monkeypatch):  # n
     assert state(world.client("c" if won == "b" else "b")) == "ended"
 
 
+def test_two_people_of_one_workspace_answering_at_once_do_not_end_their_own_agreement(two, monkeypatch):
+    a, b = two
+    made = offer(a).json()
+    service, offers = routes.service(), AgentEconomicsService._offer
+    arrived = asyncio.Event()
+
+    async def late(self, tenant_id, code):  # both have read the open offer before either goes on
+        got = await offers(self, tenant_id, code)
+        late.calls += 1
+        if late.calls == 2:
+            arrived.set()
+        await arrived.wait()
+        return got
+
+    late.calls = 0
+    monkeypatch.setattr(AgentEconomicsService, "_offer", late)
+
+    async def both():
+        return await asyncio.gather(*(service.answer_share("b", made["code"], own_name="The Shop", orders={"INV-7": "so-9"}, by=u)
+                                      for u in ("u2", "u3")), return_exceptions=True)
+
+    got = asyncio.run(both())
+    assert {"share_id": made["share_id"], "state": "waiting"} in got
+    assert (state(a), state(b)) == ("confirm", "waiting")
+
+
+def test_a_colleague_who_lost_the_code_leaves_the_agreement_standing(two, monkeypatch):
+    """The slower answer lands on top of the faster one before either has used the code."""
+    a, b = two
+    made = offer(a).json()
+    append, seen = EconomicRecordRepository.append, []
+
+    async def slow(self, tenant_id, record, **kw):
+        if tenant_id == "a" and not seen:
+            seen.append(1)
+            seen.append(await routes.service().answer_share("b", made["code"], own_name="The Shop",
+                                                            orders={"INV-7": "so-9"}, by="u3"))
+        return await append(self, tenant_id, record, **kw)
+
+    monkeypatch.setattr(EconomicRecordRepository, "append", slow)
+    assert answer(b, made["code"]).json()["state"] == "waiting" and seen[1]["state"] == "waiting"
+    assert (state(a), state(b)) == ("confirm", "waiting")
+
+
 def test_a_half_that_names_someone_who_did_not_agree_opens_nothing(two):
     """A row in one tenant's own store is not consent from another."""
     a, b = two

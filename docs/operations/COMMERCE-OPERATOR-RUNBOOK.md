@@ -31,9 +31,9 @@ source_hashes:
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
   "services/api/governance/diagnostics/routes.py": "sha256:bb2f2366e46d79164868bb2df1315e1c41d704f48f0ed4d04f4ceb68039a02b9"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/value/x402/": "sha256:13bc5a2f04fd1bb030a372940808b7b8c1bab58067b161768d9dedb778d5282f"
+  "services/api/value/x402/": "sha256:dfbddb49f02147e1b3a7da0a4a5199fa3e0ef1f32099bbbf2fc1c992aef3af1e"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
-  "services/api/value/x402/settlement_observer.py": "sha256:d75557f80d3f4bde0f7104a189133c999c8972ce6435e80979f3a71e4497b089"
+  "services/api/value/x402/settlement_observer.py": "sha256:7a8191c5c1626dbcec2fccfb6204e0b735d81d3d9fe136a3e5273a62880eea27"
 ---
 
 # Commerce Operator Runbook
@@ -65,7 +65,7 @@ and read historical and observed records only.
    RPC.
 3. A pending verdict records nothing terminal. The `x402_recheck` worker looks
    again after 1, 2, 4, 8 minutes and so on, for three days. After that the
-   payment stays pending until the tenant's server reports the same transaction
+   payment stays pending, without its agent reference, until the tenant's server reports the same transaction
    hash again. Repeated reports are idempotent.
 4. If payments stay `not_finalized` for longer than their network needs, check
    that the `maintenance` role runs, then `x402_recheck_errors_total`.

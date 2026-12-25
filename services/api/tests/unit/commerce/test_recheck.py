@@ -7,8 +7,10 @@ import pytest
 
 from config.settings import settings
 from shared.events.events import EventProducer, Topic
-from value.x402 import recheck, settlement_observer, verification
-from value.x402.commerce_store import CommerceStore
+from repositories.commerce_repos import ReceiptsRepository
+from value.x402 import recheck, settlement_observer
+from value.x402.commerce_models import PaymentReceipt
+from value.x402.commerce_store import CommerceStore, _RepoCollection
 from value.x402.models import CapturedX402Transaction
 from value.x402.verification import VerificationEngine
 from workers.runtime.roles import ROLE_TO_SPEC_NAMES
@@ -41,8 +43,7 @@ def chain(monkeypatch):
     monkeypatch.setattr(engine, "_verify_locally", found.check)
     monkeypatch.setattr(EventProducer, "publish", lambda self, event: found.publish(self, event))
     monkeypatch.setattr(settlement_observer, "get_verification_engine", lambda: engine)
-    for module in (settlement_observer, recheck):
-        monkeypatch.setattr(module, "get_commerce_store", lambda: store)
+    monkeypatch.setattr(recheck, "get_commerce_store", lambda: store)
     found.store = store
     return found
 
@@ -117,7 +118,8 @@ async def test_one_broken_payment_and_one_busy_tenant_hold_nobody_up(chain, monk
 
 
 @pytest.mark.asyncio
-async def test_an_erased_payment_is_not_looked_up_or_written_back(chain, monkeypatch):
+@pytest.mark.parametrize("answer", [WAITING, (True, None), (False, "reverted: no")])
+async def test_an_erasure_during_a_check_is_never_undone(chain, monkeypatch, answer):
     await report()
     await report(n=2)
     chain.asked.clear()
@@ -125,19 +127,43 @@ async def test_an_erased_payment_is_not_looked_up_or_written_back(chain, monkeyp
     async def erase_then_check(authorization, tx_hash):
         chain.asked.append(tx_hash)
         await chain.store.erase_subject_refs("a", {"agent-1"})
-        return WAITING
+        return answer
 
     engine = settlement_observer.get_verification_engine()
     monkeypatch.setattr(engine, "_verify_locally", erase_then_check)
     await recheck.recheck_once(T0 + timedelta(minutes=1))
-    assert len(chain.asked) == 1  # the second one was erased while the first was being checked
+    assert len(chain.asked) == 1  # the second one was gone before its turn
+    assert await chain.store.list_receipts("a") == [] and settled(chain) == []
+
+
+@pytest.mark.asyncio
+async def test_payments_nobody_waits_for_any_more_are_let_go(chain):
+    await report()
+    await recheck.recheck_once(T0 + timedelta(days=4))
+    [kept] = await chain.store.list_receipts("a")
+    assert kept.verification_verdict == "not_finalized" and all(getattr(kept, f) is None for f in recheck.KEPT)
+
+
+@pytest.mark.asyncio
+async def test_the_stored_table_gives_every_waiting_payment_and_replaces_only_what_stands(chain, monkeypatch):
+    rows = _RepoCollection(ReceiptsRepository(), "receipt_id", PaymentReceipt)
+    monkeypatch.setattr(chain.store, "receipts", rows)
+    await report()
+    [one] = await rows.list_every("a", waiting=True)
+    for n in range(1200):
+        await rows.put("a", one.model_copy(update={"receipt_id": f"r{n}", "authorization_id": f"r{n}"}))
+    assert len(await rows.list_every("a", waiting=True)) == 1201
+    newer = one.model_copy(update={"checked_at": "2026-12-25T13:00:00+00:00"})
+    assert await chain.store.replace_receipt(one, newer) and not await chain.store.replace_receipt(one, newer)
+    await rows.delete("a", one.receipt_id)
+    assert not await chain.store.replace_receipt(newer, one) and await rows.get("a", one.receipt_id) is None
 
 
 @pytest.mark.asyncio
 async def test_a_receipt_from_before_this_existed_is_left_alone(chain):
     await report()
     [kept] = await chain.store.list_receipts("a")
-    await chain.store.put_receipt(kept.model_copy(update={"reported_at": None, "checked_at": None}))
+    await chain.store.put_receipt(kept.model_copy(update={"waiting": None, "reported_at": None, "checked_at": None}))
     chain.asked.clear()
     assert await recheck.recheck_once(T0 + timedelta(minutes=5)) == 0 and chain.asked == []
 
@@ -146,4 +172,3 @@ def test_the_worker_runs_only_where_payments_can_be_reported():
     assert "x402_recheck" in ROLE_TO_SPEC_NAMES["maintenance"]
     [spec] = [s for s in build_worker_specs(registry=None, settings=settings) if s.name == "x402_recheck"]
     assert spec.enabled() is bool(settings.intelligence_graph.enable_x402_layer)
-    assert verification.RETRYABLE_VERDICTS == {"not_finalized", "verification_unavailable"}

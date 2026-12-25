@@ -18,7 +18,7 @@ source_hashes:
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/journeys/comms/suppression_authority.py": "sha256:bed3da364d61525d840253f935c6584443771143ab8516f37e1bd70ea4ba34dc"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
-  "services/api/value/x402/settlement_observer.py": "sha256:d75557f80d3f4bde0f7104a189133c999c8972ce6435e80979f3a71e4497b089"
+  "services/api/value/x402/settlement_observer.py": "sha256:7a8191c5c1626dbcec2fccfb6204e0b735d81d3d9fe136a3e5273a62880eea27"
 ---
 
 # ADR-012: Observation-Only Everywhere

@@ -19,12 +19,12 @@ estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
   "services/api/governance/diagnostics/routes.py": "sha256:bb2f2366e46d79164868bb2df1315e1c41d704f48f0ed4d04f4ceb68039a02b9"
-  "services/api/value/x402/commerce_models.py": "sha256:459bb0df43ec7aa8bf2593d5dd496a69c5cb5b46f19d3c58cfc0c36d6707275c"
-  "services/api/value/x402/commerce_store.py": "sha256:f23c170455a806afdc035481546554bd49b6847980a1f836c633ad88b82bf6b2"
+  "services/api/value/x402/commerce_models.py": "sha256:157ff2bdd4ca7465cf8572b6febd53433be749e99adfdab8c1a5449f6d5fe6cd"
+  "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/value/x402/routes.py": "sha256:ee22da56d5166f5da6e9abf66e7086eb868b6645ecc1d5cbb531ae1b70841db1"
-  "services/api/value/x402/settlement_observer.py": "sha256:d75557f80d3f4bde0f7104a189133c999c8972ce6435e80979f3a71e4497b089"
-  "services/api/value/x402/verification.py": "sha256:d840ca92780e9856964c4eecb35afcab817546cac838609f0b8e4ba76b7f80a4"
+  "services/api/value/x402/settlement_observer.py": "sha256:7a8191c5c1626dbcec2fccfb6204e0b735d81d3d9fe136a3e5273a62880eea27"
+  "services/api/value/x402/verification.py": "sha256:638678b7502c07f94bdbbc59b92bbe1098a3b81b38cd0d761003cb3fb1aa92cc"
 ---
 
 # Agentic Commerce — Control Plane (Retired)
@@ -56,6 +56,7 @@ is gone:
 | Historical store | `commerce_store.py` and `commerce_models.py` keep records the control plane wrote. Agent 360, Workflow 360, analytics and `/v1/diagnostics/commerce/*` read them; erasure still covers them. |
 
 Agent references on observed payments stay as reported until an identity
-binding resolves them. While a payment is pending, its receipt keeps the
-reported agent and service references so that it can be checked again. The final
-receipt is written without them.
+binding resolves them. While a payment is still being checked, its receipt keeps
+the reported agent and service references. They are dropped when the chain
+decides or the checks stop. A check replaces only the receipt it started from,
+so one that was erased meanwhile is not written back.
