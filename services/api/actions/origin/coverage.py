@@ -81,8 +81,8 @@ async def _agent_tasks(tenant_id: str, start: datetime, end: datetime) -> tuple[
             SILVER_TABLE, {"tenant_id": tenant_id}, limit=WORK_PAGE, cursor=cursor)
         for row in rows:  # newest first
             at = coerce_utc_lenient(row.get("occurred_at"))
-            if at is not None and start <= at < end and row.get("task_id"):
-                tasks.setdefault(f"{row.get('agent_id')}\x1f{row['task_id']}", at)
+            if at is not None and start <= at < end and row.get("task_ref"):
+                tasks.setdefault(f"{row.get('agent_id')}\x1f{row['task_ref']}", at)
         oldest = coerce_utc_lenient(rows[-1].get("occurred_at")) if rows else None
         if not more or not cursor or (oldest is not None and oldest < start):
             return tasks, True
