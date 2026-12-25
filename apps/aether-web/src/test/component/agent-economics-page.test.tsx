@@ -24,6 +24,7 @@ const asked: { path: string; query: URLSearchParams; body: unknown }[] = [];
 const EMPTY = { ...fixture.overview, projection: { ...fixture.overview.projection, views: {} } };
 const SNAPSHOT = { snapshot_id: 'es_1', kept_at: '2026-12-24T10:00:00Z', state: 'kept', digest: `sha256:${'a'.repeat(64)}` };
 const SIGNAL = {
+  signal_id: 'sig_1', case: null as object | null,
   kind: 'review_test', state: 'review', title: 'Money went out and came back', summary: 'The same amount returned within a day.',
   operation: 'client-0', account_ref: null, order: null, mandate: null, source_system: null,
   evidence: [{ kind: 'line', record_id: 'client-0' }], missing: [], review: 'Ask who asked for it.', first_seen: '2026-01-06T00:00:00Z',
@@ -277,6 +278,69 @@ describe('Agent economics page', () => {
     expect(await screen.findByText('Money went out and came back')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Explain client-0' }));
     expect(await screen.findByTestId('economics-explain')).toBeInTheDocument();
+  });
+
+  it('reviews a signal and closes it with what was found', async () => {
+    let held: object | null = null;
+    const review = { opened_at: '2026-02-01T00:00:00Z', opened_by: 'user:u1', closed_at: null, case_id: 'review:sig_1', text: 'Someone is looking at this.' };
+    const { overview, signals } = fixture;
+    server.use(
+      http.get(`${API}/overview`, () => HttpResponse.json(overview)),
+      http.get(`${API}/signals`, () => HttpResponse.json({ ...signals, signals: [{ ...SIGNAL, case: held }], settled: [] })),
+      http.post(`${API}/reviews`, () => { held = { ...review, state: 'open' }; return HttpResponse.json({ signal_id: 'sig_1', state: 'open' }); }),
+      http.post(`${API}/reviews/close`, async ({ request }) => {
+        asked.push({ path: 'reviews/close', query: new URLSearchParams(), body: await request.json() });
+        held = { ...review, state: 'closed', closed_at: '2026-02-03T00:00:00Z', text: 'Money or control was lost.' };
+        return HttpResponse.json({ signal_id: 'sig_1', state: 'closed' });
+      }));
+    page('tab=signals&signal=sig_1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a review' }));
+    const close = await screen.findByRole('button', { name: 'Close review' });
+    expect(screen.getByRole('link', { name: 'Open the case' })).toHaveAttribute('href', '/work-evidence?case=review%3Asig_1');
+    expect(close).toBeDisabled();
+    fireEvent.change(screen.getByRole('combobox', { name: /review of sig_1/ }), { target: { value: 'loss_confirmed' } });
+    fireEvent.click(close);
+    expect(await screen.findByText(/Reviewed .* Money or control was lost\./)).toBeInTheDocument();
+    expect(last('reviews/close')?.body).toEqual({ signal_id: 'sig_1', outcome: 'loss_confirmed' });
+  });
+
+  it('starts no review from a sample, and says when an alert is about something gone', async () => {
+    page('sample=baseline&tab=signals');
+    expect(await screen.findByText('Money went out and came back')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start a review' })).toBeNull();
+    server.use(http.get(`${API}/overview`, () => HttpResponse.json(fixture.overview)));
+    page('tab=signals&signal=sig_old');
+    expect(await screen.findByText('The records no longer raise the finding in that alert.')).toBeInTheDocument();
+  });
+
+  it('marks only the scope whose source went quiet, and offers the last good day', async () => {
+    const stale = { state: 'out_of_date', since: '2026-03-17T00:00:00Z', sources: [], periods: [2], text: 'No new record from stripe since 2026-03-17.' };
+    server.use(http.get(`${API}/overview`, () => HttpResponse.json({ ...fixture.overview,
+      freshness: { ...stale, scopes: { 'group/portfolio': stale } } })));
+    page();
+    expect(await screen.findByTestId('economics-stale')).toHaveTextContent('No new record from stripe since 2026-03-17.');
+    fireEvent.change(screen.getByLabelText('For'), { target: { value: 'mandate/desk' } });
+    await waitFor(() => expect(screen.queryByTestId('economics-stale')).toBeNull());
+    fireEvent.change(screen.getByLabelText('For'), { target: { value: 'group/portfolio' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Read it as of that day' }));
+    await waitFor(() => expect(screen.getByLabelText('As known on')).toHaveValue('2026-03-17'));
+  });
+
+  it('shows what a quicker check would have said, and which data the answers need', async () => {
+    page('sample=sponsor&tab=check');
+    const table = await screen.findByRole('table', { name: 'Methods' });
+    expect(within(table).getByRole('row', { name: /all money in/ })).toHaveTextContent('Wrong');
+    expect(within(table).getByRole('row', { name: /Aether/ })).toHaveTextContent('Right');
+    const least = await screen.findByRole('table', { name: 'Without each kind of data' });
+    expect(within(least).getByRole('row', { name: /Who each customer is/ })).toBeInTheDocument();
+  });
+
+  it('tells a seller when one account pays for several customers', async () => {
+    server.use(http.get(`${API}/lenses/seller`, () => HttpResponse.json({ ...fixture.seller, result: { ...fixture.seller.result,
+      shared_payers: [{ payer: 'acct-hub', buyers: ['north', 'south'], orders: [], known: ['north'], not_known: ['south'], text: '' }] } })));
+    page('sample=baseline&lens=seller');
+    expect(await screen.findByRole('table', { name: 'Accounts that pay for several customers' }))
+      .toHaveTextContent('Known for north. Not known for south until they share a link to the account.');
   });
 
   it('works the shared account example again when evidence is taken away', async () => {

@@ -57,7 +57,8 @@ router = APIRouter(prefix=PREFIX, tags=["agent-economics"])
 
 _STATUS = {"record_not_found": 404, "snapshot_not_found": 404, "case_not_found": 404, "scope_not_found": 404,
            "operation_not_found": 404, "source_run_not_found": 404, "not_entitled": 403, "rights_ended": 403, "signing_unavailable": 503,
-           "records_changed": 409}
+           "records_changed": 409, "out_of_date": 409, "signal_not_found": 404, "review_not_found": 404,
+           "review_already_closed": 409, "case_contended": 409}
 
 ScopeName = Annotated[str, Query(min_length=1, max_length=600)]
 
@@ -131,6 +132,14 @@ class WithdrawBody(_Body):
     kind: str = Field(min_length=1, max_length=32)
     record_id: str = Field(min_length=1, max_length=256)
     reason: str = Field(min_length=1, max_length=500)
+
+
+class ReviewBody(_Body):
+    signal_id: str = Field(pattern=r"^sig_[0-9a-f]{24}$")
+
+
+class CloseReviewBody(ReviewBody):
+    outcome: Literal["explained", "records_fixed", "loss_confirmed"]
 
 
 class StressBody(WindowBody):
@@ -251,6 +260,16 @@ async def accounts(tenant: Reader, window: W) -> dict[str, Any]:
 @router.get("/signals")
 async def signals(tenant: Reader, window: W) -> dict[str, Any]:
     return await _answer(service().signals(tenant, window))
+
+
+@router.get("/methods")
+async def compare_methods(tenant: Reader, window: W, scope: ScopeName) -> dict[str, Any]:
+    return await _answer(service().methods(tenant, window, scope))
+
+
+@router.get("/minimum-data")
+async def minimum_data(tenant: Reader, window: W) -> dict[str, Any]:
+    return await _answer(service().minimum(tenant, window))
 
 
 @router.get("/agents/{agent_ref:path}")
@@ -378,6 +397,16 @@ async def bring_in(tenant: Writer, body: IntakeBody) -> dict[str, Any]:
 @router.post("/records/withdraw")
 async def withdraw(tenant: Writer, body: WithdrawBody) -> dict[str, Any]:
     return await _answer(service().withdraw(tenant, body.kind, body.record_id, body.reason))
+
+
+@router.post("/reviews")
+async def open_review(request: Request, tenant: Writer, body: ReviewBody) -> dict[str, Any]:
+    return await _answer(service().open_review(tenant, body.signal_id, by=f"user:{_named_user(request)}"))
+
+
+@router.post("/reviews/close")
+async def close_review(request: Request, tenant: Writer, body: CloseReviewBody) -> dict[str, Any]:
+    return await _answer(service().close_review(tenant, body.signal_id, body.outcome, by=f"user:{_named_user(request)}"))
 
 
 @router.post("/snapshots")

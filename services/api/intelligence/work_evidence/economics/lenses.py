@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
-from typing import Any, Callable, Iterable, Mapping, Optional
+from typing import Any, Callable, Collection, Iterable, Mapping, Optional
 
 from ..contracts import iso, parse_time
 from .cash import budgets, chain_of
 from .continuity import moves
-from .contracts import Engagement
+from .contracts import SUPPORTED, Engagement
 from .earned import earned
 from .engine import GAPS, Cut, CutLine, hire_cycles, insiders, orders_of, scopes, shares, view
 from .limits import limits
@@ -166,6 +166,7 @@ def seller(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
     money = order_money(cut, moment)
     rows = []
     totals = {state: Counter({"orders": 0}) for state in STATES}
+    together = _shared_payers(cut, keys, moment)
     for key, e in sorted(cut.engagements.items(), key=lambda x: (parse_time(x[1].ordered_at, "ordered_at"), x[0])):
         if e.supplier not in keys or parse_time(e.ordered_at, "ordered_at") > moment:
             continue
@@ -190,7 +191,8 @@ def seller(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
         "totals": {s: {"orders": c["orders"], **{k: str(c[k]) for k in ("billed", "collected")},
                        "net": None if c["unplaced"] else str(c["net"])}
                    for s, c in totals.items()},
-        "repeat_customers": _repeat(cut, keys, moment),
+        "repeat_customers": _repeat(cut, keys, moment, {a["payer"] for a in together}),
+        "shared_payers": together,
         "no_order": _no_order(cut, keys, moment),
     }
 
@@ -225,8 +227,34 @@ def _state(e: Engagement, m: OrderMoney, now: datetime) -> tuple[str, str]:
     return state, STATES[state]
 
 
-def _repeat(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any]]:
-    """Independent payers with proven money kept on two or more orders."""
+def _shared_payers(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any]]:
+    """Payers and accounts that paid the orders of several buyers, such as a checkout or a custodian.
+
+    The payment does not say which organization is behind it, so that stays
+    unknown until a supported role on the account names the buyer.
+    """
+    paid: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for line, sale, _ in by_order(cut, now):
+        order, row = cut.engagements.get(sale.record.order or ""), sale.record
+        if line is sale and row.line_kind == "sale" and row.stage == "collected" and order and order.supplier in keys:
+            paid[str(row.payer)][order.buyer].add(order.record_id)
+    out = []
+    for payer, buyers in sorted(paid.items()):
+        if len(buyers) < 2:
+            continue
+        linked = {x.actor_ref for x in cut.account_links if x.account_ref == payer and x.actor_ref
+                  and x.verification in SUPPORTED and x.role in ("payer", "authorized_spender", "signer")
+                  and parse_time(x.valid_from, "from") <= now
+                  and all(now < parse_time(t, "end") for t in (x.valid_to, x.withdrawn_at) if t)}
+        out.append({"payer": payer, "buyers": sorted(buyers), "orders": sorted(o for os in buyers.values() for o in os),
+                    "known": sorted(linked & set(buyers)), "not_known": sorted(set(buyers) - linked),
+                    "text": f"One account paid for {len(buyers)} customers, so the payment alone does not say which"
+                            " organization is behind it."})
+    return out
+
+
+def _repeat(cut: Cut, keys: frozenset[str], now: datetime, shared: Collection[str]) -> list[dict[str, Any]]:
+    """Independent payers with proven money kept on two or more orders. A shared account is not one customer."""
     kept: dict[str, dict[str, Counter[tuple[str, int]]]] = defaultdict(lambda: defaultdict(Counter))
     net: Counter[str] = Counter()
     whole = cut.by_operation()
@@ -235,7 +263,7 @@ def _repeat(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any
         row = line.record
         if (row.line_kind == "hire" or row.stage != "collected" or row.mandate not in keys
                 or not sale.proven or not sale.record.order
-                or cut.relations.get(str(sale.record.payer)) != "independent"):
+                or str(sale.record.payer) in shared or cut.relations.get(str(sale.record.payer)) != "independent"):
             continue
         sign, payer = -1 if row.line_kind == "refund" else 1, str(sale.record.payer)
         kept[payer][sale.record.order][native(line)] += sign * row.money.units

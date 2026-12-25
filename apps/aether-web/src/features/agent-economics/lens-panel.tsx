@@ -104,6 +104,14 @@ function Seller({ lens, onExplain }: { lens: SellerLens; onExplain: Explain }) {
           cell: (o: SellerLens['orders'][number]) => o.ordered_units ? `${o.delivered_units ?? 'Not known'} of ${o.ordered_units}` : '' }] : []),
         { head: 'Net', num: true, cell: o => o.net === null ? 'Not known' : show(o.net) },
       ]} />
+      {lens.shared_payers.length > 0 && (
+        <Table label="Accounts that pay for several customers" titled rows={lens.shared_payers} rowKey={p => p.payer} empty="" columns={[
+          { head: 'Account', cell: p => <span className="break-all">{p.payer}</span> },
+          { head: 'Customers on the orders', cell: p => p.buyers.join(', ') },
+          { head: 'Who is behind it', cell: p => p.not_known.length === 0 ? p.known.join(', ')
+            : `${p.known.length ? `Known for ${p.known.join(', ')}. ` : ''}Not known for ${p.not_known.join(', ')} until they share a link to the account.` },
+        ]} />
+      )}
       {lens.no_order.payments.length > 0 && <p className="text-xs">{show(lens.no_order.collected)} came in with no order. Do not call it a sale until an order explains it.</p>}
     </div>
   );
