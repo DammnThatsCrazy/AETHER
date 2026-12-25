@@ -13,6 +13,7 @@ Every tool observes; none executes anything in a provider system.
 from __future__ import annotations
 
 import json
+from shared.common.common import ServiceUnavailableError
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.mappers import MappingError
@@ -185,6 +186,6 @@ async def handle_jsonrpc(service: CorrelationService, tenant_id: str, message: A
             return _error(req_id, -32602, "arguments must be an object")
         try:
             return _result(req_id, _tool_result(await _call_tool(service, tenant_id, str(name), args)))
-        except (MappingError, CorrelationUnavailable, ValueError) as exc:
+        except (MappingError, CorrelationUnavailable, ServiceUnavailableError, ValueError) as exc:
             return _result(req_id, _tool_result(str(exc), is_error=True))
     return _error(req_id, -32601, f"method not found: {method}")

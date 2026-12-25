@@ -869,6 +869,28 @@ class ConversionRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    async def list_without_active_run(self, *, after: datetime, before: datetime, limit: int) -> list[dict[str, Any]]:
+        """Eligible conversions of every tenant, written in the window, that have no active attribution run."""
+        pool = await self._pool()
+        if pool is None:
+            from journeys.measurement.repositories.attribution_run_repo import _local_runs
+
+            done = {(r.get("tenant_id"), str(r.get("conversion_id"))) for r in _local_runs.values() if r.get("is_active")}
+            rows = [r for r in _local_store.values()
+                    if r.get("attribution_eligible", True) and (r.get("tenant_id"), str(r.get("conversion_id"))) not in done
+                    and after < (_parse_ts(r.get("created_at") or r.get("observed_at")) or before) < before]
+            return sorted(rows, key=lambda r: str(r.get("created_at") or r.get("observed_at")))[:limit]
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT c.* FROM canonical_conversions c
+                WHERE c.attribution_eligible = TRUE AND c.created_at > $1 AND c.created_at < $2
+                  AND NOT EXISTS (SELECT 1 FROM attribution_runs r
+                                  WHERE r.tenant_id = c.tenant_id AND r.conversion_id = c.conversion_id AND r.is_active)
+                ORDER BY c.created_at LIMIT $3
+                """, after, before, limit)
+            return [dict(r) for r in rows]
+
     async def tombstone_for_profile(self, tenant_id: str, profile_id: str) -> int:
         """Privacy erasure: mark all conversions for a profile as attribution-ineligible.
 

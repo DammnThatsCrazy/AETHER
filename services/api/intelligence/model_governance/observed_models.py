@@ -18,6 +18,7 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from shared.agents.pause import paused
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from repositories.repos import BaseRepository
@@ -265,7 +266,8 @@ async def run_observed_model_refresh_loop(interval_seconds: float = REFRESH_SECO
 
     while True:
         try:
-            logger.info("observed models: %s", await refresh_hub(settings.observed_models.hub_ids, pause=1.0))
+            if not paused("enrichment"):
+                logger.info("observed models: %s", await refresh_hub(settings.observed_models.hub_ids, pause=1.0))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a loop must never die on one tick

@@ -18,6 +18,7 @@ import json
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from shared.agents.pause import paused
 from typing import Any, Iterable, Optional
 
 from shared.logger.logger import get_logger, metrics
@@ -347,7 +348,7 @@ async def run_agent_behavior_loop(interval_seconds: Optional[float] = None) -> N
     interval = float(interval_seconds or cfg.behavior_jobs_interval_seconds)
     while True:
         try:
-            if cfg.behavior_jobs_enabled:
+            if cfg.behavior_jobs_enabled and not paused("accounting"):
                 report = await run_once()
                 logger.info("agent behavior pass: %s", report.to_dict())
         except asyncio.CancelledError:

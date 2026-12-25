@@ -11,6 +11,7 @@ capabilities, so the middleware audits them as reads. Nothing here writes.
 from __future__ import annotations
 
 import logging
+from shared.agents.pause import reads_running
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
@@ -48,6 +49,7 @@ async def explain_execution(
     run: Optional[str] = Query(None, max_length=256),
 ) -> dict[str, Any]:
     require_permission(request, "read")
+    reads_running()
     tenant_id = active_tenant_id(request)
     if not run:
         raise HTTPException(status_code=400, detail="run is required: name the workflow run this action belongs to.")

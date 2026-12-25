@@ -75,6 +75,8 @@ _HTTP_REASON = {200: "OK", 404: "Not Found", 405: "Method Not Allowed", 503: "Se
 # container health check wired to a degraded signal kills the task, ECS replaces
 # it with one that comes up equally degraded, and the deployment never settles.
 _LIVENESS_PATHS = ("/healthz", "/livez")
+#: This process's own metrics: a worker's gauges exist nowhere else.
+_METRICS_PATH = "/metrics"
 # Readiness paths: "every release-critical role this process hosts is working".
 _READINESS_PATHS = ("/ready", "/readyz", "/v1/ready")
 
@@ -153,6 +155,8 @@ class _WorkerHealthServer:
             }
         if path in _READINESS_PATHS:
             return self._readiness()
+        if path == _METRICS_PATH:  # the body is Prometheus text, written by _handle
+            return 200, {}
         return 404, {"error": "not found"}
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -172,10 +176,16 @@ class _WorkerHealthServer:
                 if line in (b"\r\n", b"\n", b""):
                     break
             status, payload = self._route(method, target.split("?", 1)[0])
-            body = json.dumps(payload).encode("utf-8")
+            kind = "application/json"
+            if status == 200 and target.split("?", 1)[0] == _METRICS_PATH:
+                from shared.logger.logger import metrics
+
+                kind, body = "text/plain; charset=utf-8", metrics.prometheus_export()
+            else:
+                body = json.dumps(payload).encode("utf-8")
             head = (
                 f"HTTP/1.1 {status} {_HTTP_REASON.get(status, 'OK')}\r\n"
-                "Content-Type: application/json\r\n"
+                f"Content-Type: {kind}\r\n"
                 f"Content-Length: {len(body)}\r\n"
                 "Connection: close\r\n\r\n"
             ).encode("latin-1")

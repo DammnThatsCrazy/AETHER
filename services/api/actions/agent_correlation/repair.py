@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from shared.agents.pause import paused
 from typing import Any, AsyncIterator, Optional
 
 from actions.agent_correlation.engine import IngestResult
@@ -100,6 +101,8 @@ async def repair_once(service: CorrelationService, *, now: Optional[datetime] = 
     now = now or datetime.now(timezone.utc)
     out = dict.fromkeys(("links_restored", "links_failed", "links_waiting", "links_set_aside", "links_without_records",
                          "records_joined", "records_failed", "records_waiting"), 0)
+    if paused("resolution"):
+        return out
     await _join_records(service, now, out)
     await _repair_links(service, now, out)
     for name, value in out.items():

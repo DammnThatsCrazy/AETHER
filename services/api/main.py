@@ -196,7 +196,7 @@ from typing import AsyncGenerator
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import settings
@@ -1464,20 +1464,21 @@ def create_app() -> FastAPI:
         app.include_router(agent_sessions_router)
 
     if settings.choice360.enabled:
+        from shared.agents.pause import reads_running
         from intelligence.agent_choice.routes import router as choice360_router
-        app.include_router(choice360_router)
+        app.include_router(choice360_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.case_file_routes import router as case_file_router
-        app.include_router(case_file_router)
+        app.include_router(case_file_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.ghost_routes import router as ghost_router
-        app.include_router(ghost_router)
+        app.include_router(ghost_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.weather_routes import router as weather_router
-        app.include_router(weather_router)
+        app.include_router(weather_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.world_routes import router as world_router
-        app.include_router(world_router)
+        app.include_router(world_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.held_routes import router as held_router
-        app.include_router(held_router)
+        app.include_router(held_router, dependencies=[Depends(reads_running)])
         from intelligence.agent_choice.pattern_routes import router as pattern_router
-        app.include_router(pattern_router)
+        app.include_router(pattern_router, dependencies=[Depends(reads_running)])
 
     if settings.agent_city.enabled:
         from governance.demo_seed.agent_city_routes import router as agent_city_router

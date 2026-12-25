@@ -13,6 +13,7 @@ Observation only (ADR-012): nothing here gates a request.
 from __future__ import annotations
 
 import logging
+from shared.agents.pause import refuse_when_paused
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Path, Query, Request
@@ -56,6 +57,7 @@ def _ok(data: Any) -> dict[str, Any]:
 @router.post("/records", status_code=201)
 async def post_origin_record(request: Request, body: dict = Body(...)) -> dict[str, Any]:
     require_permission(request, "write")
+    refuse_when_paused("collection")
     tenant_id = active_tenant_id(request)
     try:
         record = parse_origin_record(body)

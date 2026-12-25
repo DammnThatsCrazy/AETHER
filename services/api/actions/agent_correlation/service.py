@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from shared.agents.pause import refuse_when_paused
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.bindings import BindingResolver, ResolvedBindings
@@ -168,6 +169,7 @@ class CorrelationService:
         *,
         account_bindings: Optional[Mapping[str, Any]] = None,
     ) -> list[dict[str, Any]]:
+        refuse_when_paused("collection")
         resolved = await self.resolver.resolve(tenant_id, account_bindings)
         ctx = MapperContext(
             tenant_id=tenant_id, account_bindings=resolved.defaults, verified_accounts=resolved.verified
@@ -207,6 +209,7 @@ class CorrelationService:
     # ── explanation ──────────────────────────────────────────────────────
 
     async def chain_for_task(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
+        refuse_when_paused("reads")
         task = await self.tasks.get(tenant_id, task_ref)
         seeds = [f"aether_mcp:task:{task_ref}"]
         seeds += await self.keys.observations_for(tenant_id, "task", task_ref)
@@ -223,6 +226,7 @@ class CorrelationService:
         return chain
 
     async def chain_for_observation(self, tenant_id: str, observation_id: str) -> Optional[dict[str, Any]]:
+        refuse_when_paused("reads")
         if await self.observations.get(tenant_id, observation_id) is None:
             return None
         return await self._chain(tenant_id, [observation_id])

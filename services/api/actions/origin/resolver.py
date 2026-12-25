@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from shared.agents.pause import refuse_when_paused
 from typing import Any, Optional
 
 from actions.origin.ingest import observation_id_for
@@ -276,6 +277,7 @@ async def resolve_chain(
     from actions.agent_correlation.repository import CorrelationKeyIndexRepository, CorrelationVerdictRepository
     from actions.origin.repository import OriginAccountMappingRepository, OriginRecordRepository
 
+    refuse_when_paused("reads")
     r = _Resolver(
         tenant_id, caller_is_admin,
         records_repo or OriginRecordRepository(), mappings_repo or OriginAccountMappingRepository(),

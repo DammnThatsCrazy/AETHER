@@ -1,0 +1,54 @@
+# Every switch of the agent attribution and choice program: what it turns on, what it needs, and how to stop it.
+#
+# Checked by `scripts/validate_agent_switches.py`: each switch exists in `config/settings.py` with the default
+# written here, a profile never turns on a `development` switch or one whose `needs` are off, and
+# `tests/unit/test_agent_switches.py` turns each one on and off.
+#
+#   setting      where the running process reads it (config.settings.settings)
+#   part         collection | enrichment | resolution | reads | accounting
+#   makes        what exists only while it is on: `routes` (prefix), `worker` (name) or `effect` (words)
+#   where        any | development. `development` may be on in no release profile
+#   credentials  secrets it needs to do its whole job; without them it degrades as described there
+#   permission   what a caller needs
+#   test         for `effect` switches: the test that covers on and off
+#
+# To stop a part in an emergency without unsetting its switch, use AGENT_ATTRIBUTION_PAUSED
+# (`services/api/shared/agents/pause.py`): intake stays and the repairs catch up afterwards.
+
+schema_version: 1
+switches:
+  AGENTIC_OBSERVABILITY_ENABLED:
+    {setting: agentic_observability.enabled, default: true, part: collection, owner: agent-observability, where: any,
+     permission: write, makes: {routes: /v1/observability/agent}}
+  AGENTIC_MCP_OBSERVABILITY_ENABLED:
+    {setting: agentic_observability.mcp_enabled, default: true, part: collection, owner: agent-observability, where: any,
+     permission: write, needs: [AGENTIC_OBSERVABILITY_ENABLED], makes: {routes: /v1/observability/agent/mcp}}
+  AGENT_CORRELATION_ENABLED:
+    {setting: agent_correlation.enabled, default: true, part: resolution, owner: agent-correlation, where: any,
+     permission: read, credentials: [AGENT_CORRELATION_TOKEN_KEYS], needs: [AGENTIC_OBSERVABILITY_ENABLED],
+     makes: {routes: /v1/observability/agent/correlation, worker: agent_correlation_repair}}
+  AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED:
+    {setting: external_agent_telemetry.registry_enabled, default: false, part: reads, owner: agent-control, where: any,
+     permission: agent:read, makes: {routes: /v1/agent/deployments}}
+  AETHER_AGENT_BEHAVIOR_JOBS_ENABLED:
+    {setting: external_agent_telemetry.behavior_jobs_enabled, default: false, part: accounting, owner: agent-behavior, where: any,
+     permission: none, makes: {worker: agent_behavior_jobs}}
+  ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED:
+    {setting: measurement_attribution.auto_on_conversion_enabled, default: true, part: accounting, owner: measurement, where: any,
+     permission: none, makes: {worker: attribution_run_repair}}
+  OBSERVED_MODELS_HUB_IDS:
+    {setting: observed_models.hub_ids, default: [], part: enrichment, owner: model-governance, where: any,
+     permission: none, makes: {worker: observed_model_refresh}}
+  AGENT_SESSION_IMPORT_ENABLED:
+    {setting: agent_session_import.enabled, default: false, part: collection, owner: agent-choice, where: development,
+     permission: write, makes: {routes: /v1/agent-sessions}}
+  CHOICE360_ENABLED:
+    {setting: choice360.enabled, default: false, part: reads, owner: agent-choice, where: development,
+     permission: agent:read, makes: {routes: /v1/choice360}}
+  CHOICE360_ALERT_EMAILS_ENABLED:
+    {setting: choice360.alert_emails_enabled, default: false, part: reads, owner: agent-choice, where: development,
+     permission: none, needs: [CHOICE360_ENABLED], makes: {effect: an email that a choice alert needs a look},
+     test: services/api/tests/agent/test_choice_alerts.py}
+  AGENT_CITY_ENABLED:
+    {setting: agent_city.enabled, default: false, part: reads, owner: agent-choice, where: development, permission: agent:read,
+     needs: [CHOICE360_ENABLED, AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED], makes: {routes: /v1/agent-city}}

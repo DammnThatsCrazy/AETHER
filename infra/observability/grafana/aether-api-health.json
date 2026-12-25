@@ -33,13 +33,13 @@
         "title": "Rate Limited Requests",
         "type": "timeseries",
         "gridPos": {"h": 4, "w": 6, "x": 18, "y": 8},
-        "targets": [{"expr": "rate(http_rate_limited[5m])", "legendFormat": "rate limited"}]
+        "targets": [{"expr": "rate(http_rate_limited_total[5m])", "legendFormat": "rate limited"}]
       },
       {
         "title": "Lake Ingestion Rate",
         "type": "timeseries",
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
-        "targets": [{"expr": "rate(lake_bronze_ingested[5m])", "legendFormat": "{{source}}"}]
+        "targets": [{"expr": "rate(lake_bronze_ingested_total[5m])", "legendFormat": "{{source}}"}]
       },
       {
         "title": "Lake Quality Status",
@@ -54,19 +54,19 @@
         "title": "Provider Request Rate",
         "type": "timeseries",
         "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
-        "targets": [{"expr": "rate(provider_request[5m])", "legendFormat": "{{provider}} {{status}}"}]
+        "targets": [{"expr": "rate(provider_request_total[5m])", "legendFormat": "{{provider}} {{status}}"}]
       },
       {
         "title": "Expectation Signals",
         "type": "timeseries",
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32},
-        "targets": [{"expr": "rate(expectation_contradictions_detected[5m])", "legendFormat": "contradictions"}]
+        "targets": [{"expr": "rate(expectation_contradictions_detected_total[5m])", "legendFormat": "contradictions"}]
       },
       {
         "title": "Population Groups Created",
         "type": "timeseries",
         "gridPos": {"h": 8, "w": 12, "x": 12, "y": 32},
-        "targets": [{"expr": "rate(population_created[5m])", "legendFormat": "{{type}}"}]
+        "targets": [{"expr": "rate(population_created_total[5m])", "legendFormat": "{{type}}"}]
       }
     ],
     "refresh": "30s",

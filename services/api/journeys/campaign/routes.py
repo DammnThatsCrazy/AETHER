@@ -1123,8 +1123,10 @@ async def get_campaign_graph(
 def _attribution_reader() -> AttributionReader:
     from actions.agent_correlation.routes import get_service
     from journeys.campaign.attribution_proof import AttributionProof
+    from shared.agents.pause import refuse_when_paused
     from shared.graph.graph import get_graph_client
 
+    refuse_when_paused("reads")
     return AttributionReader(proof=AttributionProof(get_service()), graph_client=get_graph_client(),
                              touchpoint_repo=TouchpointRepository())
 

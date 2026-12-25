@@ -11,7 +11,7 @@ canonical conversion (for example an order webhook after a checkout event)
 re-runs attribution. The payload carries the deduplication key, not a
 conversion id, because a Postgres merge keeps the canonical row's original id.
 Enqueue is fail-soft: a jobs-plane outage never fails ingestion, and
-``POST /v1/attribution/runs`` or a backfill still recovers a missed run.
+``attribution_repair`` finds and queues a conversion that got no run.
 The job is internal-only; tenants cannot enqueue it. Kill switch:
 ``ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED``.
 """
@@ -41,8 +41,9 @@ def _engine() -> Any:
 
 def enabled() -> bool:
     from config.settings import settings
+    from shared.agents.pause import paused
 
-    return bool(settings.measurement_attribution.auto_on_conversion_enabled)
+    return bool(settings.measurement_attribution.auto_on_conversion_enabled) and not paused("accounting")
 
 
 async def queue_conversion_attribution(row: dict[str, Any]) -> bool:
@@ -137,6 +138,10 @@ async def run_conversion_attribution(tenant_id: str, payload: dict[str, Any]) ->
     """Run attribution for the tenant's canonical conversion behind ``payload``."""
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
 
+    from shared.agents.pause import paused
+
+    if paused("accounting"):  # attribution_repair finds the conversion again
+        return {"skipped": True, "reason": "accounting_paused"}
     key = str(payload.get("deduplication_key") or "")
     source_event_id = str(payload.get("source_event_id") or "")
     journey_version_id = str(payload.get("journey_version_id") or "")
