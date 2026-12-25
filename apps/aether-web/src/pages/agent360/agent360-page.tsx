@@ -171,7 +171,7 @@ export function Agent360Page() {
       <Card>
         <CardHeader><CardTitle>Active delegation evidence</CardTitle></CardHeader>
         <CardContent>
-          {delegations.length ? <ul className="divide-y divide-border-default">
+          {delegations.length ? <ul className="divide-y divide-border-default [overflow-wrap:anywhere]">
             {delegations.map((item, index) => (
               <li className="grid gap-1 py-2 text-xs sm:grid-cols-3" key={display(item.delegation_id, String(index))}>
                 <span className="font-mono text-text-primary">{display(item.delegation_id)}</span>

@@ -24,6 +24,11 @@ vi.mock('@aether-app/features/experience-frame/use-experience-frame', () => ({
 import { ExperienceFrameGroup } from '@aether-app/features/experience-frame';
 
 describe('ExperienceFrameGroup', () => {
+  it('lets a long reason code wrap, so that it cannot push the page sideways', () => {
+    render(<ExperienceFrameGroup frames={[]} subjectId="agent-1" title="Frames" />);
+    expect(screen.getByRole('region', { name: 'Frames' })).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('shows one governed frame per surface for the same subject', () => {
     render(<ExperienceFrameGroup frames={[{ surfaceId: 'agent360', kind: 'agent' }, { surfaceId: 'execution360', kind: 'agent' }]} subjectId="agent-1" />);
     expect(screen.getByRole('list', { name: 'agent360 slots' })).toBeInTheDocument();
