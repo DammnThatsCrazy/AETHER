@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:4200e137c1eb5cd808bdb33090d62c0ff79a91b641b739bef578e030a6d2e294"
+  "services/api/actions/": "sha256:4d0cc531272e617e74e4c0cc1eaaa37d7f8b88b8d117973116980edc87cfb675"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:f8e800fa6c6fae7fcc64f810b3b73faa513089e225e3b83efa15fe090988fcfc"
+  "services/api/governance/": "sha256:ef16483c7927bb651ba3549a4ba561387e836b82b77f575e87e5f610f78688d5"
   "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
   "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
-  "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:7678939197379f9b54c1993fe86653e4ffa9a60b47b195a1c21c76b31d556810"
-  "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
+  "services/api/ingestion/": "sha256:b0aea46809fbd0cdf16520a18e246db6a0d7d9656464b1e577ca7fc9eca1f613"
+  "services/api/intelligence/": "sha256:e144fc30c62db3a5cfa00177d946718c0afd9686a99015bb4be5cc2eb37f6d0c"
+  "services/api/journeys/": "sha256:991333a5c196b1b7b0e481f89ee4f8cc337ed8d5e01e8631bd73577608140a93"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
+  "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
-  "services/api/workers/": "sha256:0b0d7147c8eeeba1f2f1c218e04fcfc68c8cf26b19a80fdd53e3fcb886548a79"
+  "services/api/workers/": "sha256:b6e869e78ce2f9930d42b3798825e0222f88a159842c9c3f4e01b3cb69eb0094"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 

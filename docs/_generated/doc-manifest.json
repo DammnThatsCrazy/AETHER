@@ -2725,6 +2725,19 @@
       "canonical_owner": "backend@aether"
     },
     {
+      "path": "docs/architecture/plans/AGENT_ATTRIBUTION_WORK_ORDER_STATUS.md",
+      "title": "Agent attribution and choice — work-order status",
+      "slug": "architecture/plans/agent-attribution-work-order-status",
+      "section": "architecture",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0-alpha.0"
+    },
+    {
       "path": "docs/architecture/plans/AGENT_ECONOMICS.md",
       "title": "Measuring economic activity across agent teams",
       "slug": "plans/agent-economics",

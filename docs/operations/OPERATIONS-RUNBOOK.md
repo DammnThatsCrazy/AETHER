@@ -57,19 +57,19 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
+  "services/api/config/settings.py": "sha256:65012a611a4948adbb04aaa4f2f5accfceb3ae72ccdf7d0884466194e05fa2ab"
   "services/api/connectors/provider_runtime/": "sha256:370f48621ccd28c7018ddbc4e810c4b0df8fffc840e7d703d9bc05ae6ce0a5c5"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:ce75e7b9566aead77908aed4764a361d12d5bd1783516fd3adb29cd3c26d5414"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
-  "services/api/main.py": "sha256:b9ddbdbad70b0b71b9c0d37815b672a37975b091c4faa325dd42136eb919227c"
-  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
+  "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
+  "services/api/repositories/repos.py": "sha256:5258a5448844aba35d000c8307e7ff2b8dfa178c970633b38f7f0915104e6bce"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:f3dcb2ef61fa3a0b2d3a3d77f76e08c5343c1d2388b6894d1ea578c2ee57998b"
-  "services/api/workers/runtime/specs.py": "sha256:4ff2c134a396e6e253f56a0c3b6d46768c2f648eee0dc04230e6d3bc5fa797b1"
+  "services/api/workers/runtime/roles.py": "sha256:5081652226f2139e8224a6a3ff2ceef34f34785bf0752fa29e7b04a3e6914d4d"
+  "services/api/workers/runtime/specs.py": "sha256:71eb3e511ad1b2a241f948451b0948df2dab491278cc25769bcc7ab904736f9e"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -708,7 +708,9 @@ FEATURE_AGENT_COMMUNICATIONS=true → mounts services/api/actions/agent_communic
 FEATURE_TRADING_OBSERVABILITY=true → mounts services/api/connectors/external_account_observability/trading_routes at /v1/observability/external-accounts/trading-observations[/batch|/coverage], /v1/web3/trading-platforms, /v1/web3/classify/trading-platform, /v1/integrations/connectors/dune/platform-feed[/refresh|/schedule|/rollback|/revoke], /v1/profile/{id}/trading-activity, /v1/profile/{id}/agent/trading and the admin registry at /v1/admin/trading-platforms (WO-18; on in staging, off in production). FEATURE_TRADING_PLATFORM_LABELS=true additionally shows platform labels and enables the hourly Dune label refresh in the dune_polling worker; it has no effect while FEATURE_TRADING_OBSERVABILITY is off
 FEATURE_WORK_EVIDENCE_ECONOMICS=true (with FEATURE_WORK_EVIDENCE) → mounts services/api/intelligence/work_evidence/economics router at /v1/work-evidence/economics (WO-17; on in staging, off in production). Only tenants in WORK_EVIDENCE_ECONOMICS_TENANTS (IDs separated by commas) get an answer; an empty list admits nobody. The daily retention worker deletes records past the retention a tenant set. For each tenant that ran `POST /intake` once with `dry_run: false`, it also brings in new grants, attempts, costs, AI calls, order payments and x402 receipts; a tenant that never did is left alone. Turning it off and rolling it back: docs/architecture/plans/AGENT_ECONOMICS_PROGRAM.md
 AGENT_SESSION_IMPORT_ENABLED=true → mounts services/api/actions/agent_sessions router at /v1/agent-sessions (signed-in people only; development only, off in staging and production); the daily retention worker deletes each record 90 days after its session's last event
-CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (development only, off in staging and production), and turns on three in-app alerts about agent choices, which never leave Aether. When it is off, the catalog leaves the surface out and its frames return 404
+CHOICE360_ENABLED=true → mounts services/api/intelligence/agent_choice at /v1/choice360 and offers the choice360 product surface (development only, off in staging and production), and turns on three in-app alerts about agent choices, whose content never leaves Aether. When it is off, the catalog leaves the surface out and its frames return 404
+CHOICE360_ALERT_EMAILS_ENABLED=true → also emails that a new Choice 360 alert needs a look, without saying what (off by default; needs EMAIL_ENABLED)
+OBSERVED_MODELS_HUB_IDS=owner/name,… → the maintenance role reads those public Hugging Face model descriptions once a day (empty: no request; each ID is sent to the Hub, so never a private one)
 AGENT_CITY_ENABLED=true → mounts services/api/governance/demo_seed/agent_city_routes.py at /v1/agent-city (read only; development only, off in staging and production). Seed first with `AGENT_CITY_PASSWORD=… make agent-city-seed`; visitors also need HUMAN_SESSIONS_ENABLED, and the stories need CHOICE360_ENABLED and AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED
 AETHER_PATTERN_DISCOVERY_ENABLED=true → mounts services/api/intelligence/pattern_discovery routers at /v1/intelligence/patterns, /v1/kyber/patterns and the /v1/profile|agent|risk360/.../patterns sections
 PATTERN_DISCOVERY_SCHEDULER_ENABLED=true (default) → the pattern_discovery_sweep worker (materializer role) enqueues one pattern_discovery.run job per tenant every PATTERN_DISCOVERY_INTERVAL_MINUTES; inert while AETHER_PATTERN_DISCOVERY_ENABLED is off

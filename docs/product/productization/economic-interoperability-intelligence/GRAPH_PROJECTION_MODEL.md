@@ -17,7 +17,7 @@ reviewed_source_commits:
   - commit: "2db88c7cc"
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
-  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0f5968d9a03c8924c2f35571a670e2e35077cccd2c934a73332214d833f3504d"
+  "packages/sdk/server/src/agent-telemetry.ts": "sha256:0ef49ed28637dd653cd6b8d65d9b5ce9061eadfe70bf1b92efa2b8d98a649f66"
   "packages/shared/graph-contract.ts": "sha256:e1bce032dd577cafeacc0827bd206d334c3c78d1a83365b699a8e2031ceed6bf"
   "services/api/actions/agent/deployment_routes.py": "sha256:78680de26d3e8f31fa1b45e816d1133fa58b4f900509b8639e0330b484f6fac1"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
@@ -33,7 +33,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/repos.py": "sha256:146f9f08ef5f2b9eb2c50e9251b0f609db9661b031b61202756b293c6a2b2b0c"
+  "services/api/repositories/repos.py": "sha256:5258a5448844aba35d000c8307e7ff2b8dfa178c970633b38f7f0915104e6bce"
   "services/api/shared/graph/graph.py": "sha256:943a671b840a9d4b1c22301996f1e00e675be51d10ec03d3d4720c2dbe6bf39b"
   "services/api/shared/graph/relationship_layers.py": "sha256:78c3953d147c42a9e899713ac2917abdf05fc050b71fac146d27b4cf22023478"
   "services/api/value/x402/commerce_models.py": "sha256:50dbf80d7699ccdfcd5206d94a2dadc33ae73c1c06caac80da23e953320e282a"

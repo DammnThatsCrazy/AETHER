@@ -13,7 +13,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
-  "services/api/actions/origin/": "sha256:41981678700e30f96db5f2d0aead02c745250979eded1dc80a183b66138dcbee"
+  "services/api/actions/origin/": "sha256:f6d63acdcfec46c68644059aab96f14ad40e279316c408f1192a533c5d8b0a12"
   "services/api/shared/agents/field_states.py": "sha256:9c718f8b0b40a9bc8906cbc85e956ca6bcde7f8e0ee4b771d134cf0814d8749d"
   "services/api/shared/agents/name_registry.py": "sha256:0e30914d074f871fededb0200331417b3d98123fbebf66cf5568e8767f4f552d"
   "services/api/shared/integration_contracts/origin.py": "sha256:0276a5b0470afefcb6d93114f9f3d4769dad6c66406ce21c652122f75d89a48d"
