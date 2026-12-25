@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:cff502d050c63d555f9e1dddbbf7f140413531f2edb03a168aab1df01977d6d6"
-  "apps/kyber-web/src/": "sha256:b6ea34aeaf2d74345c26abd3550449d9d5684dcb0d243a9eb5c084fe454a627b"
+  "apps/aether-web/src/": "sha256:fb86cba9577ca6463f1542d04dad5b636a67e2a848ef59ec62d0b4dfd1fb5c68"
+  "apps/kyber-web/src/": "sha256:1541707b039ddb31ba635e16cc21ea78cdd8679c8801a3b84166becf2ca62773"
   "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
 ---
 
@@ -1257,6 +1257,10 @@ first; a page that is partly about one wraps that part in `ForTenant`. Cached
 answers are cleared when the open tenant changes. A new tenant read must be added
 to the server's list in `services/api/governance/kyber/relay/reads.py`; anything
 not listed answers 404.
+
+In both apps a page that crashes shows its error in `PageSuspense`
+(`app/router.tsx`). The error clears when the path changes, or with Retry. A
+healthy page is not remounted by a new path or query.
 
 Kyber opens no sockets. `/live` asks for the latest stored events every 15
 seconds, and Profile 360 has a Refresh button.

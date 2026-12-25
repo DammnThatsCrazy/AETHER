@@ -97,9 +97,10 @@ const IdentityReviewQueue = lazy(() => import('@aether-app/features/identity/Ide
  * the shell's glass panel (`ae-legacy` neutralises their own full-page
  * background); rebuilt pages pass `frameless` and render their own frame.
  */
-function PageSuspense({ children, frameless = false }: { readonly children: React.ReactNode; readonly frameless?: boolean }) {
+export function PageSuspense({ children, frameless = false }: { readonly children: React.ReactNode; readonly frameless?: boolean }) {
+  const { pathname } = useLocation();
   const content = (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<LoadingState lines={5} className="p-8" />}>
         {children}
       </Suspense>

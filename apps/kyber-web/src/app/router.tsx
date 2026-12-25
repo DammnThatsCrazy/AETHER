@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import { RequireAuth } from '@kyber/features/auth';
 import { AppShell } from '@kyber/components/layout';
@@ -114,9 +114,10 @@ const TracesPage = lazy(() => import('@kyber/features/model-runtime').then(m => 
 // while the backend flag is OFF so the page renders honest disabled states.
 const IngestionOpsPage = lazy(() => import('@kyber/features/ingestion-ops').then(m => ({ default: m.IngestionOpsPage })));
 
-function PageSuspense({ children }: { readonly children: React.ReactNode }) {
+export function PageSuspense({ children }: { readonly children: React.ReactNode }) {
+  const { pathname } = useLocation();
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<LoadingState lines={5} className="p-8" />}>
         {children}
       </Suspense>
