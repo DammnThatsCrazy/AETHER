@@ -432,7 +432,20 @@ class IntelligenceAggregator:
         read = await read_entity_sessions(self._analytics_repo(), tenant_id, entity_id, since=since)
         if read.available and read.user_id_count:
             items, summary = activity_heatmap(read.rows)
+            # The person's zone comes from the one shared resolution, over the
+            # same rows: a split between zones is conflicted, not the larger.
+            from identity.profile.subject_timezone import device_evidence_from_sessions, resolve_from_evidence
+
+            resolution = resolve_from_evidence(device_evidence_from_sessions(read.rows), None)
+            known = resolution["state"] == "known"
             summary.update({
+                "timezone": resolution["zone"],
+                "timezone_known": known,
+                "timezone_state": resolution["state"],
+                "timezone_reason": resolution["reason"],
+                "timezone_source": resolution["source"],
+                "timezone_confidence": resolution["confidence"],
+                "aggregation_basis": "subject_local" if summary.get("local_coverage") else "utc",
                 "window_basis": "activity_time",
                 "complete": not read.truncated,
                 "data_points": len(items),

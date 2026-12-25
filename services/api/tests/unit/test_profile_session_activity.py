@@ -230,6 +230,26 @@ async def test_heatmap_endpoint_reads_sessions_in_local_time(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_heatmap_timezone_comes_from_the_shared_resolution(monkeypatch):
+    """An even split between two offsets is conflicted, not the larger share."""
+    from identity.identity import profile_identity
+
+    monkeypatch.setattr(profile_identity, "resolved_sdk_user_ids", _ids("u1"))
+    from shared.common.common import utc_now
+
+    recent = utc_now().replace(minute=0, second=0, microsecond=0).isoformat()
+    analytics = _Analytics({"u1": [
+        _session("s1", recent, 5, "America/Los_Angeles"), _session("s2", recent, 5, "Asia/Tokyo"),
+    ]})
+    out = await _intel(analytics).temporal_heatmap("e1", "t1", window="30d")
+    summary = out["summary"]
+    assert summary["timezone_state"] == "conflicted" and summary["timezone_known"] is False
+    assert summary["timezone"] is None and summary["timezone_reason"] == "device_zones_split"
+    # Each event is still binned in its own session's zone.
+    assert summary["aggregation_basis"] == "subject_local"
+
+
+@pytest.mark.asyncio
 async def test_heatmap_fallback_is_labelled_lifetime_utc_place_counts(monkeypatch):
     from identity.identity import profile_identity
 

@@ -1171,6 +1171,26 @@ async def get_temporal_heatmap(
     return APIResponse(data=await intel.temporal_heatmap(user_id, tenant.tenant_id, window=window)).to_dict()
 
 
+@router.get("/{user_id}/timezone")
+async def get_subject_timezone(
+    user_id: str,
+    request: Request,
+    intel: IntelligenceAggregator = Depends(_get_intel_agg),
+):
+    """The person's timezone now: known, conflicted or unknown, with its evidence.
+
+    The one resolution that scheduling and agent action checks read
+    (``identity.profile.subject_timezone``). Only ``known`` may be used to
+    schedule anything for the person.
+    """
+    from identity.profile.subject_timezone import resolve_subject_timezone
+
+    tenant = request.state.tenant
+    tenant.require_permission("read")
+    resolution = await resolve_subject_timezone(tenant.tenant_id, user_id, analytics=intel._analytics_repo())
+    return APIResponse(data={"entity_id": user_id, **resolution}).to_dict()
+
+
 @router.get("/{user_id}/social-intelligence")
 async def get_social_intelligence(
     user_id: str,
