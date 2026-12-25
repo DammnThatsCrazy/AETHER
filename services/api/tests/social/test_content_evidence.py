@@ -32,6 +32,9 @@ def intake(monkeypatch):
     async def publish(_event):
         return None
 
+    # Memory stores, also in the CI job that sets a database for the last test of this file.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr("repositories.repos._pool", None)
     monkeypatch.setattr("repositories.lake.BronzeRepository", Bronze)
     monkeypatch.setattr("dependencies.providers.get_registry", lambda: SimpleNamespace(producer=SimpleNamespace(publish=publish)))
     sf.reset_local_stores()
