@@ -60,7 +60,12 @@ async def _repair_links(service: CorrelationService, now: datetime, out: dict[st
             if not _due(row.get("graph_projected_at") or row.get("decided_at"), _wait(attempts), now):
                 out["links_waiting"] += 1
                 continue
-            report = await service.engine.project_stored(tenant_id, row)
+            try:
+                report = await service.engine.project_stored(tenant_id, row)
+            except Exception as exc:  # noqa: BLE001 - one unreadable link must not stop the pass
+                logger.warning("correlation repair could not read a link: %s", type(exc).__name__)
+                report = {"graph_projection_status": "failed", "error_type": type(exc).__name__}
+                await service.verdicts.mark_projection(tenant_id, verdict_id, report)
             if report is None:
                 out["links_without_records"] += 1
                 await service.verdicts.close_projection(tenant_id, verdict_id, "record_gone")

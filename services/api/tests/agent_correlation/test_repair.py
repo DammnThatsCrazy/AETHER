@@ -77,6 +77,24 @@ async def test_a_failing_link_waits_longer_each_time_and_is_then_set_aside(servi
     assert (await service.verdicts.get(tenant_id, link["verdict_id"]))["graph_projection_status"] == "persisted"
 
 
+@pytest.mark.asyncio
+async def test_a_link_that_cannot_be_read_does_not_stop_the_others(service, tenant_id, graph, monkeypatch) -> None:
+    links = [link for link in (await _report_call(service, tenant_id))[0]["links"] if link["status"] == "linked"]
+    graph.down = False
+    real = service.engine.project_stored
+
+    async def project(tenant, row):
+        if row["verdict_id"] == "unreadable":
+            raise ValueError("not a verdict")
+        return await real(tenant, row)
+
+    monkeypatch.setattr(service.engine, "project_stored", project)
+    row = dict(await service.verdicts.get(tenant_id, links[0]["verdict_id"]))
+    await service.verdicts.insert("unreadable", {**row, "id": "unreadable", "verdict_id": "unreadable"})
+    out = await repair.repair_once(service, now=datetime.now(timezone.utc) + LATER)
+    assert out["links_failed"] == 1 and out["links_restored"] == len(links)
+
+
 def _result(observation_id):
     from actions.agent_correlation.engine import IngestResult
     return IngestResult(observation_id=observation_id, source_role="", duplicate=True)
