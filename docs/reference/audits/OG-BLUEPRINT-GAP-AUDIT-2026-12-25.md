@@ -48,7 +48,7 @@ activity. Done.
 
 | Item | Status |
 |---|---|
-| Agent geographic identity: execution region, network exit, authorized territory, recorded independently | **Done** (`geo-p1`, `og-remainder`): declared territory, and an `agent_execution_region` fact keyed by the agent through the tenant-enabled `agent_execution` source, admitted on the deployment registration instead of a person's consent. |
+| Agent geographic identity: execution region, network exit, authorized territory, recorded independently | **Done** (`geo-p1`, `og-remainder`): declared territory, and an `agent_execution_region` fact keyed by the canonical Agent the deployment is bound to, through the tenant-enabled `agent_execution` source, admitted on the deployment registration instead of a person's consent. |
 | Risk interpretation table: an agent outside its authorized region is a policy violation; failover to an approved backup region is expected | **Done** (`geo-p1`): outside the declared territory the agent gets an inferred geographic signal; inside it (any declared backup country included), or undeclared, nothing is recorded. |
 | Explicit geographic evidence for agents (residence, observed presence, network egress, delegated agent region, `location_conflict`) | **Not done** (part of P1 alignment). |
 | Hierarchy: continent, subregion, county, and overlapping classes (cloud regions, economic regions, customer-defined) | Not done (P2) |

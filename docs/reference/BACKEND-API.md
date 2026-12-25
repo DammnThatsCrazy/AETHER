@@ -50,7 +50,7 @@ source_hashes:
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:e1acc4fb358e9ddf23f56dd1127f61e49ff32faeb6bb43f763508090756a54db"
-  "services/api/graph/": "sha256:b1e27f21d09e8c527f0b8f7daf7ed4a9c2433185ada803b712f223d86b687593"
+  "services/api/graph/": "sha256:a4b0344c64e66f673230475da4cfb04dd0d43473574c98ec13bd072b67a21c1b"
   "services/api/identity/": "sha256:0305624d5933ee1c71d61d759474dd92f9782627acf586a50556caa9890859ff"
   "services/api/ingestion/": "sha256:28d77882567203fe23e1d78edab23d6c1620c94df3907d7a2166d8cbdfbefd09"
   "services/api/intelligence/": "sha256:70bc02dae88d9b40e566067e7c34bc0e01060edc4c7e951e07d3837271c9962f"
@@ -3001,7 +3001,8 @@ Agent360 reads risk; an unbound deployment's are recorded under its source
 reference, and a reference bound two ways records nothing rather than guess. When
 the tenant enables the `agent_execution` location source, the agent's network
 place is also stored as an `agent_execution_region` location fact keyed by the
-agent, admitted on the deployment registration rather than any person's
+canonical Agent its deployment is bound to (the same resolution as the risk
+signals, so one reference in two namespaces is two agents), admitted on the deployment registration rather than any person's
 consent.
 
 Execution360's evidence section now reads unique same-tenant Bronze records

@@ -180,3 +180,45 @@ async def test_linking_never_touches_a_revoked_or_foreign_fact():
     row = await facts.find_by_id("loc-r")
     assert row["lifecycle_state"] == "revoked" and row["observation_ids"] == ["e0"]
     reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+async def test_one_reference_in_two_namespaces_is_two_canonical_agents(monkeypatch):
+    """Deployments in two namespaces share runtime-1 but are bound to different Agents: separate facts, no cross-link."""
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    subjects: list = []
+
+    async def _record_fact(fact, *, source, agent_deployment_id=None, **kwargs):
+        subjects.append((fact.subject_id, agent_deployment_id))
+        return authority.LocationRecordOutcome(True, location_id=f"loc-{fact.subject_id}")
+
+    class _Repo:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=["agent_execution"])
+
+    monkeypatch.setattr(producers, "record_location_fact", _record_fact)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Repo)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+    bindings = AgentDeploymentIdentityBindingRepository()
+    for ns, canonical in (("ns-a", "canonical-a"), ("ns-b", "canonical-b")):
+        await bindings.insert(f"b-{ns}", {"tenant_id": "t1", "source_namespace": ns, "source_agent_ref": "runtime-1",
+                                          "canonical_agent_entity_id": canonical, "status": "active"})
+
+    def _event(event_id, deployment_id, namespace):
+        return {"event_id": event_id, "timestamp": "2026-12-01T00:00:00Z",
+                "validated_agent_deployment": {"deployment_id": deployment_id, "agent_id": "runtime-1",
+                                               "agent_source_namespace": namespace},
+                "server_context": {"enrichment_state": "ready", "country_code": "US", "city": "Ashburn"}}
+
+    await producers.record_agent_execution_region(_event("evt-a", "dep-a", "ns-a"), "t1")
+    await producers.record_agent_execution_region(_event("evt-b", "dep-b", "ns-b"), "t1")  # same place, other agent
+    assert subjects == [("canonical-a", "dep-a"), ("canonical-b", "dep-b")]
+    # A reference bound two ways in one namespace records nothing.
+    await bindings.insert("b-dup", {"tenant_id": "t1", "source_namespace": "ns-a", "source_agent_ref": "runtime-1",
+                                    "canonical_agent_entity_id": "canonical-z", "status": "active"})
+    assert await producers.record_agent_execution_region(_event("evt-c", "dep-a", "ns-a"), "t1") is None
+    assert len(subjects) == 2
+    reset_in_memory_stores()

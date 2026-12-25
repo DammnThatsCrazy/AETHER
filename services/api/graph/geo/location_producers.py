@@ -420,6 +420,17 @@ async def record_agent_execution_region(payload: dict, tenant_id: str) -> Option
     policy = await TenantLocationPolicyRepository().for_tenant(tenant_id)
     if SOURCE_AGENT_EXECUTION not in policy.enabled_sources:
         return None
+    # The fact belongs to the canonical Agent the deployment is bound to in its
+    # source namespace (the identity Geographic360, Agent360 and Risk360 read),
+    # not to the external reference two namespaces may share. Unbound, the
+    # reference is the only identity; bound two ways or unreadable, nothing is
+    # recorded rather than guessed.
+    from intelligence.risk360.assessment_producer import canonical_agent_subject
+
+    agent_id = await canonical_agent_subject(tenant_id, marker)
+    if agent_id is None:
+        metrics.increment("location_agent_execution_skipped_total", labels={"reason": "agent_identity_unresolved"})
+        return None
     # The subject is ``key[:2]``: each agent is its own subject (and never
     # collides with a person id), so agents interleaving in one tenant do not
     # reset one another's last place.
