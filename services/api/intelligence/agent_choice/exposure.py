@@ -37,16 +37,18 @@ def _paths(facts: list[AgentFact], first: Any, last: Any) -> dict[tuple[str, str
     given: dict[tuple[str, str], list[AgentFact]] = defaultdict(list)
     named_by: set[tuple[str, str]] = set()      # an agent whose own record names the one it got the work from
     sent, received = {}, {}
-    runs = {(f.agent_ref, f.run_id) for f in facts if f.run_id}
+    agents_of: dict[Optional[str], set[str]] = defaultdict(set)
+    for f in facts:
+        agents_of[f.run_id].add(f.agent_ref or "")
     for f in facts:
         me = f.agent_ref or ""
         to = f.delegated_to_ref or f.child_agent_ref
         if f.event_type in DELEGATION_EVENTS and to and to != me:
             given[(me, to)].append(f)
-        elif f.parent_agent_ref and f.parent_agent_ref != me:
+        if f.parent_agent_ref:
             named_by.add((f.parent_agent_ref, me))
-        if f.parent_run_id:
-            named_by.update((giver, me) for giver, run in runs if run == f.parent_run_id and giver != me)
+        elif f.parent_run_id and len(givers := agents_of[f.parent_run_id] - {me}) == 1:
+            named_by.add((*givers, me))         # a run ID that several agents used names none of them
         message = f.attr("messageId", "message_id")
         if message and f.event_type == "agent_message_sent_observed":
             sent[message] = f

@@ -1043,6 +1043,16 @@ def test_the_scorecard_follows_an_acceptance_for_seven_days_as_known_on_a_given_
     assert late["counts"]["accepted"] == 1          # the older number keeps its meaning
 
 
+def test_a_case_opened_after_the_day_asked_for_is_not_part_of_that_days_record():
+    svc = _seeded(World())
+    run(svc.record_verdict(TENANT, {"attempt_id": "att_1", "verdict": "accepted", "source": "case_tool",
+                                    "reviewer_ref": "user:rev", "at": "2026-12-01T13:00:00Z"}))
+    before = run(svc.scorecard(TENANT, as_of="2026-12-10T00:00:00Z"))
+    run(svc.record_case(TENANT, {**CASE, "case_id": "case_2", "opened_at": "2026-12-20T12:00:00Z"}))
+    after = run(svc.scorecard(TENANT, as_of="2026-12-10T00:00:00Z"))
+    assert (after["durable"], after["cost_per_durable_resolution"]) == (before["durable"], before["cost_per_durable_resolution"])
+
+
 def test_a_day_that_has_not_come_yet_is_read_as_today():
     card = run(_seeded(World()).scorecard(TENANT, as_of="2999-01-01T00:00:00Z"))
     assert not card["durable"]["as_of"].startswith("2999")
