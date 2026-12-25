@@ -13,7 +13,8 @@ walks what a Shopify merchant running a campaign does:
    ``shop.json`` response, no network);
 4. delivers a Shopify-signed ``orders/update`` webhook for a paid order to
    ``POST /v1/provider-webhooks/shopify.admin.orders_read``; the payload is a
-   recorded fixture shaped from a real test-store order, so the provider order
+   recorded fixture shaped from a real test-store order, sent as a live
+   one, so the provider order
    reaches the commerce order/payment ledger under its cross-provider
    ``commerce_order_ref``;
 5. records the buyer's consent and sends the storefront's SDK session through
@@ -57,7 +58,9 @@ ANONYMOUS = "seed-commerce-anon-1"
 SESSION = "seed-commerce-session-1"
 WORKFLOW_RUN = "seed-commerce-workflow-run-1"
 FIXTURES = HERE / "fixtures"
-ORDER = json.loads((FIXTURES / "shopify_order_paid.json").read_text(encoding="utf-8"))
+# The recording comes from a test store, whose orders are no sales and never enter
+# the ledger. The journey is about a sale, so it replays the order as a live one.
+ORDER = {**json.loads((FIXTURES / "shopify_order_paid.json").read_text(encoding="utf-8")), "test": False}
 SHOP = json.loads((FIXTURES / "shopify_shop.json").read_text(encoding="utf-8"))
 ORDER_ID = str(ORDER["id"])
 COMMERCE_ORDER_REF = f"shopify:{SHOP_ACCOUNT}:{ORDER_ID}"
