@@ -157,13 +157,12 @@ async def test_fleet_health_values_are_computed_not_hardcoded_none():
     assert moonpay.polling_cursor_age_seconds is not None
     assert 480.0 <= moonpay.polling_cursor_age_seconds <= 1200.0
 
-    # The fleet-health gauges are emitted (dashboard metric source). The
-    # collector backs gauges in the histogram store; presence is enough here.
+    # The fleet-health gauges are emitted (dashboard metric source), as gauges.
     from shared.logger.logger import metrics
 
     snap = metrics.snapshot()
-    assert "kyber_fleet_worker_heartbeat" in snap.get("histograms", {})
-    assert "kyber_fleet_outbox_lag" in snap.get("histograms", {})
+    assert "kyber_fleet_worker_heartbeat" in snap["gauges"]
+    assert "kyber_fleet_outbox_lag" in snap["gauges"]
 
 
 async def test_fleet_health_unknown_when_no_supervisor():

@@ -15,6 +15,7 @@ const WORDS: Record<string, string> = {
 const GAPS: Record<string, string> = {
   person_not_recorded: 'Who this was for is not recorded.', several_people_named: 'The run names several people, so it is counted for none of them.',
   ending_not_recorded: 'How the run ended is not recorded.', amount_not_recorded: 'A payment has no recorded amount.',
+  run_named_by_its_trace: 'The source gave no run ID, so its trace ID stands in for it.',
   facts_without_a_run: 'Some records name no run.', calls_without_a_version: 'Some calls do not say which version of the model ran.',
   runs_not_read_whole: 'A run is too long to read whole. Its newest records are shown.',
 };

@@ -155,6 +155,13 @@ async def test_a_long_list_goes_on_with_every_run_once():
 
 
 @pytest.mark.asyncio
+async def test_a_run_known_only_by_its_trace_says_so():
+    put("a", "agent_execution_succeeded", 1, run="trace-1", run_correlation_source="trace_id")
+    [run] = (await find_work(T, "agent", "bot", show_people=True))["runs"]
+    assert "run_named_by_its_trace" in run["gaps"]
+
+
+@pytest.mark.asyncio
 async def test_a_model_can_be_narrowed_to_one_version():
     put("a", "agent_execution_succeeded", 1, run="r1", model_id="m", payload={"modelVersion": "1"})
     put("b", "agent_execution_succeeded", 2, run="r2", model_id="m", payload={"modelVersion": "2"})

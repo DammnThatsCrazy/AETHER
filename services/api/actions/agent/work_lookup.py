@@ -156,7 +156,8 @@ async def _seeds(analytics: Any, tenant_id: str, wanted: dict[str, Any], before:
     return newer or facts, more
 
 
-async def _run_facts(analytics: Any, tenant_id: str, runs: list[str]) -> tuple[dict[RunKey, list[AgentFact]], bool]:
+async def _run_facts(analytics: Any, tenant_id: str, runs: list[str]) -> tuple[dict[RunKey, list[AgentFact]], set[str], bool]:
+    """Each run's facts, the facts that named only a trace, and whether a run was too long to read whole."""
     rows: list[dict[str, Any]] = []
     cursor, more = None, bool(runs)
     for _ in range(MAX_PAGES):
@@ -168,7 +169,7 @@ async def _run_facts(analytics: Any, tenant_id: str, runs: list[str]) -> tuple[d
     found: dict[RunKey, list[AgentFact]] = {}
     for fact in normalize_rows(rows, tenant_id):
         found.setdefault(_key(fact), []).append(fact)
-    return found, more
+    return found, {str(row.get("source_event_id")) for row in rows if row.get("run_correlation_source") == "trace_id"}, more
 
 
 async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, version: Optional[str] = None,
@@ -226,7 +227,7 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
     seeded = {f.event_id for f in seeds}
 
     keys = dict.fromkeys(_key(f) for f in seeds if f.run_id)
-    facts, cut = await _run_facts(analytics, tenant_id, sorted({key[0] for key in list(keys)[:MAX_RUNS + PAGE]})) if keys else ({}, False)
+    facts, traced, cut = (await _run_facts(analytics, tenant_id, sorted({key[0] for key in keys}))) if keys else ({}, set(), False)
     entries = []
     for key in keys:
         # A run that also has a newer matching fact was listed on an earlier page.
@@ -251,6 +252,8 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
         run = describe_run(facts[key], history[who], show_people=show_people)
         if by == "person" and run["person"]["ref"] != ref:
             continue
+        if not traced.isdisjoint(run["evidence"]):
+            run["gaps"].append("run_named_by_its_trace")     # the source gave no run, only the trace it was in
         answer["runs"].append({**run, "matched": matched})
     if cut:
         gaps["runs_not_read_whole"] = 1
