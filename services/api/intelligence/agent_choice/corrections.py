@@ -29,11 +29,37 @@ def _level(fact: AgentFact) -> str:
     return "available" if fact.event_type == "agent_context_received" else "retrieved"
 
 
+def _tasks(facts: list[AgentFact]) -> dict[int, tuple]:
+    """The piece of work each step belongs to. A task ID is local to its run and deployment: a step of another
+    run joins only as that run's helper, and one that names no run joins only where a single one fits."""
+    known: dict[tuple, dict[Optional[str], set[Optional[str]]]] = defaultdict(lambda: defaultdict(set))
+    parents: dict[tuple, str] = {}
+    for f in facts:
+        task = (f.agent_ref, f.task_ref or f.run_id)
+        known[task][f.run_id].add(f.deployment_id)
+        if f.run_id and f.parent_run_id and f.parent_agent_ref in (None, f.agent_ref):
+            parents[(task, f.run_id)] = f.parent_run_id
+    placed = {}
+    for f in facts:
+        task = (f.agent_ref, f.task_ref or f.run_id)
+        runs, run, deployment = known[task], f.run_id, f.deployment_id
+        if run is None and len(named := [each for each in runs if each]) == 1:
+            run = named[0]
+        passed = {run}
+        while (parent := parents.get((task, run))) and parent in runs and parent not in passed:
+            passed.add(run := parent)
+        if deployment is None and len(places := runs[run] - {None}) == 1:
+            deployment, = places
+        placed[id(f)] = (*task, run, deployment)
+    return placed
+
+
 def _source(name: str, facts: list[AgentFact], first: Any, last: Any, truncated: bool) -> dict[str, Any]:
     best: dict[Optional[str], dict[tuple, tuple[str, AgentFact]]] = defaultdict(dict)
     steps: dict[tuple, list[tuple[Any, str, Optional[str]]]] = defaultdict(list)
     corrected: dict[str, tuple[Any, Optional[str], str]] = {}
     latest: dict[str, Optional[str]] = {}
+    work = _tasks(facts)
     for f in facts:
         version = code_of(f.attr("sourceVersion", "source_version", "memoryVersion", "memory_version"))
         old = code_of(f.attr("supersedesVersion", "supersedes_version"))
@@ -43,7 +69,7 @@ def _source(name: str, facts: list[AgentFact], first: Any, last: Any, truncated:
             if version:
                 corrected.setdefault(version, (moment(f.occurred_at), None, f.occurred_at))
             continue
-        level, key = _level(f), (f.agent_ref, f.task_ref or f.run_id)
+        level, key = _level(f), work[id(f)]
         steps[key].append((moment(f.occurred_at), level, version))
         if level != "available":
             latest[f.agent_ref or ""] = version

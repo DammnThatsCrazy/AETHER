@@ -154,3 +154,37 @@ def test_the_repair_runs_as_a_maintenance_worker() -> None:
     assert "agent_correlation_repair" in ROLE_TO_SPEC_NAMES["maintenance"]
     spec = next(s for s in build_worker_specs(registry=None, settings=settings) if s.name == "agent_correlation_repair")
     assert spec.enabled() is settings.agent_correlation.enabled
+
+
+@pytest.mark.asyncio
+async def test_records_that_keep_failing_do_not_hide_older_ones(service, tenant_id, monkeypatch) -> None:
+    """Each pass goes on where the last one stopped, and then starts again from the newest."""
+    monkeypatch.setattr(repair, "MAX_ROWS", 2)
+    monkeypatch.setattr(repair, "_PAGE", 2)
+    finish = service.engine.finish
+
+    async def stop(*_args, **_kwargs):
+        raise ConnectionError("stopped")
+
+    monkeypatch.setattr(service.engine, "finish", stop)
+    for _ in range(5):
+        with pytest.raises(ConnectionError):
+            await _report_call(service, tenant_id)
+    rows = sorted([r async for r in _all(service.observations)], key=lambda r: (r["created_at"], r["id"]))
+    oldest = rows[0]["observation_id"]
+
+    async def only_the_oldest(obs, result):
+        if obs.observation_id != oldest:
+            raise ValueError("unreadable")
+        return await finish(obs, result)
+
+    monkeypatch.setattr(service.engine, "finish", only_the_oldest)
+    now = datetime.now(timezone.utc) + LATER
+    joined = [(await repair.repair_once(service, now=now))["records_joined"] for _ in range(3)]
+    assert joined == [0, 0, 1]
+    assert (await repair.repair_once(service, now=now))["records_failed"] == 2       # the newest again
+
+
+async def _all(repo):
+    for row in await repo.find_page_desc({"correlation_completed_at": None}, limit=100):
+        yield row

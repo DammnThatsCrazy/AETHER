@@ -13,7 +13,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
-  "services/api/actions/origin/": "sha256:f6d63acdcfec46c68644059aab96f14ad40e279316c408f1192a533c5d8b0a12"
+  "services/api/actions/origin/": "sha256:801df1229852257b7a5e0e45ee7752c18054b548e33a76a572bc7e0dea64a5ea"
   "services/api/shared/agents/field_states.py": "sha256:9c718f8b0b40a9bc8906cbc85e956ca6bcde7f8e0ee4b771d134cf0814d8749d"
   "services/api/shared/agents/name_registry.py": "sha256:0e30914d074f871fededb0200331417b3d98123fbebf66cf5568e8767f4f552d"
   "services/api/shared/integration_contracts/origin.py": "sha256:0276a5b0470afefcb6d93114f9f3d4769dad6c66406ce21c652122f75d89a48d"
@@ -165,7 +165,8 @@ at most 250,000 store reads, and says `sampled: true` beyond either.
 Aether received in the same window. Its `state` is `reporting`, `quiet` (nothing
 happened), `silent` (agents worked and no origin record arrived), `stopped`
 (work more than a day after the last record) or `unknown` (the work could not be
-read). The two are only counted side by side; no task is matched to a request.
+read, or not every origin record was: `records_complete` is false when the newest
+50,000 records did not reach the start of the window). The two are only counted side by side; no task is matched to a request.
 
 Every read is tenant-scoped. The routes mount only when agent correlation is
 enabled.

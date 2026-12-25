@@ -20,9 +20,12 @@ _BACK = frozenset({"reopened", "returned"})
 
 
 def case_history(events: Iterable[Mapping[str, Any]], verdicts: Iterable[Mapping[str, Any]],
-                 case_of: Mapping[str, str]) -> list[dict[str, Any]]:
-    """What the case tool and reviewers reported, by case. An annotation counts only where the case tool gave no verdict."""
-    said = [(case_of[v["attempt_id"]], v) for v in verdicts if v.get("attempt_id") in case_of]
+                 case_of: Mapping[str, str], *, as_of: Any) -> list[dict[str, Any]]:
+    """What the case tool and reviewers reported, by case. An annotation counts only where the case tool had given
+    no verdict by ``as_of``: a later one does not rewrite the earlier record."""
+    now = parse_time(as_of, "as_of")
+    said = [(case_of[v["attempt_id"]], v) for v in verdicts
+            if v.get("attempt_id") in case_of and parse_time(v["at"], "at") <= now]
     observed = {case_id for case_id, v in said if v.get("source") == "case_tool"}
     return [
         *({"case_id": e["case_id"], "kind": e["kind"], "at": e["at"], "id": e["event_id"], "source": "case_tool"}

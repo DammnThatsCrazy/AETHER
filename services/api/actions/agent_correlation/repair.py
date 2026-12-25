@@ -33,8 +33,10 @@ _CLOSED = frozenset({"persisted", "not_applicable", "dead_letter", "record_gone"
 _UNFINISHED = (None, "failed", "partial", "unknown", "pending", "queued")
 
 
-async def _rows(repo: Any, filters: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-    before: Optional[tuple[str, str]] = None
+async def _rows(service: CorrelationService, queue: str, repo: Any, filters: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
+    """At most ``MAX_ROWS``, newest first. The next pass goes on below them, so rows that keep failing
+    or waiting never hide the older ones; after the oldest row it starts again from the newest."""
+    before = service.repair_positions.pop(queue, None)
     for _ in range(MAX_ROWS // _PAGE):
         page = await repo.find_page_desc(filters, before=before, limit=_PAGE)
         for row in page:
@@ -42,6 +44,8 @@ async def _rows(repo: Any, filters: dict[str, Any]) -> AsyncIterator[dict[str, A
         if len(page) < _PAGE:
             return
         before = (str(page[-1].get("created_at") or ""), str(page[-1].get("id") or ""))
+    if before is not None:
+        service.repair_positions[queue] = before
 
 
 def _wait(attempts: int) -> timedelta:
@@ -55,7 +59,7 @@ def _due(at: Any, wait: timedelta, now: datetime) -> bool:
 
 async def _repair_links(service: CorrelationService, now: datetime, out: dict[str, int]) -> None:
     for status in _UNFINISHED:
-        async for row in _rows(service.verdicts, {"status": "linked", "graph_projection_status": status}):
+        async for row in _rows(service, f"links:{status}", service.verdicts, {"status": "linked", "graph_projection_status": status}):
             tenant_id, verdict_id = row["tenant_id"], row["verdict_id"]
             attempts = int(row.get("graph_projection_attempts") or 0)
             if not _due(row.get("graph_projected_at") or row.get("decided_at"), _wait(attempts), now):
@@ -80,7 +84,7 @@ async def _repair_links(service: CorrelationService, now: datetime, out: dict[st
 
 
 async def _join_records(service: CorrelationService, now: datetime, out: dict[str, int]) -> None:
-    async for row in _rows(service.observations, {"correlation_completed_at": None}):
+    async for row in _rows(service, "records", service.observations, {"correlation_completed_at": None}):
         # Without the keys a task token cannot be read, and joining now would drop that task for good.
         if service.keyring is None or not _due(row.get("created_at"), FIRST_WAIT, now):
             out["records_waiting"] += 1

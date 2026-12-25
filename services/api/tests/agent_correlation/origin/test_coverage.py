@@ -122,3 +122,18 @@ async def test_unreadable_work_is_unknown_not_quiet(tenant_id, monkeypatch):
     monkeypatch.setattr(coverage_mod, "_agent_tasks", fail)
     out = await _reporting(tenant_id)
     assert (out["state"], out["agent_tasks"]) == ("unknown", None)
+
+
+async def test_records_that_were_not_all_read_are_unknown_not_missing(service, keyring, tenant_id, monkeypatch):
+    await put(service, keyring, tenant_id, rec("initiation", "old", occurred_at="2026-12-18T01:00:00Z"))
+    await put(service, keyring, tenant_id, rec("initiation", "n1", occurred_at="2027-02-01T01:00:00Z"))
+    await put(service, keyring, tenant_id, rec("initiation", "n2", occurred_at="2027-02-01T02:00:00Z"))
+    await _work(tenant_id, "t1", "2026-12-18T02:00:00Z")
+    monkeypatch.setattr(coverage_mod, "PAGE", 1)
+    monkeypatch.setattr(coverage_mod, "MAX_SCAN", 2)
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["records_complete"]) == ("unknown", False)
+    assert "origin records" in out["next_step"].lower()
+    monkeypatch.setattr(coverage_mod, "MAX_SCAN", 10)
+    out = await _reporting(tenant_id)
+    assert (out["state"], out["records_complete"]) == ("reporting", True)

@@ -75,11 +75,12 @@ def _repeat(runs: dict[tuple, list[AgentFact]], first: Any, last: Any, now: Any)
         asked[(person, kind)][request] = min(at, asked[(person, kind)].get(request, at))
     done, again, open_ = 0, 0, 0
     for requests in asked.values():
-        times = sorted(at for at in requests.values() if first <= at <= last)
-        if not times:
+        began = min((at for at in requests.values() if first <= at <= last), default=None)
+        if began is None:
             continue
-        repeated = len(times) > 1 and times[1] <= times[0] + REPEAT
-        if not repeated and now < times[0] + REPEAT:
+        # The period picks the first request; its thirty days may end after the period does.
+        repeated = sum(began <= at <= min(began + REPEAT, now) for at in requests.values()) > 1
+        if not repeated and now < began + REPEAT:
             open_ += 1
             continue
         done += 1

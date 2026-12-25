@@ -89,8 +89,8 @@ async def _agent_tasks(tenant_id: str, start: datetime, end: datetime) -> tuple[
     return tasks, False
 
 
-async def _origin_records(tenant_id: str, start: datetime, end: datetime, records_repo) -> tuple[int, Optional[datetime]]:
-    """Origin records of any kind in the window, and when the last one happened."""
+async def _origin_records(tenant_id: str, start: datetime, end: datetime, records_repo) -> tuple[int, Optional[datetime], bool]:
+    """Origin records of any kind in the window, when the last one happened, and whether every record was read."""
     count, last, scanned = 0, None, 0
     before: Optional[tuple[str, str]] = None
     while scanned < MAX_SCAN:
@@ -102,9 +102,9 @@ async def _origin_records(tenant_id: str, start: datetime, end: datetime, record
                 last = at if last is None else max(last, at)
         scanned += len(page)
         if len(page) < PAGE:
-            break
+            return count, last, True
         before = (str(page[-1].get("created_at") or ""), str(page[-1].get("id") or ""))
-    return count, last
+    return count, last, False
 
 
 _NEXT_STEP = {
@@ -112,10 +112,11 @@ _NEXT_STEP = {
     "stopped": "Origin records stopped arriving while agents kept working. Check the client that sent them.",
     "unknown": "The agents' work could not be read, so Aether cannot say whether origin records are missing.",
 }
+_NOT_ALL_READ = "There are more origin records than one report reads, so Aether cannot say whether any are missing. Ask for a later window."
 
 
 async def _reporting(tenant_id: str, start: datetime, end: datetime, records_repo) -> dict[str, Any]:
-    records, last = await _origin_records(tenant_id, start, end, records_repo)
+    records, last, records_complete = await _origin_records(tenant_id, start, end, records_repo)
     try:
         tasks, complete = await _agent_tasks(tenant_id, start, end)
     except Exception as exc:  # noqa: BLE001 - an unread count is unknown, never zero
@@ -130,11 +131,15 @@ async def _reporting(tenant_id: str, start: datetime, end: datetime, records_rep
         state = "silent"
     else:
         state = "stopped" if after else "reporting"
+    unread = not records_complete and state in ("silent", "stopped", "quiet")
+    if unread:  # the records that are missing here may be the ones that were not read
+        state = "unknown"
     if state in ("silent", "stopped"):
         metrics.increment("agent_origin_reports_missing_total", labels={"state": state})
     return {"state": state, "agent_tasks": None if tasks is None else len(tasks), "tasks_complete": complete,
             "origin_records": records, "last_record_at": last.isoformat() if last else None,
-            "tasks_after_last_record": after, "next_step": _NEXT_STEP.get(state)}
+            "records_complete": records_complete,
+            "tasks_after_last_record": after, "next_step": _NOT_ALL_READ if unread else _NEXT_STEP.get(state)}
 
 
 async def origin_coverage(tenant_id: str, *, start: datetime, end: datetime, caller_is_admin: bool,
