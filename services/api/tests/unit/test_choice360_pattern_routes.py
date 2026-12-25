@@ -63,6 +63,12 @@ def test_selection_can_be_narrowed_to_an_option_and_an_agent(monkeypatch):
     assert client.get(f"{URL}/selection", params={"agent": "nobody"}).json()["decisions"] == 0
 
 
+def test_a_withheld_rate_names_who_can_close_it(monkeypatch):
+    client, _ = _client(monkeypatch, task("sam"))
+    body = client.get(f"{URL}/selection").json()
+    assert body["coverage"]["withheld"] == "no_independent_log" and body["owners"]["no_independent_log"]["owner"] == "agent_team"
+
+
 def test_instructions_read_the_grants_of_the_agents_that_cite_one(monkeypatch):
     client, seen = _client(monkeypatch, [f for n in range(10) for f in scheduled(n)], grants=[REVOKED])
     one, = client.get(f"{URL}/instructions").json()["instructions"]

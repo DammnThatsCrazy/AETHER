@@ -26,6 +26,7 @@ from intelligence.agent_choice.ghost_routes import Name, read_facts
 from intelligence.agent_choice.measures import measures
 from intelligence.agent_choice.routes import refuse
 from intelligence.agent_choice.standing import standing
+from shared.agents.gap_owners import with_owners
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.choice360.patterns")
@@ -88,4 +89,5 @@ async def read_pattern(
         found = await asyncio.to_thread(answer)
     except CursorOutdated as error:
         raise refuse(409, "evidence_changed") from error
-    return {"window": {"start": read.start, "end": read.end}, "source_truncated": read.truncated, "trust": "reported_not_verified", **found}
+    return with_owners({"window": {"start": read.start, "end": read.end}, "source_truncated": read.truncated,
+                        "trust": "reported_not_verified", **found})

@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { GapOwners } from '../agent-work/gap-owners';
 import { Button, DataTable, EmptyState, ErrorState, Input, LoadingState, Select, formatDateTime, useQuery, useTimeContext } from '@aether/ui';
 import { useLastAnswer } from '@aether-app/lib/use-last-answer';
 import { pageOf } from '../choice-360/api';
@@ -122,6 +123,7 @@ function Reading({ about }: { readonly about: About }) {
         {(EMPTY[about] as (data: unknown) => boolean)(data)
           ? <EmptyState title="Nothing recorded in this period" description="Something appears here once an agent reports it." />
           : <Shown about={about} data={data} />}
+        <GapOwners owners={data.owners} />
       </div>
     </>
   );

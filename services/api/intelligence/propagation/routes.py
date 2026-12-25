@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from shared.agents.gap_owners import with_owners
 from shared.auth.auth import Permissions
 from shared.common.common import APIResponse, BadRequestError, NotFoundError, ServiceUnavailableError
 
@@ -113,7 +114,7 @@ async def create_propagation_run(body: PropagationRunRequest, request: Request) 
     await _require_entitlement(tenant_id)
     result = await _run(body, tenant_id)
     await _meter(tenant_id, result, kind="run", include_live=body.include_live)
-    return APIResponse(data=result.to_dict()).to_dict()
+    return APIResponse(data=with_owners(result.to_dict())).to_dict()
 
 
 @router.post("/subjects/{subject_id}/summary")
@@ -126,7 +127,7 @@ async def subject_propagation_summary(subject_id: str, body: PropagationRunReque
     await _require_entitlement(tenant_id)
     result = await _run(body, tenant_id)
     await _meter(tenant_id, result, kind="subject_summary", include_live=body.include_live)
-    return APIResponse(data=subject_summary(result, subject_id)).to_dict()
+    return APIResponse(data=with_owners(subject_summary(result, subject_id))).to_dict()
 
 
 @router.post("/relationship")
@@ -144,7 +145,7 @@ async def compare_one_relationship(body: RelationshipRequest, request: Request) 
         found = await PropagationService().compare(query, source=body.source, recipient=body.recipient, days=body.days)
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
-    return APIResponse(data=found).to_dict()
+    return APIResponse(data=with_owners(found)).to_dict()
 
 
 @router.get("/runs")

@@ -68,6 +68,13 @@ const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><Age
 const table = async (name: string) => within(await screen.findByRole('table', { name }));
 
 describe('agent patterns', () => {
+  it('says once who can fill the gaps', async () => {
+    const step = { owner: 'agent_team', next_step: 'Whoever runs the agent: send it.' };
+    reply = about => HttpResponse.json({ ...ANSWERS[about]!, owners: { no_independent_log: step, basis_not_recorded: step } });
+    open(patternsOf('selection'));
+    expect(within(await screen.findByRole('region', { name: 'Who can fill the gaps' })).getAllByRole('listitem').map(item => item.textContent)).toEqual([step.next_step]);
+  });
+
   it('shows each rate with its count and what was left out, and says why one is withheld', async () => {
     open(patternsOf('selection', { option: 'relay' }));
     const rows = (await table('How relay was used')).getAllByRole('row');

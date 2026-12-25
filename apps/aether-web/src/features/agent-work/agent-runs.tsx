@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Button, ErrorState, LoadingState, useQuery } from '@aether/ui';
 import { useChoice360Enabled } from '../agent-patterns';
 import { pageOf } from '../choice-360/api';
+import { GapOwners } from './gap-owners';
 import { fetchWork, workOf, type AgentRun, type Search } from './api';
 
 const WORDS: Record<string, string> = {
@@ -108,6 +109,7 @@ function Part({ search, before }: { search: Search; before: string | null }) {
         ? <ul className="divide-y divide-border-default">{data.runs.map(run => <Run key={JSON.stringify([run.run_id, run.agent_ref, run.deployment_id])} run={run} here={search} />)}</ul>
         : !data.next_before && <p className="text-sm text-text-secondary">{data.state === 'partial' ? 'There are records, but none of them names a run.' : before ? 'There are no older runs.' : 'No agent work was found for this exact ID.'}</p>}
       {data.gaps.length > 0 && <ul className="space-y-1 text-xs text-text-secondary">{data.gaps.map(gap => <li key={gap.kind}>{say(GAPS, gap.kind)} ({gap.count})</li>)}</ul>}
+      <GapOwners owners={data.owners} />
       {data.next_before && (older
         ? <Part search={search} before={data.next_before} />
         : <Button variant="ghost" size="sm" onClick={() => setOlder(true)}>Show older runs</Button>)}

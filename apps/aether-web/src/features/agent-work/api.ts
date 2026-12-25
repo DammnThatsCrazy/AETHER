@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ownersSchema } from './gap-owners';
 import { RestClientError, restClient } from '@aether-app/lib/api/rest/client';
 
 /** What a search can start from, in the words of the page. */
@@ -28,7 +29,7 @@ export type AgentRun = z.infer<typeof run>;
 
 export const workSchema = z.object({
   state: z.enum(['found', 'ambiguous', 'partial', 'not_found']), runs: z.array(run),
-  gaps: z.array(z.object({ kind: z.string(), count: z.number() })), next_before: word,
+  gaps: z.array(z.object({ kind: z.string(), count: z.number() })), next_before: word, owners: ownersSchema,
 });
 export type AgentWork = z.infer<typeof workSchema>;
 

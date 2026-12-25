@@ -887,6 +887,7 @@ async def agent_work(
     tenant = _tenant(request)
     from actions.agent.work_lookup import find_work
     from intelligence.agent_choice.routes import may_read_people, refuse
+    from shared.agents.gap_owners import with_owners
 
     show_people = await may_read_people(request, f"{by}:{ref}")
     if by == "person" and not show_people:
@@ -895,7 +896,7 @@ async def agent_work(
         found = await find_work(tenant.tenant_id, by, ref, show_people=show_people, version=version, before=before)
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
-    return APIResponse(data=found).to_dict()
+    return APIResponse(data=with_owners(found)).to_dict()
 
 
 @lineage_router.get("/work/events/{event_id}/made-from")

@@ -136,12 +136,13 @@ async def explain_request(
     request_ref: str = Path(min_length=1, max_length=256),
 ) -> dict[str, Any]:
     from actions.origin.resolver import resolve_chain
+    from shared.agents.gap_owners import with_owners
 
     require_permission(request, "read")
     chain = await resolve_chain(active_tenant_id(request), request_ref, caller_is_admin=_is_admin(request))
     if chain is None:
         raise HTTPException(status_code=404, detail="No origin record matches this request in this workspace.")
-    return _ok(chain.to_dict())
+    return _ok(with_owners(chain.to_dict()))
 
 
 @router.get("/coverage")

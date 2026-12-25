@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from journeys.campaign.attribution_proof import AttributionProof
+from shared.agents.gap_owners import NEXT_STEP
 from tests.agent_correlation.conftest import connect_verified_account
 
 T0 = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
@@ -169,7 +170,7 @@ async def test_reference_gaps(service, tenant_id) -> None:
     assert [g["code"] for g in unknown["gaps"]] == ["unknown_reference_type"]
     assert [g["code"] for g in unbound["gaps"]] == ["no_account_binding"]
     assert "account-bindings/stripe" in unbound["gaps"][0]["remedy"]
-    assert "remedy" not in none["gaps"][0]
+    assert none["gaps"][0]["remedy"] == NEXT_STEP["source_owner"]
     assert {none["state"], unknown["state"], unbound["state"]} == {"not_proven"}
 
 

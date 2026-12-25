@@ -17,6 +17,7 @@ from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.engine import _object_key
 from actions.agent_correlation.mappers._common import _STRIPE_TYPES, binding_remedy, shopify_ref, stripe_ref
+from shared.agents.gap_owners import NEXT_STEP, owner_of
 
 _AGENT_ROLES = frozenset({"agent_runtime", "tool_bridge"})
 _TASK_PREFIX = "aether_mcp:task:"
@@ -33,8 +34,8 @@ GAP_DETAIL: Mapping[str, str] = {
 
 
 def _gap(code: str, family: Optional[str] = None) -> dict[str, str]:
-    remedy = {"remedy": binding_remedy(family)} if family else {}
-    return {"code": code, "detail": GAP_DETAIL[code], **remedy}
+    remedy = binding_remedy(family) if family else NEXT_STEP[owner_of(code) or "aether"]
+    return {"code": code, "detail": GAP_DETAIL[code], "remedy": remedy}
 
 
 def _result(state: str, *, references: Optional[list] = None, chain: Optional[dict] = None,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ownersSchema } from '../agent-work/gap-owners';
 import { useCapabilities } from '@aether/ui';
 import { RestClientError, restClient } from '@aether-app/lib/api/rest/client';
 import { allowed } from '../ghost-market/api';
@@ -10,7 +11,7 @@ const count = z.number();
 const counts = z.record(z.string(), count);
 const word = z.string().nullable();
 const rate = z.object({ numerator: count, denominator: count.nullable(), withheld: word, rate: count.nullable(), excluded: counts });
-const base = { window: z.object({ start: word, end: word }), source_truncated: z.boolean() };
+const base = { window: z.object({ start: word, end: word }), source_truncated: z.boolean(), owners: ownersSchema };
 const part = z.object({ state: z.string(), at: word });
 
 const tasks = z.object({ all: count, bound: count, ambiguous: count, unassigned: count });

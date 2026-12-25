@@ -230,9 +230,11 @@ async def test_the_route_asks_for_the_right_and_hides_people_from_others(client,
     monkeypatch.setattr(choice_routes, "may_read_people", may)
     url = "/v1/agent/agents/work"
     assert client.get(url, params={"by": "payment", "ref": "pi-sam"}).json()["data"]["runs"][0]["person"]["ref"] == "sam"
+    put("alone", "agent_tool_called", 9, run="r-alone")
+    assert client.get(url, params={"by": "run", "ref": "r-alone"}).json()["data"]["owners"]["person_not_recorded"]["owner"] == "agent_team"
     allowed["people"] = False
-    hidden = client.get(url, params={"by": "payment", "ref": "pi-sam"}).json()["data"]["runs"][0]
-    assert hidden["person"]["state"] == "withheld"
+    hidden = client.get(url, params={"by": "payment", "ref": "pi-sam"}).json()["data"]
+    assert hidden["runs"][0]["person"]["state"] == "withheld" and hidden["owners"]["withheld"]["owner"] == "caller"
     assert client.get(url, params={"by": "person", "ref": "sam"}).status_code == 403
     assert client.get(url, params={"by": "payment", "ref": "pi-none"}).json()["data"]["state"] == "not_found"
     assert client.get(url, params={"by": "nothing", "ref": "x"}).status_code == 422
