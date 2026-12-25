@@ -19,6 +19,18 @@ RESOLUTION = timedelta(days=14)
 _BACK = frozenset({"reopened", "returned"})
 
 
+def case_history(events: Iterable[Mapping[str, Any]], verdicts: Iterable[Mapping[str, Any]],
+                 case_of: Mapping[str, str]) -> list[dict[str, Any]]:
+    """What the case tool and reviewers reported, by case. An annotation counts only where the case tool gave no verdict."""
+    said = [(case_of[v["attempt_id"]], v) for v in verdicts if v.get("attempt_id") in case_of]
+    observed = {case_id for case_id, v in said if v.get("source") == "case_tool"}
+    return [
+        *({"case_id": e["case_id"], "kind": e["kind"], "at": e["at"], "id": e["event_id"], "source": "case_tool"}
+          for e in events if e.get("source") == "case_tool"),
+        *({"case_id": case_id, "kind": v["verdict"], "at": v["at"], "id": v["verdict_id"], "source": v.get("source")}
+          for case_id, v in said if v.get("source") == "case_tool" or case_id not in observed)]
+
+
 def durable_acceptance(case_ids: Iterable[str], rows: Iterable[Mapping[str, Any]], *, as_of: Any) -> dict[str, Any]:
     """Each case by its first acceptance: ``held``, ``taken_back``, ``pending``, ``unknown``, ``open`` or ``not_accepted``."""
     now = parse_time(as_of, "as_of")
@@ -74,4 +86,4 @@ def cost_per_durable_resolution(kept: Mapping[str, Any], costs: Iterable[Mapping
             "per_resolution": None if withheld else {asset: _plain(total / kept["numerator"]) for asset, total in totals.items()}}
 
 
-__all__ = ["cost_per_durable_resolution", "durable_acceptance"]
+__all__ = ["case_history", "cost_per_durable_resolution", "durable_acceptance"]

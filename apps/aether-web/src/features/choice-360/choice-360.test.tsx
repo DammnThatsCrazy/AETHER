@@ -5,6 +5,8 @@ import { setupServer } from 'msw/node';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { explainedSchema } from './api';
+import { choiceWords, selectionWords } from './words';
 import { queryCache } from '@aether/ui';
 import { Choice360 } from '@aether-app/features/choice-360';
 import { Choice360Page } from '@aether-app/pages/choice360';
@@ -323,5 +325,25 @@ describe('Choice360', () => {
     page('/choice360/d-9?agent=bot');
     expect(await screen.findByText('Aether cannot tell yet')).toBeInTheDocument();
     expect(screen.queryByText('This decision is no longer available')).not.toBeInTheDocument();
+  });
+
+  it('says how the first option came to be used, what replaced it and which offers were paid for', async () => {
+    const selection = {
+      first: 'a', basis: 'default', actor: 'host', default_owner: 'provider', reason: null, eligible: ['a', 'b'], eligible_evidence: ['e1'],
+      offers: { b: { offer: 'o-1', version: '2', sponsored: true, evidence: ['e2'] } }, attempts: { a: 3, b: 1 },
+      switches: [{ from: 'a', to: 'b', reason: 'failed', evidence: ['e3'] }], excluded: 'default',
+    };
+    expect(selectionWords({ ...DECISION, selection } as unknown as ExplainedDecision)).toEqual([
+      "a was used first. It was the provider's default, so it was not a choice of the agent.", 'The program that ran the agent selected it.',
+      'a was tried 3 times.', 'a was replaced by b: it failed.', 'b was shown as a paid offer.',
+    ]);
+    expect(selectionWords({ ...DECISION, selection: null } as unknown as ExplainedDecision)).toEqual([]);
+    expect(selectionWords(DECISION as unknown as ExplainedDecision)).toEqual([]);
+  });
+
+  it('reads a decision that was shown to be a free choice', () => {
+    const shown = { ...DECISION, free_choice: 'shown' };
+    expect(explainedSchema.parse(shown).free_choice).toBe('shown');
+    expect(choiceWords(shown as unknown as ExplainedDecision)).toContain('had a free choice');
   });
 });

@@ -25,6 +25,29 @@ function Section({ title, testId, children }: { title: string; testId: string; c
   );
 }
 
+const NO_COST: Record<string, string> = {
+  follow_up_not_over: 'some cases can still change', history_unknown: 'the history of some cases is incomplete', cost_not_complete: 'some cases have no complete cost',
+  no_durable_resolution: 'no case has stayed accepted',
+};
+
+/** Whether accepted cases stayed accepted, and what one of those cost with the failures included. */
+function Lasting({ card: { durable, cost_per_durable_resolution: cost } }: { card: Scorecard }) {
+  if (!durable) return null;
+  const waiting = [
+    durable.pending > 0 && `${durable.pending} still inside the ${durable.days} days`, durable.unknown > 0 && `${durable.unknown} without a complete history`,
+    durable.open > 0 && `${durable.open} not decided yet`, durable.not_accepted > 0 && `${durable.not_accepted} never accepted`,
+  ].filter(Boolean);
+  return (
+    <p data-testid="work-evidence-durable">
+      {durable.rate === null ? `No accepted case has been followed for ${durable.days} days yet.` : `${durable.numerator} of ${durable.denominator} accepted cases stayed accepted for ${durable.days} days.`}
+      {waiting.length > 0 && ` Not counted: ${waiting.join(', ')}.`}
+      {cost && (cost.per_resolution
+        ? ` Cost of one that did, with the others' cost included: ${Object.entries(cost.per_resolution).map(([asset, value]) => `${value} ${asset}`).join(', ')}.`
+        : ` Its cost is not shown, because ${NO_COST[cost.withheld ?? ''] ?? 'it is not known'}.`)}
+    </p>
+  );
+}
+
 function Gates({ card }: { card: Scorecard }) {
   const cost = card.cost_per_accepted_case;
   return (
@@ -47,6 +70,7 @@ function Gates({ card }: { card: Scorecard }) {
         {card.cross_tenant_actions} cross-tenant actions
         {cost ? ` · cost per accepted case ${Object.entries(cost).map(([a, v]) => `${v} ${a}`).join(', ')}` : ''}
       </p>
+      <Lasting card={card} />
     </div>
   );
 }

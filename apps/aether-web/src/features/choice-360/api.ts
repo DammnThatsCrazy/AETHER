@@ -6,6 +6,14 @@ const factSchema = z.object({ state: z.string(), options: z.array(z.string()), e
 
 export const FACTS = ['available', 'permitted', 'recommended', 'selected', 'attempted', 'replaced', 'fulfilled'] as const;
 
+/** How the first option came to be used. Null for a session, and absent from older case files. */
+const selectionSchema = z.object({
+  first: z.string().nullable(), basis: z.string(), actor: z.string().nullable(), default_owner: z.string().nullable(), reason: z.string().nullable(),
+  offers: z.record(z.string(), z.object({ offer: z.string(), version: z.string().nullable(), sponsored: z.boolean() })),
+  attempts: z.record(z.string(), z.number()),
+  switches: z.array(z.object({ from: z.string().nullable(), to: z.string().nullable(), reason: z.string().nullable() })),
+});
+
 const base = { decision_ref: z.string(), source: z.enum(['session', 'tracked_agent']) };
 
 export const explainedSchema = z.object({
@@ -20,7 +28,8 @@ export const explainedSchema = z.object({
     available: factSchema, permitted: factSchema, recommended: factSchema, selected: factSchema,
     attempted: factSchema, replaced: factSchema, fulfilled: factSchema,
   }),
-  free_choice: z.enum(['possible', 'not_shown']),
+  free_choice: z.enum(['shown', 'possible', 'not_shown']),
+  selection: selectionSchema.nullable().optional(),
   options: z.array(z.object({
     name: z.string(), known: z.enum(['observed', 'claimed']), result: z.string(), evidence: refs, replaced_by: z.string().optional(),
   })),

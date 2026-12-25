@@ -126,9 +126,40 @@ export function laterWords({ outcome: what, amount, currency }: ExplainedDecisio
   return amount ? `${currency ? `${currency} ` : ''}${amount} refunded` : 'Refunded, amount not recorded';
 }
 
-export const choiceWords = (decision: ExplainedDecision) => (decision.free_choice === 'possible'
-  ? 'More than one option was recorded as allowed, so the agent may have had a choice.'
-  : 'The record does not show that the agent had a free choice.');
+const CHOICES: Record<ExplainedDecision['free_choice'], string> = {
+  shown: 'The record shows that the agent had a free choice: the list of options is complete, and a check allowed more than one.',
+  possible: 'More than one option was recorded as allowed, so the agent may have had a choice.',
+  not_shown: 'The record does not show that the agent had a free choice.',
+};
+export const choiceWords = (decision: ExplainedDecision) => CHOICES[decision.free_choice];
+
+const OWNERS: Record<string, string> = {
+  host: "the default of the program that ran the agent", tenant: "your workspace's default", provider: "the provider's default", person: "a person's default",
+};
+const SELECTORS: Record<string, string> = {
+  host: 'The program that ran the agent selected it.', policy: 'A rule selected it.', person: 'A person selected it.',
+};
+function basisWords(basis: string, owner: string | null): string | null {
+  if (basis === 'discretionary') return 'The agent reported this as its own choice.';
+  if (basis === 'forced') return 'It was required, so it was not a choice of the agent.';
+  if (basis === 'default') return `It was ${say(OWNERS, owner ?? '') || 'a default'}, so it was not a choice of the agent.`;
+  if (basis === 'only_eligible') return 'It was the only option that a check allowed.';
+  return basis === 'fallback' ? 'It was used because something else had not worked.' : null;
+}
+
+/** How the first option came to be used, what was tried again or replaced, and which offers were paid for. */
+export function selectionWords({ selection }: ExplainedDecision): readonly string[] {
+  if (!selection) return [];
+  const { first, basis, actor, default_owner: owner, attempts, switches, offers } = selection;
+  const how = basisWords(basis, owner);
+  return [
+    ...(first && how ? [`${first} was used first. ${how}`] : []),
+    ...(first && actor ? [SELECTORS[actor]].flatMap(words => words ?? []) : []),
+    ...Object.entries(attempts).filter(([, tries]) => tries > 1).map(([name, tries]) => `${name} was tried ${tries} times.`),
+    ...switches.map(({ from, to, reason }) => `${from ?? 'An option'} was replaced by ${to ?? 'another option'}: ${reasonFor(reason)}.`),
+    ...Object.entries(offers).filter(([, offer]) => offer.sponsored).map(([name]) => `${name} was shown as a paid offer.`),
+  ];
+}
 
 const lastTried = (decision: ExplainedDecision) => decision.facts.selected.options.at(-1);
 

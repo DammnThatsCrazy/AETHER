@@ -1,0 +1,133 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { queryCache } from '@aether/ui';
+import { AgentPatterns, patternsOf } from '.';
+
+const base = { window: { start: '2026-12-01T00:00:00Z', end: '2026-12-31T00:00:00Z' }, source_truncated: false, trust: 'reported_not_verified' };
+const rate = (numerator: number, denominator: number | null, more = {}) => ({
+  numerator, denominator, withheld: null, rate: denominator ? numerator / denominator : null, excluded: {}, ...more,
+});
+const ANSWERS: Record<string, object> = {
+  selection: {
+    ...base, scope: 'observed_records_only', option: 'relay', decisions: 12, options: ['relay', 'sendwell'], bases: { discretionary: 8, default: 4 },
+    coverage: rate(3, null, { withheld: 'no_independent_log' }), selection: rate(3, 6, { excluded: { default: 4, basis_not_recorded: 2 } }),
+    substitution: rate(1, 3, { reasons: { failed: 1 }, replaced_by: { sendwell: 1 }, recovered: 1 }), fulfilled: 2,
+  },
+  instructions: {
+    ...base, instructions_total: 1, unlinked: 4, repeat: rate(1, 2, { days: 30, excluded: { follow_up_not_over: 1 } }),
+    instructions: [{ name: 'weekly-refunds', state: 'paused', versions: ['1'], triggers: 10, runs: 11, grants: { applied: 9, not_in_force: 2 }, after_stop: 2,
+      first: '2026-12-10T10:00:00Z', last: '2026-12-19T10:00:00Z',
+      list: [{ agent: 'bot', run: 'r9', at: '2026-12-19T10:00:00Z', task: 't9', version: '1', grant: 'not_in_force', end: 'finished', after_stop: true }] }],
+  },
+  corrections: {
+    ...base, sources_total: 1, not_named: 1, sources: [{ source: 'price-list', agents: 3, agents_on_old: ['a'], agents_on_old_total: 1,
+      reach: rate(0, 0, { rate: null, withheld: 'no_task_qualifies', excluded: { no_follow_up: 1 } }),
+      versions: [{ version: '1', used: 1, retrieved: 2, available: 3, first_seen: '2026-12-10T10:00:00Z', superseded_by: '2', superseded_at: '2026-12-12T10:00:00Z', used_after: 1,
+        list: [{ agent: 'a', task: 't-a', run: 'run-a', at: '2026-12-10T10:00:00Z', level: 'used', decision_ref: null }] }] }],
+  },
+  dependencies: {
+    ...base, dependencies_total: 1, ends: [], tasks: { all: 11, known: 10, unknown: 1 },
+    dependencies: [{ kind: 'provider', name: 'relay', version: '2', agents: 10, ends: {}, share: rate(10, 10),
+      paths: [{ from: 'w1', to: 'w2', state: 'both_sides', evidence: ['hand'] }], paths_total: 1 }],
+  },
+  commitments: {
+    ...base, commitments_total: 1, commitments: [{ name: 'job-1', first: '2026-12-10T10:00:00Z', last: '2026-12-15T10:00:00Z', bids: 2, revised: 1,
+      accepted_offer: { offer: 'south', version: '2' }, conflict: false, delivery: { state: 'claimed', at: null, evidence: [] },
+      acceptance: { state: 'not_recorded', at: null, evidence: [] }, dispute: { state: 'open', at: null, evidence: [] },
+      settlement: { state: 'claimed', at: null, evidence: [] }, roles: { creator: 'not_recorded', worker: 'recorded', signer: 'not_recorded', payer: 'recorded', beneficiary: 'not_recorded' } }],
+  },
+};
+
+let reply: (about: string) => Response;
+let asked: URL[];
+const server = setupServer(http.get('http://localhost:8000/v1/choice360/patterns/:about', ({ request, params }) => {
+  asked.push(new URL(request.url));
+  return reply(String(params.about));
+}));
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterAll(() => server.close());
+beforeEach(() => {
+  asked = [];
+  queryCache.clear();
+  reply = about => HttpResponse.json(ANSWERS[about]!);
+});
+
+const open = (path: string) => render(<MemoryRouter initialEntries={[path]}><AgentPatterns /></MemoryRouter>);
+const table = async (name: string) => within(await screen.findByRole('table', { name }));
+
+describe('agent patterns', () => {
+  it('shows each rate with its count and what was left out, and says why one is withheld', async () => {
+    open(patternsOf('selection', { option: 'relay' }));
+    const rows = (await table('How relay was used')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('3 of 6');
+    expect(rows[1]).toHaveTextContent('50%');
+    expect(rows[1]).toHaveTextContent('4 used by default');
+    expect(rows[2]).toHaveTextContent('1 of 3');
+    expect(screen.getByText(/Aether has no list from the agents themselves to compare with/)).toBeInTheDocument();
+    expect(asked[0]!.searchParams.get('option')).toBe('relay');
+  });
+
+  it('asks about another option when one is picked', async () => {
+    open(patternsOf('selection', { option: 'relay' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Option'), 'sendwell');
+    await waitFor(() => expect(asked.at(-1)!.searchParams.get('option')).toBe('sendwell'));
+  });
+
+  it('keeps triggers apart from instructions and shows runs without a permission', async () => {
+    open(patternsOf('instructions'));
+    const row = (await table('Standing instructions')).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent('weekly-refunds');
+    expect(row).toHaveTextContent('Paused');
+    expect(row).toHaveTextContent('2 runs began after that');
+    expect(row).toHaveTextContent('9 with a permission in force');
+    expect(row).toHaveTextContent('2 with a permission that was not in force');
+    expect(screen.getByText(/4 runs name no instruction/)).toBeInTheDocument();
+    expect(screen.getByText(/1 of 2/)).toBeInTheDocument();
+  });
+
+  it('tells use, reading and access apart and never says that a correction was learned', async () => {
+    const { container } = open(patternsOf('corrections'));
+    const row = (await table('Versions of price-list')).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent('Replaced by 2');
+    expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(expect.arrayContaining(['1', '2', '3']));
+    expect(screen.getByText(/1 source is not listed/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/learn/i);
+  });
+
+  it('shows a shared cause and only the evidenced path', async () => {
+    open(patternsOf('dependencies'));
+    const row = (await table('What tasks shared')).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent('10 of 10');
+    expect(row).toHaveTextContent('w1 to w2, on both records');
+    expect(screen.getByText(/1 task names nothing that it used/)).toBeInTheDocument();
+  });
+
+  it('keeps delivery, acceptance, dispute and payment apart', async () => {
+    open(patternsOf('commitments'));
+    const row = (await table('Outside commitments')).getAllByRole('row')[1]!;
+    expect(row).toHaveTextContent('south, version 2');
+    expect(row).toHaveTextContent('Claimed');
+    expect(row).toHaveTextContent('Open');
+    expect(row).toHaveTextContent('Not recorded');
+  });
+
+  it('says so when this account may not see it, and when nothing is recorded', async () => {
+    reply = () => HttpResponse.json({}, { status: 403 });
+    const { unmount } = open(patternsOf('commitments'));
+    expect(await screen.findByText('Nothing here for this account')).toBeInTheDocument();
+    unmount();
+    queryCache.clear();
+    reply = () => HttpResponse.json({ ...base, commitments: [], commitments_total: 0 });
+    open(patternsOf('commitments'));
+    expect(await screen.findByText('Nothing recorded in this period')).toBeInTheDocument();
+  });
+
+  it('marks the reading that is open, and falls back to the first for an unknown one', async () => {
+    open('/explore?view=choices&about=nonsense');
+    expect(await screen.findByRole('link', { name: 'Selection' })).toHaveAttribute('aria-current', 'page');
+  });
+});
