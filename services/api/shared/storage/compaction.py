@@ -52,6 +52,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
+from shared.privacy.named_people import event_names_sql, named_people
 from shared.storage.descriptor import StorageDescriptor
 from shared.storage.manager import StorageManager
 
@@ -221,20 +222,22 @@ class BronzeRowStore:
     async def rows_for_subject(
         self, tenant_id: str, subject_ref: str, limit: int = 10_000,
     ) -> list[dict]:
-        """Rows belonging to a data subject (user / anonymous / entity match)."""
+        """Rows belonging to a data subject (user / anonymous / entity match), or whose event names them."""
         pool = await self._pool()
         if pool is None:
             return [
                 dict(r) for r in self._memory().values()
                 if r.get("tenant_id") == tenant_id
                 and not r.get("tombstoned")
-                and any(r.get(f) == subject_ref for f in SUBJECT_FIELDS if r.get(f))
+                and (any(r.get(f) == subject_ref for f in SUBJECT_FIELDS if r.get(f))
+                     or subject_ref in named_people(_payload_dict(r.get("payload"))))
             ][:limit]
         records = await pool.fetch(
             f"""
             SELECT data FROM {self.table}
             WHERE tenant_id = $1
-              AND (user_id = $2 OR anonymous_id = $2 OR entity_id = $2)
+              AND (user_id = $2 OR anonymous_id = $2 OR entity_id = $2
+                   OR {event_names_sql('payload', 'ARRAY[$2::text]')})
               AND COALESCE(data->>'tombstoned', 'false') <> 'true'
             LIMIT $3
             """,

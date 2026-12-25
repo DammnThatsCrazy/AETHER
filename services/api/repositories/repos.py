@@ -30,6 +30,7 @@ from shared.graph.graph import (
     Edge, EdgeType, GraphClient, Vertex, VertexType, tenant_of, user_vertex_id,
 )
 from shared.logger.logger import get_logger
+from shared.privacy.named_people import named_in_properties, properties_name_sql
 from shared.temporal.instant import coerce_utc_lenient
 from shared.freshness.source_watermarks import advances_watermark
 
@@ -1994,7 +1995,7 @@ class AnalyticsRepository:
         Hard-deletes (the tenant-erasure semantics for these tables) every
         ``events`` row in ``tenant_id`` whose ``user_id`` equals ``user_id`` or,
         when the request carries it, whose ``anonymous_id`` equals
-        ``anonymous_id``, and every analytics ``sessions`` rollup attributed to
+        ``anonymous_id``, or whose properties name the subject, and every analytics ``sessions`` rollup attributed to
         either identity (following the semantic plane's precedent: a row the
         subject is part of is deleted, not partially kept). A session rollup
         that is attributed to ANOTHER identity but counted some of the
@@ -2022,11 +2023,12 @@ class AnalyticsRepository:
         events_table = self._events.table_name
         sessions_table = self._sessions.table_name
         subject_predicate = "(data->>'user_id' = $2 OR data->>'anonymous_id' = $3)"
+        named = properties_name_sql("data->'properties'", "ARRAY[$2::text]")
         async with pool.acquire() as conn:
             async with conn.transaction():
                 erased = await conn.fetch(
                     f"""DELETE FROM {events_table}
-                        WHERE tenant_id = $1 AND {subject_predicate}
+                        WHERE tenant_id = $1 AND ({subject_predicate} OR {named})
                         RETURNING data->>'session_id' AS session_id""",
                     tenant_id, user_id, anonymous_id,
                 )
@@ -2091,6 +2093,7 @@ class AnalyticsRepository:
             return bool(
                 (user_id and row.get("user_id") == user_id)
                 or (anonymous_id and row.get("anonymous_id") == anonymous_id)
+                or user_id in named_in_properties(row.get("properties"))
             )
 
         events = self._events._store

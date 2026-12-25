@@ -422,6 +422,7 @@ async def analytics_event_recorder(event: Event) -> None:
     # skip it when an erasure DSR submitted at/after its receipt covers it.
     # A lookup failure raises, so the message is retried rather than recorded.
     from governance.consent.erasure_fence import erasure_fences_event
+    from shared.privacy.named_people import named_people
 
     if await erasure_fences_event(
         tenant_id,
@@ -430,6 +431,7 @@ async def analytics_event_recorder(event: Event) -> None:
         # A replayed event is judged by its original receipt time (PC-06).
         received_at=(payload.get("original_received_at")
                      or record.get("received_at") or record.get("occurred_at")),
+        named=named_people(payload),
     ):
         metrics.increment("analytics_events_skipped_total", labels={"reason": "erased_subject"})
         return
