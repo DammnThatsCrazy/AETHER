@@ -64,7 +64,8 @@ Usage:
   aether attribution conversions CAMPAIGN_ID [--model M] [--start D] [--end D] [--limit N] [--cursor C] [--json]
   aether attribution graph CAMPAIGN_ID [--conversion ID] [--model M] [--start D] [--end D]
                            [--layers H2H,H2A,A2H,A2A] [--depth N] [--max-nodes N] [--max-edges N]
-                           [--cursor C] [--json]
+                           [--roles human,agent] [--channels A,B] [--payment-states S] [--min-confidence 0-1]
+                           [--focus EVENT|LINK|campaign:ID] [--cursor C] [--json]
   aether attribution coverage CAMPAIGN_ID [--model M] [--start D] [--end D] [--json]
   aether trading activity ENTITY_ID [--json]
   aether trading agent AGENT_ID [--json]
@@ -589,10 +590,12 @@ async function main() {
       conversions: { id: 'attribution.conversions', positionals: 3,
         flags: ['model', 'start', 'end', 'limit', 'cursor'] },
       graph: { id: 'attribution.campaign_graph', positionals: 3,
-        flags: ['conversion', 'model', 'start', 'end', 'layers', 'depth', 'max-nodes', 'max-edges', 'cursor'] },
+        flags: ['conversion', 'model', 'start', 'end', 'layers', 'depth', 'max-nodes', 'max-edges', 'cursor',
+          'roles', 'channels', 'payment-states', 'min-confidence', 'focus'] },
       coverage: { id: 'attribution.coverage', positionals: 3, flags: ['model', 'start', 'end'] },
     };
-    const NUMERIC = new Set(['limit', 'depth', 'max-nodes', 'max-edges']);
+    const NUMERIC = new Set(['limit', 'depth', 'max-nodes', 'max-edges', 'min-confidence']);
+    const LISTS = new Set(['layers', 'roles', 'channels', 'payment-states']);
     if (READS[command]) {
       const spec = READS[command];
       if (positionals.length !== spec.positionals || optionKeys.some((k) => !spec.flags.includes(k))
@@ -602,7 +605,7 @@ async function main() {
       if (command === 'explain') input.conversion_id = positionals[3];
       for (const key of optionKeys) {
         const field = key === 'conversion' ? 'conversion_id' : key.replace('-', '_');
-        if (key === 'layers') input.layers = options.layers.split(',').map((layer) => layer.trim());
+        if (LISTS.has(key)) input[field] = options[key].split(',').map((one) => one.trim());
         else input[field] = NUMERIC.has(key) ? Number(options[key]) : options[key];
       }
     } else if (command === 'timeline') {

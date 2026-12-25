@@ -772,7 +772,7 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
       )}
 
       {attributionCampaign && (
-        <AttributionGraphPanel campaignId={attributionCampaign} conversionId={attributionConversion} />
+        <AttributionGraphPanel campaignId={attributionCampaign} conversionId={attributionConversion} workspace={tenantId} />
       )}
 
       {/* Toolbar */}

@@ -202,7 +202,7 @@ describe('Campaign 360', () => {
       expect(within(panel).getByText(/declared, not proof/i)).toBeInTheDocument();
       expect(within(panel).getByText(/conversion changed after its attribution run/)).toBeInTheDocument();
       expect(within(panel).getByRole('link', { name: 'Open in graph' }))
-        .toHaveAttribute('href', '/graph?overlay=campaign&campaign=c1&conversion=conv-1');
+        .toHaveAttribute('href', '/graph?overlay=campaign&campaign=c1&conversion=conv-1&attribution_model=last_touch');
       vi.unstubAllEnvs();
     });
 

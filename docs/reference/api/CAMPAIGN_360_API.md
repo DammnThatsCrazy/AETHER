@@ -510,7 +510,11 @@ in four directed layers: `H2H`, `H2A`, `A2H`, `A2A`.
 | `max_nodes` / `max_edges` | integer | 200 / 600 | **500 / 1500** | Page size |
 | `relationship_layers` | array | all four | — | Subset of `H2H`, `H2A`, `A2H`, `A2A` |
 | `time_range` | object | — | — | Keeps edges whose `valid_from` is inside the window; a date-only `end` includes that day, as on the list and coverage routes; an unparseable value is `400` |
-| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot |
+| `actor_roles` | array | both | — | `human`, `agent`: a link with an actor of another kind is left out |
+| `channels` / `payment_states` | array | any | 20 | Keeps links that state one of these values |
+| `min_confidence` | number | any | 1 | Keeps links at least this sure. Credits and subject links are ledger records and always stay |
+| `focus` | string | — | — | Explain one event (a node ID), one link (`e_…`) or `campaign:{id}` |
+| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot, not to `focus` |
 
 The response carries `view`, `state`, `nodes`, `edges`, `credits` (the same
 credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`
@@ -540,6 +544,21 @@ stale. Every page carries at least one edge, even when that edge needs more
 nodes than `max_nodes`. A token minted for
 different filters or rights is `403 ATTRIBUTION_CURSOR_DENIED`; a token whose
 data changed underneath it is `409 ATTRIBUTION_CURSOR_STALE`.
+
+Every link states its `channel`, `payment_state` and `confidence`, or `null` when
+it does not say. A link that does not say what a filter asks for is left out and
+counted in the gap `filter_not_stated`. `conversion` carries the conversion's
+state and its money after refunds. Filters and `focus` choose what is shown; they
+never change the `snapshot`, the credits or the money.
+
+`focus` in the response has `kind` (`node`, `edge`, `campaign` or `missing`), the
+links it mentions (`edges`), its own links in time order (`timeline`, undated
+last), every shortest way from the conversion (`paths`, at most 25, then
+`more_paths`), every link that points to it (`parents`, with `on_path`), its
+`evidence`, the 360 that owns it (`owner`) and `stops`: where the view ends and
+why (`depth`, `walk_ceiling` or `no_record`). A node that was reached but not
+followed carries the same reason in `stopped`; what lies beyond it is not known
+to be nothing.
 
 ---
 

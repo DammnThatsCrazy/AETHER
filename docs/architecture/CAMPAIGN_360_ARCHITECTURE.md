@@ -315,6 +315,11 @@ and walks its merged chain. A conversion is `proven` only when that chain
 reaches an agent-runtime or tool-bridge observation; time-window candidates
 are shown and never counted, and a task's principal is declared, not proof.
 
+`attribution_focus.py` filters the walked links and explains one event of the view
+(its order, its ways from the conversion, its other possible sources and where the
+view stops) from the same snapshot, so no filter or selection changes a count of
+the run or an amount.
+
 The opt-in `attribution_v1` graph view (`attribution_graph.py`) seeds from the
 conversion, its credited touchpoints and the proof chain's action records,
 walks up to three hops through tenant-visible edges, and classifies each edge
@@ -383,7 +388,9 @@ Audit events are emitted for:
   marked, the unattributed share, the agent proof and gaps. The selected
   conversion is kept in `?conversion=`, so Access Kit deep links open it
   directly. The graph page's campaign overlay renders the `attribution_v1`
-  view as a layered edge list (`attribution-graph-panel.tsx`).
+  view (`attribution-graph-panel.tsx`): a drawing, a table and a timeline of one
+  answer, filters, two links side by side, and one event explained. All of it is
+  in the page address, with the names that Access Kit links use.
 
 ### Cross-feature integration
 

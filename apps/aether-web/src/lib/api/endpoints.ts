@@ -984,7 +984,7 @@ export const api = {
     attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
       restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/coverage${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
-    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string }) =>
+    attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string; time_range?: { start?: string; end?: string }; actor_roles?: string[]; channels?: string[]; payment_states?: string[]; min_confidence?: number; focus?: string }) =>
       restClient.post(`/v1/campaigns/${encodeURIComponent(campaignId)}/graph`, wrap(unknownSchema), { view: 'attribution_v1', ...body }).then(r => r.data),
 
     // ── Campaign 360 Exploration ──────────────────────────────────────────────

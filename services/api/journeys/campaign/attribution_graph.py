@@ -16,7 +16,7 @@ paged by offset, so a resumed page neither skips nor repeats an edge. The
 cursor is bound to the tenant, the caller's rights, the filters and the data
 snapshot, which includes the walked edges (see ``attribution_cursor``). Every
 page carries at least one edge, even when one edge needs more nodes than
-``max_nodes``.
+``max_nodes``. ``attribution_focus`` filters the walked links and explains one event.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ from typing import Any, Iterable, Mapping, Optional
 
 from actions.agent_correlation.projection import action_record_id
 from journeys.campaign import attribution_cursor as cursors
+from journeys.campaign.attribution_focus import filtered, focus_on, stated
+from journeys.campaign.attribution_focus import validated as validated_filters
 from journeys.campaign.attribution_reader import attribution_boundary
 from shared.graph.edge_meaning import counts_as, meaning_of
 from shared.graph.graph import tenant_of
@@ -97,6 +99,7 @@ def _validated(request: Mapping[str, Any]) -> dict[str, Any]:
         "depth": depth, "max_nodes": max_nodes, "max_edges": max_edges,
         "layers": sorted(set(layers)), "start": start, "end": end,
         "conversion_id": request.get("conversion_id"), "model": request.get("model"),
+        **validated_filters(request),
     }
 
 
@@ -123,14 +126,16 @@ async def build_graph(
     credits_out: list[dict[str, Any]] = []
     snapshot_ids: list[str] = []
     seed_limited = False
+    conversion: Optional[dict[str, Any]] = None
+    conversion_node: Optional[str] = None
 
     if q["conversion_id"]:
         explained = await reader.explain_conversion(tenant_id, campaign_id, str(q["conversion_id"]), model=q["model"])
         if explained["state"] != "available":
             return _withheld(explained["reason"], now)
         conversion_node = f"conversion:{q['conversion_id']}"
-        nodes[conversion_node] = {"id": conversion_node, "type": "Conversion", "actor_kind": None, "virtual": True}
-        credits_out = explained["credits"]
+        nodes[conversion_node] = {"id": conversion_node, "type": "Conversion", "actor_kind": None, "virtual": True, "stopped": None}
+        credits_out, conversion = explained["credits"], explained["conversion"]
         snapshot_ids.append(explained["snapshot"])
         for credit in credits_out:
             touchpoint = credit.get("touchpoint_id")
@@ -141,7 +146,8 @@ async def build_graph(
             edges[edge_id] = {
                 "id": edge_id, "source": conversion_node, "target": touchpoint, "type": "ATTRIBUTION_CREDIT",
                 "layer": None, "counted": False, "evidence": [credit["credit_id"]], "valid_from": None,
-                "weight": credit["weight"], "campaign_id": credit["campaign_id"],
+                "weight": credit["weight"], "campaign_id": credit["campaign_id"], "confidence": None,
+                "channel": credit["channel"], "payment_state": conversion["state"],
             }
         proof = explained.get("proof") or {}
         chain = proof.get("chain") or {}
@@ -187,6 +193,7 @@ async def build_graph(
 
     # The walked edges are part of the data: a graph that changes between
     # pages makes the cursor stale instead of skipping or repeating edges.
+    # Filters come after it: they choose what is shown of one snapshot.
     snapshot = cursors.snapshot_digest(snapshot_ids + sorted(edges))
     bound = cursors.binding(
         tenant_id=tenant_id, rights=rights, snapshot=snapshot,
@@ -197,7 +204,13 @@ async def build_graph(
     if request.get("continuation_token"):
         offset = int(cursors.decode(str(request["continuation_token"]), bound))
 
-    ordered = sorted(edges.values(), key=lambda e: (e["type"], e["id"]))
+    shown, silent = filtered(edges.values(), nodes, q)
+    if silent:
+        gaps.append({"code": "filter_not_stated",
+                     "detail": f"{silent} link(s) do not say what the filter asks for and are not shown"})
+    if len(shown) < len(edges):
+        nodes = {i: nodes[i] for i in {end for e in shown for end in (e["source"], e["target"])}}
+    ordered = sorted(shown, key=lambda e: (e["type"], e["id"]))
     page = ordered[offset:offset + q["max_edges"]]
     reason = "max_edges" if offset + q["max_edges"] < len(ordered) else None
     page_nodes = _page_nodes(page, nodes)
@@ -231,6 +244,8 @@ async def build_graph(
         "nodes": page_nodes,
         "edges": page,
         "credits": credits_out,
+        "conversion": conversion,
+        "focus": focus_on(str(request["focus"]), ordered, nodes, credits_out, conversion_node) if request.get("focus") else None,
         "gaps": gaps,
         "layer_counts": layer_counts,
         "counting": COUNTING,
@@ -272,9 +287,10 @@ def _link_touchpoints(credited: list[str], rows: Mapping[str, Optional[Mapping[s
     for touchpoint in credited:
         row = rows.get(touchpoint)
         if touchpoint not in nodes:
-            nodes[touchpoint] = {"id": touchpoint, "type": "Touchpoint", "actor_kind": None, "virtual": True}
+            nodes[touchpoint] = {"id": touchpoint, "type": "Touchpoint", "actor_kind": None, "virtual": True, "stopped": None}
             if row is None:
                 unresolved += 1
+                nodes[touchpoint]["stopped"] = "no_record"
         occurred = coerce_utc_lenient((row or {}).get("occurred_at"))
         valid_text = occurred.isoformat() if occurred else None
         for anchor in _anchors(row):
@@ -284,6 +300,7 @@ def _link_touchpoints(credited: list[str], rows: Mapping[str, Optional[Mapping[s
             edges.setdefault(edge_id, {
                 "id": edge_id, "source": touchpoint, "target": anchor, "type": "TOUCHPOINT_SUBJECT",
                 "layer": None, "counted": False, "evidence": [touchpoint], "valid_from": valid_text,
+                "channel": (row or {}).get("channel"), "payment_state": None, "confidence": None,
             })
     if unresolved:
         gaps.append({"code": "touchpoint_unresolved",
@@ -305,7 +322,8 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
         if vertex is None:
             return None
         nodes[vertex_id] = {"id": vertex_id, "type": vertex.vertex_type,
-                            "actor_kind": _actor_kind(vertex.vertex_type, vertex.properties), "virtual": False}
+                            "actor_kind": _actor_kind(vertex.vertex_type, vertex.properties), "virtual": False,
+                            "stopped": None}
         return nodes[vertex_id]
 
     visited: set[str] = set()
@@ -355,12 +373,18 @@ async def _walk(graph_client: Any, tenant_id: str, seeds: list[str], q: Mapping[
                     "type": edge.edge_type, "layer": contact or layer.value,
                     "counted": contact is not None,
                     "evidence": _edge_evidence(edge.properties),
-                    "valid_from": valid_text,
+                    "valid_from": valid_text, **stated(edge.properties),
                 }
             if len(edges) >= WALK_CEILING:
+                for node in nodes.values():
+                    if node["id"] not in visited and not node["virtual"]:
+                        node["stopped"] = "walk_ceiling"
                 gaps.append({"code": "walk_ceiling", "detail": f"the walk stopped at {WALK_CEILING} edges"})
                 return
             queue.append((other, depth + 1))
+    for node in nodes.values():
+        if node["id"] not in visited and not node["virtual"]:
+            node["stopped"] = "depth"
     if unknown_types:
         gaps.append({"code": "unclassified_edge_types", "detail": ", ".join(sorted(unknown_types))})
 
@@ -388,7 +412,7 @@ def _edge_evidence(properties: dict[str, Any]) -> list[str]:
 def _withheld(reason: Optional[str], now: datetime) -> dict[str, Any]:
     return {
         "view": "attribution_v1", "state": "unavailable", "reason": reason,
-        "nodes": [], "edges": [], "credits": [], "gaps": [], "layer_counts": {}, "counting": COUNTING, "actor_counts": {},
+        "nodes": [], "edges": [], "credits": [], "conversion": None, "focus": None, "gaps": [], "layer_counts": {}, "counting": COUNTING, "actor_counts": {},
         "as_of": now.isoformat(), "snapshot": None, "truncated": False, "truncation_reason": None,
         "continuation_token": None,
     }

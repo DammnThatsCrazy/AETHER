@@ -858,6 +858,48 @@ export const AGENT_CATALOG = {
             "minimum": 1,
             "maximum": 1500
           },
+          "roles": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "human",
+                "agent"
+              ]
+            }
+          },
+          "channels": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "payment_states": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "min_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "focus": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
           "cursor": {
             "type": "string",
             "minLength": 1,
@@ -2687,7 +2729,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "attribution.campaign_graph",
-      "description": "Read the four-layer attribution graph (H2H, H2A, A2H, A2A) around a conversion or a campaign's credited touchpoints, bounded by depth, nodes and edges, with a resumable cursor. Excluded edges are shown but not counted.",
+      "description": "Read the four-layer attribution graph (H2H, H2A, A2H, A2A) around a conversion or a campaign's credited touchpoints, bounded by depth, nodes and edges, with a resumable cursor. With focus, also explain one event, one link or campaign:<id>: its links in order, every path from the conversion, every other possible source and where the view stops. Excluded edges are shown but not counted.",
       "operation": "query",
       "required_server_permission": "campaign:read",
       "api": "POST /v1/campaigns/{campaign_id}/graph",

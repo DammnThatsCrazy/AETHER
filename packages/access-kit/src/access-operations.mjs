@@ -651,7 +651,7 @@ const definitions = [
   },
   {
     id: 'attribution.campaign_graph',
-    description: 'Read the four-layer attribution graph (H2H, H2A, A2H, A2A) around a conversion or a campaign\'s credited touchpoints, bounded by depth, nodes and edges, with a resumable cursor. Excluded edges are shown but not counted.',
+    description: 'Read the four-layer attribution graph (H2H, H2A, A2H, A2A) around a conversion or a campaign\'s credited touchpoints, bounded by depth, nodes and edges, with a resumable cursor. With focus, also explain one event, one link or campaign:<id>: its links in order, every path from the conversion, every other possible source and where the view stops. Excluded edges are shown but not counted.',
     api: 'POST /v1/campaigns/{campaign_id}/graph',
     owner: 'campaign',
     required_server_permission: 'campaign:read',

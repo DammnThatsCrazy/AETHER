@@ -200,12 +200,13 @@ describe('GraphPage — path API integration', () => {
     const panel = await screen.findByTestId('attribution-graph-panel');
     expect(await within(panel).findByText('INTERACTS_WITH')).toBeInTheDocument();
     expect(within(panel).getByText(/H2A: 1/)).toBeInTheDocument();
-    expect(within(panel).getByText(/not counted/)).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: /INTERACTS_WITH/ }));
+    expect(within(panel).getAllByText(/not counted/)[0]).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'INTERACTS_WITH' }));
     const detail = within(panel).getByTestId('attribution-edge-detail');
-    expect(detail).toHaveTextContent('ev-9');
-    expect(detail).toHaveTextContent('2026-11-05T09:00:00+00:00');
-    expect(detail).toHaveTextContent('user-1');
+    // The event is explained by the server, from the same question.
+    const { api } = await import('@aether-app/lib/api/endpoints');
+    await waitFor(() => expect(vi.mocked(api.campaigns.attributionGraph).mock.calls.at(-1)?.[1]).toMatchObject({ conversion_id: 'conv-1', focus: 'e_int' }));
+    expect(detail).toHaveTextContent('e_int');
     vi.unstubAllEnvs();
   });
 
@@ -215,10 +216,10 @@ describe('GraphPage — path API integration', () => {
     const graph = vi.mocked(api.campaigns.attributionGraph);
     const base = await graph.getMockImplementation()?.('c1', {});
     graph.mockResolvedValue({ ...(base as object), truncated: true, continuation_token: 'tok-conv-1' } as never);
-    const { rerender } = render(<AttributionGraphPanel campaignId="c9" conversionId="conv-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    const { rerender } = render(<MemoryRouter><AttributionGraphPanel campaignId="c9" conversionId="conv-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more links' }));
     await waitFor(() => expect(graph.mock.calls.at(-1)?.[1]).toMatchObject({ continuation_token: 'tok-conv-1' }));
-    rerender(<AttributionGraphPanel campaignId="c9" conversionId="conv-2" />);
+    rerender(<MemoryRouter><AttributionGraphPanel campaignId="c9" conversionId="conv-2" /></MemoryRouter>);
     await waitFor(() => expect(graph.mock.calls.at(-1)?.[1]).toMatchObject({ conversion_id: 'conv-2' }));
     expect(graph.mock.calls.at(-1)?.[1]).not.toHaveProperty('continuation_token');
   });
