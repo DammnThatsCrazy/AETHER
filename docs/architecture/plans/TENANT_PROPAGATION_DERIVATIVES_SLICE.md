@@ -43,6 +43,7 @@ produces is written back as canonical truth.
 | Seed | The earliest adopter in a tenant/instrument/side group within the run window. |
 | Propagation path | An ordered chain of adopters where each hop is backed by an exposure that precedes the later adoption and falls inside the window. Each hop is an observed fact. The path also carries the governed influence coverage from `decompose_influence_propagation`, and `certified_depth` is the longest prefix whose predicates the registry allows to carry influence (`PROPAGATION_ELIGIBLE` / `PATH_COMPOSABLE`). In-app exposures have no graph edge, so their paths carry no influence coverage. |
 | Diffusion episode | All adoptions of one tenant/instrument/side group within the run window, with their paths. Episodes reference the existing `EpisodeRecord` vocabulary; no new episode store. |
+| Possible sources | Every earlier adopter each one could have observed, in `exposed_by`: nearest first, at most 10, with the full count and the one the path follows. It says whom they could have seen, never whom they followed. |
 | Propagation radius | The maximum observed hop depth from a root inside an episode; `certified_radius` is the maximum certified depth. Breadth, reach, velocity, lag, and repeated exposure are reported separately, never folded into one score. When no exposure in the window touches an adopter, radius is unknown (`null`), not zero. |
 
 ## Classification and claim types

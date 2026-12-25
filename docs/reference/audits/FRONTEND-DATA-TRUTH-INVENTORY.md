@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:caf442b2d457c5c20658dfa494b20fd23235fe13fa7b412ef306f5ae95f1028b"
+  "apps/aether-web/": "sha256:98c04254c9b1996d2fbf684737cbc0b3648ede3cbfb249af008841b453b36dab"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:de3b403342ccb428d7996595761e5fd40472fef9f57fa1b8f0c6f2c5d4e60870"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -170,7 +170,8 @@ says that nobody knows whether another option would have worked.
 
 Agent patterns (`features/agent-patterns/`, `/explore?view=choices`) reads
 `/v1/choice360/patterns/{about}`. Every count, rate and reason for withholding one is the
-server's. The client puts them in words and says why a rate is withheld.
+server's. The client puts them in words and says why a rate is withheld. `used` finds a
+provider, model or rule on the server, and each row lists its 20 newest tasks.
 
 The agent city page (`features/agent-city/`, `/agent-city`) reads `/v1/agent-city`:
 seeded, made-up facts, labeled so by the server (`synthetic: true`) and on the page. The
