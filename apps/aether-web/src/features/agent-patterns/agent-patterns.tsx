@@ -21,8 +21,8 @@ const FILTERS: Record<About, readonly string[]> = {
   selection: ['option', 'agent', 'from', 'to'], instructions: ['from', 'to'], corrections: ['from', 'to'], dependencies: ['used', 'from', 'to'], commitments: ['from', 'to'],
 };
 const EMPTY: Record<About, (data: never) => boolean> = {
-  selection: (data: Answers['selection']) => !data.decisions, instructions: (data: Answers['instructions']) => !data.instructions.length && !data.unlinked,
-  corrections: (data: Answers['corrections']) => !data.sources.length && !data.not_named, dependencies: (data: Answers['dependencies']) => !data.tasks.all,
+  selection: (data: Answers['selection']) => !data.decisions, instructions: (data: Answers['instructions']) => !data.instructions.length && !data.unlinked && !data.began_earlier,
+  corrections: (data: Answers['corrections']) => !data.sources.length && !data.not_named, dependencies: (data: Answers['dependencies']) => !data.tasks.all && !data.tasks.began_earlier,
   commitments: (data: Answers['commitments']) => !data.commitments.length,
 };
 
@@ -60,6 +60,11 @@ function When({ at }: { readonly at: string }) {
 }
 const Quiet = ({ children }: { readonly children: ReactNode }) => <span className="block text-text-secondary">{children}</span>;
 const Narrow = ({ children }: { readonly children: ReactNode }) => <span className="block text-text-secondary sm:hidden">{children}</span>;
+
+/** Work of before the period that went on in it. It is not new here, so it is not counted. */
+function Older({ count, what }: { readonly count: number; readonly what: string }) {
+  return count ? <> {plural(count, `${what} that began before the period is`, `${what}s that began before the period are`)} not counted.</> : null;
+}
 
 /** A rate with what it was counted from. Without one, why it is withheld. */
 function Share({ of }: { readonly of: Rate }) {
@@ -187,7 +192,7 @@ function Instructions({ data }: { readonly data: Answers['instructions'] }) {
         />
       )}
       {data.instructions_total > data.instructions.length && <p className="text-text-secondary">{data.instructions_total - data.instructions.length} more are not listed.</p>}
-      <p className="text-text-secondary">{plural(data.unlinked, 'run names', 'runs name')} no instruction. Aether does not guess one.</p>
+      <p className="text-text-secondary">{plural(data.unlinked, 'run names', 'runs name')} no instruction. Aether does not guess one.<Older count={data.began_earlier} what="run" /></p>
       <section>
         <h2 className="text-base font-semibold">Asked again</h2>
         <p>People who asked for the same kind of work again within {data.repeat.days} days: <Share of={data.repeat} /></p>
@@ -309,7 +314,7 @@ function Dependencies({ data }: { readonly data: Answers['dependencies'] }) {
         keyExtractor={row => `${row.kind}:${row.name}:${row.version}`}
       />}
       <p className="text-text-secondary">
-        Counted from tasks that name something they used. {plural(data.tasks.unknown, 'task names', 'tasks name')} nothing that {data.tasks.unknown === 1 ? 'it' : 'they'} used.
+        Counted from tasks that name something they used. {plural(data.tasks.unknown, 'task names', 'tasks name')} nothing that {data.tasks.unknown === 1 ? 'it' : 'they'} used.<Older count={data.tasks.began_earlier} what="task" />
         {data.dependencies_total > data.dependencies.length && ` ${data.dependencies_total - data.dependencies.length} more are not listed.`}
       </p>
     </>

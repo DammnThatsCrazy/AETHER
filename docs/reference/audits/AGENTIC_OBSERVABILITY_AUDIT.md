@@ -35,7 +35,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
-  "services/api/actions/agent/": "sha256:3dd51e1bba8b4dac46efa0f9bcc76ec88c0ba27da6f3b393bbab121e874f30af"
+  "services/api/actions/agent/": "sha256:e85b3758aa231c4fe8e1a5bfe797942c4db8fefa6ff5031a3e54937df07b4d87"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"

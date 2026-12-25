@@ -354,6 +354,25 @@ async def load_grant_history(tenant_id: str, agent_ref: str,
     return grants
 
 
+async def bound_agents(tenant_id: str, agent_ref: str) -> dict[str, set[str]]:
+    """The canonical Agents that a tenant administrator bound a runtime reference to, each with its deployments.
+
+    A deployment bound to two Agents is ambiguous and names neither. Raises when bindings cannot be read."""
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+
+    rows = await AgentDeploymentIdentityBindingRepository().find_many(
+        filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"}, limit=1000)
+    named: dict[str, set[str]] = {}
+    for row in rows:
+        if row.get("binding_authority") == "tenant_admin_explicit" and row.get("source_deployment_id") and row.get("canonical_agent_entity_id"):
+            named.setdefault(str(row["source_deployment_id"]), set()).add(row["canonical_agent_entity_id"])
+    found: dict[str, set[str]] = {}
+    for deployment, agents in named.items():
+        if len(agents) == 1:
+            found.setdefault(next(iter(agents)), set()).add(deployment)
+    return found
+
+
 async def load_behavior_inputs(tenant_id: str, agent_ref: str, *, include_handoffs: bool = True,
                                deployments: Optional[set[str]] = None,
                                canonical_agent_id: Optional[str] = None) -> BehaviorInputs:

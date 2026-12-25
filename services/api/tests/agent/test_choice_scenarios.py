@@ -265,6 +265,18 @@ def test_s05_a_retry_is_not_a_switch_and_the_first_choice_stays_the_first():
     assert measures(fallback(), FROM, TO, option="b")["fulfilled"] == 1 and found["fulfilled"] == 0
 
 
+def test_s05_only_a_replacement_that_worked_after_the_switch_is_a_recovery():
+    def recovered(name, minute):
+        done = fact("ok", "agent_execution_succeeded", minute, run="r", decision_ref="d", candidate_ref=name, tool_name=name,
+                    status="succeeded", action_ref="act", attributes={"verifiedBy": "case-system"})
+        facts = [f for f in fallback() if f.event_id != "ok"] + [done]
+        return measures(facts, FROM, TO, option="a")["substitution"]["recovered"]
+
+    assert recovered("b", 8) == 1
+    assert recovered("b", 6) == 0         # it had worked before it took over
+    assert recovered("c", 8) == 0           # it replaced nothing
+
+
 def test_s05_a_retry_alone_is_never_a_substitution():
     facts = [f for f in fallback() if f.event_id not in ("sw", "ok")]
     found = measures(facts, FROM, TO, option="a")["substitution"]

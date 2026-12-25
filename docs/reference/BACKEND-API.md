@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:fb3bf835b2d71314c62abb90060fcc839dc75c1effd1eb719cf092c8250976ad"
+  "services/api/actions/": "sha256:37cc1e984e1e9eb5f432d6102ce2e40c7722983ba0ae9bc695f5c76e011a0570"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:72065f951a98952539b11b54a82fdfe88de5361a302ff6f1613999db66b3b9ad"
   "services/api/identity/": "sha256:18a23cf036a4bbf27cd4718000143e46a9a69026c2de7efd7b6eaecd0968cf2a"
   "services/api/ingestion/": "sha256:c220c3b8ad4adb0574c4a4be5a36280cc17ab99457613a87a148203ee77071d6"
-  "services/api/intelligence/": "sha256:497ec31eb5c8cf1f1da4fd86b998518f26fe04071640bbd5215b38d841bbd180"
+  "services/api/intelligence/": "sha256:9d8b600bee30f5bd908495df962539edcbfca2a86d96815a92ed052a2ae17261"
   "services/api/journeys/": "sha256:a48a80244248bd5721cd0cbd7411fd53219f70c4a02d165ede0959b7d5650866"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
@@ -5859,13 +5859,14 @@ Behind the same `CHOICE360_ENABLED`. Past decisions of the workspace's tracked a
 
 | `about` | What it answers |
 | --- | --- |
-| `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`) and fulfilled |
-| `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests on later days, never retries |
+| `selection` | How often an option was chosen where the agent had a free choice (`selection`), replaced after a real attempt (`substitution`, with `reasons`, `replaced_by` and `recovered`: somebody else confirmed that the replacement worked after it took over) and fulfilled |
+| `instructions` | Standing instructions: their triggers, runs, the grant each run had, and runs after a stop. `repeat` counts new requests, never retries, among people whose thirty days are over. A grant made to the Agent that a runtime reference is bound to counts in the deployment of that binding |
 | `corrections` | Sources with a corrected version: work that used, retrieved or could open the old one, and `used_after` the correction |
 | `dependencies` | What many tasks share, beside `paths`: hand-offs with evidence on `both_sides` or `one_side`. Sharing is never called a hand-off. `work` lists the 20 newest tasks for each. A model has a `version` only when the agent reported one (`modelRevision` or `modelVersion`) |
 | `commitments` | Work agreed with somebody outside: the accepted offer, delivery, acceptance, dispute and settlement, each with its own state. Two accepted offers are a `conflict` |
 
 - Every rate is `{numerator, denominator, withheld, rate, excluded}`. Without a full denominator `rate` is null and `withheld` says why.
+- `began_earlier` (in `instructions`, and in `tasks` of `dependencies`) counts work with facts from before the period. It is not new, so it is counted nowhere else.
 - `source_truncated` is true when not every fact was read; no rate is shown then. `503 grants_unavailable` when permissions could not be read.
 
 #### Leaderboard, Rewind and Echoes

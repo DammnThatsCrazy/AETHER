@@ -18,7 +18,7 @@ const ANSWERS: Record<string, object> = {
     substitution: rate(1, 3, { reasons: { failed: 1 }, replaced_by: { sendwell: 1 }, recovered: 1 }), fulfilled: 2,
   },
   instructions: {
-    ...base, instructions_total: 1, unlinked: 4, repeat: rate(1, 2, { days: 30, excluded: { follow_up_not_over: 1 } }),
+    ...base, instructions_total: 1, unlinked: 4, began_earlier: 2, repeat: rate(1, 2, { days: 30, excluded: { follow_up_not_over: 1 } }),
     instructions: [{ name: 'weekly-refunds', state: 'paused', versions: ['1'], triggers: 10, runs: 11, grants: { applied: 9, not_in_force: 2 }, after_stop: 2,
       first: '2026-12-10T10:00:00Z', last: '2026-12-19T10:00:00Z',
       list: [{ agent: 'bot', run: 'r9', at: '2026-12-19T10:00:00Z', task: 't9', version: '1', grant: 'not_in_force', end: 'finished', after_stop: true }] }],
@@ -30,7 +30,7 @@ const ANSWERS: Record<string, object> = {
         list: [{ agent: 'a', task: 't-a', run: 'run-a', at: '2026-12-10T10:00:00Z', level: 'used', decision_ref: null }] }] }],
   },
   dependencies: {
-    ...base, dependencies_total: 1, ends: [], tasks: { all: 11, known: 10, unknown: 1 },
+    ...base, dependencies_total: 1, ends: [], tasks: { all: 11, known: 10, unknown: 1, began_earlier: 0 },
     dependencies: [{ kind: 'provider', name: 'relay', version: '2', agents: 10, ends: {}, share: rate(10, 10),
       paths: [{ from: 'w1', to: 'w2', state: 'both_sides', evidence: ['hand'] }], paths_total: 1,
       work: [{ agent: 'w9', task: 't9', run: 'r9', at: '2026-12-11T10:00:00Z', end: 'completed' }, { agent: 'w1', task: null, run: 'r1', at: '2026-12-10T10:00:00Z', end: null }] }],
@@ -105,6 +105,12 @@ describe('agent patterns', () => {
     expect(row).toHaveTextContent('10 of 10');
     expect(row).toHaveTextContent('w1 to w2, on both records');
     expect(screen.getByText(/1 task names nothing that it used/)).toBeInTheDocument();
+    expect(screen.queryByText(/began before the period/)).not.toBeInTheDocument();
+  });
+
+  it('says how much older work went on in the period', async () => {
+    open(patternsOf('instructions'));
+    expect(await screen.findByText(/2 runs that began before the period are not counted/)).toBeInTheDocument();
   });
 
   it('lists the newest work that used one, and finds one by name and version', async () => {
