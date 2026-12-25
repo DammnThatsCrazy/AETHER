@@ -24,6 +24,7 @@ from intelligence.agent_behavior.dynamics import (
 from intelligence.agent_behavior.facts import AgentFact, fact_order
 from intelligence.agent_behavior.model import build_behavior_model
 from intelligence.agent_behavior.responsibility import decompose
+from intelligence.agent_behavior.selection import read_selection
 from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_EVENTS, EXECUTION_EVENTS
 from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
@@ -383,14 +384,34 @@ def _own_grant(person: Optional[dict[str, Any]], group: list[AgentFact], grants:
     return any(f.delegation_id in own and grant_active_at(own[f.delegation_id], f.occurred_at) is True for f in group)
 
 
+_SWITCH_REASONS = frozenset({"cost", "failed", "instructed", "missing_capability", "not_permitted", "quality", "slow"})
+
+
+def _switches(group: list[AgentFact]) -> list[dict[str, Any]]:
+    """Each time the agent said that one option took another's place. Choosing the new one again is the same switch."""
+    found: list[dict[str, Any]] = []
+    for f in sorted(group, key=fact_order):
+        if f.event_type == "agent_tool_switched":
+            left, taken = f.previous_tool_name, f.tool_name
+        elif f.event_type == "agent_action_selected":
+            left, taken = f.attr("replacesCandidateId", "replaces_candidate_id"), f.object_ref
+        else:
+            continue
+        if not (isinstance(left, str) and left and taken) or found and (found[-1]["from"], found[-1]["to"]) == (left, taken):
+            continue
+        reason = f.attr("reasonCode", "reason_code")
+        found.append({"from": left, "to": taken, "evidence": f.event_id,
+                      "reason": reason if isinstance(reason, str) and reason in _SWITCH_REASONS else None})
+    return found
+
+
 def decision_parts(group: list[AgentFact]) -> dict[str, Any]:
     """What the facts of one decision say beyond its envelope."""
     return {
         # What each fact names, so that a run or a check is never credited to another option.
         "named_options": {f.event_id: {"object": f.object_ref, "candidate": f.candidate_ref}
                           for f in group},
-        "switches": [{"from": f.previous_tool_name, "to": f.tool_name, "evidence": f.event_id}
-                     for f in group if f.event_type == "agent_tool_switched" and f.previous_tool_name and f.tool_name],
+        "switches": _switches(group),
         "later": [{"outcome": f.outcome, "at": f.occurred_at, **_refund(f), "evidence": [f.event_id]}
                   for f in sorted(group, key=fact_order) if f.event_type == "agent_outcome_recorded" and f.outcome in _LATER],
     }
@@ -419,13 +440,15 @@ def decision_detail(facts: list[AgentFact], decision_id: str, *,
     group = [f for f in facts if f.event_id in of_decision]
     grants = list(grants)
     responsibility = decompose(action_fact, facts, grants=grants) if action_fact else None
+    parts = decision_parts(group)
     assignment = decision_assignment(group, facts, grants)
     return {
         "state": "available",
         "envelope": env,
         "assignment": assignment,
         "own_grant": _own_grant(assignment["person"], group, grants),
-        **decision_parts(group),
+        **parts,
+        "selection": read_selection(env, sorted(group, key=fact_order), parts["switches"]),
         "stated_reason": _stated_reason(env, group),
         "permission": _permission(facts, actor, grants, of_decision) if actor else None,
         "attribution": decision_attribution(env, facts),

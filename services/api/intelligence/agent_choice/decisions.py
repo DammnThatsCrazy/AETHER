@@ -276,6 +276,7 @@ def session_decision(run: dict[str, Any], decision_ref: str) -> Optional[dict[st
         "decided_at": mark["at"], "trigger": found["trigger"],
         "asked_by": asked_by,
         "facts": facts,
+        "selection": None,                  # nor who made each choice
         "free_choice": "not_shown",         # the file does not list every tool the agent could see
         "options": _options(tried, theirs, replaced, report,
                             all_known=lane != UNKNOWN and not _steps_lost(run)),
@@ -426,6 +427,7 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
     ran = [run for run in runs if run["option"]]
     result = results.get(pick, "unknown") if pick else "unknown"
 
+    selection = detail["selection"]
     # The envelope's "permitted" is what nothing blocked. Without a recorded check that is not a permission.
     recorded = [item for item in envelope["constraints"] if item["basis"] == OBSERVED]
     checks = [ref for item in recorded for ref in item["evidence"]]
@@ -445,8 +447,9 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
                      else _fact("unknown", [], [run["evidence"] for run in runs]),
         "replaced": _fact("claimed", list(dict.fromkeys(item["from"] for item in switches)),
                           [item["evidence"] for item in switches]) if switches else _fact("not_recorded"),
-        # An execution that succeeded does not say that what was asked for was delivered.
-        "fulfilled": _fact("unknown"),
+        # An execution that succeeded does not say that what was asked for was delivered. Somebody else's check of it does.
+        "fulfilled": _fact("observed", list(selection["fulfilled"]), [ref for refs in selection["fulfilled"].values() for ref in refs])
+                     if selection["fulfilled"] else _fact("unknown"),
     }
     asked_by = _tracked_chain(envelope, detail["assignment"], detail["responsibility"] or {}, show_people)
     decision = {
@@ -454,7 +457,8 @@ def tracked_decision(detail: dict[str, Any], *, show_people: bool) -> dict[str, 
         "decided_at": envelope["opened_at"], "trigger": envelope["disposition"]["disposition"],
         "asked_by": asked_by,
         "facts": facts,
-        "free_choice": "possible" if len(cleared) > 1 and opportunity["preference_inference"] == "allowed" else "not_shown",
+        "selection": {key: value for key, value in selection.items() if key != "fulfilled"},
+        "free_choice": "shown" if selection["excluded"] is None and selection["first"] else "possible" if len(cleared) > 1 and opportunity["preference_inference"] == "allowed" else "not_shown",
         "options": options,
         "path": [{"option": name, "state": state, "seq": None, "repeat": False} for name, state in results.items()],
         "reason": detail["stated_reason"],

@@ -7,13 +7,13 @@ Choice 360 cannot disagree. Nothing here names a person or an amount, and nothin
 """
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from typing import Any, Iterable, Optional
 
 from intelligence.agent_behavior.decisions import project_decisions
 from intelligence.agent_behavior.facts import AgentFact
 from intelligence.agent_behavior.read_models import decision_parts
+from intelligence.agent_behavior.selection import CODE
 from intelligence.agent_choice.decisions import tracked_options
 from shared.temporal.instant import MIN_INSTANT, coerce_utc_lenient
 
@@ -23,7 +23,6 @@ MAX_TASKS = 20          # shown for each reason
 MAX_NAMES = 5           # options named for each task
 #: Reasons with words on the screens. Any other text is the agent's own and is not repeated.
 _REASONS = frozenset({"cost", "failed", "instructed", "missing_capability", "not_permitted", "quality", "slow"})
-CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 
 def moment(at: Optional[str]) -> Any:

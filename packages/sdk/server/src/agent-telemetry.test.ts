@@ -337,6 +337,22 @@ describe('agent behavior helpers', () => {
     expect(events[11].properties.parentAgentId).toBe('agent-1');
   });
 
+  it('sends whom the work is for where the intake reads it, and the choice as it was reported', async () => {
+    const client = makeClient();
+    client.decision({ decisionId: 'd1', phase: 'candidate_considered', candidateId: 'a', offerId: 'o', offerVersion: '3', eligibility: 'eligible', eligibilityRef: 'check-1' });
+    client.decision({ decisionId: 'd1', phase: 'action_selected', candidateId: 'a', selectionActor: 'agent', routeBasis: 'discretionary', principalId: 'person-1', delegationId: 'g1' });
+    client.execution({ decisionId: 'd1', status: 'succeeded', candidateId: 'a', verifiedBy: 'case-system', principalId: 'person-1' });
+    client.economic({ kind: 'transaction_settled', amount: '10', currency: 'USD', principalId: 'person-1' });
+    client.decision({ decisionId: 'd1', phase: 'completed', candidateSetComplete: true });
+    await client.flush();
+    const events = sentEvents();
+    expect(events.map((e) => e.context.beneficiaryActorId)).toEqual([undefined, 'person-1', 'person-1', 'person-1', undefined]);
+    expect('beneficiaryActorId' in events[0].context).toBe(false);
+    expect(events[1].properties).toMatchObject({ selectionActor: 'agent', routeBasis: 'discretionary', delegationId: 'g1' });
+    for (const event of events) expect(event.properties.principalId).toBeUndefined();
+    expect(events[1].context.agentDeployment.deploymentId).toBe('dep-1');
+  });
+
   it('rejects non-decimal amounts', () => {
     const client = makeClient();
     expect(() => client.economic({ kind: 'transaction_initiated', amount: 12.5 as unknown as string }))
