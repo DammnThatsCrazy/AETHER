@@ -12,7 +12,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/shared/operational-intelligence.ts": "sha256:5631f8e8a9ad38167c7ea545837ab0259b3fa3e360af331fb7055d8fe9326d34"
   "services/api/graph/operational_intelligence/models.py": "sha256:815062a32e218e8835f81cddb4957ceb69b48d18c7cf8d81647ed4439c696e66"
-  "services/api/graph/operational_intelligence/routes.py": "sha256:3a9f0924debb9f847d8a4f7284e30f72ae249ca68bd8a0e0f7a61711df3502d3"
+  "services/api/graph/operational_intelligence/routes.py": "sha256:a592303c54f57d8ec914c61773282f7faf412b27a0f15dc94e1c4ff2bd402e80"
   "services/api/shared/graph/path_scoring.py": "sha256:4bff43191e835d86308a2668dea5ee891ff6768da3d5fe332e32a7be2f592b07"
   "services/api/shared/graph/traversal.py": "sha256:b07a5ee402e13dcd7d4f3d27f11eb8b5c029ef7c717dfd5fec3c55b774161b5b"
 ---

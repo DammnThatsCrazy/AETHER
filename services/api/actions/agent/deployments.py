@@ -178,6 +178,24 @@ def sanitize_metadata(value: Any) -> tuple[Any, bool]:
 
 # ── Models ─────────────────────────────────────────────────────────────────────
 
+_MAX_EXECUTION_COUNTRIES = 250
+_COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
+
+
+def normalize_execution_countries(values: list[str]) -> list[str]:
+    """Upper-case, de-duplicated ISO 3166-1 alpha-2 codes, in given order."""
+    if len(values) > _MAX_EXECUTION_COUNTRIES:
+        raise ValueError(f"At most {_MAX_EXECUTION_COUNTRIES} execution countries allowed")
+    out: list[str] = []
+    for value in values:
+        code = value.strip().upper() if isinstance(value, str) else ""
+        if not _COUNTRY_CODE.match(code):
+            raise ValueError("Execution countries must be ISO 3166-1 alpha-2 codes")
+        if code not in out:
+            out.append(code)
+    return out
+
+
 class AgentDeployment(BaseModel):
     """Tenant-scoped external agent deployment registry record.
 
@@ -212,6 +230,11 @@ class AgentDeployment(BaseModel):
     required_consent_purposes: list[str] = Field(default_factory=list)
     # Declared capability scopes (observation-only; never execution grants).
     capability_scopes: list[str] = Field(default_factory=list)
+    # ISO 3166-1 alpha-2 countries this deployment is authorized to run from.
+    # Empty = no territory declared: an execution place is then neither
+    # expected nor a violation, only unknown. Outside a declared territory,
+    # Risk360 records a policy signal on the agent, never on its principal.
+    authorized_execution_countries: list[str] = Field(default_factory=list)
     # Source lineage is supplied by the tenant at registration. It is a claim
     # about provenance, not a provider-verified catalog fact or a grant.
     marketplace_origin: Optional[AgentMarketplaceOrigin] = None
@@ -260,6 +283,11 @@ class AgentDeployment(BaseModel):
                     f"Capability scopes must be 1-{_MAX_CAPABILITY_SCOPE_LENGTH} characters"
                 )
         return v
+
+    @field_validator("authorized_execution_countries")
+    @classmethod
+    def _validate_execution_countries(cls, v: list[str]) -> list[str]:
+        return normalize_execution_countries(v)
 
     @field_validator("attestation_public_key")
     @classmethod
@@ -431,6 +459,7 @@ class AgentDeploymentRepository:
     MUTABLE_FIELDS: frozenset[str] = frozenset({"attestation_public_key",
         "display_name", "description", "metadata", "allowed_event_families",
         "required_consent_purposes", "capability_scopes", "consent_mode",
+        "authorized_execution_countries",
     })
 
     async def update(

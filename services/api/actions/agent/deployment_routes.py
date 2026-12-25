@@ -122,6 +122,7 @@ class DeploymentCreate(BaseModel):
     allowed_event_families: list[str] = Field(default_factory=list)
     required_consent_purposes: list[str] = Field(default_factory=list)
     capability_scopes: list[str] = Field(default_factory=list)
+    authorized_execution_countries: list[str] = Field(default_factory=list)
     marketplace_origin: Optional[AgentMarketplaceOrigin] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -134,6 +135,7 @@ class DeploymentPatch(BaseModel):
     allowed_event_families: Optional[list[str]] = None
     required_consent_purposes: Optional[list[str]] = None
     capability_scopes: Optional[list[str]] = None
+    authorized_execution_countries: Optional[list[str]] = None
     consent_mode: Optional[str] = None
 
 

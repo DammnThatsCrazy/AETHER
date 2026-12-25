@@ -45,16 +45,16 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:4200e137c1eb5cd808bdb33090d62c0ff79a91b641b739bef578e030a6d2e294"
+  "services/api/actions/": "sha256:5d02315da66395d1f4400241c835bace1a47442ce85095984fb9a880b189c5a6"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:f8e800fa6c6fae7fcc64f810b3b73faa513089e225e3b83efa15fe090988fcfc"
-  "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
-  "services/api/identity/": "sha256:bb83323e5eac2b142ffc88605dec03304ce2ed37d91f21688962abce2bfc2cf6"
-  "services/api/ingestion/": "sha256:27f1888f5347eaf80a963295a75133016f4493828fa7675cb77da64f8f67c724"
-  "services/api/intelligence/": "sha256:7678939197379f9b54c1993fe86653e4ffa9a60b47b195a1c21c76b31d556810"
-  "services/api/journeys/": "sha256:bfab096d3e80f18d59d3acd1828605986db152bb4df526851d80fb005cd2fd0c"
+  "services/api/graph/": "sha256:0467f91da1f6c4338211b2ccb72278ce1d81688299bf2e1ad8b3c072426634a7"
+  "services/api/identity/": "sha256:c2c0e7adb7255b746cb6882ee2c7a62b4d4dc7b12b23b961c0b68607c55dad6a"
+  "services/api/ingestion/": "sha256:72cfb6a4e40c4a666f578fa301c9d49c37801f189f46a785f2f97dddcb33e828"
+  "services/api/intelligence/": "sha256:b2fcafd73d98d149585ee9fc2b423210804b01febf994cbb7d602b3bc4afa44e"
+  "services/api/journeys/": "sha256:71d1eab56b791adfeeec878fefb9d544e7bd867beeb39bafc53162591128f71d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:9d60f1745f25a5f6fab6ed67a626439226359ba367cb2ce0fa9cab4467b91564"
   "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
@@ -2721,7 +2721,15 @@ events (a redelivered event is not counted twice). Each observation is counted
 in one atomic Gold upsert, so concurrent observations in a bin never overwrite
 each other's count or cited events. Counts are recorded place
 observations, not raw event volume; a complete read where every bin names
-the exact location fact reads available, otherwise degraded. Risk360's
+the exact location fact reads available, otherwise degraded. When the same
+network lookup names the place's IANA zone, each observation is also counted
+in a place-local weekday and hour bin (converted at its own instant, so
+daylight saving applies per event; never the device's zone). The slot returns
+those as `localPoints` with `localTimeBasis: place_timezone_at_event_time`
+(empty and `null` when no zone was named), and the profile's Gold fallback
+heatmap takes `peak_hour_local`, `timezone` and `timezone_source:
+place_network_lookup` from them. The Geographic360 summary names its primary's
+`primary_perspective`. Risk360's
 `poisoning_evidence` slot gains a producer: when an SDK event claims a
 well-formed canonical campaign id the tenant does not own, campaign
 resolution rejects it and the ownership detector records `campaign_spoofing`
@@ -2971,7 +2979,14 @@ likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
 residential networks produce nothing, and neither does an event an agent sent
 for the person (its datacenter is the agent's infrastructure). The signal id includes that event, so a
-second place on the same network class never replaces the first place's signal.
+second place on the same network class never replaces the first place's signal. A registered
+agent's own network place is instead compared with its deployment's declared
+territory (`authorized_execution_countries`, carried on the server-validated
+deployment marker): inside it, or with no territory declared, nothing is
+recorded; outside it, the agent (never its principal) gets an inferred
+`geographic` RiskSignal (`geo.agent_execution_territory`, `score: null`)
+citing the event and the deployment. An SDK deployment claim alone is never
+judged.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and
@@ -4652,9 +4667,21 @@ A network-egress place is remembered as already seen (and skipped for an hour)
 only after it is stored. An event that arrives before its person resolves, or
 is refused, does not hide the same place on that person's next event.
 
+Every geography surface returns a `location_basis` block (`source`,
+`selection`, `roles`, `roles_known`, `roles_mixed`, `perspectives`,
+`current_presence_asserted: false`, `authoritative_surface: geographic360`),
+built by `graph.geo.location_basis`; two figures are comparable only when
+their bases match. Cluster geography (`GET /v1/clusters/{cluster_id}/geography`,
+optional `role` or `perspective`) counts each member once, at the place
+Geographic360 would show as its primary (`canonical_role_priority_then_observation_time`),
+or its latest fact of the requested role. The graph `geography` overlay, the
+exploration `geo` view and the entity-intelligence `geographic` dimension
+declare `source: graph_node_property` with unknown roles; the profile's
+location history declares the Gold rollup it reads.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=&perspective=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. `perspective` (`residential`, `observed_presence`, `network`, `commercial`, `organizational` or `agent_execution`) counts only that kind of where; with `role`, the role must belong to it. `perspective_subject_counts` gives distinct subjects per perspective in scope (one subject can be in several; small ones read `suppressed`), and `location_basis` declares the source, selection (`every_association` or `single_role_filter`), roles and perspectives counted. |
 | GET | `/v1/geo/entities?level=&geo_id=&window=&role=&basis=&limit=&offset=` | `read`. Subjects with a location association in one place, each with `association_roles` and `last_recorded_at`. `total` is `suppressed` and the list is empty when the place is below `k`. |
 | GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
@@ -5586,6 +5613,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `GET /v1/agent-lineage/agents/{id}/trail` — the action trail: the agent's runs (newest first, `runs` per page, cursor), each with tool counts and an action sample, then the child runs linked to it, down `depth` levels (default 2, at most 6). Each child carries `hop_strength` (`verified`, `inferred` or `unresolved`) and `path_strength`, the weakest hop from the top. Spawned agents with no linked run are listed as `unlinked_spawned_agents`; cuts are disclosed.
 - `GET /v1/agent-lineage/principals/{id}/trail` — the trail of each agent the principal directly owns, one page of agents at a time (`page_size` at most 25).
 - `POST /v1/agent-lineage/reconcile` — enqueues the durable `agent_lineage.reconcile` job, which folds new evidence; `full=true` rebuilds and logs restatements. The `agent_lineage_reconcile_sweep` worker runs this hourly per tenant, with a daily full rebuild for facts arriving with old timestamps.
+- Deployment `authorized_execution_countries` (`POST`/`PATCH /v1/agent/deployments`) — ISO 3166-1 alpha-2 codes, upper-cased and de-duplicated (at most 250). Empty means no territory declared. Takes effect for events validated after it is set.
 - Deployment `attestation_public_key` (`POST`/`PATCH /v1/agent/deployments`) — needs `admin` and an authenticated user, and one key per agent. Events signed with its private key are recorded `attested`.
 - `PUT /v1/agent-lineage/agents/{id}/adjudication` — also needs `admin` and an authenticated user. Records a verdict (`confirmed_malicious` or `cleared`) with a reason and evidence. The next reconcile applies it.
 - `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds per label source (`human`, `human_and_automated`, `seeded`). It recommends from the strongest source with at least 50 labels per class and names it in `label_basis`; `calibrated` is true only for a human-labelled fit. Read-only.

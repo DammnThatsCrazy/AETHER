@@ -41,7 +41,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from shared.temporal.instant import assume_utc
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -1061,6 +1061,73 @@ def signal_from_geo_lookup(
     ]
 
 
+#: Source of a signal that an agent ran outside its declared territory.
+AGENT_EXECUTION_TERRITORY_SOURCE = "geo.agent_execution_territory"
+
+
+def signal_from_agent_execution_territory(
+    *,
+    tenant_id: str,
+    agent_id: str,
+    deployment_id: str,
+    observed_country: Optional[str],
+    authorized_countries: Sequence[str],
+    observed_at: Optional[datetime] = None,
+    source_event_id: Optional[str] = None,
+) -> list[RiskSignal]:
+    """An agent whose request came from outside its deployment's territory.
+
+    The deployment declares the countries it may run from
+    (``authorized_execution_countries``). A request's network place inside
+    them is expected, even from a datacenter, and yields ``[]``. So does an
+    undeclared territory (nothing to compare against) or an unknown country.
+    Outside the territory, the agent (never its principal) gets one
+    ``inferred`` geographic signal: the place is a network lookup, so it says
+    a possible policy breach, not that the agent was compromised.
+    """
+    country = observed_country.strip().upper() if isinstance(observed_country, str) else ""
+    declared = {c.strip().upper() for c in authorized_countries if isinstance(c, str)}
+    if not (tenant_id and agent_id and deployment_id and country and declared):
+        return []
+    if country in declared:
+        return []
+    refs = [EvidenceRef(
+        id=_evidence_id(
+            "agent_execution_territory", tenant_id=tenant_id, deployment_id=deployment_id,
+            country=country, territory=sorted(declared),
+        ),
+        type="entity",
+        source=AGENT_EXECUTION_TERRITORY_SOURCE,
+        uri=f"store://agent_deployments/{deployment_id}",
+        observedAt=_as_observed_at(observed_at),
+    )]
+    event_identity: dict[str, str] = {}
+    if isinstance(source_event_id, str) and source_event_id.strip():
+        refs.append(EvidenceRef(
+            id=source_event_id.strip(), type="event", source="ingestion.sdk_event",
+            observedAt=_as_observed_at(observed_at),
+        ))
+        event_identity["source_event_id"] = source_event_id.strip()
+    return [
+        RiskSignal(
+            signal_id=_signal_id(
+                producer="agent_execution_territory", tenant_id=tenant_id,
+                subject_kind="agent", subject_id=agent_id, deployment_id=deployment_id,
+                country=country, **event_identity,
+            ),
+            tenant_id=tenant_id,
+            subject_kind="agent",
+            subject_id=agent_id,
+            risk_dimension=GEO_DIMENSION,
+            claim_state=EpistemicStatus.INFERRED,
+            evidence_refs=refs,
+            source=AGENT_EXECUTION_TERRITORY_SOURCE,
+            observed_at=observed_at,
+            score=None,
+        )
+    ]
+
+
 def signal_from_behavioral_scan(
     artifact: Any,
     *,
@@ -1487,6 +1554,8 @@ __all__ = [
     "signal_from_device_risk",
     "signal_from_fraud_result",
     "signal_from_geo_lookup",
+    "AGENT_EXECUTION_TERRITORY_SOURCE",
+    "signal_from_agent_execution_territory",
     "signal_from_trust_vector",
     "signals_from_evidence_bundle",
     "signals_from_fraud_network_evidence",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from graph.geo.location_basis import SELECTION_AS_STORED, SOURCE_GRAPH_NODE_PROPERTY, location_basis
 from journeys.exploration.adapters.graph import GraphSurfaceAdapter
 
 
@@ -32,6 +33,11 @@ class GeoSurfaceAdapter(GraphSurfaceAdapter):
                 for c, n in sorted(countries.items(), key=lambda x: (-x[1], x[0]))
             ],
             "without_geo_count": without_geo,
+            # Node properties carry no role, source or time: not comparable
+            # with the canonical place counts of Geographic360.
+            "location_basis": location_basis(
+                SOURCE_GRAPH_NODE_PROPERTY, selection=SELECTION_AS_STORED,
+            ),
             "nodes": nodes,
         }
 

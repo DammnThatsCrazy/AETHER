@@ -24,6 +24,14 @@ from datetime import datetime, timedelta, timezone
 from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
+from graph.geo.location_basis import (
+    ROLE_PERSPECTIVE,
+    SELECTION_ALL_ASSOCIATIONS,
+    SELECTION_ROLE_FILTER,
+    SOURCE_LOCATION_FACTS,
+    location_basis,
+    perspective_roles,
+)
 from graph.geo.location_authority import freshness_state
 from graph.geo.location_facts import (
     LOCATION_FACT_ACTIVE,
@@ -207,14 +215,20 @@ async def place_summary(
     role: Optional[str] = None,
     window: Optional[str] = None,
     basis: Optional[str] = None,
+    perspective: Optional[str] = None,
     store: Optional[LocationFactRepository] = None,
     policies: Optional[TenantLocationPolicyRepository] = None,
 ) -> dict[str, Any]:
     level = normalize_level(level, geo_id)
     basis = normalize_basis(basis)
+    allowed = perspective_roles(perspective) if perspective else None
+    if allowed is not None and role and role not in allowed:
+        raise ValueError(f"role {role!r} is not in the {perspective!r} perspective")
     store = store or location_fact_repo
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
     rows, truncated = await _active_rows(store, tenant_id, role, window, basis)
+    if allowed is not None:
+        rows = [r for r in rows if r.get("role") in allowed]
 
     tenant_subjects = len({r.get("subject_id") for r in rows if r.get("subject_id")})
     members: dict[str, set[str]] = defaultdict(set)
@@ -222,6 +236,7 @@ async def place_summary(
     names: dict[str, str] = {}
     scope_subjects: set[str] = set()
     roles: set[str] = set()
+    perspective_members: dict[str, set[str]] = defaultdict(set)
     for row in rows:
         region = row.get("region") or {}
         subject = row.get("subject_id")
@@ -232,6 +247,7 @@ async def place_summary(
             continue
         scope_subjects.add(subject)
         roles.add(str(row.get("role") or ""))
+        perspective_members[ROLE_PERSPECTIVE.get(str(row.get("role") or ""), "unknown")].add(subject)
         child = _child_key(chain, level, geo_id)
         if child:
             key, child_levels[child[0]] = child
@@ -271,6 +287,18 @@ async def place_summary(
         "roles": role_list,
         "roles_mixed": len(role_list) > 1,
         "current_presence_asserted": False,
+        "perspective": perspective,
+        # Distinct subjects per kind of "where" in this scope; one person can
+        # be in several (a network place and a shipping address).
+        "perspective_subject_counts": {
+            p: (len(subjects) if len(subjects) >= k else "suppressed")
+            for p, subjects in sorted(perspective_members.items())
+        },
+        "location_basis": location_basis(
+            SOURCE_LOCATION_FACTS,
+            selection=SELECTION_ROLE_FILTER if role else SELECTION_ALL_ASSOCIATIONS,
+            roles=role_list,
+        ),
         # Subjects counted in more than one child bucket (so shares of the
         # distinct total can add up to more than 100%).
         "subjects_in_multiple_children": multi if (multi == 0 or multi >= k) else "suppressed",
