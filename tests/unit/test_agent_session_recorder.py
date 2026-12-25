@@ -725,3 +725,95 @@ def test_a_log_from_before_this_says_nothing_about_instructions(session, tmp_pat
     del lines[0]["header"]["instructions"]
     log.write_text("".join(json.dumps(line) + "\n" for line in lines))
     assert "instructions" not in session.record()
+
+
+# ── Codex ────────────────────────────────────────────────────────────────────
+
+
+class Codex(Session):
+    """The same hook payloads as Codex sends them: no failure event, and output as plain text."""
+
+    def send(self, event, **fields):
+        self.now += timedelta(seconds=1)
+        return self.rec.record_hook(
+            {"hook_event_name": event, "session_id": SESSION, "cwd": str(self.home), "turn_id": "u1", "model": "gpt-5-codex", **fields},
+            home=self.home, now=self.now, agent="codex")
+
+    def ran(self, command, response, call="t1", tool="Bash"):
+        base = {"tool_name": tool, "tool_use_id": call, "tool_input": {"command": command}}
+        self.send("PreToolUse", **base)
+        return self.send("PostToolUse", **base, tool_response=response)
+
+
+@pytest.fixture
+def codex(rec, tmp_path, monkeypatch):
+    monkeypatch.delenv("AETHER_SESSION_RECORDING", raising=False)
+    monkeypatch.setenv("AI_AGENT", "claude-code_2-1-0")        # Codex started from inside Claude Code
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    return Codex(rec, tmp_path)
+
+
+def test_a_codex_session_says_which_agent_it_was_and_nothing_of_the_agent_around_it(codex):
+    codex.ran("ls", "Exit code: 0\nWall time: 0.1 seconds\nOutput:\n" + MARKER)
+    record = codex.record()
+    assert (record["agent_product"], record["agent_version"], record["environment"]) == ("codex", None, "local")
+    assert [e["model"] for e in record["events"] if "model" in e] == ["gpt-5-codex"]
+    assert MARKER not in json.dumps(record)
+
+
+@pytest.mark.parametrize("response, kinds", [
+    ("Exit code: 0\nWall time: 0.1 seconds\nOutput:\nfine", ["tool_finished"]),
+    ("Exit code: 2\nWall time: 0.1 seconds\nOutput:\nbad", ["tool_failed"]),
+    ("Chunk ID: a1\nWall time: 1.0 seconds\nProcess exited with code 1\nOutput:\nbad", ["tool_failed"]),
+    ({"output": "bad", "metadata": {"exit_code": 1, "duration_seconds": 0.1}}, ["tool_failed"]),
+    ('{"output": "x", "metadata": {"exit_code": 0}}', ["tool_finished"]),
+    # Codex reports a failed command as finished, so output that names no exit code proves nothing.
+    ("some output", []),
+    ("some output\nExit code: 0", []),
+    (None, []),
+])
+def test_a_codex_command_succeeded_only_when_its_exit_code_says_so(codex, response, kinds):
+    codex.ran("ls", response)
+    assert [k for k in codex.kinds() if k in ("tool_finished", "tool_failed")] == kinds
+    assert codex.gaps().get("call_without_result", 0) == (0 if kinds else 1)
+
+
+def test_codex_test_runs_keep_the_result_that_their_runner_printed(codex):
+    codex.ran("pytest -q", "3 passed in 0.10s", "t1")
+    codex.ran("pytest -q", "no summary here", "t2")
+    codex.ran("pytest -q", "Exit code: 1\nWall time: 1 seconds\nOutput:\nboom", "t3")
+    assert [e["result"] for e in codex.only("test_result")] == ["passed", "unknown", "failed"]
+
+
+def test_a_codex_pull_request_needs_its_number(codex):
+    codex.ran("gh pr create --fill", "could not create it", "t1")
+    codex.ran("gh pr create --fill", "https://github.com/acme/shop/pull/7", "t2")
+    assert [e["number"] for e in codex.only("pull_request")] == [7]
+
+
+def test_a_codex_patch_and_a_connected_tool(codex):
+    codex.ran("*** Begin Patch\n" + MARKER, "Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess", "t1", "apply_patch")
+    codex.ran("", {"isError": True, "content": [MARKER]}, "t2", "mcp__github__create_branch")
+    codex.ran("", {"content": [MARKER]}, "t3", "mcp__github__create_branch")
+    done = [(e["kind"], e["tool"]) for e in codex.record()["events"] if e["kind"] in ("tool_finished", "tool_failed")]
+    assert done == [("tool_finished", "apply_patch"), ("tool_failed", "mcp__github__create_branch"), ("tool_finished", "mcp__github__create_branch")]
+    assert MARKER not in json.dumps(codex.record())
+
+
+def test_codex_is_wired_to_the_recorder_for_every_event_it_can_send():
+    hooks = json.loads((ROOT / ".codex" / "hooks.json").read_text())["hooks"]
+    assert set(hooks) == {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "SubagentStart",
+                          "SubagentStop", "PostCompact", "Stop", "SessionEnd"}
+    for groups in hooks.values():
+        (group,) = groups
+        (hook,) = group["hooks"]
+        assert "recorder.py\" hook --agent codex 2>/dev/null || exit 0" in hook["command"] and hook["timeout"] <= 5
+
+
+def test_an_exported_codex_session_can_be_imported(codex):
+    sys.path.insert(0, str(ROOT / "services" / "api"))
+    from actions.agent_sessions.contract import parse_record
+
+    codex.ran("ls", "Exit code: 0\nWall time: 0.1 seconds\nOutput:\nx")
+    codex.send("Stop")
+    assert parse_record(json.dumps(codex.record()).encode(), now=codex.now).as_dict()["agent_product"] == "codex"

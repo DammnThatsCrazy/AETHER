@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record what an agent session did, without its content.
 
-Claude Code calls ``recorder.py hook`` on each hook event. The recorder writes
-one content-free line per event to ``~/.aether/agent-sessions``. ``export``
+Claude Code calls ``recorder.py hook`` on each hook event, and Codex calls
+``recorder.py hook --agent codex``. The recorder writes one content-free line per event to ``~/.aether/agent-sessions``. ``export``
 turns that log into the file a person can inspect and import into Aether,
 ``fork`` records why the agent switched tools or gave up, and ``status`` shows
 whether recording works.
@@ -283,7 +283,9 @@ def _printed_results(read: _Command, programs: list[str], payload: dict, output:
     """Each run's result from the summary it printed, or ``unknown`` unless every run and line pair up."""
     unknown = ["unknown"] * len(programs)
     duration = payload.get("duration_ms")
-    found = _summaries(output, duration / 1000 if isinstance(duration, (int, float)) else None)
+    # Codex reports no duration, so an earlier run's line cannot be told by its length.
+    found = _summaries(output, duration / 1000 if isinstance(duration, (int, float)) else
+                       float("inf") if payload.get("turn_id") else None)
     if not read.complete or len(found) != len(programs):
         return unknown
     if "&" in read.joins and len({result for _, result in found}) > 1:
@@ -544,7 +546,7 @@ def _reuses_an_outer_session_id(session_id: str) -> bool:
     return False
 
 
-def _open_log(log: _Log, payload: dict, home: Path, now: datetime) -> None:
+def _open_log(log: _Log, payload: dict, home: Path, now: datetime, agent: str) -> None:
     folder = _open_folder(home)
     oldest = now - timedelta(days=VOCABULARY["limits"]["retention_days"])
     for path in folder.iterdir():
@@ -554,10 +556,13 @@ def _open_log(log: _Log, payload: dict, home: Path, now: datetime) -> None:
     _forget_missed_before(oldest, home)
     if log.exists():
         return
-    version = _VERSION.match(os.environ.get("AI_AGENT", ""))
+    # These two are Claude Code's own. Codex started inside it sees them too, but they are not about Codex.
+    claude = agent == "claude_code"
+    version = _VERSION.match(os.environ.get("AI_AGENT", "")) if claude else None
     log.append({"header": {
+        "agent_product": agent,
         "agent_version": ".".join(version.groups()) if version else None,
-        "environment": "cloud" if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else "local",
+        "environment": "cloud" if claude and os.environ.get("CLAUDE_CODE_REMOTE") == "true" else "local",
         "repository": _repository(payload.get("cwd")),
         "instructions": _instructions(payload.get("cwd")),
     }})
@@ -602,6 +607,40 @@ def _output(payload: dict) -> str:
     return response if isinstance(response, str) else json.dumps(response)
 
 
+_EXIT_CODE = re.compile(r"(?:Chunk ID: [^\n]*\n)?(?:Wall time: [^\n]*\n)?(?:Exit code: |Process exited with code )(-?\d+)\s*(?:\n|$)")
+
+
+def _from_codex(payload: dict) -> dict:
+    """Codex's payload in Claude Code's shape.
+
+    Codex sends PostToolUse for a failed command too, so the call succeeded only when its
+    answer says so. ``unproven`` marks one that does not say.
+    """
+    if payload.get("hook_event_name") != "PostToolUse":
+        return payload
+    response = payload.get("tool_response")
+    if str(payload.get("tool_name")).startswith("mcp__"):
+        failed: Optional[bool] = bool(_dict(response).get("isError"))
+        output = json.dumps(response)
+    else:
+        output = response if isinstance(response, str) else ""
+        try:
+            answer = _dict(json.loads(response)) if isinstance(response, str) else _dict(response)
+        except ValueError:
+            answer = {}
+        code = _dict(answer.get("metadata")).get("exit_code")
+        if isinstance(code, int):
+            output = str(answer.get("output") or "")
+        elif match := _EXIT_CODE.match(output):
+            code = int(match[1])
+        failed = code != 0 if isinstance(code, int) else None
+        if failed:
+            output = f"Exit code {code}\n{output}"
+    if failed is None:
+        return {**payload, "tool_response": output, "unproven": True}
+    return {**payload, "tool_response": output, **({"hook_event_name": "PostToolUseFailure", "error": output} if failed else {})}
+
+
 def _events(payload: dict, log: _Log) -> list[dict]:
     """The content-free events one hook call stands for."""
     hook = payload["hook_event_name"]
@@ -640,10 +679,12 @@ def _events(payload: dict, log: _Log) -> list[dict]:
         succeeded = hook == "PostToolUse"
         output = _output(payload) if succeeded else str(payload.get("error") or "")
         runs = [program for program in map(_test_program, read.calls) if program]
-        for program, result in zip(runs, _test_results(read, runs, payload, succeeded, output)):
+        results = (_printed_results(read, runs, payload, output) if payload.get("unproven")
+                   else _test_results(read, runs, payload, succeeded, output))
+        for program, result in zip(runs, results):
             events.append({"kind": "test_result", "program": program, "result": result})
         opened = _pull_request(read, _output(payload), log) if succeeded else None
-        if opened:
+        if opened and not (payload.get("unproven") and opened["number"] is None):
             events.append({"kind": "pull_request", **opened})
     elif hook == "PostToolUse" and str(tool).startswith("mcp__") and str(tool).endswith("create_pull_request"):
         # JSON inside JSON escapes its quotes; undo that before looking for the number.
@@ -653,7 +694,7 @@ def _events(payload: dict, log: _Log) -> list[dict]:
     for extra in events[1:]:
         if "call_ref" in event:
             extra["call_ref"] = event["call_ref"]
-    return events
+    return events[1:] if payload.get("unproven") else events
 
 
 def _reply(hook: str, text: str) -> dict:
@@ -666,11 +707,13 @@ NOTICE = (
 )
 
 
-def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
+def record_hook(payload: dict, *, home: Path, now: datetime, agent: str = "claude_code") -> Optional[dict]:
     """Record one hook call. Returns the reply for the agent, if there is one."""
     if _is_off():
         return None
-    if _reuses_an_outer_session_id(payload["session_id"]):
+    if agent == "codex":
+        payload = _from_codex(payload)
+    elif _reuses_an_outer_session_id(payload["session_id"]):
         if payload["hook_event_name"] == "SessionStart":
             _note_missed("inside_another", home, now)
         return None              # its steps are not the outer session's own
@@ -682,7 +725,7 @@ def record_hook(payload: dict, *, home: Path, now: datetime) -> Optional[dict]:
         if not log.exists() and payload.get("source") not in ("startup", "clear"):
             _note_missed("before_recording", home, now)
             return None
-        _open_log(log, payload, home, now)
+        _open_log(log, payload, home, now, agent)
         return {"systemMessage": NOTICE, **_reply(hook, (
             "This session's steps are recorded for Aether, without prompts, code or file contents. When you switch "
             f"tools or give up on one, run `{COMMAND} fork --session {session_ref} --action switched|gave_up "
@@ -762,7 +805,7 @@ def export_record(session_ref: str, *, home: Path) -> dict:
     return {
         "format": VOCABULARY["format"],
         "session_ref": session_ref,
-        "agent_product": "claude_code",
+        "agent_product": log.header.get("agent_product", "claude_code"),
         "agent_version": log.header.get("agent_version"),
         "environment": log.header.get("environment", "local"),
         "repository": log.repository,
@@ -818,10 +861,10 @@ def describe_status(*, home: Path) -> str:
     ])
 
 
-def _hook_command(home: Path) -> None:
+def _hook_command(home: Path, agent: str) -> None:
     """Never blocks, fails or speaks up: the agent's work comes first."""
     try:
-        reply = record_hook(json.load(sys.stdin), home=home, now=datetime.now(timezone.utc))
+        reply = record_hook(json.load(sys.stdin), home=home, now=datetime.now(timezone.utc), agent=agent)
         if reply:
             print(json.dumps(reply))
     except Exception:  # noqa: BLE001
@@ -835,7 +878,8 @@ def _hook_command(home: Path) -> None:
 def main(arguments: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Record what an agent session did, without its content.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("hook", help="record one Claude Code hook event from stdin")
+    hook = commands.add_parser("hook", help="record one hook event from stdin")
+    hook.add_argument("--agent", choices=VOCABULARY["agent_products"], default="claude_code")
     export = commands.add_parser("export", help="write a session's record to a file")
     export.add_argument("--session")
     export.add_argument("--out")
@@ -848,7 +892,7 @@ def main(arguments: Optional[list[str]] = None) -> int:
     options = parser.parse_args(arguments)
     home = Path.home()
     if options.command == "hook":
-        _hook_command(home)
+        _hook_command(home, options.agent)
         return 0
     try:
         if options.command == "export":

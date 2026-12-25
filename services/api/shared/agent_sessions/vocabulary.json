@@ -14,7 +14,7 @@
     "repository": "[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}",
     "tool": "[A-Za-z][A-Za-z0-9_.:-]{0,127}"
   },
-  "agent_products": ["claude_code"],
+  "agent_products": ["claude_code", "codex"],
   "environments": ["cloud", "local"],
   "instruction_files": ["AGENTS.md", "CLAUDE.md"],
   "event_kinds": [
@@ -38,7 +38,7 @@
   "tools": [
     "Agent", "AskUserQuestion", "Bash", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep", "NotebookEdit",
     "PowerShell", "Read", "SendMessage", "Skill", "Task", "TaskCreate", "TaskStop", "TaskUpdate", "TodoWrite",
-    "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"
+    "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write", "apply_patch"
   ],
   "connected_tools": {
     "figma": ["create_new_file", "generate_diagram", "get_code_connect_map", "get_design_context", "get_figjam", "get_metadata", "get_screenshot", "get_variable_defs", "search_design_system", "use_figma"],

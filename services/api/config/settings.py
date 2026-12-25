@@ -1637,6 +1637,8 @@ class Choice360Config:
     Default OFF, and off in staging and production: development only.
     """
     enabled: bool = _env_bool("CHOICE360_ENABLED", False)
+    # An email for each new alert that says only that something needs a look. Also needs EMAIL_ENABLED.
+    alert_emails_enabled: bool = _env_bool("CHOICE360_ALERT_EMAILS_ENABLED", False)
 
 
 @dataclass(frozen=True)
