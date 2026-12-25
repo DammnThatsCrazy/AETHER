@@ -17,7 +17,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/config/settings.py": "sha256:d4a5746c59d33e74f15e2aec03db7480f19b212f806c1b19c6b4f822622f44fc"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:969f672c4b0557e055e230ada00724d5a18df5dc749d5dfe85af2d1788086c74"
-  "services/api/intelligence/intelligence/lineage.py": "sha256:1e6e32b8dbcf69a3fabd5cd63c007c73216adbdd2d97f87452b1be2e5f221d32"
+  "services/api/intelligence/intelligence/lineage.py": "sha256:4f1e4c163e35c4aae9a4bc2365aebb2efff54ecb71754274f06c3de2bba0bd17"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
@@ -149,7 +149,11 @@ the order, as `violation`s: `recommendation_without_observed_evidence`,
 `outcome_on_unexecuted_action`, `outcome_window_before_action` (judged against
 when the action first ran: its earliest dispatch that ran, else its
 creation) and
-`outcome_without_known_action`; `stale_evidence` is a `warning`.
+`outcome_without_known_action`; `stale_evidence` is a `warning`. A partial read
+cannot prove an absence: when decisions or actions were cut, an outcome whose
+action was not read is the warning `outcome_action_unresolved`, and when
+dispatches may be unread, an outcome on an action not seen running is the
+warning `outcome_action_run_unresolved`, not a violation.
 `summary.consistent` is false when any violation exists. Evidence may carry
 its own `claim`, which can make its source type's claim more cautious but
 never stronger, so an estimate cannot satisfy the observed-evidence check.

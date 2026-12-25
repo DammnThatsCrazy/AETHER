@@ -301,3 +301,18 @@ def test_an_outcome_window_is_judged_against_when_the_action_actually_ran():
     assert out["summary"]["consistent"] is False
     later = {**OUTCOME, "observed_window": {"start": "2026-12-05T00:00:00+00:00", "end": "2026-12-12T00:00:00+00:00"}}
     assert "outcome_window_before_action" not in _codes(build_lineage(rec, [decision], [action], [dispatch], [later]))
+
+
+def test_a_partial_read_never_reports_a_missing_action_as_a_break():
+    """The outcome's action was left out by the read budget: a warning, and the loop stays consistent."""
+    queued = {**ACTION, "status": "queued"}
+    out = build_lineage(_rec(), [DECISION], [], [], [OUTCOME], {}, {"actions": True})
+    assert [(i["code"], i["severity"]) for i in out["integrity"]] == [("outcome_action_unresolved", "warning")]
+    assert out["summary"]["consistent"] is True
+    # Its run may sit in an unread dispatch.
+    out = build_lineage(_rec(), [DECISION], [queued], [], [OUTCOME], {}, {"dispatches": True})
+    assert ("outcome_action_run_unresolved", "warning") in [(i["code"], i["severity"]) for i in out["integrity"]]
+    assert out["summary"]["consistent"] is True
+    # A complete read still asserts both.
+    assert "outcome_without_known_action" in _codes(build_lineage(_rec(), [DECISION], [], [], [OUTCOME]))
+    assert "outcome_on_unexecuted_action" in _codes(build_lineage(_rec(), [DECISION], [queued], [], [OUTCOME]))

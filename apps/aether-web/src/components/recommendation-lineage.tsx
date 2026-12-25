@@ -37,6 +37,8 @@ const ISSUE_LABELS: Record<string, string> = {
   outcome_on_unexecuted_action: 'An outcome was measured on an action that never ran.',
   outcome_window_before_action: 'An outcome was measured before its action ran.',
   outcome_without_known_action: 'An outcome names an action that is not in this loop.',
+  outcome_action_unresolved: 'An outcome names an action this partial read did not reach.',
+  outcome_action_run_unresolved: 'Whether the action ran is not known: this read did not reach all its dispatches.',
   stale_evidence: 'The evidence was stale when the recommendation was made.',
 };
 

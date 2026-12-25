@@ -168,6 +168,12 @@ def build_lineage(
 ) -> dict[str, Any]:
     """Lay one recommendation's loop out as layered, linked stages."""
     event_context = event_context or {}
+    cut = completeness or {}
+    # A partial read cannot prove an absence: an outcome's action may be one
+    # the bounded read left out, and an action's run may be in an unread
+    # dispatch. Those become ``*_unresolved`` warnings, never violations.
+    actions_partial = bool(cut.get("decisions") or cut.get("actions"))
+    dispatches_partial = bool(actions_partial or cut.get("dispatches"))
     stages: list[dict] = []
     issues: list[dict] = []
     rec_id = recommendation.get("recommendation_id") or recommendation.get("id")
@@ -309,11 +315,16 @@ def build_lineage(
                        observed_window=window or None, provenance=outcome.get("provenance"))
         stages.append(stage)
         if action_id not in action_by_id:
-            issues.append(_issue("outcome_without_known_action", stage["stage_id"]))
+            if actions_partial:
+                issues.append(_issue("outcome_action_unresolved", stage["stage_id"], severity="warning"))
+            else:
+                issues.append(_issue("outcome_without_known_action", stage["stage_id"]))
             continue
         if outcome.get("label") in {"success", "failure"} and not action_ran.get(action_id):
-            issues.append(_issue("outcome_on_unexecuted_action", stage["stage_id"],
-                                 action_status=action_by_id[action_id].get("status")))
+            issues.append(_issue(
+                "outcome_action_run_unresolved" if dispatches_partial else "outcome_on_unexecuted_action",
+                stage["stage_id"], severity="warning" if dispatches_partial else "violation",
+                action_status=action_by_id[action_id].get("status")))
         window_end = _instant(window.get("end") if isinstance(window, dict) else None)
         acted = action_ran_at.get(action_id) or _instant(action_by_id[action_id].get("created_at"))
         if window_end and acted and window_end < acted:
