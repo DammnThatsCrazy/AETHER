@@ -18,6 +18,7 @@ from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.mappers import MappingError
 from actions.agent_correlation.service import CorrelationService, CorrelationUnavailable, now_utc
+from shared.integration_contracts.handoff_token import KINDS as HANDOFF_KINDS
 
 SERVER_NAME = "aether-correlation"
 SERVER_VERSION = "1"
@@ -47,8 +48,30 @@ TOOLS: list[dict[str, Any]] = [
                                    "so the task appears on the right person's timeline.",
                 },
                 "description": {"type": "string", "description": "What the task is."},
+                "handoff_token": {"type": "string", "description": "The handoff_token another client gave you with "
+                                                                   "this work. It works once."},
             },
             "required": ["agent_platform"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "aether_hand_off_task",
+        "description": (
+            "Pass a registered task on to an agent in another client. Returns a handoff_token that works once, for "
+            "an hour. Give it to that agent with the work: it registers its own task with it. Your person and your "
+            "grant are not passed on."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "correlation_token": _TOKEN,
+                "to_platform": {**_PLATFORM, "description": "The agent platform that goes on with the work."},
+                "to_agent_ref": {"type": "string", "maxLength": 128, "description": "That agent's identifier, if you know it."},
+                "kind": {"type": "string", "enum": list(HANDOFF_KINDS),
+                         "description": "continue: you stop. fork: both go on. delegate: you pass on a part."},
+            },
+            "required": ["correlation_token", "to_platform"],
             "additionalProperties": False,
         },
     },
@@ -134,7 +157,12 @@ async def _call_tool(service: CorrelationService, tenant_id: str, name: str, arg
             principal_ref=args.get("principal_ref"),
             delegation_id=args.get("delegation_id"),
             description=args.get("description"),
+            handoff_token=args.get("handoff_token"),
         )
+    if name == "aether_hand_off_task":
+        return await service.hand_off(
+            tenant_id, correlation_token=args.get("correlation_token") or "", to_platform=str(args.get("to_platform") or ""),
+            to_agent_ref=args.get("to_agent_ref"), kind=str(args.get("kind") or "continue"))
     if name == "aether_report_tool_call":
         record = {**args, "occurred_at": args.get("occurred_at") or now_utc().isoformat()}
         record.pop("tool_name", None)

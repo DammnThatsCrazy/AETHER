@@ -45,6 +45,10 @@ class CorrelationTaskRepository(BaseRepository):
     async def save(self, tenant_id: str, task: dict[str, Any]) -> dict[str, Any]:
         return await self.insert(self.row_id(tenant_id, task["task_ref"]), {**task, "tenant_id": tenant_id})
 
+    async def save_new(self, tenant_id: str, task: dict[str, Any]) -> bool:
+        """Store the task unless its reference is taken; says whether it was stored."""
+        return await self.insert_if_absent(self.row_id(tenant_id, task["task_ref"]), {**task, "tenant_id": tenant_id}, tenant_id)
+
     async def get(self, tenant_id: str, task_ref: str) -> Optional[dict[str, Any]]:
         row = await self.find_by_id(self.row_id(tenant_id, task_ref))
         return row if row and row.get("tenant_id") == tenant_id else None

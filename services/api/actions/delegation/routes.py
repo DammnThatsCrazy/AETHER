@@ -64,6 +64,9 @@ class DelegationGrant(BaseModel):
     starts_at: Optional[str] = None
     ends_at: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    #: The party the grantor gives this for, when that is not the grantor: a company, a client.
+    on_behalf_of_entity_id: Optional[str] = Field(default=None, min_length=1, max_length=256)
+    purpose: Optional[str] = Field(default=None, min_length=1, max_length=256)
 
 
 class ValidateRequest(BaseModel):
@@ -104,6 +107,8 @@ async def grant(
         starts_at=body.starts_at,
         ends_at=body.ends_at,
         metadata=body.metadata,
+        on_behalf_of_entity_id=body.on_behalf_of_entity_id,
+        purpose=body.purpose,
         # Server-derived, never from the body: only a grant its own grantor made
         # counts as proof of a principal link.
         asserted_by_entity_id=getattr(tenant, "user_id", None),

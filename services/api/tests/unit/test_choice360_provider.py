@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -253,7 +254,7 @@ def test_with_the_flag_off_the_route_and_the_surface_are_absent(client, facts, m
     assert "choice360" not in [surface["id"] for surface in listed]
     assert frame(client).status_code == 404
     source = (__import__("pathlib").Path(__file__).resolve().parents[2] / "main.py").read_text()
-    assert "    if settings.choice360.enabled:\n        from intelligence.agent_choice.routes import" in source
+    assert re.search(r"\n    if settings\.choice360\.enabled:\n(        .*\n)*?        from intelligence\.agent_choice\.routes import", source)
 
 
 @pytest.mark.asyncio

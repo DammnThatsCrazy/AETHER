@@ -3249,8 +3249,12 @@ class DelegationRepository(BaseRepository):
         ends_at: Optional[str] = None,
         metadata: Optional[dict] = None,
         asserted_by_entity_id: Optional[str] = None,
+        on_behalf_of_entity_id: Optional[str] = None,
+        purpose: Optional[str] = None,
     ) -> dict:
         record = await self.insert(delegation_id, {
+            "on_behalf_of_entity_id": on_behalf_of_entity_id,
+            "purpose": purpose,
             "asserted_by_entity_id": asserted_by_entity_id,
             "delegation_id": delegation_id,
             "tenant_id": tenant_id,

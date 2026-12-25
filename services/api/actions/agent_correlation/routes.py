@@ -1,6 +1,8 @@
 """Agent correlation routes (tenant-scoped; observation only).
 
 * ``POST /v1/observability/agent/correlation/tasks`` — register a task, get a token.
+* ``POST /v1/observability/agent/correlation/tasks/hand-off`` — a signed token with
+  which one other client registers the task that goes on from this one.
 * ``POST /v1/observability/agent/correlation/observations/{provider}/{kind}`` —
   ingest one vendor record through its mapper; returns the link decisions.
 * ``PUT  /v1/observability/agent/correlation/account-bindings/{family}`` —
@@ -23,7 +25,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -61,6 +63,16 @@ class RegisterTaskRequest(BaseModel):
     #: The grant this task runs under; checked against the record on every read.
     delegation_id: Optional[str] = Field(default=None, max_length=MAX_DELEGATION_ID_LENGTH)
     description: Optional[str] = Field(default=None, max_length=2000)
+    #: What another client got from ``POST /tasks/hand-off`` and passed on with the work.
+    handoff_token: Optional[str] = Field(default=None, max_length=1024)
+
+
+class HandOffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    correlation_token: str = Field(max_length=256)
+    to_platform: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    to_agent_ref: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    kind: Literal["continue", "fork", "delegate"] = "continue"
 
 
 class IngestRequest(BaseModel):
@@ -99,9 +111,24 @@ async def register_task(req: RegisterTaskRequest, request: Request) -> dict[str,
             principal_ref=req.principal_ref,
             delegation_id=req.delegation_id,
             description=req.description,
+            handoff_token=req.handoff_token,
         )
     except CorrelationUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post(f"{PREFIX}/tasks/hand-off", status_code=201)
+async def hand_off_task(req: HandOffRequest, request: Request) -> dict[str, Any]:
+    """Pass a registered task on to an agent in another client. The two tasks keep their own person and grant."""
+    require_permission(request, "write")
+    try:
+        return await get_service().hand_off(active_tenant_id(request), **req.model_dump())
+    except CorrelationUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(f"{PREFIX}/observations/{{provider}}/{{kind}}", status_code=201)

@@ -270,6 +270,7 @@ tenant-scoped through the authenticated tenant context and observation-only.
 | Route (`/v1/observability/agent/correlation`) | Purpose |
 |---|---|
 | `POST /tasks` | Register an agent task; returns the token and where to stamp it per system. An optional `delegation_id` (text, at most 256 characters, also enforced for `aether_register_task`) names the recorded grant the task runs under |
+| `POST /tasks/hand-off` | Pass a registered task on to an agent in another client. Returns a signed `handoff_token` that names that client, works once and for an hour, and only in its own tenant. The other client gives it to `POST /tasks` (or `aether_register_task`), and its own task then records `handed_off_from`. No person, grant or identity is passed on, and nothing else links two tasks: not a login, machine, provider or endpoint |
 | `POST /observations/{provider}/{kind}` | Map one vendor record and correlate it; returns each link decision |
 | `PUT /account-bindings/{family}` | Declare the tenant's account for a provider family (scopes agent-side object IDs) |
 | `GET /tasks/{task_ref}/chain`, `GET /observations/{id}/chain` | The evidence-graded chain: observations in time order, proven links, unproven links, and gaps |
@@ -279,9 +280,9 @@ tenant-scoped through the authenticated tenant context and observation-only.
 | `GET /catalog` | Mapped providers, kinds, and roles; whether token issuance is available |
 | `POST /mcp` | MCP endpoint (JSON-RPC 2.0, streamable HTTP with JSON responses) |
 
-The MCP endpoint offers four tools to any agent platform that accepts a custom
-MCP server: `aether_register_task`, `aether_report_tool_call`,
-`aether_report_outcome`, and `aether_get_task_chain`. Grok bots report this
+The MCP endpoint offers five tools to any agent platform that accepts a custom
+MCP server: `aether_register_task`, `aether_hand_off_task`,
+`aether_report_tool_call`, `aether_report_outcome`, and `aether_get_task_chain`. Grok bots report this
 way, because Grok exposes no public telemetry API.
 
 | Provider / kind | Role | Record read | Join keys produced |

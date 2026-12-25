@@ -88,6 +88,7 @@ class AgentFact:
     occurred_at: str
     deployment_id: Optional[str] = None
     run_id: Optional[str] = None
+    instance_ref: Optional[str] = None  # the running copy of the agent, when the source names it
     task_ref: Optional[str] = None
     objective_ref: Optional[str] = None
     parent_objective_ref: Optional[str] = None
@@ -162,6 +163,7 @@ def fact_from_row(row: dict[str, Any]) -> AgentFact:
         occurred_at=_iso(row.get("occurred_at")),
         deployment_id=_ref(row.get("deployment_id")),
         run_id=_ref(row.get("run_id")),
+        instance_ref=_ref(row.get("agent_instance_id")),
         task_ref=_ref(row.get("task_ref") or row.get("task_id")),
         objective_ref=_ref(col("objective_ref")),
         parent_objective_ref=_ref(col("parent_objective_ref")),

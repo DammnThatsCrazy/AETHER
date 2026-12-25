@@ -19,7 +19,8 @@ from actions.agent_correlation.repository import (
 from repositories.repos import BaseRepository
 from shared.agents.pause import refuse_when_paused
 from shared.integration_contracts.correlation import CorrelationObservation
-from shared.integration_contracts.correlation_token import issue_correlation_token
+from shared.integration_contracts.correlation_token import issue_correlation_token, verify_correlation_token
+from shared.integration_contracts.handoff_token import accept_handoff_token, issue_handoff_token, receiving_task_ref
 from shared.integration_contracts.source_roles import SOURCE_ROLES
 
 MAX_CHAIN_NODES = 100
@@ -113,6 +114,7 @@ class CorrelationService:
         principal_ref: Optional[str] = None,
         delegation_id: Optional[str] = None,
         description: Optional[str] = None,
+        handoff_token: Optional[str] = None,
         ttl: timedelta = timedelta(days=7),
         now: Optional[datetime] = None,
     ) -> dict[str, Any]:
@@ -121,14 +123,17 @@ class CorrelationService:
         if delegation_id is not None and not (
                 isinstance(delegation_id, str) and len(delegation_id) <= MAX_DELEGATION_ID_LENGTH):
             raise ValueError(f"delegation_id must be text of at most {MAX_DELEGATION_ID_LENGTH} characters")
+        handed = None if handoff_token is None else accept_handoff_token(
+            handoff_token, tenant_id=tenant_id, keys=self.keyring.keys, platform=agent_platform, agent_ref=agent_ref, now=now)
         issued = issue_correlation_token(
             tenant_id=tenant_id,
+            task_ref=receiving_task_ref(handed.pop("nonce")) if handed else None,
             key_id=self.keyring.signing_key_id,
             secret=self.keyring.secret(self.keyring.signing_key_id),
             ttl=ttl,
             now=now,
         )
-        await self.tasks.save(tenant_id, {
+        task = {
             "task_ref": issued.task_ref,
             "agent_platform": agent_platform,
             "agent_ref": agent_ref,
@@ -137,11 +142,17 @@ class CorrelationService:
             # The grant the agent says it runs under. Stored as cited; readers
             # check it against the recorded grant, so a revocation still applies.
             "delegation_id": delegation_id,
+            # The task that was passed on to this one. Its person and its grant stay its own.
+            "handed_off_from": handed,
             "description": (description or "")[:2000],
             "key_id": issued.key_id,
             "issued_at": issued.issued_at.isoformat(),
             "expires_at": issued.expires_at.isoformat(),
-        })
+        }
+        if not handed:
+            await self.tasks.save(tenant_id, task)
+        elif not await self.tasks.save_new(tenant_id, task):
+            raise ValueError("this hand-off token was already used")
         record = {
             "agent_platform": agent_platform,
             "task_ref": issued.task_ref,
@@ -158,6 +169,21 @@ class CorrelationService:
             "stamp_token_in": dict(STAMPING_GUIDANCE),
             "observation": ingest[0] if ingest else None,
         }
+
+    async def hand_off(
+        self, tenant_id: str, *, correlation_token: str, to_platform: str, to_agent_ref: Optional[str] = None,
+        kind: str = "continue", now: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """A signed token with which one other client can register the task that goes on from this one."""
+        if self.keyring is None:
+            raise CorrelationUnavailable("correlation token keys are not configured (AGENT_CORRELATION_TOKEN_KEYS)")
+        proof = verify_correlation_token(correlation_token, tenant_id=tenant_id, keys=self.keyring.keys, now=now)
+        if not proof.valid or await self.tasks.get(tenant_id, str(proof.task_ref)) is None:
+            raise ValueError("a hand-off needs the correlation_token of a task registered here")
+        token, expires = issue_handoff_token(
+            tenant_id=tenant_id, key_id=self.keyring.signing_key_id, secret=self.keyring.secret(self.keyring.signing_key_id),
+            task_ref=str(proof.task_ref), to_platform=to_platform, to_agent_ref=to_agent_ref, kind=kind, now=now)
+        return {"handoff_token": token, "expires_at": expires.isoformat(), "from_task_ref": proof.task_ref, "kind": kind}
 
     # ── ingestion ────────────────────────────────────────────────────────
 
@@ -225,7 +251,7 @@ class CorrelationService:
             task = tasks.get(ref)
             out[ref] = None if task is None and not chain["observations"] else {**chain, "task": {k: task.get(k) for k in (
                 "task_ref", "agent_platform", "agent_ref", "declared_principal_ref", "delegation_id",
-                "description", "issued_at", "expires_at",
+                "handed_off_from", "description", "issued_at", "expires_at",
             )} if task else None}
         return out
 

@@ -92,6 +92,7 @@ async def test_notifications_get_no_reply_and_tools_are_listed(service, tenant_i
     names = {t["name"] for t in listed["result"]["tools"]}
     assert names == {t["name"] for t in TOOLS} == {
         "aether_register_task", "aether_report_tool_call", "aether_report_outcome", "aether_get_task_chain",
+        "aether_hand_off_task",
     }
     for tool in TOOLS:
         assert tool["inputSchema"]["type"] == "object"

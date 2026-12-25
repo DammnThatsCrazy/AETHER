@@ -355,6 +355,8 @@ def _append_task_rows(
         "basis": "task registered through Aether with a signed correlation token",
         # A principal the agent names is a declaration, never proof.
         "declared_principal_ref": task.get("declared_principal_ref"),
+        # Only that the work was passed on. Whose the other task is stays with that task.
+        "handed_off": (task.get("handed_off_from") or {}).get("kind"),
     })
     if chain is None:
         timeline.gaps.append({"kind": "task_chain_unavailable", "task_ref": task_ref})
