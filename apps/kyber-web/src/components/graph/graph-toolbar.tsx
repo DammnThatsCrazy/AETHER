@@ -30,14 +30,6 @@ const OVERLAY_OPTIONS = [
   { value: 'anomaly', label: 'Anomaly Score' },
 ];
 
-const TIME_WINDOW_OPTIONS = [
-  { value: '1h', label: '1 Hour' },
-  { value: '6h', label: '6 Hours' },
-  { value: '24h', label: '24 Hours' },
-  { value: '7d', label: '7 Days' },
-  { value: '30d', label: '30 Days' },
-];
-
 // ---------------------------------------------------------------------------
 // Props
 // ---------------------------------------------------------------------------
@@ -49,8 +41,6 @@ interface GraphToolbarProps {
   readonly onToggleEntityType: (type: EntityType) => void;
   readonly activeOverlay: GraphOverlay;
   readonly onOverlayChange: (overlay: GraphOverlay) => void;
-  readonly timeWindow: string;
-  readonly onTimeWindowChange: (window: string) => void;
   readonly pathMode: boolean;
   readonly onPathModeChange: (enabled: boolean) => void;
   readonly traversalMode?: PathMode;
@@ -73,8 +63,6 @@ export function GraphToolbar({
   onToggleEntityType,
   activeOverlay,
   onOverlayChange,
-  timeWindow,
-  onTimeWindowChange,
   pathMode,
   onPathModeChange,
   traversalMode = 'shortest',
@@ -127,14 +115,6 @@ export function GraphToolbar({
         options={OVERLAY_OPTIONS}
         value={activeOverlay}
         onChange={(v) => onOverlayChange(v as GraphOverlay)}
-      />
-
-      {/* Time Window */}
-      <Select
-        label="Window"
-        options={TIME_WINDOW_OPTIONS}
-        value={timeWindow}
-        onChange={onTimeWindowChange}
       />
 
       {/* Separator */}

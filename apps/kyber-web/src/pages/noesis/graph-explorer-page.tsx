@@ -1,23 +1,21 @@
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Card, CardHeader, CardTitle, CardContent,
   Badge, Button, ScrollArea, DataTable,
   Tabs, TabsList, TabsTrigger, TabsContent,
   EmptyState,
 } from '@aether/ui';
-import type { TimeWindow } from '@aether/ui';
 import { useGraphActions, useGraphContext } from '@aether/ui/exploration';
 import { PageWrapper } from '@kyber/components/layout';
 import { cn } from '@kyber/lib/utils';
 import { GraphCanvas } from '@kyber/components/graph/graph-canvas';
 import { GraphInspector } from '@kyber/components/graph/graph-inspector';
 import { GraphToolbar } from '@kyber/components/graph/graph-toolbar';
-import { GraphControls } from '@kyber/components/graph/graph-controls';
 import { useKyberScope } from '@kyber/features/auth';
 import { useGraphData } from '@kyber/features/noesis';
 import type { GraphNode, GraphEdge, GraphLayer, EntityType, GraphInspectorData } from '@kyber/types';
-import { graphObjectRef, temporalForWindow } from '@kyber/features/profile360/profile360-context';
+import { graphObjectRef } from '@kyber/features/profile360/profile360-context';
 
 // ---------------------------------------------------------------------------
 // Edge layer classification
@@ -83,21 +81,6 @@ function bfsShortestPath(
   }
 
   return null;
-}
-
-// ---------------------------------------------------------------------------
-// Time window helpers
-// ---------------------------------------------------------------------------
-
-function timeWindowMs(window: string): number {
-  switch (window) {
-    case '1h': return 60 * 60 * 1000;
-    case '6h': return 6 * 60 * 60 * 1000;
-    case '24h': return 24 * 60 * 60 * 1000;
-    case '7d': return 7 * 24 * 60 * 60 * 1000;
-    case '30d': return 30 * 24 * 60 * 60 * 1000;
-    default: return 30 * 24 * 60 * 60 * 1000;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +152,6 @@ export function NoesisGraphExplorerPage() {
   } = useGraphData(useKyberScope().tenantId);
 
   // ---- Local UI state ----
-  const [timeWindow, setTimeWindow] = useState<TimeWindow>('30d');
   const [viewMode, setViewMode] = useState<'graph' | 'table'>('graph');
 
   // ---- Selection state ----
@@ -179,12 +161,6 @@ export function NoesisGraphExplorerPage() {
   const [pathMode, setPathMode] = useState(false);
   const [pathSource, setPathSource] = useState<string | null>(null);
   const [pathResult, setPathResult] = useState<{ nodeIds: string[]; edgeIds: string[] } | null>(null);
-
-  // ---- Replay state ----
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [replaySpeed, setReplaySpeed] = useState('1');
-  const [replayProgress, setReplayProgress] = useState(0);
-  const replayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ---- Node map ----
   const nodeMap = useMemo(() => {
@@ -321,57 +297,6 @@ export function NoesisGraphExplorerPage() {
     }
   }, []);
 
-  // ---- Replay controls ----
-  const handlePlay = useCallback(() => {
-    setIsPlaying(true);
-    if (replayIntervalRef.current) clearInterval(replayIntervalRef.current);
-    const speedMultiplier = parseFloat(replaySpeed);
-    const interval = 100 / speedMultiplier;
-    replayIntervalRef.current = setInterval(() => {
-      setReplayProgress((prev) => {
-        if (prev >= 100) {
-          if (replayIntervalRef.current) clearInterval(replayIntervalRef.current);
-          setIsPlaying(false);
-          return 100;
-        }
-        return prev + 1;
-      });
-    }, interval);
-  }, [replaySpeed]);
-
-  const handlePause = useCallback(() => {
-    setIsPlaying(false);
-    if (replayIntervalRef.current) {
-      clearInterval(replayIntervalRef.current);
-      replayIntervalRef.current = null;
-    }
-  }, []);
-
-  const handleStop = useCallback(() => {
-    setIsPlaying(false);
-    setReplayProgress(0);
-    if (replayIntervalRef.current) {
-      clearInterval(replayIntervalRef.current);
-      replayIntervalRef.current = null;
-    }
-  }, []);
-
-  // Cleanup replay interval on unmount
-  useEffect(() => {
-    return () => {
-      if (replayIntervalRef.current) clearInterval(replayIntervalRef.current);
-    };
-  }, []);
-
-  // Compute replay timestamp
-  const replayTimestamp = useMemo(() => {
-    const windowMs = timeWindowMs(timeWindow);
-    const now = Date.now();
-    const start = now - windowMs;
-    const ts = new Date(start + (replayProgress / 100) * windowMs);
-    return ts.toISOString();
-  }, [replayProgress, timeWindow]);
-
   if (isLoading) {
     return (
       <PageWrapper title="Noesis Graph Explorer" subtitle="Loading graph data...">
@@ -391,7 +316,7 @@ export function NoesisGraphExplorerPage() {
   return (
     <PageWrapper
       title="Noesis"
-      subtitle="Graph intelligence workspace -- topology, overlays, path exploration, and replay"
+      subtitle="Graph intelligence workspace -- topology, overlays and path exploration"
       actions={
         <div className="flex items-center gap-2">
           <Badge variant={viewMode === 'graph' ? 'accent' : 'default'}>
@@ -425,19 +350,14 @@ export function NoesisGraphExplorerPage() {
         onToggleEntityType={handleToggleEntityType}
         activeOverlay={activeOverlay}
         onOverlayChange={setActiveOverlay}
-        timeWindow={timeWindow}
-        onTimeWindowChange={(next) => {
-          const window = next as TimeWindow;
-          setTimeWindow(window);
-          graphActions.setGraphContext({ ...graphContext, temporal: temporalForWindow(window) });
-        }}
         pathMode={pathMode}
         onPathModeChange={handlePathModeChange}
       />
 
       <p className="text-xs text-text-muted" role="status">
         {shownFirst !== null && `Only the first ${shownFirst} are shown. `}
-        A node’s links appear when you choose it, and paths follow only the links shown. The server does not say which way a link points.
+        A node’s links appear when you choose it, and paths follow only the links shown. The server does not say which way a link points, or when anything was added.
+        {' '}<Link className="underline hover:no-underline" to="/graph-history">Graph History</Link> shows change over time.
         {linksNotice !== null && ` ${linksNotice}`}
       </p>
 
@@ -487,21 +407,6 @@ export function NoesisGraphExplorerPage() {
               </CardContent>
             </Card>
           )}
-
-          {/* Replay Controls */}
-          <GraphControls
-            isPlaying={isPlaying}
-            onPlay={handlePlay}
-            onPause={handlePause}
-            onStop={handleStop}
-            speed={replaySpeed}
-            onSpeedChange={setReplaySpeed}
-            currentTime={replayProgress}
-            minTime={0}
-            maxTime={100}
-            onScrub={setReplayProgress}
-            currentTimestamp={replayTimestamp}
-          />
         </div>
 
         {/* Right: Inspector (collapsible) */}

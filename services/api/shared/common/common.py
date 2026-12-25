@@ -180,7 +180,9 @@ class ForbiddenError(AetherError):
 
 class NotFoundError(AetherError):
     def __init__(self, resource: str = "Resource", **kwargs: Any):
-        super().__init__(ErrorCode.NOT_FOUND, f"{resource} not found", **kwargs)
+        # Many callers pass a whole sentence that already says so.
+        message = resource if "not found" in resource.lower() else f"{resource} not found"
+        super().__init__(ErrorCode.NOT_FOUND, message, **kwargs)
 
 
 class ConflictError(AetherError):
@@ -207,7 +209,7 @@ class ServiceUnavailableError(AetherError):
     def __init__(self, service: str = "Service", **kwargs: Any):
         super().__init__(
             ErrorCode.SERVICE_UNAVAILABLE,
-            f"{service} is temporarily unavailable",
+            service if "unavailable" in service.lower() else f"{service} is temporarily unavailable",
             **kwargs,
         )
 

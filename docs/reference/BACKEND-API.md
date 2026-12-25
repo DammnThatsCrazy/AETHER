@@ -5822,7 +5822,6 @@ Behind the same `CHOICE360_ENABLED`. All four routes only read. No answer names,
 | Route | What it answers | Needs |
 | --- | --- | --- |
 | `GET /v1/choice360/leaderboard` | The workspace's tracked agents by the share of accepted work that held, and what each kind of work returned to people (`effort`). `from` and `to` set the period | `agent:manage` |
-| `GET /v1/choice360/held` | The same answer as `leaderboard`, with the ranking under `board` | `agent:manage` |
 | `GET /v1/choice360/leaderboard/sessions` | How many of the caller's own imported sessions were asked for something more, and how often. At most 200 sessions; `more` says that some were left out. They are never ranked: a session file does not say whether work was accepted | `read`, signed-in person |
 | `GET /v1/choice360/rewind` | The way back from the failure or taking back of the work that one decision (`agent`, `decision`, and `run` where several share the name) was part of | `agent:manage` |
 | `GET /v1/choice360/echoes` | Other decisions of the workspace with the same options, refusals and path (`limit` default 20, at most 100) | `agent:manage` |

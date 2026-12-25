@@ -1,4 +1,4 @@
-"""GET /v1/choice360/held: the ranking of work that held, read through the Choice 360 facts."""
+"""GET /v1/choice360/leaderboard: the ranking of work that held, read through the Choice 360 facts."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -25,11 +25,11 @@ def _client(monkeypatch, facts=(), truncated=False):
 
 def test_an_empty_workspace_answers_an_empty_board(monkeypatch):
     client, _ = _client(monkeypatch)
-    answer = client.get("/v1/choice360/held")
+    answer = client.get("/v1/choice360/leaderboard")
     assert answer.status_code == 200
     body = answer.json()
     assert (body["trust"], body["source_truncated"]) == ("reported_not_verified", False)
-    assert body["board"]["agents"] == [] and body["board"]["days"] == 7
+    assert body["agents"] == [] and body["days"] == 7
     assert body["effort"] == {"kinds": []}
 
 
@@ -42,16 +42,15 @@ def test_the_window_is_passed_on_and_the_works_are_ranked(monkeypatch):
         return []
 
     monkeypatch.setattr(held_routes, "works", works)
-    answer = client.get("/v1/choice360/held", params={"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T00:00:00Z"})
+    answer = client.get("/v1/choice360/leaderboard", params={"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T00:00:00Z"})
     assert answer.status_code == 200 and answer.json()["source_truncated"] is True
     assert [str(x) for x in seen["window"]] == ["2026-12-01 00:00:00+00:00", "2026-12-31 00:00:00+00:00"]
     assert got["args"] == ("2026-12-01T00:00:00+00:00", "2026-12-31T00:00:00+00:00", frozenset())
 
 
-def test_it_answers_the_same_as_the_leaderboard(monkeypatch):
+def test_there_is_one_address_for_it(monkeypatch):
     client, _ = _client(monkeypatch)
-    held, ranked = (client.get(f"/v1/choice360/{path}").json() for path in ("held", "leaderboard"))
-    assert {**held.pop("board"), **held} == ranked
+    assert client.get("/v1/choice360/held").status_code == 404
 
 
 def test_the_route_is_mounted_behind_choice360():
@@ -63,4 +62,4 @@ def test_the_route_is_mounted_behind_choice360():
 def test_it_says_how_much_work_began_too_early(monkeypatch):
     client, _ = _client(monkeypatch)
     monkeypatch.setattr(held_routes, "left_out", lambda facts, start, end, made: 4)
-    assert client.get("/v1/choice360/held").json()["began_earlier"] == client.get("/v1/choice360/leaderboard").json()["began_earlier"] == 4
+    assert client.get("/v1/choice360/leaderboard").json()["began_earlier"] == 4

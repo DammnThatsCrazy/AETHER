@@ -26,6 +26,7 @@ import {
   TracesPage,
   UsagePage,
 } from '@kyber/features/model-runtime';
+import { renderWithAuth } from '@kyber/test/kyber-auth-doubles';
 import type { ModelRuntimeAdminApi } from '@kyber/features/model-runtime/types';
 
 const state = vi.hoisted(() => ({ modelHarness: true }));
@@ -52,7 +53,7 @@ const NAV_LINKS = [
 ] as const;
 
 function renderSidebar() {
-  return render(
+  return renderWithAuth(
     <ThemeProvider>
       <ToastProvider>
         <MemoryRouter>
