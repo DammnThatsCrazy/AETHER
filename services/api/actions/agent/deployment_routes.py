@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
@@ -896,6 +896,16 @@ async def agent_work(
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
     return APIResponse(data=found).to_dict()
+
+
+@lineage_router.get("/work/events/{event_id}/made-from")
+async def agent_event_effects(request: Request, event_id: Annotated[str, Path(min_length=1, max_length=128)]):
+    """Everything stored that was made from one event, and whether each part has read it yet."""
+    _require_registry_enabled()
+    tenant = _tenant(request)
+    from actions.agent.event_effects import made_from
+
+    return APIResponse(data=await made_from(tenant.tenant_id, event_id)).to_dict()
 
 
 @lineage_router.get("/{agent_ref}/decisions/{decision_id}")

@@ -22,6 +22,7 @@ readers:
   services/api/actions/agent/behavior_read_model.py: {owner: agent-behavior, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_read_models.py}
   services/api/actions/agent/agent360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/agent/test_agent360_execution_verification.py}
   services/api/actions/agent/deployment_routes.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_behavior_snapshots.py}
+  services/api/actions/agent/event_effects.py: {owner: agent-behavior, answer: technical, test: services/api/tests/agent/test_event_effects.py}
   services/api/actions/agent/execution360_provider.py: {owner: experience-360, answer: whole_agent, test: services/api/tests/unit/test_execution360_provider.py}
   services/api/actions/agent/identity_hierarchy.py: {owner: agent-control, answer: name_only}
   services/api/actions/agent/lineage.py: {owner: agent-control, answer: whole_agent, test: services/api/tests/agent/test_agent_execution_lineage_hardening.py}

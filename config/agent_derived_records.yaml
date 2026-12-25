@@ -1,0 +1,105 @@
+# Every table that holds agents' records, and which of them are made from agents' events.
+#
+# A late, corrected, deleted or revoked source must reach everything made from it. This list says, for each table made
+# from events, what brings it up to date. A table whose name starts like an agent's record and is on no list here
+# fails `scripts/validate_agent_derived_records.py`.
+#
+# renewed:
+#   on_arrival   written again when the event arrives
+#   daily_job    the daily behavior job reads the day again when it holds more facts than were read
+#   reconcile    the lineage job rebuilds it from the events
+#   recheck      a command judges it again after the check changes (intelligence.agent_behavior.recompute)
+#   on_change    recomputed when what it was made from is stored or corrected
+#   never        sealed on purpose: it says what was known when it was made
+#
+# looked_up: `GET /v1/agent/agents/work/events/{event_id}/made-from` finds its rows for one event.
+# test: fails when the table stops catching up.
+#
+# Choice 360's patterns, weather, ghosts and worlds, attribution views and rankings are not here because none is stored:
+# each reads the events and the grants again on every request.
+
+schema_version: 1
+authority: agent-derived-records
+
+made_from_events:
+  silver_agent_execution_facts: {renewed: on_arrival, looked_up: true, test: services/api/tests/ingestion/test_silver_replay_keys.py}
+  canonical_conversions: {renewed: on_arrival, looked_up: true, test: services/api/tests/unit/test_conversion_projector_generic.py}
+  attribution_runs: {renewed: on_change, test: services/api/tests/unit/test_attribution_on_conversion.py}
+  attribution_credits: {renewed: on_change, test: services/api/tests/unit/test_attribution_on_conversion.py}
+  agent_behavior_snapshots: {renewed: daily_job, looked_up: true, test: services/api/tests/agent/test_agent_behavior_scheduler.py}
+  risk_signals: {renewed: recheck, looked_up: true, test: services/api/tests/agent/test_agent_behavior_recompute.py}
+  risk_assessments: {renewed: recheck, test: services/api/tests/agent/test_agent_behavior_recompute.py}
+  principal_agent_lineage: {renewed: reconcile, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  principal_agent_lineage_summary: {renewed: reconcile, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  principal_agent_lineage_clusters: {renewed: reconcile, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  agent_lineage_nodes: {renewed: reconcile, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  agent_lineage_runs: {renewed: reconcile, looked_up: true, test: services/api/tests/agent_lineage/test_lineage_service.py}
+  agent_lineage_fold_checkpoints: {renewed: reconcile, test: services/api/tests/agent_lineage/test_fold_checkpoint_service.py}
+  agent_lineage_restatements: {renewed: reconcile, test: services/api/tests/agent_lineage/test_resumable_correction.py}
+  agent_lineage_fleet_status: {renewed: reconcile, test: services/api/tests/agent_lineage/test_suspicious_fleet_scenario.py}
+  agent_suspicious_activity_findings: {renewed: on_change, test: services/api/tests/agent/test_agent_suspicious_activity_finding.py}
+  agent_correlation_keys: {renewed: on_arrival, test: services/api/tests/agent_correlation/test_repair.py}
+  agent_correlation_verdicts: {renewed: on_arrival, test: services/api/tests/agent_correlation/test_repair.py}
+  agent_communication_interpretations: {renewed: on_change, test: services/api/tests/unit/test_agent_communication_analysis.py}
+  agent_communication_analyses: {renewed: on_change, test: services/api/tests/unit/test_agent_communication_analysis.py}
+  agent_communication_translations: {renewed: on_change, test: services/api/tests/unit/test_agent_communication_analysis.py}
+  agent_communication_graph_edges: {renewed: on_arrival, test: services/api/tests/unit/test_agent_communication_capture.py}
+  work_evidence_verdicts: {renewed: on_change, test: services/api/tests/unit/test_work_evidence_core.py}
+  work_evidence_economic_snapshots: {renewed: on_change, test: services/api/tests/unit/test_work_evidence_economy.py}
+  agent_case_files: {renewed: never, looked_up: true, test: services/api/tests/unit/test_choice360_case_files.py}
+
+# What somebody or something reported or declared. Everything above can be made again from these.
+inputs:
+  - agent_communication_observations
+  - agent_communication_payloads
+  - agent_configs
+  - agent_correlation_account_bindings
+  - agent_correlation_observations
+  - agent_correlation_tasks
+  - agent_deployment_identity_bindings
+  - agent_deployments
+  - agent_economic_identities
+  - agent_lineage_adjudications
+  - agent_lineage_calibration_labels
+  - agent_lineage_investigations
+  - agent_lineage_principal_bindings
+  - agent_origin_account_mappings
+  - agent_origin_records
+  - agent_session_records
+  - agent_world_recipes
+  - risk_intervention_records
+  - risk_poisoning_evidence
+  - work_evidence_attempts
+  - work_evidence_case_events
+  - work_evidence_cases
+  - work_evidence_costs
+  - work_evidence_economic_records
+  - work_evidence_grants
+  - work_evidence_marketplace_tasks
+
+# Bookkeeping, sharing, Aether's own background workers, and areas that do not read agents' events.
+neither:
+  - agent_behavior_rotation
+  - agent_briefings
+  - agent_case_file_releases
+  - agent_checkpoints
+  - agent_control
+  - agent_controller_heartbeats
+  - agent_deployment_audit
+  - agent_events
+  - agent_executions
+  - agent_invocation_claims
+  - agent_invocation_receipts
+  - agent_lineage_tenant_state
+  - agent_objectives
+  - agent_plan_steps
+  - agent_plans
+  - agent_review_batches
+  - agent_session_erasures
+  - agent_staged_mutations
+  - agent_worker_runs
+  - gold_agent_alignment_state
+  - risk_overlay_snapshots
+  - silver_agent_semantic_facts
+  - work_evidence_case_meter
+  - work_evidence_disclosures
