@@ -336,6 +336,9 @@ class ProfileComposer:
                 "timestamp": e.get("occurred_at") or e.get("created_at", ""),
                 "properties": e.get("properties", {}),
                 "source": "analytics",
+                # Who acted (shared.activity.actor); None on rows recorded
+                # before the block existed, never assumed human.
+                "actor": e.get("actor"),
             }
             for e in events
         ]

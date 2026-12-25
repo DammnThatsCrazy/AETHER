@@ -377,6 +377,11 @@ def build_analytics_event_record(payload: dict, *, tenant_id: str, event_id: str
     from tenancy.surfaces.projection import analytics_surface_fields
 
     record.update(analytics_surface_fields(payload))
+    # Who acted, for whom, and whether a person or automation did it, from
+    # the server-validated deployment marker only (``shared.activity.actor``).
+    from shared.activity.actor import actor_block
+
+    record["actor"] = actor_block(payload, validated_marker=_validated_agent_deployment_marker(payload))
     return record
 
 

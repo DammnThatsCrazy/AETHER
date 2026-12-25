@@ -193,10 +193,22 @@ async def get_timeline(
     composer: ProfileComposer = Depends(_get_composer),
     limit: int = Query(100, ge=1, le=1000),
     event_type: Optional[str] = Query(None),
+    automation: Optional[str] = Query(
+        None, description="human | automated | assisted | unknown | not_recorded",
+    ),
 ):
-    """Paginated event timeline for a user."""
+    """Paginated event timeline for a user, with who acted on each event.
+
+    ``actors`` counts the returned events by automation class
+    (``shared.activity.actor``); rows recorded before the actor block existed
+    count as ``not_recorded``. ``automation`` keeps only that class.
+    """
+    from shared.activity.actor import AUTOMATION_CLASSES, summarize_actors
+
     tenant = request.state.tenant
     tenant.require_permission("read")
+    if automation is not None and automation not in (*AUTOMATION_CLASSES, "not_recorded"):
+        raise BadRequestError("automation must be human, automated, assisted, unknown or not_recorded")
 
     events = await composer.get_timeline(
         user_id=user_id,
@@ -204,8 +216,17 @@ async def get_timeline(
         limit=limit,
         event_type=event_type,
     )
+    if automation is not None:
+        def _cls(event: dict) -> str:
+            actor = event.get("actor")
+            return actor.get("automation", "unknown") if isinstance(actor, dict) else "not_recorded"
 
-    return APIResponse(data={"user_id": user_id, "events": events, "count": len(events)}).to_dict()
+        events = [e for e in events if _cls(e) == automation]
+
+    return APIResponse(data={
+        "user_id": user_id, "events": events, "count": len(events),
+        "actors": summarize_actors(events),
+    }).to_dict()
 
 
 # ── Graph ─────────────────────────────────────────────────────────────
