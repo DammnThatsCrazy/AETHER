@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { render, screen } from '@testing-library/react';
@@ -6,6 +6,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { ThemeProvider } from '@aether/ui';
 import { AgentBehaviorPanel } from '@aether-app/features/agent360';
+
+const state = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
+vi.mock('@aether/ui', async () => ({
+  ...await vi.importActual<typeof import('@aether/ui')>('@aether/ui'),
+  useCapabilities: () => ({ capabilities: { feature_flags: state.flags }, buildInfo: null, loading: false, error: null, refresh: vi.fn() }),
+}));
 
 const API = 'http://localhost:8000';
 
@@ -65,7 +71,10 @@ const server = setupServer(
 );
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  state.flags = {};
+});
 afterAll(() => server.close());
 
 function renderPanel(agentRef: string) {
@@ -102,6 +111,19 @@ describe('Agent 360 behavior panel', () => {
     renderPanel('two-runtimes');
     expect(await screen.findByText('Several runtimes report as this agent')).toBeInTheDocument();
     expect(screen.queryByText('Behavior could not be read')).not.toBeInTheDocument();
+  });
+
+  it('leads to the choices of this agent, and to each decision in its own run, only where Choice 360 is on', async () => {
+    const { unmount } = renderPanel('shared-agent');
+    await screen.findByText('run-sam');
+    expect(screen.queryByRole('link', { name: /choice/i })).not.toBeInTheDocument();
+    unmount();
+    state.flags = { choice360_enabled: true };
+    renderPanel('shared-agent');
+    expect(await screen.findByRole('link', { name: 'How this agent chooses' })).toHaveAttribute('href', '/explore?view=choices&about=selection&agent=shared-agent');
+    expect(screen.getAllByRole('link', { name: 'd-1' }).map(link => link.getAttribute('href'))).toEqual([
+      '/choice360/d-1?agent=shared-agent&run=run-sam', '/choice360/d-1?agent=shared-agent&run=run-pat',
+    ]);
   });
 
   it('keeps two runs that reuse one decision id apart, and states each human change with its outcome', async () => {

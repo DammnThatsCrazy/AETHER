@@ -1,6 +1,9 @@
 import {
   Badge, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState,
 } from '@aether/ui';
+import { Link } from 'react-router-dom';
+import { patternsOf, useChoice360Enabled } from '../agent-patterns';
+import { pageOf } from '../choice-360/api';
 import { useAgentBehavior } from './use-agent360';
 
 type ValueRecord = Record<string, unknown>;
@@ -22,6 +25,11 @@ function rate(value: unknown): string {
   return `${Math.round(Number(env.value) * 100)}%${interval}`;
 }
 
+function runOf(decision: ValueRecord): string | null {
+  const run = asRecord(decision.scope).run_id;
+  return typeof run === 'string' ? run : null;
+}
+
 const words = (value: unknown) => String(value).replace(/_/g, ' ');
 
 /** One sentence for a human change to a decision: what is linked, open or in conflict. */
@@ -37,6 +45,7 @@ const STATE_VARIANT = { available: 'success', partial: 'warning', unavailable: '
 /** Agent360 behavior: what the agent usually does, the evidence, and what Aether cannot see. */
 export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
   const query = useAgentBehavior(agentRef);
+  const choices = useChoice360Enabled();
   const model = query.data;
   const sections = model?.sections ?? null;
   const behavior = asRecord(sections?.behavior?.data);
@@ -98,7 +107,9 @@ export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
                     // Runs can reuse a local decision id; its first event is unique.
                     <li className="grid gap-1 py-1 sm:grid-cols-3" key={Array.isArray(decision.evidence) ? String(decision.evidence[0]) : String(decision.decision_id)}>
                       <span className="font-mono">
-                        <span>{String(decision.decision_id)}</span>
+                        {choices
+                          ? <Link className="underline hover:no-underline" to={pageOf({ decisionRef: String(decision.decision_id), agent: agentRef, run: runOf(decision) })}>{String(decision.decision_id)}</Link>
+                          : <span>{String(decision.decision_id)}</span>}
                         {decisions.some(other => other !== decision && other.decision_id === decision.decision_id) && (
                           <span className="block text-text-secondary">{String(asRecord(decision.scope).run_id ?? 'run not reported')}</span>
                         )}
@@ -112,6 +123,7 @@ export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
                   ))}
                 </ul>
               ) : <p className="text-xs text-text-secondary">{sections.decisions?.reason ?? 'No decisions reconstructed.'}</p>}
+              {choices && decisions.length > 0 && <Link className="text-xs underline hover:no-underline" to={patternsOf('selection', { agent: agentRef })}>How this agent chooses</Link>}
             </div>
           </>
         )}

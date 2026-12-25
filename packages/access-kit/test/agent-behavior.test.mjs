@@ -45,7 +45,7 @@ test('operation table keeps read as the default and declares agent:manage only f
   assert.deepEqual(accessOperationIds, [
     'account.context', 'entities.list', 'entities.get', 'entities.neighborhood',
     'agent_access.observed.list', 'agent_access.observed.overview', 'agent_access.observed.get',
-    'agents.behavior', 'agents.decision', 'experience360.frame.get',
+    'agents.behavior', 'agents.decision', 'agents.choices', 'experience360.frame.get',
     'profile360.get', 'profile360.slot.get', 'profile360.evidence.get', 'profile360.search',
     'records.entity.get', 'records.relationship.get',
     'governed.sources', 'governed.connection', 'governed.coverage', 'governed.lineage',
@@ -178,6 +178,44 @@ test('MCP behavior tools are read-only, strict, and return request IDs', async (
   assert.equal(decided.structuredContent.decision.envelope.decision_id, 'd');
 });
 
+const choices = {
+  window: { start: null, end: null }, source_truncated: false, trust: 'reported_not_verified', decisions: 0,
+};
+
+test('agent choices read one pattern, narrow only selection, and check the envelope', async (t) => {
+  const calls = captureFetch(t, { data: choices });
+  const result = await invokeAccessOperation('agents.choices', { about: 'selection', option: 'a b', from: '2026-12-01T00:00:00Z' }, readEnv);
+  assert.equal(calls[0].url.pathname, '/v1/choice360/patterns/selection');
+  assert.deepEqual(Object.fromEntries(calls[0].url.searchParams), { option: 'a b', from: '2026-12-01T00:00:00Z' });
+  assert.equal(calls[0].init.method, 'GET');
+  assert.deepEqual(result.data, choices);
+  for (const input of [{}, { about: 'people' }, { about: 'corrections', agent: 'a' }, { about: 'selection', from: 'yesterday' },
+    { about: 'selection', tenant_id: 't' }]) {
+    await assert.rejects(invokeAccessOperation('agents.choices', input, readEnv), Error, JSON.stringify(input));
+  }
+  assert.equal(calls.length, 1);
+  captureFetch(t, { data: { decisions: 1 } });
+  await assert.rejects(invokeAccessOperation('agents.choices', { about: 'selection' }, readEnv), /unexpected agent choices/);
+});
+
+test('the MCP choices tool passes the same strict input on and hides nothing that was withheld', async () => {
+  const tools = new Map();
+  const asked = [];
+  registerAgentBehaviorTools({ registerTool: (name, config, handler) => tools.set(name, { config, handler }) }, {
+    choices: async (input) => {
+      asked.push(input);
+      return { data: choices, requestId: 'r', interaction: { version: '1', operation: 'query', status_class: 'successful', request_id: 'r', http_status: 200, references: {} } };
+    },
+  });
+  const tool = tools.get('agents_choices');
+  assert.equal(tool.config.annotations.readOnlyHint, true);
+  assert.equal(tool.config.inputSchema.safeParse({ about: 'commitments', option: 'x' }).success, false);
+  const result = await tool.handler({ about: 'commitments' });
+  assert.deepEqual(asked, [{ about: 'commitments' }]);
+  assert.deepEqual(result.structuredContent.choices, choices);
+  assert.equal(tool.config.outputSchema.safeParse(result.structuredContent).success, true);
+});
+
 const cliPath = fileURLToPath(new URL('../bin/aether.js', import.meta.url));
 const preloadPath = fileURLToPath(new URL('./mock-fetch.mjs', import.meta.url));
 
@@ -208,4 +246,15 @@ test('CLI agents behavior and decisions show call the owning routes', () => {
   const extra = runCli(['agents', 'behavior', 'show', 'agent-cli', 'extra', '--json']);
   assert.equal(extra.status, 1);
   assert.doesNotMatch(extra.stderr, /MOCK_FETCH/);
+});
+
+test('CLI agents choices show passes its options on and refuses others', () => {
+  const shown = runCli(['agents', 'choices', 'show', 'selection', '--option', 'relay', '--json']);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.equal(JSON.parse(shown.stdout).option, 'relay');
+  for (const args of [['corrections', '--option', 'relay'], ['selection', '--limit', '3'], ['people'], []]) {
+    const refused = runCli(['agents', 'choices', 'show', ...args, '--json']);
+    assert.equal(refused.status, 1);
+    assert.doesNotMatch(refused.stderr, /MOCK_FETCH/);
+  }
 });

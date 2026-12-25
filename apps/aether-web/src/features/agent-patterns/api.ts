@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { useCapabilities } from '@aether/ui';
 import { restClient } from '@aether-app/lib/api/rest/client';
 import { allowed } from '../ghost-market/api';
 
@@ -52,6 +53,10 @@ const schemas = {
 } satisfies Record<About, z.ZodType>;
 
 export type Answers = { readonly [K in About]: z.infer<(typeof schemas)[K]> };
+export function useChoice360Enabled(): boolean {
+  return Boolean(useCapabilities().capabilities?.feature_flags?.choice360_enabled);
+}
+
 export type Rate = z.infer<typeof rate>;
 
 /** One reading of the workspace's agents. */

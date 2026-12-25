@@ -733,6 +733,19 @@ export async function getAgentDecision(agentRef, decisionId, env = process.env) 
   return result;
 }
 
+/** Read one of five patterns across the workspace's own tracked agents. The API requires ``agent:manage``. */
+export async function getAgentChoices(input, env = process.env) {
+  const { about, ...narrowed } = input;
+  const query = new URLSearchParams(Object.entries(narrowed).filter(([, value]) => value !== undefined));
+  const result = await requestAether(
+    `/v1/choice360/patterns/${encodeURIComponent(about)}${query.size ? `?${query}` : ''}`, undefined, env,
+  );
+  if (typeof result.data.source_truncated !== 'boolean' || result.data.trust !== 'reported_not_verified') {
+    throw contractError(result, 'Aether API returned an unexpected agent choices response.');
+  }
+  return result;
+}
+
 export function buildTrackBatch({
   eventName,
   eventId,

@@ -1,8 +1,11 @@
 import * as z from 'zod/v4';
 
+import { agentChoicesInput } from './agent-behavior-tools.mjs';
+
 import {
   getAccountContext,
   getAgentBehavior,
+  getAgentChoices,
   getAgentDecision,
   getCapability,
   getCapabilityOverview,
@@ -244,6 +247,17 @@ const definitions = [
     mcp: 'agents_decision',
     input: z.object({ agent_ref: agentRef, decision_id: z.string().trim().min(1).max(256) }).strict(),
     call: ({ agent_ref, decision_id }, env) => getAgentDecision(agent_ref, decision_id, env),
+  },
+  {
+    id: 'agents.choices',
+    description: 'Read one pattern across the tenant’s own tracked agents: selection, instructions, corrections, dependencies or commitments; reported by agents, not verified, and withheld rates say why.',
+    api: 'GET /v1/choice360/patterns/{about}',
+    owner: 'agent_behavior',
+    required_server_permission: 'agent:manage',
+    cli: 'aether agents choices show',
+    mcp: 'agents_choices',
+    input: agentChoicesInput,
+    call: (input, env) => getAgentChoices(input, env),
   },
   {
     id: 'experience360.frame.get',

@@ -10,6 +10,7 @@ mirror the same setting the router mount reads.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -140,3 +141,9 @@ def test_capabilities_trading_flags_mirror_settings(client, monkeypatch, enabled
     flags = _get_feature_flags(client)
     assert flags["trading_observability_enabled"] is enabled
     assert flags["trading_platform_labels_enabled"] is expect_labels
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_capabilities_say_whether_choice360_is_on(client, monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+    monkeypatch.setattr(settings, "choice360", replace(settings.choice360, enabled=enabled))
+    assert _get_feature_flags(client)["choice360_enabled"] is enabled

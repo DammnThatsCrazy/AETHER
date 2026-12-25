@@ -152,6 +152,7 @@ _ACCESS_KIT_UNCAPPED_ROUTES = {
     ("GET", "/v1/agent/agents/{agent_ref}/behavior"): "agents.behavior.read",
     ("GET", "/v1/agent/agents/{agent_ref}/decisions/{decision_id}"): "agents.decision.read",
     ("GET", "/v1/choice360/decisions/{decision_ref}"): "agents.decision.read",
+    ("GET", "/v1/choice360/patterns/{about}"): "agents.choices.read",
 }
 # The Access Kit kernel's capability classes. ``act`` (changing something in the
 # world: sending a message, pausing a campaign) is deliberately not offered by

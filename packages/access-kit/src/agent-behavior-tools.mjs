@@ -1,9 +1,19 @@
 import * as z from 'zod/v4';
 
-import { AccessApiError, getAgentBehavior, getAgentDecision } from './api.mjs';
+import { AccessApiError, getAgentBehavior, getAgentChoices, getAgentDecision } from './api.mjs';
 import { interactionSchema } from './interaction-schema.mjs';
 
 const agentRefSchema = z.string().trim().min(1).max(256);
+
+/** Which pattern to read. ``option`` and ``agent`` narrow ``selection`` only, so any other use of them is refused. */
+export const agentChoicesInput = z.object({
+  about: z.enum(['selection', 'instructions', 'corrections', 'dependencies', 'commitments']),
+  option: z.string().trim().min(1).max(256).optional(),
+  agent: agentRefSchema.optional(),
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+}).strict().refine((input) => input.about === 'selection' || (input.option === undefined && input.agent === undefined),
+  { message: 'option and agent apply to selection only' });
 
 const requestIdsSchema = {
   request_id: z.string(),
@@ -44,7 +54,7 @@ function toolError(error) {
  */
 export function registerAgentBehaviorTools(
   server,
-  { behavior = getAgentBehavior, decision = getAgentDecision } = {},
+  { behavior = getAgentBehavior, decision = getAgentDecision, choices = getAgentChoices } = {},
 ) {
   server.registerTool(
     'agents_behavior',
@@ -87,6 +97,28 @@ export function registerAgentBehaviorTools(
       try {
         const result = await decision(agent_ref, decision_id);
         return toolResult({ decision: result.data, ...requestIds(result) });
+      } catch (error) {
+        return toolError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    'agents_choices',
+    {
+      title: 'Read a pattern across the workspace’s agents',
+      description: 'Read how the tenant’s own tracked agents selected options, ran standing instructions, met corrected sources, shared dependencies, or kept outside commitments, through GET /v1/choice360/patterns/{about}. Everything is reported by agents and not verified; a rate without its denominator is withheld with the reason, and no person is named. The API requires agent:manage and decides tenant scope.',
+      inputSchema: agentChoicesInput,
+      outputSchema: z.object({
+        choices: z.record(z.string(), z.unknown()),
+        ...requestIdsSchema,
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (input) => {
+      try {
+        const result = await choices(input);
+        return toolResult({ choices: result.data, ...requestIds(result) });
       } catch (error) {
         return toolError(error);
       }

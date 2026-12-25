@@ -1,2 +1,2 @@
 export { AgentPatterns } from './agent-patterns';
-export { patternsOf } from './api';
+export { patternsOf, useChoice360Enabled } from './api';
