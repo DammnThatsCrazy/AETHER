@@ -222,3 +222,58 @@ async def test_one_reference_in_two_namespaces_is_two_canonical_agents(monkeypat
     assert await producers.record_agent_execution_region(_event("evt-c", "dep-a", "ns-a"), "t1") is None
     assert len(subjects) == 2
     reset_in_memory_stores()
+
+
+@pytest.mark.asyncio
+async def test_a_cached_person_place_is_not_linked_after_location_consent_is_withdrawn(monkeypatch):
+    """The cache is no licence: the person's location consent is re-asked before each link."""
+    from graph.geo.location_facts import LocationFactRepository
+    from repositories.repos import reset_in_memory_stores
+
+    reset_in_memory_stores()
+    facts = LocationFactRepository()
+    consent = {"granted": True}
+
+    async def _record_fact(fact, *, source, **kwargs):
+        await facts.record(fact.model_copy(update={"location_id": "loc-p"}))
+        return authority.LocationRecordOutcome(True, location_id="loc-p")
+
+    async def _receipt(tenant_id, subject_id):
+        return "rcpt-1" if consent["granted"] else None
+
+    async def _entity(tenant_id, user_id):
+        return "ent-1"
+
+    async def _noop(*args, **kwargs):
+        return None
+
+    class _Repo:
+        async def for_tenant(self, tenant_id):
+            return TenantLocationPolicy(tenant_id=tenant_id, enabled_sources=["network_egress"])
+
+    import identity.identity.profile_identity as profile_identity
+    import intelligence.risk360.assessment_producer as risk_producer
+
+    monkeypatch.setattr(producers, "record_location_fact", _record_fact)
+    monkeypatch.setattr(producers, "TenantLocationPolicyRepository", _Repo)
+    monkeypatch.setattr(producers, "_recent", producers._RecentSeen())
+    monkeypatch.setattr(producers, "record_egress_place_timezone", _noop)
+    monkeypatch.setattr(producers, "record_location_activity", _noop)
+    monkeypatch.setattr(risk_producer, "assess_network_egress_risk", _noop)
+    monkeypatch.setattr(authority, "_consent_receipt", _receipt)
+    monkeypatch.setattr(profile_identity, "canonical_entity_for_sdk_user", _entity)
+
+    def _event(event_id):
+        return {"event_id": event_id, "user_id": "sdk-1", "timestamp": "2026-12-01T00:00:00Z",
+                "server_context": {"country_code": "GB", "city": "London"}}
+
+    await producers.record_network_egress(_event("evt-1"), "t1")
+    await producers.record_network_egress(_event("evt-2"), "t1")  # cached repeat, consent stands
+    assert [r["location_id"] for r in await facts.facts_for_observation("t1", "evt-2")] == ["loc-p"]
+
+    consent["granted"] = False  # withdrawn while the place is still cached
+    await producers.record_network_egress(_event("evt-3"), "t1")
+    assert await facts.facts_for_observation("t1", "evt-3") == []
+    # The place is forgotten, so the next event goes through the full authority check.
+    assert producers._recent.seen_location(("t1", "sdk-1", "GB", None, "London")) is False
+    reset_in_memory_stores()

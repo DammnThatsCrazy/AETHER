@@ -182,6 +182,17 @@ def _grant_record(granted=True):
     return {"granted": granted, "purposes": ["marketing"] if granted else []}
 
 
+def _authority(decisions):
+    """A stand-in for evaluate_consent_with_receipt: identifier -> reason (None = allowed)."""
+    from governance.consent.authority import CONSENT_RECEIPT_MISSING, ConsentEvaluation
+
+    async def _evaluate(tenant_id, subject_id, anonymous_id, purpose):
+        reason = decisions.get(subject_id, CONSENT_RECEIPT_MISSING)
+        return ConsentEvaluation(reason is None, reason)
+
+    return _evaluate
+
+
 @pytest.mark.asyncio
 async def test_consent_recorded_under_the_sdk_user_id_counts_for_the_canonical_profile():
     from shared.intelligence_projections.action_requirements import consent_across_identifiers
@@ -190,12 +201,14 @@ async def test_consent_recorded_under_the_sdk_user_id_counts_for_the_canonical_p
         return _Ids(["sdk-1"])
 
     repo = _Consents({"sdk-1": _grant_record()})
-    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing",
-                                             resolve_user_ids=_resolve))["granted"] is True
+    granted = _authority({"sdk-1": None})
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve,
+                                             evaluate_receipt=granted))["granted"] is True
     # A refusal under any identifier wins over a grant under another.
     repo = _Consents({"sdk-1": _grant_record(), "ent-1": _grant_record(False)})
-    out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve)
-    assert out == {"granted": False, "reason": "consent_refused_under_an_identifier"}
+    out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve,
+                                           evaluate_receipt=granted)
+    assert out["granted"] is False and out["reason"] == "consent_refused_under_an_identifier"
 
     async def _down(tenant_id, subject_id):
         return _Ids(available=False, reason="source_identities_Timeout")
@@ -204,9 +217,11 @@ async def test_consent_recorded_under_the_sdk_user_id_counts_for_the_canonical_p
         return _Ids(["sdk-1"], truncated=True)
 
     repo = _Consents({"sdk-1": _grant_record()})
-    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_down)) == {
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_down,
+                                             evaluate_receipt=granted)) == {
         "granted": False, "reason": "source_identities_Timeout"}
-    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_cut))["reason"] == \
+    assert (await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_cut,
+                                             evaluate_receipt=granted))["reason"] == \
         "identity_read_incomplete"
 
 
@@ -291,3 +306,22 @@ async def test_a_caller_cannot_relax_a_consequential_preset(monkeypatch):
     )
     out = await routes.post_experience360_frame_eligibility(body, request=None)
     assert seen["consequential"] is False and out["eligible"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_expired_or_revoked_receipt_is_not_consent_even_when_the_legacy_record_grants():
+    """The receipt authority decides: a legacy granted record cannot outlive an expired receipt."""
+    from shared.intelligence_projections.action_requirements import consent_across_identifiers
+
+    async def _resolve(tenant_id, subject_id):
+        return _Ids(["sdk-1"])
+
+    repo = _Consents({"sdk-1": _grant_record()})
+    for reason in ("consent_expired", "consent_revoked", "gpc_suppressed"):
+        out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve,
+                                               evaluate_receipt=_authority({"sdk-1": reason}))
+        assert out["granted"] is False and out["authority_reason"] == reason
+    # A legacy grant with no receipt at all is not consent either.
+    out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve,
+                                           evaluate_receipt=_authority({}))
+    assert out == {"granted": False, "reason": "consent_not_granted"}

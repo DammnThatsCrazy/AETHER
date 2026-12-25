@@ -335,7 +335,8 @@ at the actual tool or resource invocation boundary.
   class (top level, so a read filters on it in the query) and `actor`
   block (`shared.activity.actor`: performer, principal, execution identity,
   automation class). SDK `context` is never stored; a client's agent claim
-  appears only under `actor.sourceReported`.
+  appears only under `actor.sourceReported`, as allowlisted identity fields
+  filtered like event properties (no emails, IPs or URL query strings).
 - **Queries:** `query_events(tenant_id, params, limit)` always binds the
   request tenant (a `tenant_id` in `params` is ignored; an empty tenant returns
   nothing), matches `event_type` / `user_id` / `session_id` / ... by equality,

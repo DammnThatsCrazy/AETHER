@@ -38,6 +38,24 @@ def _text(value: Any) -> Optional[str]:
     return None
 
 
+#: The only fields of a client's agent claim that are kept, and only after the
+#: analytics safety filter (emails and IPs dropped, URLs stripped of query,
+#: fragment and credentials, strings bounded). Anything else in the claim is
+#: discarded: the actor block is persisted next to the filtered properties and
+#: must not carry back what that filter removed.
+_AGENT_CLAIM_FIELDS = (
+    "id", "agentId", "agent_id", "deploymentId", "deployment_id", "name",
+    "version", "provider", "model", "namespace", "kind",
+)
+
+
+def _safe_claim(claim: Mapping[str, Any]) -> dict[str, Any]:
+    from ingestion.ingestion.workers import safe_analytics_properties
+
+    allowed = {k: claim[k] for k in _AGENT_CLAIM_FIELDS if k in claim}
+    return safe_analytics_properties(allowed)
+
+
 def _agent_claim(payload: Mapping[str, Any]) -> Optional[dict[str, Any]]:
     for container in (payload.get("context"), payload.get("properties")):
         if not isinstance(container, Mapping):
@@ -45,9 +63,9 @@ def _agent_claim(payload: Mapping[str, Any]) -> Optional[dict[str, Any]]:
         for key in _AGENT_CLAIM_KEYS:
             value = container.get(key)
             if isinstance(value, Mapping):
-                return {k: v for k, v in value.items() if isinstance(v, (str, int, float, bool))}
+                return _safe_claim(value) or None
             if _text(value):
-                return {"id": _text(value)}
+                return _safe_claim({"id": _text(value)}) or None
     return None
 
 
