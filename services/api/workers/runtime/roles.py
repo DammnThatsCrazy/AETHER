@@ -189,6 +189,8 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             # Retention for journey handoff rows (anonymous IDs): one low-frequency
             # periodic loop, so it rides maintenance.
             "journey_handoff_sweep",
+            # Second looks at x402 payments that were not final when reported.
+            "x402_recheck",
             # Agent behavior snapshots + Risk360 evidence: one periodic loop.
             "agent_behavior_jobs",
             # Finishes cross-source links that an outage left half written.

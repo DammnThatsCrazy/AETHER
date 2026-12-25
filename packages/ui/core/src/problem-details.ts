@@ -56,7 +56,8 @@ export function isProblemDetails(body: unknown): body is ProblemDetails {
 /**
  * Parse any backend error body into the canonical shape.
  * Accepts: canonical Problem Details, the legacy nested `{error: {...}}`
- * envelope, the legacy flat `{error: 'slug', message}` shape, plain strings,
+ * envelope, the legacy flat `{error: 'slug', message}` shape, FastAPI's
+ * `{detail: {code}}`, plain strings,
  * and unknown bodies (synthesized from the HTTP fallback).
  */
 export function parseProblemDetails(
@@ -115,6 +116,18 @@ export function parseProblemDetails(
           ? { request_id: candidate.request_id }
           : {}),
         ...extensions,
+      };
+    }
+
+    // FastAPI: { detail: { code, error? } }. The code is for the page to put into words.
+    const said = candidate.detail as unknown;
+    if (typeof said === 'object' && said !== null && typeof (said as { code?: unknown }).code === 'string') {
+      const { code, error } = said as { code: string; error?: unknown };
+      const saidStatus = status || 500;
+      const detail = typeof error === 'string' ? error : httpTitle(saidStatus);
+      return {
+        type: 'about:blank', title: httpTitle(saidStatus), status: saidStatus, code, detail, message: detail,
+        retryable: RETRYABLE_STATUSES.has(saidStatus),
       };
     }
 

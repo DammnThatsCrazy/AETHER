@@ -65,7 +65,7 @@ class _Engine:
         self.verdict = verdict
         self.calls: list[tuple] = []
 
-    async def verify(self, tenant_id, authorization, tx_hash, prefer_facilitator=True):
+    async def verify(self, tenant_id, authorization, tx_hash, prefer_facilitator=True, **_kept):
         self.calls.append((tenant_id, authorization, tx_hash, prefer_facilitator))
         return PaymentReceipt(
             receipt_id="rcpt-1",

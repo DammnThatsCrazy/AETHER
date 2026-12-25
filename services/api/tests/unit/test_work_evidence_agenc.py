@@ -193,7 +193,7 @@ def test_check_transfer_records_nothing_and_never_trusts_the_local_stub(monkeypa
 
     sig = "5mAtchedSig1111111111111111111111111111111111111111111111111111111111111111111"
     assert run(engine.check_transfer(auth(), "not-a-signature"))[0] == "malformed"
-    assert run(engine.check_transfer(auth(chain="solana:devnet"), sig))[0] == "unverifiable"
+    assert run(engine.check_transfer(auth(chain="solana:unknown"), sig))[0] == "unverifiable"
     monkeypatch.setenv("AETHER_ENV", "test")
     assert run(engine.check_transfer(auth(), sig))[0] == "verification_unavailable"
 

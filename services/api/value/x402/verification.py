@@ -7,7 +7,7 @@ reported (payer, recipient, amount, asset, chain); the settlement observer
 builds it from captured x402 headers. Supports facilitator-aware verification
 and local verification (on-chain RPC check) as fallback.
 
-Day-1 chains: USDC on Base (eip155:8453), USDC on Solana (solana:mainnet).
+Networks: Circle-issued USDC on the EVM chains and Solana listed in ``usdc_chains``.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 from decimal import Decimal, ROUND_CEILING
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 
@@ -26,6 +26,7 @@ from shared.security.ssrf import DestinationResolutionError, UnsafeDestinationEr
 from .commerce_models import Facilitator, FacilitatorMode, PaymentAuthorization, PaymentReceipt
 from .commerce_store import get_commerce_store
 from .facilitators import get_facilitator_registry
+from .usdc_chains import BY_CHAIN, USDC_CHAINS
 
 _FACILITATOR_TIMEOUT_S = 10.0
 
@@ -107,19 +108,10 @@ def is_terminal_verdict(verdict: Optional[str]) -> bool:
     return verdict not in _RETRYABLE_VERDICTS
 
 # x402 network names (chain ID → x402 network identifier)
-_CHAIN_TO_NETWORK: dict[str, str] = {
-    "eip155:8453":   "base-mainnet",
-    "eip155:84532":  "base-sepolia",
-    "solana:mainnet": "solana-mainnet",
-    "solana:devnet":  "solana-devnet",
-}
+_CHAIN_TO_NETWORK: dict[str, str] = {c.chain: c.slug for c in USDC_CHAINS}
 
 # ERC-20 / SPL contract addresses for supported stablecoins
-_ASSET_CONTRACT: dict[tuple[str, str], str] = {
-    ("USDC", "eip155:8453"):    "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    ("USDC", "eip155:84532"):   "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-    ("USDC", "solana:mainnet"): "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-}
+_ASSET_CONTRACT: dict[tuple[str, str], str] = {("USDC", c.chain): c.contract for c in USDC_CHAINS}
 
 # Decimal places for each supported asset. Unknown assets are NOT defaulted to
 # 6 — an unknown asset is a hard error, never a silent assumption.
@@ -135,9 +127,6 @@ def is_verifiable(asset_symbol: str, chain: str) -> bool:
     """
     return (asset_symbol, chain) in _ASSET_CONTRACT and asset_symbol in _ASSET_DECIMALS
 
-
-# Minimum confirmations before a payment is treated as final (per chain family).
-_MIN_CONFIRMATIONS = {"eip155": 2, "solana": 1}
 
 logger = get_logger("aether.service.x402.verification")
 
@@ -176,6 +165,10 @@ def _validate_tx_hash(chain: str, tx_hash: str) -> bool:
     return False
 
 
+class ReceiptChanged(Exception):
+    """The receipt being checked again was erased or checked by someone else meanwhile."""
+
+
 class VerificationEngine:
     """Verifies payment proofs against authorizations."""
 
@@ -190,8 +183,15 @@ class VerificationEngine:
         authorization: PaymentAuthorization,
         tx_hash: str,
         prefer_facilitator: bool = True,
+        while_pending: Optional[dict[str, Any]] = None,
+        replacing: Optional[PaymentReceipt] = None,
     ) -> PaymentReceipt:
-        """Verify a submitted tx_hash. Returns a PaymentReceipt."""
+        """Verify a submitted tx_hash. Returns a PaymentReceipt.
+
+        ``while_pending`` is kept on the receipt only if the verdict is retryable.
+        With ``replacing``, the result is stored only in place of that receipt, and
+        ``ReceiptChanged`` is raised when it no longer stands.
+        """
         await self._emit(
             Topic.COMMERCE_VERIFICATION_STARTED,
             tenant_id,
@@ -269,12 +269,15 @@ class VerificationEngine:
             verification_verdict=verdict,
             verified_at=_now_iso() if verified else None,
             verification_error=error if not verified else None,
+            **({} if is_terminal_verdict(verdict) else while_pending or {}),
         )
+        if replacing is not None and not await self._store.replace_receipt(replacing, receipt):
+            raise ReceiptChanged(receipt.receipt_id)
         # The deterministic receipt id makes put_receipt an upsert. Never let a
         # NON-verified re-verification (a retryable facilitator/RPC outage on a
         # later retry) downgrade an already-VERIFIED receipt that a settlement
         # still references — keep and return the existing terminal receipt.
-        if not verified:
+        if replacing is None and not verified:
             existing = await self._store.get_receipt(tenant_id, receipt.receipt_id)
             if existing is not None and getattr(existing, "verified", False):
                 logger.info(
@@ -283,7 +286,8 @@ class VerificationEngine:
                     receipt.receipt_id, verdict,
                 )
                 return existing
-        await self._store.put_receipt(receipt)
+        if replacing is None:
+            await self._store.put_receipt(receipt)
 
         if verified:
             await self._emit(
@@ -539,7 +543,7 @@ class VerificationEngine:
             return False, "reverted: transaction reverted on-chain"
 
         tx_block = int(result.get("blockNumber", "0x0"), 16)
-        min_conf = _MIN_CONFIRMATIONS["eip155"]
+        min_conf = BY_CHAIN[authorization.chain].confirmations
         if tx_block == 0 or head - tx_block + 1 < min_conf:
             return False, f"not_finalized: {max(0, head - tx_block + 1)} < {min_conf} confirmations"
 
@@ -590,6 +594,10 @@ class VerificationEngine:
 
         Checks: tx success, matching transfer (mint + destination + PAYER
         authority + amount), and commitment finality (`finalized`).
+
+        x402 names the seller's wallet, while the transfer names the token
+        account that wallet owns. The transaction's own token balances tie the
+        two together, and give the mint of a plain ``transfer``, which names none.
         """
         from value.x402.rpc_resolver import RpcUnavailableError
 
@@ -636,6 +644,8 @@ class VerificationEngine:
         for group in result.get("meta", {}).get("innerInstructions", []):
             inner.extend(group.get("instructions", []))
 
+        held = _token_accounts(result)
+
         # Scan EVERY candidate spl-token transfer instruction (mint +
         # destination match) before giving up — see the matching comment in
         # _verify_evm. The first non-matching candidate's failure reason is
@@ -649,9 +659,11 @@ class VerificationEngine:
             info = parsed.get("info", {})
             if ix_type not in ("transfer", "transferChecked"):
                 continue
-            if mint and info.get("mint") and info["mint"] != mint:
+            to = info.get("destination")
+            paid_mint, owner = held.get(to, (None, None))
+            if not mint or (info.get("mint") or paid_mint) != mint:
                 continue
-            if info.get("destination") != authorization.recipient:
+            if authorization.recipient not in (to, owner):
                 continue
             # payer binding: the transfer authority/source must be the payer.
             authority = info.get("authority") or info.get("source")
@@ -681,6 +693,19 @@ class VerificationEngine:
             )
         except Exception as e:
             logger.error(f"failed to emit {topic}: {e}")
+
+
+def _token_accounts(result: dict) -> dict[str, tuple[Optional[str], Optional[str]]]:
+    """Each token account in a Solana transaction → (mint, owner), as the chain reports them.
+
+    Balances after the transaction win: an account can be opened by the payment itself.
+    """
+    keys = [k.get("pubkey") if isinstance(k, dict) else k
+            for k in result.get("transaction", {}).get("message", {}).get("accountKeys", [])]
+    meta = result.get("meta") or {}
+    return {keys[b["accountIndex"]]: (b.get("mint"), b.get("owner"))
+            for side in ("preTokenBalances", "postTokenBalances") for b in meta.get(side) or []
+            if b.get("accountIndex", len(keys)) < len(keys)}
 
 
 def _now_iso() -> str:

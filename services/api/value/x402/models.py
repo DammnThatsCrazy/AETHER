@@ -8,7 +8,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
+
+from .usdc_chains import network_id
 
 
 class PaymentTerms(BaseModel):
@@ -20,6 +22,8 @@ class PaymentTerms(BaseModel):
     memo: Optional[str] = None
     expires_at: Optional[str] = None
 
+    _chain = field_validator("chain", mode="before")(network_id)
+
 
 class PaymentProof(BaseModel):
     """Parsed from X-PAYMENT HTTP header (client request)."""
@@ -28,6 +32,8 @@ class PaymentProof(BaseModel):
     chain: str
     amount: float
     token: str = "USDC"
+
+    _chain = field_validator("chain", mode="before")(network_id)
 
 
 class PaymentResponse(BaseModel):

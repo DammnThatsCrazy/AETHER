@@ -27,9 +27,9 @@ source_hashes:
   "services/api/config/settings.py": "sha256:afd86511fe27536280433592f8176e63e398f7cf8074690844962c321a1913f1"
   "services/api/main.py": "sha256:e96f7aa3a19ec1b341ee7f61d7f1fcefc5f4f3e110e23bda76642548bb1dda5b"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:5081652226f2139e8224a6a3ff2ceef34f34785bf0752fa29e7b04a3e6914d4d"
+  "services/api/workers/runtime/roles.py": "sha256:538965cd659e98a849330039622da2132e1193d2fee4bbfc29eeb8d603fbfdb8"
   "services/api/workers/runtime/run_role.py": "sha256:787c2388526da3d9bf77aa4d138e35fddf15afeb4aafef0d06f2501834785354"
-  "services/api/workers/runtime/specs.py": "sha256:71eb3e511ad1b2a241f948451b0948df2dab491278cc25769bcc7ab904736f9e"
+  "services/api/workers/runtime/specs.py": "sha256:d910a284e083813301377178757ca9ecb32f6a382b4779422212ed58e55463b3"
 ---
 
 # Backend Execution Model
@@ -273,6 +273,11 @@ depending on an operator manually draining a queue:
   journey handoff rows older than 90 days (they hold anonymous IDs). Runs even
   when `JOURNEY_HANDOFF_ENABLED` is off so disabling the feature never strands
   rows.
+- **`x402_recheck`** (`maintenance`, runs where `POST /v1/x402/capture` is
+  mounted) — reads the chain again for x402 payments that were not final when
+  reported. The wait doubles from one minute and the checks stop after three
+  days. Read-only RPC calls with the tenant's own credential; the observation id
+  makes a repeat harmless.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
   as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks

@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:e6a7c8b4c893e8f42f0b8ffcfd219cfb88b5597b096704853b70f4afea614833"
+  "apps/aether-web/": "sha256:3ce68634e4182a3948f095cf6f6cbd434f600cde11af2b83e04b19cde31956cc"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:de3b403342ccb428d7996595761e5fd40472fef9f57fa1b8f0c6f2c5d4e60870"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -106,7 +106,8 @@ zero or as a pass. Samples carry a notice on every tab. The Add records
 tab shows the server's dry run first, with every skipped source and unreadable row,
 and stores only on a second click. A review is started and closed only on today's own
 records. The out-of-date notice, the methods and the least-data counts are drawn as
-returned. The Kyber agent telemetry
+returned. The Shared orders tab draws both sides and each match or difference as the
+server returns them, always from today's own records, never a sample. The Kyber agent telemetry
 page reads `/diagnostics` for the open tenant, which holds counts and codes only.
 Nothing is read while `agent_economics_enabled` is off.
 

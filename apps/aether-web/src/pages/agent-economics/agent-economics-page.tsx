@@ -3,7 +3,7 @@ import { EmptyState } from '@aether/ui';
 import { ChoiceChip, InlineNotice, SecondaryButton } from '@aether-app/components/ae-ui';
 import {
   AccountsBlock, BringIn, CountsBlock, CoveragePill, ExplainPanel, field, FreshnessNotice, LENSES, LensPanel, Loaded, MethodsBlock, MinimumBlock, MoneyBlock, NextEvidencePanel, OrdersBlock,
-  PeriodChart, SavedResults, scopeName, SignalsBlock, span, StandardsBlock, StressLab, TimeMachine, useAgentEconomicsEnabled,
+  PeriodChart, SavedResults, scopeName, SharedOrders, SignalsBlock, span, StandardsBlock, StressLab, TimeMachine, useAgentEconomicsEnabled,
   useOverview, useReference, WorkedExamples, type Lens, type Overview, type Reading,
 } from '@aether-app/features/agent-economics';
 import { Block } from '@aether-app/features/agent-economics/parts';
@@ -11,7 +11,7 @@ import { Block } from '@aether-app/features/agent-economics/parts';
 const TABS = [
   ['answer', 'The answer'], ['whatif', 'Stress lab'], ['time', 'Time machine'], ['records', 'Money and accounts'],
   ['signals', 'Worth a look'], ['check', 'Check the method'], ['examples', 'Worked examples'], ['saved', 'Keep and share'],
-  ['add', 'Add records'],
+  ['shared', 'Shared orders'], ['add', 'Add records'],
 ] as const;
 
 const HEADLINE: Record<string, string> = {
@@ -118,7 +118,7 @@ export function AgentEconomicsPage() {
           </button>
         ))}
       </nav>
-      {tab === 'examples' ? <><WorkedExamples /><StandardsBlock /></> : tab === 'add' ? <BringIn /> : (
+      {tab === 'examples' ? <><WorkedExamples /><StandardsBlock /></> : tab === 'add' ? <BringIn /> : tab === 'shared' ? <SharedOrders /> : (
         <Loaded query={overview} what="Agent economics">{data => !scope && reading.knownAt ? (
           <EmptyState title="Nothing was known by that date" description="No record had arrived yet. Pick a later date, or go back to today." />
         ) : !scope ? (

@@ -7,6 +7,7 @@ export * from './lens-panel';
 export * from './period-chart';
 export * from './records-tab';
 export * from './saved-results';
+export * from './shared-tab';
 export * from './signals-tab';
 export * from './what-if';
 export * from './worked-examples';

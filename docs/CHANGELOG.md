@@ -12,13 +12,17 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:baf42318e6e37ebecd71a4fddfe792a415a9fb0985c7bfdb780fccf184268c9a"
+  "CHANGELOG.md": "sha256:66ae41c1bbf08468614b747699fb88b34c6dafd208dc0faab225a9c48aabab3d"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Shared orders on the Agent economics page: two companies can look at both sides of the orders they both named, and either ends it at once.
+- A payment that was not final when it was reported is checked again on its own.
+- You are told when the other company answers, confirms or ends shared orders, and a week before they end.
+- USDC payments are checked on Solana and 26 EVM mainnets, not only Base and Solana ([list](architecture/STABLECOIN-RAILS.md)). Payments on Solana to a seller's wallet are now recognized.
 - Agent economics (`/v1/work-evidence/economics/*` and the `/agent-economics` page; off in production, and in staging only for tenants on `WORK_EVIDENCE_ECONOMICS_TENANTS`): shows whether an agent team earns what it spends, from records the tenant reports. Only final money from a payer recorded as independent counts as earned, and a missing record gives `unknown` with what would settle it. Records come from the API, a CSV file or what Aether already holds, and four kinds of reader can use them. Includes spending rules and what broke them, who chose an action, an explanation behind each amount, a stress lab, a comparison with what was known on a past day, and signed totals. It also warns when an agent's spending rules get looser, marks results that rest on a source that went quiet, turns a warning into a review with a recorded outcome, sends each new warning to the notification center once, compares its answer with simpler checks, shows the least data the answers need, and shows a seller when one account pays for several customers. Aether pays, signs and blocks nothing.
 - Codex review fixes on the WO-08 round (continued): Markov attribution trains converting paths only on the channels before each journey's first conversion (`conversion_channel_sequence`, added by `20261213_journey_conversion_channel_sequence`; older converted versions are left out and counted); Campaign360 spend coverage pages through every attestation newest first instead of reading only the oldest 200; an existing FOLLOWS edge is measured for fidelity only at its own stored observation time; the journey action-intent route accepts PostgreSQL UUID journey IDs; agent timeline joins require an exact platform and reference match; Economic360 reconciliation compares orders at their effective revision and never matches a ledger conflict.
 - Codex review fixes on the WO-08 round: shared-device sightings persist their surface (`20261212_silver_identity_evidence_surface`) and accept native PostgreSQL UUID/timestamp values, so the detector fires on PostgreSQL. Source reliability applies its window and observation-time order before the read cap. Journey stage versions are immutable, with a compare-and-set current pointer. Campaign360 spend rows outside the attested window keep spend partial. Same-second Stripe subscription events converge on lifecycle order. Replayed offer revisions backfill the commercial terms they never carried.

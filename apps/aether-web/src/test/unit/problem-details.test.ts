@@ -54,4 +54,10 @@ describe('problem-details parser', () => {
     expect(synth.code).toBe('SERVICE_UNAVAILABLE');
     expect(synth.retryable).toBe(true);
   });
+
+  it('keeps the code of a FastAPI refusal', () => {
+    const gone = parseProblemDetails({ detail: { code: 'code_not_usable' } }, { status: 404 });
+    expect([gone.code, gone.detail, gone.status]).toEqual(['code_not_usable', 'Not Found', 404]);
+    expect(parseProblemDetails({ detail: { code: 'invalid', error: 'until: too late' } }, { status: 422 }).detail).toBe('until: too late');
+  });
 });

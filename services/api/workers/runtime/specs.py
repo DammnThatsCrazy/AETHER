@@ -285,6 +285,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return build_journey_handoff_sweep_coro()
 
+    def _x402_recheck() -> Coroutine[Any, Any, None]:
+        from value.x402.recheck import run_x402_recheck_loop
+
+        return run_x402_recheck_loop()
+
     def _rights_deletion_executor() -> Coroutine[Any, Any, None]:
         """Execute the deletions the Rights Authority retention seam schedules.
 
@@ -643,6 +648,13 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
         WorkerSpec(
             name="journey_handoff_sweep",
             factory=_journey_handoff_sweep,
+        ),
+        # Checks pending x402 payments again until the chain decides. Read-only
+        # RPC calls with the tenant's own credential. Follows the capture route's flag.
+        WorkerSpec(
+            name="x402_recheck",
+            factory=_x402_recheck,
+            enabled=lambda: bool(settings.intelligence_graph.enable_x402_layer),
         ),
         # Agent behavior snapshots, drift and Risk360 evidence assembly. Derived
         # caches only; OFF unless AETHER_AGENT_BEHAVIOR_JOBS_ENABLED. Not required:

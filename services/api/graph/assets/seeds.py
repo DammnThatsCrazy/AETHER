@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from value.x402.usdc_chains import USDC_CHAINS
 from value.x402.verification import _ASSET_CONTRACT, _ASSET_DECIMALS, _CHAIN_TO_NETWORK
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -143,10 +144,10 @@ def fiat_asset_rows() -> list[dict[str, Any]]:
 # currency names are the registry's canonical crypto asset ids (crypto:ETH /
 # crypto:SOL) and are seeded alongside the chain so native_currency resolves.
 _CHAIN_META: dict[str, tuple[str, str, str, str]] = {
-    "eip155:8453":    ("Base",       "mainnet", "evm", "crypto:ETH"),
-    "eip155:84532":   ("Base",       "testnet", "evm", "crypto:ETH"),
-    "solana:mainnet": ("Solana",     "mainnet", "svm", "crypto:SOL"),
-    "solana:devnet":  ("Solana",     "devnet",  "svm", "crypto:SOL"),
+    c.chain: (c.name.removesuffix(" Sepolia").removesuffix(" Devnet"),
+              "mainnet" if not c.testnet else "devnet" if c.chain == "solana:devnet" else "testnet",
+              c.vm, f"crypto:{c.native}")
+    for c in USDC_CHAINS
 }
 
 
@@ -173,9 +174,12 @@ def chain_rows() -> list[dict[str, Any]]:
     return rows
 
 
+def _native_decimals(chain: dict[str, Any]) -> int:
+    return 9 if chain["vm"] == "svm" else 18  # an EVM counts its own coin in 18 places
+
+
 def _chain_native_asset_rows() -> list[dict[str, Any]]:
     """CanonicalAsset rows for the crypto native currencies referenced above."""
-    display: dict[str, int] = {"crypto:ETH": 18, "crypto:SOL": 9}
     names: dict[str, str] = {
         "crypto:ETH": "Ether",
         "crypto:SOL": "Solana",
@@ -194,7 +198,7 @@ def _chain_native_asset_rows() -> list[dict[str, Any]]:
             "symbol": symbol,
             "name": names.get(native_id, symbol),
             "issuer": None,
-            "display_decimals": display.get(native_id),
+            "display_decimals": _native_decimals(chain),
             "status": "active",
         })
     return rows
@@ -214,15 +218,13 @@ def native_deployment_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for chain in chain_rows():
         native_id = chain["native_currency"]
-        symbol = native_id.split(":", 1)[1]
-        decimals = 18 if symbol == "ETH" else (9 if symbol == "SOL" else 0)
         chain_id = chain["chain_id"]
         rows.append({
             "deployment_id": asset_deployment_id(native_id, chain_id, "native"),
             "asset_id": native_id,
             "chain_id": chain_id,
             "contract_or_mint": "native",
-            "decimals": decimals,
+            "decimals": _native_decimals(chain),
             "canonical_vs_bridged": "canonical",
             "deployment_status": "active",
             "token_standard": "native",
