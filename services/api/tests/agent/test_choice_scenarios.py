@@ -261,6 +261,23 @@ def test_a_success_that_the_agent_vouched_for_itself_is_not_fulfilment():
     assert tracked_decision(decision_detail(facts, "d", run_id="r"), show_people=True)["facts"]["fulfilled"]["state"] == "unknown"
 
 
+def paid(event, kind, minute, name, **extra):
+    """A payment step names the payment as its object, and the option that it was for."""
+    return fact(event, kind, minute, run="r", decision_ref="d", candidate_ref=name, object_type="payment",
+                object_id=f"p-{event}", action_ref=event, **extra)
+
+
+def test_a_payment_that_names_its_own_object_still_counts_for_the_option_it_was_for():
+    ok = paid("ok", "agent_transaction_settled", 6, "a", status="settled", attributes={"verifiedBy": "bank"})
+    found = tracked_decision(decision_detail([opened("r"), *listed("r", "a", "b"), picked("r", "a", **FREE), ok, closed("r", 9)],
+                                             "d", run_id="r"), show_people=True)
+    assert found["facts"]["fulfilled"]["state"] != "unknown"
+    lost = paid("lost", "agent_transaction_failed", 5, "a", status="failed")
+    second = dataclasses.replace(picked("r", "b", 6, **FREE), event_id="second")
+    again = basis([opened("r"), *listed("r", "a", "b"), picked("r", "a", **FREE), lost, second, closed("r", 9)], "r")
+    assert again["excluded"] is None and again["attempts"] == {"a": 1}
+
+
 def test_a_check_made_after_the_choice_does_not_show_what_was_eligible_then():
     facts = [opened("r"), picked("r", "a", 2, **FREE), *listed("r", "a", "b", minute=5), closed("r")]
     assert basis(facts, "r")["eligible"] == []

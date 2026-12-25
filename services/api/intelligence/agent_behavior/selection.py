@@ -42,8 +42,9 @@ def _offers(group: list[AgentFact], options: list[str]) -> dict[str, dict[str, A
     offers: dict[str, dict[str, Any]] = {}
     for f in group:
         offer = _code(f.attr("offerId", "offer_id"))
-        if f.event_type == "agent_candidate_considered" and f.object_ref in options and offer:
-            offers[f.object_ref] = {"offer": offer, "version": _code(f.attr("offerVersion", "offer_version")),
+        name = f.option_in(options)
+        if f.event_type == "agent_candidate_considered" and name and offer:
+            offers[name] = {"offer": offer, "version": _code(f.attr("offerVersion", "offer_version")),
                                     "sponsored": f.attr("sponsored") is True, "evidence": [f.event_id]}
     return offers
 
@@ -53,25 +54,24 @@ def _eligible(before: list[AgentFact], options: list[str], blocked: dict[str, li
     found: dict[str, list[str]] = {}
     refused = set(options) if blocked.get("*") else set(blocked)
     for f in before:
-        verdict = f.attr("eligibility")
-        if f.object_ref in options and verdict == "ineligible":
-            refused.add(f.object_ref)
-        elif f.object_ref in options and verdict == "eligible" and _code(f.attr("eligibilityRef", "eligibility_ref")):
-            found.setdefault(f.object_ref, []).append(f.event_id)
+        verdict, about = f.attr("eligibility"), f.option_in(options)
+        if about and verdict == "ineligible":
+            refused.add(about)
+        elif about and verdict == "eligible" and _code(f.attr("eligibilityRef", "eligibility_ref")):
+            found.setdefault(about, []).append(f.event_id)
         elif f.event_type == "agent_policy_evaluated" and (f.policy_decision or "").lower() in _ALLOW:
-            for name in [f.object_ref] if f.object_ref else options:
-                if name in options:
-                    found.setdefault(name, []).append(f.event_id)
+            for name in [about] if about else [] if f.object_ref else options:
+                found.setdefault(name, []).append(f.event_id)
     return {name: evidence for name, evidence in found.items() if name not in refused}
 
 
-def _attempts(group: list[AgentFact], switched_to: set[str]) -> dict[str, int]:
+def _attempts(group: list[AgentFact], options: list[str]) -> dict[str, int]:
     """How often each option was tried: the first time and every retry, never a report of the same try."""
     retries: dict[str, int] = {}
     tries: dict[str, set[str]] = {}
     numbers: dict[str, int] = {}
     for f in group:
-        name = f.object_ref or f.tool_name
+        name = f.option_in(options) or f.object_ref or f.tool_name
         if name is None or not f.event_type.startswith(("agent_tool_", "agent_execution_", "agent_transaction_")) or f.event_type == "agent_tool_switched":
             continue
         retries[name] = retries.get(name, 0) + (f.event_type == "agent_tool_retried")
@@ -84,9 +84,9 @@ def _fulfilled(group: list[AgentFact], options: list[str]) -> dict[str, list[str
     """Options whose success somebody other than the agent itself confirmed."""
     confirmed: dict[str, list[str]] = {}
     for f in group:
-        checker = f.attr("verifiedBy", "verified_by")
-        if f.event_type.endswith(_ENDED_WELL) and f.object_ref in options and isinstance(checker, str) and checker.strip() not in ("", f.agent_ref):
-            confirmed.setdefault(f.object_ref, []).append(f.event_id)
+        checker, name = f.attr("verifiedBy", "verified_by"), f.option_in(options)
+        if f.event_type.endswith(_ENDED_WELL) and name and isinstance(checker, str) and checker.strip() not in ("", f.agent_ref):
+            confirmed.setdefault(name, []).append(f.event_id)
     return confirmed
 
 
@@ -119,7 +119,7 @@ def read_selection(envelope: dict[str, Any], group: list[AgentFact], switches: l
     else:
         basis = "unknown"
     moved_to = {move["to"] for move in moves}
-    failed = {f.object_ref for f in group if f.event_type.endswith(("_failed", "_aborted"))}
+    failed = {f.option_in(options) for f in group if f.event_type.endswith(("_failed", "_aborted"))}
     chosen = list(dict.fromkeys(f.object_ref for f in picks))
     several = len([name for name in chosen if name not in moved_to and not (failed & set(chosen[:chosen.index(name)]))]) > 1
     return {
@@ -127,7 +127,7 @@ def read_selection(envelope: dict[str, Any], group: list[AgentFact], switches: l
         "default_owner": _word(teller, OWNERS, "defaultOwner", "default_owner"),
         "reason": _word(teller, REASONS, "reasonCode", "reason_code"),
         "eligible": sorted(eligible), "eligible_evidence": sorted({ref for refs in eligible.values() for ref in refs}),
-        "offers": _offers(group, options), "attempts": _attempts(group, moved_to), "switches": moves,
+        "offers": _offers(group, options), "attempts": _attempts(group, options), "switches": moves,
         "excluded": _excluded(envelope, first, abstained, basis, several, eligible),
         "fulfilled": _fulfilled(group, options),
     }

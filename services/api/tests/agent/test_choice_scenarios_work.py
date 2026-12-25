@@ -216,6 +216,19 @@ def test_s13_only_the_evidenced_handoff_is_a_path():
     assert one["paths"][0]["state"] == "one_side"
 
 
+def test_s13_a_run_id_two_agents_share_confirms_neither_unless_the_child_names_one():
+    def handed(giver):
+        return on(0.05, f"hand-{giver}", "agent_handoff", agent=giver, run="r1", task_ref=f"t-{giver}", delegated_to_ref="w3")
+
+    def states(**child):
+        facts = [*worker(1), *(dataclasses.replace(f, run_id="r1") for f in worker(2)), *worker(3, parent_run_id="r1", **child)]
+        one, = exposure([*facts, handed("w1"), handed("w2")], FROM, TO, as_of=TO)["dependencies"]
+        return {path["from"]: path["state"] for path in one["paths"]}
+
+    assert states(parent_agent_ref="w1") == {"w1": "both_sides", "w2": "one_side"}
+    assert states() == {"w1": "one_side", "w2": "one_side"}
+
+
 def model(number, version, name="glm-5"):
     who = {"agent": f"m{number}", "run": f"r{number}", "task_ref": f"t{number}"}
     return [on(number / 100, f"m{number}-call", "agent_model_called", model_id=name, attributes={"modelVersion": version}, **who)]

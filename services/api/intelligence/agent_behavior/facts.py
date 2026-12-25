@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Optional
+from typing import Any, Collection, Iterable, Optional
 
 from shared.temporal.instant import MIN_INSTANT, coerce_utc_lenient
 
@@ -130,6 +130,10 @@ class AgentFact:
         if self.object_type and self.object_id:
             return f"{self.object_type}:{self.object_id}"
         return self.candidate_ref
+
+    def option_in(self, options: Collection[str]) -> Optional[str]:
+        """Which of these options the fact is about: a payment names itself as its object and the option beside it."""
+        return next((ref for ref in (self.object_ref, self.candidate_ref) if ref in options), None)
 
     def attr(self, *keys: str) -> Any:
         for key in keys:
