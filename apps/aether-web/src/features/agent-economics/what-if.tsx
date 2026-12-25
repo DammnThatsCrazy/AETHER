@@ -107,14 +107,14 @@ export function TimeMachine({ reading, scope, start }: { reading: Reading; scope
       {then && <Loaded query={query} what="The comparison">{({ result, window }) => (
         <div className="space-y-4">
           <p className="flex flex-wrap items-center gap-2 text-xs">
-            Then <CoveragePill state={result.coverage_then} /> now <CoveragePill state={result.coverage_now} />
+            Then {result.coverage_then ? <CoveragePill state={result.coverage_then} /> : 'nothing was recorded'} now {result.coverage_now ? <CoveragePill state={result.coverage_now} /> : 'nothing is recorded'}
           </p>
           <Table label="Then and now" rows={result.periods} rowKey={p => p.start} empty="" columns={[
             { head: 'Period', cell: p => span(p.start, p.end) },
-            { head: 'Then', cell: p => <CoveragePill state={p.then.state} /> },
-            { head: 'Customers less costs then', num: true, cell: p => money(p.then.margin, window.decimals, window.unit) },
-            { head: 'Now', cell: p => <CoveragePill state={p.now.state} /> },
-            { head: 'Customers less costs now', num: true, cell: p => money(p.now.margin, window.decimals, window.unit) },
+            { head: 'Then', cell: p => p.then ? <CoveragePill state={p.then.state} /> : 'Nothing recorded' },
+            { head: 'Customers less costs then', num: true, cell: p => p.then ? money(p.then.margin, window.decimals, window.unit) : '–' },
+            { head: 'Now', cell: p => p.now ? <CoveragePill state={p.now.state} /> : 'Nothing recorded' },
+            { head: 'Customers less costs now', num: true, cell: p => p.now ? money(p.now.margin, window.decimals, window.unit) : '–' },
           ]} />
           <div className="space-y-1 text-xs">
             <h3 className="font-medium">What changed it</h3>

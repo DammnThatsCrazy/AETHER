@@ -89,7 +89,7 @@ function Seller({ lens, onExplain }: { lens: SellerLens; onExplain: Explain }) {
     <div className="space-y-4">
       <ul className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
         {states.map(([state, t]) => (
-          <li key={state}><strong className="font-medium">{t.orders}</strong> {words(state)} <span className="text-text-secondary">{show(t.net)}</span></li>
+          <li key={state}><strong className="font-medium">{t.orders}</strong> {words(state)} <span className="text-text-secondary">{t.net === null ? 'Net not known' : show(t.net)}</span></li>
         ))}
         {lens.repeat_customers.length > 0 && (
           <li><strong className="font-medium">{lens.repeat_customers.length}</strong> came back <span className="text-text-secondary">{lens.repeat_customers.map(c => c.payer).join(', ')}</span></li>
@@ -101,7 +101,7 @@ function Seller({ lens, onExplain }: { lens: SellerLens; onExplain: Explain }) {
         { head: 'What happened', cell: o => o.text },
         ...(lens.orders.some(o => o.ordered_units) ? [{ head: 'Units delivered', num: true,
           cell: (o: SellerLens['orders'][number]) => o.ordered_units ? `${o.delivered_units ?? 'Not known'} of ${o.ordered_units}` : '' }] : []),
-        { head: 'Net', num: true, cell: o => show(o.net) },
+        { head: 'Net', num: true, cell: o => o.net === null ? 'Not known' : show(o.net) },
       ]} />
       {lens.no_order.payments.length > 0 && <p className="text-xs">{show(lens.no_order.collected)} came in with no order. Do not call it a sale until an order explains it.</p>}
     </div>

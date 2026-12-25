@@ -22,7 +22,8 @@ from .earned import earned
 from .engine import GAPS, Cut, CutLine, hire_cycles, orders_of, scopes, shares, view
 from .limits import limits
 from .orders import (
-    OrderMoney, Span, asset_rows, delivery, mandate_span, native, order_money, out_of_force, payee, probe, sale_of,
+    UNPLACED, OrderMoney, Span, asset_rows, by_order, delivery, mandate_span, native, order_money, out_of_force, payee,
+    probe, sale_of,
 )
 
 ENDING_SOON = timedelta(days=14)
@@ -170,6 +171,8 @@ def seller(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
             continue
         m = money.get(key, OrderMoney())
         state, text = _state(e, m, moment)
+        if m.unplaced:
+            text = f"{text} {UNPLACED}"
         shown = m.show()
         shown["collected"] = shown.pop("paid")
         shown["claimed"] = {"collected": shown["claimed"]["paid"], "refunded": shown["claimed"]["refunded"]}
@@ -180,11 +183,12 @@ def seller(cut: Cut, scope: str, *, now: Any) -> dict[str, Any]:
                      "ordered_units": e.ordered_units, "delivered_units": e.delivered_units,
                      **shown, "state": state, "text": text})
         if not inside:
-            totals[state].update(orders=1, billed=m.value["billed"], collected=m.value["paid"],
-                                 net=m.value["paid"] - m.value["refunded"])
+            totals[state].update(orders=1, billed=m.value["billed"], collected=m.value["paid"], net=m.net or 0,
+                                 unplaced=int(m.unplaced))
     return {
         **_frame(cut, scope, keys), "now": iso(moment), "orders": rows,
-        "totals": {s: {"orders": c["orders"], **{k: str(c[k]) for k in ("billed", "collected", "net")}}
+        "totals": {s: {"orders": c["orders"], **{k: str(c[k]) for k in ("billed", "collected")},
+                       "net": None if c["unplaced"] else str(c["net"])}
                    for s, c in totals.items()},
         "repeat_customers": _repeat(cut, keys, moment),
         "no_order": _no_order(cut, keys, moment),
@@ -197,7 +201,7 @@ def _relation(cut: Cut, party: str) -> str:
 
 def _state(e: Engagement, m: OrderMoney, now: datetime) -> tuple[str, str]:
     arrived = delivery(e, now)
-    if m.was_paid and not m.held:
+    if m.was_paid and not m.held and not m.unplaced:
         state = "refunded"
     elif e.acceptance == "disputed":
         state = "disputed"
@@ -223,19 +227,23 @@ def _state(e: Engagement, m: OrderMoney, now: datetime) -> tuple[str, str]:
 
 def _repeat(cut: Cut, keys: frozenset[str], now: datetime) -> list[dict[str, Any]]:
     """Independent payers with proven money kept on two or more orders."""
-    known = cut.by_operation()
     kept: dict[str, dict[str, Counter[tuple[str, int]]]] = defaultdict(lambda: defaultdict(Counter))
     net: Counter[str] = Counter()
-    for line in (part for x in cut.lines for part in shares(x, cut.unit, cut.decimals)):
+    whole = cut.by_operation()
+    unplaced: set[str] = set()
+    for line, sale, placed in by_order(cut, now):
         row = line.record
-        sale = line if row.line_kind == "sale" else sale_of(line, known)
-        if (sale is None or row.stage != "collected" or row.mandate not in keys or line.at > now
+        if (row.line_kind == "hire" or row.stage != "collected" or row.mandate not in keys
                 or not sale.proven or not sale.record.order
                 or cut.relations.get(str(sale.record.payer)) != "independent"):
             continue
         sign, payer = -1 if row.line_kind == "refund" else 1, str(sale.record.payer)
         kept[payer][sale.record.order][native(line)] += sign * row.money.units
-        net[payer] += sign * (line.value or 0)
+        if placed:
+            net[payer] += sign * (line.value or 0)
+        elif line.operation not in unplaced:  # no order is known, and the payer still got it back once
+            unplaced.add(line.operation)
+            net[payer] -= whole[line.operation].value or 0
     paid = {p: sorted(o for o, left in orders.items() if +left) for p, orders in kept.items()}
     return [{"payer": p, "orders": o, "net": str(net[p])} for p, o in sorted(paid.items()) if len(o) > 1]
 

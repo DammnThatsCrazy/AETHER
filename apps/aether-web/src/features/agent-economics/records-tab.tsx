@@ -64,7 +64,7 @@ export function AccountsBlock({ reading, onExplain }: { reading: Reading; onExpl
                 <p className="break-all font-medium">{x.account_ref} {x.shared && <TonePill tone="amber">Shared</TonePill>}</p>
                 <dl className="space-y-1">
                   {Object.entries(x.questions).map(([k, q]) => (
-                    <div key={k} className="grid grid-cols-[9.5rem_1fr] gap-2"><dt className="text-text-secondary">{q.question}</dt><dd>{q.text}</dd></div>
+                    <div key={k} className="grid grid-cols-[9.5rem_1fr] gap-2"><dt className="text-text-secondary">{q.question}</dt><dd className="break-all">{q.text ?? [...new Set(q.answers.map(w => w.actor_ref))].join(', ')}</dd></div>
                   ))}
                 </dl>
               </li>
@@ -111,7 +111,7 @@ export function OrdersBlock({ reading }: { reading: Reading }) {
             { head: 'Buyer', cell: o => o.buyer }, { head: 'Supplier', cell: o => o.supplier },
             { head: 'Delivered', cell: o => o.delivered_at ? day(o.delivered_at) : 'Not recorded' },
             { head: 'Result', cell: o => words(o.acceptance) },
-            { head: 'Net', num: true, cell: o => money(o.net, tree.decimals, tree.unit) },
+            { head: 'Net', num: true, cell: o => o.net === null ? 'Not known' : money(o.net, tree.decimals, tree.unit) },
           ]} />
           {findings.length > 0 && (
             <ul className="space-y-1 text-xs">{findings.map((f, i) => <li key={`${f.code}-${f.subject}-${i}`}><TonePill tone="amber">{f.subject}</TonePill> {f.text}</li>)}</ul>

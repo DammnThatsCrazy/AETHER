@@ -6,6 +6,7 @@ import csv
 import io
 import json
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -200,6 +201,22 @@ def test_ending_the_right_to_reconcile_ends_every_reading(world):
     for path, params in READS:
         answer = client.get(P + path, params=params)
         assert (answer.status_code, answer.json()["detail"]["code"]) == (403, "rights_ended")
+
+
+def test_an_earlier_day_or_a_kept_result_does_not_get_around_an_ended_right(world):
+    client = world.client()
+    load(client)
+    right = {"kind": "rights", "record_id": "use", "source_system": "t", "source_ref": "r", "granted_by": "user:1",
+             "purpose": "reconciliation", "valid_from": synthetic.START}
+    load(client, [right])
+    kept = client.post(f"{P}/snapshots", json={}).json()["snapshot_id"]
+    before = datetime.now(timezone.utc).isoformat()
+    client.post(f"{P}/records", json={"records": [{**right, "withdrawn_at": "2026-02-01T00:00:00Z"}],
+                                      "correction_reason": "ended"})
+    for path, params in [*((p, {**q, "known_at": before}) for p, q in READS), ("/export.csv", {"known_at": before}),
+                         (f"/snapshots/{kept}", {})]:
+        answer = client.get(P + path, params=params)
+        assert (path, answer.status_code) == (path, 403) and answer.json()["detail"]["code"] == "rights_ended"
 
 
 def test_the_csv_matches_the_overview(world):

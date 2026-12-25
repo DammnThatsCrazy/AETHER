@@ -15,12 +15,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Iterator, Mapping, Optional
 
 from ..contracts import iso, parse_time
 from .contracts import SUPPORTED, Engagement, Mandate
-from .engine import Cut, CutLine, Tally, shares, tally
+from .engine import Cut, CutLine, Tally, shares, tally, value_in
 
+UNPLACED = "A refund was given on a payment for several orders, and no record says which order it was for."
 _BY_ORDER_TIME = "This is judged by when the order was placed, not by when it was paid."
 Asset = tuple[str, int]  # asset and decimals
 
@@ -133,17 +134,30 @@ class OrderMoney:
 
     @property
     def held(self) -> Counter[Asset]:
-        """Proven payments less proven refunds. A refund that is only claimed has not given anything back."""
+        """What is surely still paid: proven payments less every proven refund that may belong here.
+
+        A refund that is only claimed has not given anything back.
+        """
         left = Counter(self.assets["paid"])
         left.subtract(self.assets["refunded"])
         left.update(self.assets["claimed_refunded"])
+        left.subtract(self.assets["unplaced"])
         return +left
+
+    @property
+    def unplaced(self) -> bool:
+        """A refund may belong to this order, and no record says how much of it does."""
+        return any(v > 0 for a in ("unplaced", "claimed_unplaced") for v in self.assets[a].values())
+
+    @property
+    def net(self) -> Optional[int]:
+        return None if self.unplaced else self.value["paid"] - self.value["refunded"]
 
     def show(self) -> dict[str, Any]:
         v = self.value
         return {
             "quoted": str(v["quoted"]), "billed": str(v["billed"]), "paid": str(v["paid"]),
-            "refunded": str(v["refunded"]), "net": str(v["paid"] - v["refunded"]),
+            "refunded": str(v["refunded"]), "net": None if self.net is None else str(self.net),
             "claimed": {"paid": str(v["claimed_paid"]), "refunded": str(v["claimed_refunded"])},
             "unvalued": [{"what": what, **r} for what, a in sorted(self.unvalued.items()) for r in asset_rows(a)],
             "operations": self.operations,
@@ -159,22 +173,77 @@ def order_money(cut: Cut, until: Optional[datetime] = None) -> dict[str, OrderMo
 
     As in the engine, a claimed refund is taken off the net and a claimed payment is not added to it.
     """
-    known = cut.by_operation()
     out: dict[str, OrderMoney] = defaultdict(OrderMoney)
-    for line in cut.lines:
-        row = line.record
-        sale = line if row.line_kind == "hire" else sale_of(line, known)
-        if sale is None or (until and line.at > until):
-            continue
-        if sale is line and row.allocations:
-            for part in shares(line, cut.unit, cut.decimals):
-                _pay(out, cut, part, part)
-        else:
-            _pay(out, cut, line, sale)
+    for line, sale, placed in by_order(cut, until):
+        _pay(out, cut, line, sale, placed)
     return out
 
 
-def _pay(out: dict[str, OrderMoney], cut: Cut, line: CutLine, sale: CutLine) -> None:
+def by_order(cut: Cut, until: Optional[datetime] = None) -> Iterator[tuple[CutLine, CutLine, bool]]:
+    """Each sale, refund and hire as one part per order, with the sale behind it.
+
+    The last value is False when a refund may belong to several orders and no
+    record says which. Its part is then the most that can belong to this order.
+    """
+    known = cut.by_operation()
+    split: dict[str, list[CutLine]] = defaultdict(list)
+    for line in cut.lines:
+        sale = line if line.record.line_kind == "hire" else sale_of(line, known)
+        if sale is None or (until and line.at > until):
+            continue
+        if not sale.record.allocations:
+            yield line, sale, True
+        elif sale is line:
+            for part in shares(line, cut.unit, cut.decimals):
+                yield part, part, True
+        elif line.record.stage == "collected":
+            split[sale.operation].append(line)
+    for operation, refunds in split.items():
+        yield from _split_refunds(cut, known[operation], refunds)
+
+
+def _split_refunds(cut: Cut, sale: CutLine, refunds: list[CutLine]) -> Iterator[tuple[CutLine, CutLine, bool]]:
+    """Refunds of a payment that covered several orders.
+
+    A refund that names its orders goes there. The rest is certain only when one
+    order is left, or when together it gives back everything that is left.
+    """
+    parts = {p.record.order: p for p in shares(sale, cut.unit, cut.decimals)}
+    left = {order: p.record.money.units for order, p in parts.items()}
+    rest: list[CutLine] = []
+    for line in refunds:
+        for share in shares(line, cut.unit, cut.decimals):
+            order = share.record.order
+            if order is None or order not in parts:
+                rest.append(share)
+                continue
+            left[order] -= share.record.money.units
+            yield share, parts[order], True
+    left = {order: units for order, units in left.items() if units > 0}
+    whole = sum(x.record.money.units for x in rest) == sum(left.values()) and len({x.proven for x in rest}) == 1
+    sure = whole or len(left) == 1
+    for line in rest:
+        due = line.record.money.units
+        for order in list(left):
+            units = min(due, left[order])
+            if not units:
+                continue
+            yield _part(cut, line, order, units), parts[order], sure
+            if sure:
+                due -= units
+                left[order] -= units
+
+
+def _part(cut: Cut, line: CutLine, order: Optional[str], units: int) -> CutLine:
+    row = line.record
+    if units == row.money.units:
+        return replace(line, record=row.model_copy(update={"order": order}))
+    part = row.model_copy(update={"order": order, "reporting": None,
+                                  "money": row.money.model_copy(update={"amount": str(units)})})
+    return replace(line, record=part, value=value_in(part, cut.unit, cut.decimals))
+
+
+def _pay(out: dict[str, OrderMoney], cut: Cut, line: CutLine, sale: CutLine, placed: bool) -> None:
     order, row = cut.engagements.get(sale.record.order or ""), line.record
     if order is None or order.supplier != payee(sale):
         return
@@ -184,7 +253,11 @@ def _pay(out: dict[str, OrderMoney], cut: Cut, line: CutLine, sale: CutLine) -> 
         if row.stage != "collected":
             return
         if not sale.proven:
-            money.add("claimed_paid", line, -1)
+            if placed:
+                money.add("claimed_paid", line, -1)
+            return
+        if not placed:
+            money.add("unplaced" if line.proven else "claimed_unplaced", line)
             return
         money.add("refunded", line)
         if not line.proven:
@@ -265,6 +338,8 @@ def _findings(cut: Cut, now: Optional[datetime], grants: Iterable[Mapping[str, A
         if e.due_at and e.delivered_at and delivery(e, now) != "no" and (
                 parse_time(e.delivered_at, "delivered_at") > parse_time(e.due_at, "due_at")):
             add("delivered_after_due", "order", key, "The work was delivered after its due date.")
+        if key in money and money[key].unplaced:
+            add("refund_not_placed", "order", key, UNPLACED, money[key].operations)
         held = money[key].held if key in money else None
         if not held:
             continue
@@ -344,5 +419,6 @@ def order_tree(cut: Cut) -> dict[str, Any]:
             "roots": roots, "loops": loops, "orders": shown}
 
 
-__all__ = ["STATE_WORDS", "OrderMoney", "Span", "asset_rows", "delivery", "lineage", "mandate_span", "native",
+__all__ = ["STATE_WORDS", "UNPLACED", "OrderMoney", "Span", "asset_rows", "by_order", "delivery", "lineage",
+           "mandate_span", "native",
            "order_findings", "order_money", "order_tree", "out_of_force", "payee", "probe", "sale_of", "with_original"]

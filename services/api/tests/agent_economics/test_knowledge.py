@@ -177,3 +177,23 @@ async def test_erased_and_missing_records_stop_the_rebuild():
     assert [w["code"] for w in (await verify(kept))["why"]] == ["erased"]
     rows = [r for r in await store.read_rows(T) if r["key"] != "line|hosting-0" and not r.get("subject_erased")]
     assert {w["code"] for w in knowledge.verify_snapshot(kept, rows)["why"]} == {"missing"}
+
+
+async def test_a_payment_the_network_took_back_is_named():
+    await load(raw())
+    sale = pick(raw(), "client-2")
+    await load([{"kind": "route_leg", "record_id": "leg", "source_system": "chain", "source_ref": "leg",
+                 "verification": "verified", "operation": sale["operation"], "leg": "destination_payout",
+                 "network": "base", "protocol": "direct", "tx_ref": "0x1", "at": sale["at"], "state": "reorged"}], LATE)
+    got = await compare()
+    assert got["changed"] and names(got) == [("leg", "added", True)]
+
+
+async def test_an_account_that_ends_a_payers_independence_is_named():
+    await load(raw())
+    sale = pick(raw(), "client-2")
+    await load([{"kind": "account_link", "record_id": "own", "source_system": "p", "source_ref": "own",
+                 "verification": "verified", "account_ref": sale["payer"], "network": "base", "role": "payer",
+                 "valid_from": START, "actor_ref": "team", "proof": "provider_record"}], LATE)
+    got = await compare()
+    assert got["changed"] and names(got) == [("own", "added", True)]

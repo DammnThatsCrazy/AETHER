@@ -1,6 +1,8 @@
 """Intake joins on exact ids, keeps each source's grade, and leaves out what it cannot join."""
 from __future__ import annotations
 
+import pytest
+
 from intelligence.work_evidence.economics import engine, intake
 from intelligence.work_evidence.economics.contracts import parse_record
 
@@ -117,3 +119,32 @@ def test_what_it_makes_reads_as_one_cut_with_nothing_set_aside():
 
 def test_every_reason_has_words_and_the_samples_are_never_touched():
     assert all(intake.SKIPPED.values()) and raw()
+
+
+@pytest.mark.parametrize("given, amount, decimals", [
+    ("1234567890123456789012345678.123456789", "1234567890123456789012345678123456789", 9),
+    ("99999999999999999999999999999999.99", "9999999999999999999999999999999999", 2),
+    ("1E+3", "100000", 2), ("0.10", "10", 2), ("5.000", "500", 2), ("0", "0", 2)])
+def test_an_amount_is_never_rounded(given, amount, decimals):
+    assert intake.money(given, "usd") == {"amount": amount, "asset": "USD", "decimals": decimals}
+
+
+@pytest.mark.parametrize("given", ["1E+999999999", "NaN", "-1"])
+def test_an_amount_no_record_can_hold_is_refused(given):
+    with pytest.raises(ValueError):
+        intake.money(given, "usd")
+
+
+def test_a_case_cost_that_arrives_after_its_call_is_not_added_to_it():
+    call = {**CALL, "selected_cost": 1.25}
+    first = run(ai_calls=[call])
+    held = [*first.records, row("line", "ai:mine", operation="ai:mine", line_kind="cost", mandate="g1", at=day(1),
+                                category="model", money={"amount": "5", "asset": "USD", "decimals": 2})]
+    sources = {"costs": [{**COST, "kind": "model"}], "ai_calls": [call, {**call, "invocation_id": "mine"}]}
+    dry = run(held, **sources)
+    [old] = dry.restated
+    assert (old["record_id"], old["stage"]) == ("ai:i1", "estimated") and dry.show()["restated"] == 1
+    after = [*(r for r in held if r["record_id"] != "ai:i1"), *dry.records, *dry.restated]
+    cut = engine.build_cut([parse_record(r) for r in after], tenant="t", start=day(0))
+    assert sum(x.record.money.units for x in cut.lines if x.record.stage == "settled") == 125 + 5
+    assert run(after, **sources).restated == []  # the next run has nothing left to change

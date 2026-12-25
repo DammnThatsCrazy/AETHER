@@ -24,6 +24,8 @@ from .contracts import SUPPORTED, parse_record
 SYSTEM = "aether_work_evidence"
 AI_SYSTEM = "aether_ai_calls"
 REASON = "The source record changed."
+RESTATED = "The case now reports this cost, so the price of the call is only an estimate."
+MAX_DIGITS = 78  # as many as the largest amount a record can hold
 MAX_SHOWN = 20
 SKIPPED: dict[str, str] = {
     "no_permission_named": "It names no permission, so it cannot be tied to a job.",
@@ -60,6 +62,7 @@ class Sources:
 class Plan:
     records: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
+    restated: list[dict[str, Any]] = field(default_factory=list)  # held AI costs that a case cost replaces
 
     def skip(self, source: str, ref: Any, reason: str) -> None:
         self.skipped.append({"source": source, "ref": str(ref), "reason": reason})
@@ -67,7 +70,8 @@ class Plan:
     def show(self) -> dict[str, Any]:
         counts = Counter((s["source"], s["reason"]) for s in self.skipped)
         return {
-            "records": len(self.records), "by_kind": dict(sorted(Counter(r["kind"] for r in self.records).items())),
+            "records": len(self.records), "restated": len(self.restated),
+            "by_kind": dict(sorted(Counter(r["kind"] for r in self.records).items())),
             "skipped": [{"source": source, "reason": reason, "count": n, "text": SKIPPED[reason],
                          "refs": sorted(s["ref"] for s in self.skipped
                                         if (s["source"], s["reason"]) == (source, reason))[:MAX_SHOWN]}
@@ -79,8 +83,16 @@ def money(value: Any, asset: Any, least: int = 2) -> dict[str, Any]:
     exact = Decimal(str(value))
     if not exact.is_finite() or exact < 0 or not asset:
         raise ValueError("not an amount")
-    places = max(least, -int(exact.normalize().as_tuple().exponent))
-    return {"amount": str(int(exact.scaleb(places))), "asset": str(asset).upper() if len(str(asset)) <= 5 else str(asset),
+    # Digits and exponent, because Decimal arithmetic rounds to its context.
+    _, parts, exponent = exact.as_tuple()
+    digits, power = "".join(map(str, parts)).lstrip("0"), int(exponent)
+    if len(digits) + max(power, 0) > MAX_DIGITS:
+        raise ValueError("not an amount")
+    whole = digits.rstrip("0")
+    power = power + len(digits) - len(whole) if whole else 0
+    places = max(least, -power)
+    return {"amount": (whole + "0" * (places + power)) if whole else "0",
+            "asset": str(asset).upper() if len(str(asset)) <= 5 else str(asset),
             "decimals": places}
 
 
@@ -92,21 +104,23 @@ def plan(sources: Sources, held: Iterable[Mapping[str, Any]], *, organization: s
     by_attempt = {str(a["attempt_id"]): a for a in sources.attempts}
     mandates = {r["record_id"] for r in out.records} | {b["record_id"] for b in bodies if b["kind"] == "mandate"}
     told = _case_costs(out, sources, by_attempt, mandates)
-    _ai_calls(out, sources, mandates, told)
+    _ai_calls(out, sources, mandates, told, bodies)
     _orders(out, sources, bodies)
     _x402(out, sources, bodies)
     out.records = _not_held(out, bodies)
     return out
 
 
-def _add(out: Plan, source: str, ref: Any, **record: Any) -> None:
+def _add(out: Plan, source: str, ref: Any, **record: Any) -> bool:
     """Keep the record only if the ledger would accept it."""
     try:
         clean = {k: v for k, v in record.items() if v is not None}
         parse_record(clean)
         out.records.append(clean)
+        return True
     except ContractError:
         out.skip(source, ref, "unreadable")
+        return False
 
 
 def _permissions(out: Plan, sources: Sources, organization: str) -> None:
@@ -143,16 +157,19 @@ def _case_costs(out: Plan, sources: Sources, by_attempt: Mapping[str, Mapping[st
             continue
         if amount["amount"] == "0":
             continue
-        if c["kind"] in ("model", "retry"):
-            told |= {str(attempt[f]) for f in ("task_ref", "trace_id") if attempt.get(f)}
-        _add(out, "case_costs", key, kind="line", record_id=f"cost:{key}", operation=f"cost:{key}", line_kind="cost",
+        kept = _add(out, "case_costs", key, kind="line", record_id=f"cost:{key}",
+                    operation=f"cost:{key}", line_kind="cost",
              stage=c.get("stage") or "incurred", source_system=SYSTEM, source_ref=c.get("tx_ref") or f"cost:{key}",
              verification=c.get("verification") or "claimed", mandate=grant, at=c.get("at"), money=amount,
              category=_CATEGORY.get(c["kind"], c["kind"]), network=c.get("network"), task_ref=attempt.get("task_ref"))
+        if kept and c["kind"] in ("model", "retry"):
+            told |= {str(attempt[f]) for f in ("task_ref", "trace_id") if attempt.get(f)}
     return told
 
 
-def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str]) -> None:
+def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str],
+              bodies: Iterable[Mapping[str, Any]]) -> None:
+    held = {b["record_id"]: b for b in bodies if b["kind"] == "line" and b["source_system"] == AI_SYSTEM}
     grants: dict[str, set[str]] = defaultdict(set)
     for a in sources.attempts:
         for name in ("task_ref", "trace_id"):
@@ -161,6 +178,9 @@ def _ai_calls(out: Plan, sources: Sources, mandates: set[str], told: set[str]) -
     for f in sources.ai_calls:
         key = f["invocation_id"]
         names = {str(f[n]) for n in ("task_id", "trace_id") if f.get(n)}
+        earlier = held.get(f"ai:{key}")
+        if earlier and names & told and earlier["stage"] != "estimated":  # an estimate is not spending
+            out.restated.append({**{k: v for k, v in earlier.items() if v is not None}, "stage": "estimated"})
         found = set().union(*(grants.get(n, set()) for n in names)) if names else set()
         reason = ("no_permission_named" if not found else "several_permissions" if len(found) > 1
                   else "permission_not_held" if not found <= mandates else "already_reported" if names & told
@@ -287,4 +307,4 @@ def _not_held(out: Plan, bodies: Iterable[Mapping[str, Any]]) -> list[dict[str, 
     return kept
 
 
-__all__ = ["REASON", "SKIPPED", "SYSTEM", "Plan", "Sources", "money", "plan"]
+__all__ = ["REASON", "RESTATED", "SKIPPED", "SYSTEM", "Plan", "Sources", "money", "plan"]

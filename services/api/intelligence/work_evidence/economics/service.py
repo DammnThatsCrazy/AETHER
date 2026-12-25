@@ -153,6 +153,9 @@ class AgentEconomicsService:
         for i in range(0, len(found.records), MAX_BATCH):
             done = await self.store(tenant_id, found.records[i:i + MAX_BATCH], intake.REASON)
             outcomes.update(done["outcomes"])
+        for i in range(0, len(found.restated), MAX_BATCH):
+            done = await self.store(tenant_id, found.restated[i:i + MAX_BATCH], intake.RESTATED)
+            outcomes.update(done["outcomes"])
         return {**out, "outcomes": dict(outcomes)}
 
     async def read_file(self, tenant_id: str, kind: str, text: str, *, dry_run: bool,
@@ -196,7 +199,7 @@ class AgentEconomicsService:
             rows, now = await read_rows(tenant_id), self.clock()
         known = parse_time(w.known_at, "known_at") if w.known_at else None
         used = standing(rows, known)
-        _check_rights(used, now)
+        _check_rights(standing(rows), now)  # ending the right to reconcile also closes the past
 
         def build() -> Reading:
             records = as_records(used)
@@ -340,7 +343,9 @@ class AgentEconomicsService:
         row = await self.snapshots.get(tenant_id, snapshot_id)
         if row is None:
             raise Refused("snapshot_not_found")
-        check = await _work(knowledge.verify_snapshot, row, await read_rows(tenant_id))
+        rows = await read_rows(tenant_id)
+        _check_rights(standing(rows), self.clock())
+        check = await _work(knowledge.verify_snapshot, row, rows)
         return {**_snapshot(row), "check": check}
 
     async def export_csv(self, tenant_id: str, w: Window) -> str:

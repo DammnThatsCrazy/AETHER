@@ -20,7 +20,8 @@ from .store import as_records, standing
 MAX_TESTED = 100
 MAX_READS = 200_000  # records read across all tests, so a large tenant gets fewer tests and not a slow page
 # Only these kinds can change what a scope earned, spent or left open.
-_COUNTED = frozenset({"mandate", "line", "coverage", "group"})
+# A route can take a payment back, and an account can stop a payer from counting as independent.
+_COUNTED = frozenset({"mandate", "line", "coverage", "group", "route_leg", "account_link"})
 _COMPARED = {"state": "coverage", "independent": "independent", "spend": "spend", "margin": "independent_margin",
              "gaps": "gaps"}
 CANNOT: dict[str, str] = {
@@ -78,7 +79,9 @@ def compare(rows: Iterable[Mapping[str, Any]], *, tenant: str, scope: str, then:
     if changed:
         arrived = [key for key in new if key not in old or old[key]["revision"] != new[key]["revision"]]
         members = {m for v in (was, is_now) if v for m in v["mandates"]}
-        arrived.sort(key=lambda key: (not _near(new[key]["body"], members), key))
+        lines = [r["body"] for r in new.values() if r["kind"] == "line" and _near(r["body"], members)]
+        touched = members | {x[f] for x in lines for f in ("operation", "payer") if x.get(f)}
+        arrived.sort(key=lambda key: (not _near(new[key]["body"], touched), key))
         tested = arrived[:min(MAX_TESTED, max(1, MAX_READS // (len(old) + len(new))))]
         untested = len(arrived) - len(tested)
         for key in tested:
@@ -95,8 +98,10 @@ def compare(rows: Iterable[Mapping[str, Any]], *, tenant: str, scope: str, then:
     }
 
 
-def _near(held: Mapping[str, Any], members: set[str]) -> bool:
-    return held["kind"] == "mandate" or held.get("mandate") in members or held.get("supplier") in members
+def _near(held: Mapping[str, Any], touched: set[str]) -> bool:
+    named = {"route_leg": ("operation",), "account_link": ("account_ref", "mandate")}.get(
+        held["kind"], ("mandate", "supplier"))
+    return held["kind"] == "mandate" or any(held.get(f) in touched for f in named)
 
 
 def _short(period: Mapping[str, Any]) -> dict[str, Any]:

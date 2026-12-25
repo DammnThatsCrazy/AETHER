@@ -29,7 +29,7 @@ const SIGNAL = {
   evidence: [{ kind: 'line', record_id: 'client-0' }], missing: [], review: 'Ask who asked for it.', first_seen: '2026-01-06T00:00:00Z',
 };
 const BROUGHT = {
-  records: 2, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
+  records: 2, restated: 0, by_kind: { mandate: 2 }, organization: 'north', skipped: [{ source: 'ai_calls', reason: 'no_known_cost', count: 3, text: 'The source does not know the cost.' }],
 };
 const answers = new Map<string, unknown>(Object.entries(fixture));
 
@@ -152,6 +152,34 @@ describe('Agent economics page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bring in 2' }));
     expect(await screen.findByText('Done: 2 new.')).toBeInTheDocument();
     expect(last('intake')?.body).toEqual({ organization: 'north', dry_run: false });
+  });
+
+  it('offers the update when a case cost replaces an AI cost and nothing else is new', async () => {
+    server.use(http.post(`${API}/intake`, () => HttpResponse.json({ ...BROUGHT, records: 0, restated: 1, by_kind: {}, dry_run: true, outcomes: {} })));
+    page('tab=add');
+    fireEvent.change(await screen.findByLabelText('Organization these agents belong to'), { target: { value: 'north' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show what would come in' }));
+    expect(await screen.findByText('Ready: AI costs that a case now reports, kept as estimates 1. Nothing is stored yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update 1' })).toBeInTheDocument();
+  });
+
+  it('compares with a day before anything was recorded', async () => {
+    const { result } = fixture.compare;
+    server.use(http.get(`${API}/compare`, () => HttpResponse.json({ ...fixture.compare,
+      result: { ...result, coverage_then: null, periods: result.periods.map(p => ({ ...p, then: null })) } })));
+    page('sample=baseline&tab=time');
+    fireEvent.change(await screen.findByLabelText('What did we know on'), { target: { value: '2026-01-02' } });
+    expect(await screen.findByText(/nothing was recorded/)).toBeInTheDocument();
+    expect(screen.getAllByText('Nothing recorded')).toHaveLength(result.periods.length);
+  });
+
+  it('names who answers for an account when a record says so', async () => {
+    const { result } = fixture.accounts;
+    const known = { question: 'Who answers for it?', state: 'answered', text: null, answers: [{ actor_ref: 'person:9' }, { actor_ref: 'person:9' }] };
+    const account = { account_ref: 'acct-9', network: 'base', shared: false, questions: { responsible: known } };
+    server.use(http.get(`${API}/accounts`, () => HttpResponse.json({ ...fixture.accounts, result: { ...result, accounts: [{ ...result.accounts[0], ...account }] } })));
+    page('sample=baseline&tab=records');
+    expect(await screen.findByText('person:9')).toBeInTheDocument();
   });
 
   it('names the row to fix in a file and stores nothing until it reads', async () => {

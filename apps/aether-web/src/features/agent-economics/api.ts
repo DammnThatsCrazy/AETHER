@@ -73,9 +73,9 @@ export type Earned = z.infer<typeof earnedSchema>;
 
 const sellerSchema = framed(z.object({
   ...lensBase,
-  orders: z.array(z.object({ order: z.string(), buyer: z.string(), state: z.string(), text: z.string(), net: units,
+  orders: z.array(z.object({ order: z.string(), buyer: z.string(), state: z.string(), text: z.string(), net: units.nullable(),
     ordered_units: units.nullable(), delivered_units: units.nullable(), inside_scope: z.boolean(), operations: z.array(z.string()) }).passthrough()),
-  totals: z.record(z.object({ orders: z.number(), net: units }).passthrough()),
+  totals: z.record(z.object({ orders: z.number(), net: units.nullable() }).passthrough()),
   repeat_customers: z.array(z.object({ payer: z.string(), orders: z.array(z.string()), net: units }).passthrough()),
   no_order: z.object({ collected: units, payments: z.array(z.unknown()) }),
 }).passthrough());
@@ -148,8 +148,8 @@ export type Shock =
 
 const side = z.object({ state: z.string(), independent: units, spend: units, margin: units, gaps: z.array(z.string()) }).passthrough();
 const compareSchema = framed(z.object({
-  then: z.string(), changed: z.boolean(), coverage_then: overall, coverage_now: overall,
-  periods: z.array(z.object({ index: z.number(), start: z.string(), end: z.string(), then: side, now: side,
+  then: z.string(), changed: z.boolean(), coverage_then: overall.nullable(), coverage_now: overall.nullable(),
+  periods: z.array(z.object({ index: z.number(), start: z.string(), end: z.string(), then: side.nullable(), now: side.nullable(),
     changed: z.array(z.string()) }).passthrough()),
   because: z.array(z.object({ kind: z.string(), record_id: z.string(), recorded_at: z.string(), change: z.string(),
     correction_reason: z.string().nullable() }).passthrough()),
@@ -160,7 +160,7 @@ export type Compared = z.infer<typeof compareSchema>['result'];
 const ordersSchema = framed(z.object({
   tree: z.object({ unit: z.string(), decimals: z.number(), roots: z.array(z.string()),
     orders: z.array(z.object({ order_id: z.string(), buyer: z.string(), supplier: z.string(), depth: z.number(),
-      net: units, acceptance: z.string(), delivered_at: z.string().nullable() }).passthrough()) }).passthrough(),
+      net: units.nullable(), acceptance: z.string(), delivered_at: z.string().nullable() }).passthrough()) }).passthrough(),
   findings: z.array(z.object({ code: z.string(), subject: z.string(), text: z.string() }).passthrough()),
 }).passthrough());
 
@@ -193,8 +193,8 @@ const accountsSchema = framed(z.object({
   }).passthrough()),
   accounts: z.array(z.object({ account_ref: z.string(), network: z.string().nullable(), actors: z.array(z.string()),
     shared: z.boolean(), statement: z.string(),
-    questions: z.record(z.object({ question: z.string(), state: z.string(), text: z.string(),
-      answers: z.array(z.unknown()) }).passthrough()) }).passthrough()),
+    questions: z.record(z.object({ question: z.string(), state: z.string(), text: z.string().nullable(),
+      answers: z.array(z.object({ actor_ref: z.string() }).passthrough()) }).passthrough()) }).passthrough()),
   changes: z.array(z.object({ at: z.string(), label: z.string(), account_ref: z.string(), role: z.string(),
     actor_ref: z.string().nullable() }).passthrough()),
   routes: z.array(z.object({ operation: z.string(), state: z.string(), text: z.string() }).passthrough()),
@@ -259,7 +259,7 @@ const signedSchema = z.object({ disclosure_id: z.string(), summary: z.record(z.u
 
 const tallySchema = z.record(z.number());
 const broughtSchema = z.object({
-  records: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
+  records: z.number(), restated: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
   skipped: z.array(z.object({ source: z.string(), reason: z.string(), count: z.number(), text: z.string() }).passthrough()),
 }).passthrough();
 export type Brought = z.infer<typeof broughtSchema>;

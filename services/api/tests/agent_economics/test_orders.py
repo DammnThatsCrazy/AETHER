@@ -7,9 +7,11 @@ import pytest
 
 from intelligence.work_evidence.contracts import ObservedGrant
 from intelligence.work_evidence.economics import synthetic
+from intelligence.work_evidence.economics.lenses import seller
 from intelligence.work_evidence.economics.orders import order_findings, order_tree
 
 from .conftest import cut_of, raw
+from .test_accounts import mandate, row
 
 NOW = synthetic.day(90)
 
@@ -180,3 +182,42 @@ def test_findings_know_only_what_had_happened_by_now():
     _get(rows, "order-client-2").update(acceptance="returned", accepted_at=None)
     assert _codes(rows, "order-client-2", now=synthetic.day(30)) == []
     assert _codes(rows, "order-client-2") == ["returned_but_paid"]
+
+
+def _split(*refunds):
+    """One payment of 100 for o1 (60) and o2 (40), and what was given back."""
+    money = {"asset": "USD", "decimals": 2}
+    orders = [row("engagement", o, buyer="client", supplier="ma", ordered_at=synthetic.day(1), delivered_at=synthetic.day(2),
+                  acceptance="accepted") for o in ("o1", "o2")]
+    sale = row("line", "sale", operation="sale", line_kind="sale", mandate="ma", payer="client", relation="independent",
+               at=synthetic.day(2), money={"amount": "100", **money},
+               allocations=[{"order": "o1", "amount": "60"}, {"order": "o2", "amount": "40"}])
+    back = [row("line", f"back-{i}", operation=f"back-{i}", line_kind="refund", mandate="ma", original="sale",
+                at=synthetic.day(3),
+                money={"amount": str(n), **money}, **({"order": o} if o else {}))
+            for i, (n, o) in enumerate(refunds)]
+    cut = cut_of([mandate("ma", "a"), *orders, sale, *back])
+    sold = seller(cut, "mandate/ma", now=NOW)
+    return {o["order"]: (o["net"], o["state"]) for o in sold["orders"]}, sold, cut
+
+
+def test_a_full_refund_of_a_split_payment_reaches_every_order():
+    for refunds in ([(100, None)], [(30, None), (70, None)], [(60, "o1"), (40, None)]):
+        nets, sold, _ = _split(*refunds)
+        assert nets == {"o1": ("0", "refunded"), "o2": ("0", "refunded")} and sold["repeat_customers"] == []
+
+
+def test_a_refund_that_names_its_order_leaves_the_other_alone():
+    nets, _, cut = _split((25, "o1"))
+    assert (nets["o1"][0], nets["o2"][0]) == ("35", "40") and not _split_codes(cut)
+
+
+def test_a_part_refund_that_names_no_order_leaves_the_nets_unknown():
+    nets, sold, cut = _split((30, None))
+    assert {net for net, _ in nets.values()} == {None} and _split_codes(cut) == {"o1", "o2"}
+    assert None in {t["net"] for t in sold["totals"].values()}
+    assert [(r["orders"], r["net"]) for r in sold["repeat_customers"]] == [(["o1", "o2"], "70")]
+
+
+def _split_codes(cut):
+    return {f["subject"] for f in order_findings(cut, now=NOW) if f["code"] == "refund_not_placed"}
