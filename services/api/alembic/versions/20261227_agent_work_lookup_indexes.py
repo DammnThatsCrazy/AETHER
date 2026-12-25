@@ -19,7 +19,8 @@ branch_labels = None
 depends_on = None
 
 _TABLE = "silver_agent_execution_facts"
-_COLUMNS = ("run_id", "task_ref", "action_ref", "source_event_id", "object_id", "principal_id", "delegation_id", "model_id")
+_COLUMNS = ("run_id", "task_ref", "action_ref", "source_event_id", "object_id", "principal_id", "delegation_id", "model_id",
+            "parent_run_id")
 
 
 def upgrade() -> None:
