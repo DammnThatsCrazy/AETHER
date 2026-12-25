@@ -141,7 +141,8 @@ dates, acceptance, units and amounts. No person, account, payment id, cost, marg
 permission is on it, and an order only one side named is not shown to the other.
 
 Each tenant keeps its half of the agreement in its own records. A look needs both halves
-to stand at that moment, so nothing is copied and either side ends it alone. It also
+to stand at that moment, so no order is copied and either side ends it alone.
+The other side's name is read from its own half too, so erasing it there removes it here. It also
 closes when its date passes, when one side loses the feature or its right to read its
 records, or when its half is deleted. There is no search across tenants. Ending it
 does not take back what the other side already saw. The notification center tells each

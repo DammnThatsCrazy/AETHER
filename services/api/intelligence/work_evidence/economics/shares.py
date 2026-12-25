@@ -95,8 +95,11 @@ def status(own: Mapping[str, Any], peer: Optional[Mapping[str, Any]], now: datet
     return "open" if peer["state"] == "active" else "waiting"
 
 
-def shown(own: Mapping[str, Any], state: str) -> dict[str, Any]:
-    return {"share_id": own["record_id"], "state": state, "text": STATES[state], "their_name": own.get("peer_name"),
+def shown(own: Mapping[str, Any], state: str, peer: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """The other side's name is read from its own half each time. A copy would outlive an erasure there."""
+    name = peer["own_name"] if peer and own.get("peer") else None
+    name = None if name and name.startswith("erased:") else name
+    return {"share_id": own["record_id"], "state": state, "text": STATES[state], "their_name": name,
             **{k: own.get(k) for k in ("own_name", "purpose", "until", "orders", "opened_at", "opened_by", "ended_at")}}
 
 

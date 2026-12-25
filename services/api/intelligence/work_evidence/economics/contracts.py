@@ -469,7 +469,6 @@ class Share(_Record):
     opened_by: Ref
     code_digest: Optional[Ref] = None
     peer: Optional[Ref] = None
-    peer_name: Optional[Words] = None
     ended_at: Optional[str] = None
     ended_by: Optional[Ref] = None
 
@@ -509,7 +508,7 @@ PERSON_FIELDS: dict[str, tuple[str, ...]] = {
     "decision": ("approver_ref",),
     "move": ("actor_ref", "before", "after"),
     "review": ("opened_by", "closed_by"),
-    "share": ("opened_by", "ended_by", "own_name", "peer_name"),  # a person can trade in their own name
+    "share": ("opened_by", "ended_by", "own_name"),  # a person can trade in their own name
 }
 
 

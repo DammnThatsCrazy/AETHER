@@ -338,8 +338,7 @@ class AgentEconomicsService:
     async def shares(self, tenant_id: str) -> dict[str, Any]:
         found = []
         for row in standing(await self.records.list_all(tenant_id, kind="share")):
-            state, _ = await self._share_state(tenant_id, row["body"])
-            found.append(shares.shown(row["body"], state))
+            found.append(shares.shown(row["body"], *await self._share_state(tenant_id, row["body"])))
         return {"shares": sorted(found, key=lambda s: (s["opened_at"], s["share_id"]), reverse=True)}
 
     async def offer_share(self, tenant_id: str, *, own_name: str, purpose: str, until: str,
@@ -368,13 +367,12 @@ class AgentEconomicsService:
         if not set(orders) <= {o["reference"] for o in offer["orders"]}:
             raise ContractError("orders: a reference is not in the offer")
         mine = await self._half(tenant_id, share_id, orders, state="active", own_name=own_name, purpose=offer["purpose"],
-                                until=offer["until"], opened_at=iso(self.clock()), opened_by=by, peer=peer,
-                                peer_name=offer["own_name"])
+                                until=offer["until"], opened_at=iso(self.clock()), opened_by=by, peer=peer)
         # Our half goes first, so that a crash leaves an offer that still opens.
         written = await self._keep_share(tenant_id, mine, "Answered", after=int(held[-1]["revision"]) if held else 0)
         claimed = {k: v for k, v in offer.items() if k != "code_digest"}
         done, _ = await self.records.append(peer, parse_record(
-            {**claimed, "state": "answered", "peer": tenant_id, "peer_name": own_name}),
+            {**claimed, "state": "answered", "peer": tenant_id}),
             correction_reason="Answered by the other side.", after=revision)
         if done != "corrected":  # someone else used the code first, or the offer has just ended
             now = standing(await self.records.revisions(peer, "share", share_id))
@@ -428,9 +426,10 @@ class AgentEconomicsService:
 
         found = await _work(read)
         own, _ = await self._share(tenant_id, share_id)
-        if (await self._share_state(tenant_id, own))[0] != "open":  # ended while this was being read
+        state, peer = await self._share_state(tenant_id, own)
+        if state != "open":  # ended while this was being read
             raise Refused("share_not_open")
-        return {**shares.shown(own, "open"), "as_of": iso(mine.now), "found": found,
+        return {**shares.shown(own, state, peer), "as_of": iso(mine.now), "found": found,
                 "only_you": [ref for ref in here if ref not in there]}
 
     async def _tell(self, tenant_id: str, share_id: str, what: str) -> None:

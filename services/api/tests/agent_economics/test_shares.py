@@ -11,7 +11,7 @@ import pytest
 from config.settings import settings
 from intelligence.work_evidence.economics import reviews, routes, shares
 from intelligence.work_evidence.economics.service import AgentEconomicsService
-from intelligence.work_evidence.economics.store import EconomicRecordRepository, read_rows
+from intelligence.work_evidence.economics.store import EconomicRecordRepository, erase_economic_refs, read_rows
 from journeys.notification_intelligence import inbox
 
 from .test_accounts import day, mandate, row
@@ -244,6 +244,18 @@ def test_a_half_that_names_someone_who_did_not_agree_opens_nothing(two):
     asyncio.run(forge())
     with pytest.raises(Exception, match="share_not_open"):
         asyncio.run(routes.service().shared_orders("c", share))
+
+
+def test_an_erased_name_is_gone_on_the_other_side_too(two):
+    a, b = two
+    share = opened(a, b)
+    assert look(b, share).json()["their_name"] == "North Labs"
+    asyncio.run(erase_economic_refs("a", {"North Labs"}))
+    assert look(b, share).status_code == 200
+    assert "North Labs" not in look(b, share).text + b.get(f"{P}/shares").text
+    assert "North Labs" not in json.dumps(asyncio.run(read_rows("b")))
+    b.post(f"{P}/shares/end", json={"share_id": share})
+    assert a.get(f"{P}/shares").json()["shares"][0]["their_name"] == "The Shop"
 
 
 def test_who_may_do_what(two, world):  # noqa: F811

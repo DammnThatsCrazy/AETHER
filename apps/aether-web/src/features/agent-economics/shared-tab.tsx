@@ -161,7 +161,7 @@ function OneShare({ share, onDone }: { share: Share; onDone: () => void }) {
   const to = async (next: 'confirm' | 'end') => { if (await move.call(share.share_id, next)) { setEnding(false); setLooking(false); onDone(); } };
   return (
     <li className="space-y-2 rounded-xl border border-border-subtle p-3 text-xs">
-      <p className="font-medium">{share.their_name ?? 'Nobody has answered yet'} <TonePill tone={tone}>{label}</TonePill></p>
+      <p className="font-medium">{share.their_name ?? (share.state === 'offered' ? 'Nobody has answered yet' : 'No name to show')} <TonePill tone={tone}>{label}</TonePill></p>
       <p>{share.text}</p>
       <p className="text-text-secondary">{share.purpose}. Until {day(share.until)}. {share.orders.map(o => `${o.reference} is your ${o.order}`).join(', ')}.</p>
       <div className="flex flex-wrap items-center gap-2">
