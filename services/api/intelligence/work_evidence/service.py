@@ -95,6 +95,13 @@ async def ledger_record(tenant_id: str, commerce_order_ref: str) -> Optional[dic
     return await CommerceOrderPaymentLedger().get(tenant_id, commerce_order_ref)
 
 
+async def ledger_record_at(tenant_id: str, commerce_order_ref: str, as_of: str) -> Optional[dict[str, Any]]:
+    """The order as the ledger knew it then: without what it first saw later."""
+    from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
+
+    return await CommerceOrderPaymentLedger().get_as_of(tenant_id, commerce_order_ref, as_of)
+
+
 async def correlation_chains(tenant_id: str, task_refs: list[str]) -> dict[str, Optional[dict[str, Any]]]:
     from actions.agent_correlation.service import CorrelationService
 
@@ -115,13 +122,14 @@ def _month(at: Optional[datetime] = None) -> str:
 class WorkEvidenceService:
     def __init__(self, *,
                  ledger: Callable[[str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record,
+                 ledger_at: Callable[[str, str, str], Awaitable[Optional[dict[str, Any]]]] = ledger_record_at,
                  chains: Callable[[str, list[str]], Awaitable[dict[str, Optional[dict[str, Any]]]]] = correlation_chains,
                  entitled: Callable[[str], Awaitable[bool]] = is_entitled,
                  meter: Callable[[str, str, dict[str, Any]], Awaitable[None]] = record_usage,
                  allowance: Optional[int] = None,
                  verify: Optional[Verifier] = check_solana_transfer) -> None:
         self.ledger, self.chains, self.entitled, self.meter = ledger, chains, entitled, meter
-        self.verify = verify
+        self.verify, self.ledger_at = verify, ledger_at
         self.marketplace = MarketplaceTaskRepository()
         self.allowance = monthly_allowance() if allowance is None else allowance
         self.cases, self.grants, self.attempts = CaseRepository(), GrantRepository(), AttemptRepository()
@@ -511,7 +519,8 @@ class WorkEvidenceService:
                  and (end is None or parse_time(r["opened_at"], "opened_at") < end)
                  and parse_time(r["opened_at"], "opened_at") <= known]
         refs = sorted({r["commerce_order_ref"] for r in cases})
-        orders = {ref: row for ref in refs if (row := await self.ledger(tenant_id, ref))}
+        orders = {ref: row for ref in refs if (row := await (
+            self.ledger_at(tenant_id, ref, known.isoformat()) if as_of else self.ledger(tenant_id, ref)))}
         credited: dict[str, set[str]] = {}
         if by == "campaign" or campaign_id:
             credited = await self._campaigns_of(tenant_id, orders)

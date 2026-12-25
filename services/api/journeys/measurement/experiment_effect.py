@@ -18,7 +18,7 @@ from shared.temporal.instant import try_parse_instant
 
 MIN_OUTCOMES = 5        # with and without the outcome, in each group
 MIN_GROUPS = 5          # whole groups on each side, when groups were assigned
-Z95 = 1.959964
+LEVEL = 0.05            # a test may ask for a stricter one, never a looser one
 
 
 def _at(value: Any) -> Optional[datetime]:
@@ -35,11 +35,23 @@ def _mean_and_error(units: Mapping[str, list[bool]], grouped: bool) -> tuple[flo
     return statistics.fmean(rates), statistics.variance(rates) / len(rates) if len(rates) > 1 else math.inf
 
 
+def _level(asked: Any) -> float:
+    try:
+        return min(float(asked), LEVEL) if asked and float(asked) > 0 else LEVEL
+    except (TypeError, ValueError):
+        return LEVEL
+
+
+def _errors_wide(level: float) -> float:
+    """How many standard errors lie on each side of an interval at this level."""
+    return statistics.NormalDist().inv_cdf(1 - level / 2)
+
+
 def _difference(treated: Mapping[str, list[bool]], control: Mapping[str, list[bool]], grouped: bool) -> dict[str, Any]:
     (a, va), (b, vb) = _mean_and_error(treated, grouped), _mean_and_error(control, grouped)
     error = math.sqrt(va + vb)
     return {"treatment_rate": a, "control_rate": b, "difference": a - b, "error": error,
-            "low": a - b - Z95 * error, "high": a - b + Z95 * error}
+            "low": a - b - _errors_wide(LEVEL) * error, "high": a - b + _errors_wide(LEVEL) * error}
 
 
 def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[str, Any]],
@@ -47,6 +59,7 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
     """Counts, the difference with its interval, and whether it may be called an effect. Names nobody."""
     start, end = _at(experiment.get("start_at") or experiment.get("started_at")), _at(experiment.get("end_at") or experiment.get("stopped_at"))
     grouped = experiment.get("assignment_unit") == "group"
+    level = _level(experiment.get("statistical_significance_threshold"))
     cells: dict[str, set[str]] = defaultdict(set)
     group: dict[str, str] = {}
     for a in assignments:
@@ -86,7 +99,7 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
 
     result: dict[str, Any] = {
         "people": sizes, "groups": {s: len(units(s, set())) for s in sizes} if grouped else None,
-        "outcomes": None, "treatment_rate": None, "control_rate": None, "difference": None, "interval_95": None,
+        "outcomes": None, "treatment_rate": None, "control_rate": None, "difference": None, "interval_95": None, "significance_threshold": level,
         "smallest_effect_it_could_find": None, "control_exposed": len({str(e["subject"]) for e in reached}),
         "reached_from_treatment": spill,
     }
@@ -103,12 +116,13 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
         if any(min(counts[s], sizes[s] - counts[s]) < MIN_OUTCOMES for s in sizes):
             blocked.add("too_few_outcomes")
         if math.isfinite(found["error"]):
+            smallest = (_errors_wide(level) + 0.84) * found["error"]             # 80% power at this level
             result["interval_95"] = [round(found["low"], 6), round(found["high"], 6)]
-            result["smallest_effect_it_could_find"] = round(2.8 * found["error"], 6)     # 80% power at the 5% level
+            result["smallest_effect_it_could_find"] = round(smallest, 6)
             planned = experiment.get("minimum_detectable_effect")
-            if planned and 2.8 * found["error"] > float(planned):
+            if planned and smallest > float(planned):
                 blocked.add("too_small_for_its_plan")
-            if found["low"] <= 0 <= found["high"]:
+            if abs(found["difference"]) <= _errors_wide(level) * found["error"]:
                 blocked.add("no_difference_shown")
         earlier = {str(o["subject"]) for o in outcomes if (at := _at(o.get("at"))) and at < start}
         if earlier:

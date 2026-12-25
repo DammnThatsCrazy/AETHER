@@ -157,3 +157,9 @@ def test_two_agents_bound_to_one_agent_each_keep_its_grant():
     for order in (grants, grants[::-1]):
         found = assignments([*first, *other], FROM, TO, grants=order)
         assert found["tasks"]["bound"] == 2
+
+
+def test_two_tasks_that_start_together_may_leave_out_the_run():
+    together = [on(1, "a", "agent_task_started", agent="bot", run=None, task_ref="t-1", principal_id="sam"),
+                on(1, "b", "agent_task_started", agent="bot", run="run-2", task_ref="t-2", principal_id="sam")]
+    assert read(together)["tasks"]["all"] == 2 and read(together) == read(together[::-1])

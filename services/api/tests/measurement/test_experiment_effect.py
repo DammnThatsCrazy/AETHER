@@ -67,3 +67,18 @@ def test_whole_groups_are_counted_as_groups():
     by_group = run(assignments=ten, assignment_unit="group")
     assert by_group["groups"] == {"treatment": 10, "control": 10} and "no_difference_shown" in by_group["blocked_by"]
     assert run(assignments=ten)["claim"] == "effect_in_this_test"
+
+
+def test_a_stricter_test_needs_a_clearer_difference():
+    # 45 against 30 of 100 is outside the 95% interval of chance, not outside the 99.9% one.
+    assert run(45, 30)["claim"] == "effect_in_this_test"
+    strict = run(45, 30, statistical_significance_threshold=0.001)
+    assert (strict["claim"], strict["blocked_by"], strict["significance_threshold"]) == ("association_only", ["no_difference_shown"], 0.001)
+    assert strict["interval_95"] == run(45, 30)["interval_95"]
+    assert strict["smallest_effect_it_could_find"] > run(45, 30)["smallest_effect_it_could_find"]
+    assert run(60, 20, statistical_significance_threshold="0.001")["claim"] == "effect_in_this_test"
+
+
+def test_a_looser_setting_never_makes_an_effect_out_of_chance():
+    loose = run(38, 30, statistical_significance_threshold=0.5)
+    assert (loose["claim"], loose["significance_threshold"]) == ("association_only", 0.05)

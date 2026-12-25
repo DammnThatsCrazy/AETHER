@@ -514,7 +514,7 @@ in four directed layers: `H2H`, `H2A`, `A2H`, `A2A`.
 | `channels` / `payment_states` | array | any | 20 | Keeps links that state one of these values |
 | `min_confidence` | number | any | 1 | Keeps links at least this sure. Credits and subject links are ledger records and always stay |
 | `focus` | string | — | — | Explain one event (a node ID), one link (`e_…`) or `campaign:{id}` |
-| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters and data snapshot, not to `focus` |
+| `continuation_token` | string | — | — | Next page; bound to tenant, rights, filters, data snapshot and the links the filters let through, not to `focus` |
 
 The response carries `view`, `state`, `nodes`, `edges`, `credits` (the same
 credit rows as the explain route), `gaps`, `layer_counts`, `actor_counts`

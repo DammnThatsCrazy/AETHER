@@ -131,3 +131,18 @@ async def test_a_hundred_equal_ways_are_cut_and_said() -> None:
                          created_at=f"2026-10-07T10:{n:02}:00+00:00") for n in range(60)]
     focus = (await _graph(reader, focus="user-2"))["focus"]
     assert len(focus["paths"]) == 25 and focus["more_paths"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_ends_when_a_link_on_another_page_stops_matching() -> None:
+    from journeys.campaign.attribution_cursor import AttributionCursorStale
+
+    reader, graph = view()
+    for link in graph.edges:
+        link.properties.setdefault("confidence", 0.9)
+    page = await _graph(reader, max_edges=4, min_confidence=0.8)
+    changed = next(e for e in graph.edges if any(s["type"] == e.edge_type and s["source"] == e.from_vertex_id for s in page["edges"]))
+    assert page["continuation_token"]
+    changed.properties["confidence"] = 0.1
+    with pytest.raises(AttributionCursorStale):
+        await _graph(reader, max_edges=4, min_confidence=0.8, continuation_token=page["continuation_token"])

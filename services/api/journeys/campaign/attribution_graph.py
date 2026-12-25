@@ -195,8 +195,12 @@ async def build_graph(
     # pages makes the cursor stale instead of skipping or repeating edges.
     # Filters come after it: they choose what is shown of one snapshot.
     snapshot = cursors.snapshot_digest(snapshot_ids + sorted(edges))
+    shown, silent = filtered(edges.values(), nodes, q)
+    ordered = sorted(shown, key=lambda e: (e["type"], e["id"]))
+    # A link that starts or stops matching moves the ones after it, so a cursor
+    # is also bound to what the filters let through.
     bound = cursors.binding(
-        tenant_id=tenant_id, rights=rights, snapshot=snapshot,
+        tenant_id=tenant_id, rights=rights, snapshot=cursors.digest(snapshot, [e["id"] for e in ordered]),
         filters={"campaign": str(campaign_id), **{k: (v.isoformat() if isinstance(v, datetime) else v)
                                                    for k, v in q.items() if k != "max_edges"}},
     )
@@ -204,13 +208,11 @@ async def build_graph(
     if request.get("continuation_token"):
         offset = int(cursors.decode(str(request["continuation_token"]), bound))
 
-    shown, silent = filtered(edges.values(), nodes, q)
     if silent:
         gaps.append({"code": "filter_not_stated",
                      "detail": f"{silent} link(s) do not say what the filter asks for and are not shown"})
     if len(shown) < len(edges):
         nodes = {i: nodes[i] for i in {end for e in shown for end in (e["source"], e["target"])}}
-    ordered = sorted(shown, key=lambda e: (e["type"], e["id"]))
     page = ordered[offset:offset + q["max_edges"]]
     reason = "max_edges" if offset + q["max_edges"] < len(ordered) else None
     page_nodes = _page_nodes(page, nodes)

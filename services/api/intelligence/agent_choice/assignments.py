@@ -105,7 +105,7 @@ def assignments(facts: Iterable[AgentFact], start: Optional[str], end: Optional[
             only.add(task.agent)
 
     def key(task: Any) -> list[Any]:
-        return [task.facts[0].occurred_at, task.run, task.ref]
+        return [task.facts[0].occurred_at, task.run or "", task.ref]
 
     seal = hashlib.sha256(json.dumps(sorted(
         [task.agent, *key(task), said[id(task)]] for task in tasks), default=str).encode()).hexdigest()[:16]

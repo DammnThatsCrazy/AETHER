@@ -53,8 +53,8 @@ source_hashes:
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
   "services/api/ingestion/": "sha256:339c2e4b4280ca940385ba3691ac2069e7b7e6c06089b5ef716d5a01aea0b51c"
-  "services/api/intelligence/": "sha256:90dcdabbe1f9ac0cff188627a6351835fd2833cc8cdbeac56d49c55f007ea960"
-  "services/api/journeys/": "sha256:9e513b903f12154af664bbc74d2bff05226d82d7609c3ada11b5efc23f6ebae5"
+  "services/api/intelligence/": "sha256:f7d6e549c9ab0e1d3e0b28f3acf586be2d6e518549db009e6ce57ef00b5e6402"
+  "services/api/journeys/": "sha256:c053ca539d812f6418ba8a809fe102dda34c994f4072fb38ce8608361db1c867"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:efe4ce267992ec0db0f01980b79c678a48278bd7cc41ec5291aedc47db162b15"
@@ -5266,7 +5266,7 @@ counts toward `out_of_scope_actions` (and the zero out-of-scope gate).
 | GET | `/v1/work-evidence/cases/{case_id}/evidence` | `analytics`. Case Evidence: `packet` (graded facts, reason codes, missing evidence, contradictions, coverage, difference, digest), per-attempt `evaluation` (current revision only; each attempt is judged against the correlation chain of its own `task_ref`, and an attempt with none has no observed provenance) with its `packet_digest`, and `scope`, `verdicts`, `timing`, `costs`. Computed now; writes nothing |
 | GET | `/v1/work-evidence/cases/{case_id}/export` | `analytics`. Canonical JSON export with digest |
 | GET | `/v1/work-evidence/report.csv` | `analytics`. One spreadsheet-safe row per case, with `review_verdict` and `review_source` as recorded now |
-| GET | `/v1/work-evidence/outcomes?by=&campaign_id=&since=&until=&as_of=` | `analytics`. Accepted and failed cases, their cost and their orders by `harness`, `model`, `agent` or `campaign`. Each case is in one group and each order counts once. Groups are compared only on the same class of case, with at least 20 decided in each |
+| GET | `/v1/work-evidence/outcomes?by=&campaign_id=&since=&until=&as_of=` | `analytics`. Accepted and failed cases, their cost and their orders by `harness`, `model`, `agent` or `campaign`. Each case is in one group and each order counts once. Groups are compared only on the same class of case, with at least 20 decided in each. With `as_of`, orders are read as the ledger knew them then; campaign credits are always today's |
 | GET | `/v1/work-evidence/scorecard?since=&until=` | `analytics`. Pilot gates (operator minutes ≥30% below baseline, evidence coverage ≥95%, zero out-of-scope or cross-tenant actions), cost per accepted case (spend on every eligible case, so a case revised before a current attempt keeps its costs), accuracy interval, with denominators; `insufficient_evidence` below the minimum sample. The window filters the tenant's whole case history (paged, never capped before filtering), and the CSV export reads every case |
 | POST | `/v1/work-evidence/cases/{case_id}/evaluate/estimate` | `analytics`. Whether evaluating would meter (`would_meter`, and a `reason` when not: `no_attempts`, `already_metered`, `monthly_case_allowance_exceeded`), the month's usage and allowance |
 | POST | `/v1/work-evidence/cases` | `write`. Open a case or a new revision (`case_id`, `exception_class`, `commerce_order_ref`, `opened_at`). `provider_refs` kinds are `order`, `payment` or `refund` (a charge or payment intent id is a `payment`); another kind is refused |
@@ -5345,7 +5345,7 @@ who can close each gap (`agent_team`, `workspace_admin`, `source_owner`, `caller
 | GET, PUT | `/v1/observed-models/{namespace}` | `read`, `write`. What a model's own list said about `id` at a moment (`at`), and a workspace's private list. A private list is never sent anywhere, and `complete: true` closes the models it leaves out |
 | POST | `/v1/social360/propagation/relationship` | `analytics` and `derivatives:read`, with the propagation switch and entitlement. Two members before, during and after their relationship, over periods of the same length |
 | GET | `/v1/social360/content/{content_id}` | `analytics`. The versions of one post, and which version each view, click or share met. Accounts are counted, never named |
-| POST | `/v1/experiments/{experiment_id}/analyze` | Compares the groups of a test that somebody else ran. The people sent are read once and not kept. `claim` says whether the difference may be called an effect of the test, and if not, why |
+| POST | `/v1/experiments/{experiment_id}/analyze` | Compares the groups of a test that somebody else ran. The people sent are read once and not kept. `claim` says whether the difference may be called an effect of the test, and if not, why. A test's own `statistical_significance_threshold` counts when it is stricter than 0.05; `significance_threshold` in the answer is the one used |
 
 ## Trading observability (WO-18)
 

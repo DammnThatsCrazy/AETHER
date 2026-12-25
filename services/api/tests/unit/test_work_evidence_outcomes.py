@@ -94,7 +94,7 @@ async def service(monkeypatch):
     async def nothing(*_a, **_k):
         return {}
 
-    svc = work_service.WorkEvidenceService(ledger=ledger.get, chains=nothing, entitled=yes, meter=nothing, allowance=50, verify=None)
+    svc = work_service.WorkEvidenceService(ledger=ledger.get, ledger_at=ledger.get_as_of, chains=nothing, entitled=yes, meter=nothing, allowance=50, verify=None)
     svc.test_ledger = ledger
     yield svc
     reset_in_memory_stores()
@@ -146,12 +146,12 @@ async def test_a_campaign_gets_the_cases_about_the_orders_it_is_credited_with_on
                     {"conversion_id": "v2", "campaign_id": "spring"}, {"conversion_id": "v2", "campaign_id": "summer"}]
 
     monkeypatch.setattr(work_service, "campaign_repositories", lambda: SimpleNamespace(conversions=Conversions(), runs=Runs()))
-    found = await service.outcomes("t", by="campaign", as_of=AS_OF)
+    found = await service.outcomes("t", by="campaign")
     rows = {row["group"]: row for row in found["groups"]}
     assert {name: row["cases"] for name, row in rows.items()} == {"spring": 1, "several": 1, "not_reported": 1}
     assert rows["spring"]["orders"]["net"] == {"USD": "30"}
     # One campaign: every case about an order it has any credit for, and which of them it shares.
-    found = await service.outcomes("t", by="harness", campaign_id="summer", as_of=AS_OF)
+    found = await service.outcomes("t", by="harness", campaign_id="summer")
     assert (found["cases"], found["shared_with_other_campaigns"], found["campaign_id"]) == (1, 1, "summer")
 
 
@@ -164,3 +164,25 @@ async def test_an_unknown_grouping_and_a_later_window_are_answered_plainly(servi
     assert (await service.outcomes("t", by="agent", since="2026-12-02T00:00:00Z", as_of=AS_OF))["groups"] == []
     assert (await service.outcomes("t", by="agent", until=OPENED, as_of=AS_OF))["cases"] == 0
     assert (await service.outcomes("another", by="agent", as_of=AS_OF))["cases"] == 0
+
+
+@pytest.mark.asyncio
+async def test_an_earlier_moment_does_not_know_a_later_payment_or_refund(service):
+    from datetime import datetime, timezone
+
+    def now():
+        return datetime.now(timezone.utc).isoformat()
+
+    async def orders(as_of=None):
+        return (await service.outcomes("t", by="agent", as_of=as_of))["groups"][0]["orders"]
+
+    await _worked(service, "c-1")
+    of = {"commerce_order_ref": "shop:o-1", "amount": "30", "currency": "USD", "occurred_at": OPENED}
+    await service.test_ledger.record_order("t", **of, provider="shopify", provider_order_id="1", revision_id="r1", source_revision_at=None)
+    ordered = now()
+    await service.test_ledger.record_payment("t", **of, provider="stripe", provider_payment_id="p1", status="completed")
+    paid = now()
+    await service.test_ledger.record_adjustment("t", **{**of, "amount": "10"}, provider="stripe", adjustment_id="r", reverses_payment_id="p1")
+    assert (await orders())["net"] == {"USD": "20"}
+    assert (await orders(paid))["net"] == {"USD": "30"}
+    assert ((await orders(ordered))["verified"], (await orders(ordered))["net"]) == (0, {})
