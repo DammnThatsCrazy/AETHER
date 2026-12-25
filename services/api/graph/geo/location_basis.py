@@ -49,6 +49,37 @@ ROLE_PRIORITY: dict[str, int] = {
 }
 
 
+# What kind of "where" each canonical role is. A count that mixes perspectives
+# mixes questions: where people live, where they were seen, which network
+# they used, where they buy, which organization they belong to, and where an
+# agent ran. Every role in shared.geo LOCATION_ROLES has exactly one.
+ROLE_PERSPECTIVE: dict[str, str] = {
+    "primary_residence": "residential",
+    "likely_residence": "residential",
+    "declared_address": "residential",
+    "observed_presence": "observed_presence",
+    "venue_association": "observed_presence",
+    "trip_destination": "observed_presence",
+    "network_egress": "network",
+    "shipping_address": "commercial",
+    "billing_address": "commercial",
+    "commercial_destination": "commercial",
+    "organization_registered": "organizational",
+    "workplace": "organizational",
+    "agent_execution_region": "agent_execution",
+}
+PERSPECTIVES: tuple[str, ...] = (
+    "residential", "observed_presence", "network", "commercial", "organizational", "agent_execution",
+)
+
+
+def perspective_roles(perspective: str) -> frozenset[str]:
+    """The roles one perspective covers; ``ValueError`` for an unknown one."""
+    if perspective not in PERSPECTIVES:
+        raise ValueError(f"unknown location perspective {perspective!r}; use one of {', '.join(PERSPECTIVES)}")
+    return frozenset(r for r, p in ROLE_PERSPECTIVE.items() if p == perspective)
+
+
 def _observed_key(row: Mapping[str, Any]) -> str:
     value = row.get("observed_at") or row.get("valid_from") or ""
     return str(value)
@@ -81,6 +112,8 @@ def location_basis(
         "roles": role_list,
         "roles_known": role_list is not None,
         "roles_mixed": bool(role_list) and len(role_list) > 1,
+        "perspectives": (None if role_list is None
+                         else sorted({ROLE_PERSPECTIVE.get(r, "unknown") for r in role_list})),
         "current_presence_asserted": False,
         "authoritative_surface": "geographic360",
     }
@@ -90,6 +123,8 @@ def location_basis(
 
 
 __all__ = [
+    "PERSPECTIVES",
+    "ROLE_PERSPECTIVE",
     "ROLE_PRIORITY",
     "SELECTION_ALL_ASSOCIATIONS",
     "SELECTION_AS_STORED",
@@ -100,5 +135,6 @@ __all__ = [
     "SOURCE_GRAPH_NODE_PROPERTY",
     "SOURCE_LOCATION_FACTS",
     "location_basis",
+    "perspective_roles",
     "primary_fact",
 ]

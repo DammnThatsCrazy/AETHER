@@ -649,6 +649,7 @@ async def get_cluster_geography(
     request: Request,
     tenant_id: str = Query(...),
     role: Optional[str] = Query(None, description="Count only facts of this location role"),
+    perspective: Optional[str] = Query(None, description="Count only one kind of where (e.g. residential)"),
     graph: GraphClient = Depends(get_graph),
 ) -> APIResponse:
     """Where a cluster's members are: one place per member.
@@ -656,7 +657,8 @@ async def get_cluster_geography(
     Without ``role`` each member counts once, at the place Geographic360 would
     show as its primary (role priority, then most recent), so a shipping
     address and a network place never put one member in two countries. With
-    ``role`` only that role's facts count (the member's most recent one).
+    ``role`` only that role's facts count (the member's most recent one);
+    with ``perspective`` only that kind of where (its primary among them).
     """
     _require(request, tenant_id)
     from graph.geo.location_basis import (
@@ -664,12 +666,17 @@ async def get_cluster_geography(
         SELECTION_ROLE_FILTER,
         SOURCE_LOCATION_FACTS,
         location_basis,
+        perspective_roles,
         primary_fact,
     )
     from shared.geo.generated_taxonomy import LOCATION_ROLES
 
     if role is not None and role not in LOCATION_ROLES:
         raise BadRequestError(f"unknown location role {role!r}")
+    try:
+        allowed = perspective_roles(perspective) if perspective else None
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
     await _get_cluster_vertex(cluster_id, tenant_id, graph)
     members = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
 
@@ -683,7 +690,9 @@ async def get_cluster_geography(
     for m in members:
         facts = [
             row for row in await location_fact_repo.active_facts_for_subject(tenant_id, "entity", m.vertex_id)
-            if (row.get("region") or {}).get("country_code") and (role is None or row.get("role") == role)
+            if (row.get("region") or {}).get("country_code")
+            and (role is None or row.get("role") == role)
+            and (allowed is None or row.get("role") in allowed)
         ]
         chosen = primary_fact(facts)
         for row in [chosen] if chosen is not None else []:

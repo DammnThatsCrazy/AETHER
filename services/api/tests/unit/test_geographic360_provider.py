@@ -300,6 +300,9 @@ async def test_entity_projection_is_a_valid_typed_result():
     assert primary["precision_class"] == "city"
     assert primary["precision_state"] == STATE_FULL
     assert summary.content["precision_cap"] is None
+    # The primary says what kind of where it is (the role's perspective).
+    from graph.geo.location_basis import ROLE_PERSPECTIVE
+    assert summary.content["primary_perspective"] == ROLE_PERSPECTIVE[primary["role"]]
     assert summary.content["jurisdiction"]["name"] == "United States"
     assert summary.content["freshness"]["latest_observed_at"] == T_RECENT
 

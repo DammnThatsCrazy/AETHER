@@ -53,7 +53,7 @@ from typing import Any, Optional, Protocol
 from urllib.parse import quote
 
 # Lightweight plane imports — always importable.
-from graph.geo.location_basis import ROLE_PRIORITY, SELECTION_PRIMARY
+from graph.geo.location_basis import ROLE_PERSPECTIVE, ROLE_PRIORITY, SELECTION_PRIMARY
 from graph.geographic360.capsule_semantics import (
     CAPSULE_LOCATION_PROVIDER,
     normalise_capsule_fact_row,
@@ -1115,6 +1115,10 @@ class Geographic360Provider:
                 "precision_cap": self._cap,
                 "primary": _row_content(primary) if primary is not None else None,
                 "primary_selection_basis": SELECTION_PRIMARY,
+                # What kind of where the primary is: a residence, a network
+                # place, a shipping address, an agent's execution region.
+                "primary_perspective": (ROLE_PERSPECTIVE.get(primary.role, "unknown")
+                                        if primary is not None else None),
                 "current_presence_asserted": False,
                 "jurisdiction": _jurisdiction_content(rows),
                 "effective_temporal_mode": surface_mode,

@@ -45,6 +45,9 @@ async def get_geo_summary(
     window: Optional[str] = Query(None),
     role: Optional[str] = Query(None),
     basis: Optional[str] = Query(None, description="current (default) or observed_in_window"),
+    perspective: Optional[str] = Query(
+        None, description="Only one kind of where: residential, observed_presence, network, "
+                          "commercial, organizational or agent_execution"),
 ) -> APIResponse:
     """Distinct subjects with a location association per place below ``level``.
 
@@ -59,7 +62,8 @@ async def get_geo_summary(
         raise BadRequestError("geo_id is required below the global level")
     try:
         data = await place_summary(tenant.tenant_id, level=level, geo_id=geo_id,
-                                   role=role, window=window, basis=basis)
+                                   role=role, window=window, basis=basis,
+                                   perspective=perspective)
     except ValueError as exc:
         raise BadRequestError(str(exc)) from exc
     return APIResponse(data=data)

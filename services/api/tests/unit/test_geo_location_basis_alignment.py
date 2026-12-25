@@ -87,7 +87,7 @@ def _cluster(monkeypatch, rows, members):
 
 def _geography(role=None):
     return asyncio.run(cluster_routes.get_cluster_geography(
-        "c1", request=None, tenant_id="t1", role=role, graph=None))["data"]
+        "c1", request=None, tenant_id="t1", role=role, perspective=None, graph=None))["data"]
 
 
 def test_cluster_counts_each_member_once_at_its_primary_place(monkeypatch):
@@ -145,3 +145,57 @@ def test_exploration_geo_says_its_countries_are_untyped_properties():
     assert out["countries"] == [{"country": "US", "count": 1}]
     assert out["location_basis"]["source"] == SOURCE_GRAPH_NODE_PROPERTY
     assert out["location_basis"]["roles_known"] is False
+
+
+# ── Perspectives: what kind of "where" ──────────────────────────────────────
+
+
+def test_every_location_role_has_one_perspective():
+    from graph.geo.location_basis import PERSPECTIVES, ROLE_PERSPECTIVE, perspective_roles
+    from shared.geo.generated_taxonomy import LOCATION_ROLES
+
+    assert set(ROLE_PERSPECTIVE) == set(LOCATION_ROLES)
+    assert set(ROLE_PERSPECTIVE.values()) == set(PERSPECTIVES)
+    assert perspective_roles("network") == {"network_egress"}
+    assert "agent_execution_region" not in perspective_roles("observed_presence")
+    with pytest.raises(ValueError):
+        perspective_roles("home")
+
+
+def _summary_rows():
+    from shared.common.common import utc_now
+
+    now = utc_now().isoformat()
+    rows = []
+    for i in range(12):  # twelve people (above the k floor): each browses from DE and ships to the US
+        rows.append({**_fact(f"s{i}", "DE", "network_egress"), "lifecycle_state": "active", "last_recorded_at": now})
+        rows.append({**_fact(f"s{i}", "US", "shipping_address"), "lifecycle_state": "active", "last_recorded_at": now})
+    return rows
+
+
+def test_place_dashboard_counts_each_perspective_and_can_filter_to_one():
+    from graph.geo.location_summary import place_summary
+
+    out = asyncio.run(place_summary("t1", store=_Store(_summary_rows()), policies=_Policies()))
+    assert out["location_basis"]["perspectives"] == ["commercial", "network"]
+    assert out["perspective_subject_counts"] == {"commercial": 12, "network": 12}
+    network = asyncio.run(place_summary("t1", store=_Store(_summary_rows()), policies=_Policies(),
+                                        perspective="network"))
+    assert network["perspective"] == "network"
+    assert network["roles"] == ["network_egress"]
+    assert [c["geo_id"] for c in network["children"]] == ["geo:country:DE"]
+    with pytest.raises(ValueError):
+        asyncio.run(place_summary("t1", store=_Store(_summary_rows()), policies=_Policies(),
+                                  perspective="network", role="shipping_address"))
+
+
+def test_cluster_perspective_filter(monkeypatch):
+    rows = [_fact("p1", "US", "shipping_address"), _fact("p1", "DE", "network_egress")]
+    _cluster(monkeypatch, rows, ["p1"])
+    out = asyncio.run(cluster_routes.get_cluster_geography(
+        "c1", request=None, tenant_id="t1", role=None, perspective="network", graph=None))["data"]
+    assert out["country_distribution"] == {"DE": 1}
+    assert out["location_basis"]["perspectives"] == ["network"]
+    with pytest.raises(BadRequestError):
+        asyncio.run(cluster_routes.get_cluster_geography(
+            "c1", request=None, tenant_id="t1", role=None, perspective="home", graph=None))
