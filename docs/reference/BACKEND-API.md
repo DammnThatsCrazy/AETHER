@@ -51,7 +51,7 @@ source_hashes:
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
   "services/api/governance/": "sha256:e1acc4fb358e9ddf23f56dd1127f61e49ff32faeb6bb43f763508090756a54db"
   "services/api/graph/": "sha256:a4b0344c64e66f673230475da4cfb04dd0d43473574c98ec13bd072b67a21c1b"
-  "services/api/identity/": "sha256:0305624d5933ee1c71d61d759474dd92f9782627acf586a50556caa9890859ff"
+  "services/api/identity/": "sha256:269d43c5b5854e0c5e020b9d9144e006f777299c018bf0ece8e111356a105755"
   "services/api/ingestion/": "sha256:28d77882567203fe23e1d78edab23d6c1620c94df3907d7a2166d8cbdfbefd09"
   "services/api/intelligence/": "sha256:aaad82cf508488fed2642891a679450c93a5d25822850a132971cbdecf1e57a9"
   "services/api/journeys/": "sha256:02cbfe94fd1febd33491b251f532c11b342545bd874ee065f19d3a4cdfd96b30"
@@ -2176,7 +2176,7 @@ Holistic user/entity omniview — composes data from all Aether subsystems into 
 | GET | `/v1/profile/{user_id}/trading-profile` | On-chain trading behavior (pairs, protocol loyalty, gas) |
 | GET | `/v1/profile/{user_id}/location-history` | City-level location history with classification |
 | GET | `/v1/profile/{user_id}/temporal-heatmap` | Weekday × hour activity from the profile's session rollups, windowed on activity time, in each session's device zone and in UTC, with the zone's source, confidence and coverage (see PROFILE-360-AGGREGATION). Only the person's own events count: events a validated agent performed are left out and reported as `excluded_automated_events` / `excluded_automated_sessions`. The summary's `timezone`, `timezone_state` and `timezone_reason` come from the shared resolution below |
-| GET | `/v1/profile/{user_id}/timezone` | The person's timezone now (`identity.profile.subject_timezone`): `state` `known`, `conflicted` or `unknown`, `zone`, `source` (`device_reported` or `residence_place`), `confidence`, `effective_from`, `last_observed_at`, `freshness`, every candidate and a `reason`. Device zones are weighed by the person's own event volume; a residence place's asserted zone is used alone or as a cross-check, never a network place |
+| GET | `/v1/profile/{user_id}/timezone` | The person's timezone now (`identity.profile.subject_timezone`): `state` `known`, `conflicted` or `unknown`, `zone`, `source` (`device_reported` or `residence_place`), `confidence`, `effective_from`, `last_observed_at`, `freshness`, every candidate and a `reason`. Device zones are weighed by the person's own event volume; a residence place's asserted zone is used alone or as a cross-check, never a network place. When the session or SDK-id read hit its bound, a zone that would be known is `unknown` with reason `device_evidence_truncated` (the left-out evidence could contradict it) and the sample's zone as `provisional_zone`; a conflict found in the sample stays `conflicted` |
 | GET | `/v1/profile/{user_id}/routine` | Established local routine slots (weekday or weekend, local hour) active in at least three weeks of the baseline, and whether the last 14 days stayed in them (`change`: `consistent`, `shifted` or `no_recent_activity`). `state: insufficient_history` with fewer baseline weeks; `unavailable` when sessions cannot be read. Agent-performed events are left out |
 | GET | `/v1/profile/{user_id}/social-intelligence` | Cross-platform social aggregation |
 | GET | `/v1/profile/{user_id}/journey-economics` | Per-journey ROAS, CPA, LTV, retarget score |

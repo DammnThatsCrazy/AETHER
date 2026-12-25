@@ -110,3 +110,23 @@ async def test_reader_folds_sessions_and_skips_network_places(monkeypatch):
     out = await resolve_subject_timezone("t1", "e1", analytics=Analytics(), now=NOW, resolve_user_ids=ids)
     assert out["state"] == "known" and out["zone"] == "America/Denver"
     assert all(c["source"] == "device_reported" for c in out["candidates"])
+
+
+def test_a_truncated_sample_never_establishes_a_zone():
+    """1,000 London sessions read, more left out: unknown, so outreach prerequisites stay unmet."""
+    device = device_evidence_from_sessions([_session("Europe/London", 5, d) for d in range(1, 20)])
+    device.truncated = True
+    out = resolve_from_evidence(device, None, now=NOW)
+    assert (out["state"], out["reason"], out["zone"]) == ("unknown", "device_evidence_truncated", None)
+    assert out["provisional_zone"] == "Europe/London"
+    # Nor does a residence alone stand in for the device sessions left out.
+    empty = DeviceZoneEvidence(truncated=True)
+    place = PlaceZoneEvidence(zone="Europe/London", location_id="loc-1", confidence=0.8)
+    assert resolve_from_evidence(empty, place, now=NOW)["state"] == "unknown"
+    # A disagreement already in the sample stays a conflict.
+    split = device_evidence_from_sessions([_session("Europe/London", 50, 3), _session("Asia/Tokyo", 50, 4)])
+    split.truncated = True
+    assert resolve_from_evidence(split, None, now=NOW)["state"] == "conflicted"
+    # A complete read of the same London sample is known.
+    device.truncated = False
+    assert resolve_from_evidence(device, None, now=NOW)["state"] == "known"

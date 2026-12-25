@@ -135,6 +135,14 @@ def resolve_from_evidence(
 
     def known(zone: str, source: str, confidence: Optional[float], first: Optional[datetime],
               last: Optional[datetime]) -> dict[str, Any]:
+        if device.truncated:
+            # The read hit its bound (sessions per id, or SDK ids per person):
+            # the evidence left out could hold a zone that splits or
+            # contradicts this one, so a partial sample never establishes a
+            # zone. ``conflicted`` needs no such care: the sample already
+            # contains the disagreement.
+            return {**base, "state": "unknown", "freshness": None, "reason": "device_evidence_truncated",
+                    "provisional_zone": zone}
         stale = last is not None and now - last > STALE_AFTER
         return {
             **base, "state": "known", "zone": zone, "source": source, "confidence": confidence,

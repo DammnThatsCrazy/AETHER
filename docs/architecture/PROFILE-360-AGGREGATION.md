@@ -700,7 +700,9 @@ events and not the Gold place counters:
   (`resolve_subject_timezone`, the one `GET /timezone` and action
   prerequisites read: its own evidence window, device and residence
   evidence), so an even split between two offsets, or device evidence that
-  disagrees with the residence, is `conflicted`, not the larger share; `timezones_observed` and `local_coverage` are also given.
+  disagrees with the residence, is `conflicted`, not the larger share, and a
+  sample cut by its read bound is `unknown` (`device_evidence_truncated`), not
+  known; `timezones_observed` and `local_coverage` are also given.
   No zone is assumed: with no zoned session, `peak_hour_local` is null and
   `aggregation_basis` is `utc`.
 - **Peaks.** `peak_hour_*` comes from each hour's total across weekdays, not
