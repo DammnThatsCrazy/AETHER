@@ -351,7 +351,59 @@ async def load_grant_history(tenant_id: str, agent_ref: str,
     if canonical_agent_id and canonical_agent_id != agent_ref:
         grants += [{**g, "grantee_entity_id": agent_ref}
                    for g in await repo.history_for(canonical_agent_id, tenant_id) or []]
-    return grants
+    return await _with_shared_budgets(tenant_id, agent_ref, grants)
+
+
+MAX_BUDGET_AGENTS = 25
+
+
+async def _with_shared_budgets(tenant_id: str, agent_ref: str, grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each grant that names a shared budget, with what the person's other agents spent under it.
+
+    An agent whose spends cannot be read, or read whole, leaves the budget ``budget_unread``."""
+    from actions.delegation.authority_boundary import budget_of, spent_under
+    from intelligence.agent_behavior.facts import normalize_rows
+    from intelligence.agent_behavior.read_models import spends_of
+    from repositories.repos import AnalyticsRepository, DelegationRepository
+
+    budgets = {budget for g in grants if (budget := budget_of(g))}
+    if not budgets:
+        return grants
+    from dependencies.providers import get_cache
+
+    repo, analytics = DelegationRepository(), AnalyticsRepository(get_cache())
+    given: list[dict[str, Any]] = []
+    for grantor in sorted({person for person, _ in budgets}):
+        start = len(given)
+        while True:
+            page = await repo.find_many({"tenant_id": tenant_id, "grantor_entity_id": grantor},
+                                        limit=GRANT_READ_PAGE, offset=len(given) - start)
+            given += page
+            if len(page) < GRANT_READ_PAGE:
+                break
+    own = {g.get("delegation_id") for g in grants}
+    shared = [g for g in given if budget_of(g) in budgets and g.get("delegation_id") not in own]
+    agents = sorted({str(g["grantee_entity_id"]) for g in shared if g.get("grantee_entity_id")})
+    unread = {budget_of(g) for g in shared if g.get("grantee_entity_id") in agents[MAX_BUDGET_AGENTS:]}
+    spends: dict[Any, list[Any]] = {}
+    for grantee in agents[:MAX_BUDGET_AGENTS]:
+        theirs = [g for g in shared if g.get("grantee_entity_id") == grantee]
+        runtime_ref, _, deployments = await resolve_runtime_ref(tenant_id, grantee)
+        rows, more = [], True
+        if runtime_ref is not None:
+            rows, _, more = await analytics.query_silver_page(
+                SILVER_TABLE, {"tenant_id": tenant_id, "agent_id": runtime_ref}, limit=BEHAVIOR_FACT_LIMIT)
+        if more:
+            unread |= {budget_of(g) for g in theirs}
+        if runtime_ref in (None, agent_ref):
+            continue
+        facts = within_deployments(normalize_rows(rows, tenant_id), runtime_ref, deployments)
+        known = await repo.history_for(grantee, tenant_id) or []
+        for budget in {budget_of(g) for g in theirs}:
+            wanted = {g.get("delegation_id") for g in theirs if budget_of(g) == budget}
+            spends.setdefault(budget, []).extend((s, spent_under(s, wanted, known)) for s in spends_of(facts, runtime_ref))
+    return [{**g, "budget_spends": spends.get(budget, []), "budget_unread": budget in unread}
+            if (budget := budget_of(g)) else g for g in grants]
 
 
 async def bound_agents(tenant_id: str, agent_ref: str) -> dict[str, set[str]]:

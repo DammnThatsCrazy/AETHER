@@ -21,7 +21,8 @@ DETECTOR_VERSION = "agent_behavior_model/1"
 #: The permission check decides these findings, so they carry its version. Raise
 #: it when the check changes, then run ``intelligence.agent_behavior.recompute``.
 #: 2: actions that reuse an order ID are told apart; daily limits hold per currency.
-AUTHORITY_VERSION = "agent_authority_check/2"
+#: 3: a limit counts what was spent under its own grant or shared budget, at stated rates only.
+AUTHORITY_VERSION = "agent_authority_check/3"
 _AUTHORITY_KINDS = ("authority_boundary_exceeded", "adversarial_authority_boundary_exceeded")
 
 

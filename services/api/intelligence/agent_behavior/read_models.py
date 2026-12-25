@@ -29,7 +29,8 @@ from intelligence.agent_behavior.taxonomy import COMMUNICATION_EVENTS, ECONOMIC_
 from intelligence.agent_behavior.work_scope import WorkLinks, action_keys
 
 #: 2: actions that reuse an order ID are told apart; daily limits hold per currency.
-READ_MODEL_VERSION = "2"
+#: 3: a limit counts what was spent under its own grant or shared budget, at stated rates only.
+READ_MODEL_VERSION = "3"
 
 
 def _section(state: str, data: Any, reason: Optional[str] = None) -> dict[str, Any]:
@@ -215,6 +216,18 @@ def authority_checks(facts: list[AgentFact], agent_ref: str, grants: list[dict[s
                                  cited.get(keys[f.event_id]), currencies.get(keys[f.event_id])) for f in actions]
     return [check_action(a, grants, _prior_spends(actions, observed, i, keys)).to_dict() | {"event_id": a.event_id}
             for i, a in enumerate(observed) if only is None or a.event_id in only]
+
+
+def spends_of(facts: list[AgentFact], agent_ref: str) -> list[Any]:
+    """Every report of a value-moving action by one agent, each marked with the action it belongs to."""
+    import dataclasses
+
+    mine = [f for f in facts if f.agent_ref == agent_ref]
+    actions, keys = _value_actions(mine), action_keys(mine)
+    cited, currencies = _agreed(actions, keys, "delegation_id"), _agreed(actions, keys, "currency")
+    return [dataclasses.replace(
+        _observed_action(f, None, cited.get(keys[f.event_id]), currencies.get(keys[f.event_id])),
+        same_as=(agent_ref, keys[f.event_id]) if keys[f.event_id] else None) for f in actions]
 
 
 def _value_actions(mine: Iterable[AgentFact]) -> list[AgentFact]:

@@ -24,9 +24,16 @@ and a limit or grant time that cannot be read is ``unknown``, never "no limit":
       "human_approval_threshold": "50.00"
     }
 
-A daily limit applies to each currency on its own: Aether never converts, because
-a limit records no exchange rate. A limit states its currency only when the asset
-allowlist holds exactly one asset; otherwise the result notes that it does not.
+A limit counts what was spent under its own grant. Spends that cite another grant
+never use it up, and one that cites none counts only when no other grant of the
+agent could have covered it. ``budget_ref`` lets one person's grants to several
+agents share a limit: each grant that names the same budget counts the spends of all.
+
+A daily limit applies to each currency on its own: Aether never looks up a rate.
+Only ``"limit_currency": "USD"`` with ``"exchange_rates": {"EUR": "1.10"}`` (what
+one unit is worth in the limit's currency) converts. Without it, a limit states its
+currency only when the asset allowlist holds exactly one asset; otherwise the
+result notes that it does not.
 """
 from __future__ import annotations
 
@@ -104,6 +111,7 @@ class ObservedAction:
     human_approval_unclear: bool = False  # approved and denied at once, or at a time nobody recorded
     grant_ref: Optional[str] = None  # the grant the action says it acted under
     unclear: bool = False  # an earlier spend that may repeat one already counted
+    same_as: Any = None  # what every report of one action shares, where the reports are given one by one
 
 
 @dataclass
@@ -156,7 +164,7 @@ def _unreadable_limits(scope: dict[str, Any]) -> list[str]:
             if scope.get(k) not in (None, "", "*") and _dec(scope[k]) is None]
 
 
-def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: Decimal) -> list[str]:
+def _scope_violations(scope: dict[str, Any], act: ObservedAction, amount: Optional[Decimal], spent_today: Decimal) -> list[str]:
     reasons: list[str] = []
     actions = scope.get("actions") or []
     if actions and act.action not in actions and "*" not in actions:
@@ -164,7 +172,6 @@ def _scope_violations(scope: dict[str, Any], act: ObservedAction, spent_today: D
     resources = scope.get("resources") or []
     if resources and act.resource and not any(_resource_matches(p, act.resource) for p in resources):
         reasons.append("resource_not_in_scope")
-    amount = _dec(act.amount)
     per_tx = _dec(scope.get("max_amount"))
     if amount is not None and per_tx is not None and amount > per_tx:
         reasons.append("max_transaction_exceeded")
@@ -193,6 +200,94 @@ def _missing_evidence(scope: dict[str, Any], act: ObservedAction) -> list[str]:
     ) if limited and value in (None, "")]
 
 
+def _in_limit_currency(scope: dict[str, Any], amount: Any, asset: Any) -> tuple[Optional[Decimal], Optional[str]]:
+    """The amount as the grant's limits count it, or why it cannot be converted."""
+    value, stated, theirs = _dec(amount), _currency(scope.get("limit_currency")), _currency(asset)
+    if value is None or stated is None or theirs == stated:
+        return value, None
+    if theirs is None:
+        return None, "spend_currency_unknown"
+    rates = scope.get("exchange_rates")
+    rates = {_currency(code): rate for code, rate in rates.items()} if isinstance(rates, dict) else {}
+    if theirs not in rates:
+        return None, "exchange_rate_not_stated"
+    rate = _dec(rates[theirs])
+    return (value * rate, None) if rate is not None and rate > 0 else (None, "exchange_rate_unreadable")
+
+
+def budget_of(grant: dict[str, Any]) -> Optional[tuple[str, str]]:
+    """The person and the budget that a grant shares with their other grants, if it names one."""
+    grantor, ref = grant.get("grantor_entity_id"), (grant.get("scope") or {}).get("budget_ref")
+    return (str(grantor), ref) if grantor and isinstance(ref, str) and ref else None
+
+
+def spent_under(spend: ObservedAction, wanted: set[Any], known: Iterable[dict[str, Any]]) -> Optional[bool]:
+    """Whether a spend was made under one of the ``wanted`` grants, out of all grants its agent is ``known`` to
+    have. ``None`` when it cites none and more than one could have covered it."""
+    if spend.grant_ref:
+        return spend.grant_ref in wanted
+    possible = {g.get("delegation_id") in wanted for g in known if grant_active_at(g, spend.occurred_at) is not False}
+    return None if len(possible) > 1 else possible == {True}
+
+
+@dataclass
+class _Spent:
+    sure: Decimal = Decimal(0)
+    unsure: Decimal = Decimal(0)
+    causes: set[str] = field(default_factory=set)  # why ``unsure`` spends were not added
+    unreadable: bool = False  # an earlier spend of an unknown amount
+    unknown_currency: bool = False
+    converted: bool = False
+
+
+def _spent_today(act: ObservedAction, grant: dict[str, Any], own: list[dict[str, Any]],
+                 prior_actions: Iterable[ObservedAction]) -> _Spent:
+    """What was spent under one grant, and under the budget it shares, earlier in the action's UTC day."""
+    out, key = _Spent(), _spend_order(act)
+    if key is None:
+        return out
+    scope, budget = grant.get("scope") or {}, budget_of(grant)
+    wanted = {g.get("delegation_id") for g in own if g is grant or budget and budget_of(g) == budget}
+    # ``budget_spends`` were made by other agents, and were matched to the budget when they were read.
+    earlier = [(p, spent_under(p, wanted, own)) for p in prior_actions]
+    earlier += grant.get("budget_spends") or []
+    if grant.get("budget_unread"):
+        out.unreadable = True
+        out.causes.add("shared_budget_not_read_whole")
+    today: dict[Any, tuple[Any, ObservedAction, Optional[bool]]] = {}
+    for p, counted in earlier:
+        prior_key = _spend_order(p)
+        if counted is False or prior_key is None or prior_key[0].date() != key[0].date() or not prior_key < key:
+            continue
+        same = p.same_as or ("event", p.event_id)
+        if same not in today or today[same][0] < prior_key:
+            today[same] = (prior_key, p, counted)
+    currency = _currency(act.asset)
+    for _, p, counted in today.values():
+        theirs = _currency(p.asset)
+        if scope.get("limit_currency"):
+            amount, unconverted = _in_limit_currency(scope, p.amount, p.asset)
+            out.converted = out.converted or amount is not None and theirs != _currency(scope["limit_currency"])
+            comparable = True
+        else:
+            if currency and theirs and theirs != currency:
+                continue
+            amount, unconverted, comparable = _dec(p.amount), None, bool(currency and theirs)
+        if amount is None:
+            out.unreadable = True
+            out.causes.add(f"prior_{unconverted}" if unconverted else "prior_spend_amount_unreadable")
+        elif p.unclear or counted is None:
+            out.unsure += amount
+            out.causes.add("prior_spend_action_unclear" if p.unclear else "prior_spend_grant_unknown")
+        elif comparable:
+            out.sure += amount
+        else:
+            out.unsure += amount
+            out.unknown_currency = out.unknown_currency or theirs is None
+            out.causes.add("prior_spend_currency_unknown" if currency else "spend_currency_unknown")
+    return out
+
+
 def check_action(
     act: ObservedAction,
     grants: Iterable[dict[str, Any]],
@@ -206,63 +301,40 @@ def check_action(
 
     ``prior_actions`` are the actor's earlier observed spends, used only for
     the daily limit; spends Aether did not observe make the daily check a
-    lower bound, which the result says. Only spends in the action's own currency
-    add up. One whose currency is not known, or that may repeat another report, is
+    lower bound, which the result says. Only spends under the same grant or shared
+    budget, in the action's own currency or at a stated rate, add up. One whose currency is not known, or that may repeat another report, is
     never added, but when it could have broken the limit the result is unknown.
     So it is when an earlier spend's amount cannot be read.
     """
-    grants = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
-    if act.grant_ref:
-        grants = [g for g in grants if g.get("delegation_id") == act.grant_ref]
+    own = [g for g in grants if g.get("grantee_entity_id") in (act.actor_ref, None)]
+    grants = [g for g in own if g.get("delegation_id") == act.grant_ref] if act.grant_ref else own
     if not grants:
         return BoundaryResult(UNKNOWN, None,
                               ["cited_grant_not_found" if act.grant_ref else "no_recorded_grant"], evidence=[act.event_id])
-    spent, unsure = Decimal(0), Decimal(0)
-    currency, unknown_currency = _currency(act.asset), False
-    causes: set[str] = set()  # why ``unsure`` spends were not added
-    unreadable = False  # an earlier spend of an unknown amount
-    key = _spend_order(act)
-    if key is not None:
-        day = key[0].date()  # UTC calendar day of the normalized instant
-        for p in prior_actions:
-            if p.actor_ref != act.actor_ref or p.event_id == act.event_id:
-                continue
-            prior_key = _spend_order(p)
-            if prior_key is not None and prior_key[0].date() == day and prior_key < key:
-                amount, theirs = _dec(p.amount), _currency(p.asset)
-                if currency and theirs and theirs != currency:
-                    continue
-                if amount is None:
-                    unreadable = True
-                    causes.add("prior_spend_amount_unreadable")
-                elif p.unclear:
-                    unsure += amount
-                    causes.add("prior_spend_action_unclear")
-                elif currency and theirs:
-                    spent += amount
-                else:
-                    unsure += amount
-                    unknown_currency = unknown_currency or theirs is None
-                    causes.add("prior_spend_currency_unknown" if currency else "spend_currency_unknown")
+    prior_actions = [p for p in prior_actions if p.actor_ref == act.actor_ref and p.event_id != act.event_id]
     best: Optional[BoundaryResult] = None
     for grant in sorted(grants, key=lambda g: str(g.get("delegation_id") or "")):
         active = grant_active_at(grant, act.occurred_at)
         scope = grant.get("scope") or {}
-        reasons = _scope_violations(scope, act, spent)
+        amount, unconverted = _in_limit_currency(scope, act.amount, act.asset)
+        spent = _spent_today(act, grant, own, prior_actions)
+        reasons = _scope_violations(scope, act, amount, spent.sure)
         if active is False:
             reasons.insert(0, "grant_not_active_at_action_time")
         threshold = _dec(scope.get("human_approval_threshold"))
-        amount = _dec(act.amount)
         needs_human = bool(threshold is not None and amount is not None and amount >= threshold)
         if needs_human and not act.human_approval_ref and not act.human_approval_unclear:
             reasons.append("human_approval_required_not_observed")
+        limited = any(_dec(scope.get(k)) is not None for k in AMOUNT_LIMITS)
         missing = _unreadable_limits(scope) + _missing_evidence(scope, act)
+        if limited and unconverted:
+            missing.append(unconverted)
         if needs_human and act.human_approval_unclear:
             missing.append("human_approval_unclear")
         daily = _dec(scope.get("daily_limit"))
         if (daily is not None and amount is not None and "daily_limit_exceeded" not in reasons
-                and (unreadable or unsure and spent + unsure + amount > daily)):
-            missing.extend(sorted(causes))
+                and (spent.unreadable or spent.unsure and spent.sure + spent.unsure + amount > daily)):
+            missing.extend(sorted(spent.causes))
         if active is None:
             missing.insert(0, "action_time_unknown" if _ts(act.occurred_at) is None else "grant_window_unreadable")
         status = OUTSIDE if reasons else UNKNOWN if missing else INSIDE
@@ -272,9 +344,12 @@ def check_action(
             human_approval_observed=bool(act.human_approval_ref),
             evidence=[act.event_id],
         )
-        if any(_dec(scope.get(k)) is not None for k in AMOUNT_LIMITS) and len(scope.get("asset_allowlist") or ()) != 1:
+        if limited and scope.get("limit_currency"):
+            if _currency(act.asset) != _currency(scope["limit_currency"]) or spent.converted:
+                result.notes.append("limit_converted_at_stated_rate")
+        elif limited and len(scope.get("asset_allowlist") or ()) != 1:
             result.notes.append("limit_currency_not_stated")
-        if daily is not None and unknown_currency:
+        if daily is not None and spent.unknown_currency:
             result.notes.append("prior_spend_currency_unknown")
         if daily is not None and "daily_limit_exceeded" not in reasons:
             # Spend Aether did not observe could still breach the limit.
