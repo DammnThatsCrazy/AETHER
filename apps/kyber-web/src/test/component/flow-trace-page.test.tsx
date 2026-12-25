@@ -7,6 +7,7 @@ vi.mock('@kyber/features/fraud/use-fraud', () => ({
   useFlowTraces: () => ({ isLoading: false, data: [], refetch: vi.fn() }),
   useFlowTraceDetail: () => useDetail(),
   useFlowTracePaths: () => ({ isLoading: false, data: [] }),
+  useFlowTraceEvidence: () => ({ isLoading: false, data: undefined, error: null }),
   useCreateFlowTrace: () => ({ isLoading: false, mutate: vi.fn() }),
 }));
 vi.mock('@aether/ui', async (original) => ({
