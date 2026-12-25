@@ -88,6 +88,17 @@ def test_reach_adds_up_and_people_outside_the_linked_members_are_only_mentioned(
     assert "some_contacts_are_not_linked_members" in found["reasons"] and "stranger" not in str(found)
 
 
+def test_what_came_after_the_period_asked_for_changes_nothing():
+    entries, q = moves(10, 10, 1, 6), query(window_start=at(-40 * DAY), window_end=at(20 * DAY))
+    then = compare(entries, [edge("bob", "ana", 0, 12 * DAY)], q=q)
+    assert then["state"] == "ended"
+    for later in (20, 30):
+        assert compare(entries, [edge("bob", "ana", 0, 12 * DAY), edge("bob", "ana", later * DAY)], q=q) == then
+    ends_later, open_ended = compare(entries, [edge("bob", "ana", 0, 25 * DAY)], q=q), compare(entries, [edge("bob", "ana", 0)], q=q)
+    assert (ends_later["state"], ends_later["periods"]) == (open_ended["state"], open_ended["periods"])
+    assert "no_relationship_on_record" in compare(entries, [edge("bob", "ana", 30 * DAY)], q=q)["reasons"]
+
+
 # ── recompute ────────────────────────────────────────────────────────────────
 
 PEOPLE = ["u1", "u2", "u3", "u4"]

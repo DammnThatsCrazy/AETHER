@@ -139,21 +139,30 @@ async def _canonical(tenant_id: str, agents: set[tuple[str, str]]) -> dict[tuple
     return {key: next(iter(ids)) for key, ids in found.items() if len(ids) == 1}
 
 
-async def _seeds(analytics: Any, tenant_id: str, wanted: dict[str, Any], before: Optional[datetime]) -> tuple[list[AgentFact], bool]:
-    """The newest facts that carry one of the wanted references, and whether older ones were left unread."""
-    found, more = {}, False
+async def _seeds(analytics: Any, tenant_id: str, wanted: dict[str, Any], before: Optional[datetime]) -> tuple[list[AgentFact], bool, bool]:
+    """The newest facts that carry one of the wanted references, and whether older ones were left unread;
+    last, whether some of one very full moment were."""
+    found, more, unread = {}, False, False
     oldest: Optional[datetime] = None
     for column, value in wanted.items():
-        rows, _, cut = await analytics.query_silver_page(
+        rows, cursor, cut = await analytics.query_silver_page(
             SILVER_TABLE, {"tenant_id": tenant_id, column: value}, limit=PAGE, before=before)
+        # A page that is all one moment is read on, because the next page of runs starts before that moment.
+        for _ in range(MAX_PAGES - 1):
+            if not cut or coerce_utc_lenient(rows[0]["occurred_at"]) != coerce_utc_lenient(rows[-1]["occurred_at"]):
+                break
+            page, cursor, cut = await analytics.query_silver_page(
+                SILVER_TABLE, {"tenant_id": tenant_id, column: value}, limit=PAGE, before=before, cursor=cursor)
+            rows = [*rows, *page]
         found.update({fact.event_id: fact for fact in normalize_rows(rows, tenant_id)})
         if cut:
             # Others of the oldest moment may be unread, so the list ends just after it.
             edge = coerce_utc_lenient(rows[-1]["occurred_at"])
             more, oldest = True, max(edge, oldest) if oldest else edge
+            unread = unread or edge == coerce_utc_lenient(rows[0]["occurred_at"])
     facts = sorted(found.values(), key=fact_order, reverse=True)
     newer = [f for f in facts if oldest is None or coerce_utc_lenient(f.occurred_at) > oldest]
-    return newer or facts, more
+    return newer or facts, more, unread
 
 
 async def _run_facts(analytics: Any, tenant_id: str, runs: list[str]) -> tuple[dict[RunKey, list[AgentFact]], set[str], bool]:
@@ -217,7 +226,7 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
             named.get(column) is not None and named[column] in (value if isinstance(value, list) else (value,))
             for column, value in wanted.items())
 
-    seeds, more = await _seeds(analytics, tenant_id, wanted, until)
+    seeds, more, unread = await _seeds(analytics, tenant_id, wanted, until)
     reached = seeds[-1].occurred_at if seeds else None     # how far back was read, whatever the narrowing below keeps
     seeds = [f for f in seeds if deployments is None or f.deployment_id in deployments]
     gaps: dict[str, int] = {}
@@ -256,13 +265,15 @@ async def find_work(tenant_id: str, by: str, ref: str, *, show_people: bool, ver
         if not traced.isdisjoint(run["evidence"]):
             run["gaps"].append("run_named_by_its_trace")     # the source gave no run, only the trace it was in
         answer["runs"].append({**run, "matched": matched})
+    if unread:
+        gaps["moment_not_read_whole"] = 1
     if cut:
         gaps["runs_not_read_whole"] = 1
     answer["gaps"] = [{"kind": kind, "count": count} for kind, count in gaps.items() if count]
     if by in _ONE_PIECE and len(answer["runs"]) > 1:
         answer["state"] = "ambiguous"
     elif answer["runs"]:
-        answer["state"] = "partial" if cut else "found"
+        answer["state"] = "partial" if cut or unread else "found"
     elif answer["next_before"] or (seeds and by != "person"):
         answer["state"] = "partial"
     return answer

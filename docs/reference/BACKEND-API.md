@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:51e80dd74200d98ec33df418295eef120475fa771522cf2405acc044758265de"
+  "services/api/actions/": "sha256:8a0c88f55d6db0054b608a89987d5c978c7c8f0cdfdfa2bc5d451a10204b3861"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:340d359c1e38cf6fd0c0e7070e17a3a87cc84c78fc8b1f0bb6a3246a8f65c0c0"
@@ -53,8 +53,8 @@ source_hashes:
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
   "services/api/ingestion/": "sha256:339c2e4b4280ca940385ba3691ac2069e7b7e6c06089b5ef716d5a01aea0b51c"
-  "services/api/intelligence/": "sha256:eccc6a30cb8f2308b15d61ddf9decf41b9e8b312be70cd400a4a727078376e06"
-  "services/api/journeys/": "sha256:aaf4629edccec743945b64d9b452ea1fc927b7b62fda64175cad73a20ad4fce4"
+  "services/api/intelligence/": "sha256:9c03688266cfe2f2dfafa6ca8ea0e1f4109af5bd1725aaabfca1f99e7f48e48d"
+  "services/api/journeys/": "sha256:53f670823fae72acf289f8c38070f29a34012eb1ccfbabf68056261a7e9e6dc7"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9553a1e11c8c75d32883fef40798f0b10ea37b60013eb32e52fd361625224a58"
@@ -5343,9 +5343,9 @@ who can close each gap (`agent_team`, `workspace_admin`, `source_owner`, `caller
 | GET | `/v1/choice360/patterns/{about}` | `agent:manage`; needs `CHOICE360_ENABLED`. `selection`, `instructions`, `corrections`, `dependencies`, `commitments` or `assignments` (how many people the agents worked for, and which agents they share) |
 | POST | `/v1/observability/agent/correlation/tasks/hand-off` | `write`. Passes a registered task to an agent in another client (`correlation_token`, `to_platform`, `to_agent_ref`, `kind`: `continue`, `fork` or `delegate`). Each task keeps its own person and grant |
 | GET, PUT | `/v1/observed-models/{namespace}` | `read`, `write`. What a model's own list said about `id` at a moment (`at`), and a workspace's private list. A private list is never sent anywhere, and `complete: true` closes the models it leaves out |
-| POST | `/v1/social360/propagation/relationship` | `analytics` and `derivatives:read`, with the propagation switch and entitlement. Two members before, during and after their relationship, over periods of the same length |
+| POST | `/v1/social360/propagation/relationship` | `analytics` and `derivatives:read`, with the propagation switch and entitlement. Two members before, during and after their relationship, over periods of the same length. What began after `window_end` is left out |
 | GET | `/v1/social360/content/{content_id}` | `analytics`. The versions of one post, and which version each view, click or share met. Accounts are counted, never named |
-| POST | `/v1/experiments/{experiment_id}/analyze` | Compares the groups of a test that somebody else ran. The people sent are read once and not kept. `claim` says whether the difference may be called an effect of the test, and if not, why. A test's own `statistical_significance_threshold` counts when it is stricter than 0.05; `significance_threshold` in the answer is the one used |
+| POST | `/v1/experiments/{experiment_id}/analyze` | Compares the groups of a test that somebody else ran. The people sent are read once and not kept. `claim` says whether the difference may be called an effect of the test, and if not, why. A test's own `statistical_significance_threshold` counts when it is stricter than 0.05; `significance_threshold` in the answer is the one used. A test that assigned whole groups needs a `group` on every assignment |
 
 ## Trading observability (WO-18)
 

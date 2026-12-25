@@ -60,12 +60,15 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
     start, end = _at(experiment.get("start_at") or experiment.get("started_at")), _at(experiment.get("end_at") or experiment.get("stopped_at"))
     grouped = experiment.get("assignment_unit") == "group"
     level = _level(experiment.get("statistical_significance_threshold"))
+    assignments = list(assignments)
     cells: dict[str, set[str]] = defaultdict(set)
     group: dict[str, str] = {}
     for a in assignments:
         cells[str(a["subject"])].add(str(a["cell"]))
         group[str(a["subject"])] = str(a.get("group") or a["subject"])
-    blocked: set[str] = set()
+    # Without its group a person is not a group of one: how alike the people are is then unknown.
+    nameless = grouped and any(not a.get("group") for a in assignments)
+    blocked: set[str] = {"groups_not_recorded"} if nameless else set()
     if start is None or end is None or end <= start:
         blocked.add("period_not_set")
     if any(len(found) > 1 for found in cells.values()):
@@ -98,7 +101,7 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
         return found
 
     result: dict[str, Any] = {
-        "people": sizes, "groups": {s: len(units(s, set())) for s in sizes} if grouped else None,
+        "people": sizes, "groups": {s: len(units(s, set())) for s in sizes} if grouped and not nameless else None,
         "outcomes": None, "treatment_rate": None, "control_rate": None, "difference": None, "interval_95": None, "significance_threshold": level,
         "smallest_effect_it_could_find": None, "control_exposed": len({str(e["subject"]) for e in reached}),
         "reached_from_treatment": spill,
@@ -108,14 +111,14 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
     elif start is not None and end is not None and end > start:
         hit = {str(o["subject"]) for o in outcomes if during(o)}
         counts = {s: sum(who in hit for who, c in cell.items() if c == s) for s in sizes}
-        found = _difference(units("treatment", hit), units("control", hit), grouped)
+        found = _difference(units("treatment", hit), units("control", hit), grouped and not nameless)
         result["outcomes"] = counts
         result |= {k: round(found[k], 6) for k in ("treatment_rate", "control_rate", "difference")}
-        if grouped and min(result["groups"].values()) < MIN_GROUPS:
+        if result["groups"] and min(result["groups"].values()) < MIN_GROUPS:
             blocked.add("too_few_groups")
         if any(min(counts[s], sizes[s] - counts[s]) < MIN_OUTCOMES for s in sizes):
             blocked.add("too_few_outcomes")
-        if math.isfinite(found["error"]):
+        if not nameless and math.isfinite(found["error"]):
             smallest = (_errors_wide(level) + 0.84) * found["error"]             # 80% power at this level
             result["interval_95"] = [round(found["low"], 6), round(found["high"], 6)]
             result["smallest_effect_it_could_find"] = round(smallest, 6)
@@ -125,11 +128,11 @@ def effect_of(experiment: Mapping[str, Any], *, assignments: Iterable[Mapping[st
             if abs(found["difference"]) <= _errors_wide(level) * found["error"]:
                 blocked.add("no_difference_shown")
         earlier = {str(o["subject"]) for o in outcomes if (at := _at(o.get("at"))) and at < start}
-        if earlier:
+        if earlier and not nameless:
             past = _difference(units("treatment", earlier), units("control", earlier), grouped)
             if math.isfinite(past["error"]) and not past["low"] <= 0 <= past["high"]:
                 blocked.add("groups_differed_before")
-        else:
+        elif not earlier:
             result["note"] = "nothing_known_from_before"
     return {
         **result, "blocked_by": sorted(blocked), "claim": "association_only" if blocked else "effect_in_this_test",

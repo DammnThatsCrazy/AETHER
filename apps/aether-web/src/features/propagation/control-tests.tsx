@@ -5,7 +5,7 @@ import { api } from '@aether-app/lib/api/endpoints';
 type Row = Record<string, unknown>;
 
 const BLOCKED: Record<string, string> = {
-  control_group_was_exposed: 'the control group met it too', group_on_both_sides: 'one group was on both sides', groups_differed_before: 'the groups already differed before',
+  control_group_was_exposed: 'the control group met it too', group_on_both_sides: 'one group was on both sides', groups_not_recorded: 'it did not say who was in which group', groups_differed_before: 'the groups already differed before',
   no_control_group: 'it had no control group', no_treatment_group: 'nobody was in the tested group', no_difference_shown: 'the difference may be chance',
   period_not_set: 'its period was not set', person_in_both_groups: 'somebody was in both groups', some_records_have_no_time: 'some records have no time',
   too_few_groups: 'it had too few groups', too_few_outcomes: 'it had too few results', too_small_for_its_plan: 'it was smaller than planned',

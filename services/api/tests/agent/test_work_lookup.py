@@ -301,3 +301,30 @@ async def test_an_older_version_is_reached_past_a_page_of_newer_ones(monkeypatch
     while answer["next_before"]:
         answer = await find_work(T, "model", "m", show_people=True, version="never", before=answer["next_before"])
     assert answer["state"] == "not_found"
+
+
+@pytest.mark.asyncio
+async def test_no_run_is_lost_when_more_than_a_page_happened_at_one_moment(monkeypatch):
+    monkeypatch.setattr("actions.agent.work_lookup.PAGE", 3)
+    put("late", "agent_execution_succeeded", 9, run="r-late")
+    for n in range(8):
+        put(f"tie-{n}", "agent_execution_succeeded", 5, run=f"r-{n}")
+    put("early", "agent_execution_succeeded", 1, run="r-early")
+    seen, before = [], None
+    for _ in range(10):
+        answer = await find_work(T, "agent", "bot", show_people=True, before=before)
+        seen += [run["run_id"] for run in answer["runs"]]
+        before = answer["next_before"]
+        if not before:
+            break
+    assert seen[0] == "r-late" and seen[-1] == "r-early" and sorted(seen[1:-1]) == [f"r-{n}" for n in range(8)]
+
+
+@pytest.mark.asyncio
+async def test_a_moment_too_full_to_read_is_said_to_be(monkeypatch):
+    monkeypatch.setattr("actions.agent.work_lookup.PAGE", 2)
+    monkeypatch.setattr("actions.agent.work_lookup.MAX_PAGES", 2)
+    for n in range(6):
+        put(f"tie-{n}", "agent_execution_succeeded", 5, run=f"r-{n}")
+    answer = await find_work(T, "agent", "bot", show_people=True)
+    assert answer["state"] == "partial" and {"kind": "moment_not_read_whole", "count": 1} in answer["gaps"]

@@ -82,3 +82,11 @@ def test_a_stricter_test_needs_a_clearer_difference():
 def test_a_looser_setting_never_makes_an_effect_out_of_chance():
     loose = run(38, 30, statistical_significance_threshold=0.5)
     assert (loose["claim"], loose["significance_threshold"]) == ("association_only", 0.05)
+
+
+def test_groups_that_nobody_recorded_are_not_made_up_from_people():
+    for assignments in (None, [{**p, "group": f"{p['cell']}-{i % 50}"} if i else p for i, p in enumerate(people())]):
+        found = run(assignments=assignments, assignment_unit="group")
+        assert found["claim"] == "association_only" and "groups_not_recorded" in found["blocked_by"]
+        assert (found["groups"], found["interval_95"], found["smallest_effect_it_could_find"]) == (None, None, None)
+        assert found["difference"] == 0.3

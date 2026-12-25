@@ -42,7 +42,7 @@ GAPS: dict[str, frozenset[str]] = {
         lockstep_entry_group shared_onchain_funding_lockstep_entry
         """.split()),
     "caller": frozenset("""
-        source_truncated runs_not_read_whole not_in_view max_edges max_nodes hop_limit read_budget candidates_truncated
+        source_truncated runs_not_read_whole moment_not_read_whole not_in_view max_edges max_nodes hop_limit read_budget candidates_truncated
         withheld fill_history_truncated account_sync_link_scan_capped exposure_edge_scan_capped in_app_exposure_scan_capped
         stored_fill_scan_capped venue_account_link_scan_capped algorithm_changed not_read not_checked
         """.split()),

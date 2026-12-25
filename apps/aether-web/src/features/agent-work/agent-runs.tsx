@@ -18,6 +18,7 @@ const GAPS: Record<string, string> = {
   ending_not_recorded: 'How the run ended is not recorded.', amount_not_recorded: 'A payment has no recorded amount.',
   run_named_by_its_trace: 'The source gave no run ID, so its trace ID stands in for it.',
   facts_without_a_run: 'Some records name no run.', calls_without_a_version: 'Some calls do not say which version of the model ran.',
+  moment_not_read_whole: 'Too many records share one moment to read them all. Some runs may be missing.',
   runs_not_read_whole: 'A run is too long to read whole. Its newest records are shown.',
 };
 const say = (words: Record<string, string>, key: string) => words[key] ?? key.replace(/_/g, ' ');

@@ -41,9 +41,12 @@ def compare_relationship(query: PropagationQuery, adoptions: Iterable[AdoptionEv
     timed = sorted((e for e in between if _parse(e.observed_at)), key=lambda e: (_parse(e.observed_at), e.exposure_id))
     out: dict[str, Any] = {
         "source": source, "recipient": recipient, "days": days, "state": "unknown", "cohort": len(members),
-        "periods": [], "change": None, "reach": None, "evidence": sorted({ref for e in timed for ref in e.evidence_refs}),
+        "periods": [], "change": None, "reach": None, "evidence": [],
         "claim": "association_only", "reasons": sorted({*limitations, *(["relationship_time_unknown"] if len(timed) < len(between) else [])}),
     }
+    # The graph is read as it is today. What began after the period asked for must not take its place.
+    timed = [e for e in timed if _parse(e.observed_at) < last_day]
+    out["evidence"] = sorted({ref for e in timed for ref in e.evidence_refs})
     if not timed:
         out["reasons"] = sorted({*out["reasons"], "no_relationship_on_record"})
         return out
@@ -57,6 +60,8 @@ def compare_relationship(query: PropagationQuery, adoptions: Iterable[AdoptionEv
         else:
             stretches.append((began, ended))
     began, ended = stretches[-1]
+    if ended is not None and ended > last_day:
+        ended = None                    # not over yet at that time
     length = timedelta(days=days)
     wanted = [("before", began - length, began), ("during", began, min(began + length, ended or began + length))]
     if ended is not None:
@@ -95,7 +100,7 @@ def compare_relationship(query: PropagationQuery, adoptions: Iterable[AdoptionEv
         reasons.add("too_few_opportunities")
     elif before["whole"] and during["whole"]:
         out["change"] = round(during["response_rate"] - before["response_rate"], 6)
-    if ended is not None and ended <= last_day:
+    if ended is not None:
         out["state"] = "ended"
     elif len(stretches) > 1:
         out["state"] = "reactivated"
