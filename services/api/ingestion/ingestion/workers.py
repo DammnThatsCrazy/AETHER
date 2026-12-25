@@ -672,11 +672,14 @@ async def _project_provider_commerce_order(event: Event) -> bool:
     try:
         result = ProviderCommerceOrderProjector().project(event.payload)
         if result is not None and result.rows:
-            written = await SilverFactWriter().persist([result])
+            silver_writer = SilverFactWriter()
+            written = await silver_writer.persist([result])
             metrics.increment(
                 "silver_facts_written_total", written,
                 labels={"tenant_id": event.tenant_id or "", "event_type": event.payload.get("event_type", "")},
             )
+            if silver_writer.failed_tables:
+                return False  # the writer logged why
     except Exception as exc:
         logger.error(
             "provider commerce order projection failed for event %s: %s",
@@ -698,8 +701,8 @@ async def silver_fact_projector(event: Event) -> None:
     """Run the Silver fact projection, then stamp the outbox ledger.
 
     The outbox row is stamped whenever Silver has handled the event (projected
-    it, or found nothing to project). A projection that raised, or any single
-    projector that failed, leaves the row in flight so the tenant's Silver
+    it, or found nothing to project). A projection that raised, any single
+    projector that failed, or a fact that could not be stored leaves the row in flight so the tenant's Silver
     freshness is held back until a replay.
     """
     if await _silver_fact_projector(event) and event.outbox_id:
@@ -782,6 +785,7 @@ async def _silver_fact_projector(event: Event) -> bool:
         return True
     try:
         outcome = await dispatcher.project_with_outcome(envelope)
+        unstored: list[str] = []
         if event_type == "product_viewed":
             # SDK product views fill catalog gaps only; providers stay
             # authoritative (value/commerce/catalog_sources.py).
@@ -795,6 +799,7 @@ async def _silver_fact_projector(event: Event) -> bool:
             from ingestion.silver.writer import SilverFactWriter
             silver_writer = SilverFactWriter()
             written = await silver_writer.persist(outcome.results)
+            unstored = silver_writer.failed_tables
             metrics.increment(
                 "silver_facts_written_total", written,
                 labels={"tenant_id": tenant_id, "event_type": event_type},
@@ -827,7 +832,8 @@ async def _silver_fact_projector(event: Event) -> bool:
         # Sibling projectors' rows are kept, but a failed projector leaves the
         # outbox row in flight so the completeness ledger (and the freshness
         # it backs) stays held back until a replay projects it.
-        projection_complete = not outcome.failed_projectors
+        # A fact the writer could not store counts the same.
+        projection_complete = not outcome.failed_projectors and not unstored
         # WS-D item 3: when the durable outcome-truth store is enabled, mirror
         # every projected outcome Silver row into the lineaged outcome-truth
         # store (best-effort — Bronze is durable and replay recovers missed

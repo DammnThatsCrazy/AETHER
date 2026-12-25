@@ -296,7 +296,9 @@ def build_behavior_event(
 ) -> dict[str, Any]:
     """A canonical ``/v1/batch`` event for one agent behavior step.
 
-    ``message_id`` becomes the event ``id``. ``session_id`` and
+    ``message_id`` becomes the event ``id``: any unique text of 1 to 128
+    characters, kept exactly as sent. Send the same one again on a retry.
+    ``session_id`` and
     ``anonymous_id`` are required by the batch contract (``BaseEvent``), which
     rejects unknown keys. ``deployment`` is required: ingestion only accepts
     these types from a validated deployment. Amounts must be decimal strings.

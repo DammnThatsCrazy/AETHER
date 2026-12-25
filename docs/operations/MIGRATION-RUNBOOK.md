@@ -37,7 +37,32 @@ Procedures for deploying new versions of the Aether platform with zero or minima
 
 ### 1.1 Database Schema Changes
 
-Aether does not use an automated migration framework (no Alembic/Flyway). Schema changes are applied manually via SQL scripts.
+Schema changes are Alembic revisions in `services/api/alembic/versions`. The deploy workflow runs
+`alembic upgrade head` from the release image before it replaces any service, so for a while the old
+processes run against the new schema. The SQL-script steps below apply to the archived pre-Alembic
+migrations only.
+
+#### Revisions that need a step of their own
+
+**`20261225_silver_event_ids_text`** changes `source_event_id` from UUID to TEXT in 14 Silver tables. It
+does not lock the tables for longer than a short swap, and it can be run again if it stops part way.
+A `stream-worker` started before the swap still binds UUID values. Its writes to these tables then
+fail, and that older release marks the events as processed anyway. Events cannot be replayed into a
+hosted environment, so those facts would be lost. For the deployment that carries this revision:
+
+1. Before the deployment, set the `AETHER-<env>-stream-worker` service's desired count to 0 and wait until no
+   task runs. Accepted events stay in the outbox and its queue.
+2. Deploy as usual.
+3. When the new `stream-worker` revision is in place, set the desired count back. It works through the backlog.
+4. Check that `silver_write_failures_total` does not rise.
+
+From this release on a worker reads a column's type again after a failed write, and an event whose fact could
+not be stored stays marked as unprocessed.
+
+Downgrading rewrites the tables under a lock, and stops with an error if an event ID that is not a UUID has
+been stored.
+
+#### Archived SQL scripts
 
 ```bash
 # 1. Connect to PostgreSQL

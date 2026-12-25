@@ -75,7 +75,7 @@ credential and its server-side binding.
 | Field | Required | Notes |
 |---|---|---|
 | `batch` | yes | 1–500 `BaseEvent` objects per request. |
-| `batch[].id` | yes | Client-generated, unique. Used for idempotent dedup — retries with the same `id` are safe. |
+| `batch[].id` | yes | Client-generated, unique in your workspace, 1–128 characters. Any text works; it does not have to be a UUID, and it is kept exactly as sent. Used for idempotent dedup — retries with the same `id` are safe. |
 | `batch[].type` | yes | Canonical event type from the registry (see [Signals](../../architecture/concepts/signals.md)). |
 | `batch[].timestamp` | yes | ISO-8601, when the event occurred. |
 | `batch[].sessionId` / `anonymousId` | yes | Non-empty; both required by the canonical envelope. |

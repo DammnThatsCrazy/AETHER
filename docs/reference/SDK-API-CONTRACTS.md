@@ -21,7 +21,8 @@ event, consent, identity, wallet, and commerce contracts so payloads round-trip.
 SDKs batch canonical event envelopes and POST to `POST /v1/batch` (1–500
 events). The batch body is the canonical envelope `{ batch: [...], sentAt, consents? }`
 (the field is `batch`, not `events`). Each event carries an SDK-generated `id`
-for idempotency. API keys are sent in the `Authorization: Bearer <key>` header —
+for idempotency. If you set the `id` yourself (server and Python SDKs), use any unique text of
+1–128 characters, not only a UUID. It is kept exactly as sent; send the same one on a retry. API keys are sent in the `Authorization: Bearer <key>` header —
 never in a query string. The backend validates against `packages/shared/events.ts`,
 enriches server-side, and publishes to the event store. `/v1/ingest/events` and
 `/v1/ingest/events/batch` are reserved for server-side ingestion/connectors and

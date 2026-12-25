@@ -685,6 +685,13 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   so a change Kyber put on hold is released only by Kyber.
 - `20261225_agent_economics` creates `work_evidence_economic_records` and
   `work_evidence_economic_snapshots`, with a tenant index on each. Both start empty.
+- `20261225_silver_replay_keys` adds a unique `(tenant_id, idempotency_key)` index to five
+  Silver tables that had none (account activity, agent execution, friction, identity
+  evidence, server operation), so a replayed event is stored once. Copies already stored
+  are removed first; the one received first stays.
+- `20261225_silver_event_ids_text` changes `source_event_id` from UUID to TEXT in 14 Silver
+  tables, so an event keeps the ID its sender gave it. See the
+  [Migration Runbook](../operations/MIGRATION-RUNBOOK.md) before deploying it.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;
