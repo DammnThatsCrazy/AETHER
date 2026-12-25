@@ -16,9 +16,9 @@ Honesty rules carried by these types:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from enum import StrEnum
-from typing import Any, Optional
+from typing import Any, Optional, Union, get_args, get_origin, get_type_hints
 
 ALGORITHM = "aether.propagation.exposure_adoption"
 ALGORITHM_VERSION = "1.2.0"
@@ -234,6 +234,21 @@ class PropagationRun:
 
     def to_dict(self) -> dict[str, Any]:
         return _plain(asdict(self))
+
+
+def from_plain(kind: Any, value: Any) -> Any:
+    """The contract object a saved dictionary was made from: the reverse of ``_plain(asdict(...))``."""
+    if value is None:
+        return None
+    if get_origin(kind) is Union:
+        return from_plain(next(k for k in get_args(kind) if k is not type(None)), value)
+    if get_origin(kind) is tuple:
+        kinds = get_args(kind)
+        return tuple(from_plain(kinds[0] if kinds[-1] is Ellipsis else kinds[i], v) for i, v in enumerate(value))
+    if is_dataclass(kind):
+        hints = get_type_hints(kind)
+        return kind(**{k: from_plain(hints[k], v) for k, v in value.items()})
+    return kind(value) if isinstance(kind, type) and issubclass(kind, StrEnum) else value
 
 
 def _plain(value: Any) -> Any:

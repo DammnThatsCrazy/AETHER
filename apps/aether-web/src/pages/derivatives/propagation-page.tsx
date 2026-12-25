@@ -5,6 +5,9 @@ import {
 } from '@aether/ui';
 import { api } from '@aether-app/lib/api/endpoints';
 import { EvidenceBoundary, asList, asRecord, fmt } from '@aether-app/components/domain-intelligence';
+import { ControlTests } from '@aether-app/features/propagation/control-tests';
+import { RelationshipComparison, type Pair } from '@aether-app/features/propagation/relationship-comparison';
+import { RouteGraph } from '@aether-app/features/propagation/route-graph';
 
 type Row = Record<string, unknown>;
 const RUNS_KEY = 'propagation:runs';
@@ -50,7 +53,7 @@ function parentText(parent: Row): string {
 }
 
 /** Everyone each member could have followed, for the episodes that have any. */
-function PossibleSources({ episodes }: { episodes: Row[] }) {
+function PossibleSources({ episodes, onCompare }: { episodes: Row[]; onCompare: (source: string, recipient: string) => void }) {
   if (episodes.some(e => e.exposed_by === undefined)) {
     return (
       <p className="text-xs text-text-secondary">
@@ -66,6 +69,7 @@ function PossibleSources({ episodes }: { episodes: Row[] }) {
       <p className="text-xs text-text-secondary">
         Earlier members whose entry each one could have seen, not whom they followed.
       </p>
+      {episodes.map(e => <RouteGraph key={String(e.episode_id)} episode={e} />)}
       <ul aria-label="Who each member could have followed" className="divide-y divide-border-subtle text-sm">
         {members.map(({ e, m }) => {
           const parents = asList(m.parents).map(asRecord);
@@ -74,7 +78,13 @@ function PossibleSources({ episodes }: { episodes: Row[] }) {
             <li key={`${fmt(e.episode_id)}:${fmt(m.subject_id)}`} className="py-2 break-words">
               <span className="font-medium text-text-primary">{fmt(m.subject_id)}</span>
               <span className="text-text-secondary"> · {fmt(e.instrument_key)}, {fmt(e.side)}</span>
-              {parents.map(p => <div key={String(p.from_subject)} className="text-text-secondary">{parentText(p)}</div>)}
+              {parents.map(p => (
+                <div key={String(p.from_subject)} className="flex flex-wrap items-center gap-x-2 text-text-secondary">
+                  <span>{parentText(p)}</span>
+                  <Button size="sm" variant="ghost" aria-label={`Compare ${fmt(m.subject_id)} after ${fmt(p.from_subject)}`}
+                    onClick={() => onCompare(String(p.from_subject), String(m.subject_id))}>Compare</Button>
+                </div>
+              ))}
               {more > 0 && <div className="text-text-secondary">and {more} more</div>}
             </li>
           );
@@ -91,6 +101,7 @@ export function PropagationPage() {
   const [windowEnd, setWindowEnd] = useState(localDateTimeDaysAgo(0));
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Row | null>(null);
+  const [pair, setPair] = useState<(Pair & { readonly run: string }) | null>(null);
 
   async function compute(e: React.FormEvent) {
     e.preventDefault();
@@ -142,6 +153,7 @@ export function PropagationPage() {
   const savedRows = asList(asRecord(runs.data).items).map(asRecord) as Row[];
   const run = selected ? asRecord(selected.run) : null;
   const episodes = run ? (asList(run.episodes).map(asRecord) as Row[]) : [];
+  const workedOut = asRecord(selected?.worked_out);
   const limitations = run ? asList(run.limitations).map(String) : [];
   const staleReasons = selected ? asList(selected.stale_reasons).map(String) : [];
 
@@ -208,11 +220,18 @@ export function PropagationPage() {
                 Out of date because {staleReasons.map(r => STALE_REASONS[r] ?? r).join('; ')}.
               </p>
             )}
+            {Boolean(selected?.supersedes) && Number(workedOut.unchanged) > 0 && (
+              <p className="text-xs text-text-secondary">
+                Only what changed was worked out again: {Number(workedOut.again)} of {Number(workedOut.again) + Number(workedOut.unchanged)} episodes.
+              </p>
+            )}
             <EvidenceBoundary>
               Classifications are inferred from observed timing and relationships. They are never causal claims.
               {limitations.length > 0 && ` Limits: ${limitations.join(', ')}.`}
             </EvidenceBoundary>
-            {episodes.length === 0 ? (
+            {asList(selected?.withheld).length > 0 ? (
+              <EmptyState title="This result is no longer shown" description="It used an account that may no longer be read. Recompute it to see what still may be shown." />
+            ) : episodes.length === 0 ? (
               <EmptyState title="No episodes in this window" />
             ) : (
               <DataTable
@@ -228,10 +247,17 @@ export function PropagationPage() {
                 keyExtractor={(r: Row) => String(r.episode_id)}
               />
             )}
-            {episodes.length > 0 && <PossibleSources episodes={episodes} />}
+            {episodes.length > 0 && (
+              <PossibleSources episodes={episodes} onCompare={(source, recipient) => setPair({
+                source, recipient, run: String(run.run_id), until: String(asRecord(run.query).window_end),
+              })} />
+            )}
+            {pair && pair.run === String(run.run_id) && <RelationshipComparison pair={pair} />}
           </CardContent>
         </Card>
       )}
+
+      <ControlTests />
     </div>
   );
 }

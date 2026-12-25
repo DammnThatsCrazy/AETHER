@@ -4918,6 +4918,13 @@ class BehaviorRotationRepository(BaseRepository):
         return await self.replace_if_matches(self.ROW_ID, record, "platform", self._fields(expected))
 
 
+class IncrementalityExperimentRepository(BaseRepository):
+    """Tests with a control group: their design and the counts they gave. Names no person."""
+
+    def __init__(self) -> None:
+        super().__init__("incrementality_experiments")
+
+
 class PropagationRunRepository(BaseRepository):
     """Saved propagation runs of one tenant (derived intelligence).
 

@@ -283,9 +283,11 @@ class FakeGrants:
 class BoundedLinks(FakeLinks):
     def __init__(self):
         self.extra = {}
+        self.gone = set()
 
     async def subjects_by_account_bounded(self, tenant_id):
-        return {**(await self.subjects_by_account(tenant_id)), **self.extra}, False
+        found = {**(await self.subjects_by_account(tenant_id)), **self.extra}
+        return {account: who for account, who in found.items() if who not in self.gone}, False
 
 
 def _store(links, grants):
@@ -319,6 +321,24 @@ async def test_saved_run_is_fresh_then_stale_after_revocation_or_link_change():
     grants.status["drg_1"] = "revoked"
     assert (await store.get(T, run.run_id))["stale_reasons"] == ["source_grant_revoked"]
     assert await store.get("another_tenant", run.run_id) is None
+
+
+@pytest.mark.parametrize("change", ["grant", "unlinked"])
+async def test_a_saved_run_names_nobody_who_may_no_longer_be_read(change):
+    links, grants = BoundedLinks(), FakeGrants()
+    store, factory = _store(links, grants)
+    service = factory()
+    run = await service.run(query())
+    await store.save(run, service.last_inputs, include_live=False)
+    assert (await store.get(T, run.run_id))["withheld"] == []                       # control
+    if change == "grant":
+        grants.status["drg_1"] = "revoked"
+    else:
+        links.gone = {"u2"}
+    read = await store.get(T, run.run_id)
+    assert read["withheld"] == [{"grant": "source_grant_revoked", "unlinked": "member_no_longer_linked"}[change]]
+    assert read["run"]["episodes"] == [] and read["stale"] is True
+    assert "u2" not in json.dumps(read, default=str) and "hyperliquid:fill" not in json.dumps(read, default=str)
 
 
 async def test_recompute_saves_a_superseding_run():
@@ -477,3 +497,35 @@ async def test_each_version_of_the_calculation_has_its_own_run_ids(monkeypatch):
     new = await factory().run(query())
     monkeypatch.setattr(engine, "ALGORITHM_VERSION", "1.0.0", raising=False)
     assert (await factory().run(query())).run_id != new.run_id
+
+
+async def test_the_relationship_route_compares_two_members_of_the_callers_tenant(monkeypatch):
+    from config.settings import settings
+    from intelligence.propagation import routes, service
+
+    monkeypatch.setattr(settings, "social360", SimpleNamespace(propagation_lens_enabled=True))
+    monkeypatch.setattr(service, "PropagationService", lambda: PropagationService(sources()[0]))
+    await _entitle(T)
+    granted = []
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(tenant_id=T, require_permission=granted.append)))
+    body = routes.RelationshipRequest(window_start=at(-60 * 24 * 60).isoformat(), window_end=at(60 * 24 * 60).isoformat(),
+                                      source="u1", recipient="u2", days=14)
+    found = (await routes.compare_one_relationship(body, request))["data"]
+    assert set(granted) == {"analytics", "derivatives:read"}
+    assert (found["state"], found["claim"], found["change"]) == ("new", "association_only", None)
+    during = next(p for p in found["periods"] if p["name"] == "during")
+    assert (during["opportunities"], during["responses"]) == (1, 1)
+    assert "too_few_opportunities" in found["reasons"]
+
+
+async def test_a_recompute_says_how_much_it_worked_out_again():
+    links, grants = BoundedLinks(), FakeGrants()
+    store, factory = _store(links, grants)
+    service = factory()
+    run = await service.run(query())
+    first = await store.save(run, service.last_inputs, include_live=False)
+    assert first["worked_out"] == {"again": 1, "unchanged": 0} and len(first["episode_inputs"]) == 1
+    same = await store.recompute(T, run.run_id)
+    assert same["run_id"] == run.run_id                     # nothing changed, so the saved run stands
+    links.extra[("hyperliquid", "0x99")] = "u99"
+    assert (await store.recompute(T, run.run_id))["worked_out"] == {"again": 1, "unchanged": 0}   # everyone is the baseline

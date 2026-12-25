@@ -2363,6 +2363,12 @@ export const api = {
       restClient.get(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}`, wrap(unknownSchema)).then(r => r.data),
     recompute: (runId: string) =>
       restClient.post(`/v1/social360/propagation/runs/${encodeURIComponent(runId)}/recompute`, wrap(unknownSchema), {}).then(r => r.data),
+    relationship: (body: { source: string; recipient: string; window_start: string; window_end: string; days: number }) =>
+      restClient.post('/v1/social360/propagation/relationship', wrap(unknownSchema), body).then(r => r.data),
+  },
+
+  experiments: {
+    finished: () => restClient.get('/v1/experiments?status=complete', wrap(z.array(z.unknown()))).then(r => r.data),
   },
 
   // ─── Interoperability Intelligence (observation-only; raw {items,count}) ─────

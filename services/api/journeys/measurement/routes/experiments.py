@@ -1,8 +1,8 @@
 """Incrementality experiment endpoints.
 
 Provides create/read/control and results endpoints for holdout experiments,
-geo holdouts, and pre/post analysis. Incremental metrics are always labeled
-separately from attributed metrics to prevent false causal claims.
+geo holdouts, and pre/post analysis. A difference is called an effect only when the
+design supports it; ``experiment_effect`` says what stands in the way otherwise.
 
 Routes:
   GET    /v1/experiments
@@ -17,27 +17,24 @@ Routes:
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from journeys.measurement.experiment_effect import effect_of
+from repositories.repos import IncrementalityExperimentRepository
 from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.measurement.routes.experiments")
 router = APIRouter(prefix="/v1/experiments", tags=["Incrementality Experiments"])
 
-# In-memory store for AETHER_ENV=local; production uses experiment* tables.
-_experiments: dict[str, dict] = {}
-_assignments: dict[str, list[dict]] = {}
-_outcomes: dict[str, list[dict]] = {}
+MAX_ROWS = 50_000
 
 _VALID_TYPES = {"holdout", "geo_holdout", "pre_post", "campaign_ab"}
-_VALID_STATUSES = {"draft", "running", "paused", "stopped", "analyzing", "complete"}
 _VALID_TRANSITIONS = {
     "draft": {"running"},
     "running": {"paused", "stopped"},
@@ -71,6 +68,7 @@ class ExperimentCreateRequest(BaseModel):
     post_period_start: Optional[str] = None
     post_period_end: Optional[str] = None
     primary_metric: str = "conversion_rate"
+    assignment_unit: Literal["person", "group"] = "person"
     secondary_metrics: list[str] = Field(default_factory=list)
     minimum_detectable_effect: Optional[float] = Field(None, ge=0.001, le=1.0)
     statistical_significance_threshold: float = Field(0.05, ge=0.001, le=0.5)
@@ -88,8 +86,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _exp_key(tenant_id: str, experiment_id: str) -> str:
-    return f"{tenant_id}:{experiment_id}"
+async def _own(tenant_id: str, experiment_id: str) -> dict:
+    exp = await IncrementalityExperimentRepository().find_by_id(experiment_id)
+    if exp is None or exp.get("tenant_id") != tenant_id:
+        raise NotFoundError("Experiment")
+    return exp
+
+
+async def _save(exp: dict) -> dict:
+    return await IncrementalityExperimentRepository().update(exp["experiment_id"], {**exp, "updated_at": _now()})
 
 
 @router.get("")
@@ -100,13 +105,9 @@ async def list_experiments(
     limit: int = Query(50, ge=1, le=200),
 ):
     tenant = _require_tenant(request)
-    results = [
-        exp for exp in _experiments.values()
-        if exp.get("tenant_id") == tenant.tenant_id
-        and (status is None or exp.get("status") == status)
-        and (experiment_type is None or exp.get("experiment_type") == experiment_type)
-    ]
-    return APIResponse(data=results[:limit], meta={"count": len(results)}).to_dict()
+    wanted = {"tenant_id": tenant.tenant_id, "status": status, "experiment_type": experiment_type}
+    results = await IncrementalityExperimentRepository().find_many({k: v for k, v in wanted.items() if v is not None}, limit=limit)
+    return APIResponse(data=results, meta={"count": len(results)}).to_dict()
 
 
 @router.post("")
@@ -134,13 +135,14 @@ async def create_experiment(request: Request, body: ExperimentCreateRequest):
         "post_period_start": body.post_period_start,
         "post_period_end": body.post_period_end,
         "primary_metric": body.primary_metric,
+        "assignment_unit": body.assignment_unit,
         "secondary_metrics": body.secondary_metrics,
         "minimum_detectable_effect": body.minimum_detectable_effect,
         "statistical_significance_threshold": body.statistical_significance_threshold,
         "created_at": _now(),
         "updated_at": _now(),
     }
-    _experiments[_exp_key(tenant.tenant_id, experiment_id)] = exp
+    exp = await IncrementalityExperimentRepository().insert(experiment_id, exp)
     logger.info("Experiment created: tenant=%s id=%s type=%s", tenant.tenant_id, experiment_id, body.experiment_type)
     return APIResponse(data=exp, meta={"created": True}).to_dict()
 
@@ -148,41 +150,32 @@ async def create_experiment(request: Request, body: ExperimentCreateRequest):
 @router.get("/{experiment_id}")
 async def get_experiment(experiment_id: str, request: Request):
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
+    exp = await _own(tenant.tenant_id, experiment_id)
     return APIResponse(data=exp).to_dict()
 
 
 @router.patch("/{experiment_id}")
 async def patch_experiment(experiment_id: str, request: Request, body: ExperimentPatchRequest):
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
+    exp = await _own(tenant.tenant_id, experiment_id)
     if exp.get("status") not in ("draft", "paused"):
         raise BadRequestError("Only draft or paused experiments can be patched")
 
-    for field, value in body.model_dump(exclude_unset=True).items():
-        if value is not None:
-            exp[field] = value
-    exp["updated_at"] = _now()
-    return APIResponse(data=exp).to_dict()
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if exp["status"] != "draft" and changes.keys() & {"hypothesis", "holdout_pct", "end_at"}:
+        raise BadRequestError("The design is fixed once an experiment has started")
+    return APIResponse(data=await _save({**exp, **changes})).to_dict()
 
 
 @router.post("/{experiment_id}/start")
 async def start_experiment(experiment_id: str, request: Request):
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
+    exp = await _own(tenant.tenant_id, experiment_id)
     current = exp.get("status", "draft")
     if "running" not in _VALID_TRANSITIONS.get(current, set()):
         raise BadRequestError(f"Cannot start experiment in status '{current}'")
 
-    exp["status"] = "running"
-    exp["started_at"] = _now()
-    exp["updated_at"] = _now()
+    exp = await _save({**exp, "status": "running", "started_at": exp.get("started_at") or _now()})
     logger.info("Experiment started: tenant=%s id=%s", tenant.tenant_id, experiment_id)
     return APIResponse(data=exp).to_dict()
 
@@ -190,118 +183,62 @@ async def start_experiment(experiment_id: str, request: Request):
 @router.post("/{experiment_id}/stop")
 async def stop_experiment(experiment_id: str, request: Request):
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
+    exp = await _own(tenant.tenant_id, experiment_id)
     current = exp.get("status", "draft")
     if "stopped" not in _VALID_TRANSITIONS.get(current, set()):
         raise BadRequestError(f"Cannot stop experiment in status '{current}'")
 
-    exp["status"] = "stopped"
-    exp["stopped_at"] = _now()
-    exp["updated_at"] = _now()
+    exp = await _save({**exp, "status": "stopped", "stopped_at": exp.get("stopped_at") or _now()})
     logger.info("Experiment stopped: tenant=%s id=%s", tenant.tenant_id, experiment_id)
     return APIResponse(data=exp).to_dict()
 
 
+class Assignment(BaseModel):
+    subject: str = Field(min_length=1, max_length=256)
+    cell: Literal["treatment", "control"]
+    group: Optional[str] = Field(None, max_length=256)
+
+
+class Observation(BaseModel):
+    model_config = {"populate_by_name": True}
+
+    subject: str = Field(min_length=1, max_length=256)
+    at: Optional[str] = None
+    source: Optional[str] = Field(None, alias="from", max_length=256)
+
+
+class AnalyzeRequest(BaseModel):
+    """Who was in which group, who met the thing under test, and who did what was measured."""
+
+    assignments: list[Assignment] = Field(default_factory=list, max_length=MAX_ROWS)
+    exposures: list[Observation] = Field(default_factory=list, max_length=MAX_ROWS)
+    outcomes: list[Observation] = Field(default_factory=list, max_length=MAX_ROWS)
+
+
 @router.post("/{experiment_id}/analyze")
-async def analyze_experiment(experiment_id: str, request: Request):
-    """Trigger incrementality analysis for the experiment.
+async def analyze_experiment(experiment_id: str, request: Request, body: AnalyzeRequest):
+    """Compare the two groups. The people named here are read once and not kept: only the counts are.
 
-    Computes:
-      - conversion rates for treatment vs. control cells
-      - incremental lift (difference-in-differences or pre/post)
-      - p-value using a Z-test on proportions
-      - confidence interval on the lift estimate
-
-    Incremental metrics are always labeled as `incremental_*` to distinguish
-    them from attributed metrics.
-    """
+    The answer says whether the difference may be called an effect of this test, and if not, why."""
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
+    exp = await _own(tenant.tenant_id, experiment_id)
     if exp.get("status") not in ("stopped", "analyzing", "complete"):
         raise BadRequestError("Experiment must be stopped before analysis")
-
-    key = _exp_key(tenant.tenant_id, experiment_id)
-    all_outcomes = _outcomes.get(key, [])
-
-    treatment_outcomes = [o for o in all_outcomes if o.get("cell") == "treatment"]
-    control_outcomes = [o for o in all_outcomes if o.get("cell") == "control"]
-
-    assignment_key = key
-    all_assignments = _assignments.get(assignment_key, [])
-    treatment_count = sum(1 for a in all_assignments if a.get("cell") == "treatment")
-    control_count = sum(1 for a in all_assignments if a.get("cell") == "control")
-
-    t_conversions = len(treatment_outcomes)
-    c_conversions = len(control_outcomes)
-
-    t_rate = t_conversions / max(treatment_count, 1)
-    c_rate = c_conversions / max(control_count, 1)
-    incremental_lift = (t_rate - c_rate) / max(c_rate, 0.0001)
-
-    t_revenue = sum(float(o.get("gross_value") or 0) for o in treatment_outcomes)
-    c_revenue = sum(float(o.get("gross_value") or 0) for o in control_outcomes)
-    incremental_revenue = t_revenue - c_revenue
-
-    # Z-test on proportions (two-tailed)
-    import math
-    pooled_p = (t_conversions + c_conversions) / max(treatment_count + control_count, 1)
-    se = math.sqrt(pooled_p * (1 - pooled_p) * (1 / max(treatment_count, 1) + 1 / max(control_count, 1)))
-    z_score = (t_rate - c_rate) / max(se, 1e-9)
-    # Approximate p-value from Z (two-tailed, using normal CDF approximation)
-    p_value = 2 * (1 - _normal_cdf(abs(z_score)))
-    threshold = float(exp.get("statistical_significance_threshold", 0.05))
-    is_significant = p_value < threshold
-
     analysis = {
         "experiment_id": experiment_id,
-        "analysis_type": "z_test_proportions",
-        "treatment_assignments": treatment_count,
-        "control_assignments": control_count,
-        "treatment_conversions": t_conversions,
-        "control_conversions": c_conversions,
-        "treatment_conversion_rate": round(t_rate, 6),
-        "control_conversion_rate": round(c_rate, 6),
-        "incremental_lift_pct": round(incremental_lift * 100, 4),
-        "incremental_revenue": round(incremental_revenue, 2),
-        "z_score": round(z_score, 4),
-        "p_value": round(p_value, 6),
-        "statistical_significance_threshold": threshold,
-        "is_statistically_significant": is_significant,
-        "note": (
-            "Incremental metrics (incremental_*) reflect causal lift estimates. "
-            "Do not conflate with attributed metrics which represent correlation-based credit."
-        ),
+        **effect_of(exp, assignments=[a.model_dump() for a in body.assignments],
+                    exposures=[o.model_dump(by_alias=True) for o in body.exposures],
+                    outcomes=[o.model_dump(by_alias=True) for o in body.outcomes]),
         "analyzed_at": _now(),
     }
-
-    exp["status"] = "complete"
-    exp["analysis"] = analysis
-    exp["updated_at"] = _now()
-
-    return APIResponse(data=analysis, meta={"is_significant": is_significant}).to_dict()
+    await _save({**exp, "status": "complete", "analysis": analysis})
+    return APIResponse(data=analysis, meta={"claim": analysis["claim"]}).to_dict()
 
 
 @router.get("/{experiment_id}/results")
 async def get_experiment_results(experiment_id: str, request: Request):
     tenant = _require_tenant(request)
-    exp = _experiments.get(_exp_key(tenant.tenant_id, experiment_id))
-    if exp is None:
-        raise NotFoundError("Experiment")
-    analysis = exp.get("analysis")
+    analysis = (await _own(tenant.tenant_id, experiment_id)).get("analysis")
     if analysis is None:
         raise BadRequestError("No analysis results yet. Run POST /analyze first.")
     return APIResponse(data=analysis).to_dict()
-
-
-def _normal_cdf(z: float) -> float:
-    """Approximate normal CDF using Abramowitz and Stegun approximation."""
-    import math
-    if z < 0:
-        return 1 - _normal_cdf(-z)
-    t = 1 / (1 + 0.2316419 * z)
-    poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
-    return 1 - (1 / math.sqrt(2 * math.pi)) * math.exp(-z * z / 2) * poly

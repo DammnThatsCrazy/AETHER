@@ -8,6 +8,9 @@ population). Reading it back checks those inputs against the current state:
 * ``linked_population_changed`` — links were added, revoked or reassigned;
 * ``algorithm_changed`` — an earlier version of the calculation made it.
 
+A recompute works out again only the episodes whose own inputs changed: their
+members, the exposures that touch one of them, and the linked population.
+
 A stale run is still returned (it is a record of what was computed), marked
 ``stale`` with its reasons; ``recompute`` runs the same query again and saves
 the new run with ``supersedes`` pointing at the old one. Run ids are
@@ -20,7 +23,15 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from intelligence.propagation.contracts import ALGORITHM_VERSION, ExposureChannel, PropagationQuery, PropagationRun
+from intelligence.propagation.contracts import (
+    ALGORITHM_VERSION,
+    DiffusionEpisode,
+    ExposureChannel,
+    PropagationQuery,
+    PropagationRun,
+    from_plain,
+)
+from intelligence.propagation.engine import EpisodeCache, episode_key
 from shared.common.common import utc_now
 
 SAVED_RUN_LIST_LIMIT = 100
@@ -105,6 +116,8 @@ class PropagationRunStore:
             "include_live": include_live,
             "grant_refs": list(getattr(inputs, "grant_refs", ()) or ()),
             "population_digest": getattr(inputs, "population_digest", None),
+            "episode_inputs": dict(getattr(inputs, "episode_inputs", None) or {}),
+            "worked_out": {"again": getattr(inputs, "episodes_computed", 0), "unchanged": getattr(inputs, "episodes_reused", 0)},
             "subject_refs": _subject_refs(body),
             "supersedes": supersedes,
             "saved_at": utc_now().isoformat(),
@@ -127,13 +140,19 @@ class PropagationRunStore:
         record = await self._repository().get_for_tenant(tenant_id, run_id)
         if record is None:
             return None
-        reasons = await self._staleness(tenant_id, record)
-        return {**record, "stale": bool(reasons), "stale_reasons": reasons}
+        reasons, withheld = await self._staleness(tenant_id, record)
+        if withheld:
+            # Its people and evidence may no longer be read. A recompute answers from what still may.
+            record = {k: record.get(k) for k in ("run_id", "tenant_id", "query", "include_live", "supersedes", "saved_at")}
+            record["run"] = {"run_id": run_id, "query": record["query"], "episodes": [], "limitations": []}
+        return {**record, "stale": bool(reasons), "stale_reasons": reasons, "withheld": withheld}
 
-    async def _staleness(self, tenant_id: str, record: dict[str, Any]) -> list[str]:
+    async def _staleness(self, tenant_id: str, record: dict[str, Any]) -> tuple[list[str], list[str]]:
+        """Why the run is out of date, and which of those reasons also close its contents."""
         from intelligence.propagation.service import population_digest
 
         reasons: list[str] = []
+        withheld: list[str] = []
         if (record.get("run") or {}).get("algorithm_version") != ALGORITHM_VERSION:
             reasons.append("algorithm_changed")
         for grant_id in record.get("grant_refs") or []:
@@ -141,15 +160,18 @@ class PropagationRunStore:
             status = getattr(getattr(grant, "status", None), "value", getattr(grant, "status", None))
             if grant is None or status != "active" or getattr(grant, "revoked_at", None) is not None:
                 reasons.append("source_grant_revoked")
+                withheld.append("source_grant_revoked")
                 break
         try:
-            current, _ = await self._link_service().subjects_by_account_bounded(tenant_id)
+            current, partial = await self._link_service().subjects_by_account_bounded(tenant_id)
         except Exception:  # noqa: BLE001 - unknown is reported, never assumed fresh
             reasons.append("linked_population_unverifiable")
         else:
             if population_digest(current) != record.get("population_digest"):
                 reasons.append("linked_population_changed")
-        return reasons
+            if not partial and set(record.get("subject_refs") or ()) - set(current.values()):
+                withheld.append("member_no_longer_linked")
+        return reasons, withheld
 
     async def recompute(self, tenant_id: str, run_id: str) -> Optional[dict[str, Any]]:
         record = await self._repository().get_for_tenant(tenant_id, run_id)
@@ -159,7 +181,12 @@ class PropagationRunStore:
         if query.tenant_id != tenant_id:
             return None
         service = self._service()
-        run = await service.run(query, include_live=bool(record.get("include_live")))
+        saved = record.get("run") or {}
+        cache = EpisodeCache()
+        if saved.get("algorithm_version") == ALGORITHM_VERSION and record.get("episode_inputs"):
+            cache = EpisodeCache(inputs=dict(record["episode_inputs"]), episodes={
+                episode_key(e["instrument_key"], e["side"]): from_plain(DiffusionEpisode, e) for e in saved.get("episodes") or []})
+        run = await service.run(query, include_live=bool(record.get("include_live")), cache=cache)
         if run.run_id == run_id:
             # Same result: nothing to supersede. The provenance it was judged
             # against can still move (another account linked to an existing
@@ -169,6 +196,7 @@ class PropagationRunStore:
             fresh = {
                 "grant_refs": list(getattr(inputs, "grant_refs", ()) or ()),
                 "population_digest": getattr(inputs, "population_digest", None),
+                "episode_inputs": dict(getattr(inputs, "episode_inputs", None) or {}),
             }
             if inputs is not None and any(record.get(k) != v for k, v in fresh.items()):
                 await self._repository().update(
