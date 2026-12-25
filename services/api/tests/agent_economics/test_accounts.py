@@ -283,3 +283,39 @@ def test_the_same_address_on_another_network_is_another_account():
     assert acted("ethereum") == (False, "unknown", {"base": ("not_seen", []), "ethereum": ("seen", ["op"])})
     rows.append(link("k2", "a", "signer", mandate="ma", network="ethereum"))
     assert acted("base")[:2] == (True, "observed") and acted(None)[:2] == (False, "unknown")
+
+
+# ------------------------------------------------------------------ Solana, and a checkout with no chain at all
+
+SOLANA = "solana:mainnet"
+
+
+def solana_link(key: str, actor: str, role: str, account: str = "token-account") -> dict[str, Any]:
+    return link(key, actor, role, account_ref=f"{SOLANA}:{account}", network=SOLANA)
+
+
+def test_on_solana_the_fee_payer_and_the_token_account_are_never_the_agent():
+    paid = {"account_ref": f"{SOLANA}:token-account", "network": SOLANA}
+    rows = [mandate("ma", "a"), solana_link("fee", "relayer", "fee_sponsor"), solana_link("owner", "treasury", "beneficial_owner"),
+            spend("x", "ma", **paid)]
+    alone = who_acted(cut_of(rows), "x")
+    assert alone["candidates"] == [] and "no_role_record" in codes(alone)  # who pays the fee says nothing about who spent
+    backed = who_acted(cut_of([*rows, solana_link("authority", "a", "authorized_spender")]), "x")
+    assert (backed["actor_ref"], backed["candidates"], "account_role" in backed["basis"]) == ("a", ["a"], True)
+
+
+def test_a_card_checkout_reads_exactly_like_a_payment_on_a_chain():
+    """The control: take the chain away and the money, the order and the customer must not change."""
+    from intelligence.work_evidence.economics.engine import project
+    from intelligence.work_evidence.economics.lenses import seller
+
+    order = row("engagement", "o1", buyer="client", supplier="ma", ordered_at=day(1), delivered_at=day(3),
+                acceptance="accepted", accepted_at=day(3))
+    sale = row("line", "p", operation="p", line_kind="sale", stage="collected", mandate="ma", at=day(2), order="o1",
+               payer="client", relation="independent", money={"amount": "500", "asset": "USD", "decimals": 2})
+    chain = {"account_ref": f"{SOLANA}:token-account", "network": SOLANA}
+    card, coin = (cut_of([mandate("ma", "a"), order, {**sale, **more}]) for more in ({}, chain))
+    assert project(card)["views"] == project(coin)["views"]
+    assert seller(card, "mandate/ma", now=AT)["orders"] == seller(coin, "mandate/ma", now=AT)["orders"]
+    acted = who_acted(card, "p")
+    assert (acted["actor_ref"], codes(acted)) == ("a", ["no_account"])

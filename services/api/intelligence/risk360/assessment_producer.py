@@ -259,6 +259,54 @@ async def assess_network_egress_risk(
         return None
 
 
+async def assess_agent_execution_territory(
+    *,
+    tenant_id: str,
+    payload: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Assess an agent whose request arrived from outside its declared territory.
+
+    Only a server-validated deployment marker counts (an SDK claim does not),
+    and only a ready network lookup names the country. The territory is the
+    deployment's ``authorized_execution_countries``, carried on the marker by
+    ingestion validation from the registry record it already read: inside,
+    or undeclared, nothing is recorded; outside, the agent gets an inferred
+    geographic signal (``signal_from_agent_execution_territory``). Failures
+    are logged, never raised.
+    """
+    from intelligence.risk360.signals import signal_from_agent_execution_territory
+
+    try:
+        marker = payload.get("validated_agent_deployment") if isinstance(payload, Mapping) else None
+        context = payload.get("server_context") if isinstance(payload, Mapping) else None
+        if not isinstance(marker, Mapping) or not isinstance(context, Mapping):
+            return None
+        if context.get("enrichment_state") != "ready":
+            return None
+        deployment_id, agent_id = marker.get("deployment_id"), marker.get("agent_id")
+        if not (isinstance(deployment_id, str) and isinstance(agent_id, str)):
+            return None
+        territory = marker.get("authorized_execution_countries")
+        if not isinstance(territory, list) or not territory:
+            return None
+        observed = _parse_observed_at(payload.get("timestamp") or payload.get("received_at"))
+        signals = signal_from_agent_execution_territory(
+            tenant_id=tenant_id, agent_id=agent_id, deployment_id=deployment_id,
+            observed_country=context.get("country_code"), authorized_countries=territory,
+            observed_at=observed, source_event_id=payload.get("event_id"),
+        )
+        if not signals:
+            return None
+        return await assess_subject_signals(
+            tenant_id=tenant_id, subject_kind="agent", subject_id=agent_id,
+            new_signals=signals, observed_at=observed,
+        )
+    except Exception as exc:  # noqa: BLE001 - risk production never fails ingestion
+        metrics.increment("risk_assessment_producer_failed", labels={"source": "agent_execution_territory"})
+        logger.warning("agent execution territory assessment failed: %s", type(exc).__name__)
+        return None
+
+
 #: Transfers read per cycle edge; more than one makes the edge ambiguous.
 _MAX_ROUND_TRIP_EDGE_TRANSFERS = 2
 
@@ -545,7 +593,7 @@ async def assess_agents_for_silver_results(results: Sequence[Any]) -> int:
 
 
 __all__ = ["MAX_SUBJECT_SIGNALS", "assess_agent_behavior", "assess_agents_for_silver_results",
-           "assess_event_device_integrity", "assess_network_egress_risk",
+           "assess_agent_execution_territory", "assess_event_device_integrity", "assess_network_egress_risk",
            "assess_recipients_for_persisted_comms_facts",
            "assess_behavioral_scan", "assess_execution_delegation_denial",
            "assess_subject_signals"]

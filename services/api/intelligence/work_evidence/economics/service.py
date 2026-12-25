@@ -18,28 +18,34 @@ import hmac
 import io
 import os
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional
 
+from shared.logger.logger import get_logger
+
 from ..contracts import ContractError, canonical_json, instant_key, iso, parse_time, sha256_digest
-from ..service import Refused, _csv_safe, is_entitled
+from ..service import Refused, WorkEvidenceService, _csv_safe, is_entitled
 from ..store import (
     AttemptRepository, CaseRepository, CostRepository, DisclosureRepository, GrantRepository, now_iso,
 )
 from . import (
     accounts, bills, cash, continuity, counts, engine, explain, gaps, gates, importer, intake, knowledge, lenses, limits,
-    orders, platform_view, signals, stress, study, synthetic, transport,
+    measures, methods, minimum, orders, platform_view, reviews, signals, stress, study, synthetic, transport,
 )
 from .contracts import CONTRACT_VERSION, KINDS, parse_record
+from .freshness import Freshness
 from .store import (
     EconomicConflict, EconomicRecordRepository, EconomicSnapshotRepository, as_records, drop_if_changed,
     empty_snapshots, keep_snapshot, public_row, read_rows, retention_days, standing,
 )
 
+logger = get_logger("aether.service.work_evidence.economics")
 USAGE_EVENT = "agent_economics_snapshot"
 LENSES = ("operator", "seller", "buyer", "platform")
 MAX_BATCH = 500
+MAX_ALIASES = 10_000
 MAX_REPLAYED = 20
 QUIET = timedelta(days=35)  # a source that bills monthly is not quiet between two bills
 
@@ -71,10 +77,22 @@ class Reading:
     used: list[dict[str, Any]]  # the revisions this cut was built from
     options: dict[str, Any]
     now: datetime
+    reviews: list[dict[str, Any]] = field(default_factory=list)  # who is looking at a signal; no figure reads them
 
-    def framed(self, result: Any, key: str = "result") -> dict[str, Any]:
-        """The answer with what a reader needs to interpret and repeat it."""
-        return {"window": {**self.options, "end": iso(self.cut.end)}, "as_of": iso(self.now),
+    @cached_property
+    def fresh(self) -> Freshness:
+        return Freshness((r["body"] for r in self.used), _feeds(self.used, self.now), self.cut.bounds)
+
+    def known(self) -> list[dict[str, Any]]:
+        """Every revision that had arrived at the moment this reading is about."""
+        return [r for r in self.rows if instant_key(r["recorded_at"]) <= self.now]
+
+    def framed(self, result: Any, key: str = "result", *, about: Optional[Iterable[str]] = None) -> dict[str, Any]:
+        """The answer with what a reader needs to interpret and repeat it.
+
+        ``about`` names the permissions it rests on, so that only their quiet sources mark it out of date.
+        """
+        return {"freshness": self.fresh.read(about), "window": {**self.options, "end": iso(self.cut.end)}, "as_of": iso(self.now),
                 "basis": "synthetic" if any(r["body"].get("basis") == "synthetic" for r in self.used) else "observed",
                 "inputs_digest": self.cut.inputs_digest, key: result}
 
@@ -123,7 +141,10 @@ class AgentEconomicsService:
         parsed, errors = [], []
         for index, value in enumerate(raw):
             try:
-                parsed.append(parse_record(value))
+                record = parse_record(value)
+                if record.kind not in KINDS:
+                    raise ContractError("a review is opened from its signal")
+                parsed.append(record)
             except ContractError as exc:
                 errors.append({"index": index, "error": str(exc)})
         if errors:
@@ -149,7 +170,7 @@ class AgentEconomicsService:
         gone = {r["key"] for r in rows if r["state"] == "withdrawn"}
         before = self.clock() - timedelta(days=days) if days else None
         found = await _work(lambda s: intake.plan(s, held, organization=organization, withdrawn=gone, before=before),
-                            await _sources(tenant_id))
+                            await _sources(tenant_id, {r["body"]["actor_ref"] for r in held if r["kind"] == "mandate"}))
         out = {**found.show(), "dry_run": dry_run, "organization": organization}
         if dry_run:
             return {**out, "outcomes": {}}
@@ -180,6 +201,7 @@ class AgentEconomicsService:
         if revision is None:
             raise Refused("record_not_found")
         emptied = await empty_snapshots(tenant_id, [f"{kind}|{record_id}"], "withdrawn")
+        await reviews.forget(tenant_id, kind, record_id)
         return {"kind": kind, "record_id": record_id, "revision": revision, "state": "withdrawn",
                 "snapshots_emptied": emptied}
 
@@ -189,7 +211,7 @@ class AgentEconomicsService:
         if kind and record_id:
             rows = await self.records.revisions(tenant_id, kind, record_id)
         else:
-            rows = [r for r in standing(await read_rows(tenant_id)) if kind in (None, r["kind"])]
+            rows = [r for r in standing(await read_rows(tenant_id)) if r["kind"] in KINDS and kind in (None, r["kind"])]
         rows.sort(key=lambda r: (instant_key(r["recorded_at"]), r["key"], r["revision"]), reverse=True)
         return {"total": len(rows), "records": [public_row(r) for r in rows[:limit]]}
 
@@ -203,19 +225,25 @@ class AgentEconomicsService:
         else:
             rows, now = await read_rows(tenant_id), self.clock()
         known = parse_time(w.known_at, "known_at") if w.known_at else None
+        noted = [r["body"] for r in standing(rows) if r["kind"] == "review"]
+        rows = [r for r in rows if r["kind"] != "review"]
         used = standing(rows, known)
         _check_rights(standing(rows), now)  # ending the right to reconcile also closes the past
 
         def build() -> Reading:
             records = as_records(used)
             options = _window_options(records, w, now)
-            return Reading(engine.build_cut(records, tenant=tenant_id, **options), rows, used, options, known or now)
+            return Reading(engine.build_cut(records, tenant=tenant_id, **options), rows, used, options, known or now, noted)
 
         return await _work(build)
 
     async def overview(self, tenant_id: str, w: Window) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
-        return r.framed(await _work(engine.project, r.cut), "projection")
+        shown = await _work(engine.project, r.cut)
+        out = r.framed(shown, "projection")
+        out["freshness"]["scopes"] = {name: f for name, v in shown["views"].items()
+                                      if (f := r.fresh.read(v["mandates"]))["state"] != "current"}
+        return out
 
     async def lens(self, tenant_id: str, w: Window, lens: str, scope: str) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
@@ -224,21 +252,24 @@ class AgentEconomicsService:
                 "buyer": lambda: lenses.buyer(r.cut, scope, now=r.now),
                 "platform": lambda: platform_view.platform(r.cut, scope, now=r.now, feeds=_feeds(r.used, r.now)),
                 }[lens]
-        return r.framed(await _work(read))
+        shown = await _work(read)
+        return r.framed(shown, about=shown["mandates"])
 
     async def explain(self, tenant_id: str, w: Window, operation: str) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
         out = await _work(lambda: explain.explain(r.cut, operation, records=as_records(r.used)))
         return r.framed({**out, "who_acted": await _work(accounts.who_acted, r.cut, operation),
-                         "who_chose": continuity.who_chose(r.cut, operation)})
+                         "who_chose": continuity.who_chose(r.cut, operation)},
+                        about=[out["mandate"]])
 
     async def next_evidence(self, tenant_id: str, w: Window, scope: str, limit: int) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
-        return r.framed(await _work(lambda: gaps.next_evidence(r.cut, scope, limit=limit)), "asks")
+        return r.framed(await _work(lambda: gaps.next_evidence(r.cut, scope, limit=limit)), "asks",
+                        about=lenses.scope_keys(r.cut, scope))
 
     async def stress(self, tenant_id: str, w: Window, scope: str, shocks: list[dict[str, Any]]) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
-        return r.framed(await _work(stress.stress, r.cut, scope, shocks))
+        return r.framed(await _work(stress.stress, r.cut, scope, shocks), about=lenses.scope_keys(r.cut, scope))
 
     async def compare(self, tenant_id: str, w: Window, scope: str, then: str) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
@@ -267,7 +298,61 @@ class AgentEconomicsService:
 
     async def signals(self, tenant_id: str, w: Window) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
-        return r.framed(await _work(lambda: signals.signals(r.cut, now=r.now, feeds=_feeds(r.used, r.now))), "signals")
+        found = reviews.attach(await _signals(r), r.reviews)
+        return {**r.framed(found["signals"], "signals"), "settled": found["settled"], "outcomes": reviews.OUTCOMES}
+
+    async def open_review(self, tenant_id: str, signal_id: str, *, by: str) -> dict[str, Any]:
+        """Start a review of one signal that the records raise now. Opening it twice changes nothing."""
+        r = await self.reading(tenant_id, Window())
+        signal = next((s for s in await _signals(r) if s["signal_id"] == signal_id), None)
+        if signal is None:
+            raise Refused("signal_not_found")
+        held = next((x for x in r.reviews if x["record_id"] == signal_id), None)
+        if held is None or held["state"] == "closed":
+            held = reviews.opened(signal, by=by, at=iso(self.clock()))
+            if held.get("case_id"):
+                await WorkEvidenceService().record_case(tenant_id, {
+                    "case_id": held["case_id"], "exception_class": reviews.CASE_CLASS[signal["kind"]],
+                    "commerce_order_ref": signal["order"], "opened_at": held["opened_at"]})
+            await self._keep_review(tenant_id, held, "Opened")
+        return {"signal_id": signal_id, "state": "open", "case_id": held.get("case_id")}
+
+    async def close_review(self, tenant_id: str, signal_id: str, outcome: str, *, by: str) -> dict[str, Any]:
+        rows = standing(await self.records.revisions(tenant_id, "review", signal_id))
+        if not rows:
+            raise Refused("review_not_found")
+        held = rows[0]["body"]
+        if held["state"] == "closed" and held["outcome"] != outcome:
+            raise Refused("review_already_closed")
+        if held["state"] == "open":
+            await self._keep_review(tenant_id, {**held, "state": "closed", "outcome": outcome, "closed_by": by,
+                                                "closed_at": iso(self.clock())}, "Closed")
+        return {"signal_id": signal_id, "state": "closed", "case_id": held.get("case_id")}
+
+    async def _keep_review(self, tenant_id: str, review: Mapping[str, Any], reason: str) -> None:
+        await self.records.append(tenant_id, parse_record(review), correction_reason=f"{reason} by the reviewer.")
+
+    async def alert(self, tenant_id: str) -> int:
+        """Tell the workspace about recent signals that nobody has reviewed. Each is told once."""
+        r = await self.reading(tenant_id, Window())
+        return await reviews.write(tenant_id, reviews.alerts(
+            await _signals(r), recorded={(x["kind"], x["natural_id"]): x["recorded_at"] for x in r.used},
+            reviewed=[x["record_id"] for x in r.reviews], quiet=QUIET, now=r.now))
+
+    async def methods(self, tenant_id: str, w: Window, scope: str) -> dict[str, Any]:
+        """What simpler checks would have said about the last period and about who acted, next to this one."""
+        r = await self.reading(tenant_id, w)
+        records = as_records(r.used)
+        return r.framed(await _work(lambda: {
+            "scope": scope, "unit": r.cut.unit, "decimals": r.cut.decimals,
+            "forecast": methods.look_back(r.cut, records, scope), "actors": methods.actors(r.cut),
+            "measures": measures.measures(r.cut, r.known(), r.reviews, now=r.now)}),
+            about=lenses.scope_keys(r.cut, scope))
+
+    async def minimum(self, tenant_id: str, w: Window) -> dict[str, Any]:
+        """Which groups of fields the answers need, found by leaving each one out."""
+        r = await self.reading(tenant_id, w)
+        return r.framed(await _work(lambda: minimum.minimum(r.known(), tenant=tenant_id, now=r.now, **r.options)))
 
     async def counts(self, tenant_id: str, w: Window) -> dict[str, Any]:
         r = await self.reading(tenant_id, w)
@@ -335,6 +420,7 @@ class AgentEconomicsService:
             raise Refused("not_entitled")
         r = await self.reading(tenant_id, w)
         result = await _work(engine.project, r.cut, [scope] if scope else None)
+        _check_fresh(r, result)
         row = await keep_snapshot(tenant_id, r.used, {**r.options, "scope": scope}, result)
         if await drop_if_changed(tenant_id, row["snapshot_id"], r.used):
             raise Refused("records_changed")
@@ -363,15 +449,17 @@ class AgentEconomicsService:
         shown = await _work(engine.project, r.cut)
         fields = ["scope", "period_start", "period_end", "unit", "decimals", "coverage", "independent", "related",
                   "contract_income", "spend", "independent_margin", "seed", "debt", "subsidy", "paid_by_others",
-                  "gaps", "basis"]
+                  "gaps", "basis", "out_of_date_since"]
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         for name, view in shown["views"].items():
+            fresh = r.fresh.read(view["mandates"])
             for p in view["periods"]:
                 row = {**p, "scope": _csv_safe(name), "period_start": p["start"], "period_end": p["end"],
                        "unit": _csv_safe(shown["unit"]), "decimals": shown["decimals"], "basis": shown["basis"],
-                       "gaps": " ".join(p["gaps"])}
+                       "gaps": " ".join(p["gaps"]),
+                       "out_of_date_since": fresh["since"] if p["index"] in fresh["periods"] else ""}
                 writer.writerow(row)  # amounts keep a leading minus: they are ours, and only digits follow
         return out.getvalue()
 
@@ -385,6 +473,7 @@ class AgentEconomicsService:
             raise Refused("only_organizations_and_groups_are_signed")
         r = await self.reading(tenant_id, w)
         shown = await _work(engine.project, r.cut, [scope])
+        _check_fresh(r, shown)
         view = shown["views"][scope]
         summary = {
             "summary_version": 1, "engine": shown["engine"], "audience": audience, "scope": scope,
@@ -405,7 +494,7 @@ class AgentEconomicsService:
 
     async def diagnostics(self, tenant_id: str) -> dict[str, Any]:
         """Health of the evidence, in counts and codes. No amount, name, account or reference."""
-        rows = await read_rows(tenant_id)
+        rows = [r for r in await read_rows(tenant_id) if r["kind"] in KINDS]
         now_standing, kept = standing(rows), await self.snapshots.list_all(tenant_id)
         out = {
             "records": dict(sorted(Counter(r["kind"] for r in now_standing).items())),
@@ -443,18 +532,46 @@ async def _work(call: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.to_thread(call, *args)
 
 
-async def _sources(tenant_id: str) -> intake.Sources:
-    """Everything the rest of the platform already holds that can name a job."""
+async def _signals(r: Reading) -> list[dict[str, Any]]:
+    return await _work(lambda: signals.signals(r.cut, now=r.now, feeds=_feeds(r.used, r.now), history=r.known()))
+
+
+def _check_fresh(r: Reading, shown: Mapping[str, Any]) -> None:
+    """A result is not kept or signed for a period that its sources stopped reporting in."""
+    stale = [f for v in shown["views"].values() if (f := r.fresh.read(v["mandates"]))["periods"]]
+    if stale:
+        raise Refused("out_of_date", {"since": min(f["since"] for f in stale)})
+
+
+async def _sources(tenant_id: str, actors: set[str]) -> intake.Sources:
+    """Everything the rest of the platform already holds that can name a job.
+
+    Linked accounts are asked for by agent, so a customer's own account is never read.
+    """
+    from actions.agent_correlation.bindings import verified_wallet_proof
+    from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
+    from identity.identity.verification_repository import VerificationEvidenceRepository
     from value.commerce.order_payment_reconciliation import CommerceOrderPaymentLedger
     from value.economic.ai_aggregation import list_facts
+    from value.derivatives.account_links import VenueAccountLinkService
     from value.x402.commerce_store import get_commerce_store
 
+    grants = await GrantRepository().list_all(tenant_id)
+    aliases = await AgentDeploymentIdentityBindingRepository().find_many(
+        filters={"tenant_id": tenant_id, "status": "active"}, limit=MAX_ALIASES)
+    actors |= {g["grantee_agent_ref"] for g in grants if g.get("grantee_agent_ref")}
+    pairs = [{a["source_agent_ref"], a["canonical_agent_entity_id"]} for a in aliases]
+    asked = actors.union(*(pair for pair in pairs if pair & actors))
+    links, proofs = VenueAccountLinkService(), VerificationEvidenceRepository()
+    linked = [x for who in sorted(asked) for x in await links.list_links(tenant_id, subject_id=who, active_only=False)]
     receipts = await get_commerce_store().every_receipt(tenant_id)
     return intake.Sources(
-        grants=await GrantRepository().list_all(tenant_id), attempts=await AttemptRepository().list_all(tenant_id),
+        grants=grants, attempts=await AttemptRepository().list_all(tenant_id),
         costs=await CostRepository().list_all(tenant_id), ai_calls=await list_facts(tenant_id),
         orders=await CommerceOrderPaymentLedger().list_for_tenant(tenant_id, limit=None),
-        x402=[r.model_dump(mode="json") for r in receipts])
+        x402=[r.model_dump(mode="json") for r in receipts],
+        accounts=[{**x.to_record(), "proven": await verified_wallet_proof(proofs, tenant_id, x)} for x in linked],
+        aliases=aliases)
 
 
 def _replay(kept: Iterable[Mapping[str, Any]], rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -482,10 +599,29 @@ async def refresh_all(service: Optional[AgentEconomicsService] = None) -> int:
     return done
 
 
+async def alert_all(service: Optional[AgentEconomicsService] = None) -> int:
+    """Write the alerts of every tenant that has records. One tenant's failure never stops the next."""
+    from config.settings import settings
+
+    run, written = service or AgentEconomicsService(), 0
+    for tenant_id in await run.records.distinct_tenant_ids():
+        if not settings.work_evidence.economics_for(tenant_id):
+            continue
+        try:
+            written += await run.alert(tenant_id)
+        except Refused:
+            continue  # the tenant ended the right to read its records
+        except Exception as exc:  # noqa: BLE001 - an alert is a help and never stops the daily run
+            logger.warning("agent economics alerts failed: %s", type(exc).__name__)
+    return written
+
+
 def _feeds(rows: Iterable[Mapping[str, Any]], now: datetime) -> dict[str, dict[str, Any]]:
     """When each source last reported anything, and whether that is recent enough to trust its silence."""
     last: dict[str, str] = {}
     for row in rows:
+        if row["kind"] == "review":
+            continue
         system = row["body"]["source_system"]
         last[system] = max(last.get(system, row["recorded_at"]), row["recorded_at"], key=instant_key)
     return {system: {"last_seen": at, "healthy": now - parse_time(at, "recorded_at") <= QUIET}
@@ -504,4 +640,5 @@ def _line(line: engine.CutLine) -> dict[str, Any]:
             "verification": row.verification, "reports": len(line.reports)}
 
 
-__all__ = ["AgentEconomicsService", "LENSES", "MAX_BATCH", "Reading", "USAGE_EVENT", "Window", "record_usage", "refresh_all"]
+__all__ = ["AgentEconomicsService", "LENSES", "MAX_BATCH", "Reading", "USAGE_EVENT", "Window", "alert_all", "record_usage",
+           "refresh_all"]

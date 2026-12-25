@@ -251,3 +251,57 @@ def test_a_receipt_that_loses_its_check_becomes_a_claim():
     held = [*base, *of(run(base, x402=[RECEIPT]), "x402:")]
     [doubted] = run(held, x402=[{**RECEIPT, "verified": False}]).doubted
     assert (doubted["record_id"], doubted["verification"]) == ("x402:r1", "claimed")
+
+
+# ------------------------------------------------------------------ accounts linked elsewhere in Aether
+
+LINKED = {"link_id": "val_1", "subject_id": "atlas", "venue": "hyperliquid", "account_ref": "0xAb", "method": "wallet_proof",
+          "chain_namespace": "eip155:8453", "linked_at": day(1), "proven": True}
+
+
+def test_a_proven_wallet_of_a_recorded_agent_comes_in_and_ties_its_payments():
+    found = run(accounts=[LINKED], x402=[RECEIPT])
+    [held] = of(found, "val_1")
+    assert (held["account_ref"], held["role"], held["proof"], held["verification"], held["actor_ref"]) == (
+        "eip155:8453:0xAb", "signer", "wallet_challenge", "verified", "atlas")
+    [paid] = of(found, "x402:")
+    assert (paid["mandate"], paid["line_kind"]) == ("g1", "hire")
+    assert ("x402", "no_account_match") in why(run(accounts=[{**LINKED, "chain_namespace": "eip155:1"}], x402=[RECEIPT]))
+    assert ("x402", "no_account_match") in why(run(accounts=[{**LINKED, "linked_at": day(4)}], x402=[RECEIPT]))
+
+
+def test_a_customers_own_wallet_stays_out_and_is_not_named():
+    found = run(accounts=[{**LINKED, "subject_id": "customer-7"}])
+    assert not of(found, "val_1") and ("accounts", "not_an_agents_account") in why(found)
+    assert "0xAb" not in str(found.show()) and "customer-7" not in str(found.show())
+
+
+@pytest.mark.parametrize(("change", "role", "grade"), [
+    ({"proven": False}, "signer", "claimed"), ({"method": "oauth", "proven": False}, "beneficial_owner", "provider_reported"),
+    ({"method": "tenant_push", "proven": False}, "beneficial_owner", "claimed")])
+def test_a_link_is_worth_what_showed_it(change, role, grade):
+    [held] = of(run(accounts=[{**LINKED, **change}]), "val_1")
+    assert (held["role"], held["verification"]) == (role, grade)
+
+
+def test_two_jobs_of_one_agent_leave_its_payment_undecided_and_an_ended_job_does_not():
+    second = {**GRANT, "grant_id": "g2"}
+    assert ("x402", "several_account_matches") in why(run(grants=[GRANT, second], accounts=[LINKED], x402=[RECEIPT]))
+    found = run(grants=[GRANT, {**second, "revoked_at": day(2)}], accounts=[LINKED], x402=[RECEIPT])
+    assert [r["mandate"] for r in of(found, "x402:")] == ["g1"]
+
+
+def test_a_link_that_ended_is_closed_where_it_was_held_and_never_brought_in_late():
+    ended = {**LINKED, "revoked_at": day(2), "proven": False}
+    assert ("accounts", "link_ended") in why(run(accounts=[ended]))
+    found = run(run(accounts=[LINKED]).records, accounts=[ended], x402=[RECEIPT])
+    [held] = of(found, "val_1")
+    assert (held["withdrawn_at"], held["verification"]) == (day(2), "verified")
+    assert ("x402", "no_account_match") in why(found)  # the receipt came a day after the link ended
+
+
+def test_an_agent_known_by_two_bound_ids_is_one_and_a_likeness_binds_nothing():
+    bound = [{"source_agent_ref": "atlas", "canonical_agent_entity_id": "ent-1"}]
+    [held] = of(run(accounts=[{**LINKED, "subject_id": "ent-1"}], aliases=bound), "val_1")
+    assert held["actor_ref"] == "atlas"
+    assert not of(run(accounts=[{**LINKED, "subject_id": "ent-11"}], aliases=bound), "val_1")

@@ -550,6 +550,14 @@ def _validated_agent_deployment_marker(payload: dict) -> dict[str, Any] | None:
     validated = {"deployment_id": deployment_id, "agent_id": agent_id}
     if marker.get("attested") is True:
         validated["attested"] = True
+    territory = marker.get("authorized_execution_countries")
+    if isinstance(territory, list):
+        codes = [
+            code for code in territory[:250]
+            if isinstance(code, str) and len(code) == 2 and code.isascii() and code.isalpha() and code.isupper()
+        ]
+        if codes:
+            validated["authorized_execution_countries"] = codes
     return validated
 
 

@@ -24,7 +24,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
-from shared.common.common import APIResponse, ForbiddenError, NotFoundError
+from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError
 from shared.graph.graph import EdgeType, GraphClient, Vertex, VertexType
 from shared.graph.traversal import GraphTraversalEngine
 from shared.logger.logger import get_logger
@@ -153,6 +153,8 @@ class ClusterGeographySummary(BaseModel):
     suppressed_buckets: int = 0
     k: Optional[int] = None
     source: str = "location_facts"
+    # Which facts were counted and how one place per member was chosen.
+    location_basis: dict[str, Any] = Field(default_factory=dict)
 
 
 class ClusterPageMeta(BaseModel):
@@ -646,9 +648,35 @@ async def get_cluster_geography(
     cluster_id: str,
     request: Request,
     tenant_id: str = Query(...),
+    role: Optional[str] = Query(None, description="Count only facts of this location role"),
+    perspective: Optional[str] = Query(None, description="Count only one kind of where (e.g. residential)"),
     graph: GraphClient = Depends(get_graph),
 ) -> APIResponse:
+    """Where a cluster's members are: one place per member.
+
+    Without ``role`` each member counts once, at the place Geographic360 would
+    show as its primary (role priority, then most recent), so a shipping
+    address and a network place never put one member in two countries. With
+    ``role`` only that role's facts count (the member's most recent one);
+    with ``perspective`` only that kind of where (its primary among them).
+    """
     _require(request, tenant_id)
+    from graph.geo.location_basis import (
+        SELECTION_PRIMARY,
+        SELECTION_ROLE_FILTER,
+        SOURCE_LOCATION_FACTS,
+        location_basis,
+        perspective_roles,
+        primary_fact,
+    )
+    from shared.geo.generated_taxonomy import LOCATION_ROLES
+
+    if role is not None and role not in LOCATION_ROLES:
+        raise BadRequestError(f"unknown location role {role!r}")
+    try:
+        allowed = perspective_roles(perspective) if perspective else None
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
     await _get_cluster_vertex(cluster_id, tenant_id, graph)
     members = await _get_cluster_member_vertices(cluster_id, tenant_id, graph)
 
@@ -660,11 +688,16 @@ async def get_cluster_geography(
     roles: set[str] = set()
     located: set[str] = set()
     for m in members:
-        for row in await location_fact_repo.active_facts_for_subject(tenant_id, "entity", m.vertex_id):
+        facts = [
+            row for row in await location_fact_repo.active_facts_for_subject(tenant_id, "entity", m.vertex_id)
+            if (row.get("region") or {}).get("country_code")
+            and (role is None or row.get("role") == role)
+            and (allowed is None or row.get("role") in allowed)
+        ]
+        chosen = primary_fact(facts)
+        for row in [chosen] if chosen is not None else []:
             region = row.get("region") or {}
             country = region.get("country_code")
-            if not country:
-                continue
             located.add(m.vertex_id)
             roles.add(str(row.get("role") or ""))
             countries.setdefault(country, set()).add(m.vertex_id)
@@ -691,5 +724,10 @@ async def get_cluster_geography(
         located_members=len(located),
         suppressed_buckets=hidden,
         k=k if located else None,
+        location_basis=location_basis(
+            SOURCE_LOCATION_FACTS,
+            selection=SELECTION_ROLE_FILTER if role else SELECTION_PRIMARY,
+            roles=roles,
+        ),
     )
     return APIResponse(data=summary.model_dump()).to_dict()

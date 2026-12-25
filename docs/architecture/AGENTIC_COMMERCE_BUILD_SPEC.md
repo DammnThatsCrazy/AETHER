@@ -24,7 +24,7 @@ reviewed_source_commits:
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0ef49ed28637dd653cd6b8d65d9b5ce9061eadfe70bf1b92efa2b8d98a649f66"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
-  "services/api/actions/agent/deployment_routes.py": "sha256:78680de26d3e8f31fa1b45e816d1133fa58b4f900509b8639e0330b484f6fac1"
+  "services/api/actions/agent/deployment_routes.py": "sha256:28713125e212c7a94e8cff330f8928200234ce6961367a65bdad4b1f0f3305ba"
   "services/api/actions/agent/economic.py": "sha256:57db261d861b4a7cef64b7092b78cdff7d274ce0040400e30f1de4fd75f2da73"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/graph_state_check.py": "sha256:595617063afe604a7a5b1c421fa73916141a37b374a008606bb6dab460cd0983"

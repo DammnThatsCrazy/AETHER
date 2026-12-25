@@ -17,6 +17,7 @@ vi.mock('@aether-app/features/notifications/use-inbox', () => {
       data: [
         { ...row, id: 'a', category: 'agent-choice', title: 'Your agent keeps making the same switch',
           body: 'It switched from Bash: pytest to Bash: ls 3 times. Not known: why.', link: '/choice360/abc-7' },
+        { ...row, id: 'c', category: 'agent-economics', title: 'A spending rule became looser', body: 'Next: ask who approved it.', link: '/agent-economics?tab=signals' },
         { ...row, id: 'b', category: 'jobs', title: 'Export ready', body: 'A long body', link: null },
       ],
       isLoading: false, error: null, refetch: vi.fn(),
@@ -32,7 +33,9 @@ describe('NotificationCenterPage', () => {
     expect(screen.getByText('Agent choice')).toBeInTheDocument();
     expect(screen.getByText(/Not known: why\./)).not.toHaveClass('line-clamp-2');
     expect(screen.getByText('A long body')).toHaveClass('line-clamp-2');
-    expect(screen.getByRole('link', { name: /Open/ })).toHaveAttribute('href', '/choice360/abc-7');
+    expect(screen.getByText('Next: ask who approved it.')).not.toHaveClass('line-clamp-2');
+    expect(screen.getByRole('link', { name: 'Open the evidence' })).toHaveAttribute('href', '/agent-economics?tab=signals');
+    expect(screen.getByRole('link', { name: 'Open the decision' })).toHaveAttribute('href', '/choice360/abc-7');
   });
 
   it('opens the decision in this window, where the person is signed in', () => {

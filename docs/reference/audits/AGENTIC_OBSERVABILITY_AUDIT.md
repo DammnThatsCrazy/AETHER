@@ -35,7 +35,7 @@ source_hashes:
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
   "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
-  "services/api/actions/agent/": "sha256:939a5590c7cf5e4d9fa06246bf1194453ad1c9dc73d66d27cd2412d6212d6ee1"
+  "services/api/actions/agent/": "sha256:3dd51e1bba8b4dac46efa0f9bcc76ec88c0ba27da6f3b393bbab121e874f30af"
   "services/api/actions/agent_marketplace/": "sha256:e5c25ced055d8f59d2d126a15d0e461e760c5dbaa28f19d4d9ed1567bb072568"
   "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
@@ -54,7 +54,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:6761168986eb6cb2a56ad1d32e9be09293400637028ea8145c4e53526722fdb8"
+  "services/api/intelligence/risk360/": "sha256:42de8020a4ce70f45878db4dc885224d6ed99534eb36239d2d9b8c44761611d8"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
@@ -846,7 +846,14 @@ becomes one inferred `geographic` RiskSignal (`geo.enrichment`) on
 the person is assessed. Residential or unknown networks produce nothing, no
 raw IP is stored, and a risk-store outage never fails ingestion. Location360
 `risk` joins that signal and assessment to the place by the same event; the
-signal id includes the event, so each place keeps its own signal.
+signal id includes the event, so each place keeps its own signal. An
+event a registered agent sent is never the person's place or risk; the
+agent's own network place is compared with its deployment's declared
+`authorized_execution_countries`. Inside it, or with none declared, nothing is
+recorded (an authorized agent in a datacenter is expected); outside it, the
+agent gets an inferred `geographic` RiskSignal (`geo.agent_execution_territory`,
+unscored) citing the event and the deployment: a possible policy breach, not a
+compromise.
 
 A reported chargeback is also recorded on each persisted catalog product its
 purchase named, as observed, unscored `payment` risk on `product:<id>`

@@ -12,7 +12,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
-  "services/api/identity/profile/intelligence.py": "sha256:27072d885e27d6d82676c9dc95fd048e6d2beaf3d8dba5c25b1323afaa19f747"
+  "services/api/identity/profile/intelligence.py": "sha256:3f5dd2f35f7fe1fef961168d1aed53391ab1cf6b099a1c4b031368628554b34d"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:999c555e227d9ae99843551c3221636ba94c2e4a5c54b33967df705eeb165ea7"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
@@ -694,5 +694,13 @@ events and not the Gold place counters:
 
 When no session can be read the heatmap returns the older Gold
 `temporal_heatmap` rows, labelled `measure: recorded_place_observations`,
-`window_basis: lifetime_not_windowed` and UTC-only: they are lifetime counts
-of recorded place observations, which no window applies to.
+`window_basis: lifetime_not_windowed`: they are lifetime counts
+of recorded place observations, which no window applies to. Their UTC items
+carry `basis: utc`. Where the network lookup named the place's IANA zone, the
+same observations also come as `basis: place_local` items (each observation
+in its place's zone at its own instant), and the summary takes
+`peak_hour_local`, `timezone`, `timezones_observed` and `timezone_source:
+place_network_lookup` from them; `sample_size` counts the UTC bins only. The
+location history's summary carries a `location_basis` naming the Gold rollup:
+its `primary_location` is the rollup's own classification, not the
+Geographic360 primary.

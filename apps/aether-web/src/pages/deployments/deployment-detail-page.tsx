@@ -93,12 +93,20 @@ function ConfirmActionModal({ action, deploymentName, loading, onCancel, onConfi
   );
 }
 
-function ScopeList({ title, items }: { readonly title: string; readonly items: string[] }) {
+function ScopeList({
+  title,
+  items,
+  emptyLabel = '—',
+}: {
+  readonly title: string;
+  readonly items: string[];
+  readonly emptyLabel?: string;
+}) {
   return (
     <div>
       <div className="text-xs text-text-muted font-mono mb-1.5">{title}</div>
       {items.length === 0 ? (
-        <span className="text-xs text-text-muted">—</span>
+        <span className="text-xs text-text-muted">{emptyLabel}</span>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {items.map(item => (
@@ -373,6 +381,11 @@ export function DeploymentDetailPage() {
             <ScopeList title="Allowed event families" items={deployment.allowed_event_families} />
             <ScopeList title="Required consent purposes" items={deployment.required_consent_purposes} />
             <ScopeList title="Capability scopes (observation-only)" items={deployment.capability_scopes} />
+            <ScopeList
+              title="Authorized execution countries"
+              items={deployment.authorized_execution_countries ?? []}
+              emptyLabel="Not declared: execution place is not judged"
+            />
           </CardContent>
         </Card>
 

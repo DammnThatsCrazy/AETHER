@@ -45,16 +45,16 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:b753efade5eac0ffd9ea53bb6dd18bcd35d348eaf9bf62e5a223ad06b874ceab"
+  "services/api/actions/": "sha256:8f25faa53d8c2da7bcc7b38eae918e862c57dd01b7f3ba8074a8e9bea2d37635"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:d0de99abcf4cc7303ba1b5e6e961b41bd475bd76f0f7535c9eca7cad14114146"
-  "services/api/governance/": "sha256:ef16483c7927bb651ba3549a4ba561387e836b82b77f575e87e5f610f78688d5"
-  "services/api/graph/": "sha256:034913e648e2aaee528ea8aec74c66e3297ecb15bb9bb9f15c4a63ff56fdf95b"
-  "services/api/identity/": "sha256:514e763889e843a299a95e33881103baac2b5c74cf3ae7ec9e3c7d4b0391042c"
-  "services/api/ingestion/": "sha256:b0aea46809fbd0cdf16520a18e246db6a0d7d9656464b1e577ca7fc9eca1f613"
-  "services/api/intelligence/": "sha256:dc96e2dac486f8a54db600f8b89b2e545e3682a9ad2eaeb87bfd4ed21981b182"
-  "services/api/journeys/": "sha256:991333a5c196b1b7b0e481f89ee4f8cc337ed8d5e01e8631bd73577608140a93"
+  "services/api/governance/": "sha256:3bc56df58fc864b2f3b39209bdf836cfbbb883aba53b89389c7bf9912bfa44b9"
+  "services/api/graph/": "sha256:0467f91da1f6c4338211b2ccb72278ce1d81688299bf2e1ad8b3c072426634a7"
+  "services/api/identity/": "sha256:18a23cf036a4bbf27cd4718000143e46a9a69026c2de7efd7b6eaecd0968cf2a"
+  "services/api/ingestion/": "sha256:c220c3b8ad4adb0574c4a4be5a36280cc17ab99457613a87a148203ee77071d6"
+  "services/api/intelligence/": "sha256:d53fc99ca88834e1de83fd6d01a44e643df830282b70d9c349e583b6de1a8805"
+  "services/api/journeys/": "sha256:a48a80244248bd5721cd0cbd7411fd53219f70c4a02d165ede0959b7d5650866"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:e833bd6be4712dc6037771e8b8df658c776f8f49011d15db0d2c393dc5ae4486"
@@ -2722,7 +2722,15 @@ events (a redelivered event is not counted twice). Each observation is counted
 in one atomic Gold upsert, so concurrent observations in a bin never overwrite
 each other's count or cited events. Counts are recorded place
 observations, not raw event volume; a complete read where every bin names
-the exact location fact reads available, otherwise degraded. Risk360's
+the exact location fact reads available, otherwise degraded. When the same
+network lookup names the place's IANA zone, each observation is also counted
+in a place-local weekday and hour bin (converted at its own instant, so
+daylight saving applies per event; never the device's zone). The slot returns
+those as `localPoints` with `localTimeBasis: place_timezone_at_event_time`
+(empty and `null` when no zone was named), and the profile's Gold fallback
+heatmap takes `peak_hour_local`, `timezone` and `timezone_source:
+place_network_lookup` from them. The Geographic360 summary names its primary's
+`primary_perspective`. Risk360's
 `poisoning_evidence` slot gains a producer: when an SDK event claims a
 well-formed canonical campaign id the tenant does not own, campaign
 resolution rejects it and the ownership detector records `campaign_spoofing`
@@ -2972,7 +2980,14 @@ likelihood above zero) becomes the person's inferred `geographic` RiskSignal
 and RiskAssessment citing the exact SDK event, so Location360 `risk` joins it;
 residential networks produce nothing, and neither does an event an agent sent
 for the person (its datacenter is the agent's infrastructure). The signal id includes that event, so a
-second place on the same network class never replaces the first place's signal.
+second place on the same network class never replaces the first place's signal. A registered
+agent's own network place is instead compared with its deployment's declared
+territory (`authorized_execution_countries`, carried on the server-validated
+deployment marker): inside it, or with no territory declared, nothing is
+recorded; outside it, the agent (never its principal) gets an inferred
+`geographic` RiskSignal (`geo.agent_execution_territory`, `score: null`)
+citing the event and the deployment. An SDK deployment claim alone is never
+judged.
 
 Execution360's evidence section now reads unique same-tenant Bronze records
 for admitted external Silver telemetry event IDs. It rechecks event type and
@@ -4653,9 +4668,21 @@ A network-egress place is remembered as already seen (and skipped for an hour)
 only after it is stored. An event that arrives before its person resolves, or
 is refused, does not hide the same place on that person's next event.
 
+Every geography surface returns a `location_basis` block (`source`,
+`selection`, `roles`, `roles_known`, `roles_mixed`, `perspectives`,
+`current_presence_asserted: false`, `authoritative_surface: geographic360`),
+built by `graph.geo.location_basis`; two figures are comparable only when
+their bases match. Cluster geography (`GET /v1/clusters/{cluster_id}/geography`,
+optional `role` or `perspective`) counts each member once, at the place
+Geographic360 would show as its primary (`canonical_role_priority_then_observation_time`),
+or its latest fact of the requested role. The graph `geography` overlay, the
+exploration `geo` view and the entity-intelligence `geographic` dimension
+declare `source: graph_node_property` with unknown roles; the profile's
+location history declares the Gold rollup it reads.
+
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. |
+| GET | `/v1/geo/summary?level=&geo_id=&window=&role=&basis=&perspective=` | `read`. `level` is `global`, `country`, `state`, `metro` or `city` (a metro area is its own level, never a city); `geo_id` (a `geo:` place id) is required below `global`. `basis` is `current` (default: active associations last recorded in the window) or `observed_in_window` (also superseded ones). Returns `entity_count` (distinct subjects with a location association, or `suppressed`), `measure`, `basis`, `roles`, `roles_mixed`, `current_presence_asserted: false`, `subjects_in_multiple_children`, `children` (only buckets at or above `k`, each with `geo_level`), `conversion_rate` and `anomaly_flags` as `null` with `unavailable_metrics`, `suppression {k, suppressed_buckets}`, `truncated` and `source: location_facts`. `perspective` (`residential`, `observed_presence`, `network`, `commercial`, `organizational` or `agent_execution`) counts only that kind of where; with `role`, the role must belong to it. `perspective_subject_counts` gives distinct subjects per perspective in scope (one subject can be in several; small ones read `suppressed`), and `location_basis` declares the source, selection (`every_association` or `single_role_filter`), roles and perspectives counted. |
 | GET | `/v1/geo/entities?level=&geo_id=&window=&role=&basis=&limit=&offset=` | `read`. Subjects with a location association in one place, each with `association_roles` and `last_recorded_at`. `total` is `suppressed` and the list is empty when the place is below `k`. |
 | GET | `/v1/geo/policy` | `read`. The tenant's location policy: `enabled_sources` (default none), `fine_detail_enabled` (default false) and `suppression_k` raises, plus the available sources, role floors, graph precision (country / region / city) and the consent purpose (`location`). |
 | PUT | `/v1/geo/policy` | `consent:manage`. Replaces the policy. Unknown sources or roles are rejected. |
@@ -5250,17 +5277,20 @@ on every reading, including one for an earlier `known_at` and a kept result.
 | GET | `/v1/work-evidence/economics/next-evidence?scope=` | `analytics`. The missing records that would settle the most, each with what every answer would lead to |
 | POST | `/v1/work-evidence/economics/stress` | `analytics`. Up to 10 changes (`lose_payer`, `sponsor_leaves`, `cost_change`, `receipts_change`, `supplier_change`). Stores nothing |
 | GET | `/v1/work-evidence/economics/compare?scope=&then=` | `analytics`. The answer as known then and now, and the records that changed it |
-| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review. An order's `net` is null when a part refund of a payment for several orders does not say which order it was for |
+| GET | `/v1/work-evidence/economics/{orders\|money\|accounts\|signals}` | `analytics`. Orders and subcontracts; limits and what broke them, balances, credits and bills; roles on each account and agent moves; patterns for a person to review. An order's `net` is null when a part refund of a payment for several orders does not say which order it was for. Every read has `freshness`: `out_of_date` when a source it rests on went quiet, since when, and for which periods. `signals` includes looser spending rules, the review of each signal, and `settled` reviews whose signal is gone. The seller view lists `shared_payers`: one account that paid for several customers |
+| POST | `/v1/work-evidence/economics/reviews`, `.../reviews/close` | `write` and a named user. Start a review of a `signal_id` the records raise now, or close it with an `outcome`: `explained`, `records_fixed` or `loss_confirmed`. Sending the same one again changes nothing. A possible duplicate charge also opens a payment case |
+| GET | `/v1/work-evidence/economics/methods?scope=` | `analytics`. What a registry, a chain, a balance and a money-in check would have said about the last period, next to this ledger, and the study measures |
+| GET | `/v1/work-evidence/economics/minimum-data` | `analytics`. Leaves out one group of fields at a time and counts the answers kept, lost and wrong. Also with names replaced by tokens, and after withdrawals. Reads up to 60 permissions |
 | GET | `/v1/work-evidence/economics/counts` | `analytics`. Registry steps, jobs per payment, accepted work with no address and days to reconcile, each with its total |
 | GET | `/v1/work-evidence/economics/agents/{agent_ref}`, `.../tasks/{task_ref}`, `.../cases/{case_id}` | `analytics`. The records that name this exact agent, task or case |
 | GET | `/v1/work-evidence/economics/records`, `.../export`, `.../export.csv` | `analytics`. Records as reported, and exports with their digests |
 | POST | `/v1/work-evidence/economics/records` | `write`. Report up to 500 records. The same record again changes nothing. A changed one needs `correction_reason` and becomes a new revision; without it the answer is `record_conflict`. A reason can also restore an earlier value |
 | POST | `/v1/work-evidence/economics/records/csv` | `write`. The same records from a CSV file of one kind, up to 500 rows. `dry_run` is on by default. One unreadable row stores nothing |
-| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments and x402 receipts that Aether holds into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. When a source changes what it says, your own additions stay, except a split or a rate given for the old amount. A record they no longer fit is skipped as `needs_review`. After the first stored run, the daily worker repeats it. `doubted` counts stored payments that their source no longer confirms: they become claims, which are never counted as earned |
+| POST | `/v1/work-evidence/economics/intake` | `write`. Turns grants, attempts, case costs, AI calls, order payments, x402 receipts and the linked accounts of agents that have a permission on record into records, on exact ids only. `dry_run` is on by default. Each skipped source has a reason. `restated` counts stored costs that a newer figure replaces, such as an AI call that a case cost now reports or a cost corrected to zero: they become estimates, which never count as spending. A record you withdrew, or one older than the retention you set, does not come in again; a permission still in force does. When a source changes what it says, your own additions stay, except a split or a rate given for the old amount. A record they no longer fit is skipped as `needs_review`. After the first stored run, the daily worker repeats it. `doubted` counts stored payments that their source no longer confirms: they become claims, which are never counted as earned |
 | POST | `/v1/work-evidence/economics/records/withdraw` | `write`. Empty a record in every revision, and every kept result that used it. A replay cannot restore it |
-| GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once). If a record behind it is taken out meanwhile, nothing is kept or metered, and the answer is `409 records_changed` |
+| GET, POST | `/v1/work-evidence/economics/snapshots` | `analytics` to list, `write` to keep a result (entitled, metered once). If a record behind it is taken out meanwhile, nothing is kept or metered, and the answer is `409 records_changed`. A result that is out of date is not kept: `409 out_of_date` |
 | GET | `/v1/work-evidence/economics/snapshots/{snapshot_id}` | `analytics`. Works the kept result out again: `matches`, `differs` or `cannot_rebuild` |
-| POST | `/v1/work-evidence/economics/export/signed` | `admin` and a named user. Signed totals for an organization or group, for one reader and purpose. No person or customer is named |
+| POST | `/v1/work-evidence/economics/export/signed` | `admin` and a named user. Signed totals for an organization or group, for one reader and purpose. No person or customer is named. An out of date result is refused |
 | GET | `/v1/work-evidence/economics/casebook`, `.../casebook/{shared-wallet\|cross-chain}` | `analytics`. Two worked examples |
 | POST | `/v1/work-evidence/economics/sources/compare` | `analytics`. LayerZero packets against Dune rows, sent as `dune` or named by `source_tag` from a run this tenant already landed. Stores nothing |
 | GET, POST | `/v1/work-evidence/economics/pilot`, `.../pilot/{gates\|scorecard}` | `analytics`. Study questions, controls and release gates. Approves nothing |
@@ -5587,6 +5617,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `GET /v1/agent-lineage/agents/{id}/trail` — the action trail: the agent's runs (newest first, `runs` per page, cursor), each with tool counts and an action sample, then the child runs linked to it, down `depth` levels (default 2, at most 6). Each child carries `hop_strength` (`verified`, `inferred` or `unresolved`) and `path_strength`, the weakest hop from the top. Spawned agents with no linked run are listed as `unlinked_spawned_agents`; cuts are disclosed.
 - `GET /v1/agent-lineage/principals/{id}/trail` — the trail of each agent the principal directly owns, one page of agents at a time (`page_size` at most 25).
 - `POST /v1/agent-lineage/reconcile` — enqueues the durable `agent_lineage.reconcile` job, which folds new evidence; `full=true` rebuilds and logs restatements. The `agent_lineage_reconcile_sweep` worker runs this hourly per tenant, with a daily full rebuild for facts arriving with old timestamps.
+- Deployment `authorized_execution_countries` (`POST`/`PATCH /v1/agent/deployments`) — ISO 3166-1 alpha-2 codes, upper-cased and de-duplicated (at most 250). Empty means no territory declared. Takes effect for events validated after it is set.
 - Deployment `attestation_public_key` (`POST`/`PATCH /v1/agent/deployments`) — needs `admin` and an authenticated user, and one key per agent. Events signed with its private key are recorded `attested`.
 - `PUT /v1/agent-lineage/agents/{id}/adjudication` — also needs `admin` and an authenticated user. Records a verdict (`confirmed_malicious` or `cleared`) with a reason and evidence. The next reconcile applies it.
 - `GET /v1/admin/kyber/agent-lineage/tenants/{tenant}/calibration` — `admin` and the Kyber telemetry flag. Precision and recall of candidate fan-out thresholds per label source (`human`, `human_and_automated`, `seeded`). It recommends from the strongest source with at least 50 labels per class and names it in `label_basis`; `calibrated` is true only for a human-labelled fit. Read-only.

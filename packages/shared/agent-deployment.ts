@@ -210,6 +210,11 @@ export interface AgentDeployment extends AgentDeploymentHealth {
   requiredConsentPurposes: string[];
   /** Declared capability scopes (observation-only; never execution grants). */
   capabilityScopes: string[];
+  /**
+   * ISO 3166-1 alpha-2 countries this deployment may run from. Empty or absent:
+   * no territory declared, so an execution place is unknown, never a violation.
+   */
+  authorizedExecutionCountries?: string[];
   /** Optional source lineage, immutable after deployment creation. */
   marketplaceOrigin?: AgentMarketplaceOrigin;
   /** Present on deployment-create responses when an origin was supplied. */
