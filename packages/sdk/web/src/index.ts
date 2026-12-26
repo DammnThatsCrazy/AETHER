@@ -90,7 +90,6 @@ class AetherSDK implements AetherSDKInterface {
   private formAnalytics: FormAnalyticsModule | null = null;
   private featureFlags: FeatureFlagModule | null = null;
   private heatmapModule: HeatmapModule | null = null;
-  private funnelDefinitions: FunnelDefinition[] = [];
   private funnelModule: FunnelModule | null = null;
   private performanceModule: PerformanceModule | null = null;
   private fingerprintCollector: DeviceFingerprintCollector | null = null;
@@ -158,6 +157,16 @@ class AetherSDK implements AetherSDKInterface {
         onObserve: (type, props) => this.observe(type, props ?? {}),
       });
     }
+    // Explicit APIs live for the installation, independently of capture listeners.
+    const onTrack = (name: string, props: Record<string, unknown>) => this.track(name, props);
+    if (modules.featureFlags) {
+      this.featureFlags = new FeatureFlagModule({ onTrack });
+      void this.featureFlags.init({
+        endpoint: config.endpoint ?? DEFAULT_ENDPOINT, apiKey: config.apiKey,
+        cacheScope: this.eventQueue!.storageKey,
+      }).catch(() => { /* retain cached flags */ });
+    }
+    if (modules.funnels) this.funnelModule = new FunnelModule({ onTrack });
     this.initWeb3(config, modules);
     this.updateCapture();
 
@@ -573,7 +582,10 @@ class AetherSDK implements AetherSDKInterface {
     // Clear remote manifest state so a subsequent init() for a different
     // tenant/key starts from defaults rather than the prior manifest's switches.
     this.remoteFeatures = {};
-    this.funnelDefinitions = [];
+    this.featureFlags?.destroy();
+    this.featureFlags = null;
+    this.funnelModule?.destroy();
+    this.funnelModule = null;
     this.flush();
     this.consentModule?.destroy();
     this.web3Module?.destroy();
@@ -997,8 +1009,7 @@ class AetherSDK implements AetherSDKInterface {
 
       // Load funnel definitions from backend
       if (Array.isArray(data.funnelDefinitions)) {
-        this.funnelDefinitions = data.funnelDefinitions;
-        this.funnelModule?.loadDefinitions(this.funnelDefinitions);
+        this.funnelModule?.loadDefinitions(data.funnelDefinitions);
       }
 
       this.log('debug', 'Remote config loaded');
@@ -1177,16 +1188,12 @@ class AetherSDK implements AetherSDKInterface {
     this.commerceDetection?.destroy();
     this.formAnalytics?.destroy();
     this.performanceModule?.destroy();
-    this.featureFlags?.destroy();
     this.heatmapModule?.destroy();
-    this.funnelModule?.destroy();
     this.autoDiscovery = null;
     this.commerceDetection = null;
     this.formAnalytics = null;
     this.performanceModule = null;
-    this.featureFlags = null;
     this.heatmapModule = null;
-    this.funnelModule = null;
     this.spaTrackingTeardown?.();
     this.spaTrackingTeardown = null;
     if (this.journeyVisibilityHandler && typeof document !== 'undefined') {
@@ -1214,22 +1221,10 @@ class AetherSDK implements AetherSDKInterface {
       });
     }
 
-    // Feature flags — cache-only layer
-    if (modules.featureFlags) {
-      this.featureFlags = new FeatureFlagModule({ onTrack: trackFn });
-      const endpoint = config.endpoint ?? DEFAULT_ENDPOINT;
-      this.featureFlags.init({ endpoint, apiKey: config.apiKey }).catch(() => { /* silent */ });
-    }
-
     // Heatmaps — thin coordinate emitter
     if (modules.heatmaps) {
       this.heatmapModule = new HeatmapModule({ onTrack: trackFn });
       this.heatmapModule.start();
-    }
-
-    // Funnels — thin event tagger
-    if (modules.funnels) {
-      this.funnelModule = new FunnelModule({ onTrack: trackFn }, { definitions: this.funnelDefinitions });
     }
 
     // Performance — Web Vitals, Navigation Timing, Long Tasks, Memory

@@ -5,6 +5,7 @@ export interface FeatureFlagConfig {
     endpoint: string;
     apiKey: string;
     refreshIntervalMs?: number;
+    cacheScope?: string;
 }
 export declare class FeatureFlagModule {
     private callbacks;
@@ -28,6 +29,7 @@ export declare class FeatureFlagModule {
     refresh(): Promise<void>;
     /** Stop refresh timer and clean up */
     destroy(): void;
+    private cacheKey;
     private loadCache;
     private persistCache;
 }

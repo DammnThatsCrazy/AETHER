@@ -219,3 +219,24 @@ it('hydrates cached funnel definitions on first grant and regrant', async () => 
   }
   expect(events.filter(e => e.properties.funnelId === 'buy')).toHaveLength(2);
 });
+
+it.each(['off', 'custom', 'safe'] as const)('keeps feature reads independent of %s capture', async autocapture => {
+  const original = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => url.endsWith('/v1/config') ?
+    { ok: true, json: async () => ({ flags: [{ key: 'limit', enabled: true, value: 9 }] }) }
+    : original(url, init));
+  sdk.init({ ...config, autocapture, modules: { ...config.modules, featureFlags: true } });
+  expect(sdk.featureFlag.getValue('missing', 5)).toBe(5);
+  expect(sdk.featureFlag.isEnabled('missing')).toBe(false);
+  await sdk.featureFlag.refresh();
+  expect(sdk.featureFlag.getValue('limit', 5)).toBe(9);
+  expect(events).toEqual([]);
+  sdk.consent.grant(['analytics']);
+  expect(sdk.featureFlag.isEnabled('limit')).toBe(true);
+  sdk.consent.revoke(['analytics']);
+  expect(sdk.featureFlag.getValue('limit', 5)).toBe(9);
+  await sdk.consent.sync();
+  sdk.destroy();
+  sdk.init({ ...config, autocapture, siteId: 'another-install', modules: { featureFlags: true } });
+  expect(sdk.featureFlag.getValue('limit', 5)).toBe(5);
+});

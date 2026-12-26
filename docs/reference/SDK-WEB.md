@@ -11,7 +11,7 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:ed24a516a9d422b044f1f2499fdbc36009905ffc3e37ec0ee81363df754154d3"
+  "packages/sdk/web/src/index.ts": "sha256:1a56a55ae8ee1d3b6a4a33d25e4c9d78eceeb21122b3a38ed3aad37beb472e86"
   "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
@@ -262,8 +262,7 @@ a reload when storage is available. The SDK scopes grants and banner choices by 
 Open tabs refresh shared decisions before sending, including page-hide requests.
 A withdrawal invalidates matching retries even after a new grant. Receipt
 requests use the same custom headers as batch delivery. Manual wallet calls
-remain available with automatic capture off. Funnels load cached definitions
-when deferred capture starts or resumes.
+remain available with automatic capture off. Funnel definitions remain available across capture pauses and resumes.
 An upgrade from unscoped preferences or an identity reset requires fresh choices.
 
 Consent purposes are **registry-derived** — the canonical set of 12 purposes
@@ -436,7 +435,10 @@ aether.ecommerce.trackPurchase({
 
 ## Feature Flags
 
-Feature flags are fetched from the server on `init()` and cached locally.
+With `modules.featureFlags` enabled, the SDK fetches flags on `init()` and caches
+them per installation. Reads, default values and refresh remain available
+while analytics consent is deferred, after withdrawal and with automatic
+capture set to `off` or `custom`.
 
 ```typescript
 // Boolean check

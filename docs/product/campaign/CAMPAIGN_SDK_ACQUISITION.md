@@ -8,7 +8,7 @@ status: experimental
 since_version: 0.1.0
 source_files: [packages/shared/acquisition-evidence.ts, packages/sdk/web/src/types.ts, packages/sdk/web/src/index.ts, packages/sdk/web/src/tracking/traffic-source-tracker.ts]
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:ed24a516a9d422b044f1f2499fdbc36009905ffc3e37ec0ee81363df754154d3"
+  "packages/sdk/web/src/index.ts": "sha256:1a56a55ae8ee1d3b6a4a33d25e4c9d78eceeb21122b3a38ed3aad37beb472e86"
   "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/sdk/web/src/types.ts": "sha256:e786593b2639fab6ff33a1561b88d3b2c511616d3a8e96365fa5f16bda60fbef"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"

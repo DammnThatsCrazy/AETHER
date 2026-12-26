@@ -23,7 +23,6 @@ declare class AetherSDK implements AetherSDKInterface {
     private formAnalytics;
     private featureFlags;
     private heatmapModule;
-    private funnelDefinitions;
     private funnelModule;
     private performanceModule;
     private fingerprintCollector;

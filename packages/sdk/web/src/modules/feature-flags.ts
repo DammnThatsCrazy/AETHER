@@ -14,6 +14,7 @@ export interface FeatureFlagConfig {
   endpoint: string;
   apiKey: string;
   refreshIntervalMs?: number;
+  cacheScope?: string;
 }
 
 interface FlagEntry {
@@ -42,6 +43,7 @@ export class FeatureFlagModule {
     this.loadCache();
     await this.refresh().catch(() => { /* use cache */ });
 
+    if (this.config !== config) return;
     const interval = config.refreshIntervalMs ?? DEFAULT_TTL_MS;
     this.refreshTimer = setInterval(() => {
       this.refresh().catch(() => { /* silent */ });
@@ -77,17 +79,19 @@ export class FeatureFlagModule {
 
   /** Force-refresh flags from backend */
   async refresh(): Promise<void> {
-    if (!this.config) return;
-    const response = await fetch(`${this.config.endpoint}/v1/config`, {
+    const config = this.config;
+    if (!config) return;
+    const response = await fetch(`${config.endpoint}/v1/config`, {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${this.config.apiKey}`,
+        'Authorization': `Bearer ${config.apiKey}`,
         'Content-Type': 'application/json',
       },
     });
     if (!response.ok) throw new Error(`Flag fetch failed: ${response.status}`);
 
     const data = await response.json() as { flags?: FlagEntry[] };
+    if (this.config !== config) return;
     this.flags.clear();
     for (const flag of data.flags ?? []) {
       this.flags.set(flag.key, flag);
@@ -97,6 +101,7 @@ export class FeatureFlagModule {
 
   /** Stop refresh timer and clean up */
   destroy(): void {
+    this.config = null;
     if (this.refreshTimer !== null) {
       clearInterval(this.refreshTimer);
       this.refreshTimer = null;
@@ -104,14 +109,18 @@ export class FeatureFlagModule {
     this.flags.clear();
   }
 
+  private cacheKey(key: string): string {
+    return this.config?.cacheScope ? this.config.cacheScope + ':' + key : key;
+  }
+
   private loadCache(): void {
-    const ttl = storage.get<number>(CACHE_TTL_KEY);
+    const ttl = storage.get<number>(this.cacheKey(CACHE_TTL_KEY));
     if (ttl && ttl < Date.now()) {
-      storage.remove(CACHE_KEY);
-      storage.remove(CACHE_TTL_KEY);
+      storage.remove(this.cacheKey(CACHE_KEY));
+      storage.remove(this.cacheKey(CACHE_TTL_KEY));
       return;
     }
-    const cached = storage.get<FlagEntry[]>(CACHE_KEY);
+    const cached = storage.get<FlagEntry[]>(this.cacheKey(CACHE_KEY));
     if (Array.isArray(cached)) {
       for (const flag of cached) {
         this.flags.set(flag.key, flag);
@@ -122,7 +131,7 @@ export class FeatureFlagModule {
   private persistCache(): void {
     const flags: FlagEntry[] = [];
     this.flags.forEach((f) => flags.push(f));
-    storage.set(CACHE_KEY, flags);
-    storage.set(CACHE_TTL_KEY, Date.now() + DEFAULT_TTL_MS);
+    storage.set(this.cacheKey(CACHE_KEY), flags);
+    storage.set(this.cacheKey(CACHE_TTL_KEY), Date.now() + DEFAULT_TTL_MS);
   }
 }
