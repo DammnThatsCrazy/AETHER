@@ -89,6 +89,39 @@ class ProviderConnectionRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("provider_connections")
 
+    async def discovery_page(
+        self, *, after: str, limit: int, tenant_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read only verified connection metadata. Never load credentials or config."""
+        states = sorted(SYNC_ELIGIBLE_STATES | {ConnectionState.VERIFIED.value})
+        pool = await self._ensure_pool()
+        if pool is None:
+            keys = sorted(
+                key for key, row in self._store.items()
+                if key > after and row.get("state") in states
+                and row.get("connection_id") == key
+                and (tenant_id is None or row.get("tenant_id") == tenant_id)
+            )[:limit]
+            return [
+                {"id": key, "tenant_id": self._store[key].get("tenant_id"),
+                 "provider_identity": self._store[key].get("provider_identity")}
+                for key in keys
+            ]
+        await self._ensure_table()
+        rows = await pool.fetch(
+            """
+            SELECT id, tenant_id, data->>'provider_identity' AS provider_identity
+              FROM provider_connections
+             WHERE id > $1 AND id = data->>'connection_id'
+               AND tenant_id = data->>'tenant_id'
+               AND ($3::text IS NULL OR tenant_id = $3)
+               AND data->>'state' = ANY($4::text[])
+             ORDER BY id LIMIT $2
+            """,
+            after, limit, tenant_id, states,
+        )
+        return [dict(row) for row in rows]
+
     async def list_for_tenant(
         self, tenant_id: str, *, limit: int = 100
     ) -> list[ProviderConnection]:

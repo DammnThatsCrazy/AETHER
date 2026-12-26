@@ -968,6 +968,10 @@ public final class Aether: NSObject {
     private var isInitialized = false
     private var serverConfig: [String: Any] = [:]
     private var consentState: [String] = []
+    private var consentInstall = "consentState"
+    private var consentKey: String { consentInstall + ":" + anonymousId }
+    private var decisions: DeviceDecisions?
+    private var sendingDecision = false // serialQueue only
     private var fingerprintId: String = ""
     private var campaignInfo: EventContext.CampaignInfo?
     /// In-memory mirrors of the persisted first/latest acquisition touches.
@@ -1568,7 +1572,10 @@ public final class Aether: NSObject {
         self.walletVm = defaults.string(forKey: "walletVm") ?? "evm"
         self.walletChainId = defaults.string(forKey: "walletChainId") ?? "unknown"
         self.walletType = defaults.string(forKey: "walletType") ?? "unknown"
-        self.consentState = defaults.stringArray(forKey: "consentState") ?? []
+        let install = [config.endpoint, config.apiKey, config.siteId ?? ""].joined(separator: "\0")
+        consentInstall = "consentState:" + DeviceFingerprint.sha256(install)
+        decisions = DeviceDecisions(defaults: defaults, key: consentInstall + ":decisions")
+        self.consentState = defaults.stringArray(forKey: consentKey) ?? []
         self.userId = defaults.string(forKey: "userId")
         self.firstTouchEvidence = loadPersistedEvidence(forKey: Aether.firstTouchDefaultsKey)
         self.latestTouchEvidence = loadPersistedEvidence(forKey: Aether.latestTouchDefaultsKey)
@@ -1977,6 +1984,7 @@ public final class Aether: NSObject {
         walletType = "unknown"
         email = nil
         traits = [:]
+        defaults.removeObject(forKey: consentKey)
         consentState = []
         anonymousId = UUID().uuidString
         // The integrity token is bound to the install id; a new id re-attests.
@@ -1994,7 +2002,6 @@ public final class Aether: NSObject {
         defaults.removeObject(forKey: "walletVm")
         defaults.removeObject(forKey: "walletChainId")
         defaults.removeObject(forKey: "walletType")
-        defaults.removeObject(forKey: "consentState")
         defaults.removeObject(forKey: Aether.firstTouchDefaultsKey)
         defaults.removeObject(forKey: Aether.latestTouchDefaultsKey)
         defaults.set(anonymousId, forKey: "anonymousId")
@@ -2082,11 +2089,12 @@ public final class Aether: NSObject {
         }
     }
 
-    private func requeueBatch(_ batch: [AetherEvent]) {
+    private func requeueBatch(_ batch: [AetherEvent], before: [String: Int]) {
         serialQueue.async { [weak self] in
             guard let self = self else { return }
+            let retained = self.filterByConsent(batch, durable: false, before: before)
             self.eventQueue = Array(
-                (batch + self.eventQueue).prefix(Aether.maxQueueSize)
+                (retained + self.eventQueue).prefix(Aether.maxQueueSize)
             )
             self.persistQueueLocked()
         }
@@ -2896,11 +2904,15 @@ public final class Aether: NSObject {
     ]
 
     public func grantConsent(categories: [String]) {
-        consentState = Array(Set(consentState + categories))
-        defaults.set(consentState, forKey: "consentState")
+        let purposes = categories.filter { Self.canonicalConsentPurposes.contains($0) }
+        guard !purposes.isEmpty else { return }
+        consentState = Array(Set(consentState + purposes))
+        defaults.set(consentState, forKey: consentKey)
+        decisions?.record(anonymousId: anonymousId, purposes: purposes, granted: true)
+        flush()
         enqueueEvent(type: .consent, properties: [
             "action": AnyCodable("grant"),
-            "categories": AnyCodable(categories)
+            "categories": AnyCodable(purposes)
         ])
         // Start health agent when analytics consent is granted in GDPR mode (post-init opt-in flow)
         if config?.privacy.gdprMode == true && categories.contains("analytics") {
@@ -2920,11 +2932,26 @@ public final class Aether: NSObject {
     }
 
     public func revokeConsent(categories: [String]) {
-        consentState = consentState.filter { !categories.contains($0) }
-        defaults.set(consentState, forKey: "consentState")
+        let purposes = categories.filter { Self.canonicalConsentPurposes.contains($0) }
+        guard !purposes.isEmpty else { return }
+        consentState = consentState.filter { !purposes.contains($0) }
+        defaults.set(consentState, forKey: consentKey)
+        decisions?.record(anonymousId: anonymousId, purposes: purposes, granted: false)
+        let remaining = Set(consentState)
+        serialQueue.async { [weak self] in
+            guard let self else { return }
+            // Use the withdrawal snapshot even if the caller has already granted again.
+            let count = self.eventQueue.count
+            self.eventQueue.removeAll { event in
+                !Self.allowedByConsent(event.type, captured: event.context.consent, grants: remaining)
+            }
+            self.pendingConsentDrops += count - self.eventQueue.count
+            self.persistQueueLocked()
+            self.sendBatch()
+        }
         enqueueEvent(type: .consent, properties: [
             "action": AnyCodable("revoke"),
-            "categories": AnyCodable(categories)
+            "categories": AnyCodable(purposes)
         ])
     }
 
@@ -3152,9 +3179,8 @@ public final class Aether: NSObject {
             log("Dropping non-canonical event type: \(type.rawValue). Use track(_:properties:) for custom events.")
             return
         }
-        let gdprMode = config?.privacy.gdprMode ?? false
         let multiple = Self.multiPurposeEvents[type]
-        if type != .consent && (gdprMode || multiple != nil),
+        if type != .consent,
            let missing = (multiple ?? [purpose]).first(where: { !consentState.contains($0) }) {
             log("Dropping \(type.rawValue) before enqueue because \(missing) consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
@@ -3223,11 +3249,26 @@ public final class Aether: NSObject {
     }
 
     // Recheck restored events and retries after a consent change.
-    private func filterMultiPurpose(_ events: [AetherEvent], durable: Bool) -> [AetherEvent] {
+    static func allowedByConsent(
+        _ type: AetherEventType, captured: [String: Bool]?, grants: Set<String>,
+        before: [String: Int] = [:], current: [String: Int] = [:]
+    ) -> Bool {
+        if type == .consent { return true }
+        guard let purpose = eventConsentPurpose[type] else { return false }
+        return (multiPurposeEvents[type] ?? [purpose]).allSatisfy {
+            grants.contains($0) && captured?[$0] == true && before[$0] == current[$0]
+        }
+    }
+
+    private func filterByConsent(
+        _ events: [AetherEvent], durable: Bool, before: [String: Int]
+    ) -> [AetherEvent] {
         let grants = Set(consentState)
+        let current = decisions?.withdrawals ?? [:]
         let denied = events.filter { event in
-            guard let required = Self.multiPurposeEvents[event.type] else { return false }
-            return !required.allSatisfy { grants.contains($0) }
+            if event.type != .consent && event.anonymousId != anonymousId { return true }
+            return !Self.allowedByConsent(event.type, captured: event.context.consent, grants: grants,
+                                          before: before, current: current)
         }
         guard !denied.isEmpty else { return events }
         if durable { acknowledge(denied) }
@@ -3238,7 +3279,30 @@ public final class Aether: NSObject {
     }
 
     private func sendBatch() {
-        guard !eventQueue.isEmpty, let config = config else { return }
+        guard let config = config, !sendingDecision else { return }
+        if let decisions, let choice = decisions.first {
+            guard let url = URL(string: "\(config.endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/v1/consent/records") else { return }
+            var request = URLRequest(url: url, timeoutInterval: 10)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
+            request.setAetherSite(config.siteId)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = choice
+            sendingDecision = true
+            URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+                guard let self else { return }
+                self.serialQueue.async {
+                    self.sendingDecision = false
+                    guard error == nil, let data, let http = response as? HTTPURLResponse,
+                          (200...299).contains(http.statusCode), http.url == url,
+                          decisions.acknowledge(choice, response: data) else { return }
+                    self.sendBatch()
+                }
+            }.resume()
+            return
+        }
+        guard !eventQueue.isEmpty else { return }
+        let before = decisions?.withdrawals ?? [:]
 
         if encryptedDurableQueueEnabled() {
             // Durable ack mode (WS-C row 12): events stay queued until the
@@ -3246,7 +3310,7 @@ public final class Aether: NSObject {
             sendDurableAckBatch(
                 batch: Array(eventQueue.prefix(config.batchSize)),
                 config: config,
-                retryCount: 0
+                retryCount: 0, before: before
             )
             return
         }
@@ -3255,7 +3319,7 @@ public final class Aether: NSObject {
         eventQueue.removeFirst(min(batch.count, eventQueue.count))
         persistQueueLocked()
 
-        sendBatchWithRetry(batch: batch, config: config, retryCount: 0)
+        sendBatchWithRetry(batch: batch, config: config, retryCount: 0, before: before)
     }
 
     /// Durable ack-mode batch sender. Unlike the legacy delete-before-ack path,
@@ -3266,8 +3330,8 @@ public final class Aether: NSObject {
     /// rejected (the server will not accept them on retry). Because the request
     /// is idempotent server-side (per-event id), overlapping flushes/retries
     /// cannot create duplicate durable facts.
-    private func sendDurableAckBatch(batch events: [AetherEvent], config: AetherConfig, retryCount: Int) {
-        let batch = filterMultiPurpose(events, durable: true)
+    private func sendDurableAckBatch(batch events: [AetherEvent], config: AetherConfig, retryCount: Int, before: [String: Int]) {
+        let batch = filterByConsent(events, durable: true, before: before)
         guard !batch.isEmpty else { return }
         let maxRetries = 3
         guard let url = URL(string: "\(config.endpoint)\(sdkBatchPath)") else { return }
@@ -3298,7 +3362,7 @@ public final class Aether: NSObject {
                     let retryAfter = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
                         .flatMap { Double($0) } ?? min(pow(2.0, Double(retryCount)), 30.0)
                     DispatchQueue.global().asyncAfter(deadline: .now() + retryAfter) {
-                        self.sendDurableAckBatch(batch: batch, config: config, retryCount: retryCount + 1)
+                        self.sendDurableAckBatch(batch: batch, config: config, retryCount: retryCount + 1, before: before)
                     }
                 } else {
                     self.log("Durable batch retained after \(maxRetries) retries (status \(statusCode))")
@@ -3312,8 +3376,8 @@ public final class Aether: NSObject {
         }.resume()
     }
 
-    private func sendBatchWithRetry(batch events: [AetherEvent], config: AetherConfig, retryCount: Int) {
-        let batch = filterMultiPurpose(events, durable: false)
+    private func sendBatchWithRetry(batch events: [AetherEvent], config: AetherConfig, retryCount: Int, before: [String: Int]) {
+        let batch = filterByConsent(events, durable: false, before: before)
         guard !batch.isEmpty else { return }
         let maxRetries = 3
         guard let url = URL(string: "\(config.endpoint)\(sdkBatchPath)") else { return }
@@ -3339,20 +3403,20 @@ public final class Aether: NSObject {
                 if retryCount < maxRetries {
                     let delay = min(pow(2.0, Double(retryCount)), 30.0)
                     DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
-                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1)
+                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1, before: before)
                     }
                 } else {
-                    self.requeueBatch(batch)
+                    self.requeueBatch(batch, before: before)
                 }
             } else if statusCode == 429 {
                 let retryAfter = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
                     .flatMap { Double($0) } ?? 5.0
                 if retryCount < maxRetries {
                     DispatchQueue.global().asyncAfter(deadline: .now() + retryAfter) {
-                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1)
+                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1, before: before)
                     }
                 } else {
-                    self.requeueBatch(batch)
+                    self.requeueBatch(batch, before: before)
                     self.log("Batch retained after \(maxRetries) retries (rate limited)")
                 }
             } else if statusCode >= 500 || statusCode == 408 || statusCode == 425 {
@@ -3362,10 +3426,10 @@ public final class Aether: NSObject {
                 if retryCount < maxRetries {
                     let delay = min(pow(2.0, Double(retryCount)), 30.0)
                     DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
-                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1)
+                        self.sendBatchWithRetry(batch: batch, config: config, retryCount: retryCount + 1, before: before)
                     }
                 } else {
-                    self.requeueBatch(batch)
+                    self.requeueBatch(batch, before: before)
                     self.log("Batch retained after \(maxRetries) retries (retryable error \(statusCode))")
                 }
             } else if statusCode >= 400 {

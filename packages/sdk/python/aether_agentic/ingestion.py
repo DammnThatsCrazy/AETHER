@@ -1,13 +1,4 @@
-"""Aether Agentic Python SDK — ingestion batch-health parsing (Truth Kernel §2.8).
-
-The Python SDK is an observation-envelope builder rather than a batching HTTP
-client, so it does not maintain a local queue. It can, however, parse the
-per-batch health counters returned by ``POST /v1/batch`` (the backend
-BatchResponse, mirrored in ``packages/shared/ingestion-contract.ts``) into a
-uniform :class:`BatchHealth`, matching the ``accepted`` / ``duplicate`` /
-``rejected`` / ``dropped_by_consent`` / ``queue_depth`` shape surfaced by the
-web, server, and native SDKs.
-"""
+"""Batch-health parsing for the canonical Python ingestion client."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -53,8 +44,7 @@ def parse_batch_health(
 
     The backend BatchResponse uses ``accepted`` / ``duplicates`` / ``rejected``;
     the singular ``duplicate`` is also accepted. Missing counters default to 0.
-    ``dropped_by_consent`` and ``queue_depth`` are passed through from the caller
-    (the Python SDK does not consent-gate or queue locally).
+    ``dropped_by_consent`` and ``queue_depth`` are passed through from the caller.
     """
     body: Mapping[str, Any] = response if isinstance(response, Mapping) else {}
     accepted = _as_int(body.get("accepted")) or 0

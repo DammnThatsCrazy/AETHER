@@ -305,9 +305,12 @@ object Aether : DefaultLifecycleObserver {
     private var eventSequence = 0
     private var isInitialized = false
     private var serverConfig: JSONObject = JSONObject()
+    private var consentInstall = "consentState"
+    private val consentKey get() = "$consentInstall:$anonymousId"
+    private var decisions: DeviceDecisions? = null
     private val consentState = ConsentGrants { grants ->
         // SharedPreferences removes the key when passed null on reset.
-        prefs?.edit()?.putStringSet("consentState", grants)?.apply()
+        prefs?.edit()?.putStringSet(consentKey, grants)?.apply()
     }
     private var fingerprintId: String = ""
     private var campaignContext: JSONObject? = null
@@ -869,7 +872,14 @@ object Aether : DefaultLifecycleObserver {
         this.walletVm = prefs?.getString("walletVm", "evm") ?: "evm"
         this.walletChainId = prefs?.getString("walletChainId", "unknown") ?: "unknown"
         this.walletType = prefs?.getString("walletType", "unknown") ?: "unknown"
-        consentState.restore { prefs?.getStringSet("consentState", emptySet()) }
+        val install = JSONArray(listOf(config.endpoint, config.apiKey, config.siteId)).toString()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(install.toByteArray())
+        consentInstall = "consentState:" + digest.joinToString("") { "%02x".format(it) }
+        val queueKey = "$consentInstall:decisions"
+        decisions = DeviceDecisions(prefs?.getString(queueKey, null)) { pending ->
+            prefs?.edit()?.putString(queueKey, pending)?.apply()
+        }
+        consentState.restore { prefs?.getStringSet(consentKey, emptySet()) }
         this.sessionId = UUID.randomUUID().toString()
         this.eventSequence = 0
 
@@ -1368,8 +1378,8 @@ object Aether : DefaultLifecycleObserver {
     }
 
     @Synchronized
-    private fun requeueBatch(batch: List<JSONObject>) {
-        val retained = (batch + eventQueue.toList()).take(MAX_QUEUE_SIZE)
+    private fun requeueBatch(batch: List<JSONObject>, before: Map<String, Int>) {
+        val retained = (filterByConsent(batch, false, before) + eventQueue.toList()).take(MAX_QUEUE_SIZE)
         eventQueue.clear()
         retained.forEach { eventQueue.add(it) }
         persistQueue()
@@ -1939,8 +1949,14 @@ object Aether : DefaultLifecycleObserver {
     )
 
     fun grantConsent(categories: List<String>) {
-        consentState.grant(categories)
-        enqueueEvent("consent", mapOf("action" to "grant", "categories" to categories))
+        val purposes = categories.distinct().filter { it in canonicalConsentPurposes }
+        if (purposes.isEmpty()) return
+        synchronized(consentState) {
+            consentState.grant(purposes)
+            decisions?.record(anonymousId, purposes, granted = true)
+        }
+        flush()
+        enqueueEvent("consent", mapOf("action" to "grant", "categories" to purposes))
         // Start health agent when analytics consent is granted in GDPR mode (post-init opt-in flow)
         if (config?.privacy?.gdprMode == true && "analytics" in categories) {
             healthAgent?.start()
@@ -1958,8 +1974,15 @@ object Aether : DefaultLifecycleObserver {
     }
 
     fun revokeConsent(categories: List<String>) {
-        consentState.revoke(categories)
-        enqueueEvent("consent", mapOf("action" to "revoke", "categories" to categories))
+        val purposes = categories.distinct().filter { it in canonicalConsentPurposes }
+        if (purposes.isEmpty()) return
+        synchronized(consentState) {
+            consentState.revoke(purposes)
+            decisions?.record(anonymousId, purposes, granted = false)
+            filterByConsent(eventQueue.toList(), true, consentState.withdrawals)
+        }
+        flush()
+        enqueueEvent("consent", mapOf("action" to "revoke", "categories" to purposes))
     }
 
     fun getConsentState(): List<String> = consentState.snapshot.toList()
@@ -1987,26 +2010,30 @@ object Aether : DefaultLifecycleObserver {
     suspend fun recordConsentReceipt(input: CanonicalConsentReceiptInput): CanonicalConsentReceipt {
         val cfg = config ?: throw IllegalStateException("Aether SDK is not initialized")
         val receipt = buildCanonicalConsentReceipt(input)
-        withContext(Dispatchers.IO) {
-            val connection = URL("${cfg.endpoint.trimEnd('/')}/v1/consent/records")
-                .openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Authorization", "Bearer ${cfg.apiKey}")
-                connection.setAetherSite(cfg.siteId)
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use {
-                    it.write(consentReceiptRequestJson(receipt).toString().toByteArray(Charsets.UTF_8))
-                }
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("Consent receipt request failed (${connection.responseCode})")
-                }
-            } finally {
-                connection.disconnect()
-            }
-        }
+        withContext(Dispatchers.IO) { postReceipt(cfg, consentReceiptRequestJson(receipt)) }
         return receipt
+    }
+
+    private fun postReceipt(cfg: AetherConfig, body: JSONObject): String {
+        val connection = URL("${cfg.endpoint.trimEnd('/')}/v1/consent/records")
+            .openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer ${cfg.apiKey}")
+            connection.setAetherSite(cfg.siteId)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Consent receipt request failed (${connection.responseCode})")
+            }
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     // =========================================================================
@@ -2219,10 +2246,9 @@ object Aether : DefaultLifecycleObserver {
         }
         val purpose = EVENT_CONSENT_PURPOSE.getValue(type)
         val multiple = MULTI_PURPOSE_EVENTS[type]
-        val gdprMode = config?.privacy?.gdprMode ?: false
         val grants = consentState.snapshot
         val missing = (multiple ?: listOf(purpose)).firstOrNull { it !in grants }
-        if (type != "consent" && (gdprMode || multiple != null) && missing != null) {
+        if (type != "consent" && missing != null) {
             log("Dropping $type before enqueue because $missing consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
             // surfaced as the BatchHealth.droppedByConsent counter (§2.8).
@@ -2287,11 +2313,27 @@ object Aether : DefaultLifecycleObserver {
     }
 
     // Recheck restored events and retries after a consent change.
-    private fun filterMultiPurpose(events: List<JSONObject>, durable: Boolean): List<JSONObject> {
+    internal fun allowedByConsent(
+        event: JSONObject, device: String, grants: Set<String>,
+        before: Map<String, Int>, current: Map<String, Int>,
+    ): Boolean {
+        val type = event.optString("type")
+        if (type == "consent") return true
+        if (event.optString("anonymousId") != device) return false
+        val purpose = EVENT_CONSENT_PURPOSE[type] ?: return false
+        val captured = event.optJSONObject("context")?.optJSONObject("consent") ?: return false
+        return (MULTI_PURPOSE_EVENTS[type] ?: listOf(purpose)).all {
+            it in grants && captured.opt(it) == true && before[it] == current[it]
+        }
+    }
+
+    private fun filterByConsent(
+        events: List<JSONObject>, durable: Boolean, before: Map<String, Int>,
+    ): List<JSONObject> {
         val grants = consentState.snapshot
+        val current = consentState.withdrawals
         val (allowed, denied) = events.partition {
-            val required = MULTI_PURPOSE_EVENTS[it.optString("type")]
-            required == null || grants.containsAll(required)
+            allowedByConsent(it, anonymousId, grants, before, current)
         }
         if (denied.isNotEmpty()) {
             if (durable) acknowledge(denied)
@@ -2303,14 +2345,23 @@ object Aether : DefaultLifecycleObserver {
 
     private suspend fun sendBatch() = withContext(Dispatchers.IO) {
         val cfg = config ?: return@withContext
+        try {
+            if (decisions?.sync { JSONObject(postReceipt(cfg, it)) } == false) return@withContext
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            log("Consent receipt pending, retrying on next flush")
+            return@withContext
+        }
         if (eventQueue.isEmpty()) return@withContext
+        val before = consentState.withdrawals
 
         if (encryptedDurableQueueEnabled()) {
             // Durable ack mode (WS-C row 12): events stay queued until the
             // server acknowledges the batch (2xx) — never delete-before-ack.
             val durableBatch = eventQueue.toList().take(minOf(cfg.batchSize, eventQueue.size))
             if (durableBatch.isEmpty()) return@withContext
-            sendBatchDurableAck(durableBatch, cfg, retryCount = 0)
+            sendBatchDurableAck(durableBatch, cfg, retryCount = 0, before = before)
             return@withContext
         }
 
@@ -2321,7 +2372,7 @@ object Aether : DefaultLifecycleObserver {
         if (batch.isEmpty()) return@withContext
         persistQueue()
 
-        sendBatchWithRetry(batch, cfg, retryCount = 0)
+        sendBatchWithRetry(batch, cfg, retryCount = 0, before = before)
     }
 
     /** Build the stable /v1/batch wire envelope used by both queue send modes. */
@@ -2344,8 +2395,9 @@ object Aether : DefaultLifecycleObserver {
         events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
+        before: Map<String, Int>,
     ): Unit = withContext(Dispatchers.IO) {
-        val batch = filterMultiPurpose(events, durable = true)
+        val batch = filterByConsent(events, true, before)
         if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
@@ -2382,7 +2434,7 @@ object Aether : DefaultLifecycleObserver {
                     if (retryCount < maxRetries) {
                         healthAgent?.recordRetry()
                         delay(retryAfterSec * 1000)
-                        sendBatchDurableAck(batch, cfg, retryCount + 1)
+                        sendBatchDurableAck(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
                         log("Durable batch retained after $maxRetries retries (rate limited)")
@@ -2393,7 +2445,7 @@ object Aether : DefaultLifecycleObserver {
                         healthAgent?.recordRetry()
                         val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                         delay(backoff)
-                        sendBatchDurableAck(batch, cfg, retryCount + 1)
+                        sendBatchDurableAck(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
                         log("Durable batch retained after $maxRetries retries (retryable error $responseCode)")
@@ -2412,7 +2464,7 @@ object Aether : DefaultLifecycleObserver {
                 healthAgent?.recordRetry()
                 val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                 delay(backoff)
-                sendBatchDurableAck(batch, cfg, retryCount + 1)
+                sendBatchDurableAck(batch, cfg, retryCount + 1, before)
             } else {
                 healthAgent?.recordBatchAttempt(false, 0.0)
                 // Retained (never removed) for a later flush cycle.
@@ -2425,8 +2477,9 @@ object Aether : DefaultLifecycleObserver {
         events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
+        before: Map<String, Int>,
     ): Unit = withContext(Dispatchers.IO) {
-        val batch = filterMultiPurpose(events, durable = false)
+        val batch = filterByConsent(events, false, before)
         if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
@@ -2465,10 +2518,10 @@ object Aether : DefaultLifecycleObserver {
                     if (retryCount < maxRetries) {
                         healthAgent?.recordRetry()
                         delay(retryAfterSec * 1000)
-                        sendBatchWithRetry(batch, cfg, retryCount + 1)
+                        sendBatchWithRetry(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
-                        requeueBatch(batch)
+                        requeueBatch(batch, before)
                         log("Batch retained after $maxRetries retries (rate limited)")
                     }
                 }
@@ -2478,10 +2531,10 @@ object Aether : DefaultLifecycleObserver {
                         healthAgent?.recordRetry()
                         val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                         delay(backoff)
-                        sendBatchWithRetry(batch, cfg, retryCount + 1)
+                        sendBatchWithRetry(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
-                        requeueBatch(batch)
+                        requeueBatch(batch, before)
                         log("Batch retained after $maxRetries retries (retryable error $responseCode)")
                     }
                 }
@@ -2498,12 +2551,12 @@ object Aether : DefaultLifecycleObserver {
                 healthAgent?.recordRetry()
                 val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                 delay(backoff)
-                sendBatchWithRetry(batch, cfg, retryCount + 1)
+                sendBatchWithRetry(batch, cfg, retryCount + 1, before)
             } else {
                 healthAgent?.recordBatchAttempt(false, 0.0)
                 healthAgent?.recordDroppedEvents(batch.size)
                 // Permanent transport failure — retain for a later flush cycle.
-                requeueBatch(batch)
+                requeueBatch(batch, before)
             }
         }
     }

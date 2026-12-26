@@ -58,7 +58,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
-  "services/api/connectors/provider_runtime/": "sha256:0cd69722a1f34689497518e242428dc19df463458627ab30a0e5cc11d5aa982c"
+  "services/api/connectors/provider_runtime/": "sha256:abc296c96822a0e3a8a1c077520c861842858f444c284b464d638454be2b0926"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -146,7 +146,9 @@ All extraction mesh keys use prefix `aether:exbudget:`:
    onboarding. Wait one scheduler
    cycle (default 300 seconds) and call `GET /v1/integrations/connectors/discovery/detections`
    with that tenant's credentials. For Stripe, expect separate pull and webhook
-   detections. A connector without a manifest should show `manifest_required`.
+   detections. Expect `manifested` and one new draft from
+   `GET /v1/integrations/connectors/manifests` for a previously unseen connector.
+   Confirm the draft has no approved purposes, allowed fields or installation grant.
 3. Repeat after another cycle. Check that rows are unique by tenant, connector
    and capability. Confirm another tenant cannot see those detections. Verify
    that no credentials, approvals or subject receipts appeared.

@@ -5,6 +5,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@olympuslabs/aether-shared/consent',
+        replacement: fileURLToPath(new URL('../../shared/consent.ts', import.meta.url)),
+      },
+      {
         find: /^@olympuslabs\/aether-web$/,
         replacement: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
       },

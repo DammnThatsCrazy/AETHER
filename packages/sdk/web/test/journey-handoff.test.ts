@@ -9,6 +9,9 @@ function installFetch(responder: (url: string, body: any) => { ok: boolean; json
   const calls: Call[] = [];
   const batches: Array<{ type: string; properties?: Record<string, unknown> }> = [];
   globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith('/v1/consent/records')) {
+      return { ok: true, json: async () => ({ data: { authoritative_receipt_ids: ['receipt'] } }) } as Response;
+    }
     const u = String(url);
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     if (body && Array.isArray(body.batch)) {

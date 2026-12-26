@@ -6,6 +6,11 @@ internal class ConsentGrants(private val persist: (Set<String>?) -> Unit) {
     var snapshot: Set<String> = emptySet()
         private set
 
+    // Keep a bounded counter per purpose so regrant cannot revive a retry.
+    @Volatile
+    var withdrawals: Map<String, Int> = emptyMap()
+        private set
+
     @Synchronized
     fun restore(load: () -> Set<String>?) {
         snapshot = load().orEmpty().toSet()
@@ -20,6 +25,7 @@ internal class ConsentGrants(private val persist: (Set<String>?) -> Unit) {
 
     @Synchronized
     fun revoke(categories: List<String>) {
+        withdrawals = withdrawals + categories.associateWith { (withdrawals[it] ?: 0) + 1 }
         snapshot = snapshot - categories.toSet()
         persist(snapshot)
     }

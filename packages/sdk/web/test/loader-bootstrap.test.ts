@@ -57,6 +57,7 @@ describe('one-tag bootstrap', () => {
       expect.objectContaining({
         apiKey: 'pk_live_abc',
         siteId: 'site_1',
+        consentMode: 'deferred', autocapture: 'safe',
         endpoint: 'https://api.olympuslabsml.com',
       }),
     );

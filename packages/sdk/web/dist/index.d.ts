@@ -12,6 +12,7 @@ declare class AetherSDK implements AetherSDKInterface {
     private sessionManager;
     private identityManager;
     private autoDiscovery;
+    private captureActive;
     private commerceDetection;
     private consentModule;
     private web3Module;
@@ -167,8 +168,11 @@ declare class AetherSDK implements AetherSDKInterface {
     private isRemotelyDisabled;
     /** Fetch configuration from backend (feature flags, funnel definitions, etc.) */
     private fetchConfig;
+    private consentScope;
     private initCore;
     private initWeb3;
+    private updateCapture;
+    private stopCapture;
     private initWeb2;
     private initAnalytics;
     /**

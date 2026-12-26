@@ -48,8 +48,8 @@ source_hashes:
   "services/api/actions/": "sha256:8a0c88f55d6db0054b608a89987d5c978c7c8f0cdfdfa2bc5d451a10204b3861"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
-  "services/api/connectors/": "sha256:d2af31022997ed085956298b88500e988a5710c06925290e16ad0edff8fd5b03"
-  "services/api/governance/": "sha256:3b064db3e6277061dcb7a61c53eedcb7b26e4c385e070864dfc264a18b1ef738"
+  "services/api/connectors/": "sha256:e017ac1f9015c987ddd1f596fe7c574163dfa3d03e9b7de60c1fee00d5a32a02"
+  "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
   "services/api/ingestion/": "sha256:5b07c8b5fbbbe548b0b8abb88f993421cd13c435f7e3516c7401a3ef908e90af"
@@ -504,8 +504,8 @@ A publishable key reaches `POST /v1/batch`, `/v1/track`, `/v1/ingest*`,
 `GET /v1/config/sdk/manifest` (its only read, and nothing else under
 `/v1/config`), the two journey-handoff POSTs, the two device-integrity POSTs
 (`/sdk/device-integrity/challenge` and `/verify`), the visitor's consent
-receipt for its own device (`POST /v1/consent/records`, which every SDK's
-`recordReceipt` sends; see below),
+receipt for its own device (`POST /v1/consent/records` for explicit SDK
+choices or a canonical receipt),
 and three native SDK POSTs:
 `/v1/diagnostics/sdk/heartbeat`, `/v1/attribution/deferred/resolve` and
 `/v1/attribution/apple-ads/resolve`. Every request except the manifest read
@@ -911,6 +911,15 @@ worker (supervised, **gated off by default** via
 **Response 200**: `{ "verified": <int>, "verification_failures": <int>, "failing_tenants": [...] }` (aggregate) or a single-tenant `ChainVerifierResult` (`verified`, `rows_scanned`, `chains_verified`, `broken_record_ids`, `break_location`).
 
 ---
+
+## Integration policy recommendations
+
+With V2 consent and discovery enabled, the maintenance scan and
+`POST /v1/integrations/connectors/discovery/scan` create tenant-scoped draft
+policies for recognized connectors. Only catalog identities for the ingestion
+connector qualify for provider-based discovery. Use `GET /v1/integrations/connectors/manifests`
+to review recommendations. Scans preserve existing policies. Approval requires a
+separate admin action and processing still requires all applicable subject grants.
 
 ## Consent Policy Decisions and Data-Boundary Fences
 

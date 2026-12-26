@@ -25,6 +25,23 @@ export class IdentityManager {
     return this.identity.anonymousId;
   }
 
+  /** Use the same device a reload would restore, even in a tab opened before the first choice. */
+  reconcileConsentDevice(remember: boolean): boolean {
+    const restored = this.storedDeviceId();
+    if (!restored) {
+      if (remember) storage.set(ANON_ID_KEY, this.identity.anonymousId);
+      return false;
+    }
+    if (restored === this.identity.anonymousId) return false;
+    this.identity = this.createFreshIdentity(restored);
+    return true;
+  }
+
+  private storedDeviceId(): string | undefined {
+    return storage.get<Identity>(IDENTITY_KEY)?.anonymousId ||
+      cookies.get(ANON_COOKIE) || storage.get<string>(ANON_ID_KEY) || undefined;
+  }
+
   getUserId(): string | undefined {
     return this.identity.userId;
   }
@@ -191,10 +208,7 @@ export class IdentityManager {
       return stored;
     }
 
-    const cookieAnonId = cookies.get(ANON_COOKIE);
-    const storedAnonId = storage.get<string>(ANON_ID_KEY);
-    const anonymousId = cookieAnonId || storedAnonId || generateId();
-    return this.createFreshIdentity(anonymousId);
+    return this.createFreshIdentity(this.storedDeviceId());
   }
 
   private createFreshIdentity(anonymousId?: string): Identity {

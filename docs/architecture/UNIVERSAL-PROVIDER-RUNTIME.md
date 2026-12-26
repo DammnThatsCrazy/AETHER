@@ -29,7 +29,7 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
-  "services/api/connectors/provider_runtime/": "sha256:0cd69722a1f34689497518e242428dc19df463458627ab30a0e5cc11d5aa982c"
+  "services/api/connectors/provider_runtime/": "sha256:abc296c96822a0e3a8a1c077520c861842858f444c284b464d638454be2b0926"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
@@ -193,6 +193,13 @@ services/api/
 ```
 
 ## Data flow
+
+### Consent policy discovery
+
+Discovery pages over verified and sync-eligible connections using only the
+connection ID, tenant and catalog identity. Matching connector policies yield
+a draft for tenant review. This read has no effect on lifecycle state or the
+provider sync schedule.
 
 ### Raw-before-canonical pipeline
 

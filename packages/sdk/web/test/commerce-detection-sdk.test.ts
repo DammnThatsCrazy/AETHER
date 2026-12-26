@@ -14,6 +14,9 @@ import { SDK_SIGNAL_SCHEMA_VERSION } from '@olympuslabs/aether-shared/commerce-b
 function installFetchCapture() {
   const sent: any[] = [];
   const fetchMock = vi.fn(async (_url: string, init?: any) => {
+    if (String(_url).endsWith('/v1/consent/records')) {
+      return { ok: true, json: async () => ({ data: { authoritative_receipt_ids: ['receipt'] } }) } as Response;
+    }
     if (init?.body) {
       try {
         const parsed = JSON.parse(init.body);

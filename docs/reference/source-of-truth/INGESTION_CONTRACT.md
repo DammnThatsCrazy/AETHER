@@ -22,7 +22,10 @@ source_files:
 ---
 # Ingestion Contract
 
-One public SDK ingestion path. All four SDKs use it.
+All first-party SDKs use one public ingestion path. Python's
+`aether_agentic.IngestionClient` sends batches with stable event IDs, registry
+purpose checks and server-side surface metadata. Its receipt requests go to
+`/v1/consent/records` before event delivery.
 
 ## Endpoint
 

@@ -122,6 +122,7 @@ export class Web3Module {
   private icpTracker: ICPTracker | null = null;
 
   // Wallet change listeners
+  private connected = new Map<string, ConnectedWallet>();
   private walletChangeListeners: ((wallets: ConnectedWallet[]) => void)[] = [];
 
   constructor(callbacks: Web3Callbacks, config?: Web3ModuleConfig) {
@@ -133,7 +134,7 @@ export class Web3Module {
   // INITIALIZATION
   // =========================================================================
 
-  init(): void {
+  init(automatic = true): void {
     const cfg = this.config;
 
     const trackerCallbacks = {
@@ -151,7 +152,7 @@ export class Web3Module {
         domainResolution: cfg.domainResolution,
         networkContext: cfg.networkContext,
       });
-      this.evmProvider.init();
+      if (automatic) this.evmProvider.init();
       this.evmTracker = new EVMTracker(trackerCallbacks);
     }
 
@@ -161,7 +162,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('svm', action, data),
         onTransaction: (sig, data) => this.handleTransaction('svm', sig, data),
       });
-      this.svmProvider.init();
+      if (automatic) this.svmProvider.init();
       this.svmTracker = new SVMTracker(trackerCallbacks);
     }
 
@@ -171,7 +172,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('bitcoin', action, data),
         onTransaction: (txid, data) => this.handleTransaction('bitcoin', txid, data),
       });
-      this.btcProvider.init();
+      if (automatic) this.btcProvider.init();
       this.btcTracker = new BTCTracker(trackerCallbacks);
     }
 
@@ -181,7 +182,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('movevm', action, data),
         onTransaction: (digest, data) => this.handleTransaction('movevm', digest, data),
       });
-      this.moveProvider.init();
+      if (automatic) this.moveProvider.init();
       this.moveTracker = new MoveTracker(trackerCallbacks);
     }
 
@@ -191,7 +192,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('near', action, data),
         onTransaction: (hash, data) => this.handleTransaction('near', hash, data),
       });
-      this.nearProvider.init();
+      if (automatic) this.nearProvider.init();
       this.nearTracker = new NEARTracker(trackerCallbacks);
     }
 
@@ -201,7 +202,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('tvm', action, data),
         onTransaction: (txid, data) => this.handleTransaction('tvm', txid, data),
       });
-      this.tronProvider.init();
+      if (automatic) this.tronProvider.init();
       this.tronTracker = new TronTracker(trackerCallbacks);
     }
 
@@ -211,7 +212,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('cosmos', action, data),
         onTransaction: (hash, data) => this.handleTransaction('cosmos', hash, data),
       }, { supportedChains: cfg.cosmosChains });
-      this.cosmosProvider.init();
+      if (automatic) this.cosmosProvider.init();
       this.cosmosTracker = new CosmosTracker(trackerCallbacks);
     }
 
@@ -221,7 +222,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('aptos', action, data),
         onTransaction: (hash, data) => this.handleTransaction('aptos', hash, data),
       });
-      this.aptosProvider.init();
+      if (automatic) this.aptosProvider.init();
       this.aptosTracker = new AptosTracker(trackerCallbacks);
     }
 
@@ -231,7 +232,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('ton', action, data),
         onTransaction: (hash, data) => this.handleTransaction('ton', hash, data),
       });
-      this.tonProvider.init();
+      if (automatic) this.tonProvider.init();
       this.tonTracker = new TonTracker(trackerCallbacks);
     }
 
@@ -241,7 +242,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('starknet', action, data),
         onTransaction: (hash, data) => this.handleTransaction('starknet', hash, data),
       });
-      this.starknetProvider.init();
+      if (automatic) this.starknetProvider.init();
       this.starknetTracker = new StarknetTracker(trackerCallbacks);
     }
 
@@ -251,7 +252,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('cardano', action, data),
         onTransaction: (hash, data) => this.handleTransaction('cardano', hash, data),
       });
-      this.cardanoProvider.init();
+      if (automatic) this.cardanoProvider.init();
       this.cardanoTracker = new CardanoTracker(trackerCallbacks);
     }
 
@@ -261,7 +262,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('substrate', action, data),
         onTransaction: (hash, data) => this.handleTransaction('substrate', hash, data),
       });
-      this.substrateProvider.init();
+      if (automatic) this.substrateProvider.init();
       this.substrateTracker = new SubstrateTracker(trackerCallbacks);
     }
 
@@ -271,7 +272,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('algorand', action, data),
         onTransaction: (txId, data) => this.handleTransaction('algorand', txId, data),
       });
-      this.algorandProvider.init();
+      if (automatic) this.algorandProvider.init();
       this.algorandTracker = new AlgorandTracker(trackerCallbacks);
     }
 
@@ -281,7 +282,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('hedera', action, data),
         onTransaction: (txId, data) => this.handleTransaction('hedera', txId, data),
       });
-      this.hederaProvider.init();
+      if (automatic) this.hederaProvider.init();
       this.hederaTracker = new HederaTracker(trackerCallbacks);
     }
 
@@ -291,7 +292,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('stellar', action, data),
         onTransaction: (hash, data) => this.handleTransaction('stellar', hash, data),
       });
-      this.stellarProvider.init();
+      if (automatic) this.stellarProvider.init();
       this.stellarTracker = new StellarTracker(trackerCallbacks);
     }
 
@@ -301,7 +302,7 @@ export class Web3Module {
         onWalletEvent: (action, data) => this.handleWalletEvent('icp', action, data),
         onTransaction: (blockIndex, data) => this.handleTransaction('icp', blockIndex, data),
       });
-      this.icpProvider.init();
+      if (automatic) this.icpProvider.init();
       this.icpTracker = new ICPTracker(trackerCallbacks);
     }
   }
@@ -496,6 +497,7 @@ export class Web3Module {
     this.stellarTracker?.destroy();
     this.icpTracker?.destroy();
 
+    this.connected.clear();
     this.walletChangeListeners = [];
 
     this.evmProvider = null;
@@ -538,6 +540,24 @@ export class Web3Module {
 
   private handleWalletEvent(vm: VMType, action: string, data: Record<string, unknown>): void {
     this.callbacks.onWalletEvent(action, { ...data, vm });
+    const address = data.address;
+    if (typeof address !== 'string' || (action !== 'connect' && action !== 'disconnect')) return;
+    // Only EVM exposes multiple wallets. BaseVMProvider replaces its one
+    // current account on connect without first emitting a disconnect.
+    const key = vm === 'evm' ? vm + ':' + address : vm;
+    if (action === 'disconnect') {
+      this.connected.delete(key);
+    } else {
+      this.connected.set(key, {
+        vm, address, walletType: String(data.walletType ?? 'unknown'),
+        chainId: typeof data.chainId === 'number' ? data.chainId : String(data.chainId ?? ''),
+        displayName: String(data.displayName ?? address),
+        classification: (data.classification as ConnectedWallet['classification']) ?? 'unknown',
+        isConnected: true, isPrimary: false, connectedAt: new Date().toISOString(),
+      });
+    }
+    const wallets = Array.from(this.connected.values(), (wallet, index) => ({ ...wallet, isPrimary: index === 0 }));
+    for (const listener of this.walletChangeListeners) listener(wallets);
   }
 
   private handleTransaction(vm: VMType, txHash: string, data: Record<string, unknown>): void {

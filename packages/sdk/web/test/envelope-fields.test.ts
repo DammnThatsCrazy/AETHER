@@ -11,6 +11,9 @@ import aether from '../src/index';
 function installFetchCapture() {
   const sent: any[] = [];
   const fetchMock = vi.fn(async (_url: string, init?: any) => {
+    if (String(_url).endsWith('/v1/consent/records')) {
+      return { ok: true, json: async () => ({ data: { authoritative_receipt_ids: ['receipt'] } }) } as Response;
+    }
     if (init?.body) {
       try {
         const parsed = JSON.parse(init.body);
@@ -89,6 +92,9 @@ describe('canonical envelope fields on web events (jsdom)', () => {
     const payloads: any[] = [];
     let batchAttempt = 0;
     (globalThis as any).fetch = vi.fn(async (url: string, init?: any) => {
+      if (String(url).endsWith('/v1/consent/records')) {
+        return { ok: true, json: async () => ({ data: { authoritative_receipt_ids: ['receipt'] } }) } as Response;
+      }
       if (url.endsWith('/v1/batch') && init?.body) {
         payloads.push(JSON.parse(init.body));
         batchAttempt += 1;

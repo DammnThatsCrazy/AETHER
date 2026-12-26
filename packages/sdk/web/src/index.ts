@@ -79,6 +79,7 @@ class AetherSDK implements AetherSDKInterface {
   private sessionManager: SessionManager | null = null;
   private identityManager: IdentityManager | null = null;
   private autoDiscovery: AutoDiscoveryModule | null = null;
+  private captureActive = false;
   private commerceDetection: CommerceDetectionModule | null = null;
   private consentModule: ConsentModule | null = null;
   private web3Module: Web3Module | null = null;
@@ -151,18 +152,28 @@ class AetherSDK implements AetherSDKInterface {
     const modules = config.modules ?? {};
 
     this.initCore(config);
+    if (modules.ecommerce !== false) {
+      this.ecommerceModule = new EcommerceModule({
+        onObserve: (type, props) => this.observe(type, props ?? {}),
+      });
+    }
+    // Explicit APIs live for the installation, independently of capture listeners.
+    const onTrack = (name: string, props: Record<string, unknown>) => this.track(name, props);
+    if (modules.featureFlags) {
+      this.featureFlags = new FeatureFlagModule({ onTrack });
+      void this.featureFlags.init({
+        endpoint: config.endpoint ?? DEFAULT_ENDPOINT, apiKey: config.apiKey,
+        cacheScope: this.eventQueue!.storageKey,
+      }).catch(() => { /* retain cached flags */ });
+    }
+    if (modules.funnels) this.funnelModule = new FunnelModule({ onTrack });
     this.initWeb3(config, modules);
-    this.initWeb2(config, modules);
-    this.initAnalytics(config, modules);
+    this.updateCapture();
 
     // Fetch backend config (feature flags, funnel definitions, etc.)
     this.fetchConfig().catch(() => {
       this.log('warn', 'Failed to fetch remote config — using defaults');
     });
-
-    this.pageView();
-    this.setupSPATracking();
-    this.setupJourneyLifecycleTracking();
 
     if (config.privacy?.respectDNT && navigator.doNotTrack === '1') {
       this.log('info', 'DNT detected — limiting data collection');
@@ -171,7 +182,7 @@ class AetherSDK implements AetherSDKInterface {
     // Self-identify to the backend SDK fleet and apply remote config. Gated on
     // analytics consent + DNT so it never collects ahead of the SDK's own
     // pre-consent guard.
-    this.startHealthAgent();
+    if (!config.autocapture || config.autocapture === 'safe') this.startHealthAgent();
 
     this.initialized = true;
     this.log('info', `Aether SDK v${SDK_VERSION} initialized — Tier 2 thin client`);
@@ -513,16 +524,20 @@ class AetherSDK implements AetherSDKInterface {
 
   reset(): void {
     this.flush();
-    this.identityManager?.reset();
-    this.sessionManager?.reset();
-    this.web3Module?.disconnect();
-    this._lastEmailHash = undefined;
     // A reset creates a fresh anonymous identity/session, so any in-flight
     // journey must be cleared too — otherwise the next checkpoint/complete
     // reuses the previous user's journeyId under the new identity and the
     // stitcher links two identities into one journey.
     this.currentJourney = null;
     this.lastJourneyPauseAt = null;
+    this.identityManager?.reset();
+    this.sessionManager?.reset();
+    this.consentModule?.reset(this.consentScope());
+    if (this.config?.privacy?.gdprMode || this.config?.consentMode === 'required') {
+      this.consentModule?.showBanner();
+    }
+    this.web3Module?.disconnect();
+    this._lastEmailHash = undefined;
     this.log('info', 'SDK reset — new anonymous identity created');
   }
 
@@ -559,6 +574,7 @@ class AetherSDK implements AetherSDKInterface {
   destroy(): void {
     this.log('info', 'Destroying Aether SDK');
     this.initGeneration++;
+    this.stopCapture();
     this.healthAgentConsentUnsub?.();
     this.healthAgentConsentUnsub = null;
     this.healthAgent?.stop();
@@ -566,37 +582,26 @@ class AetherSDK implements AetherSDKInterface {
     // Clear remote manifest state so a subsequent init() for a different
     // tenant/key starts from defaults rather than the prior manifest's switches.
     this.remoteFeatures = {};
+    this.featureFlags?.destroy();
+    this.featureFlags = null;
+    this.funnelModule?.destroy();
+    this.funnelModule = null;
     this.flush();
-    this.autoDiscovery?.destroy();
-    this.commerceDetection?.destroy();
     this.consentModule?.destroy();
     this.web3Module?.destroy();
     this.sessionManager?.destroy();
     this.eventQueue?.destroy();
-    this.performanceModule?.destroy();
     this.plugins.forEach((p) => { try { p.destroy(); } catch { /* */ } });
 
     this.semanticContext?.destroy();
     this.rewardClient?.destroy();
     this.ecommerceModule?.destroy();
-    this.formAnalytics?.destroy();
-    this.featureFlags?.destroy();
-    this.heatmapModule?.destroy();
-    this.funnelModule?.destroy();
-    this.autoDiscovery = null;
-    this.commerceDetection = null;
     this.consentModule = null;
     this.web3Module = null;
     this.semanticContext = null;
-    this.trafficTracker = null;
     this.fingerprintCollector = null;
     this.rewardClient = null;
     this.ecommerceModule = null;
-    this.formAnalytics = null;
-    this.featureFlags = null;
-    this.heatmapModule = null;
-    this.funnelModule = null;
-    this.performanceModule = null;
     this.sessionManager = null;
     this.identityManager = null;
     this.eventQueue = null;
@@ -604,12 +609,6 @@ class AetherSDK implements AetherSDKInterface {
     this.plugins = [];
     this.walletChangeListeners = [];
     this.journeyResumeListeners = [];
-    if (this.journeyVisibilityHandler && typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', this.journeyVisibilityHandler);
-    }
-    this.journeyVisibilityHandler = null;
-    this.spaTrackingTeardown?.();
-    this.spaTrackingTeardown = null;
     // Per-install de-dupe caches: a restarted SDK (new key or site) must
     // resolve the same email again and record its own first route checkpoint.
     this._lastEmailHash = undefined;
@@ -757,6 +756,7 @@ class AetherSDK implements AetherSDKInterface {
   };
 
   consent: ConsentInterface = {
+    sync: () => this.eventQueue?.receipts.sync() ?? Promise.resolve(false),
     getState: (): ConsentState => {
       return this.consentModule?.getState() ?? {
         analytics: false,
@@ -902,6 +902,7 @@ class AetherSDK implements AetherSDKInterface {
     }
 
     const requiresOptIn =
+      (this.config.consentMode !== undefined && this.config.consentMode !== 'none') ||
       this.config.privacy?.gdprMode === true ||
       this.config.privacy?.cookieConsent === 'opt-in';
 
@@ -1007,8 +1008,8 @@ class AetherSDK implements AetherSDKInterface {
       if (generation !== this.initGeneration) return; // response for a destroyed instance
 
       // Load funnel definitions from backend
-      if (data.funnelDefinitions && this.funnelModule) {
-        this.funnelModule.loadDefinitions(data.funnelDefinitions);
+      if (Array.isArray(data.funnelDefinitions)) {
+        this.funnelModule?.loadDefinitions(data.funnelDefinitions);
       }
 
       this.log('debug', 'Remote config loaded');
@@ -1021,11 +1022,21 @@ class AetherSDK implements AetherSDKInterface {
   // INIT HELPERS
   // =========================================================================
 
+  private consentScope(remember = false): string {
+    if (this.identityManager!.reconcileConsentDevice(remember)) {
+      this.currentJourney = null;
+      this.lastJourneyPauseAt = null;
+      this._lastEmailHash = undefined;
+      this.sessionManager?.reset();
+    }
+    return this.eventQueue!.storageKey + ':' + this.identityManager!.getAnonymousId() + ':';
+  }
+
   private initCore(config: AetherConfig): void {
     this.identityManager = new IdentityManager();
     this.sessionManager = new SessionManager(
       config.advanced?.heartbeatInterval ?? 30000,
-      (session) => this.enqueueEvent('heartbeat', { sessionDuration: session.lastActivityAt })
+      (session) => { if (this.captureActive) this.enqueueEvent('heartbeat', { sessionDuration: session.lastActivityAt }); }
     );
 
     const endpoint = config.endpoint ?? DEFAULT_ENDPOINT;
@@ -1053,7 +1064,11 @@ class AetherSDK implements AetherSDKInterface {
     this.consentModule = new ConsentModule({
       purposes: ['analytics', 'marketing', 'web3'],
       policyUrl: '/privacy',
-    });
+    }, (purposes, granted) => {
+      const anonymousId = this.identityManager?.getAnonymousId();
+      if (anonymousId) this.eventQueue?.receipts.record(anonymousId, purposes, granted);
+    }, this.consentScope(), (remember) => this.consentScope(remember));
+    this.eventQueue.refreshConsent = () => this.consentModule?.refresh();
 
     this.eventQueue.setConsent(this.consentModule.getState());
     this.consentModule.onUpdate((state) => {
@@ -1066,18 +1081,21 @@ class AetherSDK implements AetherSDKInterface {
         this.fingerprintCollector?.reset();
       }
       this.enqueueEvent('consent', { consent: state });
+      this.updateCapture();
+      if (!state.analytics) {
+        this.healthAgent?.stop();
+        this.healthAgent = null;
+      } else if (!config.autocapture || config.autocapture === 'safe') {
+        this.startHealthAgent();
+      }
     });
 
-    if (config.privacy?.gdprMode && !this.consentModule.hasRecordedConsent()) {
+    if ((config.privacy?.gdprMode || config.consentMode === 'required') && !this.consentModule.hasRecordedConsent()) {
       this.consentModule.showBanner();
     }
 
     // Semantic context — Tier 1 only
     this.semanticContext = new SemanticContextCollector(SDK_VERSION);
-
-    // Traffic source tracking — raw param shipping
-    this.trafficTracker = new TrafficSourceTracker();
-    this.trafficTracker.detect();
 
     // Device fingerprint — personalization-gated (registry: personalization is
     // fingerprintGated + blockLocalCollection). Never generate pre-consent.
@@ -1087,13 +1105,6 @@ class AetherSDK implements AetherSDKInterface {
     }
 
     this.sessionManager.start();
-
-    // Cross-device: resolve identity on init (fingerprint path for all users,
-    // plus wallet path if prior wallets are cached)
-    if (config.autoResumeJourney !== false) {
-      const priorWallets = this.identityManager.getWallets();
-      this.resolveIdentity({ wallets: priorWallets }).catch(() => {});
-    }
 
     // Reward client — thin claim-only stub
     this.rewardClient = createRewardClient({
@@ -1145,19 +1156,59 @@ class AetherSDK implements AetherSDKInterface {
           networkContext: modules.networkContext,
         }
       );
-      this.web3Module.init();
+      this.web3Module.init(!config.autocapture || config.autocapture === 'safe');
     }
+  }
+
+  private updateCapture(): void {
+    const config = this.config;
+    if (!config) return;
+    const automatic = !config.autocapture || config.autocapture === 'safe';
+    const permitted = !config.consentMode || config.consentMode === 'none' ||
+      this.consentModule?.hasConsent('analytics') === true;
+    const active = automatic && permitted;
+    if (active === this.captureActive) return;
+    this.captureActive = active;
+    if (active) {
+      const modules = config.modules ?? {};
+      this.trafficTracker = new TrafficSourceTracker();
+      this.trafficTracker.detect();
+      if (config.autoResumeJourney !== false && this.identityManager) {
+        this.resolveIdentity({ wallets: this.identityManager.getWallets() }).catch(() => {});
+      }
+      this.initWeb2(config, modules);
+      this.initAnalytics(config, modules);
+      this.pageView();
+      this.setupSPATracking();
+      this.setupJourneyLifecycleTracking();
+      return;
+    }
+    this.stopCapture();
+  }
+
+  private stopCapture(): void {
+    this.captureActive = false;
+    this.trafficTracker = null;
+    this.autoDiscovery?.destroy();
+    this.commerceDetection?.destroy();
+    this.formAnalytics?.destroy();
+    this.performanceModule?.destroy();
+    this.heatmapModule?.destroy();
+    this.autoDiscovery = null;
+    this.commerceDetection = null;
+    this.formAnalytics = null;
+    this.performanceModule = null;
+    this.heatmapModule = null;
+    this.spaTrackingTeardown?.();
+    this.spaTrackingTeardown = null;
+    if (this.journeyVisibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.journeyVisibilityHandler);
+    }
+    this.journeyVisibilityHandler = null;
   }
 
   private initWeb2(config: AetherConfig, modules: NonNullable<AetherConfig['modules']>): void {
     const trackFn = (event: string, props?: Record<string, unknown>) => this.track(event, props);
-    const observeFn = (type: string, props?: Record<string, unknown>) => this.observe(type, props ?? {});
-
-    // E-commerce — thin stub emitting canonical commerce event types via observe()
-    if (modules.ecommerce !== false) {
-      this.ecommerceModule = new EcommerceModule({ onObserve: observeFn });
-    }
-
     // Commerce detection — DOM heuristics emitting raw SDKCommerceSignals.
     // The SDK plane observes; confirmation is server-owned. Raw signals are
     // bridged to canonical event types through the observe() gate below.
@@ -1175,22 +1226,10 @@ class AetherSDK implements AetherSDKInterface {
       });
     }
 
-    // Feature flags — cache-only layer
-    if (modules.featureFlags) {
-      this.featureFlags = new FeatureFlagModule({ onTrack: trackFn });
-      const endpoint = config.endpoint ?? DEFAULT_ENDPOINT;
-      this.featureFlags.init({ endpoint, apiKey: config.apiKey }).catch(() => { /* silent */ });
-    }
-
     // Heatmaps — thin coordinate emitter
     if (modules.heatmaps) {
       this.heatmapModule = new HeatmapModule({ onTrack: trackFn });
       this.heatmapModule.start();
-    }
-
-    // Funnels — thin event tagger
-    if (modules.funnels) {
-      this.funnelModule = new FunnelModule({ onTrack: trackFn });
     }
 
     // Performance — Web Vitals, Navigation Timing, Long Tasks, Memory
@@ -1538,10 +1577,11 @@ class AetherSDK implements AetherSDKInterface {
       this.checkpointJourney(path, { stepName: document.title || path, metadata: { source: 'spa_route' } });
     };
     const generation = this.initGeneration;
+    let attached = true;
     const onRoute = () => {
       // A hook retained past destroy() (e.g. inside another library's later
       // history wrapper, which teardown deliberately leaves in place) is inert.
-      if (generation !== this.initGeneration) return;
+      if (!attached || generation !== this.initGeneration || !this.captureActive) return;
       this.pageView();
       // SPA route completion — correlate a pending navigation_intent.
       this.autoDiscovery?.recordArrival();
@@ -1562,6 +1602,7 @@ class AetherSDK implements AetherSDKInterface {
     // and record every navigation twice. The history methods are restored only
     // if nothing has wrapped them since, so another library's patch survives.
     this.spaTrackingTeardown = () => {
+      attached = false;
       window.removeEventListener('popstate', onPopState);
       if (history.pushState === patchedPush) history.pushState = origPush;
       if (history.replaceState === patchedReplace) history.replaceState = origReplace;

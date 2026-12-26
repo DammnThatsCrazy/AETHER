@@ -76,7 +76,7 @@ async def test_discovery_persists_registry_backed_non_secret_detections(
 
     assert {item["capability"] for item in items} == {"pull", "webhook"}
     assert {item["provider"] for item in items} == {"Stripe"}
-    assert {item["status"] for item in items} == {"manifest_required"}
+    assert {item["status"] for item in items} == {"manifested"}
     assert {
         item["policy_manifest_version"] for item in items
     } == {INTEGRATION_CONSENT_REGISTRY_VERSION}
@@ -237,10 +237,15 @@ async def test_staging_worker_discovers_configurations_without_granting_access(m
         rows = await discovery.list_detections(tenant)
         assert len(rows) == 2
         assert {d["capability"] for d in rows} == {"pull", "webhook"}
-        assert all(d["tenant_id"] == tenant and d["status"] == "manifest_required" for d in rows)
+        assert all(d["tenant_id"] == tenant and d["status"] == "manifested" for d in rows)
         assert all(d["metadata"]["enabled"] == (tenant == "tenant-b") for d in rows)
         assert "vault:" not in str(rows)
-        assert await discovery.list_manifests(tenant) == []
+        draft, = await discovery.list_manifests(tenant)
+        assert draft["status"] == "draft"
+        assert draft["approved_purposes"] == [] and draft["allowed_fields"] == []
+        assert not draft["tenant_admin_approved"] and not draft["provider_admin_installed"]
+        assert draft["metadata"]["registry_required_purposes"] == ["commerce"]
+        assert draft["metadata"]["created_by"] == "integration_discovery"
     assert await discovery.list_detections("tenant-c") == []
     assert not spec.enabled()
 
@@ -267,13 +272,17 @@ async def test_discovery_only_router_preserves_tenant_permissions(discovery_enab
 
     routes = {route.path: route for route in discovery_router.routes}
     prefix = "/v1/integrations/connectors/discovery"
-    assert set(routes) == {f"{prefix}/scan", f"{prefix}/detections"}
+    manifests = "/v1/integrations/connectors/manifests"
+    assert set(routes) == {f"{prefix}/scan", f"{prefix}/detections", manifests}
     tenant = SimpleNamespace(tenant_id="tenant-1", require_permission=Mock())
     request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
     await connector_service.repo.insert("tenant-1:stripe", _stripe_config("tenant-1"))
     scan = await routes[f"{prefix}/scan"].endpoint(request)
     assert scan["data"]["count"] == 2
     tenant.require_permission.assert_called_once_with("write")
+    read = await routes[manifests].endpoint(request)
+    assert read["data"]["items"][0]["status"] == "draft"
+    tenant.require_permission.assert_called_with("read")
     tenant.tenant_id = "tenant-2"
     result = await routes[f"{prefix}/detections"].endpoint(request)
     tenant.require_permission.assert_called_with("read")
@@ -286,3 +295,42 @@ async def test_discovery_only_router_preserves_tenant_permissions(discovery_enab
     scan = await routes[f"{prefix}/scan"].endpoint(request)
     assert scan["data"]["count"] == 0
     assert await discovery.list_detections("tenant-2") == []
+
+
+@pytest.mark.asyncio
+async def test_provider_metadata_recommends_once_and_never_overwrites_review(discovery_enabled):
+    from connectors.provider_runtime.connection import ProviderConnectionRepository
+    from connectors.integrations.connectors.service import connector_service
+
+    repo = ProviderConnectionRepository()
+    for key, tenant, identity, state in [
+        ("a", "t", "stripe.ingestion.connector", "verified"),
+        ("b", "t", "stripe.ingestion.connector", "connected"),
+        ("f", "other", "stripe.payment_rails.observe", "verified"),
+        ("c", "other", "stripe.unknown", "verified"),
+        ("d", "other", "stripe.ingestion.connector", "available"),
+        ("e", "other", "stripe.ingestion.connector", "connected"),
+    ]:
+        await repo.insert(key, {
+            "connection_id": key if key != "e" else "forged",
+            "tenant_id": tenant, "provider_identity": identity, "state": state,
+            "credential_ref": "private-token", "config": {"password": "hidden"},
+        })
+    assert await discovery.discover_for_tenant("other") == []
+    first = await discovery.discover_for_tenant("t")
+    assert len(first) == 2 and all(x["source"] == "provider_connection" for x in first)
+    assert "private-token" not in str(first) and "hidden" not in str(first)
+    draft, = await discovery.list_manifests("t")
+    assert draft["status"] == "draft" and draft["processing_basis"] == "contract"
+    assert await discovery.discover_on_schedule() == (2, 0)
+    assert await discovery.list_manifests("t") == [draft]
+    assert await discovery.list_manifests("other") == []
+    approved = await discovery.approve_manifest(
+        "t", "stripe", approved_purposes=["commerce"], processing_basis="contract",
+        allowed_fields=["event_id"], provider_admin_installed=True, actor_id="reviewer",
+    )
+    await connector_service.repo.insert("t:stripe", _stripe_config("t"))
+    assert await discovery.discover_on_schedule() == (2, 0)
+    assert all(x["source"] == "connector_config" for x in await discovery.list_detections("t"))
+    assert await discovery.create_draft_manifest("t", "stripe", actor_id="admin") == approved
+    assert await discovery.list_manifests("t") == [approved]

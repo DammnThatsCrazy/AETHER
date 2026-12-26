@@ -14,7 +14,7 @@ toc_depth: 3
 # Event Ingestion API
 
 `POST /v1/batch` is the single canonical ingestion endpoint every first-party
-SDK sends through — the Web, iOS, Android, React Native, and Node SDKs all
+SDK sends through — the Web, iOS, Android, React Native, Python and Node SDKs all
 batch into this same contract. There is no separate `/track` or `/identify`
 endpoint: an identify-style update is just an event with `type: "identify"`
 in the same batch as everything else.

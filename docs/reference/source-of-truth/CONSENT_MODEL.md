@@ -61,6 +61,18 @@ the registry governs.
 4. Ingestion checks each purpose against the event snapshot, batch grants when supplied, live privacy signals and, when enabled, the server consent authority. Batch grants cannot expand a partial event snapshot.
 5. Changing `ConsentState` emits a `consent` event for a continuous audit trail.
 
+## Device receipt synchronization
+
+An explicit Web, Android, iOS, React Native or Python choice submits the affected
+purposes, device ID, boolean decision, timestamp and snapshot ID to
+`POST /v1/consent/records`. The authenticated tenant and registry version enter
+the server's canonical receipt. Replaying the same decision returns the existing
+record. The server orders device choices independently for each purpose by
+decision time, capped at receipt time. A withdrawal wins a timestamp tie.
+A late first delivery of an earlier grant cannot undo a later withdrawal.
+A withdrawal sets the affected purposes to `revoked`. Local defaults,
+restored snapshots and integration recommendations cannot issue a grant.
+
 ## Explicit opt-in purposes
 
 Explicit opt-in purposes are enumerated by `explicitOptInRequired: true` in the

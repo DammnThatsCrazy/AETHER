@@ -1,10 +1,16 @@
 import type { ConsentState, ConsentConfig, ConsentPurpose, ConsentBannerConfig, ConsentCallback } from '../types';
 export declare class ConsentModule {
+    private readonly onDecision?;
+    private scope;
+    private readonly resolveScope?;
     private state;
     private config;
     private listeners;
     private bannerElement;
-    constructor(config?: Partial<ConsentConfig>);
+    constructor(config?: Partial<ConsentConfig>, onDecision?: ((purposes: ConsentPurpose[], granted: boolean) => void) | undefined, scope?: string, resolveScope?: ((remember: boolean) => string) | undefined);
+    /** Reconcile other tabs without generating another device decision. */
+    refresh: () => void;
+    private reconcile;
     /** Get current consent state */
     getState(): ConsentState;
     /** Check if a specific purpose is consented */
@@ -28,6 +34,8 @@ export declare class ConsentModule {
     showBanner(config?: ConsentBannerConfig): void;
     /** Hide the consent banner */
     hideBanner(): void;
+    /** New anonymous identity. Discard local choices without asserting a withdrawal. */
+    reset(scope?: string): void;
     /** Destroy the consent module */
     destroy(): void;
     private loadConsent;

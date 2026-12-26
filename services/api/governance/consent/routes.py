@@ -12,7 +12,7 @@ import uuid
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from governance.consent.authority import record_consent_receipt_envelope
 from governance.consent.control_plane import CanonicalConsentReceiptInput
@@ -65,6 +65,17 @@ class ConsentRecord(BaseModel):
     dnt_observed: Optional[bool] = Field(default=None, description="Do Not Track signal")
     idempotency_key: Optional[str] = None
     canonical_receipt: Optional[CanonicalConsentReceiptInput] = None
+    # Device SDKs know the time and scope of a choice, but not the tenant.
+    # Include both in the server-built canonical hash for stable retries.
+    sdk_decision_at: Optional[AwareDatetime] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _explicit_sdk_choice(cls, values: Any) -> Any:
+        if isinstance(values, dict) and values.get("sdk_decision_at") is not None:
+            if not isinstance(values.get("granted"), bool):
+                raise ValueError("SDK decision requires a boolean granted field")
+        return values
 
 
 _CANONICAL_HASH_FIELDS = (
@@ -140,6 +151,12 @@ def _normalize_receipt(
     effective_mode: Optional[str],
 ) -> CanonicalConsentReceiptInput:
     canonical = body.canonical_receipt
+    if body.sdk_decision_at is not None and (
+        canonical is not None or not (body.anonymous_id or "").strip()
+        or body.user_id or body.subject_id
+        or not (body.snapshot_id or "").strip()
+    ):
+        raise BadRequestError("SDK choices require an explicit device decision and snapshot id")
     if canonical is not None:
         if canonical.tenant_id != tenant_id:
             raise BadRequestError(
@@ -158,8 +175,9 @@ def _normalize_receipt(
             )
         if not body.purposes:
             raise BadRequestError("at least one consent purpose is required")
-        now = utc_now().isoformat()
-        state = "granted" if body.granted else "denied"
+        sdk_choice = body.sdk_decision_at is not None
+        now = (body.sdk_decision_at or utc_now()).isoformat()
+        state = "granted" if body.granted else ("revoked" if sdk_choice else "denied")
         hash_payload = {
             "tenant_id": tenant_id,
             "subject_id": subject_id,
@@ -176,13 +194,13 @@ def _normalize_receipt(
             "mode": effective_mode,
             "lawful_basis": None,
             "granted_at": now if body.granted else None,
-            "denied_at": None if body.granted else now,
-            "revoked_at": None,
+            "denied_at": now if state == "denied" else None,
+            "revoked_at": now if state == "revoked" else None,
             "expires_at": None,
             "gpc_observed": body.gpc_observed,
             "dnt_observed": body.dnt_observed,
             "provider_consent_id": None,
-            "metadata": {},
+            "metadata": {"snapshot_id": body.snapshot_id} if sdk_choice else {},
         }
         digest = _canonical_receipt_hash(hash_payload)
         receipt = CanonicalConsentReceiptInput(
@@ -305,7 +323,9 @@ async def record_consent(
             )
         return APIResponse(data=existing).to_dict()
 
-    authoritative_rows = await record_consent_receipt_envelope(receipt)
+    authoritative_rows = await record_consent_receipt_envelope(
+        receipt, sdk_decision_at=body.sdk_decision_at,
+    )
     if receipt.state != "granted":
         # Exports and transfers built before a withdrawal may hold data the
         # subject no longer agrees to share: refuse them at download (PC-05).

@@ -147,6 +147,34 @@ class ConsentReceiptRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("consent_receipts")
 
+    async def _latest_device(
+        self, tenant_id: str, purpose: str, anonymous_id: str, *, device_only: bool,
+    ) -> Optional[dict]:
+        """Order delayed SDK decisions by occurrence. Withdrawals win exact ties."""
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = (
+                row for row in self._store.values()
+                if row.get("tenant_id") == tenant_id and row.get("purpose") == purpose
+                and row.get("anonymous_id") == anonymous_id
+                and not (device_only and (row.get("subject_id") or row.get("subject_ref")))
+            )
+            return max(rows, default=None, key=lambda row: (
+                row.get("decision_time") or row["created_at"],
+                row.get("state") == "revoked", row["created_at"], row["id"],
+            ))
+        await self._ensure_table()
+        row = await pool.fetchrow("""
+            SELECT data FROM consent_receipts
+            WHERE tenant_id = $1 AND data->>'purpose' = $2 AND data->>'anonymous_id' = $3
+              AND (NOT $4::boolean OR (COALESCE(data->>'subject_id', '') = ''
+                                  AND COALESCE(data->>'subject_ref', '') = ''))
+            ORDER BY COALESCE((data->>'decision_time')::timestamptz, created_at) DESC,
+                     (data->>'state' = 'revoked') DESC NULLS LAST, created_at DESC, id DESC
+            LIMIT 1
+        """, tenant_id, purpose, anonymous_id, device_only)
+        return json.loads(row["data"]) if row else None
+
     async def latest_for(
         self,
         tenant_id: str,
@@ -160,15 +188,13 @@ class ConsentReceiptRepository(BaseRepository):
         Prefers ``subject_id`` when present, else falls back to
         ``anonymous_id``. With both, a person who has no receipt of their own is
         covered by the device's receipt (same anonymous id, no subject). Returns
-        None when no subject identifier is supplied or no receipt exists. find_many sorts by created_at desc, so [0] is latest.
+        None when no subject identifier is supplied or no receipt exists.
         """
-        filters: dict = {"tenant_id": tenant_id, "purpose": purpose}
-        if subject_id:
-            filters["subject_id"] = subject_id
-        elif anonymous_id:
-            filters["anonymous_id"] = anonymous_id
-        else:
-            return None
+        if not subject_id:
+            if not anonymous_id:
+                return None
+            return await self._latest_device(tenant_id, purpose, anonymous_id, device_only=False)
+        filters = {"tenant_id": tenant_id, "purpose": purpose, "subject_id": subject_id}
         rows = await self.find_many(filters=filters, limit=1)
         # Compatibility with canonical envelopes written by newer adapters:
         # some stores retain the subject under ``subject_ref`` while the
@@ -178,26 +204,10 @@ class ConsentReceiptRepository(BaseRepository):
             candidates = await self.find_many(
                 filters={"tenant_id": tenant_id, "purpose": purpose}, limit=10000
             )
-            key, expected = (
-                ("subject_id", subject_id) if subject_id else ("anonymous_id", anonymous_id)
-            )
-            rows = [
-                row for row in candidates
-                if row.get(key) == expected
-                or (subject_id is not None and row.get("subject_ref") == expected)
-            ]
-        if not rows and subject_id and anonymous_id:
-            # No receipt for the person: the receipt recorded on this device
-            # (its anonymous id, naming no subject) covers this device's events,
-            # identified or not. That is the receipt an SDK install key records.
-            # A device receipt naming a different person never applies, and a
-            # person's own receipt (an explicit denial included) always wins.
-            device_rows = await self.find_many(
-                filters={"tenant_id": tenant_id, "purpose": purpose, "anonymous_id": anonymous_id},
-                limit=50,
-            )
-            rows = [row for row in device_rows
-                    if not (row.get("subject_id") or row.get("subject_ref"))]
+            rows = [row for row in candidates
+                    if row.get("subject_id") == subject_id or row.get("subject_ref") == subject_id]
+        if not rows and anonymous_id:
+            return await self._latest_device(tenant_id, purpose, anonymous_id, device_only=True)
         return rows[0] if rows else None
 
     async def record(
@@ -208,6 +218,7 @@ class ConsentReceiptRepository(BaseRepository):
         state: str,
         *,
         record_id: Optional[str] = None,
+        sdk_decision_at: Optional[datetime] = None,
         subject_id: Optional[str] = None,
         anonymous_id: Optional[str] = None,
         policy_version: Optional[str] = None,
@@ -229,8 +240,12 @@ class ConsentReceiptRepository(BaseRepository):
         metadata: Optional[dict] = None,
     ) -> dict:
         """Persist a server consent receipt (the authoritative record)."""
-        now = utc_now().isoformat()
+        received = utc_now()
+        now = received.isoformat()
+        # A device clock ahead of the server must never pin a grant in the future.
+        decision_time = min(sdk_decision_at.astimezone(timezone.utc), received) if sdk_decision_at else None
         return await self.insert(record_id or receipt_id, {
+            **({"decision_time": decision_time.isoformat()} if decision_time else {}),
             "receipt_id": receipt_id,
             "tenant_id": tenant_id,
             "subject_id": subject_id,
@@ -329,7 +344,7 @@ def _deterministic_id(prefix: str, *parts: str) -> str:
 
 
 async def record_consent_receipt_envelope(
-    receipt: CanonicalConsentReceiptInput,
+    receipt: CanonicalConsentReceiptInput, *, sdk_decision_at: Optional[datetime] = None,
 ) -> list[dict[str, Any]]:
     """Persist one authoritative row per purpose plus append-only history.
 
@@ -362,6 +377,7 @@ async def record_consent_receipt_envelope(
             purpose,
             receipt.state,
             record_id=record_id,
+            sdk_decision_at=sdk_decision_at,
             subject_id=receipt.subject_id,
             anonymous_id=receipt.anonymous_id,
             policy_version=receipt.policy_version,

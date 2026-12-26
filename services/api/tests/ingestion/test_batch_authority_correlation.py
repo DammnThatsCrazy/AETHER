@@ -165,3 +165,67 @@ async def test_batch_joins_actual_consent_usage_audit_and_request_references(mon
     assert audit_row["metadata"]["usage_evidence_id"] == response["usageEvidenceId"]
     assert audit_row["metadata"]["consent_receipt_ids"] == [receipt_id]
     assert (await audit_ledger.verify_chain(tenant_id))["chain_intact"] is True
+
+
+def test_python_device_decisions_drive_authoritative_batch_ingestion(monkeypatch):
+    """Run the client through the real request models and handlers, with no network."""
+    import asyncio
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    from governance.consent.routes import ConsentRecord, record_consent
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "packages/sdk/python"))
+    from aether_agentic import IngestionClient
+    from aether_agentic.client import _CONTEXT_TYPES
+
+    assert set(_CONTEXT_TYPES) == set(batch.EventContext.model_fields)
+
+    monkeypatch.setattr(settings, "env", Environment.LOCAL)
+    monkeypatch.setattr(settings, "consent_authority", replace(
+        settings.consent_authority, authoritative_consent_enforcement_enabled=True,
+    ))
+    monkeypatch.setattr(settings, "ingestion_v2", replace(
+        settings.ingestion_v2, enabled=False, canary_tenants=frozenset(),
+    ))
+    monkeypatch.setattr(settings, "ingress_gateway", replace(settings.ingress_gateway, enabled=False))
+    cache = _Cache()
+    monkeypatch.setattr(batch, "get_registry", lambda: SimpleNamespace(cache=cache))
+    tenant = TenantContext(tenant_id="python-tenant", user_id="operator",
+                           role=Role.ADMIN, permissions=[Permissions.WRITE])
+    receipts = []
+
+    async def post(path, payload):
+        request = Request({"type": "http", "method": "POST", "path": path, "headers": [],
+                           "server": ("test", 80), "client": ("127.0.0.1", 12345)})
+        request.state.tenant = tenant
+        request.state.request_id = "python-request"
+        request.state.context = SimpleNamespace(tenant_id=tenant.tenant_id, correlation_id="python-request")
+        bind_current_request(request)
+        try:
+            if path == "/v1/consent/records":
+                result = await record_consent(ConsentRecord(**payload), request, AsyncMock())
+                receipts.append(result["data"])
+                return result
+            assert path == "/v1/batch"
+            return await batch.ingest_batch(request, batch.BatchRequest(**payload), _Producer())
+        finally:
+            bind_current_request(None)
+
+    with IngestionClient(
+        "https://local.test", "test", anonymous_id="device", flush_interval=0,
+    ) as sdk:
+        monkeypatch.setattr(sdk, "_post", lambda path, payload: asyncio.run(post(path, payload)))
+        sdk.grant(["analytics"])
+        sdk.track("test")
+        assert sdk.flush().accepted == 1, sdk.last_response
+        assert sdk.last_response["consentReceiptIds"] == [receipts[0]["canonical_receipt"]["receipt_id"]]
+        sdk.revoke(["analytics"])
+        assert receipts[-1]["state"] == "revoked"
+        assert sdk.track("withdrawn") is None
+        # Even a client with a stale snapshot cannot overrule the server withdrawal.
+        with IngestionClient("https://local.test", "test", anonymous_id="device",
+                             consent={"analytics": True}, flush_interval=0) as stale:
+            monkeypatch.setattr(stale, "_post", sdk._post)
+            stale.track("stale")
+            assert stale.flush().rejected == 1, stale.last_response

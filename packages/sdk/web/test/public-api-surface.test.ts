@@ -61,6 +61,9 @@ const X402_EMITTERS = {
 function installFetchCapture() {
   const sent: Array<{ type: string }> = [];
   globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    if (String(_url).endsWith('/v1/consent/records')) {
+      return { ok: true, json: async () => ({ data: { authoritative_receipt_ids: ['receipt'] } }) } as Response;
+    }
     if (typeof init?.body === 'string') {
       const body = JSON.parse(init.body);
       if (Array.isArray(body.batch)) sent.push(...body.batch);

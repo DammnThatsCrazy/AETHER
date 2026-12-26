@@ -4,6 +4,9 @@ export declare class IdentityManager {
     constructor();
     getIdentity(): Identity;
     getAnonymousId(): string;
+    /** Use the same device a reload would restore, even in a tab opened before the first choice. */
+    reconcileConsentDevice(remember: boolean): boolean;
+    private storedDeviceId;
     getUserId(): string | undefined;
     /** Hydrate identity with known user data (merge anonymous -> known) */
     hydrateIdentity(data: IdentityData): Identity;

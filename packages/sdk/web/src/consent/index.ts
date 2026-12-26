@@ -3,24 +3,12 @@
 // =============================================================================
 
 import type { ConsentState, ConsentConfig, ConsentPurpose, ConsentBannerConfig, ConsentCallback } from '../types';
+import { CONSENT_PURPOSES, EXPLICIT_OPT_IN_PURPOSES } from '@olympuslabs/aether-shared/consent';
 import { storage, now } from '../utils';
 
 const CONSENT_KEY = 'consent';
 const CONSENT_RECORDED_KEY = 'consent_recorded';
 const FP_STORAGE_KEY = '_aether_fp';
-
-// financial_activity, credit, location, economic_observability,
-// cross_chain_observability, and fraud_prevention always require explicit
-// opt-in — never granted by accept-all.
-const EXPLICIT_OPT_IN_PURPOSES: readonly ConsentPurpose[] = [
-  'financial_activity', 'credit', 'location', 'economic_observability', 'cross_chain_observability',
-  'fraud_prevention',
-];
-
-const ALL_PURPOSES: readonly ConsentPurpose[] = [
-  'analytics', 'marketing', 'personalization', 'web3', 'agent', 'commerce', 'financial_activity', 'credit', 'location',
-  'economic_observability', 'cross_chain_observability', 'fraud_prevention',
-];
 
 export class ConsentModule {
   private state: ConsentState;
@@ -28,14 +16,36 @@ export class ConsentModule {
   private listeners: ConsentCallback[] = [];
   private bannerElement: HTMLElement | null = null;
 
-  constructor(config?: Partial<ConsentConfig>) {
+  constructor(
+    config?: Partial<ConsentConfig>,
+    private readonly onDecision?: (purposes: ConsentPurpose[], granted: boolean) => void,
+    private scope = '',
+    private readonly resolveScope?: (remember: boolean) => string,
+  ) {
     this.config = {
-      purposes: [...ALL_PURPOSES],
+      purposes: [...CONSENT_PURPOSES],
       policyUrl: '/privacy',
       policyVersion: '1.0',
       ...config,
     };
     this.state = this.loadConsent();
+    if (typeof window !== 'undefined') window.addEventListener('storage', this.refresh);
+  }
+
+  /** Reconcile other tabs without generating another device decision. */
+  refresh = (): void => {
+    if (this.reconcile(false)) this.notify();
+  };
+
+  private reconcile(remember: boolean): boolean {
+    const scope = this.resolveScope?.(remember) ?? this.scope;
+    const saved = storage.get<ConsentState>(scope + CONSENT_KEY);
+    if (scope === this.scope && (!saved ||
+        !CONSENT_PURPOSES.some(p => this.state[p] !== (saved[p] === true)))) return false;
+    if (this.state.personalization && !saved?.personalization) this.clearFingerprintCache();
+    this.scope = scope;
+    this.state = this.loadConsent();
+    return true;
   }
 
   /** Get current consent state */
@@ -50,22 +60,29 @@ export class ConsentModule {
 
   /** Check if user has explicitly accepted or rejected (banner was acted on) */
   hasRecordedConsent(): boolean {
-    return !!storage.get(CONSENT_RECORDED_KEY);
+    return !!storage.get(this.scope + CONSENT_RECORDED_KEY);
   }
 
   /** Grant consent for specified purposes */
   grant(purposes: ConsentPurpose[]): void {
+    purposes = purposes.filter((p) => CONSENT_PURPOSES.includes(p));
+    if (!purposes.length) return;
+    this.reconcile(true);
     for (const p of purposes) {
       this.state[p] = true;
     }
     this.state.updatedAt = now();
     this.state.policyVersion = this.config.policyVersion;
     this.persist();
+    this.onDecision?.(purposes, true);
     this.notify();
   }
 
   /** Revoke consent for specified purposes. Revoking personalization deletes cached fingerprint. */
   revoke(purposes: ConsentPurpose[]): void {
+    purposes = purposes.filter((p) => CONSENT_PURPOSES.includes(p));
+    if (!purposes.length) return;
+    this.reconcile(true);
     const revokingPersonalization = purposes.includes('personalization') && this.state.personalization;
     for (const p of purposes) {
       this.state[p] = false;
@@ -75,6 +92,7 @@ export class ConsentModule {
     if (revokingPersonalization) {
       this.clearFingerprintCache();
     }
+    this.onDecision?.(purposes, false);
     this.notify();
   }
 
@@ -87,13 +105,13 @@ export class ConsentModule {
       (p) => !EXPLICIT_OPT_IN_PURPOSES.includes(p)
     );
     this.grant(grantable);
-    storage.set(CONSENT_RECORDED_KEY, true);
+    storage.set(this.scope + CONSENT_RECORDED_KEY, true);
   }
 
   /** Revoke all purposes */
   revokeAll(): void {
     this.revoke([...this.config.purposes]);
-    storage.set(CONSENT_RECORDED_KEY, true);
+    storage.set(this.scope + CONSENT_RECORDED_KEY, true);
   }
 
   /** Register a listener for consent changes */
@@ -187,8 +205,19 @@ export class ConsentModule {
     }
   }
 
+  /** New anonymous identity. Discard local choices without asserting a withdrawal. */
+  reset(scope = this.scope): void {
+    storage.remove(this.scope + CONSENT_KEY);
+    storage.remove(this.scope + CONSENT_RECORDED_KEY);
+    this.clearFingerprintCache();
+    this.scope = scope;
+    this.state = this.loadConsent();
+    this.notify();
+  }
+
   /** Destroy the consent module */
   destroy(): void {
+    if (typeof window !== 'undefined') window.removeEventListener('storage', this.refresh);
     this.hideBanner();
     this.listeners = [];
   }
@@ -214,7 +243,7 @@ export class ConsentModule {
       updatedAt: now(),
       policyVersion: this.config.policyVersion,
     };
-    const stored = storage.get<ConsentState>(CONSENT_KEY);
+    const stored = storage.get<ConsentState>(this.scope + CONSENT_KEY);
     // A state persisted before a purpose existed lacks its key entirely.
     // Merging over defaults makes every newly introduced purpose an explicit
     // false — denied — rather than an undefined hole in the state object.
@@ -223,7 +252,7 @@ export class ConsentModule {
   }
 
   private persist(): void {
-    storage.set(CONSENT_KEY, this.state);
+    storage.set(this.scope + CONSENT_KEY, this.state);
   }
 
   private notify(): void {

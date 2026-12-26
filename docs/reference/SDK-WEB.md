@@ -11,7 +11,7 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"
+  "packages/sdk/web/src/index.ts": "sha256:88096d627823e1eda1d1af3d29df3cf826d3a1e1a4f3bce6c728a7648db1af5f"
   "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
@@ -248,6 +248,26 @@ again.
 
 ### Consent Management (GDPR/CCPA)
 
+The one-tag loader defaults to `data-autocapture="safe"` and
+`data-consent="deferred"`. Deferred and callback modes wait for analytics
+consent before starting page and interaction capture. Required mode also
+shows the banner. None skips the prompt and still applies event purpose checks.
+Off and custom disable automatic page and interaction capture. Manual events
+still go through the consent gate.
+
+Banner choices and `grant` or `revoke` automatically submit anonymous device
+receipts. Use `await aether.consent.sync()` to retry and check confirmation.
+The SDK holds batches until receipts are acknowledged. Pending choices survive
+a reload when storage is available. The SDK scopes grants and banner choices by installation and anonymous ID.
+When tabs open before the first choice, each tab checks the saved device ID
+before recording a decision. A withdrawal in a second tab then applies to
+the same device after a reload. Tabs also refresh shared decisions before
+sending, including page-hide requests.
+A withdrawal invalidates matching retries even after a new grant. Receipt
+requests use the same custom headers as batch delivery. Manual wallet calls
+remain available with automatic capture off. Funnel definitions remain available across capture pauses and resumes.
+An upgrade from unscoped preferences or an identity reset requires fresh choices.
+
 Consent purposes are **registry-derived** — the canonical set of 12 purposes
 lives in `packages/shared/contracts/consent-registry.json` (the web SDK consumes
 the generated `@olympuslabs/aether-shared` consent contract, never a hand copy). Base
@@ -280,8 +300,7 @@ const state = aether.consent.getState();
 //   updatedAt: '...', policyVersion: '...' }
 
 // Show consent banner (auto-shown in gdprMode if no prior consent).
-// The banner's accept-all button grants every purpose EXCEPT the six
-// explicit opt-in purposes.
+// Accept-all covers the banner's configured non-sensitive purposes.
 aether.consent.showBanner({ position: 'bottom', theme: 'dark' });
 
 // Listen for consent changes
@@ -339,6 +358,10 @@ The SDK detects wallets across 16 VM families:
 `connectSubstrate`, `connectICP` joined the original seven).
 
 ### Wallet Events
+
+`onWalletChange` reports all connected EVM accounts. For providers that support
+one active account, switching accounts replaces the previous entry in the
+notification. Disconnecting removes the active account.
 
 ```typescript
 // EVM wallet
@@ -419,7 +442,10 @@ aether.ecommerce.trackPurchase({
 
 ## Feature Flags
 
-Feature flags are fetched from the server on `init()` and cached locally.
+With `modules.featureFlags` enabled, the SDK fetches flags on `init()` and caches
+them per installation. Reads, default values and refresh remain available
+while analytics consent is deferred, after withdrawal and with automatic
+capture set to `off` or `custom`.
 
 ```typescript
 // Boolean check

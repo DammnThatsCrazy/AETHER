@@ -139,6 +139,22 @@ the monorepo. It sends the same canonical `{ batch, sentAt, consents }` envelope
 with the write key in the `Authorization` header, with retry/backoff and safe
 shutdown flush.
 
+**Python SDK.** Install `packages/sdk/python` and use
+`aether_agentic.IngestionClient` per device and session. `track`, `observe`
+and `enqueue` use registry-derived purpose checks. The client flushes on size,
+timer, explicit flush and context exit. Inspect `last_response` for server
+rejections and `last_error` for delivery failures.
+
+## Automatic device receipts
+
+Web, native (including React Native) and Python send explicit choices in order.
+The SDK supplies `anonymous_id`, `purposes`, boolean `granted`, `sdk_decision_at`
+and a stable `snapshot_id`. The server binds the tenant, constructs the canonical
+receipt and returns per-purpose `authoritative_receipt_ids`. The batch response
+references the canonical receipt ID. New batches wait for confirmation. Web
+and native clients retain pending choices across restarts when storage is
+available. Python retains them in memory until acknowledged or process exit.
+
 ## Canonical consent receipt API
 
 The shared, Web, React Native, iOS, and Android SDK surfaces can build the same

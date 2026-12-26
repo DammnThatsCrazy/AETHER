@@ -129,3 +129,50 @@ async def test_connector_processing_decision_is_tenant_scoped_and_persisted():
     assert len(stored) == 1
     assert stored[0]["tenant_id"] == "tenant-1"
     assert stored[0]["decision_id"] == decision.decisionId
+
+
+@pytest.mark.asyncio
+async def test_sdk_device_choices_are_idempotent_and_revocation_survives_replay():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from governance.consent.authority import get_latest_consent_receipt
+    from governance.consent.routes import record_consent
+    from shared.auth.auth import CREDENTIAL_CLASS_PUBLISHABLE
+
+    tenant = SimpleNamespace(tenant_id="tenant-a", credential_class=CREDENTIAL_CLASS_PUBLISHABLE)
+    request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
+    producer = AsyncMock()
+    body = dict(
+        sdk_decision_at="2020-07-20T18:00:00Z", snapshot_id="choice-1",
+        anonymous_id="device-1", purposes=["analytics", "personalization"],
+        granted=True, source="web_sdk", mode="opt_in",
+    )
+
+    async def submit(**changes):
+        return (await record_consent(ConsentRecord(**{**body, **changes}), request, producer))["data"]
+
+    granted = await submit()
+    assert len(granted["authoritative_receipt_ids"]) == 2
+    assert (await submit())["canonical_receipt"] == granted["canonical_receipt"]
+    revoked = await submit(granted=False, snapshot_id="choice-2", purposes=["analytics"])
+    assert revoked["state"] == "revoked"
+    await submit()
+    assert producer.publish.await_count == 2
+    # First delivery after the withdrawal, with an entirely new idempotency key.
+    await submit(snapshot_id="late", sdk_decision_at="2020-07-19T18:00:00Z")
+    identified = await get_latest_consent_receipt(
+        "tenant-a", "analytics", subject_id="identified", anonymous_id="device-1",
+    )
+    assert identified["state"] == "revoked"
+    for purpose, state in (("analytics", "revoked"), ("personalization", "granted")):
+        latest = await get_latest_consent_receipt("tenant-a", purpose, anonymous_id="device-1")
+        assert latest["state"] == state
+    with pytest.raises(BadRequestError):
+        await submit(user_id="another-user")
+    with pytest.raises(BadRequestError):
+        await submit(snapshot_id=None)
+    with pytest.raises(ValueError, match="boolean granted"):
+        ConsentRecord(**{k: v for k, v in body.items() if k != "granted"})
+    with pytest.raises(ValueError, match="boolean granted"):
+        ConsentRecord(**{**body, "granted": "true"})
