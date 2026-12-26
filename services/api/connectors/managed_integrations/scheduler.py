@@ -425,6 +425,18 @@ async def _scheduler_loop(
             if interval_seconds is not None
             else int(flags.scheduler_interval_seconds())
         )
+        # Discovery covers configured connectors even before admission. It
+        # grants no activation and must not prevent managed reconciliation.
+        try:
+            from connectors.integrations.discovery import discover_on_schedule
+
+            detected, failed = await discover_on_schedule()
+            if failed:
+                logger.warning("connector discovery: %s configuration(s) failed", failed)
+            if detected:
+                logger.info("connector discovery: %s capabilities detected", detected)
+        except Exception as exc:
+            logger.warning("connector discovery scan failed: %s", type(exc).__name__)
         try:
             summary = await run_scheduler_pass(registry=registry)
         except asyncio.CancelledError:

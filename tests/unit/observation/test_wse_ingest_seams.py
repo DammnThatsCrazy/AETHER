@@ -172,7 +172,7 @@ def _req_privacy() -> SimpleNamespace:
 def _ingest(env, events, producer) -> "object":
     return _run(env.batch.ingest_events(
         events, tenant_id="t1", request_privacy=_req_privacy(),
-        server_context=None, granted_consents=frozenset(),
+        server_context=None, granted_consents=None,
         sent_at=None, producer=producer,
     ))
 

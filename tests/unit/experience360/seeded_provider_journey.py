@@ -293,6 +293,9 @@ def _journey() -> dict:
             "granted": True, "source": "seeded_provider_journey", "mode": "opt_in",
             "idempotency_key": "seed-consent-provider",
         })
+        # Match the SDK snapshot to the purposes in the receipt above. The
+        # recommendation exposure requires both analytics and personalization.
+        consent_snapshot = {purpose: True for purpose in purposes}
         sdk_events = [
             ("product_viewed", "2026-11-22T10:00:00.000Z",
              {"productId": PRODUCT_ID, "name": "Seed Mug", "price": 50, "currency": "USD"}),
@@ -319,7 +322,7 @@ def _journey() -> dict:
                 {"id": f"seed-provider-sdk-{index}", "type": kind, "timestamp": at,
                  "sessionId": "seed-provider-session", "anonymousId": ANONYMOUS, "userId": USER,
                  "properties": properties,
-                 "context": {**_context(index), "consent": {"purposes": purposes}}}
+                 "context": {**_context(index), "consent": consent_snapshot}}
                 for index, (kind, at, properties) in enumerate(sdk_events)
             ],
         })
@@ -345,7 +348,7 @@ def _journey() -> dict:
                 "anonymousId": ANONYMOUS, "userId": USER,
                 "properties": {"orderId": ORDER_ID, "commerceOrderRef": COMMERCE_ORDER_REF,
                                "amount": 58.0, "currency": "USD", "reason": "product_not_received"},
-                "context": {**_context(len(sdk_events)), "consent": {"purposes": purposes}},
+                "context": {**_context(len(sdk_events)), "consent": consent_snapshot},
             }],
         })
         deadline = time.monotonic() + 20

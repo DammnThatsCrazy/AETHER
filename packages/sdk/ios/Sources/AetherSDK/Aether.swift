@@ -1498,6 +1498,20 @@ public final class Aether: NSObject {
 // @generated-end aether-consent-purposes/ios-map
     ]
 
+    private static let multiPurposeEvents: [AetherEventType: [String]] = [
+// @generated-start aether-multi-purpose/ios
+        .content_impression: ["analytics", "personalization"],
+        .recommendation_exposed: ["analytics", "personalization"],
+        .offer_exposed: ["analytics", "personalization"],
+        .recommendation_accepted: ["analytics", "personalization"],
+        .recommendation_rejected: ["analytics", "personalization"],
+        .seat_assigned: ["analytics", "commerce"],
+        .seat_released: ["analytics", "commerce"],
+        .trading_agent_enabled: ["financial_activity", "agent"],
+        .trading_agent_disabled: ["financial_activity", "agent"],
+// @generated-end aether-multi-purpose/ios
+    ]
+
     static let sensitiveKeys: Set<String> = [
         "privatekey", "private_key", "seedphrase", "seed_phrase", "mnemonic",
         "secret", "secretkey", "secret_key", "password", "pin",
@@ -3139,8 +3153,10 @@ public final class Aether: NSObject {
             return
         }
         let gdprMode = config?.privacy.gdprMode ?? false
-        if type != .consent && gdprMode && !consentState.contains(purpose) {
-            log("Dropping \(type.rawValue) before enqueue because \(purpose) consent is not granted")
+        let multiple = Self.multiPurposeEvents[type]
+        if type != .consent && (gdprMode || multiple != nil),
+           let missing = (multiple ?? [purpose]).first(where: { !consentState.contains($0) }) {
+            log("Dropping \(type.rawValue) before enqueue because \(missing) consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
             // surfaced as the BatchHealth.droppedByConsent counter (§2.8).
             serialQueue.async { [weak self] in self?.pendingConsentDrops += 1 }
@@ -3206,6 +3222,21 @@ public final class Aether: NSObject {
         return identified
     }
 
+    // Recheck restored events and retries after a consent change.
+    private func filterMultiPurpose(_ events: [AetherEvent], durable: Bool) -> [AetherEvent] {
+        let grants = Set(consentState)
+        let denied = events.filter { event in
+            guard let required = Self.multiPurposeEvents[event.type] else { return false }
+            return !required.allSatisfy { grants.contains($0) }
+        }
+        guard !denied.isEmpty else { return events }
+        if durable { acknowledge(denied) }
+        serialQueue.async { [weak self] in self?.pendingConsentDrops += denied.count }
+        healthAgent?.recordDroppedEvents(denied.count)
+        let ids = Set(denied.map(\.id))
+        return events.filter { !ids.contains($0.id) }
+    }
+
     private func sendBatch() {
         guard !eventQueue.isEmpty, let config = config else { return }
 
@@ -3235,10 +3266,11 @@ public final class Aether: NSObject {
     /// rejected (the server will not accept them on retry). Because the request
     /// is idempotent server-side (per-event id), overlapping flushes/retries
     /// cannot create duplicate durable facts.
-    private func sendDurableAckBatch(batch: [AetherEvent], config: AetherConfig, retryCount: Int) {
+    private func sendDurableAckBatch(batch events: [AetherEvent], config: AetherConfig, retryCount: Int) {
+        let batch = filterMultiPurpose(events, durable: true)
+        guard !batch.isEmpty else { return }
         let maxRetries = 3
-        guard !batch.isEmpty,
-              let url = URL(string: "\(config.endpoint)\(sdkBatchPath)") else { return }
+        guard let url = URL(string: "\(config.endpoint)\(sdkBatchPath)") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -3280,7 +3312,9 @@ public final class Aether: NSObject {
         }.resume()
     }
 
-    private func sendBatchWithRetry(batch: [AetherEvent], config: AetherConfig, retryCount: Int) {
+    private func sendBatchWithRetry(batch events: [AetherEvent], config: AetherConfig, retryCount: Int) {
+        let batch = filterMultiPurpose(events, durable: false)
+        guard !batch.isEmpty else { return }
         let maxRetries = 3
         guard let url = URL(string: "\(config.endpoint)\(sdkBatchPath)") else { return }
         var request = URLRequest(url: url)

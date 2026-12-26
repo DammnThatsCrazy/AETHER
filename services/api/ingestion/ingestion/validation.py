@@ -43,7 +43,7 @@ from governance.consent.authority import (
 from ingestion.ingestion.acquisition_privacy import sanitize_acquisition_payload
 from ingestion.ingestion.generated_registry import (
     CANONICAL_EVENT_TYPES,
-    EVENT_CONSENT_PURPOSE,
+    EVENT_CONSENT_PURPOSES,
     EVENT_FAMILY,
     SDK_EMITTABLE_EVENT_TYPES,
 )
@@ -445,7 +445,7 @@ async def validate_event(
     tenant_id: str,
     batch_id: str,
     received_at: str,
-    granted_consents: frozenset[str] = frozenset(),
+    granted_consents: Optional[frozenset[str]] = None,
     request_privacy: RequestPrivacySignals = RequestPrivacySignals(),
     server_credential: bool = False,
 ) -> EventValidationResult:
@@ -455,7 +455,8 @@ async def validate_event(
     server-held credential; every other non-SDK type stays rejected.
     """
 
-    required_purpose = EVENT_CONSENT_PURPOSE.get(sdk_event.type)
+    purposes = EVENT_CONSENT_PURPOSES.get(sdk_event.type, ())
+    required_purpose = purposes[0] if purposes else None
     decisions: list[dict[str, Any]] = []
     audit: dict[str, Any] = {
         "validation_version": VALIDATION_VERSION,
@@ -539,22 +540,30 @@ async def validate_event(
             sdk_event.type,
         )
 
-    consent_receipt_id: Optional[str] = None
-    if sdk_event.type != "consent" and required_purpose:
-        consent_snapshot = sdk_event.context.consent
-        if isinstance(consent_snapshot, dict) and consent_snapshot.get(required_purpose) is False:
+    receipts: dict[str, str] = {}
+    authoritative = settings.consent_authority.authoritative_consent_enforcement_enabled
+    snapshot = sdk_event.context.consent or {}
+    for purpose in (() if sdk_event.type == "consent" else purposes):
+        # A supplied event snapshot cannot be broadened by the batch. When
+        # neither is present, multi-purpose events require server evidence.
+        if snapshot.get(purpose) is False:
             metrics.increment(
-                "ingestion_consent_blocked_total", labels={"purpose": required_purpose}
+                "ingestion_consent_blocked_total", labels={"purpose": purpose}
             )
-            return reject(REJECT_CONSENT_DENIED)
-        if granted_consents and required_purpose not in granted_consents:
+            return reject(REJECT_CONSENT_DENIED, purpose=purpose)
+        if len(purposes) > 1 and (
+            (sdk_event.context.consent is not None and snapshot.get(purpose) is not True)
+            or (not snapshot and not granted_consents and not authoritative)
+        ):
+            return reject(REJECT_CONSENT_REQUIRED, purpose=purpose)
+        if granted_consents is not None and purpose not in granted_consents:
             metrics.increment(
                 "ingestion_validation_failed_total", labels={"reason": "consent_missing"}
             )
-            return reject(REJECT_CONSENT_REQUIRED)
+            return reject(REJECT_CONSENT_REQUIRED, purpose=purpose)
 
         signal_allowed, signal_reason = evaluate_request_privacy_signals(
-            required_purpose,
+            purpose,
             gpc_observed=request_privacy.gpc,
             dnt_observed=request_privacy.dnt,
         )
@@ -563,33 +572,34 @@ async def validate_event(
                 "control": "request_privacy_signals",
                 "outcome": "allowed" if signal_allowed else "suppressed",
                 "reason_code": signal_reason,
-                "purpose": required_purpose,
+                "purpose": purpose,
             }
         )
         if not signal_allowed:
             metrics.increment(
                 "ingestion_request_privacy_blocked_total",
-                labels={"purpose": required_purpose, "reason": signal_reason or "unknown"},
+                labels={"purpose": purpose, "reason": signal_reason or "unknown"},
             )
-            return reject(signal_reason or REJECT_CONSENT_DENIED)
+            return reject(signal_reason or REJECT_CONSENT_DENIED, purpose=purpose)
 
-        if settings.consent_authority.authoritative_consent_enforcement_enabled:
+        if authoritative:
             consent_evaluation = await evaluate_consent_with_receipt(
                 tenant_id=tenant_id,
                 subject_id=sdk_event.userId,
                 anonymous_id=sdk_event.anonymousId,
-                purpose=required_purpose,
+                purpose=purpose,
             )
             if not consent_evaluation.allowed:
                 metrics.increment(
                     "ingestion_consent_authority_blocked_total",
                     labels={
-                        "purpose": required_purpose,
+                        "purpose": purpose,
                         "reason": consent_evaluation.reason_code or "unknown",
                     },
                 )
-                return reject(consent_evaluation.reason_code or REJECT_CONSENT_DENIED)
-            consent_receipt_id = consent_evaluation.receipt_id
+                return reject(consent_evaluation.reason_code or REJECT_CONSENT_DENIED, purpose=purpose)
+            if consent_evaluation.receipt_id:
+                receipts[purpose] = consent_evaluation.receipt_id
 
     fingerprint_paths = classify_fingerprints(
         {
@@ -678,10 +688,12 @@ async def validate_event(
     # Keep the actual authority receipt reference as server-owned evidence for
     # Envelope-B. Never copy context.privacy / consentSnapshotId from the SDK,
     # and never manufacture a reference when legacy receipt rows lack one.
-    if required_purpose and consent_receipt_id:
+    if len(purposes) > 1 and receipts:
+        normalized["consent_receipts"] = receipts
+    if required_purpose and required_purpose in receipts:
         normalized["privacy"] = {
-            "consent_snapshot": consent_receipt_id,
-            "purposes": [required_purpose],
+            "consent_snapshot": receipts[required_purpose],
+            "purposes": list(receipts),
             "GPC": request_privacy.gpc,
             "DNT": request_privacy.dnt,
         }
@@ -749,7 +761,7 @@ def format_ingress_rejection(reason_code: Optional[str], decisions: tuple[dict, 
     """Stable wire reason mirroring ``format_rejection`` (code[:purpose])."""
     if not reason_code:
         return "validation_failed"
-    purpose = next((d.get("purpose") for d in decisions if d.get("purpose")), None)
+    purpose = next((d.get("purpose") for d in reversed(decisions) if d.get("purpose")), None)
     return f"{reason_code}:{purpose}" if purpose else reason_code
 
 
@@ -759,6 +771,7 @@ async def evaluate_ingress_decision(
     subject_id: Optional[str] = None,
     anonymous_id: Optional[str] = None,
     purpose: Optional[str] = None,
+    event_type: Optional[str] = None,
     request_privacy: RequestPrivacySignals = RequestPrivacySignals(),
     fingerprint_obj: Any = None,
     include_receipt_id: bool = False,
@@ -787,7 +800,10 @@ async def evaluate_ingress_decision(
     """
     decisions: list[dict[str, Any]] = []
 
-    if purpose:
+    # A mapped connector event inherits all its requirements. Keep the
+    # purpose-less tenant minimization path for non-subject data.
+    required = EVENT_CONSENT_PURPOSES.get(event_type or "", ()) if purpose else ()
+    for purpose in required or ((purpose,) if purpose else ()):
         signal_allowed, signal_reason = evaluate_request_privacy_signals(
             purpose,
             gpc_observed=request_privacy.gpc,

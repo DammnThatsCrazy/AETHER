@@ -202,7 +202,7 @@ def test_golden_observation_across_batch_replay_and_alias_import_paths():
         resp_a = _run(env.batch.ingest_events(
             [_golden_canonical(env.batch)], tenant_id=TENANT,
             request_privacy=req_privacy, server_context=None,
-            granted_consents=frozenset(), sent_at=None,
+            granted_consents=None, sent_at=None,
             producer=env.producer,
         ))
         assert resp_a.accepted == 1

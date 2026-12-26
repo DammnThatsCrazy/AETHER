@@ -40,10 +40,10 @@ source_hashes:
   "config/storage_policies.yaml": "sha256:93779f27e74a4a1884d4f8f9eaa232a88bb00dce726a837edfbe929768112a14"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
-  "services/api/main.py": "sha256:2cd77913c7f7dc141c1fc7a27b27a105c6273c119052dcda86a0df15e83445d8"
+  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/specs.py": "sha256:279bf50d52d1121dddf473d9d032008cd3d8f008a9a67e24dc325256b5a03a8e"
+  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
 ---
 
 # Financial Observability Baseline Manifest

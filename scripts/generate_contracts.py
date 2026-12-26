@@ -1019,6 +1019,20 @@ def _event_family_map(events: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _multi_purpose_events(events: list[dict]) -> dict[str, list[str]]:
+    """Full ordered requirements for events where the primary alone is insufficient."""
+    return {e["type"]: e["requiredPurposes"] for e in events if len(e["requiredPurposes"]) > 1}
+
+
+def _multi_purpose_ts(events: list[dict]) -> str:
+    rows = json.dumps(_multi_purpose_events(events), indent=2)
+    return (
+        "\n/** All required grants for multi-purpose events, including the primary. */\n"
+        "export const MULTI_PURPOSE_EVENTS: Readonly<Partial<Record<string, readonly string[]>>> = "
+        f"{rows};\n"
+    )
+
+
 def _event_consent_map(events: list[dict]) -> str:
     lines: list[str] = []
     for e in events:
@@ -1254,11 +1268,12 @@ def gen_events_ts_section(event_reg: dict) -> str:
         f"\n"
         f"/**\n"
         f" * Primary required consent purpose for each event type.\n"
-        f" * Events with empty requiredPurposes (e.g. 'consent') are omitted — always allowed.\n"
+        f" * Compatibility map. Also check MULTI_PURPOSE_EVENTS before processing.\n"
         f" */\n"
         f"export const EVENT_CONSENT_PURPOSE: Record<EventType, string> = {{\n"
         f"{_event_consent_map(events)}\n"
         f"}};\n"
+        f"{_multi_purpose_ts(events)}"
         f"{_field_trust_ts_block(event_reg)}{_semantic_boundary_ts_block(event_reg)}"
     )
 
@@ -1430,6 +1445,17 @@ def _apply_ios_consent_map(event_reg: dict, check: bool, diffs: list[str]) -> No
         gen_ios_consent_map_section(event_reg),
         "Aether.swift `eventConsentPurpose`",
     )
+    entries = [
+        f'        .{name}: {json.dumps(purposes)},'
+        for name, purposes in _multi_purpose_events(event_reg["events"]).items()
+    ]
+    updated = _splice_region(
+        updated,
+        "// @generated-start aether-multi-purpose/ios",
+        "// @generated-end aether-multi-purpose/ios",
+        "\n".join(entries) + "\n",
+        "ios multi-purpose consent",
+    )
     if current == updated:
         return
     if check:
@@ -1450,6 +1476,17 @@ def _apply_android_consent_map(event_reg: dict, check: bool, diffs: list[str]) -
         ANDROID_CONSENT_MAP_END,
         gen_android_consent_map_section(event_reg),
         "Aether.kt `EVENT_CONSENT_PURPOSE`",
+    )
+    entries = [
+        f'        "{name}" to listOf({", ".join(map(json.dumps, purposes))}),'
+        for name, purposes in _multi_purpose_events(event_reg["events"]).items()
+    ]
+    updated = _splice_region(
+        updated,
+        "// @generated-start aether-multi-purpose/android",
+        "// @generated-end aether-multi-purpose/android",
+        "\n".join(entries) + "\n",
+        "android multi-purpose consent",
     )
     if current == updated:
         return
@@ -1477,6 +1514,10 @@ def gen_python_registry(event_reg: dict, consent_reg: dict) -> str:
         consent_lines.append(f'    "{e["type"]}": "{primary}",')
     consent_map = "\n".join(consent_lines)
 
+    multi_rows = "\n".join(
+        f'    "{name}": {tuple(purposes)!r},'
+        for name, purposes in _multi_purpose_events(events).items()
+    )
     family_lines = "\n".join(f'    "{e["type"]}": "{e["family"]}",' for e in events)
 
     purpose_keys = sorted(p["key"] for p in consent_reg.get("purposes", []))
@@ -1501,6 +1542,10 @@ def gen_python_registry(event_reg: dict, consent_reg: dict) -> str:
         f"{consent_map}\n"
         f"}}\n"
         f"\n"
+        f"EVENT_CONSENT_PURPOSES: dict[str, tuple[str, ...]] = {{\n"
+        f"    **{{name: (purpose,) for name, purpose in EVENT_CONSENT_PURPOSE.items()}},\n"
+        f"{multi_rows}\n"
+        f"}}\n\n"
         f"EVENT_FAMILY: dict[str, str] = {{\n"
         f"{family_lines}\n"
         f"}}\n"
@@ -1538,6 +1583,7 @@ def gen_web_consent_map_ts(event_reg: dict) -> str:
         f"{entries}\n"
         "};\n"
         "\n"
+        f"{_multi_purpose_ts(events)}"
         "/** Every canonical event type the backend registry recognises. */\n"
         "export const CANONICAL_EVENT_TYPES: ReadonlySet<string> = new Set(\n"
         "  Object.keys(EVENT_CONSENT_PURPOSE),\n"

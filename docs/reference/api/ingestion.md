@@ -83,7 +83,7 @@ credential and its server-side binding.
 | `batch[].properties` | no | Event-specific payload. |
 | `batch[].context` | no | Envelope context — page, device, campaign, consent, journey, etc. |
 | `sentAt` | yes | ISO-8601 timestamp of when the *batch* was sent (distinct from each event's own timestamp). |
-| `consents` | no | Batch-level consent hint, used as a fallback when an event has no per-event `context.consent`. |
+| `consents` | no | Optional list of granted purposes. When present, it must include every purpose required by the event. An empty list grants none. It cannot override a denial in `context.consent`. |
 
 ## Response
 

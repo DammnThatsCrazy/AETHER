@@ -467,7 +467,7 @@ def _ingest(env, events, producer):
             tenant_id="t1",
             request_privacy=SimpleNamespace(gpc=False, dnt=False, malformed=()),
             server_context=None,
-            granted_consents=frozenset(),
+            granted_consents=None,
             sent_at=None,
             producer=producer,
         )

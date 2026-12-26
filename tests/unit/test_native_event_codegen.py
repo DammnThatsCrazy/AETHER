@@ -244,12 +244,16 @@ def test_apply_writers_splice_real_registry_and_are_idempotent(gen, parity, even
         "private static let eventConsentPurpose: [AetherEventType: String] = [\n"
         f"{gen.IOS_CONSENT_MAP_START}\n        .stale: \"analytics\"\n{gen.IOS_CONSENT_MAP_END}\n"
         "]\n"
+        "// @generated-start aether-multi-purpose/ios\n"
+        "// @generated-end aether-multi-purpose/ios\n"
     )
     android = tmp_path / "Aether.kt"
     android.write_text(
         "private val EVENT_CONSENT_PURPOSE = mapOf(\n"
         f"{gen.ANDROID_CONSENT_MAP_START}\n        \"stale\" to \"analytics\"\n{gen.ANDROID_CONSENT_MAP_END}\n"
         ")\n"
+        "// @generated-start aether-multi-purpose/android\n"
+        "// @generated-end aether-multi-purpose/android\n"
     )
     monkeypatch.setattr(gen, "IOS_AETHER_SWIFT", ios)
     monkeypatch.setattr(gen, "ANDROID_AETHER_KT", android)
@@ -275,6 +279,14 @@ def test_apply_writers_splice_real_registry_and_are_idempotent(gen, parity, even
     assert gen.IOS_EVENT_ENUM_START in ios_text and gen.IOS_EVENT_ENUM_END in ios_text
     assert gen.IOS_CONSENT_MAP_START in ios_text and gen.IOS_CONSENT_MAP_END in ios_text
     assert '"stale" to "analytics"' not in android.read_text()
+
+    for event in event_reg["events"]:
+        purposes = event["requiredPurposes"]
+        if len(purposes) > 1:
+            name = event["type"]
+            assert f".{name}: {json.dumps(purposes)}," in ios_text
+            args = ", ".join(map(json.dumps, purposes))
+            assert f'"{name}" to listOf({args}),' in android.read_text()
 
     # Idempotent: --check over the just-written regions reports nothing.
     diffs2: list[str] = []

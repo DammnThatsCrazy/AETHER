@@ -179,6 +179,7 @@ async def _ingest_communication(
         tenant_id=tenant_id,
         subject_id=canonical_recipient_id,
         anonymous_id=None,
+        event_type=event_type,
         purpose=purpose,
         fingerprint_obj=properties,
         include_receipt_id=True,

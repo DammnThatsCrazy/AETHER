@@ -279,6 +279,16 @@ tenant-policy evaluation, and deployment-context validation. A branch may decide
 how it persists an accepted event, but it may not reimplement or bypass these
 decisions.
 
+Both ingestion paths distinguish omitted batch grants from an empty list.
+An omitted `consents` field adds no restriction. A supplied list must include
+every purpose required by the event, so `[]` allows only events that require
+no purposes, including consent updates.
+
+For a multi-purpose event, validation checks each required grant. The first
+failed purpose appears in the rejection. Accepted events keep the primary
+receipt in `privacy.consent_snapshot` and the available server receipt IDs
+by purpose in `consent_receipts`. The batch response deduplicates these IDs.
+
 Live privacy headers are normalized to booleans at the request boundary; raw
 header values are never persisted. Fingerprint-like keys are classified
 recursively in `properties` and `context`. When a tenant policy does not

@@ -114,13 +114,13 @@ async def test_retry_of_identify_event_is_published_once_and_never_resolved_inli
 
     first = await batch.ingest_events(
         [event], tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-        server_context=None, granted_consents=frozenset(), sent_at=None,
+        server_context=None, granted_consents=None, sent_at=None,
         producer=producer, request_id="req-batch-first",
     )
     await asyncio.sleep(0)
     second = await batch.ingest_events(
         [event], tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-        server_context=None, granted_consents=frozenset(), sent_at=None,
+        server_context=None, granted_consents=None, sent_at=None,
         producer=producer,
     )
     await asyncio.sleep(0)
@@ -141,14 +141,14 @@ async def test_retry_of_identify_event_is_published_once_and_never_resolved_inli
     with pytest.raises(batch.ServiceUnavailableError):
         await batch.ingest_events(
             [retry_event], tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-            server_context=None, granted_consents=frozenset(), sent_at=None,
+            server_context=None, granted_consents=None, sent_at=None,
             producer=producer,
         )
     # A failed publish releases its event claim, so a retry can publish once
     # after delivery succeeds.
     retried = await batch.ingest_events(
         [retry_event], tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-        server_context=None, granted_consents=frozenset(), sent_at=None,
+        server_context=None, granted_consents=None, sent_at=None,
         producer=producer,
     )
     await asyncio.sleep(0)
@@ -162,7 +162,7 @@ async def test_retry_of_identify_event_is_published_once_and_never_resolved_inli
         await batch.ingest_events(
             [event.model_copy(update={"id": "event-cache-error"})],
             tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-            server_context=None, granted_consents=frozenset(), sent_at=None,
+            server_context=None, granted_consents=None, sent_at=None,
             producer=producer,
         )
     await asyncio.sleep(0)
@@ -302,7 +302,7 @@ async def test_identity_flags_never_schedule_inline_batch_identify_resolution(
             properties={"idempotency_key": "stable-event-off"},
         )],
         tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-        server_context=None, granted_consents=frozenset(), sent_at=None,
+        server_context=None, granted_consents=None, sent_at=None,
         producer=producer,
     )
     await asyncio.sleep(0)
@@ -371,7 +371,7 @@ async def test_sdk_late_binding_off_does_not_schedule_batch_identify_resolution(
             properties={"idempotency_key": "stable-event-off"},
         )],
         tenant_id="tenant-a", request_privacy=batch.RequestPrivacySignals(),
-        server_context=None, granted_consents=frozenset(), sent_at=None,
+        server_context=None, granted_consents=None, sent_at=None,
         producer=producer,
     )
     await asyncio.sleep(0)

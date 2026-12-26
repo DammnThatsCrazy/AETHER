@@ -10,12 +10,12 @@ canonical_owner: sdk@aether
 source_files: [packages/shared/events.ts, packages/shared/consent.ts, packages/shared/contracts/event-registry.json, packages/shared/sdk-version.ts, packages/sdk/web/src/index.ts, packages/sdk/web/src/core/event-queue.ts, packages/sdk/web/src/health/sdk-health-agent.ts, docs/reference/source-of-truth/PLATFORM_PARITY.md]
 source_hashes:
   "docs/reference/source-of-truth/PLATFORM_PARITY.md": "sha256:f72a388dae09ad5387922ae902c3fca9b3335c85ad243b244de0406bd1675c34"
-  "packages/sdk/web/src/core/event-queue.ts": "sha256:a6432770dbfd5327ec62c928181e5358b7ccdca917b2915e375ae6c74cb68896"
+  "packages/sdk/web/src/core/event-queue.ts": "sha256:d4ba13492588bf15b225d72c60d44ba14f2e747e3844d8af8344c643b861528f"
   "packages/sdk/web/src/health/sdk-health-agent.ts": "sha256:76a1286566e27649203558aa2de096a5181a8937b7da91cffe6d2082f07bdeaa"
   "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "packages/shared/sdk-version.ts": "sha256:3301384a8b98d5ecf06981a00d56439479fc72b218e07b5ebc061cd52d7b98b8"
 ---
 
@@ -258,8 +258,8 @@ Source: `docs/reference/source-of-truth/PLATFORM_PARITY.md` (annotated with this
 ### 3.7 Consent Pre-Send Enforcement
 
 **Evidence:**
-- `packages/sdk/web/src/core/event-queue.ts`: registry-derived consent map (from `generated-consent-map`) + `setConsent()` + `allowedByConsent()` in flush
-- `EVENT_CONSENT_PURPOSE` in `packages/shared/events.ts` is the canonical source
+- `packages/sdk/web/src/core/event-queue.ts`: registry-derived consent map (from `generated-consent-map`) + `setConsent()` + `filterByConsent()` on flush and retry
+- `requiredPurposes` in `packages/shared/contracts/event-registry.json` supplies the primary and multi-purpose maps
 
 **Test:**
 - `packages/sdk/web/test/event-queue.test.ts`: consent filtering tests

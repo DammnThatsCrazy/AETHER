@@ -48,10 +48,10 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:86f635d8f06d758f8fc42b09a7ac4f853f8983483eff275e9f1190fe5c8dbaf4"
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:2d01381af9228c26b5ed4c24c3ff9cc84af6d08717e771460c9a086491cca760"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
-  "services/api/connectors/managed_integrations/": "sha256:ce5f319f27faa25eced6bedd896c1f40d4b99581383c0e7b5ea30602e7dde195"
+  "services/api/connectors/managed_integrations/": "sha256:f98d070146f9bbb9b1a9b14cdc9a8c47ec5442004d7ee929b4cdf081e9e1606c"
   "services/api/governance/kyber/access/": "sha256:ad645a4c16e07b61ea3b3beb28942a908c5ef93646df027325c2700ab0993e6b"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:2cd77913c7f7dc141c1fc7a27b27a105c6273c119052dcda86a0df15e83445d8"
+  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)
@@ -240,9 +240,11 @@ registered. Tenancy is enforced in repository SQL.
    only through typed actuators on an approved, flag-gated path (Phase-2
    scoped CP-08 lift); the scheduler stays idle while its master switch is OFF,
    and the fleet controller composes plans but never self-executes.
-3. All behavior is flag-gated OFF (`AETHER_RECONCILED_CONTROL_*`), defaulting
-   to byte-identical existing behavior; production flips require the §41+
-   review.
+3. Staging enables the plane, reconciler and scheduler. On each cycle the
+   maintenance worker scans configured connector metadata when consent V2 and
+   integration discovery are enabled. A detection cannot activate an integration.
+   Reconciliation, planning and execution each require their own level of
+   recorded tenant and environment authority. Production switches remain off.
 4. Registered rows carry tenant scope and reads are tenant-scoped (operator
    aggregate reads are explicit and gated by the Kyber operator identity).
 5. The `reconciled_control` domain never implies authority to mutate

@@ -50,6 +50,14 @@ def _capabilities(policy: dict[str, Any]) -> list[str]:
     return list(policy.get("supportedCapabilities") or ["configured"])
 
 
+def _owns_configuration(tenant_id: str, row: dict[str, Any]) -> bool:
+    return (
+        bool(tenant_id)
+        and row.get("tenant_id") == tenant_id
+        and row.get("id") == f"{tenant_id}:{row.get('connector_type')}"
+    )
+
+
 async def discover_configured_integrations(
     tenant_id: str,
     configured_connectors: Iterable[dict[str, Any]],
@@ -59,6 +67,8 @@ async def discover_configured_integrations(
     require_integration_discovery()
     discovered: list[dict[str, Any]] = []
     for configured in configured_connectors:
+        if not _owns_configuration(tenant_id, configured):
+            continue
         connector_type = normalize_connector_type(
             str(configured.get("connector_type") or "")
         )
@@ -95,6 +105,35 @@ async def discover_configured_integrations(
                 await detected_integrations.upsert_detection(detection)
             )
     return discovered
+
+
+async def discover_on_schedule() -> tuple[int, int]:
+    """Scan existing and new configurations. Return detection and failure counts."""
+    if not integration_discovery_enabled():
+        return 0, 0
+
+    from connectors.integrations.connectors.service import connector_service
+
+    after = ""
+    detected = failed = 0
+    while integration_discovery_enabled():
+        rows = await connector_service.repo.discovery_page(after=after, limit=200)
+        if not rows:
+            break
+        for row in rows:
+            tenant_id = row.get("tenant_id")
+            if not tenant_id or not _owns_configuration(tenant_id, row):
+                failed += 1
+                continue
+            try:
+                items = await discover_configured_integrations(tenant_id, [row])
+                detected += len(items)
+            except Exception:
+                # Isolate failed configurations. The next pass retries them.
+                # Do not log connector details or raw exception payloads.
+                failed += 1
+        after = rows[-1]["id"]
+    return detected, failed
 
 
 async def create_draft_manifest(

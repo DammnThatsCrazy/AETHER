@@ -358,7 +358,7 @@ def test_publish_failure_releases_idempotency_key_so_retry_accepts():
         with pytest.raises(Exception):
             _run(env.batch.ingest_events(
                 [event], tenant_id="t1", request_privacy=req_privacy,
-                server_context=None, granted_consents=frozenset(),
+                server_context=None, granted_consents=None,
                 sent_at=None, producer=producer,
             ))
         # The claimed key was released on publish failure.
@@ -371,7 +371,7 @@ def test_publish_failure_releases_idempotency_key_so_retry_accepts():
         producer2 = _FakeProducer()
         resp = _run(env.batch.ingest_events(
             [event], tenant_id="t1", request_privacy=req_privacy,
-            server_context=None, granted_consents=frozenset(),
+            server_context=None, granted_consents=None,
             sent_at=None, producer=producer2,
         ))
         assert resp.accepted == 1
@@ -462,7 +462,7 @@ def test_ingest_events_direct_mixed_batch_counts():
         producer = _FakeProducer()
         resp = _run(env.batch.ingest_events(
             events, tenant_id="t1", request_privacy=req_privacy,
-            server_context=None, granted_consents=frozenset(),
+            server_context=None, granted_consents=None,
             sent_at=None, producer=producer,
         ))
 

@@ -48,17 +48,17 @@ source_hashes:
   "services/api/actions/": "sha256:8a0c88f55d6db0054b608a89987d5c978c7c8f0cdfdfa2bc5d451a10204b3861"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
-  "services/api/connectors/": "sha256:340d359c1e38cf6fd0c0e7070e17a3a87cc84c78fc8b1f0bb6a3246a8f65c0c0"
+  "services/api/connectors/": "sha256:d2af31022997ed085956298b88500e988a5710c06925290e16ad0edff8fd5b03"
   "services/api/governance/": "sha256:3b064db3e6277061dcb7a61c53eedcb7b26e4c385e070864dfc264a18b1ef738"
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
-  "services/api/ingestion/": "sha256:339c2e4b4280ca940385ba3691ac2069e7b7e6c06089b5ef716d5a01aea0b51c"
+  "services/api/ingestion/": "sha256:5b07c8b5fbbbe548b0b8abb88f993421cd13c435f7e3516c7401a3ef908e90af"
   "services/api/intelligence/": "sha256:9c03688266cfe2f2dfafa6ca8ea0e1f4109af5bd1725aaabfca1f99e7f48e48d"
-  "services/api/journeys/": "sha256:53f670823fae72acf289f8c38070f29a34012eb1ccfbabf68056261a7e9e6dc7"
+  "services/api/journeys/": "sha256:dec3795957080057abc4c94118b4cf563d5ec856decdf0ec6ce1552dfef6979b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9553a1e11c8c75d32883fef40798f0b10ea37b60013eb32e52fd361625224a58"
-  "services/api/workers/": "sha256:8bd160162930a145b7f0f959e4afdfc52899311c5eb3d6126e9bc7f68d683d83"
+  "services/api/workers/": "sha256:004558ec7d48579bf6381319a8628e4eda3c8be4e5108c89a3ddc93eeb830157"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -767,6 +767,11 @@ Receives batched raw events from the Web SDK.
 
 Receives batched raw events from iOS and Android SDKs. Same schema as `/v1/events`.
 
+Omitting `consents` leaves the event and server consent checks in effect.
+Sending `"consents": []` denies every event that requires a purpose, even
+when its capture snapshot includes all grants. Consent updates still pass
+the purpose check.
+
 **Backend Processing (applies to both endpoints):**
 - IP enrichment via MaxMind GeoLite2 (country, region, city, ASN, VPN/proxy detection)
 - Identity resolution (deterministic + probabilistic cross-device matching)
@@ -821,7 +826,9 @@ metering authority as correlation metadata. After intake completes, the route
 records an `ingestion.batch` event in the existing tenant Audit Ledger and
 returns its actual `auditEventId` when persisted. When present, the
 `consentReceiptIds` response array contains only the real tenant-scoped receipt
-IDs used to admit accepted observations. The audit row links those references
+IDs used to admit accepted observations. For an event with multiple required
+purposes, this includes each distinct receipt used. A denial for any required
+purpose rejects the whole event and contributes no receipt IDs. The audit row links those references
 to the batch ID, outcome counts, available usage references, and authenticated
 request correlation. Because the observation may already be durable, audit
 persistence is best-effort and a missing `auditEventId` means no durable audit

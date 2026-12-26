@@ -164,7 +164,7 @@ async def _ingest_one(monkeypatch, surface_registry):
                             sessionId="s1", anonymousId="anon-1", properties={"event": "viewed"})
     response = await batch.ingest_events(
         [event], tenant_id="t1", request_privacy=batch.RequestPrivacySignals(), server_context=None,
-        granted_consents=frozenset(), sent_at=None, producer=producer, declared_site="shop.example.com")
+        granted_consents=None, sent_at=None, producer=producer, declared_site="shop.example.com")
     await asyncio.sleep(0)
     assert response.accepted == 1
     published = producer.batches[0][0].payload

@@ -1291,6 +1291,12 @@ def create_app() -> FastAPI:
         logger.info("Connectors: ingestion routes mounted (/v1/integrations/connectors + /v1/integrations/webhooks + /v1/integrations/slack-notify + /v1/integration-catalog + /v1/tenant/integration-readiness)")
     else:
         logger.info("Connectors: disabled (set AETHER_CONNECTORS_ENABLED=true to enable)")
+        if (
+            settings.integration_consent.control_plane_v2_enabled
+            and settings.integration_consent.integration_discovery_enabled
+        ):
+            from connectors.integrations.connectors.routes import discovery_router
+            app.include_router(discovery_router)
 
     # ── Universal Provider Runtime (feature-flagged, additive to connectors) ──
     if settings.provider_runtime.enabled:

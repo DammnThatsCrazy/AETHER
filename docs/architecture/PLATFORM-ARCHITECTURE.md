@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:b162208c3c5c76f3478032d29b0d69f8d31f674ddba0caeda19a996a2705ab8c"
+  "packages/shared/": "sha256:b22d4d210443acc9a9521a2ffcff1f17ed0e9b27c03c1c9598e0e1ee29009cc0"
   "scripts/generate_feature_surface_manifest.py": "sha256:747b321c4b7826e4b318deb6fb4390e60e0daeabffe51b228919739d22254fc0"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:a93f10cd23bd0f2a8eb9bd25f41c12d1f2497ad4c1a251f7f18e0ba2ed98a3e7"
@@ -114,7 +114,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/main.py": "sha256:2cd77913c7f7dc141c1fc7a27b27a105c6273c119052dcda86a0df15e83445d8"
+  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/middleware/middleware.py": "sha256:a4c45d0576addcc2925dc210b79533414787dc2614ad2aad76d3e5ed440dd699"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -126,7 +126,7 @@ source_hashes:
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
-  "services/api/workers/runtime/specs.py": "sha256:279bf50d52d1121dddf473d9d032008cd3d8f008a9a67e24dc325256b5a03a8e"
+  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
 ---
 # Aether vNext — Architecture Guide
 
@@ -1900,10 +1900,9 @@ fleet controller. The plane is **operator-only**: a read-only GET surface
 under `/v1/admin/kyber/managed-integrations` (`/change-sets`, `/approvals`,
 `/action-required`) gated by `require_kyber_operator`, surfaced in the Kyber
 console vocabulary via the `kyber.reconciled_control.read` capability (D4
-evidence) + `kyber_routes` declarations. Everything is **flag-gated OFF**
-(`AETHER_RECONCILED_CONTROL_*`): engines are exercised by tests only, the
-scheduler is idle until its master switch + kill-switch flip, and day-1
-production activation sits behind the §41+ blueprint review. No tenant grant,
+evidence) + `kyber_routes` declarations. The staging profile enables the scheduler and metadata discovery.
+Tenant and environment activation records govern reconciliation, planning and
+execution. Production activation remains subject to the §41+ blueprint review. No tenant grant,
 no self-service delivery, no hidden rewriting of customer-controlled binaries.
 See `docs/architecture/RECONCILED_CONTROL_PLANE.md` for the architecture and
 boundaries.

@@ -15,10 +15,10 @@ reviewed_source_commits:
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:6202b3c0a82d84a872cb95e783ce2979130d54f2e47605b0d333ab0841416c0d"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:9128362857f529fd69a351668e0be1a12f438076b50e65d584184fb0786c7c9f"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
 ---
 
 # Aether Android SDK v0.1.0-alpha.0 — Integration Guide
@@ -206,6 +206,13 @@ verification is required before the transaction can represent execution,
 payment, or finality in the graph.
 
 ## Consent Management
+
+The native queue checks every grant for multi-purpose events before enqueue
+and again before each send, including restored batches and retries. For
+example, `content_impression` needs both `analytics` and `personalization`
+even when GDPR mode is off. The enqueue check and `context.consent` use the
+same snapshot. Changes to grants take effect on the next queue check without
+altering any snapshot already in use.
 
 The platform's canonical consent registry
 (`packages/shared/contracts/consent-registry.json`) defines the purposes:

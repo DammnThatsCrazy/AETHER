@@ -15,7 +15,7 @@ source_hashes:
   "packages/sdk/react-native/src/index.tsx": "sha256:e194497e0710fba511874a35c6b055bfbd4bc1bf22a8f2586e564a574a8a02a3"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
 ---
 
 # Aether React Native SDK v0.1.0-alpha.0 — Integration Guide
@@ -247,6 +247,11 @@ verification is required before the transaction can represent execution,
 payment, or finality in the graph.
 
 ## Consent Management
+
+The native queue checks every grant for multi-purpose events before enqueue
+and again before each send, including restored batches and retries. For
+example, `content_impression` needs both `analytics` and `personalization`
+even when GDPR mode is off.
 
 Consent purposes are **registry-derived** — the canonical set of purposes
 lives in `packages/shared/contracts/consent-registry.json`. Base purposes
