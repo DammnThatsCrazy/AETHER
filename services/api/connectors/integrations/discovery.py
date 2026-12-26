@@ -1,6 +1,6 @@
 """Flag-gated integration discovery and policy-manifest lifecycle.
 
-Discovery observes tenant-scoped connector configuration metadata only. It
+Discovery observes tenant-scoped connector and verified provider metadata. It
 never reads connector secrets, enables a connector, approves a manifest, or
 creates consent evidence. Approval remains an explicit tenant-admin action and
 the runtime processing authority continues to require subject consent where the
@@ -72,86 +72,16 @@ async def discover_configured_integrations(
         connector_type = normalize_connector_type(
             str(configured.get("connector_type") or "")
         )
-        policy = get_integration_consent_policy(connector_type)
-        descriptor = descriptor_for(connector_type)
-        if not connector_type or policy is None or descriptor is None:
-            continue
-        existing_manifest = await integration_policy_manifests.for_connector(
-            tenant_id,
-            connector_type,
-        )
-        status = "manifested" if existing_manifest is not None else "manifest_required"
-        for capability in _capabilities(policy):
-            detection = DetectedIntegration(
-                tenant_id=tenant_id,
-                connector_type=connector_type,
-                provider=str(policy["provider"]),
-                capability=capability,
-                status=status,
-                policy_manifest_version=INTEGRATION_CONSENT_REGISTRY_VERSION,
-                source_ref=(
-                    str(configured["config_id"])
-                    if configured.get("config_id")
-                    else None
-                ),
-                metadata={
-                    "enabled": bool(configured.get("enabled")),
-                    "secret_configured": bool(
-                        configured.get("secret_configured")
-                    ),
-                },
-            )
-            discovered.append(
-                await detected_integrations.upsert_detection(detection)
-            )
+        discovered.extend(await _recommend(tenant_id, connector_type, configured))
     return discovered
 
 
-async def discover_on_schedule() -> tuple[int, int]:
-    """Scan existing and new configurations. Return detection and failure counts."""
-    if not integration_discovery_enabled():
-        return 0, 0
-
-    from connectors.integrations.connectors.service import connector_service
-
-    after = ""
-    detected = failed = 0
-    while integration_discovery_enabled():
-        rows = await connector_service.repo.discovery_page(after=after, limit=200)
-        if not rows:
-            break
-        for row in rows:
-            tenant_id = row.get("tenant_id")
-            if not tenant_id or not _owns_configuration(tenant_id, row):
-                failed += 1
-                continue
-            try:
-                items = await discover_configured_integrations(tenant_id, [row])
-                detected += len(items)
-            except Exception:
-                # Isolate failed configurations. The next pass retries them.
-                # Do not log connector details or raw exception payloads.
-                failed += 1
-        after = rows[-1]["id"]
-    return detected, failed
-
-
-async def create_draft_manifest(
-    tenant_id: str,
-    connector_type: str,
-    *,
-    actor_id: str,
-) -> dict[str, Any]:
-    """Create a non-authoritative draft using registry-declared requirements."""
-
-    require_integration_discovery()
-    canonical_type = normalize_connector_type(connector_type)
-    policy = get_integration_consent_policy(canonical_type)
-    if policy is None:
-        raise BadRequestError(f"unknown integration policy: {canonical_type}")
+def _draft(
+    tenant_id: str, canonical_type: str, policy: dict[str, Any], actor_id: str,
+) -> IntegrationPolicyManifest:
     default_basis = str(policy["defaultProcessingBasis"])
     supported_bases = set(policy["supportedProcessingBases"])
-    manifest = IntegrationPolicyManifest(
+    return IntegrationPolicyManifest(
         tenant_id=tenant_id,
         connector_type=canonical_type,
         status="draft",
@@ -165,13 +95,138 @@ async def create_draft_manifest(
         allowed_fields=[],
         metadata={
             "created_by": actor_id,
+            "registry_risk_tier": policy["riskTier"],
+            "registry_capabilities": _capabilities(policy),
+            "registry_supported_bases": list(policy["supportedProcessingBases"]),
+            "registry_requires_provider_install": policy["requiresProviderAdminInstall"],
+            "registry_required_permissions": list(policy["requiredTenantPermissions"]),
             "registry_required_purposes": list(
                 policy["requiredSubjectPurposes"]
             ),
             "registry_data_categories": list(policy["dataCategories"]),
         },
     )
-    stored = await integration_policy_manifests.upsert_manifest(manifest)
+
+
+async def _ensure_draft(
+    tenant_id: str, connector_type: str, policy: dict[str, Any], actor_id: str,
+) -> dict[str, Any]:
+    repo = integration_policy_manifests
+    existing = await repo.for_connector(tenant_id, connector_type)
+    if existing is None:
+        # A concurrent admin approval, suspension or edit must always win.
+        await repo.insert_if_absent(
+            repo.record_id(tenant_id, connector_type),
+            _draft(tenant_id, connector_type, policy, actor_id).model_dump(),
+            tenant_id,
+        )
+        existing = await repo.for_connector(tenant_id, connector_type)
+    if not existing or existing.get("tenant_id") != tenant_id or existing.get("connector_type") != connector_type:
+        raise BadRequestError("Integration manifest ownership mismatch")
+    return existing
+
+
+async def _recommend(
+    tenant_id: str, connector_type: str, row: dict[str, Any], *, provider: bool = False,
+) -> list[dict[str, Any]]:
+    policy = get_integration_consent_policy(connector_type)
+    if policy is None or descriptor_for(connector_type) is None:
+        return []
+    await _ensure_draft(tenant_id, connector_type, policy, "integration_discovery")
+    metadata = {"provider_identity": row["provider_identity"]} if provider else {
+        "enabled": bool(row.get("enabled")),
+        "secret_configured": bool(row.get("secret_configured")),
+    }
+    result = []
+    for capability in _capabilities(policy):
+        detection = DetectedIntegration(
+            tenant_id=tenant_id, connector_type=connector_type, provider=policy["provider"],
+            capability=capability, status="manifested",
+            policy_manifest_version=INTEGRATION_CONSENT_REGISTRY_VERSION,
+            source="provider_connection" if provider else "connector_config",
+            source_ref=row["id"] if provider else row.get("config_id"),
+            metadata=metadata,
+        )
+        result.append(await detected_integrations.upsert_detection(detection))
+    return result
+
+
+async def _scan(tenant_id: str | None = None) -> tuple[list[dict[str, Any]], int, int]:
+    """Prefer connector metadata when both sources describe the same integration."""
+    from connectors.integrations.connectors.service import connector_service
+    from connectors.provider_runtime.connection import ProviderConnectionRepository
+    from shared.integration_contracts.catalog import manifest_by_identity
+
+    items = []
+    detected = failed = 0
+    seen: set[tuple[str, str]] = set()
+    for provider, repo in ((False, connector_service.repo), (True, ProviderConnectionRepository())):
+        after = ""
+        while integration_discovery_enabled():
+            rows = await repo.discovery_page(after=after, limit=200, tenant_id=tenant_id)
+            if not rows:
+                break
+            for row in rows:
+                owner = row.get("tenant_id")
+                if not owner or (tenant_id is not None and owner != tenant_id):
+                    failed += 1
+                    continue
+                if provider:
+                    identity = row.get("provider_identity")
+                    if not isinstance(identity, str) or identity not in manifest_by_identity:
+                        continue
+                    kind = normalize_connector_type(identity.split(".", 1)[0])
+                else:
+                    if not _owns_configuration(owner, row):
+                        failed += 1
+                        continue
+                    kind = normalize_connector_type(str(row.get("connector_type") or ""))
+                if (owner, kind) in seen:
+                    continue
+                try:
+                    found = await _recommend(owner, kind, row, provider=provider)
+                except Exception:
+                    if tenant_id is not None:
+                        raise
+                    # Isolate individual scheduler failures without logging customer data.
+                    failed += 1
+                    continue
+                seen.add((owner, kind))
+                detected += len(found)
+                if tenant_id is not None:
+                    items.extend(found)
+            after = rows[-1]["id"]
+    return items, detected, failed
+
+
+async def discover_on_schedule() -> tuple[int, int]:
+    if not integration_discovery_enabled():
+        return 0, 0
+    _, detected, failed = await _scan()
+    return detected, failed
+
+
+async def discover_for_tenant(tenant_id: str) -> list[dict[str, Any]]:
+    require_integration_discovery()
+    if not tenant_id:
+        raise ForbiddenError("Tenant required for discovery")
+    items, _, _ = await _scan(tenant_id)
+    return items
+
+
+async def create_draft_manifest(
+    tenant_id: str,
+    connector_type: str,
+    *,
+    actor_id: str,
+) -> dict[str, Any]:
+    """Ensure a draft exists without rolling back a reviewed manifest."""
+    require_integration_discovery()
+    canonical_type = normalize_connector_type(connector_type)
+    policy = get_integration_consent_policy(canonical_type)
+    if policy is None:
+        raise BadRequestError(f"unknown integration policy: {canonical_type}")
+    stored = await _ensure_draft(tenant_id, canonical_type, policy, actor_id)
     await _mark_detections_manifested(tenant_id, canonical_type)
     return stored
 

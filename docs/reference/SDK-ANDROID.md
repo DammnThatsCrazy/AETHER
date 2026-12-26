@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:9128362857f529fd69a351668e0be1a12f438076b50e65d584184fb0786c7c9f"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:d20b8cfbebe523769a33e21b5ab773e7d6af0b14c900440491fba59f25fa2ceb"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
@@ -252,6 +252,12 @@ val purposes = Aether.canonicalConsentPurposes
 ```
 
 ### Consent receipts
+
+After initialization, `grantConsent` and `revokeConsent` automatically send
+anonymous choices to `POST /v1/consent/records`. The SDK saves pending decisions
+per endpoint, key and site, then retries in order before sending new batches.
+Legacy unscoped preferences do not supply new grants. Ask for a fresh choice
+when the installation has none. Use the manual API below for canonical evidence.
 
 ```kotlin
 // Build a deterministic canonical receipt locally

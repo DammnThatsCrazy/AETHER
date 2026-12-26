@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aether-agentic"
+version = "0.1.0a0"
+description = "Aether observation builders and consent-aware event ingestion"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+packages = ["aether_agentic"]

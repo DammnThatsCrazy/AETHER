@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the iOS sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:2f8bed36042de88ee1b57ad05f9fc8a78d298f568cc81247ef497c1d18a080b0"
+  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:86ee2230a4b9575c1e9130006d2b5da17a351d9ffa6d8927d6a997eaf8d03adb"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
@@ -239,6 +239,12 @@ let purposes = Aether.canonicalConsentPurposes
 ```
 
 ### Consent receipts
+
+After initialization, `grantConsent` and `revokeConsent` automatically send
+anonymous choices to `POST /v1/consent/records`. The SDK saves pending decisions
+per endpoint, key and site, then retries in order before sending new batches.
+Legacy unscoped preferences do not supply new grants. Ask for a fresh choice
+when the installation has none. Use the manual API below for canonical evidence.
 
 ```swift
 // Build a deterministic canonical receipt locally

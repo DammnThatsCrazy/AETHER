@@ -87,12 +87,9 @@ discovery_router = APIRouter(prefix=router.prefix, tags=router.tags)
 @discovery_router.post("/discovery/scan")
 async def scan_configured_integrations(request: Request):
     tenant_id = _tenant_id(request, "write")
-    from connectors.integrations.discovery import discover_configured_integrations
+    from connectors.integrations.discovery import discover_for_tenant
 
-    configured = await connector_service.repo.discovery_page(
-        tenant_id=tenant_id, after="", limit=1000,
-    )
-    items = await discover_configured_integrations(tenant_id, configured)
+    items = await discover_for_tenant(tenant_id)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -107,6 +104,7 @@ async def get_detected_integrations(request: Request):
 
 
 @router.get("/manifests")
+@discovery_router.get("/manifests")
 async def get_integration_manifests(request: Request):
     tenant_id = _tenant_id(request)
     from connectors.integrations.discovery import list_manifests

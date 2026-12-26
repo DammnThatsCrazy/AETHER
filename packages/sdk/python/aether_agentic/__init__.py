@@ -1,4 +1,4 @@
-"""Aether Agentic Python SDK — Contract v2 observation envelope builders."""
+"""Aether Agentic Python SDK — Observation builders and consent-aware ingestion."""
 
 from aether_agentic.agentic import (
     AGENT_DEPLOYMENT_CONSENT_MODES,
@@ -6,11 +6,13 @@ from aether_agentic.agentic import (
     EXTERNAL_PLATFORMS,
     AgentEventEnvelope,
     build_agent_event,
+    build_behavior_event,
     build_deployment_context,
     build_mcp_observation,
     build_risk_signal,
     build_tool_invocation,
 )
+from aether_agentic.client import IngestionClient, IngestionError
 from aether_agentic.ingestion import BatchHealth, parse_batch_health
 from aether_agentic.origin import AETHER_API, OriginReporter, OriginRun, origin_record_id
 from aether_agentic.protocol_identity import (
@@ -24,6 +26,7 @@ from aether_agentic.request_evidence import (
 
 __all__ = [
     "build_agent_event",
+    "build_behavior_event",
     "build_deployment_context",
     "build_mcp_observation",
     "build_tool_invocation",
@@ -36,6 +39,8 @@ __all__ = [
     "OriginReporter",
     "OriginRun",
     "origin_record_id",
+    "IngestionClient",
+    "IngestionError",
     "BatchHealth",
     "parse_batch_health",
     "capture_request_evidence",

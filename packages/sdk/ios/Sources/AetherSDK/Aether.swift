@@ -968,6 +968,9 @@ public final class Aether: NSObject {
     private var isInitialized = false
     private var serverConfig: [String: Any] = [:]
     private var consentState: [String] = []
+    private var consentKey = "consentState"
+    private var decisions: DeviceDecisions?
+    private var sendingDecision = false // serialQueue only
     private var fingerprintId: String = ""
     private var campaignInfo: EventContext.CampaignInfo?
     /// In-memory mirrors of the persisted first/latest acquisition touches.
@@ -1568,7 +1571,10 @@ public final class Aether: NSObject {
         self.walletVm = defaults.string(forKey: "walletVm") ?? "evm"
         self.walletChainId = defaults.string(forKey: "walletChainId") ?? "unknown"
         self.walletType = defaults.string(forKey: "walletType") ?? "unknown"
-        self.consentState = defaults.stringArray(forKey: "consentState") ?? []
+        let install = [config.endpoint, config.apiKey, config.siteId ?? ""].joined(separator: "\0")
+        consentKey = "consentState:" + DeviceFingerprint.sha256(install)
+        decisions = DeviceDecisions(defaults: defaults, key: consentKey + ":decisions")
+        self.consentState = defaults.stringArray(forKey: consentKey) ?? []
         self.userId = defaults.string(forKey: "userId")
         self.firstTouchEvidence = loadPersistedEvidence(forKey: Aether.firstTouchDefaultsKey)
         self.latestTouchEvidence = loadPersistedEvidence(forKey: Aether.latestTouchDefaultsKey)
@@ -1994,7 +2000,7 @@ public final class Aether: NSObject {
         defaults.removeObject(forKey: "walletVm")
         defaults.removeObject(forKey: "walletChainId")
         defaults.removeObject(forKey: "walletType")
-        defaults.removeObject(forKey: "consentState")
+        defaults.removeObject(forKey: consentKey)
         defaults.removeObject(forKey: Aether.firstTouchDefaultsKey)
         defaults.removeObject(forKey: Aether.latestTouchDefaultsKey)
         defaults.set(anonymousId, forKey: "anonymousId")
@@ -2896,11 +2902,15 @@ public final class Aether: NSObject {
     ]
 
     public func grantConsent(categories: [String]) {
-        consentState = Array(Set(consentState + categories))
-        defaults.set(consentState, forKey: "consentState")
+        let purposes = categories.filter { Self.canonicalConsentPurposes.contains($0) }
+        guard !purposes.isEmpty else { return }
+        consentState = Array(Set(consentState + purposes))
+        defaults.set(consentState, forKey: consentKey)
+        decisions?.record(anonymousId: anonymousId, purposes: purposes, granted: true)
+        flush()
         enqueueEvent(type: .consent, properties: [
             "action": AnyCodable("grant"),
-            "categories": AnyCodable(categories)
+            "categories": AnyCodable(purposes)
         ])
         // Start health agent when analytics consent is granted in GDPR mode (post-init opt-in flow)
         if config?.privacy.gdprMode == true && categories.contains("analytics") {
@@ -2920,11 +2930,15 @@ public final class Aether: NSObject {
     }
 
     public func revokeConsent(categories: [String]) {
-        consentState = consentState.filter { !categories.contains($0) }
-        defaults.set(consentState, forKey: "consentState")
+        let purposes = categories.filter { Self.canonicalConsentPurposes.contains($0) }
+        guard !purposes.isEmpty else { return }
+        consentState = consentState.filter { !purposes.contains($0) }
+        defaults.set(consentState, forKey: consentKey)
+        decisions?.record(anonymousId: anonymousId, purposes: purposes, granted: false)
+        flush()
         enqueueEvent(type: .consent, properties: [
             "action": AnyCodable("revoke"),
-            "categories": AnyCodable(categories)
+            "categories": AnyCodable(purposes)
         ])
     }
 
@@ -3238,7 +3252,29 @@ public final class Aether: NSObject {
     }
 
     private func sendBatch() {
-        guard !eventQueue.isEmpty, let config = config else { return }
+        guard let config = config, !sendingDecision else { return }
+        if let decisions, let choice = decisions.first {
+            guard let url = URL(string: "\(config.endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/v1/consent/records") else { return }
+            var request = URLRequest(url: url, timeoutInterval: 10)
+            request.httpMethod = "POST"
+            request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
+            request.setAetherSite(config.siteId)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = choice
+            sendingDecision = true
+            URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+                guard let self else { return }
+                self.serialQueue.async {
+                    self.sendingDecision = false
+                    guard error == nil, let data, let http = response as? HTTPURLResponse,
+                          (200...299).contains(http.statusCode), http.url == url,
+                          decisions.acknowledge(choice, response: data) else { return }
+                    self.sendBatch()
+                }
+            }.resume()
+            return
+        }
+        guard !eventQueue.isEmpty else { return }
 
         if encryptedDurableQueueEnabled() {
             // Durable ack mode (WS-C row 12): events stay queued until the

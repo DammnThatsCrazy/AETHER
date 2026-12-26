@@ -189,9 +189,8 @@ export async function bootstrap(options: BootstrapOptions = {}): Promise<Bootstr
       endpoint: config.endpoint,
       debug: config.debug,
       siteId: config.siteId,
-      // autocapture/consentMode are resolved here and applied below rather
-      // than passed through: the SDK's own defaults are its business, and the
-      // snippet should only override what it explicitly names.
+      autocapture: config.autocapture,
+      consentMode: config.consentMode,
     });
 
     // The SDK is now authoritative. Mark it live *before* draining so that a

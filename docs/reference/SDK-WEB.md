@@ -11,7 +11,7 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:7af60f18348891966ae9e7c3e649013116ab679c24e72d2d349c58c30db15d10"
+  "packages/sdk/web/src/index.ts": "sha256:41b1e74e3b8d79374bf2775933ca2e7082a675f0f1b345864f5f72df2bbdfcdb"
   "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
@@ -248,6 +248,19 @@ again.
 
 ### Consent Management (GDPR/CCPA)
 
+The one-tag loader defaults to `data-autocapture="safe"` and
+`data-consent="deferred"`. Deferred and callback modes wait for analytics
+consent before starting page and interaction capture. Required mode also
+shows the banner. None skips the prompt and still applies event purpose checks.
+Off and custom disable automatic page and interaction capture. Manual events
+still go through the consent gate.
+
+Banner choices and `grant` or `revoke` automatically submit anonymous device
+receipts. Use `await aether.consent.sync()` to retry and check confirmation.
+The SDK holds batches until receipts are acknowledged. Pending choices survive
+a reload when storage is available. Consent storage is scoped by install.
+An upgrade from unscoped preferences or an identity reset requires fresh choices.
+
 Consent purposes are **registry-derived** — the canonical set of 12 purposes
 lives in `packages/shared/contracts/consent-registry.json` (the web SDK consumes
 the generated `@olympuslabs/aether-shared` consent contract, never a hand copy). Base
@@ -280,8 +293,7 @@ const state = aether.consent.getState();
 //   updatedAt: '...', policyVersion: '...' }
 
 // Show consent banner (auto-shown in gdprMode if no prior consent).
-// The banner's accept-all button grants every purpose EXCEPT the six
-// explicit opt-in purposes.
+// Accept-all covers the banner's configured non-sensitive purposes.
 aether.consent.showBanner({ position: 'bottom', theme: 'dark' });
 
 // Listen for consent changes

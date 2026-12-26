@@ -1,4 +1,5 @@
 import type { AetherEvent, RetryConfig, ConsentState, BatchHealth } from '../types';
+import { ReceiptSync } from '../consent/receipt-sync';
 export type { BatchHealth } from '../types';
 export type DroppedEventReason = 'consent_denied' | 'schema_invalid' | 'queue_full' | 'offline_expired' | 'retry_exhausted' | 'manifest_blocked' | 'unsupported_sdk_version' | 'payload_too_large' | 'auth_failed' | 'shutdown_unflushed';
 interface DroppedEventCounts {
@@ -40,12 +41,13 @@ interface QueueConfig {
 export declare class EventQueue {
     private queue;
     /** localStorage key for this install's persisted queue (see installStorageKey). */
-    private readonly storageKey;
+    readonly storageKey: string;
     private config;
     private flushTimer;
     private isFlushing;
     private isDestroyed;
     private consent;
+    readonly receipts: ReceiptSync;
     private droppedCounts;
     private lastFlushStatus;
     /** Epoch ms until which sending is paused after a 401/403; 0 = not paused. */

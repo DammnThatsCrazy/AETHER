@@ -52,6 +52,7 @@ TRAFFIC_SOURCE_REGISTRY = ROOT / "packages" / "shared" / "contracts" / "traffic-
 CONSENT_TS = ROOT / "packages" / "shared" / "consent.ts"
 EVENTS_TS = ROOT / "packages" / "shared" / "events.ts"
 MEASUREMENT_TS = ROOT / "packages" / "shared" / "measurement-contract.ts"
+PYTHON_SDK_PURPOSES = ROOT / "packages/sdk/python/aether_agentic/generated_purposes.py"
 GENERATED_REGISTRY_PY = (
     ROOT / "services" / "api" / "ingestion" / "ingestion" / "generated_registry.py"
 )
@@ -1501,6 +1502,21 @@ def _apply_android_consent_map(event_reg: dict, check: bool, diffs: list[str]) -
 # generated_registry.py generator
 # ---------------------------------------------------------------------------
 
+def gen_python_sdk_purposes(event_reg: dict, consent_reg: dict) -> str:
+    """Ship standalone SDK rules without importing the backend or source JSON."""
+    events = sorted(event_reg["events"], key=lambda event: event["type"])
+    purposes = sorted(p["key"] for p in consent_reg["purposes"])
+    rows = "\n".join(
+        f'    "{event["type"]}": {tuple(event["requiredPurposes"])!r},'
+        for event in events if event["sdkEmitable"]
+    )
+    return (
+        f"{GENERATED_PY_HEADER}\n"
+        f"PURPOSES = frozenset({tuple(purposes)!r})\n"
+        f"EVENT_PURPOSES = {{\n{rows}\n}}\n"
+    )
+
+
 def gen_python_registry(event_reg: dict, consent_reg: dict) -> str:
     events = event_reg["events"]
     version = event_reg["contractVersion"]
@@ -2135,6 +2151,7 @@ def main() -> int:
     _apply_ios_event_enum(event_reg, args.check, diffs)
     _apply_ios_consent_map(event_reg, args.check, diffs)
     _apply_android_consent_map(event_reg, args.check, diffs)
+    _apply(PYTHON_SDK_PURPOSES, gen_python_sdk_purposes(event_reg, consent_reg), args.check, diffs)
     _apply(GENERATED_REGISTRY_PY, gen_python_registry(event_reg, consent_reg), args.check, diffs)
     _apply(MEASUREMENT_TS, gen_measurement_ts(metric_reg), args.check, diffs)
     _apply(GENERATED_METRIC_REGISTRY_PY, gen_metric_registry_py(metric_reg), args.check, diffs)

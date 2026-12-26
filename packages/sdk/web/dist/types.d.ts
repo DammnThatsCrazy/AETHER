@@ -12,6 +12,9 @@ export interface ResolvedIdentity {
 }
 /** SDK configuration passed to Aether.init() */
 export interface AetherConfig {
+    /** One-tag capture policy. Off and custom leave automatic listeners disabled. */
+    autocapture?: import('./loader/auto-init').AutocaptureMode;
+    consentMode?: import('./loader/auto-init').ConsentMode;
     /** API key from the Aether dashboard (required) */
     apiKey: string;
     /**
@@ -1600,6 +1603,8 @@ export interface WalletInterface {
     onWalletChange(callback: WalletChangeCallback): () => void;
 }
 export interface ConsentInterface {
+    /** Retry pending device choices. False means delivery remains blocked. */
+    sync(): Promise<boolean>;
     getState(): ConsentState;
     grant(purposes: string[]): void;
     revoke(purposes: string[]): void;

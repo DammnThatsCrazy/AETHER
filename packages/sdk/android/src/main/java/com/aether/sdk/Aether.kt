@@ -305,9 +305,11 @@ object Aether : DefaultLifecycleObserver {
     private var eventSequence = 0
     private var isInitialized = false
     private var serverConfig: JSONObject = JSONObject()
+    private var consentKey = "consentState"
+    private var decisions: DeviceDecisions? = null
     private val consentState = ConsentGrants { grants ->
         // SharedPreferences removes the key when passed null on reset.
-        prefs?.edit()?.putStringSet("consentState", grants)?.apply()
+        prefs?.edit()?.putStringSet(consentKey, grants)?.apply()
     }
     private var fingerprintId: String = ""
     private var campaignContext: JSONObject? = null
@@ -869,7 +871,14 @@ object Aether : DefaultLifecycleObserver {
         this.walletVm = prefs?.getString("walletVm", "evm") ?: "evm"
         this.walletChainId = prefs?.getString("walletChainId", "unknown") ?: "unknown"
         this.walletType = prefs?.getString("walletType", "unknown") ?: "unknown"
-        consentState.restore { prefs?.getStringSet("consentState", emptySet()) }
+        val install = JSONArray(listOf(config.endpoint, config.apiKey, config.siteId)).toString()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(install.toByteArray())
+        consentKey = "consentState:" + digest.joinToString("") { "%02x".format(it) }
+        val queueKey = "$consentKey:decisions"
+        decisions = DeviceDecisions(prefs?.getString(queueKey, null)) { pending ->
+            prefs?.edit()?.putString(queueKey, pending)?.apply()
+        }
+        consentState.restore { prefs?.getStringSet(consentKey, emptySet()) }
         this.sessionId = UUID.randomUUID().toString()
         this.eventSequence = 0
 
@@ -1939,8 +1948,14 @@ object Aether : DefaultLifecycleObserver {
     )
 
     fun grantConsent(categories: List<String>) {
-        consentState.grant(categories)
-        enqueueEvent("consent", mapOf("action" to "grant", "categories" to categories))
+        val purposes = categories.distinct().filter { it in canonicalConsentPurposes }
+        if (purposes.isEmpty()) return
+        synchronized(consentState) {
+            consentState.grant(purposes)
+            decisions?.record(anonymousId, purposes, granted = true)
+        }
+        flush()
+        enqueueEvent("consent", mapOf("action" to "grant", "categories" to purposes))
         // Start health agent when analytics consent is granted in GDPR mode (post-init opt-in flow)
         if (config?.privacy?.gdprMode == true && "analytics" in categories) {
             healthAgent?.start()
@@ -1958,8 +1973,14 @@ object Aether : DefaultLifecycleObserver {
     }
 
     fun revokeConsent(categories: List<String>) {
-        consentState.revoke(categories)
-        enqueueEvent("consent", mapOf("action" to "revoke", "categories" to categories))
+        val purposes = categories.distinct().filter { it in canonicalConsentPurposes }
+        if (purposes.isEmpty()) return
+        synchronized(consentState) {
+            consentState.revoke(purposes)
+            decisions?.record(anonymousId, purposes, granted = false)
+        }
+        flush()
+        enqueueEvent("consent", mapOf("action" to "revoke", "categories" to purposes))
     }
 
     fun getConsentState(): List<String> = consentState.snapshot.toList()
@@ -1987,26 +2008,30 @@ object Aether : DefaultLifecycleObserver {
     suspend fun recordConsentReceipt(input: CanonicalConsentReceiptInput): CanonicalConsentReceipt {
         val cfg = config ?: throw IllegalStateException("Aether SDK is not initialized")
         val receipt = buildCanonicalConsentReceipt(input)
-        withContext(Dispatchers.IO) {
-            val connection = URL("${cfg.endpoint.trimEnd('/')}/v1/consent/records")
-                .openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Authorization", "Bearer ${cfg.apiKey}")
-                connection.setAetherSite(cfg.siteId)
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use {
-                    it.write(consentReceiptRequestJson(receipt).toString().toByteArray(Charsets.UTF_8))
-                }
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("Consent receipt request failed (${connection.responseCode})")
-                }
-            } finally {
-                connection.disconnect()
-            }
-        }
+        withContext(Dispatchers.IO) { postReceipt(cfg, consentReceiptRequestJson(receipt)) }
         return receipt
+    }
+
+    private fun postReceipt(cfg: AetherConfig, body: JSONObject): String {
+        val connection = URL("${cfg.endpoint.trimEnd('/')}/v1/consent/records")
+            .openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer ${cfg.apiKey}")
+            connection.setAetherSite(cfg.siteId)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Consent receipt request failed (${connection.responseCode})")
+            }
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     // =========================================================================
@@ -2303,6 +2328,14 @@ object Aether : DefaultLifecycleObserver {
 
     private suspend fun sendBatch() = withContext(Dispatchers.IO) {
         val cfg = config ?: return@withContext
+        try {
+            if (decisions?.sync { JSONObject(postReceipt(cfg, it)) } == false) return@withContext
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            log("Consent receipt pending, retrying on next flush")
+            return@withContext
+        }
         if (eventQueue.isEmpty()) return@withContext
 
         if (encryptedDurableQueueEnabled()) {
