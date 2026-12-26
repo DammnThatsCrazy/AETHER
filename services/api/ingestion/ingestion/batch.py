@@ -347,12 +347,15 @@ class BatchRequest(BaseModel):
     consents: Optional[list[str]] = Field(
         default=None,
         description=(
-            "Optional batch-level consent hint. Per-event context.consent snapshots "
-            "are authoritative; this field is used as a fallback when per-event consent "
-            "is absent."
+            "When supplied, the batch must grant each required purpose in addition "
+            "to event-level consent checks. An empty list grants no purposes."
         ),
     )
     context: Optional[dict[str, Any]] = None
+
+    @property
+    def granted_consents(self) -> Optional[frozenset[str]]:
+        return None if self.consents is None else frozenset(self.consents)
 
     @field_validator("sentAt")
     @classmethod
@@ -476,7 +479,7 @@ async def ingest_sdk_batch(
         tenant_id=tenant.tenant_id,
         request_privacy=request_privacy,
         server_context=server_context,
-        granted_consents=frozenset(body.consents or []),
+        granted_consents=body.granted_consents,
         sent_at=body.sentAt,
         producer=producer,
         declared_site=declared_site,
@@ -552,7 +555,7 @@ async def ingest_events(
     tenant_id: str,
     request_privacy: RequestPrivacySignals,
     server_context: dict | None,
-    granted_consents: frozenset[str],
+    granted_consents: Optional[frozenset[str]],
     sent_at: str | None,          # None → temporal enforcement uses received_at
     producer: EventProducer,
     declared_site: str | None = None,
@@ -881,7 +884,7 @@ async def _ingest_batch_v2(
     metrics.increment("ingestion_v2_batch_received_total", labels={"tenant_id": tenant.tenant_id})
     surface_registry = await registry_for_ingestion(str(tenant.tenant_id))
 
-    granted_consents: frozenset[str] = frozenset(body.consents or [])
+    granted_consents = body.granted_consents
 
     results: list[EventResult] = []
     candidates: list[BronzeSDKEvent] = []
@@ -1112,7 +1115,7 @@ async def _process_single_event(
     batch_id: str,
     received_at: str,
     cache: CacheClient,
-    granted_consents: frozenset[str] = frozenset(),
+    granted_consents: Optional[frozenset[str]] = None,
     request_privacy: RequestPrivacySignals = RequestPrivacySignals(),
     validation: Optional[EventValidationResult] = None,
 ) -> EventResult:

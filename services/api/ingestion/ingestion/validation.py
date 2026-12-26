@@ -445,7 +445,7 @@ async def validate_event(
     tenant_id: str,
     batch_id: str,
     received_at: str,
-    granted_consents: frozenset[str] = frozenset(),
+    granted_consents: Optional[frozenset[str]] = None,
     request_privacy: RequestPrivacySignals = RequestPrivacySignals(),
     server_credential: bool = False,
 ) -> EventValidationResult:
@@ -556,7 +556,7 @@ async def validate_event(
             or (not snapshot and not granted_consents and not authoritative)
         ):
             return reject(REJECT_CONSENT_REQUIRED, purpose=purpose)
-        if granted_consents and purpose not in granted_consents:
+        if granted_consents is not None and purpose not in granted_consents:
             metrics.increment(
                 "ingestion_validation_failed_total", labels={"reason": "consent_missing"}
             )

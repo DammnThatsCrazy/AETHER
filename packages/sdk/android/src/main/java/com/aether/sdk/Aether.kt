@@ -305,7 +305,10 @@ object Aether : DefaultLifecycleObserver {
     private var eventSequence = 0
     private var isInitialized = false
     private var serverConfig: JSONObject = JSONObject()
-    private var consentState: MutableList<String> = mutableListOf()
+    private val consentState = ConsentGrants { grants ->
+        // SharedPreferences removes the key when passed null on reset.
+        prefs?.edit()?.putStringSet("consentState", grants)?.apply()
+    }
     private var fingerprintId: String = ""
     private var campaignContext: JSONObject? = null
     // Initialize the monotonic clock only when the Android runtime is available.
@@ -866,7 +869,7 @@ object Aether : DefaultLifecycleObserver {
         this.walletVm = prefs?.getString("walletVm", "evm") ?: "evm"
         this.walletChainId = prefs?.getString("walletChainId", "unknown") ?: "unknown"
         this.walletType = prefs?.getString("walletType", "unknown") ?: "unknown"
-        this.consentState = (prefs?.getStringSet("consentState", emptySet()) ?: emptySet()).toMutableList()
+        consentState.restore { prefs?.getStringSet("consentState", emptySet()) }
         this.sessionId = UUID.randomUUID().toString()
         this.eventSequence = 0
 
@@ -926,7 +929,7 @@ object Aether : DefaultLifecycleObserver {
         hAgent.getDynamicState = {
             Triple(
                 eventQueue.size,
-                "analytics" in consentState,
+                "analytics" in consentState.snapshot,
                 walletAddress != null
             )
         }
@@ -939,7 +942,7 @@ object Aether : DefaultLifecycleObserver {
             manifestFeatureOverrides = manifest.features
         }
         if (config.privacy.gdprMode) {
-            if ("analytics" in consentState) hAgent.start()
+            if ("analytics" in consentState.snapshot) hAgent.start()
         } else {
             hAgent.start()
         }
@@ -1273,7 +1276,6 @@ object Aether : DefaultLifecycleObserver {
             ?.remove("walletVm")
             ?.remove("walletChainId")
             ?.remove("walletType")
-            ?.remove("consentState")
             ?.remove(PREF_ACQ_FIRST_TOUCH)
             ?.remove(PREF_ACQ_LATEST_TOUCH)
             ?.remove(PREF_RECENT_DEEP_LINKS)
@@ -1937,9 +1939,7 @@ object Aether : DefaultLifecycleObserver {
     )
 
     fun grantConsent(categories: List<String>) {
-        consentState.addAll(categories)
-        consentState = consentState.distinct().toMutableList()
-        prefs?.edit()?.putStringSet("consentState", consentState.toSet())?.apply()
+        consentState.grant(categories)
         enqueueEvent("consent", mapOf("action" to "grant", "categories" to categories))
         // Start health agent when analytics consent is granted in GDPR mode (post-init opt-in flow)
         if (config?.privacy?.gdprMode == true && "analytics" in categories) {
@@ -1958,12 +1958,11 @@ object Aether : DefaultLifecycleObserver {
     }
 
     fun revokeConsent(categories: List<String>) {
-        consentState.removeAll(categories.toSet())
-        prefs?.edit()?.putStringSet("consentState", consentState.toSet())?.apply()
+        consentState.revoke(categories)
         enqueueEvent("consent", mapOf("action" to "revoke", "categories" to categories))
     }
 
-    fun getConsentState(): List<String> = consentState.toList()
+    fun getConsentState(): List<String> = consentState.snapshot.toList()
 
     /**
      * Build and persist an authoritative consent receipt. The tenant ID must
@@ -2221,7 +2220,8 @@ object Aether : DefaultLifecycleObserver {
         val purpose = EVENT_CONSENT_PURPOSE.getValue(type)
         val multiple = MULTI_PURPOSE_EVENTS[type]
         val gdprMode = config?.privacy?.gdprMode ?: false
-        val missing = (multiple ?: listOf(purpose)).firstOrNull { !consentState.contains(it) }
+        val grants = consentState.snapshot
+        val missing = (multiple ?: listOf(purpose)).firstOrNull { it !in grants }
         if (type != "consent" && (gdprMode || multiple != null) && missing != null) {
             log("Dropping $type before enqueue because $missing consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
@@ -2255,7 +2255,7 @@ object Aether : DefaultLifecycleObserver {
             put("anonymousId", anonymousId)
             put("userId", userId ?: JSONObject.NULL)
             put("properties", JSONObject(eventProperties.mapValues { it.value ?: JSONObject.NULL }))
-            put("context", buildContext(eventDate))
+            put("context", buildContext(eventDate, grants))
         }
 
         // Alias retries may arrive while the original identify is still
@@ -2288,7 +2288,7 @@ object Aether : DefaultLifecycleObserver {
 
     // Recheck restored events and retries after a consent change.
     private fun filterMultiPurpose(events: List<JSONObject>, durable: Boolean): List<JSONObject> {
-        val grants = consentState.toSet()
+        val grants = consentState.snapshot
         val (allowed, denied) = events.partition {
             val required = MULTI_PURPOSE_EVENTS[it.optString("type")]
             required == null || grants.containsAll(required)
@@ -2563,7 +2563,7 @@ object Aether : DefaultLifecycleObserver {
     /** Computed once per process: test harness / emulator state does not change. */
     private val automationSignals: JSONObject by lazy { AutomationSignals.collect() }
 
-    private fun buildContext(eventDate: Date): JSONObject = JSONObject().apply {
+    private fun buildContext(eventDate: Date, grants: Set<String>): JSONObject = JSONObject().apply {
         put("os", JSONObject().apply {
             put("name", "Android")
             put("version", Build.VERSION.RELEASE)
@@ -2598,7 +2598,7 @@ object Aether : DefaultLifecycleObserver {
             put("version", VERSION)
         })
         // fingerprint omitted in GDPR mode until analytics consent is granted
-        if (config?.privacy?.gdprMode != true || "analytics" in consentState) {
+        if (config?.privacy?.gdprMode != true || "analytics" in grants) {
             put("fingerprint", JSONObject().apply {
                 put("id", fingerprintId)
             })
@@ -2622,8 +2622,7 @@ object Aether : DefaultLifecycleObserver {
             })
         }
         put("consent", JSONObject().apply {
-            val granted = consentState.toSet()
-            canonicalConsentPurposes.forEach { put(it, it in granted) }
+            canonicalConsentPurposes.forEach { put(it, it in grants) }
         })
         // Monotonic ordering counter for gap/reorder detection at ingest.
         put("sequence", JSONObject().apply {
@@ -2824,7 +2823,7 @@ object Aether : DefaultLifecycleObserver {
                 if (userId != null) put("user_id", userId)
                 if (!email.isNullOrBlank()) put("email_hash", sha256(email))
                 // fingerprint_signals omitted in GDPR mode until analytics consent is granted
-                if (config?.privacy?.gdprMode != true || "analytics" in consentState) {
+                if (config?.privacy?.gdprMode != true || "analytics" in consentState.snapshot) {
                     put("fingerprint_signals", org.json.JSONObject().apply {
                         put("android_id", android.provider.Settings.Secure.getString(context?.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "")
                         put("model", android.os.Build.MODEL)

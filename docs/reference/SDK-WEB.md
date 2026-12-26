@@ -756,10 +756,15 @@ Legacy alias: `aether.x402.payment()` → `x402_payment`.
 
 ### Consent mapping
 
-The queue checks grants on flush and retry. A multi-purpose event requires
-all grants even if consent state has not been initialized. For example,
-`seat_assigned` requires both `analytics` and `commerce`. The queue counts
-events dropped for consent in `dropped_by_consent`.
+The queue checks current grants before each send, including retries and
+page unload. For a multi-purpose event, every required purpose must also be
+granted in the event's capture snapshot when present. A later grant cannot
+authorize a `seat_assigned` event captured with only `analytics` consent.
+It needs both `analytics` and `commerce`.
+
+The queue counts events dropped for consent in `dropped_by_consent`. If all
+events lose consent during backoff, the queue skips the retry and records
+the preceding HTTP attempt as failed.
 
 Other event requirements include the following.
 - Agent lifecycle events → `agent` consent required

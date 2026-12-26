@@ -37,13 +37,14 @@ def discovery_enabled(monkeypatch):
 
 
 def _stripe_config(tenant_id: str) -> dict:
-    return ConnectorConfig(
+    config = ConnectorConfig(
         tenant_id=tenant_id,
         connector_type="stripe",
         enabled=False,
         secret_configured=True,
         secret_ref="vault:must-not-be-copied",
     ).model_dump()
+    return {**config, "id": f"{tenant_id}:stripe"}
 
 
 @pytest.mark.asyncio
@@ -277,3 +278,11 @@ async def test_discovery_only_router_preserves_tenant_permissions(discovery_enab
     result = await routes[f"{prefix}/detections"].endpoint(request)
     tenant.require_permission.assert_called_with("read")
     assert result["data"]["items"] == []
+
+    # A forged payload, even one with a plausible id, cannot claim another key.
+    await connector_service.repo.insert(
+        "wrong-owner:stripe", _stripe_config("tenant-2"),
+    )
+    scan = await routes[f"{prefix}/scan"].endpoint(request)
+    assert scan["data"]["count"] == 0
+    assert await discovery.list_detections("tenant-2") == []

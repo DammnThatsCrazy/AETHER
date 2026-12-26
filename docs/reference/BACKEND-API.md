@@ -48,11 +48,11 @@ source_hashes:
   "services/api/actions/": "sha256:8a0c88f55d6db0054b608a89987d5c978c7c8f0cdfdfa2bc5d451a10204b3861"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
-  "services/api/connectors/": "sha256:dbc5452288fb2a2745c6fcde3c37b372f6720ec4f345857297058b9f3715c66a"
+  "services/api/connectors/": "sha256:d2af31022997ed085956298b88500e988a5710c06925290e16ad0edff8fd5b03"
   "services/api/governance/": "sha256:3b064db3e6277061dcb7a61c53eedcb7b26e4c385e070864dfc264a18b1ef738"
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
-  "services/api/ingestion/": "sha256:567e2593f583535d2c33f1069fab143e911db809dd89bf5b8259f0474473a7ed"
+  "services/api/ingestion/": "sha256:5b07c8b5fbbbe548b0b8abb88f993421cd13c435f7e3516c7401a3ef908e90af"
   "services/api/intelligence/": "sha256:9c03688266cfe2f2dfafa6ca8ea0e1f4109af5bd1725aaabfca1f99e7f48e48d"
   "services/api/journeys/": "sha256:dec3795957080057abc4c94118b4cf563d5ec856decdf0ec6ce1552dfef6979b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -766,6 +766,11 @@ Receives batched raw events from the Web SDK.
 ### POST /v1/batch
 
 Receives batched raw events from iOS and Android SDKs. Same schema as `/v1/events`.
+
+Omitting `consents` leaves the event and server consent checks in effect.
+Sending `"consents": []` denies every event that requires a purpose, even
+when its capture snapshot includes all grants. Consent updates still pass
+the purpose check.
 
 **Backend Processing (applies to both endpoints):**
 - IP enrichment via MaxMind GeoLite2 (country, region, city, ASN, VPN/proxy detection)

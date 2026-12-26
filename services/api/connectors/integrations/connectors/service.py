@@ -33,11 +33,16 @@ class ConnectorConfigRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("integration_connector_configs")
 
-    async def discovery_page(self, *, after: str, limit: int) -> list[dict[str, Any]]:
-        """Fleet worker only. Project metadata without loading config or vault refs."""
+    async def discovery_page(
+        self, *, after: str, limit: int, tenant_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Project physical keys and non-secret metadata for a tenant or the fleet."""
         pool = await self._ensure_pool()
         if pool is None:
-            keys = sorted(key for key in self._store if key > after)[:limit]
+            keys = sorted(
+                key for key, row in self._store.items()
+                if key > after and (tenant_id is None or row.get("tenant_id") == tenant_id)
+            )[:limit]
             fields = ("tenant_id", "connector_type", "config_id", "enabled", "secret_configured")
             return [
                 {"id": key, **{k: self._store[key].get(k) for k in fields}}
@@ -52,9 +57,10 @@ class ConnectorConfigRepository(BaseRepository):
                    data->'secret_configured' = 'true'::jsonb AS secret_configured
               FROM integration_connector_configs
              WHERE id > $1 AND tenant_id = data->>'tenant_id'
+               AND ($3::text IS NULL OR tenant_id = $3)
              ORDER BY id LIMIT $2
             """,
-            after, limit,
+            after, limit, tenant_id,
         )
         return [dict(row) for row in rows]
 

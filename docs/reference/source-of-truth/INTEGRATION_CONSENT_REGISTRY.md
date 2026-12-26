@@ -46,6 +46,9 @@ The staging release profile enables V2 and integration discovery. Its maintenanc
 worker scans connector metadata every reconciliation cycle (300 seconds by
 default). It reads configurations in pages, checks tenant ownership and
 updates one detection per tenant, connector type and supported capability.
+Both manual and scheduled scans require the stored key to match
+`<tenant_id>:<connector_type>`. The stored tenant and the tenant in the
+configuration must agree. A manual scan also checks the requesting tenant.
 The scan records configuration state without retrieving credentials, changing
 manifests, issuing receipts or starting a connector sync. The connector
 policy gate has its own rollout flag. With connector ingestion off, discovery adds only the

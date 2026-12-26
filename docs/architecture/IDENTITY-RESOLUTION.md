@@ -45,7 +45,7 @@ source_hashes:
   "services/api/identity/identity/": "sha256:69e5d8b4fa8cbad0c68f122a0f6775890b2219fb073ae2e6471b631bdb30bb34"
   "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
   "services/api/identity/profile/composer.py": "sha256:61a646aba862464da05395335ccdd6ef119853afe0105b7fca5f2ba03afea08a"
-  "services/api/ingestion/ingestion/batch.py": "sha256:252cbb9ae78530cb42e2c248784b2452ae3cd774c7bacfb7c831ce07f6ab8324"
+  "services/api/ingestion/ingestion/batch.py": "sha256:a6905b9203b1a0e669cbccae53cb17164d1d90199a1449de4b94613044514a61"
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
   "services/api/journeys/handoff/continuation_jobs.py": "sha256:13081b7ff46f57f7ae26c005163275d92cef3b7e7bf52959c02df345b0292630"
   "services/api/journeys/handoff/continuation_scope.py": "sha256:4805ff2560480a30d0e5452eefdd92dfc500cc6f84109ad10f5dc38de4e6ad08"

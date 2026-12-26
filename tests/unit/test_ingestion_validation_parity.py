@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -159,11 +160,11 @@ async def test_all_required_grants_are_checked(monkeypatch, event_type, second):
             authoritative_consent_enforcement_enabled=value,
         ))
 
-    async def check(snapshot, grants=()):
+    async def check(snapshot, grants=None):
         return await validation.validate_event(
             sdk_event=_event(event_type=event_type, context=batch.EventContext(consent=snapshot)),
             tenant_id="tenant-1", batch_id="batch-1", received_at="2026-07-15T00:00:01Z",
-            granted_consents=frozenset(grants),
+            granted_consents=None if grants is None else frozenset(grants),
         )
 
     enforce(False)
@@ -176,6 +177,7 @@ async def test_all_required_grants_are_checked(monkeypatch, event_type, second):
         result = await check(denied, both)
         assert not result.allowed and result.required_purpose == second
         assert result.normalized_event is None
+    assert not (await check(both, [])).allowed
     assert not (await check(both, ["analytics"])).allowed
     assert not (await check({second: True})).allowed
 
@@ -193,6 +195,7 @@ async def test_all_required_grants_are_checked(monkeypatch, event_type, second):
     receipts[second] = {"state": "granted", "receipt_id": "receipt-b"}
     result = await check(both)
     assert result.allowed
+    assert not (await check(both, [])).allowed
     payload = result.normalized_event
     assert payload["privacy"]["purposes"] == ["analytics", second]
     assert batch._consent_receipt_ids([payload, payload]) == ["receipt-a", "receipt-b"]
@@ -206,3 +209,42 @@ async def test_all_required_grants_are_checked(monkeypatch, event_type, second):
     )
     assert not allowed and reason == "consent_revoked"
     assert decisions[-1]["purpose"] == second
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("v2", [False, True])
+@pytest.mark.parametrize("event_type", ["track", "seat_assigned"])
+async def test_explicit_empty_batch_grants_reject_even_with_positive_snapshot(
+    monkeypatch, v2, event_type,
+):
+    from dataclasses import replace
+
+    monkeypatch.setattr(batch, "sdk_v2_selected", lambda tenant_id: v2)
+    monkeypatch.setattr(validation.settings, "consent_authority", replace(
+        validation.settings.consent_authority,
+        authoritative_consent_enforcement_enabled=False,
+    ))
+    event = _event(
+        event_type=event_type,
+        context=batch.EventContext(consent={"analytics": True, "commerce": True}),
+    )
+    response = await batch.ingest_sdk_batch(
+        batch.BatchRequest(batch=[event], sentAt=event.timestamp, consents=[]),
+        tenant=SimpleNamespace(tenant_id="tenant-1"),
+        request_privacy=validation.RequestPrivacySignals(),
+        server_context=None,
+        producer=AsyncMock(),
+        declared_site=None,
+    )
+    assert response["rejected"] == 1
+    assert response["events"][0]["reason"] == "consent_required:analytics"
+
+
+@pytest.mark.asyncio
+async def test_empty_batch_grants_allow_consent_updates():
+    event = _event(event_type="consent", properties={"action": "revoke"})
+    decision = await validation.validate_event(
+        sdk_event=event, tenant_id="tenant-1", batch_id="batch-1",
+        received_at="2026-07-15T00:00:01Z", granted_consents=frozenset(),
+    )
+    assert decision.allowed

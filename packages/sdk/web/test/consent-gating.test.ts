@@ -108,18 +108,78 @@ describe('consent-gating', () => {
     q.destroy();
   });
 
-  it('drops a multi-purpose event if consent is withdrawn during backoff', async () => {
-    const q = makeQueue({ retry: { maxRetries: 1, baseDelay: 10, maxDelay: 20, backoffMultiplier: 2 } });
+  it.each([{ analytics: true, commerce: false }, { analytics: true }, {}])(
+    'does not send an event captured with insufficient consent %j after a later grant',
+    async (consent) => {
+      const q = makeQueue();
+      globalThis.fetch = vi.fn();
+      q.enqueue(makeAnalyticsEvent({ type: 'seat_assigned', context: { consent } } as Partial<AetherEvent>));
+      q.setConsent({ analytics: true, commerce: true } as ConsentState);
+      await q.flush();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(q.getDiagnostics().droppedEvents.consent_denied).toBe(1);
+      q.destroy();
+    },
+  );
+
+  it.each([500, 429])('reports a failed %i attempt when consent cancels the retry', async (status) => {
+    const onAttempt = vi.fn();
+    const onBatchResult = vi.fn();
+    const q = makeQueue({
+      onAttempt, onBatchResult,
+      retry: { maxRetries: 1, baseDelay: 10, maxDelay: 20, backoffMultiplier: 2 },
+    });
     q.setConsent({ analytics: true, commerce: true } as ConsentState);
     q.enqueue(makeAnalyticsEvent({ type: 'seat_assigned' } as Partial<AetherEvent>));
-    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500 } as Response));
+    globalThis.fetch = vi.fn(async () => new Response(null, {
+      status, headers: { 'Retry-After': '1' },
+    }));
     const result = q.flush();
     await vi.advanceTimersByTimeAsync(1);
     q.setConsent({ analytics: true, commerce: false } as ConsentState);
-    await vi.advanceTimersByTimeAsync(20);
+    await vi.advanceTimersByTimeAsync(1000);
     await result;
+    expect(onAttempt).toHaveBeenCalledTimes(1);
+    expect(onAttempt).toHaveBeenCalledWith(expect.any(Number), false);
+    expect(onBatchResult).toHaveBeenCalledWith({
+      accepted: 0, rejected: 0, duplicate: 0, dropped_by_consent: 1, queue_depth: 0,
+    });
+    expect(q.getLastFlushStatus()).toBe('no_events');
+    expect(q.getDiagnostics().droppedEvents.consent_denied).toBe(1);
     expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     expect(q.size).toBe(0);
+    q.destroy();
+  });
+
+  it('credits a confirmed retry only for events that still have consent', async () => {
+    const onAttempt = vi.fn();
+    const onBatchResult = vi.fn();
+    const q = makeQueue({
+      onAttempt, onBatchResult,
+      retry: { maxRetries: 1, baseDelay: 10, maxDelay: 20, backoffMultiplier: 2 },
+    });
+    const granted = { analytics: true, commerce: true } as ConsentState;
+    q.setConsent(granted);
+    q.enqueue(makeAnalyticsEvent({
+      type: 'seat_assigned', context: { consent: granted },
+    } as Partial<AetherEvent>));
+    q.enqueue(makeAnalyticsEvent());
+    const send = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ accepted: 1 })));
+    globalThis.fetch = send;
+    const result = q.flush();
+    await vi.advanceTimersByTimeAsync(1);
+    q.setConsent({ ...granted, commerce: false });
+    await vi.advanceTimersByTimeAsync(10);
+    await result;
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(send.mock.calls[1][1].body).batch).toEqual([expect.objectContaining({ type: 'track' })]);
+    expect(onAttempt).toHaveBeenCalledWith(expect.any(Number), true);
+    expect(onBatchResult).toHaveBeenCalledWith({
+      accepted: 1, rejected: 0, duplicate: 0, dropped_by_consent: 1, queue_depth: 0,
+    });
+    expect(q.getLastFlushStatus()).toBe('success');
     q.destroy();
   });
 

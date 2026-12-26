@@ -375,17 +375,17 @@ export class EventQueue {
     const start = Date.now();
     try {
       const counters = await this.sendBatch(allowedEvents);
-      this.config.onAttempt?.(Date.now() - start, true);
+      this.config.onAttempt?.(Date.now() - start, counters !== null);
       this.config.onBatchResult?.({
-        accepted: counters.accepted,
-        duplicate: counters.duplicate,
-        rejected: counters.rejected,
+        accepted: counters?.accepted ?? 0,
+        duplicate: counters?.duplicate ?? 0,
+        rejected: counters?.rejected ?? 0,
         dropped_by_consent: batch.length - allowedEvents.length,
         queue_depth: this.queue.length,
       });
       this.persistQueue();
-      this.lastFlushStatus = allowedEvents.length ? 'success' : 'no_events';
-      this.clearAuthPause();
+      this.lastFlushStatus = counters ? 'success' : 'no_events';
+      if (counters) this.clearAuthPause();
     } catch (error) {
       this.config.onAttempt?.(Date.now() - start, false);
       if (error instanceof AuthRejectedError) {
@@ -456,20 +456,26 @@ export class EventQueue {
       if ((event.type as string) === 'consent') return true;
       if (!isCanonicalEventType(event.type)) return !consent;
       const multiple = MULTI_PURPOSE_EVENTS[event.type];
-      if (multiple) return multiple.every((purpose) => consent?.[purpose] === true);
-      // Preserve the existing single-purpose behavior outside consent mode.
-      return !consent || consent[EVENT_CONSENT_PURPOSE[event.type]] === true;
+      const captured = event.context?.consent as unknown as Record<string, boolean> | undefined;
+      if (multiple) {
+        return multiple.every((purpose) =>
+          consent?.[purpose] === true && (captured == null || captured[purpose] === true)
+        );
+      }
+      const purpose = EVENT_CONSENT_PURPOSE[event.type];
+      return captured?.[purpose] !== false && (!consent || consent[purpose] === true);
     });
   }
 
-  private async sendBatch(events: AetherEvent[], retryCount = 0): Promise<IngestCounters> {
+  private async sendBatch(events: AetherEvent[], retryCount = 0): Promise<IngestCounters | null> {
     // Consent may have changed during backoff. Update the in-flight array
     // so a later failure cannot requeue events dropped on this attempt.
     if (retryCount > 0) {
       const allowed = this.filterByConsent(events);
       this.droppedCounts.consent_denied += events.length - allowed.length;
       events.splice(0, events.length, ...allowed);
-      if (!events.length) return { accepted: 0, duplicate: 0, rejected: 0 };
+      // The prior HTTP attempt failed and there is no new server acknowledgement.
+      if (!events.length) return null;
     }
     const payload = JSON.stringify({
       batch: events,
