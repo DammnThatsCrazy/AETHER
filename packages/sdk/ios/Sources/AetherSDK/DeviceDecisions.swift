@@ -47,10 +47,18 @@ final class DeviceDecisions {
     }
 
     func acknowledge(_ decision: Data, response: Data) -> Bool {
-        guard let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
+        // The API returns one authoritative receipt per distinct purpose.
+        guard let choice = try? JSONSerialization.jsonObject(with: decision) as? [String: Any],
+              let snapshot = choice["snapshot_id"] as? String,
+              let purposes = choice["purposes"] as? [String], !purposes.isEmpty,
+              let json = try? JSONSerialization.jsonObject(with: response) as? [String: Any],
               let data = json["data"] as? [String: Any],
+              data["snapshot_id"] as? String == snapshot,
+              let confirmed = data["purposes"] as? [String], Set(confirmed) == Set(purposes),
               let ids = data["authoritative_receipt_ids"] as? [String],
-              !ids.isEmpty, ids.allSatisfy({ !$0.isEmpty }) else { return false }
+              ids.count == Set(purposes).count, Set(ids).count == ids.count,
+              ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { return false }
         lock.lock()
         defer { lock.unlock() }
         guard pending.first == decision else { return false }

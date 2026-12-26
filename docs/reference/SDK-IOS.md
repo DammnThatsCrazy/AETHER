@@ -6,7 +6,7 @@ visibility: P
 audience: [dev-junior, dev-senior]
 status: stable
 since_version: 0.1.0
-source_files: [packages/sdk/ios/Sources/AetherSDK/Aether.swift, packages/shared/events.ts, packages/shared/consent.ts, packages/shared/contracts/event-registry.json]
+source_files: [packages/sdk/ios/Sources/AetherSDK/Aether.swift, packages/sdk/ios/Sources/AetherSDK/DeviceDecisions.swift, packages/shared/events.ts, packages/shared/consent.ts, packages/shared/contracts/event-registry.json]
 canonical_owner: sdk@aether
 estimated_read_minutes: 10
 toc_depth: 3
@@ -16,6 +16,7 @@ reviewed_source_commits:
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
   "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:e0a6433224c8f525f2ae17800503e884228b1914b3b763036bc9fa892638148d"
+  "packages/sdk/ios/Sources/AetherSDK/DeviceDecisions.swift": "sha256:6a4f7500a86896e21da3a9ccfed2a9bbb3dafb0286eff4ceb1883ba30af1d8cd"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
@@ -243,6 +244,9 @@ let purposes = Aether.canonicalConsentPurposes
 After initialization, `grantConsent` and `revokeConsent` automatically send
 anonymous choices to `POST /v1/consent/records`. The SDK saves pending decisions
 per endpoint, key and site, then retries in order before sending new batches.
+A response must match the queued snapshot ID and purpose set and include one
+distinct, nonblank authoritative receipt ID per purpose. Otherwise the SDK
+keeps the decision for retry, including after an app restart.
 Saved grants also require the same anonymous device ID. Withdrawal purges
 affected events from the live and persisted queues. A retry that spans
 withdrawal and regrant cannot send the original event.

@@ -69,10 +69,8 @@ async def discover_configured_integrations(
     for configured in configured_connectors:
         if not _owns_configuration(tenant_id, configured):
             continue
-        connector_type = normalize_connector_type(
-            str(configured.get("connector_type") or "")
-        )
-        discovered.extend(await _recommend(tenant_id, connector_type, configured))
+        adapter = str(configured.get("connector_type") or "").strip().lower()
+        discovered.extend(await _recommend(tenant_id, adapter, configured))
     return discovered
 
 
@@ -127,11 +125,13 @@ async def _ensure_draft(
 
 
 async def _recommend(
-    tenant_id: str, connector_type: str, row: dict[str, Any], *, provider: bool = False,
+    tenant_id: str, adapter: str, row: dict[str, Any], *, provider: bool = False,
 ) -> list[dict[str, Any]]:
-    policy = get_integration_consent_policy(connector_type)
-    if policy is None or descriptor_for(connector_type) is None:
+    # The live adapter may have a different name from its canonical policy.
+    policy = get_integration_consent_policy(adapter)
+    if policy is None or descriptor_for(adapter) is None:
         return []
+    connector_type = policy["connectorType"]
     await _ensure_draft(tenant_id, connector_type, policy, "integration_discovery")
     metadata = {"provider_identity": row["provider_identity"]} if provider else {
         "enabled": bool(row.get("enabled")),
@@ -176,16 +176,17 @@ async def _scan(tenant_id: str | None = None) -> tuple[list[dict[str, Any]], int
                     if (not isinstance(identity, str) or identity not in manifest_by_identity
                             or not identity.endswith(".ingestion.connector")):
                         continue
-                    kind = normalize_connector_type(identity.split(".", 1)[0])
+                    adapter = identity.split(".", 1)[0]
                 else:
                     if not _owns_configuration(owner, row):
                         failed += 1
                         continue
-                    kind = normalize_connector_type(str(row.get("connector_type") or ""))
+                    adapter = str(row.get("connector_type") or "").strip().lower()
+                kind = normalize_connector_type(adapter)
                 if (owner, kind) in seen:
                     continue
                 try:
-                    found = await _recommend(owner, kind, row, provider=provider)
+                    found = await _recommend(owner, adapter, row, provider=provider)
                 except Exception:
                     if tenant_id is not None:
                         raise

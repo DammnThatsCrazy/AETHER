@@ -153,8 +153,12 @@ async def test_sdk_device_choices_are_idempotent_and_revocation_survives_replay(
         return (await record_consent(ConsentRecord(**{**body, **changes}), request, producer))["data"]
 
     granted = await submit()
-    assert len(granted["authoritative_receipt_ids"]) == 2
-    assert (await submit())["canonical_receipt"] == granted["canonical_receipt"]
+    replay = await submit()
+    for result in (granted, replay):
+        assert result["snapshot_id"] == body["snapshot_id"]
+        assert set(result["purposes"]) == set(body["purposes"])
+        assert len(result["authoritative_receipt_ids"]) == len(set(result["authoritative_receipt_ids"])) == 2
+    assert replay["canonical_receipt"] == granted["canonical_receipt"]
     revoked = await submit(granted=False, snapshot_id="choice-2", purposes=["analytics"])
     assert revoked["state"] == "revoked"
     await submit()
