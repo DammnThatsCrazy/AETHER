@@ -48,7 +48,7 @@ source_hashes:
   "services/api/actions/": "sha256:8a0c88f55d6db0054b608a89987d5c978c7c8f0cdfdfa2bc5d451a10204b3861"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
-  "services/api/connectors/": "sha256:e017ac1f9015c987ddd1f596fe7c574163dfa3d03e9b7de60c1fee00d5a32a02"
+  "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
   "services/api/graph/": "sha256:d0a37ea790ff1892176b096099f82cb3a63442809ee25fd907a20a1fe5ca37e2"
   "services/api/identity/": "sha256:6e8bd12ff3a870f2130422bda57f50f1e95d3562229f511cb9130cffabaa0ca8"
@@ -917,7 +917,9 @@ worker (supervised, **gated off by default** via
 With V2 consent and discovery enabled, the maintenance scan and
 `POST /v1/integrations/connectors/discovery/scan` create tenant-scoped draft
 policies for recognized connectors. Only catalog identities for the ingestion
-connector qualify for provider-based discovery. Use `GET /v1/integrations/connectors/manifests`
+connector qualify for provider-based discovery. The `webhook` adapter and
+`webhook.ingestion.connector` both produce detections and a single policy under
+`generic_webhook` for the tenant. Use `GET /v1/integrations/connectors/manifests`
 to review recommendations. Scans preserve existing policies. Approval requires a
 separate admin action and processing still requires all applicable subject grants.
 

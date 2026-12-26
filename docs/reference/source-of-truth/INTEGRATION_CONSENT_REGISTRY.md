@@ -52,6 +52,12 @@ A payment observation rail alone cannot recommend an ingestion connector. A regi
 descriptor are required. Configuration metadata takes precedence when both sources
 describe one connector. The scanner reads no credentials or vault references.
 
+Discovery checks the live adapter by its registered name, then stores detections
+and drafts under the canonical policy name. A configured `webhook` adapter and
+a verified `webhook.ingestion.connector` connection share one `generic_webhook`
+manifest per tenant. Its draft leaves the processing basis unset until an
+administrator chooses a supported basis and approves the allowed fields.
+
 Each tenant and connector gets one draft on first discovery. The draft recommends
 a processing basis and lists required purposes, capabilities, data categories,
 permissions, supported bases, installation requirements and risk tier. Approved

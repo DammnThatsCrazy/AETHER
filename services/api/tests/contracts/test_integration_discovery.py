@@ -334,3 +334,38 @@ async def test_provider_metadata_recommends_once_and_never_overwrites_review(dis
     assert all(x["source"] == "connector_config" for x in await discovery.list_detections("t"))
     assert await discovery.create_draft_manifest("t", "stripe", actor_id="admin") == approved
     assert await discovery.list_manifests("t") == [approved]
+
+
+@pytest.mark.asyncio
+async def test_webhook_discovery_uses_one_canonical_manifest(discovery_enabled):
+    from connectors.integrations.connectors.service import connector_service
+    from connectors.provider_runtime.connection import ProviderConnectionRepository
+
+    await ProviderConnectionRepository().insert("connection", {
+        "connection_id": "connection", "tenant_id": "t",
+        "provider_identity": "webhook.ingestion.connector", "state": "verified",
+    })
+    assert await discovery.discover_on_schedule() == (2, 0)
+    detections = await discovery.list_detections("t")
+    assert {row["capability"] for row in detections} == {"pull", "webhook"}
+    assert all(row["source"] == "provider_connection" for row in detections)
+    draft, = await discovery.list_manifests("t")
+    assert draft["connector_type"] == "generic_webhook"
+    assert draft["metadata"]["registry_required_purposes"] == ["analytics"]
+    assert draft["status"] == "draft" and draft["processing_basis"] is None
+    assert not draft["tenant_admin_approved"] and not draft["approved_purposes"]
+
+    approved = await discovery.approve_manifest(
+        "t", "webhook", approved_purposes=["analytics"], processing_basis="consent",
+        allowed_fields=["event_id"], provider_admin_installed=False, actor_id="admin",
+    )
+    config = ConnectorConfig(tenant_id="t", connector_type="webhook").model_dump()
+    config["id"] = "t:webhook"
+    await connector_service.repo.insert(config["id"], config)
+    direct = await discovery.discover_configured_integrations("t", [config])
+    assert len(direct) == 2
+    assert all(row["connector_type"] == "generic_webhook" for row in direct)
+    assert await discovery.discover_on_schedule() == (2, 0)
+    persisted = await discovery.list_detections("t")
+    assert len(persisted) == 2 and all(row["source"] == "connector_config" for row in persisted)
+    assert await discovery.list_manifests("t") == [approved]
