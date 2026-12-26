@@ -11,7 +11,7 @@ canonical_owner: sdk@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "packages/sdk/web/src/index.ts": "sha256:1a56a55ae8ee1d3b6a4a33d25e4c9d78eceeb21122b3a38ed3aad37beb472e86"
+  "packages/sdk/web/src/index.ts": "sha256:88096d627823e1eda1d1af3d29df3cf826d3a1e1a4f3bce6c728a7648db1af5f"
   "packages/sdk/web/src/tracking/traffic-source-tracker.ts": "sha256:63ac4068f0cbde135b4e2556aa238090f4f96a2f7f286990393216930556abed"
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
@@ -259,7 +259,10 @@ Banner choices and `grant` or `revoke` automatically submit anonymous device
 receipts. Use `await aether.consent.sync()` to retry and check confirmation.
 The SDK holds batches until receipts are acknowledged. Pending choices survive
 a reload when storage is available. The SDK scopes grants and banner choices by installation and anonymous ID.
-Open tabs refresh shared decisions before sending, including page-hide requests.
+When tabs open before the first choice, each tab checks the saved device ID
+before recording a decision. A withdrawal in a second tab then applies to
+the same device after a reload. Tabs also refresh shared decisions before
+sending, including page-hide requests.
 A withdrawal invalidates matching retries even after a new grant. Receipt
 requests use the same custom headers as batch delivery. Manual wallet calls
 remain available with automatic capture off. Funnel definitions remain available across capture pauses and resumes.
@@ -355,6 +358,10 @@ The SDK detects wallets across 16 VM families:
 `connectSubstrate`, `connectICP` joined the original seven).
 
 ### Wallet Events
+
+`onWalletChange` reports all connected EVM accounts. For providers that support
+one active account, switching accounts replaces the previous entry in the
+notification. Disconnecting removes the active account.
 
 ```typescript
 // EVM wallet

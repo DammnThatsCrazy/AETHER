@@ -240,3 +240,40 @@ it.each(['off', 'custom', 'safe'] as const)('keeps feature reads independent of 
   sdk.init({ ...config, autocapture, siteId: 'another-install', modules: { featureFlags: true } });
   expect(sdk.featureFlag.getValue('limit', 5)).toBe(5);
 });
+
+it('uses one receipt device when both tabs open before the first decision', async () => {
+  document.cookie = '_aether_aid=; Max-Age=0; path=/';
+  sdk.init(config);
+  const other = new AetherSDK();
+  other.init(config);
+  expect(other.getIdentity()?.anonymousId).not.toBe(sdk.getIdentity()?.anonymousId);
+  try {
+    sdk.consent.grant(['analytics']);
+    await sdk.consent.sync();
+    other.consent.revoke(['analytics']);
+    await other.consent.sync();
+    expect(receipts.map(r => r.body.granted)).toEqual([true, false]);
+    expect(receipts[1].body.anonymous_id).toBe(receipts[0].body.anonymous_id);
+    expect(other.getIdentity()?.anonymousId).toBe(sdk.getIdentity()?.anonymousId);
+    other.destroy();
+    other.init(config);
+    expect(other.consent.getState().analytics).toBe(false);
+  } finally {
+    other.destroy();
+  }
+});
+
+it('replaces a single-wallet account while retaining multiple EVM accounts', () => {
+  sdk.init({ ...config, autocapture: 'off', autoResumeJourney: false,
+    modules: { walletTracking: true, svmTracking: true } });
+  const changed = vi.fn();
+  sdk.wallet.onWalletChange(changed);
+  sdk.wallet.connectSVM('first');
+  sdk.wallet.connectSVM('second');
+  expect(changed).toHaveBeenLastCalledWith([expect.objectContaining({ address: 'second', isPrimary: true })]);
+  sdk.wallet.connect('0x1');
+  sdk.wallet.connect('0x2');
+  expect(changed.mock.calls.at(-1)?.[0].map((w: any) => w.address)).toEqual(['second', '0x1', '0x2']);
+  sdk.wallet.disconnect();
+  expect(changed).toHaveBeenLastCalledWith([]);
+});

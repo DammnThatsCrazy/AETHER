@@ -542,7 +542,9 @@ export class Web3Module {
     this.callbacks.onWalletEvent(action, { ...data, vm });
     const address = data.address;
     if (typeof address !== 'string' || (action !== 'connect' && action !== 'disconnect')) return;
-    const key = vm + ':' + address;
+    // Only EVM exposes multiple wallets. BaseVMProvider replaces its one
+    // current account on connect without first emitting a disconnect.
+    const key = vm === 'evm' ? vm + ':' + address : vm;
     if (action === 'disconnect') {
       this.connected.delete(key);
     } else {

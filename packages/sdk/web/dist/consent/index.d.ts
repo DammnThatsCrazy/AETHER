@@ -2,13 +2,15 @@ import type { ConsentState, ConsentConfig, ConsentPurpose, ConsentBannerConfig, 
 export declare class ConsentModule {
     private readonly onDecision?;
     private scope;
+    private readonly resolveScope?;
     private state;
     private config;
     private listeners;
     private bannerElement;
-    constructor(config?: Partial<ConsentConfig>, onDecision?: ((purposes: ConsentPurpose[], granted: boolean) => void) | undefined, scope?: string);
+    constructor(config?: Partial<ConsentConfig>, onDecision?: ((purposes: ConsentPurpose[], granted: boolean) => void) | undefined, scope?: string, resolveScope?: ((remember: boolean) => string) | undefined);
     /** Reconcile other tabs without generating another device decision. */
     refresh: () => void;
+    private reconcile;
     /** Get current consent state */
     getState(): ConsentState;
     /** Check if a specific purpose is consented */

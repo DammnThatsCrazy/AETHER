@@ -20,6 +20,7 @@ export class ConsentModule {
     config?: Partial<ConsentConfig>,
     private readonly onDecision?: (purposes: ConsentPurpose[], granted: boolean) => void,
     private scope = '',
+    private readonly resolveScope?: (remember: boolean) => string,
   ) {
     this.config = {
       purposes: [...CONSENT_PURPOSES],
@@ -33,12 +34,19 @@ export class ConsentModule {
 
   /** Reconcile other tabs without generating another device decision. */
   refresh = (): void => {
-    const saved = storage.get<ConsentState>(this.scope + CONSENT_KEY);
-    if (!saved || !CONSENT_PURPOSES.some(p => this.state[p] !== (saved[p] === true))) return;
-    if (this.state.personalization && !saved.personalization) this.clearFingerprintCache();
-    this.state = this.loadConsent();
-    this.notify();
+    if (this.reconcile(false)) this.notify();
   };
+
+  private reconcile(remember: boolean): boolean {
+    const scope = this.resolveScope?.(remember) ?? this.scope;
+    const saved = storage.get<ConsentState>(scope + CONSENT_KEY);
+    if (scope === this.scope && (!saved ||
+        !CONSENT_PURPOSES.some(p => this.state[p] !== (saved[p] === true)))) return false;
+    if (this.state.personalization && !saved?.personalization) this.clearFingerprintCache();
+    this.scope = scope;
+    this.state = this.loadConsent();
+    return true;
+  }
 
   /** Get current consent state */
   getState(): ConsentState {
@@ -57,9 +65,9 @@ export class ConsentModule {
 
   /** Grant consent for specified purposes */
   grant(purposes: ConsentPurpose[]): void {
-    this.refresh();
     purposes = purposes.filter((p) => CONSENT_PURPOSES.includes(p));
     if (!purposes.length) return;
+    this.reconcile(true);
     for (const p of purposes) {
       this.state[p] = true;
     }
@@ -72,9 +80,9 @@ export class ConsentModule {
 
   /** Revoke consent for specified purposes. Revoking personalization deletes cached fingerprint. */
   revoke(purposes: ConsentPurpose[]): void {
-    this.refresh();
     purposes = purposes.filter((p) => CONSENT_PURPOSES.includes(p));
     if (!purposes.length) return;
+    this.reconcile(true);
     const revokingPersonalization = purposes.includes('personalization') && this.state.personalization;
     for (const p of purposes) {
       this.state[p] = false;

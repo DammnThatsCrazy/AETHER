@@ -12,7 +12,7 @@ source_hashes:
   "docs/reference/source-of-truth/PLATFORM_PARITY.md": "sha256:f72a388dae09ad5387922ae902c3fca9b3335c85ad243b244de0406bd1675c34"
   "packages/sdk/web/src/core/event-queue.ts": "sha256:218bbeb3e1e2e40f0ea7c9aed0bbe185a67edd55fee0b8950a3bf487f91b0174"
   "packages/sdk/web/src/health/sdk-health-agent.ts": "sha256:76a1286566e27649203558aa2de096a5181a8937b7da91cffe6d2082f07bdeaa"
-  "packages/sdk/web/src/index.ts": "sha256:1a56a55ae8ee1d3b6a4a33d25e4c9d78eceeb21122b3a38ed3aad37beb472e86"
+  "packages/sdk/web/src/index.ts": "sha256:88096d627823e1eda1d1af3d29df3cf826d3a1e1a4f3bce6c728a7648db1af5f"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"

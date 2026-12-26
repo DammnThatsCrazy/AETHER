@@ -1022,7 +1022,13 @@ class AetherSDK implements AetherSDKInterface {
   // INIT HELPERS
   // =========================================================================
 
-  private consentScope(): string {
+  private consentScope(remember = false): string {
+    if (this.identityManager!.reconcileConsentDevice(remember)) {
+      this.currentJourney = null;
+      this.lastJourneyPauseAt = null;
+      this._lastEmailHash = undefined;
+      this.sessionManager?.reset();
+    }
     return this.eventQueue!.storageKey + ':' + this.identityManager!.getAnonymousId() + ':';
   }
 
@@ -1060,9 +1066,8 @@ class AetherSDK implements AetherSDKInterface {
       policyUrl: '/privacy',
     }, (purposes, granted) => {
       const anonymousId = this.identityManager?.getAnonymousId();
-      this.identityManager?.rememberConsentDevice();
       if (anonymousId) this.eventQueue?.receipts.record(anonymousId, purposes, granted);
-    }, this.consentScope());
+    }, this.consentScope(), (remember) => this.consentScope(remember));
     this.eventQueue.refreshConsent = () => this.consentModule?.refresh();
 
     this.eventQueue.setConsent(this.consentModule.getState());
