@@ -20,7 +20,9 @@ def test_ios_queue_is_versioned_atomic_bounded_and_corruption_aware():
         "options: .atomic",
         "Aether.maxQueueSize",
         "Quarantined corrupt durable queue",
-        "requeueBatch(batch)",
+        "requeueBatch(batch, before: before)",
+        "filterByConsent(batch, durable: false, before: before)",
+        "(retained + self.eventQueue).prefix(Aether.maxQueueSize)",
         "Batch retained after",
     ):
         assert token in source
@@ -33,7 +35,8 @@ def test_android_queue_is_versioned_atomic_bounded_and_corruption_aware():
         'file.name + ".tmp"',
         "MAX_QUEUE_SIZE",
         "Quarantined corrupt durable queue",
-        "requeueBatch(batch)",
+        "requeueBatch(batch, before)",
+        "filterByConsent(batch, false, before) + eventQueue.toList()",
         "Batch retained after",
     ):
         assert token in source
