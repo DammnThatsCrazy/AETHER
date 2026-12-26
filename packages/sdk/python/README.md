@@ -27,7 +27,8 @@ with IngestionClient(endpoint, key, site_id=site, anonymous_id=device_id,
   `enqueue(event)` accepts a `build_behavior_event` result with matching device
   and session IDs. Retain the original event ID and timestamp for retries.
 - Events require every purpose. A blocked call returns `None`. A queued call
-  returns the event ID. Revocation removes affected events from the buffer.
+  returns the event ID. An unsupported context field or invalid context value
+  raises `ValueError` before queuing. Put custom fields in `properties`. Revocation removes affected events from the buffer.
 - The client flushes after 50 events, every five seconds while pending, and on
   context exit. `flush_interval=0` disables the timer. Size-triggered flushes,
   choices, explicit flushes and shutdown can block on HTTP.

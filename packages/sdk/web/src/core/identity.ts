@@ -25,6 +25,11 @@ export class IdentityManager {
     return this.identity.anonymousId;
   }
 
+  /** Keep the receipt device stable across reloads without persisting profile data. */
+  rememberConsentDevice(): void {
+    if (!storage.get<string>(ANON_ID_KEY)) storage.set(ANON_ID_KEY, this.identity.anonymousId);
+  }
+
   getUserId(): string | undefined {
     return this.identity.userId;
   }

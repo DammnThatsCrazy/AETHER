@@ -2,6 +2,15 @@ import XCTest
 @testable import AetherSDK
 
 final class DeviceDecisionsTests: XCTestCase {
+    func testWithdrawalInvalidatesSinglePurposeEventsAndRetries() {
+        let snapshot = ["analytics": true]
+        XCTAssertTrue(Aether.allowedByConsent(.track, captured: snapshot, grants: ["analytics"]))
+        XCTAssertFalse(Aether.allowedByConsent(.track, captured: snapshot, grants: []))
+        XCTAssertFalse(Aether.allowedByConsent(.track, captured: snapshot, grants: ["analytics"],
+                                              before: [:], current: ["analytics": 1]))
+        XCTAssertTrue(Aether.allowedByConsent(.consent, captured: nil, grants: []))
+    }
+
     func testRestartAndReceiptOrder() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

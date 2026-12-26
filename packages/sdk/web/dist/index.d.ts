@@ -23,6 +23,7 @@ declare class AetherSDK implements AetherSDKInterface {
     private formAnalytics;
     private featureFlags;
     private heatmapModule;
+    private funnelDefinitions;
     private funnelModule;
     private performanceModule;
     private fingerprintCollector;
@@ -168,6 +169,7 @@ declare class AetherSDK implements AetherSDKInterface {
     private isRemotelyDisabled;
     /** Fetch configuration from backend (feature flags, funnel definitions, etc.) */
     private fetchConfig;
+    private consentScope;
     private initCore;
     private initWeb3;
     private updateCapture;

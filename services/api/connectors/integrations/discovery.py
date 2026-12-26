@@ -173,7 +173,8 @@ async def _scan(tenant_id: str | None = None) -> tuple[list[dict[str, Any]], int
                     continue
                 if provider:
                     identity = row.get("provider_identity")
-                    if not isinstance(identity, str) or identity not in manifest_by_identity:
+                    if (not isinstance(identity, str) or identity not in manifest_by_identity
+                            or not identity.endswith(".ingestion.connector")):
                         continue
                     kind = normalize_connector_type(identity.split(".", 1)[0])
                 else:

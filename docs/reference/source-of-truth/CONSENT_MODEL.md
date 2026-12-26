@@ -67,7 +67,10 @@ An explicit Web, Android, iOS, React Native or Python choice submits the affecte
 purposes, device ID, boolean decision, timestamp and snapshot ID to
 `POST /v1/consent/records`. The authenticated tenant and registry version enter
 the server's canonical receipt. Replaying the same decision returns the existing
-record. A withdrawal sets the affected purposes to `revoked`. Local defaults,
+record. The server orders device choices independently for each purpose by
+decision time, capped at receipt time. A withdrawal wins a timestamp tie.
+A late first delivery of an earlier grant cannot undo a later withdrawal.
+A withdrawal sets the affected purposes to `revoked`. Local defaults,
 restored snapshots and integration recommendations cannot issue a grant.
 
 ## Explicit opt-in purposes

@@ -305,7 +305,8 @@ object Aether : DefaultLifecycleObserver {
     private var eventSequence = 0
     private var isInitialized = false
     private var serverConfig: JSONObject = JSONObject()
-    private var consentKey = "consentState"
+    private var consentInstall = "consentState"
+    private val consentKey get() = "$consentInstall:$anonymousId"
     private var decisions: DeviceDecisions? = null
     private val consentState = ConsentGrants { grants ->
         // SharedPreferences removes the key when passed null on reset.
@@ -873,8 +874,8 @@ object Aether : DefaultLifecycleObserver {
         this.walletType = prefs?.getString("walletType", "unknown") ?: "unknown"
         val install = JSONArray(listOf(config.endpoint, config.apiKey, config.siteId)).toString()
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(install.toByteArray())
-        consentKey = "consentState:" + digest.joinToString("") { "%02x".format(it) }
-        val queueKey = "$consentKey:decisions"
+        consentInstall = "consentState:" + digest.joinToString("") { "%02x".format(it) }
+        val queueKey = "$consentInstall:decisions"
         decisions = DeviceDecisions(prefs?.getString(queueKey, null)) { pending ->
             prefs?.edit()?.putString(queueKey, pending)?.apply()
         }
@@ -1377,8 +1378,8 @@ object Aether : DefaultLifecycleObserver {
     }
 
     @Synchronized
-    private fun requeueBatch(batch: List<JSONObject>) {
-        val retained = (batch + eventQueue.toList()).take(MAX_QUEUE_SIZE)
+    private fun requeueBatch(batch: List<JSONObject>, before: Map<String, Int>) {
+        val retained = (filterByConsent(batch, false, before) + eventQueue.toList()).take(MAX_QUEUE_SIZE)
         eventQueue.clear()
         retained.forEach { eventQueue.add(it) }
         persistQueue()
@@ -1978,6 +1979,7 @@ object Aether : DefaultLifecycleObserver {
         synchronized(consentState) {
             consentState.revoke(purposes)
             decisions?.record(anonymousId, purposes, granted = false)
+            filterByConsent(eventQueue.toList(), true, consentState.withdrawals)
         }
         flush()
         enqueueEvent("consent", mapOf("action" to "revoke", "categories" to purposes))
@@ -2244,10 +2246,9 @@ object Aether : DefaultLifecycleObserver {
         }
         val purpose = EVENT_CONSENT_PURPOSE.getValue(type)
         val multiple = MULTI_PURPOSE_EVENTS[type]
-        val gdprMode = config?.privacy?.gdprMode ?: false
         val grants = consentState.snapshot
         val missing = (multiple ?: listOf(purpose)).firstOrNull { it !in grants }
-        if (type != "consent" && (gdprMode || multiple != null) && missing != null) {
+        if (type != "consent" && missing != null) {
             log("Dropping $type before enqueue because $missing consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
             // surfaced as the BatchHealth.droppedByConsent counter (§2.8).
@@ -2312,11 +2313,27 @@ object Aether : DefaultLifecycleObserver {
     }
 
     // Recheck restored events and retries after a consent change.
-    private fun filterMultiPurpose(events: List<JSONObject>, durable: Boolean): List<JSONObject> {
+    internal fun allowedByConsent(
+        event: JSONObject, device: String, grants: Set<String>,
+        before: Map<String, Int>, current: Map<String, Int>,
+    ): Boolean {
+        val type = event.optString("type")
+        if (type == "consent") return true
+        if (event.optString("anonymousId") != device) return false
+        val purpose = EVENT_CONSENT_PURPOSE[type] ?: return false
+        val captured = event.optJSONObject("context")?.optJSONObject("consent") ?: return false
+        return (MULTI_PURPOSE_EVENTS[type] ?: listOf(purpose)).all {
+            it in grants && captured.opt(it) == true && before[it] == current[it]
+        }
+    }
+
+    private fun filterByConsent(
+        events: List<JSONObject>, durable: Boolean, before: Map<String, Int>,
+    ): List<JSONObject> {
         val grants = consentState.snapshot
+        val current = consentState.withdrawals
         val (allowed, denied) = events.partition {
-            val required = MULTI_PURPOSE_EVENTS[it.optString("type")]
-            required == null || grants.containsAll(required)
+            allowedByConsent(it, anonymousId, grants, before, current)
         }
         if (denied.isNotEmpty()) {
             if (durable) acknowledge(denied)
@@ -2337,13 +2354,14 @@ object Aether : DefaultLifecycleObserver {
             return@withContext
         }
         if (eventQueue.isEmpty()) return@withContext
+        val before = consentState.withdrawals
 
         if (encryptedDurableQueueEnabled()) {
             // Durable ack mode (WS-C row 12): events stay queued until the
             // server acknowledges the batch (2xx) — never delete-before-ack.
             val durableBatch = eventQueue.toList().take(minOf(cfg.batchSize, eventQueue.size))
             if (durableBatch.isEmpty()) return@withContext
-            sendBatchDurableAck(durableBatch, cfg, retryCount = 0)
+            sendBatchDurableAck(durableBatch, cfg, retryCount = 0, before = before)
             return@withContext
         }
 
@@ -2354,7 +2372,7 @@ object Aether : DefaultLifecycleObserver {
         if (batch.isEmpty()) return@withContext
         persistQueue()
 
-        sendBatchWithRetry(batch, cfg, retryCount = 0)
+        sendBatchWithRetry(batch, cfg, retryCount = 0, before = before)
     }
 
     /** Build the stable /v1/batch wire envelope used by both queue send modes. */
@@ -2377,8 +2395,9 @@ object Aether : DefaultLifecycleObserver {
         events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
+        before: Map<String, Int>,
     ): Unit = withContext(Dispatchers.IO) {
-        val batch = filterMultiPurpose(events, durable = true)
+        val batch = filterByConsent(events, true, before)
         if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
@@ -2415,7 +2434,7 @@ object Aether : DefaultLifecycleObserver {
                     if (retryCount < maxRetries) {
                         healthAgent?.recordRetry()
                         delay(retryAfterSec * 1000)
-                        sendBatchDurableAck(batch, cfg, retryCount + 1)
+                        sendBatchDurableAck(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
                         log("Durable batch retained after $maxRetries retries (rate limited)")
@@ -2426,7 +2445,7 @@ object Aether : DefaultLifecycleObserver {
                         healthAgent?.recordRetry()
                         val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                         delay(backoff)
-                        sendBatchDurableAck(batch, cfg, retryCount + 1)
+                        sendBatchDurableAck(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
                         log("Durable batch retained after $maxRetries retries (retryable error $responseCode)")
@@ -2445,7 +2464,7 @@ object Aether : DefaultLifecycleObserver {
                 healthAgent?.recordRetry()
                 val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                 delay(backoff)
-                sendBatchDurableAck(batch, cfg, retryCount + 1)
+                sendBatchDurableAck(batch, cfg, retryCount + 1, before)
             } else {
                 healthAgent?.recordBatchAttempt(false, 0.0)
                 // Retained (never removed) for a later flush cycle.
@@ -2458,8 +2477,9 @@ object Aether : DefaultLifecycleObserver {
         events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
+        before: Map<String, Int>,
     ): Unit = withContext(Dispatchers.IO) {
-        val batch = filterMultiPurpose(events, durable = false)
+        val batch = filterByConsent(events, false, before)
         if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
@@ -2498,10 +2518,10 @@ object Aether : DefaultLifecycleObserver {
                     if (retryCount < maxRetries) {
                         healthAgent?.recordRetry()
                         delay(retryAfterSec * 1000)
-                        sendBatchWithRetry(batch, cfg, retryCount + 1)
+                        sendBatchWithRetry(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
-                        requeueBatch(batch)
+                        requeueBatch(batch, before)
                         log("Batch retained after $maxRetries retries (rate limited)")
                     }
                 }
@@ -2511,10 +2531,10 @@ object Aether : DefaultLifecycleObserver {
                         healthAgent?.recordRetry()
                         val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                         delay(backoff)
-                        sendBatchWithRetry(batch, cfg, retryCount + 1)
+                        sendBatchWithRetry(batch, cfg, retryCount + 1, before)
                     } else {
                         healthAgent?.recordBatchAttempt(false, latencyMs)
-                        requeueBatch(batch)
+                        requeueBatch(batch, before)
                         log("Batch retained after $maxRetries retries (retryable error $responseCode)")
                     }
                 }
@@ -2531,12 +2551,12 @@ object Aether : DefaultLifecycleObserver {
                 healthAgent?.recordRetry()
                 val backoff = minOf(1000L * (1L shl retryCount), 30000L)
                 delay(backoff)
-                sendBatchWithRetry(batch, cfg, retryCount + 1)
+                sendBatchWithRetry(batch, cfg, retryCount + 1, before)
             } else {
                 healthAgent?.recordBatchAttempt(false, 0.0)
                 healthAgent?.recordDroppedEvents(batch.size)
                 // Permanent transport failure — retain for a later flush cycle.
-                requeueBatch(batch)
+                requeueBatch(batch, before)
             }
         }
     }

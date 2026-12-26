@@ -16,7 +16,7 @@ export class ReceiptSync {
 
   constructor(
     private key: string,
-    private install: { endpoint: string; apiKey: string; siteId?: string },
+    private install: { endpoint: string; apiKey: string; siteId?: string; headers?: Record<string, string> },
   ) {
     this.pending = this.saved();
   }
@@ -30,14 +30,21 @@ export class ReceiptSync {
     ) : [];
   }
 
-  get waiting(): boolean { return this.pending.length > 0; }
-
-  record(anonymousId: string, purposes: ConsentPurpose[], granted: boolean): void {
-    if (!anonymousId || !purposes.length) return;
+  private reconcile(): void {
     // Another tab may have made a choice since this instance was initialized.
     for (const choice of this.saved()) {
       if (!this.pending.some((item) => item.snapshot_id === choice.snapshot_id)) this.pending.push(choice);
     }
+  }
+
+  get waiting(): boolean {
+    this.reconcile();
+    return this.pending.length > 0;
+  }
+
+  record(anonymousId: string, purposes: ConsentPurpose[], granted: boolean): void {
+    if (!anonymousId || !purposes.length) return;
+    this.reconcile();
     this.pending.push({
       anonymous_id: anonymousId, purposes: [...new Set(purposes)], granted,
       sdk_decision_at: now(), snapshot_id: generateId(),
@@ -66,6 +73,7 @@ export class ReceiptSync {
           headers: {
             Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json',
             ...(siteId ? { 'X-Aether-Site': siteId } : {}),
+            ...this.install.headers,
           },
           body: JSON.stringify({
             anonymous_id, purposes, granted, sdk_decision_at, snapshot_id,

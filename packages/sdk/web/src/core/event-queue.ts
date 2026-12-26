@@ -228,6 +228,8 @@ export class EventQueue {
   private isDestroyed = false;
   private consent: ConsentState | null = null;
   readonly receipts: ReceiptSync;
+  refreshConsent?: () => void;
+  private inFlight: AetherEvent[] = [];
   private droppedCounts: DroppedEventCounts = {
     consent_denied: 0,
     schema_invalid: 0,
@@ -280,6 +282,11 @@ export class EventQueue {
       const allowed = this.filterByConsent(this.queue);
       this.droppedCounts.consent_denied += this.queue.length - allowed.length;
       this.queue = allowed;
+      // Mutate the actual send buffer so backoff and requeue cannot revive
+      // invalidated events if consent is granted again while a request runs.
+      const retained = this.filterByConsent(this.inFlight);
+      this.droppedCounts.consent_denied += this.inFlight.length - retained.length;
+      this.inFlight.splice(0, this.inFlight.length, ...retained);
       this.persistQueue();
     }
   }
@@ -350,6 +357,7 @@ export class EventQueue {
    */
   async flush(): Promise<void> {
     if (this.isDestroyed) return;
+    this.refreshConsent?.();
     // Hold events behind the authoritative decision, including restored batches.
     if (this.receipts.waiting && (!(await this.receipts.sync()) || this.receipts.waiting)) {
       if (this.isDestroyed) return;
@@ -357,6 +365,7 @@ export class EventQueue {
       this.persistQueue();
       return;
     }
+    this.refreshConsent?.();
     if (this.isFlushing || this.queue.length === 0 || this.isDestroyed) {
       if (this.queue.length === 0) this.lastFlushStatus = 'no_events';
       return;
@@ -394,6 +403,7 @@ export class EventQueue {
       return;
     }
 
+    this.inFlight = allowedEvents;
     const start = Date.now();
     try {
       const counters = await this.sendBatch(allowedEvents);
@@ -437,6 +447,7 @@ export class EventQueue {
         this.lastFlushStatus = 'pending';
       }
     } finally {
+      this.inFlight = [];
       this.isFlushing = false;
       if (this.queue.length >= this.config.batchSize && !this.isAuthPaused() && !this.receipts.waiting) this.flush();
     }
@@ -496,6 +507,7 @@ export class EventQueue {
       if (this.receipts.waiting && !(await this.receipts.sync())) {
         throw new Error('Consent receipt pending');
       }
+      this.refreshConsent?.();
       const allowed = this.filterByConsent(events);
       this.droppedCounts.consent_denied += events.length - allowed.length;
       events.splice(0, events.length, ...allowed);
@@ -599,6 +611,7 @@ export class EventQueue {
   }
 
   private sendBeacon(events: AetherEvent[]): boolean {
+    this.refreshConsent?.();
     if (this.receipts.waiting) return false;
     // Use fetch with keepalive:true instead of sendBeacon.
     // sendBeacon does not support Authorization headers, which would force

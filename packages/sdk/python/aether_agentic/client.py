@@ -15,6 +15,57 @@ from .generated_purposes import EVENT_PURPOSES, PURPOSES
 from .ingestion import BatchHealth, parse_batch_health
 
 
+# Mirrors the intake EventContext. Reject malformed context before a single
+# invalid envelope can cause an HTTP 422 for the entire queued batch.
+_CONTEXT_TYPES = {
+    **dict.fromkeys((
+        'library', 'page', 'device', 'os', 'network', 'consent', 'campaign', 'fingerprint',
+        'journey', 'requestEvidence', 'agentProtocol', 'provenance', 'semantic', 'trafficSource',
+        'acquisitionEvidence', 'privacy', 'sampling', 'sequence', 'application', 'operatingSystem',
+        'semanticInput', 'semanticHints', 'dataQuality', 'correlation', 'agentDeployment',
+        'agent_deployment', 'actor_context', 'authority_context', 'execution_context',
+        'protocol_context',
+    ), dict),
+    **dict.fromkeys((
+        'locale', 'timezone', 'timeZoneSource', 'clockSource', 'userAgent', 'ip', 'tenantId',
+        'orgId', 'actorId', 'actorKind', 'beneficiaryActorId', 'delegationId', 'rewardCampaignId',
+        'rewardRuleId', 'rewardIdempotencyKey', 'rewardWalletAddress', 'attributionResultId',
+        'fraudDecisionId', 'consentSnapshotId', 'schemaVersion', 'surface', 'correlationId',
+        'causationId', 'traceId',
+    ), str),
+    **dict.fromkeys((
+        'utcOffsetMinutes',
+    ), int),
+    **dict.fromkeys((
+        'delegationScope', 'identitySignals',
+    ), list[str]),
+    **dict.fromkeys((
+        'identityConfidence',
+    ), float),
+    **dict.fromkeys((
+        'impressions',
+    ), list[dict]),
+}
+
+
+def _validate_context(context: Mapping[str, Any]) -> None:
+    for key, value in context.items():
+        expected = _CONTEXT_TYPES.get(key)
+        if expected is None:
+            raise ValueError(f"unsupported event context field: {key}")
+        if value is None:
+            continue
+        if expected in (list[str], list[dict]):
+            item_type = str if expected == list[str] else dict
+            valid = isinstance(value, list) and all(isinstance(item, item_type) for item in value)
+        elif expected is float:
+            valid = type(value) in (int, float)
+        else:
+            valid = isinstance(value, expected)
+        if not valid:
+            raise ValueError(f"invalid event context field: {key}")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -205,7 +256,9 @@ class IngestionClient:
             if user_id:
                 event["userId"] = user_id
             # Freeze caller-owned nested values and reject invalid JSON before enqueue.
-            self._events.append(json.loads(json.dumps(event, allow_nan=False)))
+            frozen = json.loads(json.dumps(event, allow_nan=False))
+            _validate_context(frozen["context"])
+            self._events.append(frozen)
             self._sequence += 1
             self._schedule()
             if len(self._events) >= self._batch_size:

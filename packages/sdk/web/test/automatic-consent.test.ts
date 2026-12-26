@@ -116,3 +116,106 @@ it('resets consent for a fresh device without fabricating a withdrawal', async (
   await sdk.consent.sync();
   expect(receipts[1].body.anonymous_id).not.toBe(receipts[0].body.anonymous_id);
 });
+
+it('drops the old journey before emitting the reset event', async () => {
+  sdk.init(config);
+  sdk.consent.grant(['analytics']);
+  sdk.startJourney('old-journey');
+  await sdk.flush();
+  sdk.reset();
+  await sdk.flush();
+  const reset = events.find(e => e.type === 'consent' && e.anonymousId !== receipts[0].body.anonymous_id);
+  expect(reset).toBeDefined();
+  expect(reset.context.journey).toBeUndefined();
+});
+
+it('does not restore grants or banner choices for a different anonymous identity', async () => {
+  const required = { ...config, consentMode: 'required' as const };
+  sdk.init(required);
+  document.querySelector<HTMLButtonElement>('.acb-accept')!.click();
+  await sdk.flush();
+  sdk.destroy();
+  sdk.init({ ...config, siteId: 'other' });
+  sdk.reset();
+  sdk.destroy();
+  sdk.init(required);
+  expect(sdk.consent.getState().analytics).toBe(false);
+  expect(document.querySelector('.acb-accept')).toBeTruthy();
+});
+
+it('reconciles another tab’s pending withdrawal before sync, flush and page hiding', async () => {
+  sdk.init(config);
+  sdk.consent.grant(['analytics']);
+  await sdk.flush();
+  const tab = new AetherSDK();
+  tab.init(config);
+  try {
+    tab.track('pending');
+    events = [];
+    status = 503;
+    sdk.consent.revoke(['analytics']);
+    expect(await tab.consent.sync()).toBe(false);
+    window.dispatchEvent(new Event('pagehide'));
+    await tab.flush();
+    expect(tab.consent.getState().analytics).toBe(false);
+    expect(events).toEqual([]);
+    status = 200;
+    await tab.flush();
+    expect(events.some(e => e.type === 'track')).toBe(false);
+  } finally {
+    tab.destroy();
+  }
+});
+
+it('cannot retry a withdrawn batch after a rapid regrant', async () => {
+  sdk.init({ ...config, advanced: { retry: { maxRetries: 1, baseDelay: 5 } } });
+  sdk.consent.grant(['analytics']);
+  await sdk.flush();
+  sdk.track('in-flight');
+  const original = globalThis.fetch;
+  let attempts = 0;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/batch') && JSON.parse(String(init.body)).batch.some((e: any) => e.type === 'track')) {
+      attempts++;
+      if (attempts === 1) return { status: 503, ok: false };
+    }
+    return original(url, init);
+  });
+  const pending = sdk.flush();
+  await Promise.resolve();
+  sdk.consent.revoke(['analytics']);
+  sdk.consent.grant(['analytics']);
+  await pending;
+  await sdk.flush();
+  expect(attempts).toBe(1);
+});
+
+it.each(['off', 'custom'] as const)('retains manual wallets and custom receipt headers with capture %s', async autocapture => {
+  sdk.init({ ...config, autocapture, modules: { walletTracking: true },
+    advanced: { customHeaders: { 'X-Route': 'tenant-gateway' } } });
+  sdk.consent.grant(['analytics', 'web3']);
+  const changed = vi.fn();
+  sdk.wallet.onWalletChange(changed);
+  sdk.wallet.connect('0x1234567890123456789012345678901234567890');
+  await sdk.flush();
+  expect(changed).toHaveBeenCalledWith([expect.objectContaining({ vm: 'evm', isConnected: true })]);
+  expect(receipts[0].headers['X-Route']).toBe('tenant-gateway');
+  expect(events.some(e => e.type === 'wallet')).toBe(true);
+});
+
+it('hydrates cached funnel definitions on first grant and regrant', async () => {
+  const original = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => url.includes('/v1/config') ?
+    { ok: true, json: async () => ({ funnelDefinitions: [
+      { id: 'buy', name: 'Buy', steps: [{ id: 'pay', name: 'Pay', event: 'pay' }] },
+    ] }) } : original(url, init));
+  sdk.init({ ...config, modules: { ...config.modules, funnels: true } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  for (let i = 0; i < 2; i++) {
+    sdk.consent.grant(['analytics']);
+    sdk.funnel.tagEvent('pay');
+    await sdk.flush();
+    sdk.consent.revoke(['analytics']);
+  }
+  expect(events.filter(e => e.properties.funnelId === 'buy')).toHaveLength(2);
+});

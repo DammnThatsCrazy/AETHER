@@ -147,3 +147,16 @@ def test_missing_receipt_ids_cannot_unblock_events(intake):
         client.track("event")
     assert requests[0][2] == requests[1][2]
     assert requests[2][0] == "/v1/batch"
+
+
+def test_invalid_context_cannot_block_later_delivery(intake):
+    url, requests, _, _ = intake
+    with IngestionClient(url, "secret", anonymous_id="device", consent={"analytics": True},
+                         flush_interval=0) as client:
+        for context in ({"custom": 1}, {"journey": "bad"}, {"impressions": [1]}):
+            with pytest.raises(ValueError, match="context field"):
+                client.track("bad", context=context)
+        client.track("valid", context={"locale": "en"})
+        assert client.flush().accepted == 1
+    assert len(requests) == 1
+    assert requests[0][2]["batch"][0]["properties"]["event"] == "valid"

@@ -177,6 +177,9 @@ def test_python_device_decisions_drive_authoritative_batch_ingestion(monkeypatch
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "packages/sdk/python"))
     from aether_agentic import IngestionClient
+    from aether_agentic.client import _CONTEXT_TYPES
+
+    assert set(_CONTEXT_TYPES) == set(batch.EventContext.model_fields)
 
     monkeypatch.setattr(settings, "env", Environment.LOCAL)
     monkeypatch.setattr(settings, "consent_authority", replace(

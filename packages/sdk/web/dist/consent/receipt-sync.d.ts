@@ -9,8 +9,10 @@ export declare class ReceiptSync {
         endpoint: string;
         apiKey: string;
         siteId?: string;
+        headers?: Record<string, string>;
     });
     private saved;
+    private reconcile;
     get waiting(): boolean;
     record(anonymousId: string, purposes: ConsentPurpose[], granted: boolean): void;
     sync(): Promise<boolean>;

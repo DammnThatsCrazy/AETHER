@@ -323,7 +323,9 @@ async def record_consent(
             )
         return APIResponse(data=existing).to_dict()
 
-    authoritative_rows = await record_consent_receipt_envelope(receipt)
+    authoritative_rows = await record_consent_receipt_envelope(
+        receipt, sdk_decision_at=body.sdk_decision_at,
+    )
     if receipt.state != "granted":
         # Exports and transfers built before a withdrawal may hold data the
         # subject no longer agrees to share: refuse them at download (PC-05).

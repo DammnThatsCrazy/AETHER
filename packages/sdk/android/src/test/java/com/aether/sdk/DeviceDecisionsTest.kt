@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeviceDecisionsTest {
+    @Test fun withdrawalInvalidatesQueuedAnalyticsAndRetries() {
+        val event = JSONObject("""{"type":"track","anonymousId":"a","context":{"consent":{"analytics":true}}}""")
+        val grants = ConsentGrants {}
+        grants.grant(listOf("analytics"))
+        val before = grants.withdrawals
+        fun allowed(id: String) = Aether.allowedByConsent(event, id, grants.snapshot, before, grants.withdrawals)
+        assertTrue(allowed("a"))
+        assertFalse(allowed("b"))
+        grants.revoke(listOf("analytics"))
+        assertFalse(allowed("a"))
+        grants.grant(listOf("analytics"))
+        assertFalse(allowed("a"))
+        assertTrue(Aether.allowedByConsent(event, "a", grants.snapshot, grants.withdrawals, grants.withdrawals))
+    }
+
     @Test fun replayAfterRestartPreservesOrderAndDevice() = runBlocking {
         var saved: String? = null
         val queue = DeviceDecisions(null) { saved = it }

@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the Android sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:d20b8cfbebe523769a33e21b5ab773e7d6af0b14c900440491fba59f25fa2ceb"
+  "packages/sdk/android/src/main/java/com/aether/sdk/Aether.kt": "sha256:8d5f66128d36be6a1a4c533133c799fad47296cdfab0f4e8c58e2bfb5f0b4dc7"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
@@ -207,7 +207,7 @@ payment, or finality in the graph.
 
 ## Consent Management
 
-The native queue checks every grant for multi-purpose events before enqueue
+The native queue checks every required purpose for all events before enqueue
 and again before each send, including restored batches and retries. For
 example, `content_impression` needs both `analytics` and `personalization`
 even when GDPR mode is off. The enqueue check and `context.consent` use the
@@ -256,6 +256,9 @@ val purposes = Aether.canonicalConsentPurposes
 After initialization, `grantConsent` and `revokeConsent` automatically send
 anonymous choices to `POST /v1/consent/records`. The SDK saves pending decisions
 per endpoint, key and site, then retries in order before sending new batches.
+Saved grants also require the same anonymous device ID. Withdrawal purges
+affected events from the live and persisted queues. A retry that spans
+withdrawal and regrant cannot send the original event.
 Legacy unscoped preferences do not supply new grants. Ask for a fresh choice
 when the installation has none. Use the manual API below for canonical evidence.
 

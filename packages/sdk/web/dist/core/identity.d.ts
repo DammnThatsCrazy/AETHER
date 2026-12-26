@@ -4,6 +4,8 @@ export declare class IdentityManager {
     constructor();
     getIdentity(): Identity;
     getAnonymousId(): string;
+    /** Keep the receipt device stable across reloads without persisting profile data. */
+    rememberConsentDevice(): void;
     getUserId(): string | undefined;
     /** Hydrate identity with known user data (merge anonymous -> known) */
     hydrateIdentity(data: IdentityData): Identity;

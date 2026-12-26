@@ -60,9 +60,10 @@ export declare class Web3Module {
     private hederaTracker;
     private stellarTracker;
     private icpTracker;
+    private connected;
     private walletChangeListeners;
     constructor(callbacks: Web3Callbacks, config?: Web3ModuleConfig);
-    init(): void;
+    init(automatic?: boolean): void;
     connect(address: string, options?: Partial<WalletInfo>): void;
     connectSVM(address: string, options?: Partial<WalletInfo>): void;
     connectBTC(address: string, options?: Partial<WalletInfo>): void;

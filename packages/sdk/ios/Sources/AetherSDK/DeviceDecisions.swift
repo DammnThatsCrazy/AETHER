@@ -6,6 +6,13 @@ final class DeviceDecisions {
     private let key: String
     private let lock = NSLock()
     private var pending: [Data]
+    private var counters: [String: Int] = [:]
+
+    var withdrawals: [String: Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return counters
+    }
 
     init(defaults: UserDefaults, key: String) {
         self.defaults = defaults
@@ -15,15 +22,20 @@ final class DeviceDecisions {
 
     func record(anonymousId: String, purposes: [String], granted: Bool) {
         guard !anonymousId.isEmpty, !purposes.isEmpty else { return }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let choice: [String: Any] = [
             "anonymous_id": anonymousId, "purposes": Array(Set(purposes)).sorted(),
             "granted": granted, "source": "ios_sdk", "mode": "opt_in",
-            "sdk_decision_at": ISO8601DateFormatter().string(from: Date()),
+            "sdk_decision_at": formatter.string(from: Date()),
             "snapshot_id": UUID().uuidString
         ]
         guard let body = try? JSONSerialization.data(withJSONObject: choice) else { return }
         lock.lock()
         defer { lock.unlock() }
+        if !granted {
+            for purpose in Set(purposes) { counters[purpose, default: 0] += 1 }
+        }
         pending.append(body)
         defaults.set(pending, forKey: key)
     }

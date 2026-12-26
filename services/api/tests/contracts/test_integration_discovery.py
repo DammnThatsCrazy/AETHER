@@ -306,6 +306,7 @@ async def test_provider_metadata_recommends_once_and_never_overwrites_review(dis
     for key, tenant, identity, state in [
         ("a", "t", "stripe.ingestion.connector", "verified"),
         ("b", "t", "stripe.ingestion.connector", "connected"),
+        ("f", "other", "stripe.payment_rails.observe", "verified"),
         ("c", "other", "stripe.unknown", "verified"),
         ("d", "other", "stripe.ingestion.connector", "available"),
         ("e", "other", "stripe.ingestion.connector", "connected"),

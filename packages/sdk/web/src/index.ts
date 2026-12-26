@@ -90,6 +90,7 @@ class AetherSDK implements AetherSDKInterface {
   private formAnalytics: FormAnalyticsModule | null = null;
   private featureFlags: FeatureFlagModule | null = null;
   private heatmapModule: HeatmapModule | null = null;
+  private funnelDefinitions: FunnelDefinition[] = [];
   private funnelModule: FunnelModule | null = null;
   private performanceModule: PerformanceModule | null = null;
   private fingerprintCollector: DeviceFingerprintCollector | null = null;
@@ -157,7 +158,7 @@ class AetherSDK implements AetherSDKInterface {
         onObserve: (type, props) => this.observe(type, props ?? {}),
       });
     }
-    if (!config.autocapture || config.autocapture === 'safe') this.initWeb3(config, modules);
+    this.initWeb3(config, modules);
     this.updateCapture();
 
     // Fetch backend config (feature flags, funnel definitions, etc.)
@@ -514,20 +515,20 @@ class AetherSDK implements AetherSDKInterface {
 
   reset(): void {
     this.flush();
-    this.identityManager?.reset();
-    this.sessionManager?.reset();
-    this.consentModule?.reset();
-    if (this.config?.privacy?.gdprMode || this.config?.consentMode === 'required') {
-      this.consentModule?.showBanner();
-    }
-    this.web3Module?.disconnect();
-    this._lastEmailHash = undefined;
     // A reset creates a fresh anonymous identity/session, so any in-flight
     // journey must be cleared too — otherwise the next checkpoint/complete
     // reuses the previous user's journeyId under the new identity and the
     // stitcher links two identities into one journey.
     this.currentJourney = null;
     this.lastJourneyPauseAt = null;
+    this.identityManager?.reset();
+    this.sessionManager?.reset();
+    this.consentModule?.reset(this.consentScope());
+    if (this.config?.privacy?.gdprMode || this.config?.consentMode === 'required') {
+      this.consentModule?.showBanner();
+    }
+    this.web3Module?.disconnect();
+    this._lastEmailHash = undefined;
     this.log('info', 'SDK reset — new anonymous identity created');
   }
 
@@ -572,6 +573,7 @@ class AetherSDK implements AetherSDKInterface {
     // Clear remote manifest state so a subsequent init() for a different
     // tenant/key starts from defaults rather than the prior manifest's switches.
     this.remoteFeatures = {};
+    this.funnelDefinitions = [];
     this.flush();
     this.consentModule?.destroy();
     this.web3Module?.destroy();
@@ -994,8 +996,9 @@ class AetherSDK implements AetherSDKInterface {
       if (generation !== this.initGeneration) return; // response for a destroyed instance
 
       // Load funnel definitions from backend
-      if (data.funnelDefinitions && this.funnelModule) {
-        this.funnelModule.loadDefinitions(data.funnelDefinitions);
+      if (Array.isArray(data.funnelDefinitions)) {
+        this.funnelDefinitions = data.funnelDefinitions;
+        this.funnelModule?.loadDefinitions(this.funnelDefinitions);
       }
 
       this.log('debug', 'Remote config loaded');
@@ -1007,6 +1010,10 @@ class AetherSDK implements AetherSDKInterface {
   // =========================================================================
   // INIT HELPERS
   // =========================================================================
+
+  private consentScope(): string {
+    return this.eventQueue!.storageKey + ':' + this.identityManager!.getAnonymousId() + ':';
+  }
 
   private initCore(config: AetherConfig): void {
     this.identityManager = new IdentityManager();
@@ -1042,8 +1049,10 @@ class AetherSDK implements AetherSDKInterface {
       policyUrl: '/privacy',
     }, (purposes, granted) => {
       const anonymousId = this.identityManager?.getAnonymousId();
+      this.identityManager?.rememberConsentDevice();
       if (anonymousId) this.eventQueue?.receipts.record(anonymousId, purposes, granted);
-    }, this.eventQueue.storageKey + ':');
+    }, this.consentScope());
+    this.eventQueue.refreshConsent = () => this.consentModule?.refresh();
 
     this.eventQueue.setConsent(this.consentModule.getState());
     this.consentModule.onUpdate((state) => {
@@ -1131,7 +1140,7 @@ class AetherSDK implements AetherSDKInterface {
           networkContext: modules.networkContext,
         }
       );
-      this.web3Module.init();
+      this.web3Module.init(!config.autocapture || config.autocapture === 'safe');
     }
   }
 
@@ -1220,7 +1229,7 @@ class AetherSDK implements AetherSDKInterface {
 
     // Funnels — thin event tagger
     if (modules.funnels) {
-      this.funnelModule = new FunnelModule({ onTrack: trackFn });
+      this.funnelModule = new FunnelModule({ onTrack: trackFn }, { definitions: this.funnelDefinitions });
     }
 
     // Performance — Web Vitals, Navigation Timing, Long Tasks, Memory

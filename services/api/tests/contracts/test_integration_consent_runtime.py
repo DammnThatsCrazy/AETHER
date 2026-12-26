@@ -144,7 +144,7 @@ async def test_sdk_device_choices_are_idempotent_and_revocation_survives_replay(
     request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
     producer = AsyncMock()
     body = dict(
-        sdk_decision_at="2026-07-20T18:00:00Z", snapshot_id="choice-1",
+        sdk_decision_at="2020-07-20T18:00:00Z", snapshot_id="choice-1",
         anonymous_id="device-1", purposes=["analytics", "personalization"],
         granted=True, source="web_sdk", mode="opt_in",
     )
@@ -159,6 +159,12 @@ async def test_sdk_device_choices_are_idempotent_and_revocation_survives_replay(
     assert revoked["state"] == "revoked"
     await submit()
     assert producer.publish.await_count == 2
+    # First delivery after the withdrawal, with an entirely new idempotency key.
+    await submit(snapshot_id="late", sdk_decision_at="2020-07-19T18:00:00Z")
+    identified = await get_latest_consent_receipt(
+        "tenant-a", "analytics", subject_id="identified", anonymous_id="device-1",
+    )
+    assert identified["state"] == "revoked"
     for purpose, state in (("analytics", "revoked"), ("personalization", "granted")):
         latest = await get_latest_consent_receipt("tenant-a", purpose, anonymous_id="device-1")
         assert latest["state"] == state

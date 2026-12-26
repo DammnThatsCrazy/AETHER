@@ -48,6 +48,8 @@ export declare class EventQueue {
     private isDestroyed;
     private consent;
     readonly receipts: ReceiptSync;
+    refreshConsent?: () => void;
+    private inFlight;
     private droppedCounts;
     private lastFlushStatus;
     /** Epoch ms until which sending is paused after a 401/403; 0 = not paused. */
