@@ -494,7 +494,7 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             build_reconcile_scheduler_coro,
         )
 
-        return build_reconcile_scheduler_coro()
+        return build_reconcile_scheduler_coro()()
 
     # ── specs (registration order mirrors the old lifespan start order) ───
 

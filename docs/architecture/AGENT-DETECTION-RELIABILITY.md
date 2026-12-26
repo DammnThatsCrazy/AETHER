@@ -17,7 +17,7 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:0f4694a56ff7c70d86e745e4bd02a9213a4dfb97d9630687415a9a8ee5a511e1"
-  "config/release/feature_flags/staging.yaml": "sha256:25f13b0342426f60c588914568c809126d79904d27b88a9656c1a2a48b77e1de"
+  "config/release/feature_flags/staging.yaml": "sha256:bec69ce071556780a5fb221311ae073d8fd3f2b35f8da3e457bc536a1eb3fcf8"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:cec615060f16c96f33c33500ad0541f48926a666bc60ef4b3dfac18934158d77"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -40,7 +40,7 @@ source_hashes:
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"
   "services/api/ingestion/device_integrity/tokens.py": "sha256:cbe855db578486a6a1c156d5ab8d47a8ebf37b4798dda3f89aae918de6124cd7"
-  "services/api/ingestion/ingestion/batch.py": "sha256:d86ec27063a5ff57f31c3f7b7554430565a529049867d72ad8fb9d611d009b65"
+  "services/api/ingestion/ingestion/batch.py": "sha256:252cbb9ae78530cb42e2c248784b2452ae3cd774c7bacfb7c831ce07f6ab8324"
   "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/touchpoint_projector.py": "sha256:3ac990ca4cc58e8f8ad7b5023764b59dd14733e0d6688564408bf13819871d4d"

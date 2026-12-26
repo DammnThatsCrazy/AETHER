@@ -463,6 +463,46 @@ export const EVENT_CONSENT_PURPOSE: Readonly<Record<string, string>> = {
   "x402_verification_observed": "commerce",
 };
 
+
+/** All required grants for multi-purpose events, including the primary. */
+export const MULTI_PURPOSE_EVENTS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  "content_impression": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_exposed": [
+    "analytics",
+    "personalization"
+  ],
+  "offer_exposed": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_accepted": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_rejected": [
+    "analytics",
+    "personalization"
+  ],
+  "seat_assigned": [
+    "analytics",
+    "commerce"
+  ],
+  "seat_released": [
+    "analytics",
+    "commerce"
+  ],
+  "trading_agent_enabled": [
+    "financial_activity",
+    "agent"
+  ],
+  "trading_agent_disabled": [
+    "financial_activity",
+    "agent"
+  ]
+};
 /** Every canonical event type the backend registry recognises. */
 export const CANONICAL_EVENT_TYPES: ReadonlySet<string> = new Set(
   Object.keys(EVENT_CONSENT_PURPOSE),

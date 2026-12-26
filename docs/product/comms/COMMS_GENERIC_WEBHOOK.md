@@ -13,10 +13,10 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': 'ae1c16eb', 'reason': 'Reviewed c1fb7572..ae1c16eb (WO-08 slot proofs): revenue events carry a CampaignResolver-validated canonical campaign onto Silver revenue rows and canonical commerce activity; canonical-profile commerce evidence also reads SDK user ids resolved to the exact entity; Account360 account_summary is available on the exact identity with lifecycle explicitly unknown; the generic comms webhook accepts provider profile and catalog records in its own namespace; account360, value360, risk360 and signals360 slots gained precise partial reasons. Updated the accepted event types and the consent-gated recipient binding path.'}
 source_hashes:
-  "services/api/connectors/integrations/connectors/routes.py": "sha256:d537cd13e0607f0d8e9c9db85797bdfcf42cb450815883dee6a44c8cca987a5e"
+  "services/api/connectors/integrations/connectors/routes.py": "sha256:108710b16a56627e6e371daccebf6dd2c7ce2f922b2b1b6deff762dfa44fa047"
   "services/api/connectors/integrations/providers/payment_rails/signature_verify.py": "sha256:45848e154923bd4fa5709d52a1a6d858cdfbdfb36ece7446b61df7163eb5f7e4"
   "services/api/connectors/integrations/providers/payment_rails/webhook_endpoints.py": "sha256:050445ded102390adceb94fe01203eecd04b3602874f32f1e6e87cbc3f21e10a"
-  "services/api/journeys/comms/ingest.py": "sha256:f3b3dcfe965ea1f73a5e9bc080b2a1e67be6686c372e2a89ffbc700d976b62ee"
+  "services/api/journeys/comms/ingest.py": "sha256:b7722e782f2e331d46ae79129879e189fee8b312912ce69763a66b0069fba571"
   "services/api/journeys/comms/repository.py": "sha256:e6c942b970fcf33b314410783b6d5d54ce262a2cf5ef59b1f65ba6e944e8d59f"
   "services/api/journeys/comms/routes.py": "sha256:b5160cc85ce05b12c324eed5e036130db2fd5417b41ced81e1ad89f21dd640d6"
   "services/api/journeys/communication360/contracts.py": "sha256:f6f10414aec7e8659fbc6952b183cb0312b2eab43346e3373d940b20cd3bbf1a"

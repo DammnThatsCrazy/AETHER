@@ -217,6 +217,7 @@ class EventBridge:
             tenant_id=tenant_id,
             subject_id=subject,
             anonymous_id=None,
+            event_type=event.event_type,
             purpose=purpose,
             fingerprint_obj={"data": event.data, "context": event.context},
         )

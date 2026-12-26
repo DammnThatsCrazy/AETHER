@@ -172,3 +172,108 @@ async def test_discovery_and_manifests_remain_tenant_scoped(discovery_enabled):
         "tenant-2",
         "stripe",
     ) is None
+
+
+@pytest.mark.asyncio
+async def test_staging_worker_discovers_configurations_without_granting_access(monkeypatch):
+    """Exercise the actual worker factory and two passes, not the manual scan API."""
+    import asyncio
+    from dataclasses import replace
+    from pathlib import Path
+
+    import yaml
+
+    from connectors.integrations.connectors.service import connector_service
+    from connectors.managed_integrations import scheduler
+    from workers.runtime.specs import build_worker_specs
+
+    root = Path(__file__).resolve().parents[4]
+    profile = yaml.safe_load((root / "config/release/feature_flags/staging.yaml").read_text())
+    flags = profile["runtime"]["flags"]
+    enabled = set(flags["task_environment"]) & set(flags["on"])
+    settings = discovery.settings
+    monkeypatch.setattr(settings, "integration_consent", replace(
+        settings.integration_consent,
+        control_plane_v2_enabled="AETHER_CONSENT_CONTROL_PLANE_V2" in enabled,
+        integration_discovery_enabled="AETHER_INTEGRATION_DISCOVERY" in enabled,
+    ))
+    control = replace(
+        settings.reconciled_control,
+        enabled="AETHER_RECONCILED_CONTROL_PLANE_ENABLED" in enabled,
+        reconciler_enabled="AETHER_RECONCILED_CONTROL_RECONCILER_ENABLED" in enabled,
+        scheduler_enabled="AETHER_RECONCILED_CONTROL_SCHEDULER_ENABLED" in enabled,
+    )
+    monkeypatch.setattr(settings, "reconciled_control", control)
+    assert control.reconciler_enabled
+    spec = next(spec for spec in build_worker_specs(registry=None, settings=settings)
+                if spec.name == "reconciled_control_scheduler")
+    assert spec.enabled()
+    repo = connector_service.repo
+    for tenant in ("tenant-a", "tenant-b"):
+        await repo.insert(f"{tenant}:stripe", _stripe_config(tenant))
+    await repo.insert("wrong-owner:stripe", _stripe_config("tenant-c"))
+
+    passes = []
+    real_pass = scheduler.run_scheduler_pass
+
+    async def reconcile(**kwargs):
+        passes.append(await real_pass(**kwargs))
+        return passes[-1]
+
+    async def tick(seconds):
+        assert seconds == control.scheduler_interval_seconds
+        if len(passes) == 1:
+            await repo.insert("tenant-b:stripe", {**_stripe_config("tenant-b"), "enabled": True})
+        else:
+            settings.reconciled_control = replace(control, scheduler_enabled=False)
+
+    monkeypatch.setattr(scheduler, "run_scheduler_pass", reconcile)
+    monkeypatch.setattr(scheduler, "asyncio", SimpleNamespace(sleep=tick, CancelledError=asyncio.CancelledError))
+    await asyncio.wait_for(spec.factory(), timeout=5)
+    assert len(passes) == 2
+    assert all(not p["plans_created"] and not p["execution_outcomes"] for p in passes)
+    for tenant in ("tenant-a", "tenant-b"):
+        rows = await discovery.list_detections(tenant)
+        assert len(rows) == 2
+        assert {d["capability"] for d in rows} == {"pull", "webhook"}
+        assert all(d["tenant_id"] == tenant and d["status"] == "manifest_required" for d in rows)
+        assert all(d["metadata"]["enabled"] == (tenant == "tenant-b") for d in rows)
+        assert "vault:" not in str(rows)
+        assert await discovery.list_manifests(tenant) == []
+    assert await discovery.list_detections("tenant-c") == []
+    assert not spec.enabled()
+
+
+@pytest.mark.asyncio
+async def test_disabled_discovery_does_not_scan(monkeypatch):
+    from connectors.integrations.connectors.service import connector_service
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(discovery.settings, "integration_consent", SimpleNamespace(
+        control_plane_v2_enabled=False, integration_discovery_enabled=True,
+    ))
+    page = AsyncMock()
+    monkeypatch.setattr(connector_service.repo, "discovery_page", page)
+    assert await discovery.discover_on_schedule() == (0, 0)
+    page.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_discovery_only_router_preserves_tenant_permissions(discovery_enabled):
+    from unittest.mock import Mock
+    from connectors.integrations.connectors.routes import discovery_router
+    from connectors.integrations.connectors.service import connector_service
+
+    routes = {route.path: route for route in discovery_router.routes}
+    prefix = "/v1/integrations/connectors/discovery"
+    assert set(routes) == {f"{prefix}/scan", f"{prefix}/detections"}
+    tenant = SimpleNamespace(tenant_id="tenant-1", require_permission=Mock())
+    request = SimpleNamespace(state=SimpleNamespace(tenant=tenant))
+    await connector_service.repo.insert("tenant-1:stripe", _stripe_config("tenant-1"))
+    scan = await routes[f"{prefix}/scan"].endpoint(request)
+    assert scan["data"]["count"] == 2
+    tenant.require_permission.assert_called_once_with("write")
+    tenant.tenant_id = "tenant-2"
+    result = await routes[f"{prefix}/detections"].endpoint(request)
+    tenant.require_permission.assert_called_with("read")
+    assert result["data"]["items"] == []

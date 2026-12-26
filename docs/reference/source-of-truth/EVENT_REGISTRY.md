@@ -10,7 +10,7 @@ since_version: 0.1.0
 # Event Registry
 
 **Canonical source of truth:** `packages/shared/contracts/event-registry.json`  
-(453 event types across 25 families, contract v0.1.0-alpha.0, schema v2.2.0)  
+(454 event types across 25 families, contract v0.1.0-alpha.0, schema v2.2.0)
 **Generated artifacts:** `packages/shared/events.ts` (TypeScript — `EventType`,
 `EventFamily`, `EVENT_FAMILY`, `EVENT_CONSENT_PURPOSE`, field-trust / semantic-level
 maps) and
@@ -19,13 +19,13 @@ maps) and
 (`Aether.swift` / `Aether.kt`) and the web consent map.  
 **Regenerate with:** `python scripts/generate_contracts.py`  
 **Authoritative per-event reference:** `docs/_generated/event-registry-table.md`
-— every one of the 453 types with **Family | Required Purposes | Privacy Class |
+— every one of the 454 types with **Family | Required Purposes | Privacy Class |
 Retention Class | Description** (deprecated events are marked).
 
 Every `EventType` the SDK is permitted to emit must appear in the JSON registry.
 Emitting anything outside this list will be dropped by the backend validator.
-Of the 453 types, 449 are `active` and 4 are `deprecated` (kept for backward
-compatibility); 164 are client-SDK-emittable (`sdkEmitable: true`), the rest are
+Of the 454 types, 450 are `active` and 4 are `deprecated` (kept for backward
+compatibility); 209 are client-SDK-emittable (`sdkEmitable: true`), the rest are
 backend / observation-plane events (see
 [Families](#event-families-contract-v010-alpha0)).
 
@@ -42,7 +42,7 @@ backend / observation-plane events (see
 | `consent` | 1 | 1 | — (always allowed) | consent grant/revoke |
 | `commerce` | 10 | 10 | commerce (`conversion` → marketing) | payment / approval / entitlement / access |
 | `wallet` | 3 | 3 | web3 | wallet, transaction, contract_action |
-| `agent` | 64 | — | agent (trade/position/portfolio/fill observations also financial_activity) | lifecycle, tools, and external observation (account / MCP / brokerage / AgentMail-style) |
+| `agent` | 102 | 45 | agent (trade/position/portfolio/fill observations also financial_activity) | lifecycle, tools, and external observation (account / MCP / brokerage / AgentMail-style) |
 | `reward` | 4 | 3 | commerce | reward action, claim, proof, delivery |
 | `x402` | 26 | 26 | commerce | x402 payment lifecycle + externally-observed protocol flows |
 | `exposure` | 8 | 8 | analytics (3 also personalization) + marketing (`ad_exposed`) | content/recommendation/offer/ad exposure |
@@ -62,12 +62,12 @@ backend / observation-plane events (see
 | `interop` | 39 | — | cross_chain_observability | interop message/asset-leg/verification/reconciliation |
 | `privacy` | 5 | — | — (always allowed) | data-subject requests + erasure (DSR/compliance) |
 
-Two of the "SDK-emittable" families are only partially client-emittable:
+The agent, journey and reward families are only partially client-emittable.
 `journey_completed`, `app_install_attributed`, and `deferred_attribution_resolved`
 are backend-derived (`sdkEmitable: false`), as is `reward_action_queued` (reward
 actions are queued by the backend). The generated table is authoritative for the
 full per-type metadata — required purposes, privacy class, retention class, and
-status — on every one of the 453 events; do not hand-maintain that enumeration
+status — on every one of the 454 events; do not hand-maintain that enumeration
 in prose.
 
 Privacy classes in use: `behavioral`, `identity`, `governance`, `financial`,
@@ -234,15 +234,19 @@ an external party requesting, authorizing, or settling a payment:
 
 ## Consent mapping (authoritative)
 
-Generated from the registry: `packages/shared/events.ts::EVENT_CONSENT_PURPOSE`,
-`packages/sdk/web/src/core/generated-consent-map.ts::EVENT_CONSENT_PURPOSE`, and the
-native iOS/Android consent-purpose regions. The generated map holds each type's
-primary (first) required purpose; events with no required purposes — `consent`
-itself and the `privacy` DSR family — are always allowed at the consent gate and
-default to `analytics` in the generated purpose map. An event whose required
-purpose is not granted is **dropped before transport** by the SDK. Hand-edited
-consent maps are not permitted — `generate_contracts.py --check` and
-`validate_mobile_event_parity.py` enforce registry parity.
+The ordered `requiredPurposes` list in the registry determines which grants
+an event needs. The SDK and ingestion checks require **every** listed grant.
+For example, `content_impression` needs both `analytics` and `personalization`.
+Withdrawing either prevents the next send, including retries.
+
+`EVENT_CONSENT_PURPOSE` remains the primary-purpose lookup for compatibility.
+The web SDK and shared TypeScript expose `MULTI_PURPOSE_EVENTS`. Python uses
+`EVENT_CONSENT_PURPOSES`, and the generator writes the corresponding lists
+into the native SDKs. The compatibility map uses `analytics` for empty lists.
+Consent updates retain their pass-through exception.
+
+Run `python scripts/generate_contracts.py --check` and
+`python scripts/validate_mobile_event_parity.py` to verify the generated maps.
 
 ## Remaining families (dedicated sources of truth)
 

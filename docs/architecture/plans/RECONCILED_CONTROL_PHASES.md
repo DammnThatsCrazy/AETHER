@@ -162,6 +162,16 @@ shadow plane that later phases require before moderate-risk automation (§37,
 | Operator + tenant surfaces for review/action items that automation routes (approvals, exceptions) | §21, §12.14 | ✅ implemented — operator surface (approvals + action-required review routes); the *tenant* console is deliberately deferred — the `reconciled_control` domain carries no tenant grant (Phase-0 governance decision) |
 | Tests: admission-state legality, mapping-candidate gating, source-authority equivalence, schema/mapping auto-promotion gates, shadow no-mutation, scheduler fresh/guard behaviour (flag OFF), flag-OFF parity | — | ✅ targeted tests pass |
 
+### Staging discovery and reconciliation
+
+Staging configures the maintenance worker to run discovery before reconciliation.
+Discovery includes connectors configured before rollout. A failed scan is retried
+on the next cycle and does not block managed integrations from reconciling.
+The activation record still determines which operations each tenant permits.
+The local worker test in `services/api/tests/contracts/test_integration_discovery.py`
+checks repeat scans, tenant isolation, changed metadata and scheduler shutdown.
+Live staging evidence remains outstanding.
+
 ### Phase-3 boundary
 
 - **No autonomous self-updating.** "Discovery never equals authorization"
@@ -258,8 +268,8 @@ that remains open Program C work.
   projecting RCP rollout state onto the delivered manifest are open.
 - **Provider Runtime is not converged.** The existing adapter seam remains
   declarative.
-- **The gate is not an activation.** Durable rows default to `shadow`, flags
-  remain OFF, and no staging/production activation is claimed.
+- **Activation remains separate.** Durable rows default to `shadow`. The staging
+  scheduler respects that state. Production flags remain off.
 - **Program C remains listed as unsatisfied** in the readiness record until the
   SDK/Provider Runtime authority flow is converged.
 
@@ -309,7 +319,7 @@ observed-state vocabulary does.
   provenance-bearing observation (§15, §24, CP-12).
 - **Additive.** Alembic migrations are additive only; every table carries a
   `config/storage_policies.yaml` entry; no drops, no destructive edits.
-- **Flag-gated OFF.** `AETHER_RECONCILED_CONTROL_*` govern every capability;
+- **Default off with a staging override.** `AETHER_RECONCILED_CONTROL_*` govern every capability;
   production flips require the §41+ review.
 
 No phase is claimed complete ahead of `make ci-check` at that phase's tip (all

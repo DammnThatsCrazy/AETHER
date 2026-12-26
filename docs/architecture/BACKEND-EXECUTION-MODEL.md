@@ -25,11 +25,11 @@ reviewed_source_commits:
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
-  "services/api/main.py": "sha256:2cd77913c7f7dc141c1fc7a27b27a105c6273c119052dcda86a0df15e83445d8"
+  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/roles.py": "sha256:49f1703a7aed75b2e3d4baa35c258c30937707666b2b109af110f465effd380e"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:279bf50d52d1121dddf473d9d032008cd3d8f008a9a67e24dc325256b5a03a8e"
+  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
 ---
 
 # Backend Execution Model
@@ -53,6 +53,10 @@ API process no longer starts every worker, consumer, and cron in-request.
 | `semantic-worker` | Semantic classification + identity-restatement consumers plus the `semantic_reconciler` (Gold recompute sweep, gated by `settings.semantic.reconciler_enabled`), `semantic_retention` (Silver tombstone / Gold delete sweep, gated by `settings.semantic.retention_enabled`), and `semantic_graph_projector` (per-tenant Gold relationship-state projection into the intelligence graph via the canonical mutation gateway, gated by `settings.semantic.graph_projector_enabled`) loop workers. |
 | `materializer` | Artifact materialization sweeps (export expiry, payment-rail sync, object-backed Bronze compaction + scheduled storage reconciler — FT-8, gated by the `settings.storage_plane` flags — and the flag-gated pattern discovery sweep). |
 | `maintenance` | Cross-cutting crons/sweepers (retention — including the flag-gated FT-8 storage-lifecycle retention pass, the 90-day deletion of imported agent sessions, the deletion of agent economics records past the retention a tenant set, the daily intake of new agent economics sources for tenants that started it and the notifications about new agent economics signals, billing overage, the daily Access Kit audit-versus-usage reconciliation (`access_reconciliation`, read-only, logs gaps), SLA, jobs — plus the reward-plane/credential sweeps: stale reward-budget reservation release, reward DLQ depth gauge, expired credential rotation-overlap tombstoning, and the opt-in ledger chain verifier). Also the Reconciled Control Plane continuous-reconcile scheduler (`reconciled_control_scheduler` — one periodic §32/§35 reconcile→plan→execute loop that rides `maintenance` rather than justifying a runtime role of its own; gated on the plane master switch AND its scheduler kill-switch, both default OFF, so it stays idle until flipped). Also the Rights Authority retention deletion executor (`rights_deletion_executor` — one periodic sweep that executes the pending `delete_at_expiry` impact rows the retention seam only schedules; default OFF). |
+
+The staging maintenance worker runs the connector metadata scan and managed
+integration scheduler. Discovery writes tenant-scoped detections. It grants
+neither subject consent nor permission to execute changes.
 
 The canonical role set lives in `config/settings.py::RUNTIME_ROLES`; the
 role → loop-worker mapping lives in `services/api/workers/runtime/roles.py`; canonical

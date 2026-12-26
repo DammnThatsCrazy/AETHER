@@ -16,7 +16,7 @@ source_hashes:
   "packages/shared/acquisition-evidence.ts": "sha256:e4e871496633b6b1712a313a0c6e99f29e61d50f6ba2c162579ca957f0468d4b"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
 ---
 
 # Aether Web SDK v0.1.0-alpha.0 — Integration Guide
@@ -756,7 +756,12 @@ Legacy alias: `aether.x402.payment()` → `x402_payment`.
 
 ### Consent mapping
 
-All events are silently dropped at flush time if the required consent purpose is not granted:
+The queue checks grants on flush and retry. A multi-purpose event requires
+all grants even if consent state has not been initialized. For example,
+`seat_assigned` requires both `analytics` and `commerce`. The queue counts
+events dropped for consent in `dropped_by_consent`.
+
+Other event requirements include the following.
 - Agent lifecycle events → `agent` consent required
 - x402 lifecycle events → `commerce` consent required
 - `contract_action` → `web3` consent required

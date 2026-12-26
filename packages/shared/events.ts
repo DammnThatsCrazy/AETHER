@@ -982,7 +982,7 @@ export const EVENT_FAMILY: Record<EventType, EventFamily> = {
 
 /**
  * Primary required consent purpose for each event type.
- * Events with empty requiredPurposes (e.g. 'consent') are omitted — always allowed.
+ * Compatibility map. Also check MULTI_PURPOSE_EVENTS before processing.
  */
 export const EVENT_CONSENT_PURPOSE: Record<EventType, string> = {
   track: 'analytics',
@@ -1439,6 +1439,46 @@ export const EVENT_CONSENT_PURPOSE: Record<EventType, string> = {
   data_subject_request_denied: 'analytics',
   erasure_completed: 'analytics',
   erasure_failed: 'analytics',
+};
+
+/** All required grants for multi-purpose events, including the primary. */
+export const MULTI_PURPOSE_EVENTS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  "content_impression": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_exposed": [
+    "analytics",
+    "personalization"
+  ],
+  "offer_exposed": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_accepted": [
+    "analytics",
+    "personalization"
+  ],
+  "recommendation_rejected": [
+    "analytics",
+    "personalization"
+  ],
+  "seat_assigned": [
+    "analytics",
+    "commerce"
+  ],
+  "seat_released": [
+    "analytics",
+    "commerce"
+  ],
+  "trading_agent_enabled": [
+    "financial_activity",
+    "agent"
+  ],
+  "trading_agent_disabled": [
+    "financial_activity",
+    "agent"
+  ]
 };
 
 /** Canonical field-trust taxonomy rank (low -> high authority). */

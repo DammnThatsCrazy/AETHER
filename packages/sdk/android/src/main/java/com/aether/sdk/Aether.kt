@@ -813,6 +813,19 @@ object Aether : DefaultLifecycleObserver {
         "erasure_failed" to "analytics"
 // @generated-end aether-consent-purposes/android-map
     )
+    private val MULTI_PURPOSE_EVENTS = mapOf<String, List<String>>(
+// @generated-start aether-multi-purpose/android
+        "content_impression" to listOf("analytics", "personalization"),
+        "recommendation_exposed" to listOf("analytics", "personalization"),
+        "offer_exposed" to listOf("analytics", "personalization"),
+        "recommendation_accepted" to listOf("analytics", "personalization"),
+        "recommendation_rejected" to listOf("analytics", "personalization"),
+        "seat_assigned" to listOf("analytics", "commerce"),
+        "seat_released" to listOf("analytics", "commerce"),
+        "trading_agent_enabled" to listOf("financial_activity", "agent"),
+        "trading_agent_disabled" to listOf("financial_activity", "agent"),
+// @generated-end aether-multi-purpose/android
+    )
     private val CANONICAL_EVENT_TYPES = EVENT_CONSENT_PURPOSE.keys
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
@@ -2205,10 +2218,12 @@ object Aether : DefaultLifecycleObserver {
             log("Dropping non-canonical event type: $type. Use track(eventName, properties) for custom events.")
             return
         }
-        val purpose = EVENT_CONSENT_PURPOSE[type]
+        val purpose = EVENT_CONSENT_PURPOSE.getValue(type)
+        val multiple = MULTI_PURPOSE_EVENTS[type]
         val gdprMode = config?.privacy?.gdprMode ?: false
-        if (type != "consent" && gdprMode && (purpose == null || !consentState.contains(purpose))) {
-            log("Dropping $type before enqueue because $purpose consent is not granted")
+        val missing = (multiple ?: listOf(purpose)).firstOrNull { !consentState.contains(it) }
+        if (type != "consent" && (gdprMode || multiple != null) && missing != null) {
+            log("Dropping $type before enqueue because $missing consent is not granted")
             // Consent gating is intentional, not a delivery failure — it is
             // surfaced as the BatchHealth.droppedByConsent counter (§2.8).
             pendingConsentDrops.incrementAndGet()
@@ -2271,6 +2286,21 @@ object Aether : DefaultLifecycleObserver {
         return properties + ("idempotency_key" to eventId)
     }
 
+    // Recheck restored events and retries after a consent change.
+    private fun filterMultiPurpose(events: List<JSONObject>, durable: Boolean): List<JSONObject> {
+        val grants = consentState.toSet()
+        val (allowed, denied) = events.partition {
+            val required = MULTI_PURPOSE_EVENTS[it.optString("type")]
+            required == null || grants.containsAll(required)
+        }
+        if (denied.isNotEmpty()) {
+            if (durable) acknowledge(denied)
+            pendingConsentDrops.addAndGet(denied.size)
+            healthAgent?.recordDroppedEvents(denied.size)
+        }
+        return allowed
+    }
+
     private suspend fun sendBatch() = withContext(Dispatchers.IO) {
         val cfg = config ?: return@withContext
         if (eventQueue.isEmpty()) return@withContext
@@ -2311,10 +2341,12 @@ object Aether : DefaultLifecycleObserver {
      * cannot create duplicate durable facts.
      */
     private suspend fun sendBatchDurableAck(
-        batch: List<JSONObject>,
+        events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
     ): Unit = withContext(Dispatchers.IO) {
+        val batch = filterMultiPurpose(events, durable = true)
+        if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
             val url = URL("${cfg.endpoint}$SDK_BATCH_PATH")
@@ -2390,10 +2422,12 @@ object Aether : DefaultLifecycleObserver {
     }
 
     private suspend fun sendBatchWithRetry(
-        batch: List<JSONObject>,
+        events: List<JSONObject>,
         cfg: AetherConfig,
         retryCount: Int,
     ): Unit = withContext(Dispatchers.IO) {
+        val batch = filterMultiPurpose(events, durable = false)
+        if (batch.isEmpty()) return@withContext
         val maxRetries = 3
         try {
             val url = URL("${cfg.endpoint}$SDK_BATCH_PATH")

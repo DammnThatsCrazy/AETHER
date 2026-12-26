@@ -191,6 +191,27 @@ def diff_purpose_values(
     return errors
 
 
+def multi_purpose_errors() -> list[str]:
+    """Check full ordered grants independently of the compatibility maps."""
+    events = json.loads(REGISTRY_JSON.read_text())["events"]
+    required = {e["type"]: e["requiredPurposes"] for e in events if len(e["requiredPurposes"]) > 1}
+    errors = []
+    for lang, path, pattern in (
+        ("ios", IOS_SOURCE, r'\.(\w+): \[(.*?)\],'),
+        ("android", ANDROID_SOURCE, r'"(\w+)" to listOf\((.*?)\),'),
+    ):
+        text = path.read_text()
+        region = text.partition(f"// @generated-start aether-multi-purpose/{lang}")[2]
+        body, end, _ = region.partition(f"// @generated-end aether-multi-purpose/{lang}")
+        matches = re.findall(pattern, body)
+        if not end or len(matches) != len(required) or any(
+            name not in required or args != ", ".join(map(json.dumps, required[name]))
+            for name, args in matches
+        ) or {name for name, _ in matches} != set(required):
+            errors.append(f"{lang}: multi-purpose requirements differ from the event registry")
+    return errors
+
+
 def main() -> int:
     registry_types = load_registry_types()
     registry_purposes = load_registry_purposes()
@@ -206,7 +227,7 @@ def main() -> int:
         ("Android EVENT_CONSENT_PURPOSE map", android_purpose_types),
     ]
 
-    errors: list[str] = []
+    errors = multi_purpose_errors()
     for label, platform_types in platforms:
         errors.extend(diff_event_types(label, registry_types, platform_types))
     for label, platform_purposes in [
@@ -235,7 +256,7 @@ def main() -> int:
     print(
         f"OK: mobile event-type + consent-purpose parity confirmed "
         f"({len(registry_types)} types in registry; iOS enum, iOS eventConsentPurpose, "
-        f"and Android EVENT_CONSENT_PURPOSE all match on keys and per-event purpose)"
+        f"and Android EVENT_CONSENT_PURPOSE match on keys, primary and multi-purpose requirements)"
     )
     return 0
 

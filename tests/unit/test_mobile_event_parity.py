@@ -87,6 +87,7 @@ def _monkeypatch_full_parity(monkeypatch, mep, registry_types, platform_map):
     type-set drift (map missing a registry event) and/or value drift."""
     registry_purposes = {t: "analytics" for t in registry_types}
     key_set = set(platform_map)
+    monkeypatch.setattr(mep, "multi_purpose_errors", lambda: [])
     monkeypatch.setattr(mep, "load_registry_types", lambda: set(registry_types))
     monkeypatch.setattr(mep, "load_registry_purposes", lambda: dict(registry_purposes))
     monkeypatch.setattr(mep, "extract_ios_enum_types", lambda path: set(key_set))
@@ -271,3 +272,12 @@ def test_load_registry_purposes_defaults_empty_to_analytics(mep, monkeypatch, tm
         "empty_list": "analytics",
         "missing_key": "analytics",
     }
+
+def test_secondary_purpose_drift_is_detected(mep, tmp_path, monkeypatch):
+    assert not mep.multi_purpose_errors()
+    source = mep.ANDROID_SOURCE.read_text()
+    drifted = source.replace('listOf("analytics", "personalization")', 'listOf("analytics")', 1)
+    path = tmp_path / "Aether.kt"
+    path.write_text(drifted)
+    monkeypatch.setattr(mep, "ANDROID_SOURCE", path)
+    assert any("android" in error for error in mep.multi_purpose_errors())

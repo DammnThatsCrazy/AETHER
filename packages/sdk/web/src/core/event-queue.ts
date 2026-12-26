@@ -5,7 +5,7 @@
 
 import type { AetherEvent, RetryConfig, ConsentState, BatchHealth } from '../types';
 import { storage } from '../utils';
-import { EVENT_CONSENT_PURPOSE } from './generated-consent-map';
+import { EVENT_CONSENT_PURPOSE, MULTI_PURPOSE_EVENTS, isCanonicalEventType } from './generated-consent-map';
 
 export type { BatchHealth } from '../types';
 
@@ -366,6 +366,7 @@ export class EventQueue {
         dropped_by_consent: droppedByConsent,
         queue_depth: this.queue.length,
       });
+      this.persistQueue();
       this.lastFlushStatus = 'no_events';
       this.isFlushing = false;
       return;
@@ -379,11 +380,11 @@ export class EventQueue {
         accepted: counters.accepted,
         duplicate: counters.duplicate,
         rejected: counters.rejected,
-        dropped_by_consent: droppedByConsent,
+        dropped_by_consent: batch.length - allowedEvents.length,
         queue_depth: this.queue.length,
       });
       this.persistQueue();
-      this.lastFlushStatus = 'success';
+      this.lastFlushStatus = allowedEvents.length ? 'success' : 'no_events';
       this.clearAuthPause();
     } catch (error) {
       this.config.onAttempt?.(Date.now() - start, false);
@@ -449,18 +450,27 @@ export class EventQueue {
   // ===========================================================================
 
   private filterByConsent(events: AetherEvent[]): AetherEvent[] {
-    if (!this.consent) return events;
-    const consent = this.consent;
+    const consent = this.consent as unknown as Record<string, boolean> | null;
 
     return events.filter((event) => {
       if ((event.type as string) === 'consent') return true;
-      const purpose = EVENT_CONSENT_PURPOSE[event.type];
-      if (!purpose) return false;
-      return (consent as unknown as Record<string, boolean>)[purpose] === true;
+      if (!isCanonicalEventType(event.type)) return !consent;
+      const multiple = MULTI_PURPOSE_EVENTS[event.type];
+      if (multiple) return multiple.every((purpose) => consent?.[purpose] === true);
+      // Preserve the existing single-purpose behavior outside consent mode.
+      return !consent || consent[EVENT_CONSENT_PURPOSE[event.type]] === true;
     });
   }
 
   private async sendBatch(events: AetherEvent[], retryCount = 0): Promise<IngestCounters> {
+    // Consent may have changed during backoff. Update the in-flight array
+    // so a later failure cannot requeue events dropped on this attempt.
+    if (retryCount > 0) {
+      const allowed = this.filterByConsent(events);
+      this.droppedCounts.consent_denied += events.length - allowed.length;
+      events.splice(0, events.length, ...allowed);
+      if (!events.length) return { accepted: 0, duplicate: 0, rejected: 0 };
+    }
     const payload = JSON.stringify({
       batch: events,
       sentAt: new Date().toISOString(),

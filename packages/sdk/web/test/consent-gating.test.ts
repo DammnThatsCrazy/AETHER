@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EventQueue } from '../src/core/event-queue';
-import type { AetherEvent } from '../src/types';
+import type { AetherEvent, ConsentState } from '../src/types';
 
 // ---------------------------------------------------------------------------
 // localStorage stub
@@ -80,6 +80,48 @@ describe('consent-gating', () => {
   // -------------------------------------------------------------------------
   // GDPR mode — events dropped when consent not granted
   // -------------------------------------------------------------------------
+
+  it.each([
+    ['content_impression', 'personalization'],
+    ['recommendation_exposed', 'personalization'],
+    ['offer_exposed', 'personalization'],
+    ['seat_assigned', 'commerce'],
+    ['seat_released', 'commerce'],
+  ] as const)('checks every grant at flush for %s', async (type, second) => {
+    const q = makeQueue();
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200 } as Response));
+    const enqueue = () => q.enqueue(makeAnalyticsEvent({ type } as Partial<AetherEvent>));
+    enqueue();
+    await q.flush();
+    q.setConsent({ analytics: true } as ConsentState);
+    enqueue();
+    await q.flush();
+    q.setConsent({ analytics: true, [second]: true } as ConsentState);
+    enqueue();
+    q.setConsent({ analytics: true, [second]: false } as ConsentState);
+    await q.flush();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    q.setConsent({ analytics: true, [second]: true } as ConsentState);
+    enqueue();
+    await q.flush();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    q.destroy();
+  });
+
+  it('drops a multi-purpose event if consent is withdrawn during backoff', async () => {
+    const q = makeQueue({ retry: { maxRetries: 1, baseDelay: 10, maxDelay: 20, backoffMultiplier: 2 } });
+    q.setConsent({ analytics: true, commerce: true } as ConsentState);
+    q.enqueue(makeAnalyticsEvent({ type: 'seat_assigned' } as Partial<AetherEvent>));
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500 } as Response));
+    const result = q.flush();
+    await vi.advanceTimersByTimeAsync(1);
+    q.setConsent({ analytics: true, commerce: false } as ConsentState);
+    await vi.advanceTimersByTimeAsync(20);
+    await result;
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(q.size).toBe(0);
+    q.destroy();
+  });
 
   it('analytics events are dropped when analytics consent is not granted (GDPR mode)', async () => {
     const q = makeQueue();

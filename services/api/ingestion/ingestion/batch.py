@@ -392,6 +392,10 @@ def _consent_receipt_ids(payloads: Sequence[dict[str, Any]]) -> list[str]:
         receipt_id = privacy.get("consent_snapshot") if isinstance(privacy, dict) else None
         if isinstance(receipt_id, str) and receipt_id:
             receipt_ids.setdefault(receipt_id, None)
+        # Only the validator writes this top-level map, never the SDK context.
+        for ref in payload.get("consent_receipts", {}).values():
+            if isinstance(ref, str) and ref:
+                receipt_ids.setdefault(ref, None)
     return list(receipt_ids)
 
 

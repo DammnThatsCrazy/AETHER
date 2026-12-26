@@ -42,6 +42,16 @@ The backend reads `AETHER_CONSENT_CONTROL_PLANE_V2`, `AETHER_CONNECTOR_POLICY_GA
 
 Discovery or automatic recommendation may propose policy defaults, but it must not create affirmative consent receipts or automatically enable explicit-opt-in purposes. Unknown schemas, providers, fields, or purposes must fail closed or remain quarantine-only.
 
+The staging release profile enables V2 and integration discovery. Its maintenance
+worker scans connector metadata every reconciliation cycle (300 seconds by
+default). It reads configurations in pages, checks tenant ownership and
+updates one detection per tenant, connector type and supported capability.
+The scan records configuration state without retrieving credentials, changing
+manifests, issuing receipts or starting a connector sync. The connector
+policy gate has its own rollout flag. With connector ingestion off, discovery adds only the
+tenant-scoped scan and detections routes under the connector prefix. Sync, credential management, manifest edits and public connector
+webhooks stay behind the connector switch. Production defaults remain off.
+
 When both `AETHER_CONSENT_CONTROL_PLANE_V2` and `AETHER_INTEGRATION_DISCOVERY` are enabled, tenant connector configuration metadata can be scanned through `POST /v1/integrations/connectors/discovery/scan`. Discovery persists registry-versioned, tenant-scoped records in `detected_integrations`; it copies only connector type, provider, supported capability, enabled state, secret-presence state, and a non-secret configuration reference. It never reads or copies vault references or credentials. `GET /v1/integrations/connectors/discovery/detections` returns only the authenticated tenant's detections.
 
 Tenant admins can create a deliberately non-authoritative draft through `POST /v1/integrations/connectors/manifests/{connector_type}/draft`. Drafts retain registry recommendations as metadata but set `tenant_admin_approved=false`, `provider_admin_installed=false`, and `approved_purposes=[]`; they do not enable a connector or create a consent receipt. Approval through `PUT /v1/integrations/connectors/manifests/{connector_type}` requires an admin permission and explicit required purposes, a registry-supported processing basis, an allowlist of fields, and any provider-admin installation required by the registry. Approved manifests remain tenant policy, not proof of subject consent. `GET /v1/integrations/connectors/manifests` is tenant-scoped.

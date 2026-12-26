@@ -15,10 +15,10 @@ reviewed_source_commits:
     reason: "Reviewed the iOS sender's shared batch-envelope builder and fixture-backed contract check. Both legacy and durable-ack send modes retain the same POST /v1/batch payload; the fixture is local contract evidence, not device proof."
   - {'commit': '101c57aa', 'reason': 'Default API and CDN hosts moved from the unowned aether.network to api.olympuslabsml.com and cdn.olympuslabsml.com, and the Access Kit package to @olympuslabs/aether-access-kit; any old host in this doc was updated in the same change, behavior otherwise unchanged.'}
 source_hashes:
-  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:cff5be6d610c496327bdb4ef94d7a40105f6b172057d37a999d634a1ad5d55eb"
+  "packages/sdk/ios/Sources/AetherSDK/Aether.swift": "sha256:2f8bed36042de88ee1b57ad05f9fc8a78d298f568cc81247ef497c1d18a080b0"
   "packages/shared/consent.ts": "sha256:2fe8548fdcebf03d9285e4d1418319a542dba204819186bc884d154d17bc1b40"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
-  "packages/shared/events.ts": "sha256:a7157bb0eaa9c65206de8aaa0485bb2d70fc23b431c1d669e13051406b5cfad1"
+  "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
 ---
 
 # Aether iOS SDK v0.1.0-alpha.0 — Integration Guide
@@ -195,6 +195,11 @@ verification is required before the transaction can represent execution,
 payment, or finality in the graph.
 
 ## Consent Management
+
+The native queue checks every grant for multi-purpose events before enqueue
+and again before each send, including restored batches and retries. For
+example, `content_impression` needs both `analytics` and `personalization`
+even when GDPR mode is off.
 
 The platform's canonical consent registry
 (`packages/shared/contracts/consent-registry.json`) defines the purposes:

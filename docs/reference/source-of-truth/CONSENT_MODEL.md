@@ -56,10 +56,9 @@ the registry governs.
 1. `ConsentState` has exactly one boolean field per registry purpose (keyed by the
    canonical purpose key) plus `updatedAt` and `policyVersion`.
 2. The SDK stamps `ConsentState` onto every event's `context.consent`.
-3. Before transport, the SDK **drops** any event whose required purpose is `false`
+3. Before transport, the SDK checks every required purpose. Multi-purpose events require an explicit grant for each purpose, including on retries
    (exception: `consent` events are always allowed — `requiredPurposes: []`).
-4. The backend ingestion validator re-checks via per-event `context.consent` snapshot
-   (authoritative) and falls back to `BatchRequest.consents` (optional hint).
+4. Ingestion checks each purpose against the event snapshot, batch grants when supplied, live privacy signals and, when enabled, the server consent authority. Batch grants cannot expand a partial event snapshot.
 5. Changing `ConsentState` emits a `consent` event for a continuous audit trail.
 
 ## Explicit opt-in purposes

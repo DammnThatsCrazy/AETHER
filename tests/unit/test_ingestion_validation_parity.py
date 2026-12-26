@@ -139,3 +139,70 @@ async def test_v1_processor_consumes_precomputed_validation(monkeypatch):
     )
     assert result.status == "accepted"
     validate_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event_type,second", [
+    ("content_impression", "personalization"),
+    ("recommendation_exposed", "personalization"),
+    ("offer_exposed", "personalization"),
+    ("seat_assigned", "commerce"),
+    ("seat_released", "commerce"),
+])
+async def test_all_required_grants_are_checked(monkeypatch, event_type, second):
+    from dataclasses import replace
+    from governance.consent import authority
+
+    def enforce(value):
+        monkeypatch.setattr(validation.settings, "consent_authority", replace(
+            validation.settings.consent_authority,
+            authoritative_consent_enforcement_enabled=value,
+        ))
+
+    async def check(snapshot, grants=()):
+        return await validation.validate_event(
+            sdk_event=_event(event_type=event_type, context=batch.EventContext(consent=snapshot)),
+            tenant_id="tenant-1", batch_id="batch-1", received_at="2026-07-15T00:00:01Z",
+            granted_consents=frozenset(grants),
+        )
+
+    enforce(False)
+    both = {"analytics": True, second: True}
+    assert not (await check(None)).allowed
+    assert (await check(None, both)).allowed
+    assert (await check(both)).allowed
+    for denied in ({"analytics": True}, {"analytics": True, second: False},
+                   {"analytics": True, second: "true"}):
+        result = await check(denied, both)
+        assert not result.allowed and result.required_purpose == second
+        assert result.normalized_event is None
+    assert not (await check(both, ["analytics"])).allowed
+    assert not (await check({second: True})).allowed
+
+    enforce(True)
+    receipts = {"analytics": {"state": "granted", "receipt_id": "receipt-a"}}
+
+    async def lookup(tenant, purpose, **kwargs):
+        assert tenant == "tenant-1"
+        return receipts.get(purpose)
+
+    monkeypatch.setattr(authority._receipt_repo, "latest_for", lookup)
+    result = await check(both)
+    assert not result.allowed and result.required_purpose == second
+    assert result.reason_code == "consent_receipt_missing"
+    receipts[second] = {"state": "granted", "receipt_id": "receipt-b"}
+    result = await check(both)
+    assert result.allowed
+    payload = result.normalized_event
+    assert payload["privacy"]["purposes"] == ["analytics", second]
+    assert batch._consent_receipt_ids([payload, payload]) == ["receipt-a", "receipt-b"]
+    receipts[second]["state"] = "revoked"
+    result = await check(both)
+    assert not result.allowed and result.reason_code == "consent_revoked"
+    assert result.required_purpose == second
+    assert result.normalized_event is None
+    allowed, reason, decisions = await validation.evaluate_ingress_decision(
+        tenant_id="tenant-1", subject_id="user-1", purpose="analytics", event_type=event_type,
+    )
+    assert not allowed and reason == "consent_revoked"
+    assert decisions[-1]["purpose"] == second

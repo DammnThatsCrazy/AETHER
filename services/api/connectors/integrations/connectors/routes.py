@@ -79,7 +79,12 @@ async def list_connectors(request: Request):
     return APIResponse(data={"items": await connector_service.list_for_tenant(tenant_id)}).to_dict()
 
 
+# Staging can expose metadata without mounting sync, credentials or webhooks.
+discovery_router = APIRouter(prefix=router.prefix, tags=router.tags)
+
+
 @router.post("/discovery/scan")
+@discovery_router.post("/discovery/scan")
 async def scan_configured_integrations(request: Request):
     tenant_id = _tenant_id(request, "write")
     from connectors.integrations.discovery import discover_configured_integrations
@@ -93,6 +98,7 @@ async def scan_configured_integrations(request: Request):
 
 
 @router.get("/discovery/detections")
+@discovery_router.get("/discovery/detections")
 async def get_detected_integrations(request: Request):
     tenant_id = _tenant_id(request)
     from connectors.integrations.discovery import list_detections

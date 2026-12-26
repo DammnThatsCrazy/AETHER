@@ -934,6 +934,19 @@ EVENT_CONSENT_PURPOSE: dict[str, str] = {
     "erasure_failed": "analytics",
 }
 
+EVENT_CONSENT_PURPOSES: dict[str, tuple[str, ...]] = {
+    **{name: (purpose,) for name, purpose in EVENT_CONSENT_PURPOSE.items()},
+    "content_impression": ('analytics', 'personalization'),
+    "recommendation_exposed": ('analytics', 'personalization'),
+    "offer_exposed": ('analytics', 'personalization'),
+    "recommendation_accepted": ('analytics', 'personalization'),
+    "recommendation_rejected": ('analytics', 'personalization'),
+    "seat_assigned": ('analytics', 'commerce'),
+    "seat_released": ('analytics', 'commerce'),
+    "trading_agent_enabled": ('financial_activity', 'agent'),
+    "trading_agent_disabled": ('financial_activity', 'agent'),
+}
+
 EVENT_FAMILY: dict[str, str] = {
     "track": "core",
     "page": "core",
