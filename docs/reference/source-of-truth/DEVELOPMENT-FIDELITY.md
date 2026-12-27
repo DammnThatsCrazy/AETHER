@@ -67,7 +67,7 @@ activity refresh.
 
 The baseline was `development` at `0a7009c9`.
 
-**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 15 have local implementation evidence, 14 have partial coverage and 14 require external verification. No hosted certification is claimed.
+**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 16 have local implementation evidence, 13 have partial coverage and 14 require external verification. No hosted certification is claimed.
 
 Local means the implementation has focused development evidence. Partial identifies narrower coverage or remaining engineering work. External identifies a decision that requires a deployed system, credentialed provider or independently labelled data. Previously checked items and prior CI verdicts retain their original audit status. They were outside this reassessment.
 
@@ -125,7 +125,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
-| Reconcile conversion summary, spend, touchpoints and credits against the same immutable context and run. | Partial | The overview shares a UTC interval and uses one active credit read for the model, run, distinct conversions and breakdown. Exposures and spend remain separate interval reads without a transaction-wide snapshot. |
+| Reconcile conversion summary, spend, touchpoints and credits against the same immutable context and run. | Local | A PostgreSQL 16 test committed a restatement between the spend and population queries. The overview retained the original spend, subjects and active run, then read the new version on the next request. The same credits supply conversion totals. The context distinguishes requested and contributing runs. |
 | Verify attribution graph feature activation in the target environment. | External | Local tests exercise off, malformed and true values. The hosted flag remains unverified. |
 | Validate conversion explanations across all supported providers. | Partial | Local explanation tests cover run identity, currency, credit provenance and missing data. Provider-by-provider coverage remains open. |
 | Complete shared measurement-context enforcement across projections. | Partial | Overview and attribution responses carry campaign, model, window, run IDs and a stable context hash. The remaining projections need matching context enforcement. |

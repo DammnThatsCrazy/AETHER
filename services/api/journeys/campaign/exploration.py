@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot, campaign_snapshot
 from shared.measurement.context import MeasurementContext
 from shared.graph.graph import VertexType
 
@@ -32,13 +33,6 @@ _PASSIVE_TOUCHPOINT_TYPES = frozenset({
     "impression", "viewable_impression", "ad_exposure",
     "email_delivery", "push_presentation",
 })
-
-# Bounded sample size for the touchpoint freshness-watermark scan used by
-# data_quality.projection_lag_hours in get_overview(). TouchpointRepository
-# exposes no MAX(occurred_at) aggregate and list_by_campaign only supports
-# ascending order, so the watermark is computed client-side over a bounded
-# fetch — see the comment at its call site for the honesty tradeoff this implies.
-_FRESHNESS_WATERMARK_SAMPLE_LIMIT = 10000
 
 
 class CampaignPopulationExplorer:
@@ -75,51 +69,40 @@ class CampaignPopulationExplorer:
     ) -> dict[str, Any]:
         """Reconciled campaign overview from spend + touchpoints + conversions + credits."""
         campaign = campaign or {}
-        after, before = _credit_window(time_range)
+        after, before = campaign_window(time_range)
 
-        spend_summary = await self._get_spend_summary(tenant_id, campaign_id, after, before)
-        pop_summary = await self._tp.population_summary(
-            tenant_id, campaign_id,
-            after_occurred=after,
-            before_occurred=before,
-        )
-        from journeys.measurement.repositories.conversion_repo import campaign_conversion_totals
-
-        # The same reporting window as spend and touches: one filter governs
-        # the whole page. A failed credit read is unavailable, never zero.
-        try:
-            credit_summary = await self._ar.campaign_credit_summary(
+        async with campaign_snapshot() as snapshot:
+            spend_summary = await self._get_spend_summary(tenant_id, campaign_id, after, before, snapshot=snapshot)
+            pop_summary = await self._tp.population_summary(
                 tenant_id, campaign_id,
-                model_type=attribution_model,
-                attribution_run_id=attribution_run_id,
-                start_date=after,
-                end_date=before,
+                snapshot=snapshot,
+                after_occurred=after,
+                before_occurred=before,
             )
-            if attribution_run_id and not credit_summary["credits"]:
-                credit_state = "no_matching_run"
+            from journeys.measurement.repositories.conversion_repo import campaign_conversion_totals
+
+            # The same reporting window as spend and touches: one filter governs
+            # the whole page. A failed credit read is unavailable, never zero.
+            try:
+                credit_summary = await self._ar.campaign_credit_summary(
+                    tenant_id, campaign_id,
+                    snapshot=snapshot,
+                    model_type=attribution_model,
+                    attribution_run_id=attribution_run_id,
+                    start_date=after,
+                    end_date=before,
+                )
+                if attribution_run_id and not credit_summary["credits"]:
+                    credit_state = "no_matching_run"
+                    conv_summary = {}
+                else:
+                    conv_summary = campaign_conversion_totals(credit_summary)
+                    credit_state = "available"
+            except Exception as exc:  # noqa: BLE001 - source failure is a typed state
+                logger.warning("Credit summary unavailable for campaign=%s: %s", campaign_id, exc)
+                credit_summary = {}
                 conv_summary = {}
-            else:
-                conv_summary = campaign_conversion_totals(credit_summary)
-                credit_state = "available"
-        except Exception as exc:  # noqa: BLE001 - source failure is a typed state
-            logger.warning("Credit summary unavailable for campaign=%s: %s", campaign_id, exc)
-            credit_summary = {}
-            conv_summary = {}
-            credit_state = "unavailable"
-        # Freshness watermark for projection_lag_hours below. Deliberately NOT
-        # scoped to the requested time_range: this reports pipeline currency
-        # ("how stale is touchpoint capture for this campaign right now"), not
-        # report-window recency — scoping it to time_range would manufacture a
-        # false staleness signal whenever a caller views a historical window.
-        # Bounded, best-effort scan (see _FRESHNESS_WATERMARK_SAMPLE_LIMIT): a
-        # campaign with more touchpoints than the sample can under-report
-        # freshness (an inflated lag from missing the true latest row) but
-        # never over-report it, since earlier rows sort first and are the
-        # ones dropped.
-        watermark_rows = await self._tp.list_by_campaign(
-            tenant_id, campaign_id,
-            limit=_FRESHNESS_WATERMARK_SAMPLE_LIMIT,
-        )
+                credit_state = "unavailable"
 
         observed = pop_summary.get("observed", 0)
         resolved = pop_summary.get("resolved", 0)
@@ -131,14 +114,9 @@ class CampaignPopulationExplorer:
         engaged = min(engaged, resolved)
         gross_rev = conv_summary.get("attributed_gross_revenue")
         net_rev = conv_summary.get("attributed_net_revenue")
-        run_ids = {str(c["attribution_run_id"]) for c in credit_summary.get("credits", [])
-                   if c.get("attribution_run_id")}
-        if attribution_run_id:
-            run_ids.add(attribution_run_id)
-        context = MeasurementContext(
-            tenant_id=tenant_id, campaign_id=campaign_id, attribution_model=attribution_model,
-            window_start=after.isoformat() if after else "", window_end=before.isoformat() if before else "",
-            timezone=(time_range or {}).get("tz") or "UTC", attribution_run_ids=tuple(sorted(run_ids)),
+        context = campaign_context(
+            tenant_id, campaign_id, attribution_model, after, before,
+            (time_range or {}).get("tz") or "UTC", attribution_run_id, credit_summary,
         )
         raw_spend = spend_summary.get("total_spend_usd")
         spend_usd = float(raw_spend) if raw_spend is not None else None
@@ -163,7 +141,7 @@ class CampaignPopulationExplorer:
         # fabricated 0 — an absent watermark is not the same as a fresh one.
         # Clamped to >= 0 to absorb clock skew (a touchpoint whose occurred_at
         # lands fractionally after this request's "now").
-        newest_occurred = _max_occurred_at(watermark_rows)
+        newest_occurred = pop_summary.get("latest_occurred_at")
         if newest_occurred is not None:
             lag_hours = (datetime.now(timezone.utc) - newest_occurred).total_seconds() / 3600.0
             projection_lag_hours = max(0.0, lag_hours)
@@ -228,6 +206,7 @@ class CampaignPopulationExplorer:
             "total_credit_weight": frac_conversions,
             "touchpoint_count": pop_summary.get("touchpoint_count"),
             "data_quality": {
+                "read_consistency": "repeatable_read" if snapshot is not None else "local",
                 "connector_freshness": "unknown",
                 "attribution_run_freshness": (
                     "unavailable" if not credits_read
@@ -261,7 +240,7 @@ class CampaignPopulationExplorer:
     ) -> dict[str, Any]:
         """Paginated entity population for a campaign, filtered by funnel stage."""
         population = population_type or population
-        after, before = _credit_window(time_range)
+        after, before = campaign_window(time_range)
 
         if population in ("observed", "resolved", "engaged"):
             rows = await self._tp.list_by_campaign(
@@ -321,7 +300,7 @@ class CampaignPopulationExplorer:
         limit: int = 100,
         cursor: Optional[str] = None,
     ) -> dict[str, Any]:
-        after, before = _credit_window(time_range)
+        after, before = campaign_window(time_range)
 
         rows = await self._tp.list_by_campaign(
             tenant_id, campaign_id,
@@ -421,7 +400,7 @@ class CampaignPopulationExplorer:
         limit: int = 50,
         cursor: Optional[str] = None,
     ) -> dict[str, Any]:
-        after, before = _credit_window(time_range)
+        after, before = campaign_window(time_range)
 
         journeys = await self._jn.list_by_campaign(
             tenant_id, campaign_id,
@@ -584,10 +563,13 @@ class CampaignPopulationExplorer:
         campaign_id: str,
         after: Optional[datetime],
         before: Optional[datetime],
+        *,
+        snapshot: ReportSnapshot | None = None,
     ) -> dict[str, Any]:
         try:
             records = await self._sp.list_by_campaign(
                 tenant_id, campaign_id,
+                snapshot=snapshot,
                 period_start=after,
                 period_end=before,
                 limit=1001,
@@ -595,6 +577,17 @@ class CampaignPopulationExplorer:
             if len(records) > 1000:
                 raise ValueError("spend_read_truncated")
             from journeys.measurement.repositories.spend_repo import normalized_spend_amount
+            from shared.temporal.instant import coerce_utc_lenient
+
+            # A daily total straddling a boundary cannot be safely prorated.
+            # Withhold all affected KPIs instead of charging the entire day.
+            if after or before:
+                for row in records:
+                    start = coerce_utc_lenient(row.get("period_start"))
+                    end = coerce_utc_lenient(row.get("period_end"))
+                    if (start is None or end is None or end < start
+                            or (after and start < after) or (before and end > before)):
+                        raise ValueError("spend_period_outside_window")
 
             # Normalized currency only: an unpriced foreign row is counted as
             # unconverted, never summed at a fabricated parity.
@@ -614,6 +607,7 @@ class CampaignPopulationExplorer:
             all_unconverted = bool(unconverted) and converted == 0
             return {
                 "total_spend_usd": None if unconverted else total_spend,
+                "priced_subtotal_usd": total_spend if converted else None,
                 "unconverted_spend_records": unconverted,
                 "spend_state": ("unavailable" if all_unconverted
                                 else "partial" if unconverted else "available"),
@@ -638,11 +632,26 @@ class CampaignPopulationExplorer:
 
 # ── Module-level helpers ──────────────────────────────────────────────────────
 
-def _credit_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datetime], Optional[datetime]]:
+def campaign_context(
+    tenant_id: str, campaign_id: str, model: str,
+    start: datetime | None, end: datetime | None, zone: str,
+    requested_run: str | None, summary: dict[str, Any],
+) -> MeasurementContext:
+    """Keep requested filters separate from the runs that actually contributed."""
+    ids = {str(c["attribution_run_id"]) for c in summary.get("credits", []) if c.get("attribution_run_id")}
+    return MeasurementContext(
+        tenant_id=tenant_id, campaign_id=campaign_id, attribution_model=model,
+        window_start=start.isoformat() if start else "", window_end=end.isoformat() if end else "",
+        timezone=zone, requested_run_id=requested_run, attribution_run_ids=tuple(sorted(ids)),
+    )
+
+
+def campaign_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datetime], Optional[datetime]]:
     """A single UTC interval for every reader. Reject invalid or reversed windows."""
     from journeys.campaign.attribution_reader import attribution_boundary
     from shared.common.common import BadRequestError
     from shared.temporal.windows import resolve_filter_bound
+    from shared.temporal.zones import require_valid_zone
 
     scope = time_range or {}
 
@@ -653,38 +662,13 @@ def _credit_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datet
         return attribution_boundary(value, exclusive_end=end)
 
     try:
+        require_valid_zone(scope.get("tz") or "UTC")
         start, end = edge("start", False), edge("end", True)
         if start and end and start >= end:
             raise ValueError("end must follow start")
         return start, end
     except (TypeError, ValueError, OverflowError) as exc:
         raise BadRequestError("Invalid campaign reporting window") from exc
-
-
-def _max_occurred_at(rows: list[dict[str, Any]]) -> Optional[datetime]:
-    """Newest parseable ``occurred_at`` across a set of touchpoint rows.
-
-    Used for the data_quality.projection_lag_hours watermark in get_overview().
-    Rows with a missing or unparseable occurred_at are skipped rather than
-    defaulting to "now" — an absent watermark must read as unknown, never as
-    artificially fresh. Naive timestamps are treated as UTC, matching every
-    other "now" reference in this module, so comparisons never raise on
-    mixed aware/naive datetimes.
-    """
-    from shared.temporal.instant import coerce_utc_lenient
-
-    newest: Optional[datetime] = None
-    for row in rows:
-        # coerce_utc_lenient (temporal kernel) parses + assumes UTC on naive —
-        # the exact normalization the watermark needs — without this module
-        # attaching a tzinfo itself (which the temporal-integrity gate forbids
-        # outside shared/temporal/).
-        ts = coerce_utc_lenient(row.get("occurred_at"))
-        if ts is None:
-            continue
-        if newest is None or ts > newest:
-            newest = ts
-    return newest
 
 
 def _infer_entity_type(row: dict[str, Any]) -> str:

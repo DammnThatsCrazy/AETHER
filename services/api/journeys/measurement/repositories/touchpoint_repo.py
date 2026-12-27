@@ -14,6 +14,7 @@ from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 from journeys.traffic.generated_registry import canonical_source_class
 
 logger = get_logger("aether.measurement.touchpoint_repo")
@@ -474,9 +475,10 @@ class TouchpointRepository:
         tenant_id: str,
         campaign_id: str,
         *,
+        snapshot: ReportSnapshot | None = None,
         after_occurred: Optional[datetime] = None,
         before_occurred: Optional[datetime] = None,
-    ) -> dict[str, int]:
+    ) -> dict[str, Any]:
         """Aggregate population funnel counts for a campaign.
 
         Returns observed/resolved/engaged counts from touchpoint data.
@@ -485,15 +487,19 @@ class TouchpointRepository:
         """
         _passive = {"impression", "viewable_impression", "ad_exposure", "email_delivery", "push_presentation"}
 
-        pool = await self._pool()
+        pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
-            rows = [
+            from shared.temporal.instant import coerce_utc_lenient
+
+            campaign_rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id
                 and r.get("campaign_id") == campaign_id
                 and r.get("privacy_class") != "deleted"
-                and _in_window(r.get("occurred_at"), after_occurred, before_occurred)
             ]
+            rows = [r for r in campaign_rows if _in_window(r.get("occurred_at"), after_occurred, before_occurred)]
+            # Capture freshness is campaign-wide, including for historical reports.
+            instants = (coerce_utc_lenient(r.get("occurred_at")) for r in campaign_rows)
             observed_ids: set[str] = set()
             resolved_ids: set[str] = set()
             engaged_ids: set[str] = set()
@@ -510,6 +516,7 @@ class TouchpointRepository:
                     engaged_ids.add(pid or cid)
             return {
                 "touchpoint_count": len(rows),
+                "latest_occurred_at": max((t for t in instants if t is not None), default=None),
                 "observed": len(observed_ids),
                 "resolved": len(resolved_ids),
                 "engaged": len(engaged_ids),
@@ -530,6 +537,8 @@ class TouchpointRepository:
         sql = f"""
             SELECT
               COUNT(*) AS touchpoint_count,
+              (SELECT MAX(occurred_at) FROM silver_campaign_touchpoint_facts
+               WHERE tenant_id = $1 AND campaign_id = $2 AND privacy_class != 'deleted') AS latest_occurred_at,
               COUNT(DISTINCT COALESCE(profile_id, cluster_id, anonymous_id)) AS observed,
               COUNT(DISTINCT CASE WHEN profile_id IS NOT NULL OR cluster_id IS NOT NULL
                 THEN COALESCE(profile_id, cluster_id) END) AS resolved,
@@ -547,6 +556,7 @@ class TouchpointRepository:
             row = await conn.fetchrow(sql, *params)
             return {
                 "touchpoint_count": row["touchpoint_count"],
+                "latest_occurred_at": row["latest_occurred_at"],
                 "observed": row["observed"] or 0,
                 "resolved": row["resolved"] or 0,
                 "engaged": row["engaged"] or 0,

@@ -11,11 +11,24 @@ from uuid import uuid4
 
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
+from shared.temporal.instant import coerce_utc_lenient
 from repositories.repos import get_pool
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 
 logger = get_logger("aether.measurement.spend_repo")
 
 _local_store: dict[str, dict[str, Any]] = {}
+
+
+def _overlaps_start(row: dict[str, Any], lower: datetime | None) -> bool:
+    """Half-open periods exclude the prior day. Point records at the boundary count."""
+    if lower is None:
+        return True
+    end = coerce_utc_lenient(row.get("period_end"))
+    bound = coerce_utc_lenient(lower)
+    return end is not None and bound is not None and (
+        end > bound or (end == bound and coerce_utc_lenient(row.get("period_start")) == bound)
+    )
 
 
 class SpendRepository:
@@ -175,16 +188,17 @@ class SpendRepository:
         tenant_id: str,
         campaign_id: str,
         *,
+        snapshot: ReportSnapshot | None = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
         limit: int = 500,
     ) -> list[dict[str, Any]]:
-        pool = await self._pool()
+        pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
             rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id and r.get("campaign_id") == campaign_id
-                and (period_start is None or _in_window(r.get("period_end"), period_start, None))
+                and _overlaps_start(r, period_start)
                 and (period_end is None or _in_window(r.get("period_start"), None, period_end))
             ]
             rows.sort(key=lambda r: r.get("period_start", ""))
@@ -194,7 +208,7 @@ class SpendRepository:
         params: list[Any] = [tenant_id, campaign_id]
         p = 3
         if period_start:
-            conditions.append(f"period_end >= ${p}")
+            conditions.append(f"(period_end > ${p} OR (period_end = ${p} AND period_start = ${p}))")
             params.append(period_start)
             p += 1
         if period_end:

@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 
 logger = get_logger("aether.measurement.attribution_run_repo")
 
@@ -802,6 +803,7 @@ class AttributionRunRepository:
         tenant_id: str,
         campaign_id: str,
         *,
+        snapshot: ReportSnapshot | None = None,
         attribution_run_id: Optional[str] = None,
         model_type: Optional[str] = None,
         start_date: Optional[datetime] = None,
@@ -820,7 +822,7 @@ class AttributionRunRepository:
           - data_quality (QualityStatus string)
           - credits (list of per-touchpoint credit rows)
         """
-        pool = await self._pool()
+        pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
             active_run_ids = {
                 run_id for run_id, run in _local_runs.items()

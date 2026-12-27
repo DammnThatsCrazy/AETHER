@@ -103,3 +103,25 @@ async def test_split_credit_is_one_conversion_and_two_credits():
     assert report["conversion_count"] == report["converted_count"] == 1
     assert report["credit_count"] == 2
     assert report["net_attributed_revenue"] is None
+
+
+@pytest.mark.asyncio
+async def test_overview_excludes_adjacent_spend_and_withholds_a_split_period(monkeypatch):
+    from journeys.measurement.repositories import spend_repo
+
+    def row(start, end, amount):
+        return dict(tenant_id="t", campaign_id="c", period_start=start, period_end=end,
+                    billing_currency="USD", normalized_currency="USD", media_spend=amount, impressions=10)
+
+    midnight = "2026-11-01T00:00:00Z"
+    rows = {"previous": row("2026-10-31T00:00:00Z", midnight, 80),
+            "point": row(midnight, midnight, 5),
+            "daily": row(midnight, "2026-11-02T00:00:00Z", 20)}
+    monkeypatch.setattr(spend_repo, "_local_store", rows)
+    explorer = CampaignPopulationExplorer(_Touchpoints(), None, _Runs(), None, spend_repo.SpendRepository())
+    report = await explorer.get_overview("t", "c", time_range={"start": midnight, "end": "2026-11-01"})
+    assert report["spend_usd"] == 25 and report["impressions"] == 20
+    for window in [{"start": "2026-11-01T01:00:00Z"}, {"end": "2026-11-01T23:00:00Z"}]:
+        report = await explorer.get_overview("t", "c", time_range=window)
+        assert report["spend_state"] == "unavailable"
+        assert report["spend_usd"] is report["roas"] is report["impressions"] is None

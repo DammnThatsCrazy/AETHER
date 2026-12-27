@@ -9,14 +9,16 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 estimated_read_minutes: 20
 toc_depth: 4
-source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
+source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py, services/api/journeys/measurement/repositories/report_snapshot.py, services/api/journeys/measurement/repositories/spend_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
-  "services/api/journeys/campaign/routes.py": "sha256:d59b99317559d9a8b96448570b274188b11dbb0d14b68389b8ef33a4ab5b6b00"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:2770d3d3c432c4b5f4bde56eeff10282c2dca9ccdd4450171df958e427ba6349"
+  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:856889f8cc038721346fab50a8d20c0d18c4e43c51a1461ed8e4342767376fc9"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:89b5b2728d276b4651c40c813743aaf7423910b42b14bfdd20c2ef67b19aa89d"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:c054c42fb43d29c624ca58a449c93294f2980bfffcf3abc7c622096ae3cae57d"
+  "services/api/journeys/measurement/repositories/report_snapshot.py": "sha256:5162db730f8c09b7c9ca6c65a5331d8be65ca15a34ad878b2c99ccd94d5ede7c"
+  "services/api/journeys/measurement/repositories/spend_repo.py": "sha256:991bc6d7f5f8e00549f56a3ad417c1436f8a710634847bf92f2e820b5d3694a5"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -91,7 +93,12 @@ conversions. The overview derives its breakdown, gross, net and fractional
 conversion totals from one credit read. An empty run selection is explicit.
 
 The reporting context includes the tenant, campaign, timezone, half-open UTC
-interval, attribution model and selected run IDs. Spend and exposures describe
+interval, attribution model, requested run and contributing run IDs. PostgreSQL
+holds one read-only repeatable-read transaction across spend, population and
+credit queries. Savepoints isolate recoverable query failures. The touchpoint
+aggregate also reads the latest non-deleted campaign observation across all
+dates for the freshness indicator. Local memory has no database transaction.
+Separate HTTP requests can see different revisions. Spend and exposures describe
 the campaign interval. The run filter applies to credited events. The
 `weight_reconciliation` result checks each selected run's total across
 campaigns to within 0.001 of one. Missing weights leave the check unknown.

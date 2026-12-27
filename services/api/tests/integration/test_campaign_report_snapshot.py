@@ -1,0 +1,109 @@
+"""Exercise a restatement between report queries on a migrated test PostgreSQL."""
+
+import os
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+from journeys.campaign.exploration import CampaignPopulationExplorer
+from journeys.measurement.repositories import report_snapshot
+from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
+from journeys.measurement.repositories.spend_repo import SpendRepository
+from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a migrated test PostgreSQL")
+async def test_restatement_during_overview(monkeypatch):
+    import asyncpg
+
+    schema = f"report_{uuid4().hex}"
+    tables = ("canonical_conversions", "attribution_runs", "attribution_credits",
+              "spend_records", "silver_campaign_touchpoint_facts")
+    async with asyncpg.create_pool(os.environ["TEST_PG_DSN"], min_size=2, max_size=2,
+                                   server_settings={"search_path": schema}) as pool:
+        monkeypatch.setattr(report_snapshot, "get_pool", AsyncMock(return_value=pool))
+        async with pool.acquire() as writer:
+            await writer.execute(f"CREATE SCHEMA {schema}")
+            try:
+                for table in tables:
+                    await writer.execute(f"CREATE TABLE {table} AS SELECT * FROM public.{table} WITH NO DATA")
+                await _check_versions(writer)
+            finally:
+                await writer.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+async def _check_versions(writer):
+    conversion, first, second = uuid4(), uuid4(), uuid4()
+    await writer.execute("""
+        INSERT INTO canonical_conversions (tenant_id, conversion_id, normalized_currency, occurred_at)
+        VALUES ('t', $1, 'USD', '2026-11-01T00:00Z')
+    """, conversion)
+    await writer.execute("""
+        INSERT INTO spend_records (tenant_id, campaign_id, billing_currency, normalized_currency,
+                                   media_spend, period_start, period_end)
+        VALUES ('t','c','USD','USD',90,'2026-10-31T00:00Z','2026-11-01T00:00Z')
+    """)
+
+    async def publish(run_id, amount, person):
+        async with writer.transaction():
+            await writer.execute("UPDATE attribution_runs SET is_active = FALSE")
+            await writer.execute("""
+                INSERT INTO attribution_runs (tenant_id, attribution_run_id, conversion_id, model_type, is_active)
+                VALUES ('t', $1, $2, 'linear', TRUE)
+            """, run_id, conversion)
+            await writer.execute("""
+                INSERT INTO attribution_credits (tenant_id, attribution_run_id, conversion_id, campaign_id,
+                    credit_weight, attributed_conversion_count, attributed_gross_revenue, attributed_net_revenue)
+                VALUES ('t', $1, $2, 'c', 1, 1, $3, $3)
+            """, run_id, conversion, amount * 3)
+            await writer.execute("""
+                INSERT INTO silver_campaign_touchpoint_facts
+                    (tenant_id, campaign_id, profile_id, occurred_at, privacy_class, touchpoint_type)
+                VALUES ('t','c',$1,'2026-11-01T00:00Z','public','click')
+            """, person)
+            await writer.execute("DELETE FROM spend_records WHERE period_start = '2026-11-01T00:00Z'")
+            await writer.execute("""
+                INSERT INTO spend_records (tenant_id, campaign_id, billing_currency, normalized_currency,
+                                           media_spend, period_start, period_end)
+                VALUES ('t','c','USD','USD',$1,'2026-11-01T00:00Z','2026-11-02T00:00Z')
+            """, amount)
+
+    await publish(first, 10, "p1")
+
+    class RestatingSpend(SpendRepository):
+        pending = True
+
+        async def list_by_campaign(self, *args, **kwargs):
+            rows = await super().list_by_campaign(*args, **kwargs)
+            if self.pending:
+                self.pending = False
+                await publish(second, 20, "p2")
+            return rows
+
+    explorer = CampaignPopulationExplorer(TouchpointRepository(), None, AttributionRunRepository(),
+                                           None, RestatingSpend())
+
+    async def read():
+        return await explorer.get_overview("t", "c", attribution_model="linear",
+                                           time_range={"start": "2026-11-01", "end": "2026-11-01"})
+
+    for run, spend, subjects in [(first, 10, 1), (second, 20, 2)]:
+        report = await read()
+        assert report["data_quality"]["read_consistency"] == "repeatable_read"
+        assert report["measurement_context"]["attribution_run_ids"] == (str(run),)
+        assert report["credit_count"] == report["conversion_count"] == 1
+        assert report["observed_count"] == report["touchpoint_count"] == subjects
+        assert report["spend_usd"] == spend
+        assert report["net_attributed_revenue"] == 3 * spend
+        assert report["roas"] == 3
+
+    # A recoverable statement error must not poison the next report query.
+    await writer.execute("ALTER TABLE spend_records RENAME TO missing_spend")
+    degraded = await read()
+    assert degraded["spend_state"] == "unavailable" and degraded["roas"] is None
+    assert degraded["observed_count"] == 2 and degraded["net_attributed_revenue"] == 60
+    await writer.execute("ALTER TABLE attribution_credits RENAME TO missing_credits")
+    failed = await read()
+    assert failed["credit_state"] == "unavailable" and failed["conversion_count"] is None

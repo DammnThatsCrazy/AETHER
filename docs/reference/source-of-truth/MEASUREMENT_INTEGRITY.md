@@ -118,9 +118,10 @@ few clicks to trust a rate.
   the remaining Campaign360 calculators (attribution credits, journey economics)
   beyond the tenant-day conversion rate is the next increment.
 - Campaign overview and attribution reads extend the context with campaign ID
-  and sorted attribution run IDs. The legacy tenant-day context retains its
-  original fingerprint. Separate spend and exposure reads share the interval
-  but have no shared database snapshot or provider completeness guarantee.
+  and distinguish the requested run from sorted contributing run IDs. The
+  legacy tenant-day fingerprint is unchanged. PostgreSQL overview reads share
+  one read-only repeatable-read snapshot across spend, exposures and credits.
+  The scope hash does not identify a database revision or prove provider coverage.
 - `bootstrap_ci` is seeded for determinism; it is not a substitute for a
   calibrated model where one is required.
 ## Campaign360 communication rates

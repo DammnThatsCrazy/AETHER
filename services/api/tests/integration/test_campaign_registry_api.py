@@ -525,3 +525,23 @@ class TestCampaignCrudUsesCanonicalRegistry:
             f"/v1/campaigns/{data['campaign_id']}", headers={_TENANT_HEADER: "other-tenant"}
         )
         assert resp.status_code == 404
+
+
+def test_campaign_routes_share_the_local_day_and_distinguish_requested_runs(client):
+    campaign_id = _create_campaign(client, "Campaign clock")["campaign_id"]
+    url = f"/v1/campaigns/{campaign_id}"
+    common = {"tz": "America/New_York", "attribution_run_id": "missing"}
+    day = "2026-11-01"
+    overview = client.get(f"{url}/overview", params={**common, "time_start": day, "time_end": day})
+    attribution = client.get(f"{url}/attribution", params={**common, "start_date": day, "end_date": day})
+    assert overview.status_code == attribution.status_code == 200
+    report = overview.json()["data"]
+    breakdown = attribution.json()["data"]
+    assert report["credit_state"] == breakdown["credit_state"] == "no_matching_run"
+    context = report["measurement_context"]
+    assert context == breakdown["measurement_context"]
+    assert context["requested_run_id"] == "missing" and context["attribution_run_ids"] == []
+    assert context["window_start"] == "2026-11-01T04:00:00+00:00"
+    assert context["window_end"] == "2026-11-02T05:00:00+00:00"
+    for route in ("overview", "attribution"):
+        assert client.get(f"{url}/{route}", params={"tz": "Invalid/Zone"}).status_code == 400

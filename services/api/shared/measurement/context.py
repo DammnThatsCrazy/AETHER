@@ -32,6 +32,7 @@ class MeasurementContext(BaseModel):
 
     campaign_id: str | None = None
     attribution_run_ids: tuple[str, ...] = ()
+    requested_run_id: str | None = None
 
     def context_hash(self) -> str:
         """Deterministic sha256 (first 32 hex chars) over the measurement scope.
@@ -51,6 +52,8 @@ class MeasurementContext(BaseModel):
         # Preserve the original fingerprint for non-campaign consumers.
         if self.campaign_id is not None:
             payload["campaign_id"] = self.campaign_id
+        if self.requested_run_id:
+            payload["requested_run_id"] = self.requested_run_id
         if self.attribution_run_ids:
             payload["attribution_run_ids"] = sorted(set(self.attribution_run_ids))
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))

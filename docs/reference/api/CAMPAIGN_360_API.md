@@ -12,9 +12,9 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
-  "services/api/journeys/campaign/routes.py": "sha256:d59b99317559d9a8b96448570b274188b11dbb0d14b68389b8ef33a4ab5b6b00"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:c054c42fb43d29c624ca58a449c93294f2980bfffcf3abc7c622096ae3cae57d"
+  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
 ---
 
 # Campaign 360 API Reference
@@ -128,10 +128,11 @@ economics, and data quality indicators.
   "credit_state": "available | unavailable | no_matching_run",
   "credit_count": "number | null",
   "weight_reconciliation": "run counts, tolerance and state | null",
-  "measurement_context": "tenant, campaign, window, timezone, model, run IDs and hash",
+  "measurement_context": "tenant, campaign, window, timezone, model, requested_run_id, attribution_run_ids and hash",
   "total_credit_weight": "number | null",
   "data_quality": {
-    "connector_freshness": "ok | warn | error | unknown",
+    "read_consistency": "repeatable_read | local",
+    "connector_freshness": "unknown",
     "attribution_run_freshness": "fresh | missing | unavailable",
     "projection_lag_hours": "number (hours since newest touchpoint watermark) | null",
     "reconciliation_status": "unknown | inconsistent",
@@ -140,7 +141,9 @@ economics, and data quality indicators.
 }
 ```
 
-> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). Any missing USD price or failed read leaves `spend_usd`, `roas`, `cpm` and `cpc` null.
+The overview uses one PostgreSQL snapshot for spend, touchpoints, credited conversions and credits. The in-memory adapter reports `local`. The attribution summary at `GET /{campaign_id}/attribution` accepts `start_date`, `end_date`, `tz`, `model` and `attribution_run_id` under the same rules. Date-only end bounds include the whole local day. The context distinguishes the requested run from the contributing runs. The hash identifies scope and does not freeze results across requests.
+
+> **Spend.** A period ending at the start of the window is excluded. A point record at the start counts. When the window cuts through a spend period, spend, impressions and clicks are unavailable. No prorating is assumed. `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). Any missing USD price or failed read leaves `spend_usd`, `roas`, `cpm` and `cpc` null.
 
 > The overview counts distinct credited conversions separately from credit rows. A run pin with no matching active credit yields `no_matching_run`. Revenue requires USD pricing. A run can split weight across several campaigns. The weight check includes all of them and uses an absolute tolerance of 0.001. Population requests accept the same `attribution_model`, `attribution_run_id` and `tz` filters. Converted population reads with a model or run filter require a matching credit.
 >
@@ -150,7 +153,7 @@ economics, and data quality indicators.
 
 **Errors:**
 - `404` — campaign not found or belongs to another tenant
-- `422` — invalid time range (start > end)
+- `400` — invalid time zone or reporting interval
 
 ---
 

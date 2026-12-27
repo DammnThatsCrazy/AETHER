@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:4cb30852e7ec9631fa245841a4c40a555caf411bfc9ff85556e576ced074d4eb"
   "services/api/ingestion/": "sha256:b041608f3b7bd3db0ae890e68f84726b219e71adcdfb5df3f68468f1c3e14a4c"
   "services/api/intelligence/": "sha256:e86258e5b6c0eb84c80f734b24a191d7fb7312bcf76b032d0e0ce97ee30471c6"
-  "services/api/journeys/": "sha256:85ba5b5e8cab9ee43855114935d2e8b4e451305d85e9be0bbee391999cd54568"
+  "services/api/journeys/": "sha256:22376a1e1963fc15789568f24f32ea8639adb4e2c8006f750f0b1b6da4e4ef6d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9553a1e11c8c75d32883fef40798f0b10ea37b60013eb32e52fd361625224a58"
@@ -4357,7 +4357,7 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 | GET | `/v1/campaigns/{id}` | Get canonical registry campaign details |
 | PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
 | DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it) |
-| GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution for a campaign, with optional active run pin, reporting context, allocation check and explicit read state |
+| GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution with optional active run pin, date bounds in `tz`, requested and contributing runs, allocation check and explicit read state |
 | GET | `/v1/campaigns/{id}/attribution/conversions` | Conversions credited to the campaign, cursor-paged by `(occurred_at, conversion_id)`; cursor bound to campaign, model, window and data snapshot (403 `ATTRIBUTION_CURSOR_DENIED`, 409 `ATTRIBUTION_CURSOR_STALE`) |
 | GET | `/v1/campaigns/{id}/attribution/conversions/{conversion_id}` | Explain one conversion: every credit on its active run, this campaign's share, the unattributed weight, agent proof and gaps; 404 `not_attributed_to_campaign` |
 | GET | `/v1/campaigns/{id}/attribution/coverage` | Spend, ROAS, conversion and proof coverage using Campaign 360's spend-completeness rules; ROAS is withheld, never zero, when spend is incomplete or models disagree |
