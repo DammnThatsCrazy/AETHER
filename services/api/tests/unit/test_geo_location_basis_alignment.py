@@ -199,3 +199,34 @@ def test_cluster_perspective_filter(monkeypatch):
     with pytest.raises(BadRequestError):
         asyncio.run(cluster_routes.get_cluster_geography(
             "c1", request=None, tenant_id="t1", role=None, perspective="home", graph=None))
+
+
+def test_geo_evidence_separates_execution_and_travel_and_suppresses_small_cells():
+    from graph.geo.location_summary import place_summary
+
+    rows = _summary_rows()
+    for i in range(12):
+        for country, role, hour in [("CA", "agent_execution_region", 1), ("US", "observed_presence", 1),
+                                    ("FR", "observed_presence", 2), ("UK", "observed_presence", 3),
+                                    ("DE", "observed_presence", 3)]:
+            rows.append({**_fact(f"s{i}", country, role, f"2026-11-01T0{hour}:00:00Z"),
+                         "jurisdiction": {"jurisdiction_id": "j1"}, "lifecycle_state": "active"})
+    rows.append({**_fact("small", "AU", "agent_execution_region"), "lifecycle_state": "active"})
+    out = asyncio.run(place_summary("t1", store=_Store(rows), policies=_Policies(), basis="observed_in_window"))
+    evidence = out["association_evidence"]
+    assert evidence["jurisdictions"] == [{"jurisdiction_id": "j1", "subjects": 12}]
+    assert evidence["simultaneous_role_conflicts"] == 12
+    assert evidence["observed_presence_transitions"] == [
+        {"from": "geo:country:US", "to": "geo:country:FR", "subjects": 12}]
+    assert [r["country"] for r in evidence["infrastructure"]] == ["geo:country:CA", "geo:country:DE"]
+    assert out["regional_baseline"]["shares"]["geo:country:DE"] == 12 / 13
+
+
+def test_hierarchy_uses_explicit_parent_only():
+    from graph.geo.location_summary import _child_key, _region_chain
+
+    region = {"country_code": "CA", "region_type": "city", "region_id": "geo:city:a",
+              "parent_region_id": "geo:admin_subregion:b"}
+    chain = _region_chain(region)
+    assert chain["continent"] is None and chain["metro"] is None
+    assert _child_key(chain, "admin_subregion", region["parent_region_id"]) == ("geo:city:a", "city")

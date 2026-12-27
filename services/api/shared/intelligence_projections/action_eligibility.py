@@ -139,3 +139,40 @@ def evaluate_action_eligibility(
         "frameState": _field(frame, "state"),
         "evaluatedAgainst": _field(frame, "generatedAt"),
     }
+
+
+def comparable_spend_currency(frame: Any) -> Optional[str]:
+    """Accept only a complete Campaign360 join, with priced gross and net revenue."""
+    from decimal import Decimal, InvalidOperation
+
+    if (_field(frame, "surfaceId") != "campaign360"
+            or _field(_field(frame, "policyDisposition"), "state") != "allowed"):
+        return None
+    slots = [slot for slot in _field(frame, "slots") or [] if _field(slot, "id") == "performance"]
+    if len(slots) != 1 or slot_use(slots[0]) != "use" or _field(slots[0], "state") != "available":
+        return None
+    sections = _field(_field(slots[0], "content"), "sections") or []
+    joined = [s.get("content") for s in sections if isinstance(s, dict)
+              and s.get("projectionId") == "campaign360" and s.get("sectionId") == "performance"
+              and s.get("state") == "available"]
+    if len(joined) != 1 or not isinstance(joined[0], dict):
+        return None
+    try:
+        result = joined[0]
+        spend, outcome = result["spendObservations"], result["attributedOutcome"]
+        if (result["state"] != "available" or spend["complete"] is not True
+                or outcome["state"] != "available" or not 0 < outcome["conversionCount"] <= outcome["creditCount"]):
+            return None
+        totals = spend["totalsByCurrency"]
+        (currency,) = totals.keys()
+        cost = Decimal(str(totals[currency]))
+        if not cost.is_finite() or cost <= 0:
+            return None
+        for field in ("grossRevenue", "netRevenue"):
+            revenue = outcome[field]
+            if (revenue["state"] != "available" or set(revenue["byCurrency"]) != {currency}
+                    or not Decimal(str(revenue["byCurrency"][currency])).is_finite()):
+                return None
+        return currency
+    except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
+        return None

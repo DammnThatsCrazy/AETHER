@@ -3,20 +3,73 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from shared.temporal.instant import coerce_utc_lenient, parse_instant_strict
 
 
 def _parse_dt(value: str | None) -> datetime | None:
-    if not value:
+    return coerce_utc_lenient(value)
+
+
+def _sum(values: list[float | int | None]) -> float | None:
+    if not values or None in values:
         return None
+    total = sum(Decimal(str(v)) for v in values)
+    return float(round(total, 2)) if total.is_finite() else None
+
+
+def _amount(rows: list[dict], *, expected: bool = False) -> float | None:
+    currencies = {(row.get("recommended_action") or {}).get("currency") if expected else row.get("currency")
+                  for row in rows}
+    if len(currencies) != 1:
+        return None
+    return _sum([row.get("expected_value" if expected else "value") for row in rows])
+
+
+def _compare_claim(rec: dict, decisions: list, actions: list, outcomes: list) -> dict:
+    """Align a single priced observation with the actual accepted recommendation."""
+    unknown = {"state": "unknown", "causal": False, "difference": None}
+    if len(outcomes) != 1:
+        return {**unknown, "reason": "single_observation_required"}
+    outcome = outcomes[0]
+    linked = [a for a in actions if a.get("action_id") and a["action_id"] == outcome.get("action_id")]
+    if len(linked) != 1 or linked[0].get("status") != "executed":
+        return {**unknown, "reason": "execution_unverified"}
+    action = linked[0]
+    matches = [d for d in decisions if d.get("decision_id") and d["decision_id"] == action.get("decision_id")]
+    if len(matches) != 1 or matches[0].get("decision_status") != "approved":
+        return {**unknown, "reason": "approval_unverified"}
+    decision = matches[0]
+    candidate = rec.get("recommended_action") or {}
+    selected = decision.get("selected_action") or {}
+    tenant = rec.get("tenant_id")
+    subject = (rec.get("entity_id"), rec.get("population_id"))
+    if (not tenant or any(r.get("tenant_id") != tenant for r in (decision, action, outcome))
+            or not any(subject) or subject != (outcome.get("entity_id"), outcome.get("population_id"))
+            or not candidate.get("action_key") or selected.get("action_key") != candidate["action_key"]
+            or action.get("recommendation_id") not in (None, rec.get("recommendation_id"))
+            or not candidate.get("action_type") or candidate["action_type"] != action.get("action_type")
+            or not outcome.get("outcome_type") or outcome["outcome_type"] != rec.get("recommendation_type")):
+        return {**unknown, "reason": "scope_mismatch"}
+    currency = candidate.get("currency")
+    if not currency or currency != outcome.get("currency") or selected.get("currency") != currency:
+        return {**unknown, "reason": "currency_unverified"}
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
-def _sum(values: list[float | int | None]) -> float:
-    return round(sum(float(v or 0.0) for v in values), 2)
+        window = outcome["observed_window"]
+        if not (parse_instant_strict(rec["computed_at"]) <= parse_instant_strict(decision["created_at"])
+                <= parse_instant_strict(action["created_at"]) <= parse_instant_strict(window["start"])
+                < parse_instant_strict(window["end"]) <= parse_instant_strict(outcome["computed_at"])):
+            return {**unknown, "reason": "window_mismatch"}
+        expected, observed = Decimal(str(rec["expected_value"])), Decimal(str(outcome["value"]))
+        if not expected.is_finite() or not observed.is_finite():
+            return {**unknown, "reason": "value_missing"}
+    except (ValueError, TypeError, KeyError, InvalidOperation):
+        return {**unknown, "reason": "invalid_or_missing_evidence"}
+    return {"state": "observed", "causal": False, "currency": currency,
+            "difference": str(observed - expected), "action_id": action["action_id"],
+            "outcome_id": outcome.get("outcome_id")}
 
 
 class OutcomeLedgerAggregator:
@@ -24,6 +77,15 @@ class OutcomeLedgerAggregator:
         self.stale_after = timedelta(days=stale_after_days)
 
     def build(self, recommendations: list[dict[str, Any]], decisions: list[dict[str, Any]], actions: list[dict[str, Any]], outcomes: list[dict[str, Any]], feedback: list[dict[str, Any]] | None = None, playbooks: list[dict[str, Any]] | None = None, runs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        tenants = {r.get("tenant_id") for r in recommendations}
+        if len(tenants) > 1:
+            raise ValueError("a ledger must belong to a single tenant")
+        if tenants:
+            tenant = next(iter(tenants))
+            def scoped(rows):
+                return [r for r in rows if r.get("tenant_id") in (None, tenant)]
+            decisions, actions, outcomes = scoped(decisions), scoped(actions), scoped(outcomes)
+            feedback, playbooks, runs = scoped(feedback or []), scoped(playbooks or []), scoped(runs or [])
         feedback = feedback or []
         playbooks = playbooks or []
         runs = runs or []
@@ -65,7 +127,8 @@ class OutcomeLedgerAggregator:
                 "entity_id": rec.get("entity_id"),
                 "recommendation_type": rec.get("recommendation_type"),
                 "expected_value": rec.get("expected_value"),
-                "observed_value": _sum([o.get("value") for o in rec_outcomes]),
+                "observed_value": _amount(rec_outcomes),
+                "claim_comparison": _compare_claim(rec, rec_decisions, rec_actions, rec_outcomes),
                 "decision_count": len(rec_decisions),
                 "action_count": len(rec_actions),
                 "outcome_count": len(rec_outcomes),
@@ -79,12 +142,12 @@ class OutcomeLedgerAggregator:
             "decisions_recorded": len(decisions),
             "actions_logged": len(actions),
             "outcomes_observed": len(outcomes),
-            "success_rate": round(len(success) / len(outcomes), 4) if outcomes else 0.0,
-            "failure_rate": round(len(failure) / len(outcomes), 4) if outcomes else 0.0,
-            "neutral_rate": round(len(neutral) / len(outcomes), 4) if outcomes else 0.0,
-            "expected_value": _sum([r.get("expected_value") for r in recommendations]),
-            "observed_value": _sum([o.get("value") for o in outcomes]),
-            "outcome_capture_rate": round(len({o.get("recommendation_id") for o in outcomes}) / len(recommendations), 4) if recommendations else 0.0,
+            "success_rate": round(len(success) / len(outcomes), 4) if outcomes else None,
+            "failure_rate": round(len(failure) / len(outcomes), 4) if outcomes else None,
+            "neutral_rate": round(len(neutral) / len(outcomes), 4) if outcomes else None,
+            "expected_value": _amount(recommendations, expected=True),
+            "observed_value": _amount(outcomes),
+            "outcome_capture_rate": round(len({o.get("recommendation_id") for o in outcomes}) / len(recommendations), 4) if recommendations else None,
             "stale_loops": len(stale_loops),
             "incomplete_loops": len(incomplete_loops),
             "failed_loops": len(failed_loops),
@@ -104,17 +167,15 @@ class OutcomeLedgerAggregator:
 
     def group_by(self, recommendations: list[dict[str, Any]], outcomes: list[dict[str, Any]], field: str) -> list[dict[str, Any]]:
         rec_by_id = {r.get("recommendation_id") or r.get("id"): r for r in recommendations}
-        groups: dict[str, dict[str, Any]] = defaultdict(lambda: {"recommendations": 0, "expected_value": 0.0, "observed_value": 0.0, "outcomes": 0})
+        expected, observed = defaultdict(list), defaultdict(list)
         for rec in recommendations:
-            key = str(rec.get(field) or "unknown")
-            groups[key]["recommendations"] += 1
-            groups[key]["expected_value"] += float(rec.get("expected_value") or 0.0)
+            expected[str(rec.get(field) or "unknown")].append(rec)
         for outcome in outcomes:
             rec = rec_by_id.get(outcome.get("recommendation_id"), {})
-            key = str(rec.get(field) or outcome.get(field) or "unknown")
-            groups[key]["outcomes"] += 1
-            groups[key]["observed_value"] += float(outcome.get("value") or 0.0)
-        return [{"key": key, **{k: round(v, 2) if isinstance(v, float) else v for k, v in value.items()}} for key, value in sorted(groups.items())]
+            observed[str(rec.get(field) or outcome.get(field) or "unknown")].append(outcome)
+        return [{"key": key, "recommendations": len(expected[key]), "outcomes": len(observed[key]),
+                 "expected_value": _amount(expected[key], expected=True), "observed_value": _amount(observed[key])}
+                for key in sorted(expected.keys() | observed.keys())]
 
     def group_by_playbook(self, recommendations: list[dict[str, Any]], outcomes: list[dict[str, Any]], playbooks: list[dict[str, Any]], runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rec_ids_by_run = {rid for run in runs for rid in run.get("recommendation_ids", [])}
@@ -130,8 +191,8 @@ class OutcomeLedgerAggregator:
                 "playbook_name": playbook.get("name", "unknown"),
                 "run_id": run.get("run_id"),
                 "recommendations": len(run_recs),
-                "expected_value": _sum([r.get("expected_value") for r in run_recs]),
-                "observed_value": _sum([o.get("value") for o in run_outcomes]),
+                "expected_value": _amount(run_recs, expected=True),
+                "observed_value": _amount(run_outcomes),
                 "stale": bool(run.get("status") in {"queued", "running"} and (_parse_dt(run.get("started_at")) or datetime.now(timezone.utc)) < datetime.now(timezone.utc) - self.stale_after),
             })
         if not result and rec_ids_by_run:

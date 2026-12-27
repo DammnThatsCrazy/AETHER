@@ -47,18 +47,18 @@ from graph.geo.location_policy import (
 )
 from shared.common.common import utc_now
 
-LEVELS = ("global", "country", "admin_region", "metro", "city")
+LEVELS = ("global", "continent", "subregion", "country", "admin_region", "admin_subregion", "metro", "city")
 # A metro area is its own level: it is never a city. A metro bucket holds only
 # associations recorded at metro precision; cities are not rolled up into
 # metros because no city-to-metro membership is recorded.
-_LEVEL_ALIASES = {"state": "admin_region", "region": "admin_region", "metro_area": "metro"}
+_LEVEL_ALIASES = {"county": "admin_subregion", "state": "admin_region", "region": "admin_region", "metro_area": "metro"}
 BASES = ("current", "observed_in_window")
 
 
 def normalize_level(level: Optional[str], geo_id: Optional[str] = None) -> str:
     value = _LEVEL_ALIASES.get(level or "global", level or "global")
     if value not in LEVELS:
-        raise ValueError("level must be one of global, country, state, metro, city")
+        raise ValueError("level must be one of " + ", ".join(LEVELS))
     if value == "metro" and (geo_id or "").startswith("geo:city:"):
         return "city"  # a city id reached through an older metro drill link
     return value
@@ -86,55 +86,85 @@ def _seen_at(row: dict) -> Optional[datetime]:
 
 
 def _region_chain(region: dict) -> dict[str, Optional[str]]:
-    """country / admin_region / city ids a stored region sits under."""
-    rid = region.get("region_id") or ""
-    rtype = region.get("region_type")
+    """Keep only evidenced levels. A city need not have a known metro."""
+    rid = region.get("region_id")
+    kind = region.get("region_type")
+    level = _LEVEL_ALIASES.get(kind, kind)
+    chain: dict[str, Optional[str]] = dict.fromkeys(LEVELS[1:])
+    if level in chain:
+        chain[level] = rid
     country = region.get("country_code")
-    parent = region.get("parent_region_id")
-    chain: dict[str, Optional[str]] = {
-        "country": f"geo:country:{country}" if country else None,
-        "admin_region": None,
-        "metro": None,
-        "city": None,
-    }
-    if rtype == "admin_region":
-        chain["admin_region"] = rid
-    elif rtype in ("city", "metro_area"):
-        chain["city" if rtype == "city" else "metro"] = rid
-        if parent and parent.startswith("geo:admin_region:"):
-            chain["admin_region"] = parent
-        elif parent and parent.startswith("geo:metro"):
-            chain["metro"] = parent
+    if country and level in LEVELS[3:]:
+        chain["country"] = f"geo:country:{country}"
+    parent = region.get("parent_region_id") or ""
+    parts = parent.split(":", 2)
+    if len(parts) == 3 and parts[0] == "geo" and parts[2] and level in chain:
+        ancestor = _LEVEL_ALIASES.get(parts[1], parts[1])
+        if ancestor in chain and LEVELS.index(ancestor) < LEVELS.index(level) and not chain[ancestor]:
+            chain[ancestor] = parent
     return chain
 
 
 def _in_scope(chain: dict, level: str, geo_id: Optional[str]) -> bool:
-    if level == "global":
-        return True
-    return chain.get(level) == geo_id
+    return level == "global" or bool(geo_id and chain.get(level) == geo_id)
 
 
 def _child_key(chain: dict, level: str, geo_id: Optional[str]) -> Optional[tuple[str, str]]:
-    """The child bucket a record falls in below ``level``, with that child's level."""
-    if level == "global":
-        return (chain["country"], "country") if chain["country"] else None
-    if level == "country":
-        if chain["country"] != geo_id:
-            return None
-        if chain["admin_region"]:
-            return chain["admin_region"], "admin_region"
-        if chain["metro"]:
-            return chain["metro"], "metro"
-        return (chain["city"], "city") if chain["city"] else None
-    if level == "admin_region":
-        if chain["admin_region"] != geo_id:
-            return None
-        if chain["metro"]:
-            return chain["metro"], "metro"
-        return (chain["city"], "city") if chain["city"] else None
-    if level == "metro":
-        return (chain["city"], "city") if chain["metro"] == geo_id and chain["city"] else None
+    if not _in_scope(chain, level, geo_id):
+        return None
+    # Preserve the default country view. Broader levels have their own drill paths.
+    if level == "global" and chain["country"]:
+        return chain["country"], "country"
+    for child in LEVELS[LEVELS.index(level) + 1:]:
+        if chain.get(child):
+            return chain[child], child
     return None
+
+
+def _associations(rows: list[dict], k: int, historical: bool) -> dict:
+    """Count recorded associations only. Never treat network egress as movement."""
+    jurisdictions, infrastructure, transitions = defaultdict(set), defaultdict(set), defaultdict(set)
+    observations = defaultdict(lambda: defaultdict(set))
+    for row in rows:
+        subject = (row.get("subject_type") or "entity", row["subject_id"])
+        role = row.get("role")
+        jurisdiction = (row.get("jurisdiction") or {}).get("jurisdiction_id")
+        if jurisdiction:
+            jurisdictions[jurisdiction].add(subject)
+        country = _region_chain(row["region"])["country"]
+        if not country:
+            continue
+        if role in {"agent_execution_region", "network_egress"}:
+            infrastructure[role, country].add(subject)
+        instant = coerce_utc_lenient(row.get("observed_at"))
+        if role and instant:
+            observations[subject, role][instant].add(country)
+
+    conflicts = set()
+    for (subject, role), times in observations.items():
+        previous = None
+        for _, countries in sorted(times.items()):
+            if len(countries) > 1:
+                conflicts.add(subject)
+                previous = None
+                continue
+            current = next(iter(countries))
+            if historical and role == "observed_presence" and previous and previous != current:
+                transitions[previous, current].add(subject)
+            previous = current
+
+    return {
+        "jurisdictions": [{"jurisdiction_id": key, "subjects": len(group)}
+                          for key, group in sorted(jurisdictions.items()) if len(group) >= k],
+        "infrastructure": [{"role": role, "country": country, "subjects": len(group)}
+                           for (role, country), group in sorted(infrastructure.items()) if len(group) >= k],
+        "simultaneous_role_conflicts": len(conflicts) if len(conflicts) >= k else "suppressed",
+        "observed_presence_transitions": [
+            {"from": origin, "to": destination, "subjects": len(group)}
+            for (origin, destination), group in sorted(transitions.items()) if len(group) >= k
+        ] if historical else None,
+        "suppression_applied": True,
+    }
 
 
 async def _active_rows(store: LocationFactRepository, tenant_id: str, role: Optional[str],
@@ -235,6 +265,7 @@ async def place_summary(
     child_levels: dict[str, str] = {}
     names: dict[str, str] = {}
     scope_subjects: set[str] = set()
+    scoped_rows = []
     roles: set[str] = set()
     perspective_members: dict[str, set[str]] = defaultdict(set)
     for row in rows:
@@ -245,6 +276,7 @@ async def place_summary(
         chain = _region_chain(region)
         if not _in_scope(chain, level, geo_id):
             continue
+        scoped_rows.append(row)
         scope_subjects.add(subject)
         roles.add(str(row.get("role") or ""))
         perspective_members[ROLE_PERSPECTIVE.get(str(row.get("role") or ""), "unknown")].add(subject)
@@ -311,6 +343,11 @@ async def place_summary(
             "anomaly_flags": "not_evaluated_for_places",
         },
         "children": children,
+        "association_evidence": _associations(scoped_rows, k, basis == "observed_in_window") if not truncated else None,
+        "regional_baseline": {
+            "measure": "share_of_distinct_subjects_in_scope",
+            "shares": {child["geo_id"]: child["entity_count"] / len(scope_subjects) for child in children},
+        } if not truncated and len(scope_subjects) >= k else None,
         "suppression": {"k": k, "suppressed_buckets": suppressed,
                         "rule": "role floor, rising with tenant size, tenant may raise"},
         "truncated": truncated,

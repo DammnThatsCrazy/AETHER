@@ -39,6 +39,7 @@ from shared.intelligence_projections.frame_runtime import (  # noqa: E402
 from shared.intelligence_projections.routes import (  # noqa: E402
     Experience360FrameBody,
     post_experience360_frame,
+    _explain_frame,
 )
 from shared.intelligence_projections.generated_registry import (  # noqa: E402
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
@@ -205,7 +206,6 @@ async def test_every_product_surface_and_subject_runs_only_its_declared_provider
             }
             assert actual_calls == _expected_projection_sections(surface, subject_kind)
             assert all(call_kind == subject_kind for _, call_kind, _ in runtime.calls)
-
             expected_slots = {
                 slot["id"]: slot
                 for slot in surface["domainSlots"]
@@ -323,6 +323,10 @@ async def test_mounted_frame_route_enforces_tenant_policy_and_composes_every_sur
                 for projection_id, _kind, section_ids in runtime.calls
             } == _expected_projection_sections(surface, subject_kind)
             assert all(call_kind == subject_kind for _, call_kind, _ in runtime.calls)
+            explanation = await post_experience360_frame(body, request, explain=True)
+            assert explanation["tenantId"] == TENANT_ID and explanation["scope"]["surfaceId"] == surface_id
+            assert [s["id"] for s in explanation["slots"]] == [s["id"] for s in response["slots"]]
+            assert all("content" not in slot and "use" in slot for slot in explanation["slots"])
 
     assert checked_cases > len(PRODUCT_360_SURFACE_DEFINITIONS)
 
@@ -375,6 +379,9 @@ async def test_a_denied_caller_reads_nothing_on_any_surface_and_learns_nothing_f
     assert runtime.calls == [] and events == [("policy", surface_id, subject_kind)]        # refused before anything was read
     assert "hidden-principal" not in frame.model_dump_json() and '"count":7' not in frame.model_dump_json()
     assert not [slot.id for slot in frame.slots if slot.content or slot.evidenceRefs]
+    explanation = _explain_frame(frame, Experience360FrameBody(surfaceId=surface_id, subject=frame.subject))
+    assert all(s["use"] == "do_not_use" and "evidence" not in s and "sources" not in s
+               for s in explanation["slots"])
 
 
 @pytest.mark.asyncio

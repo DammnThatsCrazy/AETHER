@@ -135,11 +135,48 @@ def _assert_surface_bindings_are_declared(surface_id: str) -> None:
 async def post_experience360_frame(
     body: Experience360FrameBody,
     request: Request,
+    explain: bool = False,
 ) -> dict[str, Any]:
     """Build any catalogued 360 surface for the authenticated tenant."""
 
     frame = await _compose_governed_frame(body, request)
+    if explain:
+        return _explain_frame(frame, body)
     return frame.model_dump(mode="json", exclude_none=True)
+
+
+def _explain_frame(frame: Any, body: Experience360FrameBody) -> dict[str, Any]:
+    from shared.intelligence_projections.action_eligibility import slot_use
+
+    scope = body.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"authorizationContextRef"})
+    slots = []
+    for slot in frame.slots:
+        allowed = (frame.policyDisposition.state == "allowed" and slot.policyDisposition.state == "allowed"
+                   and slot.state != "suppressed")
+        detail = {
+            "id": slot.id, "state": slot.state, "policy": slot.policyDisposition.state,
+            "use": slot_use(slot) if allowed else "do_not_use",
+            "reasons": slot.reasonCodes if allowed else ["policy_suppressed"],
+        }
+        if allowed:
+            detail.update({
+                "quality": slot.quality.state if slot.quality else "unknown",
+                "freshness": slot.freshness.state if slot.freshness else "unknown",
+                "limitations": slot.limitations,
+                "sources": [{"projectionId": p.projectionId, "sectionId": p.sectionId} for p in slot.provenance],
+            })
+            if body.includeEvidence:
+                detail["claims"] = [
+                    {"id": claim.id, "kind": claim.kind, "state": claim.claimState or "unclassified",
+                     "confidence": claim.confidence, "evidenceIds": [r.id for r in claim.evidenceRefs]}
+                    for claim in slot.claims
+                ]
+                detail["evidence"] = [ref.model_dump(mode="json", by_alias=True, exclude_none=True)
+                                      for ref in slot.evidenceRefs]
+        slots.append(detail)
+    return {"version": "1", "scope": scope, "tenantId": frame.tenantId,
+            "generatedAt": frame.generatedAt, "catalogVersion": frame.surfaceCatalogVersion,
+            "state": frame.state, "slots": slots}
 
 
 class Experience360ActionActor(BaseModel):
@@ -226,10 +263,41 @@ async def post_experience360_frame_eligibility(
             actor=ActionActor(kind=actor.kind, entity_id=actor.entityId, principal_entity_id=actor.principalEntityId),
         )
         requirements["evaluated"] = True
+    if body.action == "adjust_spend" and requirements["met"]:
+        comparison = await _spend_comparison(body, request, frame)
+        requirements["requirements"].append(comparison)
+        if not comparison["met"]:
+            requirements["met"] = False
+            requirements["unmet"].append(comparison["requirement"])
     decision["requirements"] = requirements
     if consequential and not requirements["met"]:
         decision["eligible"] = False
     return decision
+
+
+async def _spend_comparison(body: Experience360EligibilityBody, request: Request, frame: Any) -> dict:
+    """Compare adjacent equal-duration windows through the same governed reader."""
+    from shared.intelligence_projections.action_eligibility import comparable_spend_currency
+    from shared.temporal.instant import parse_instant_strict
+
+    check = {"requirement": "comparable_priced_attribution", "met": False}
+    window = body.timeRange
+    if body.asOf or not window or not window.from_ or not window.to or body.subject.kind != "campaign":
+        return {**check, "reason": "bounded_campaign_window_required"}
+    currency = comparable_spend_currency(frame)
+    if not currency:
+        return {**check, "reason": "priced_revenue_or_attribution_coverage_incomplete"}
+    try:
+        start, end = parse_instant_strict(window.from_), parse_instant_strict(window.to)
+        if start >= end or end > datetime.now(timezone.utc):
+            return {**check, "reason": "incomplete_window"}
+        previous = window.model_copy(update={"from_": (start - (end - start)).isoformat(), "to": start.isoformat()})
+    except (ValueError, OverflowError):
+        return {**check, "reason": "invalid_window"}
+    prior = await _compose_governed_frame(body.model_copy(update={"timeRange": previous}), request)
+    if comparable_spend_currency(prior) != currency:
+        return {**check, "reason": "prior_period_incomplete_or_different_currency"}
+    return {**check, "met": True, "currency": currency, "comparisonWindow": previous.model_dump(by_alias=True)}
 
 
 async def _compose_governed_frame(body: Experience360FrameBody, request: Request) -> Any:

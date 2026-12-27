@@ -23,9 +23,8 @@ Requirements:
                             against (``routine_profile``)
 =========================  =================================================
 
-Quiet hours for outreach are not checked here: no per-person quiet-hours
-preference exists yet (operator notification quiet hours are a separate,
-tenant setting).
+Outreach evaluates the person's quiet hours in the resolved timezone.
+The operator's notification settings are independent.
 
 Unknown actions have no preset: only their data is judged.
 """
@@ -105,6 +104,25 @@ def _delegation_covers(row: dict, *, action: str, resource: str, principal: str,
     return not resources or any(DelegationEngine._resource_matches(p, resource) for p in resources)
 
 
+def outside_quiet_hours(preference: Any, zone: str, at: datetime) -> bool:
+    """Half-open local wall times, including overnight ranges and DST folds."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    if preference is None:
+        return True
+    if not isinstance(preference, dict):
+        return False
+    try:
+        start, end = (time.fromisoformat(preference[key]) for key in ("start", "end"))
+        if start.tzinfo or end.tzinfo or start == end:
+            return False
+        local = at.astimezone(ZoneInfo(zone)).time()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return not (start <= local < end if start < end else local >= start or local < end)
+
+
 async def _check(
     requirement: str, *, tenant_id: str, subject_id: str, action: str,
     actor: ActionActor, providers: RequirementProviders, now: datetime,
@@ -117,6 +135,9 @@ async def _check(
                 return {**out, "met": False, "reason": "timezone_resolution_unavailable"}
             resolution = await providers.timezone(tenant_id, subject_id)
             state = resolution.get("state")
+            if state == "known" and action == "schedule_outreach" and not outside_quiet_hours(
+                    resolution.get("quiet_hours"), resolution.get("zone"), now):
+                return {**out, "met": False, "reason": "subject_quiet_hours"}
             return {**out, "met": state == "known", "reason": None if state == "known" else f"timezone_{state}",
                     "zone": resolution.get("zone")}
         if requirement.startswith("consent:"):
@@ -255,7 +276,17 @@ def default_providers() -> RequirementProviders:
     async def _timezone(tenant_id: str, subject_id: str) -> dict:
         from identity.profile.subject_timezone import resolve_subject_timezone
 
-        return await resolve_subject_timezone(tenant_id, subject_id)
+        from repositories.repos import EntityRepository
+
+        resolution = await resolve_subject_timezone(tenant_id, subject_id)
+        if resolution.get("state") != "known":
+            return resolution
+        rows, truncated = await EntityRepository().find_many_for_tenant_entity_ids(tenant_id, [subject_id])
+        if truncated or len(rows) != 1 or rows[0].get("entity_type") != "human" or (
+            rows[0].get("tenant_id"), rows[0].get("entity_id")
+        ) != (tenant_id, subject_id):
+            return {"state": "preference_unavailable"}
+        return {**resolution, "quiet_hours": (rows[0].get("metadata") or {}).get("quiet_hours")}
 
     async def _consent(tenant_id: str, subject_id: str, purpose: str) -> dict:
         from identity.identity.profile_identity import resolved_sdk_user_ids
