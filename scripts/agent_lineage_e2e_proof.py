@@ -34,6 +34,9 @@ Usage:
       --agents 250000 [--readers 16] [--output docs/product/productization/agent-lineage-e2e-proof.json]
 
 The database must be empty and migrated (``alembic upgrade head``).
+The local proof defaults to shared process memory for checkpoint objects.
+Use E2E_S3_ENDPOINT for an S3-compatible store, or select OBJECT_BACKEND
+explicitly. A full replay on restart fails the local proof.
 """
 from __future__ import annotations
 
@@ -69,8 +72,10 @@ os.environ.setdefault("INGESTION_V2_ENABLED", "true")
 # in the object store, as the staging lineage plane runs.
 os.environ.setdefault("AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED", "true")
 os.environ.setdefault("STORAGE_EXTERNALIZATION_ENABLED", "true")
-# Checkpoints go to S3. Point E2E_S3_ENDPOINT at LocalStack (or any S3 API) to keep
-# them across the proof's restart; the bucket is created if missing.
+# Keep a local proof self-contained unless the caller configured a backend.
+# Application defaults outside this proof remain unchanged.
+if DSN:
+    os.environ.setdefault("OBJECT_BACKEND", "s3" if os.environ.get("E2E_S3_ENDPOINT") else "memory")
 if os.environ.get("E2E_S3_ENDPOINT"):
     os.environ.setdefault("AWS_ENDPOINT_URL", os.environ["E2E_S3_ENDPOINT"])
     os.environ.setdefault("AWS_ACCESS_KEY_ID", "test")
@@ -190,7 +195,7 @@ def _sdk_event(f: dict[str, Any]) -> dict[str, Any]:
 # ── setup ───────────────────────────────────────────────────────────────────
 
 def _ensure_bucket() -> None:
-    if not os.environ.get("E2E_S3_ENDPOINT"):
+    if os.environ.get("OBJECT_BACKEND") != "s3" or not os.environ.get("E2E_S3_ENDPOINT"):
         return
     import boto3
 
@@ -464,7 +469,7 @@ async def _run(app: Any, agents: int, readers: int) -> dict[str, Any]:
         set_service(restarted)
         start = time.perf_counter()
         restore = await restarted.reconcile(TENANT)
-        report["restart"] = {"mode": restore["mode"], "seconds": round(time.perf_counter() - start, 2),
+        report["restart"] = {"object_backend": os.environ["OBJECT_BACKEND"], "mode": restore["mode"], "seconds": round(time.perf_counter() - start, 2),
                              "facts_applied": restore["facts_applied"]}
 
         stop = asyncio.Event()
@@ -789,6 +794,12 @@ def render_ledger(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _restored_without_replay(report: dict[str, Any]) -> bool:
+    restart = report.get("restart") or {}
+    return (report.get("reconcile_full", {}).get("checkpointed") is True
+            and restart.get("mode") == "restored" and restart.get("facts_applied") == 0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--agents", type=int, default=250_000)
@@ -816,6 +827,9 @@ def main() -> int:
     payload.setdefault("tiers", {})[str(args.agents)] = {k: v for k, v in report.items() if k != "trail_sample"}
     payload["trail_sample"] = {"agents": args.agents, "trail": report.get("trail_sample")}
     output.write_text(json.dumps(payload, indent=2, default=str) + "\n")
+    if not _restored_without_replay(report):
+        print("Checkpoint recovery failed. See restart and reconcile_full in the output.", file=sys.stderr)
+        return 1
     if output.resolve() == DEFAULT_OUTPUT.resolve():
         LEDGER.write_text(render_ledger(payload))
     print(json.dumps({k: v for k, v in report.items() if k != "trail_sample"}, indent=2, default=str))

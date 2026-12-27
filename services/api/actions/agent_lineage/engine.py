@@ -268,6 +268,7 @@ class LineageEngine:
         self._source_truncation: list[str] = []
         self._pass_disclosures: list[str] = []
         self._persisted_summaries: set[str] = set()
+        self._risk_summary_changed = False
         self._last_as_of: Optional[float] = None
         self._last_disclosures: tuple = ((), ())
         self._trail = RunTrail()
@@ -486,11 +487,16 @@ class LineageEngine:
 
     def set_adjudications(self, verdicts: dict[str, str]) -> None:
         """A person's verdicts per agent. The only source of confirmed malicious."""
-        self._adjudications = dict(verdicts)
+        if self._adjudications != verdicts:
+            self._risk_summary_changed = True
+            self._adjudications = dict(verdicts)
 
     def set_risky_resources(self, resources: Iterable[str]) -> None:
         """Wallets, tools and providers the risk plane flags. Input, never derived here."""
-        self._risky_resources = frozenset(resources)
+        current = frozenset(resources)
+        if current != self._risky_resources:
+            self._risk_summary_changed = True
+            self._risky_resources = current
 
     def set_pass_disclosures(self, reasons: Iterable[str]) -> None:
         """Reasons true of this pass only. Source truncation stays until a clean rebuild."""
@@ -800,6 +806,7 @@ class LineageEngine:
             self._cycle.pop(agent, None)
             self._cycle_cut.discard(agent)
             self._last_counts.pop(agent, None)
+            self._risky_ancestors.discard(agent)
             self._dirty.update(self._edge_children.get(agent, ()))
             self._dirty.update(self._principal_refs.get(agent, ()))
             for key in self._auth_by_grantor.get(agent, ()):
@@ -812,6 +819,9 @@ class LineageEngine:
             return self._resolve()
 
     def _resolve(self) -> ResolveResult:
+        # Include former roots too. Moving a child changes counts on both
+        # sides of the move, even when no facts changed at the old parent.
+        prior_roots = {self._res[a].root for a in self._dirty if a in self._res}
         removed = self._prune()
         dirty = set(self._dirty)
         for agent in dirty:
@@ -845,19 +855,26 @@ class LineageEngine:
             result.nodes_removed.append(agent)
         for agent in rebuilt:
             self._rebuild_rows(agent, as_of, result, changed)
-        counts = self._rollup(as_of, changed)
+        # A moving evidence clock can change every active window. Otherwise
+        # each connected tree is independent and cached sibling trees stand.
+        scope_roots = prior_roots | {self._res[a].root for a in rebuilt}
+        rollup_scope = None
+        if as_of == self._last_as_of and self._last_counts:
+            rollup_scope = self._closure(scope_roots)
+        counts = self._rollup(as_of, changed, rollup_scope)
         live_principals = {p for p, agents in self._principal_agents.items() if agents}
         # Only principals whose rows changed are re-summarized and re-clustered,
         # unless the evidence clock moved (activity windows shift for everyone) or
         # nothing was persisted yet. A pass with nothing new does no tenant-wide work.
         # Pass-level disclosures appear in every summary, so a change re-summarizes all.
         disclosures = (tuple(self._pass_disclosures), tuple(self._source_truncation))
-        if (as_of != self._last_as_of or not self._persisted_summaries
+        if (self._risk_summary_changed or as_of != self._last_as_of or not self._persisted_summaries
                 or disclosures != self._last_disclosures):
             scope = set(live_principals)
         else:
             scope = {principal for principal, _ in changed} | {p for p, _ in result.rows_removed}
             scope &= live_principals
+        self._risk_summary_changed = False
         self._last_as_of = as_of
         self._last_disclosures = disclosures
         clusters = self._clusters(changed, scope)
@@ -890,6 +907,7 @@ class LineageEngine:
             "rows": len(self._rows),
             "dirty": len(dirty),
             "affected": len(rebuilt),
+            "rollup_agents": len(counts),
             "rows_changed": len(changed),
             "runs": len(self._trail.runs),
             "runs_changed": len(result.runs_upserted),
@@ -1124,23 +1142,28 @@ class LineageEngine:
             return "unknown"
         return "active" if as_of - node.last <= self.config.active_window_seconds else "inactive"
 
-    def _rollup(self, as_of: Optional[float], changed: set[tuple[str, str]]) -> dict[str, dict[str, Any]]:
-        """Activity windows move with ``as_of``; descendant counts roll up leaf-first."""
-        iso_as_of = iso(as_of)
-        for key, row in self._rows.items():
-            node = self._nodes[key[1]]
-            state = self._active_state(node, row["relationship_status"], as_of)
-            if row["active_state"] != state:
-                row["active_state"] = state
-                changed.add(key)
-            row["last_reconciled_at"] = iso_as_of
+    def _rollup(self, as_of: Optional[float], changed: set[tuple[str, str]],
+                scope: Optional[set[str]] = None) -> dict[str, dict[str, Any]]:
+        """Activity windows move with the clock. Otherwise update entire affected trees."""
+        if scope is None:
+            iso_as_of = iso(as_of)
+            for key, row in self._rows.items():
+                node = self._nodes[key[1]]
+                state = self._active_state(node, row["relationship_status"], as_of)
+                if row["active_state"] != state:
+                    row["active_state"] = state
+                    changed.add(key)
+                row["last_reconciled_at"] = iso_as_of
+            self._risky_ancestors.clear()
+        else:
+            self._risky_ancestors.difference_update(scope)
 
+        agents = self._nodes.keys() if scope is None else scope
         counts: dict[str, dict[str, Any]] = {
             agent: {"direct": 0, "total": 0, "active": 0, "risk": None, "max_depth": 0}
-            for agent in self._nodes
+            for agent in agents
         }
-        order = sorted(self._nodes, key=lambda agent: -self._res[agent].depth)
-        self._risky_ancestors = set()
+        order = sorted(agents, key=lambda agent: -self._res[agent].depth)
         for agent in reversed(order):
             parent = self._res[agent].parent
             if parent is not None and (
