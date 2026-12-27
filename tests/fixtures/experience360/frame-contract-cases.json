@@ -4891,8 +4891,11 @@
             "state": "degraded"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "aliases",
             "policyDisposition": {
@@ -4902,11 +4905,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "confidence",
             "policyDisposition": {
@@ -4916,11 +4922,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "conflicts",
             "policyDisposition": {
@@ -4930,11 +4939,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "devices_sessions",
             "policyDisposition": {
@@ -4944,11 +4956,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "evidence_trace",
             "policyDisposition": {
@@ -4958,11 +4973,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "identifier_inventory",
             "policyDisposition": {
@@ -4972,11 +4990,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "match_evidence",
             "policyDisposition": {
@@ -4986,11 +5007,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "namespace_map",
             "policyDisposition": {
@@ -5000,11 +5024,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "policy_redactions",
             "policyDisposition": {
@@ -5014,7 +5041,7 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
             "freshness": {
@@ -5045,8 +5072,11 @@
             "state": "unknown"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "wallets",
             "policyDisposition": {
@@ -5056,17 +5086,17 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           }
         ],
-        "state": "missing",
+        "state": "partial",
         "subject": {
           "id": "identity360-agent",
           "kind": "agent"
         },
         "surfaceId": "identity360",
         "warnings": [
-          "identity360_authority_read_unavailable"
+          "identity360_direct_freshness_threshold_unknown"
         ]
       },
       "name": "server: identity360/agent",
@@ -5100,8 +5130,11 @@
             "state": "degraded"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "aliases",
             "policyDisposition": {
@@ -5111,11 +5144,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "confidence",
             "policyDisposition": {
@@ -5125,11 +5161,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "conflicts",
             "policyDisposition": {
@@ -5139,11 +5178,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "devices_sessions",
             "policyDisposition": {
@@ -5153,11 +5195,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "evidence_trace",
             "policyDisposition": {
@@ -5167,11 +5212,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "identifier_inventory",
             "policyDisposition": {
@@ -5181,11 +5229,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "match_evidence",
             "policyDisposition": {
@@ -5195,11 +5246,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "namespace_map",
             "policyDisposition": {
@@ -5209,11 +5263,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "policy_redactions",
             "policyDisposition": {
@@ -5223,7 +5280,7 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
             "freshness": {
@@ -5254,8 +5311,11 @@
             "state": "unknown"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "wallets",
             "policyDisposition": {
@@ -5265,17 +5325,17 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           }
         ],
-        "state": "missing",
+        "state": "partial",
         "subject": {
           "id": "identity360-entity",
           "kind": "entity"
         },
         "surfaceId": "identity360",
         "warnings": [
-          "identity360_authority_read_unavailable"
+          "identity360_direct_freshness_threshold_unknown"
         ]
       },
       "name": "server: identity360/entity",
@@ -5308,8 +5368,11 @@
             "state": "not_applicable"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "aliases",
             "policyDisposition": {
@@ -5319,11 +5382,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "confidence",
             "policyDisposition": {
@@ -5333,11 +5399,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "conflicts",
             "policyDisposition": {
@@ -5347,11 +5416,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "devices_sessions",
             "policyDisposition": {
@@ -5361,11 +5433,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "evidence_trace",
             "policyDisposition": {
@@ -5375,11 +5450,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "identifier_inventory",
             "policyDisposition": {
@@ -5389,11 +5467,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "match_evidence",
             "policyDisposition": {
@@ -5403,11 +5484,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "namespace_map",
             "policyDisposition": {
@@ -5417,11 +5501,14 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "policy_redactions",
             "policyDisposition": {
@@ -5431,7 +5518,7 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           },
           {
             "freshness": {
@@ -5462,8 +5549,11 @@
             "state": "not_applicable"
           },
           {
+            "content": {
+              "present": true
+            },
             "freshness": {
-              "state": "missing"
+              "state": "unknown"
             },
             "id": "wallets",
             "policyDisposition": {
@@ -5473,17 +5563,17 @@
               "state": "unknown"
             },
             "requirement": "required",
-            "state": "missing"
+            "state": "empty"
           }
         ],
-        "state": "missing",
+        "state": "partial",
         "subject": {
           "id": "identity360-source",
           "kind": "source"
         },
         "surfaceId": "identity360",
         "warnings": [
-          "identity360_authority_read_unavailable"
+          "identity360_direct_freshness_threshold_unknown"
         ]
       },
       "name": "server: identity360/source",

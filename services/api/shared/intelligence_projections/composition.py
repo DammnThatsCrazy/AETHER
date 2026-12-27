@@ -16,6 +16,7 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 from shared.intelligence_projections import generated_registry as _generated_registry
+from shared.measurement.context import projection_context
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope,
     Experience360ActorAttribution,
@@ -221,6 +222,10 @@ def compose_experience360_frame(
         )
 
     for result in normalized_results.values():
+        if (result._measurement_context_hash is not None
+                and result._measurement_context_hash != projection_context(request).context_hash()):
+            raise ProjectionError("projection measurement context does not match 360 frame",
+                                  projection_id=result.projectionId)
         if result.tenantId != request.tenantId:
             raise ProjectionError(
                 "projection result tenant does not match 360 frame tenant",

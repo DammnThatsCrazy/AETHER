@@ -36,6 +36,7 @@ def compute_projection_digest(
     dependency_state: list[dict],
     lens_ids: list[str] | None,
     temporal_mode: str | None,
+    measurement_context_hash: str | None = None,
 ) -> str:
     """The deterministic content digest for a projection result."""
     payload = {
@@ -49,6 +50,8 @@ def compute_projection_digest(
         "lensIds": lens_ids or [],
         "temporalMode": temporal_mode,
     }
+    if measurement_context_hash:
+        payload["measurementContextHash"] = measurement_context_hash
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
 

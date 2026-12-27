@@ -3634,3 +3634,21 @@ async def test_financial_contagion_unbounded_window_is_the_current_read() -> Non
 
     findings = next(section for section in result.sections if section.id == "findings")
     assert findings.content["requiredSlotCoverage"]["financial_contagion"]["state"] == "partial"
+
+
+@pytest.mark.asyncio
+async def test_lineage_fanout_signal_reaches_risk_health_and_is_withdrawn_after_repair():
+    from intelligence.risk360.fanout import assess_principal, signals_from_assessment
+
+    subject = ProjectionSubject(kind="agent", id="agent-replay")
+    summary = {"tenant_id": TENANT_A, "principal_entity_id": subject.id,
+               "activity": {"agent_count": 10, "event_count": 100, "denied_event_count": 5}}
+    signal, = signals_from_assessment(summary, assess_principal(summary), subject_kind=subject.kind)
+    for denied in [5, 4]:
+        summary["activity"]["denied_event_count"] = denied
+        signals = signals_from_assessment(summary, assess_principal(summary), subject_kind=subject.kind)
+        provider = Risk360Provider(sources=_FakeReader(signals=[s.model_dump(mode="json") for s in signals]))
+        result = await provider.project(_request(subject=subject), await _context(_available_registry()))
+        health = next(s for s in result.sections if s.id == "health")
+        assert (signal.signal_id in health.model_dump_json()) == (denied == 5)
+        assert any(c.id == f"risk360.signal.{signal.signal_id}" for c in result.claims) == (denied == 5)

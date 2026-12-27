@@ -17,6 +17,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
+from shared.measurement.context import projection_context
 from shared.intelligence_projections.contracts import (
     ProjectionDependencyState,
     ProjectionRequest,
@@ -130,6 +131,7 @@ class ProjectionExecutor:
             page=ir.page,
             timeRange=ir.time_range,
             asOf=ir.as_of,
+            validAt=ir.valid_at,
             includeSections=list(ir.requested_sections) if ir.requested_sections else None,
             includeClaims=ir.requested_claims or None,
             lensIds=list(ir.lens_ids) if node.role == "target" else None,
@@ -181,7 +183,12 @@ class ProjectionExecutor:
             total_sections=len(target.sections),
         )
 
+        try:
+            scope_hash = projection_context(request).context_hash()
+        except ValueError:
+            return self._fully_degraded(ir, plan, request, "invalid measurement scope")
         digest = compute_projection_digest(
+            measurement_context_hash=scope_hash,
             projection_id=ir.projection_id,
             tenant_id=ir.tenant_id,
             subject=_subject_dict(ir.subject),
@@ -195,7 +202,7 @@ class ProjectionExecutor:
             temporal_mode=dispatch_temporal_mode(ir.temporal_mode),
         )
 
-        return ProjectionResult(
+        assembled = ProjectionResult(
             projectionId=ir.projection_id,
             tenantId=ir.tenant_id,
             contractVersion=target.contractVersion,
@@ -213,6 +220,9 @@ class ProjectionExecutor:
             suppressedSections=suppressed or None,
         )
 
+        assembled._measurement_context_hash = scope_hash
+        return assembled
+
     def _suppressed_sections(self, ir: ProjectionIR, target: ProjectionResult) -> list[str]:
         """Sections the composition suppressed (currently: none day-1).
 
@@ -229,9 +239,10 @@ class ProjectionExecutor:
         ir: ProjectionIR,
         plan: ProjectionPlan,
         request: ProjectionRequest,
+        reason: str | None = None,
     ) -> ProjectionResult:
-        """The target has no registered provider — a fully-degraded result."""
-        reason = f"no provider registered for target projection {ir.projection_id!r}"
+        """The target is unavailable or its measurement scope is invalid."""
+        reason = reason or f"no provider registered for target projection {ir.projection_id!r}"
         dependency_state = [
             ProjectionDependencyState(
                 projectionId=dep,

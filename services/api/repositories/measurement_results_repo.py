@@ -150,7 +150,27 @@ def _result_row(record: dict) -> dict:
     return row
 
 
+def _revision(lineage):
+    """Order complete publications by source revision, never by event or arrival time."""
+    from shared.temporal.instant import parse_instant_strict
+
+    lineage = _json_load(lineage)
+    if not isinstance(lineage, dict) or "source_revision_at" not in lineage:
+        return None
+    value = lineage["source_revision_at"]
+    if isinstance(value, str):
+        try:
+            return parse_instant_strict(value)
+        except ValueError:
+            pass
+    raise BadRequestError("invalid measurement source revision")
+
+
 def _same_measurement(prior, replacement: dict) -> None:
+    previous = _revision(prior.get("lineage"))
+    current = _revision(replacement["lineage"])
+    if previous is not None and (current is None or current <= previous):
+        raise BadRequestError("measurement correction must advance the source revision")
     if prior["id"] == replacement["id"] or any(
         prior[key] != replacement[key] for key in ("metric_name", "metric_version", "context_hash", "unit")
     ):
@@ -208,6 +228,7 @@ class MeasurementResultsRepository:
         rec["value_state"] = rec.get("value_state") or "measured"
         rec["unit"] = rec.get("unit") or "count"
         rec["lineage"] = rec.get("lineage") or {}
+        _revision(rec["lineage"])
         rec["sufficiency"] = rec.get("sufficiency") or {}
         rec["uncertainty"] = rec.get("uncertainty", None)
         rec["computed_at"] = _iso(rec.get("computed_at")) or now.isoformat()
@@ -364,7 +385,7 @@ class MeasurementResultsRepository:
         async with pool.acquire() as conn:
             async with conn.transaction():
                 prior = await conn.fetchrow(
-                    "SELECT id, superseded_by, metric_name, metric_version, context_hash, unit FROM measurement_results "
+                    "SELECT id, superseded_by, metric_name, metric_version, context_hash, unit, lineage FROM measurement_results "
                     "WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
                     prior_result_id, tenant_id,
                 )

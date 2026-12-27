@@ -29,6 +29,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from shared.measurement.context import projection_context
 from shared.intelligence_projections.contracts import (
     ProjectionContext,
     ProjectionDependencyState,
@@ -311,7 +312,7 @@ class ProviderRegistry:
         failure — a :class:`ProjectionError` subclass or any other exception —
         returns a DEGRADED result with empty sections/claims and content-free
         ``degradedReasons`` (exception class name only / generic fallback). A
-        provider's normal result is returned as-is.
+        provider's normal result carries its invocation scope.
         """
         provider = self.require(projection_id)
         context = await self.build_context(
@@ -320,7 +321,16 @@ class ProviderRegistry:
             experience360_read_authorizations=experience360_read_authorizations,
         )
         try:
-            result = await provider.project(request, context)
+            scope = projection_context(request)
+            invocation = request.model_copy(deep=True)
+            result = await provider.project(invocation, context)
+            if (result.projectionId != projection_id or request.projectionId != projection_id
+                    or result.tenantId != request.tenantId or projection_context(invocation) != scope
+                    or any(claim.subject != request.subject for claim in result.claims)
+                    or result._measurement_context_hash not in (None, scope.context_hash())):
+                return self._degraded_result(projection_id, request, context, ["projection scope mismatch"])
+            result = result.model_copy()
+            result._measurement_context_hash = scope.context_hash()
         except ProjectionError as exc:
             return self._degraded_result(
                 projection_id, request, context, [type(exc).__name__]

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, model_validator
 
 # Generated registry vocab — never hand-maintained here (derived below).
 from shared.intelligence_projections.generated_registry import (
@@ -286,6 +286,8 @@ class ProjectionResult(ProjectionContract):
     projectionId: ProjectionId
     tenantId: str
     contractVersion: str
+    # Invocation scope stays internal and out of the public projection schema.
+    _measurement_context_hash: str | None = PrivateAttr(default=None)
     sections: list[ProjectionSection]
     claims: list[ClaimEnvelope]
     dependencyState: list[ProjectionDependencyState]

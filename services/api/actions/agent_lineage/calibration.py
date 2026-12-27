@@ -124,6 +124,7 @@ def seed_corpus(principals: int = 160, seed: int = 11) -> dict[str, Any]:
         principal = summary.get("principal_entity_id")
         if principal in labels:
             points.append({"principal": principal, "signals": fanout_signals(summary),
+                           "tenant_id": SEED_TENANT, "agent_count": summary["activity"]["agent_count"],
                            "confirmed": labels[principal], "source": "seeded"})
     return {"principals": principals, "seed": seed, "points": points}
 

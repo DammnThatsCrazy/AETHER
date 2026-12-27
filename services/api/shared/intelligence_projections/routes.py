@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from graph.operational_intelligence.models import PageRequest, TimeRangeFilter
+from shared.measurement.context import projection_context
 from shared.intelligence_projections.contracts import (
     Experience360FrameRequest,
     Experience360PolicyDisposition,
@@ -149,6 +150,11 @@ def _explain_frame(frame: Any, body: Experience360FrameBody) -> dict[str, Any]:
     from shared.intelligence_projections.action_eligibility import slot_use
 
     scope = body.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"authorizationContextRef"})
+    if frame.policyDisposition.state == "allowed":
+        scope["measurementContextHash"] = projection_context(Experience360FrameRequest(
+            surfaceId=body.surfaceId, tenantId=frame.tenantId, subject=body.subject,
+            asOf=body.asOf, timeRange=body.timeRange,
+        )).context_hash()
     slots = []
     for slot in frame.slots:
         allowed = (frame.policyDisposition.state == "allowed" and slot.policyDisposition.state == "allowed"
@@ -350,7 +356,8 @@ async def _compose_governed_frame(body: Experience360FrameBody, request: Request
             purpose=body.purpose,
             authorizationContextRef=body.authorizationContextRef,
         )
-    except ValidationError as exc:
+        projection_context(frame_request)
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail="invalid 360 frame request") from exc
     policy_evaluator = getattr(request.app.state, "experience360_policy_evaluator", None)
     if policy_evaluator is None:

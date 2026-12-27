@@ -131,7 +131,7 @@ def assess_principal(
         confirmed_malicious_agents = activity.get("confirmed_malicious_agents")
     agents = activity.get("agent_count")
     signals = fanout_signals(summary)
-    triggered = _triggered(signals, agents)
+    triggered = triggered_signals(signals, agents)
     clusters = list(clusters)
     unresolved = summary.get("unresolved_agents")
     probabilistic = summary.get("probabilistic_agents")
@@ -186,7 +186,7 @@ def _sum_known(*values: Optional[int]) -> Optional[int]:
     return None if any(value is None for value in values) else sum(values)  # type: ignore[arg-type]
 
 
-def _triggered(signals: dict[str, Optional[float]], agents: Optional[int]) -> set[str]:
+def triggered_signals(signals: dict[str, Optional[float]], agents: Optional[int]) -> set[str]:
     if not agents or agents < MIN_POPULATION:
         return set()
     triggered = set()

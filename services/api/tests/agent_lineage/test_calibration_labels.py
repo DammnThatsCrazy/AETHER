@@ -63,3 +63,43 @@ async def test_automated_labels_are_written_from_lineage_and_never_become_verdic
     assert await service._adjudication_loader(S.TENANT) == {}
     report = await service.calibration(S.TENANT)
     assert report["label_counts"]["automated"] == len(rows)
+
+
+def test_replay_deployed_policy_preserves_population_gate_and_revocations():
+    from intelligence.risk360.fanout_calibration import replay_policy
+
+    def point(name, label, count, revoked):
+        return dict(tenant_id="t", source="human", principal=name, confirmed=label, agent_count=count,
+                    signals=dict(authority_failure_rate=0, out_of_scope_execution_rate=0,
+                                 revoked_agent_activity=revoked))
+
+    def replay(points):
+        return replay_policy([("2026-02-01T00:00:00Z", points)], tenant_id="t", source="human")[0]
+
+    cases = [point("a", True, 5, 1), point("b", True, 4, 1), point("c", False, 5, 1),
+             point("d", False, 5, 0), point("e", None, 5, 0), point("f", True, 5, None)]
+    row = replay(cases)
+    assert all(row[k] == 1 for k in ("tp", "fp", "tn", "fn"))
+    assert row["false_positive_rate"] == row["false_negative_rate"] == 0.5
+    assert row["excluded"] == 2 and not row["sufficient"]
+    assert replay([])["false_positive_rate"] is None
+    for more in [cases[0], dict(cases[0], tenant_id="other"), dict(cases[0], source="seeded")]:
+        with pytest.raises(ValueError):
+            replay([*cases, more])
+    with pytest.raises(ValueError, match="duplicate replay"):
+        replay_policy([("2026-02-01T00:00:00Z", cases), ("2026-01-31T19:00:00-05:00", cases)],
+                      tenant_id="t", source="human")
+
+
+def test_four_seed_histories_exclude_current_period_from_variance():
+    from intelligence.risk360.fanout_calibration import replay_policy
+
+    cohorts = [(f"2026-0{i+1}-01T00:00:00Z", C.seed_corpus(principals=160, seed=11+i)["points"])
+               for i in range(4)]
+    rows = replay_policy(reversed(cohorts), tenant_id=C.SEED_TENANT, source="seeded")
+    assert rows == replay_policy(cohorts, tenant_id=C.SEED_TENANT, source="seeded")
+    assert all(row["sufficient"] and row["positives"] == row["negatives"] == 80 for row in rows)
+    assert [(r["fp"], r["fn"]) for r in rows] == [(16, 2), (12, 3), (11, 4), (14, 2)]
+    assert rows[1]["prior"]["false_negative_rate"]["variance"] is None
+    assert rows[-1]["prior"]["false_positive_rate"]["variance"] == pytest.approx(0.0007291666666666668)
+    assert rows[-1]["prior"]["false_negative_rate"]["variance"] == pytest.approx(0.00010416666666666667)
