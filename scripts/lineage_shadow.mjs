@@ -1,5 +1,5 @@
 // Offline only. No network clients, writes, threshold fitting or alert dispatch.
-// The baseline mirrors intelligence/risk360/fanout.py. See DEVELOPMENT-FIDELITY.md.
+// Compare the single-window baseline with the closed-window Risk360 rule. See DEVELOPMENT-FIDELITY.md.
 const RATE = 0.05;
 const POPULATION = 5;
 const HISTORY = 5;
@@ -75,13 +75,19 @@ export function compareWindows({ asOf, windows }) {
   requireData(natural(total) && natural(denied), 'unsafe pooled counts');
   const pool = contiguous && total >= MIN_EVENTS;
   const evidence = pool ? interval(denied, total) : interval(current.denied, current.events);
-  const candidate = immediate || (population && raw >= BURST) ||
+  const prior = total - current.events;
+  const onset = pool && current.events >= MIN_EVENTS && current.denied >= 5 &&
+    current.denied / current.events >= 0.10 && prior >= MIN_EVENTS &&
+    (denied - current.denied) / prior <= 0.01;
+  const burst = current.denied / current.events >= BURST;
+  const candidate = immediate || (population && (burst || onset)) ||
     (pool ? population && rate(denied, total) >= RATE : baseline);
   // Record ambiguity for review. Never turn a scope violation into a benign label.
   const scopeReview = violation && !revoked && raw < RATE && evidence.rate < RATE;
   const uncertain = !pool || (evidence.lower <= RATE && evidence.upper >= RATE);
   return { baseline, candidate, evidence, scopeReview, uncertain,
-    reason: revoked ? 'revocation' : violation ? 'scope' : population && raw >= BURST ? 'burst' :
+    reason: revoked ? 'revocation' : violation ? 'scope' : population && burst ? 'burst' :
+      population && onset ? 'onset' :
       pool ? 'pooled' : 'fallback' };
 }
 
@@ -104,6 +110,7 @@ function risk(rows) {
   const baseline = counts();
   const candidate = counts();
   const reasons = {};
+  let scopeFalsePositives = 0;
   let excluded = 0, uncertain = 0, scopeReview = 0, corrected = 0, introduced = 0;
   for (const row of rows) {
     const check = compareWindows(row);
@@ -116,6 +123,7 @@ function risk(rows) {
     }
     count(baseline, row.confirmed, check.baseline);
     count(candidate, row.confirmed, check.candidate);
+    if (!row.confirmed && check.reason === 'scope') scopeFalsePositives++;
     if (check.candidate !== check.baseline) {
       if (check.candidate === row.confirmed) corrected++;
       else introduced++;
@@ -123,7 +131,7 @@ function risk(rows) {
   }
   const proposed = report(candidate);
   return { baseline: report(baseline), candidate: proposed, excluded, uncertain, scopeReview,
-    corrected, introduced, reasons,
+    corrected, introduced, reasons, scopeFalsePositives,
     pointTargetsMet: proposed.sufficient && proposed.falsePositive.rate < 0.10 &&
       proposed.falseNegative.rate < 0.02,
     upperBoundsMeetTargets: proposed.sufficient && proposed.falsePositive.upper < 0.10 &&

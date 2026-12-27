@@ -69,11 +69,14 @@ def verify_against_engine(seed: int, cases: list[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reference", action="store_true", help="use original seeds 11-14 instead of 200-299")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--reference", action="store_true", help="use original seeds 11-14 instead of 200-299")
+    group.add_argument("--replicate", action="store_true", help="repeat with separate seeds 500-599")
     parser.add_argument("--verify-engine", action="store_true", help="compare each current row with LineageEngine")
     args = parser.parse_args()
     rows = []
-    for seed in (range(11, 15) if args.reference else range(200, 300)):
+    seeds = range(500, 600) if args.replicate else range(200, 300)
+    for seed in (range(11, 15) if args.reference else seeds):
         cases = cohort(seed)
         if args.verify_engine:
             verify_against_engine(seed, cases)

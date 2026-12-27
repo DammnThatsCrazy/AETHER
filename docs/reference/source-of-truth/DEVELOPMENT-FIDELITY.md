@@ -167,8 +167,8 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
-| Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. No policy threshold changed. |
-| Measure false-positive and false-negative rates. | Local | The deployed population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
+| Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. The draft rolling rule has synthetic evidence only. |
+| Measure false-positive and false-negative rates. | Local | The original population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
 | Validate production alert delivery. | External | No alert was sent. Delivery and receipt need a hosted rehearsal. |
 | Complete historical variance replay. | Local | Ordered replay computes prior means and population variances from sufficient earlier cohorts. Reversed input gave identical results. The four synthetic periods are illustrative. Independently labelled tenant history remains external. |
 | Certify risk propagation across every relevant projection. | Local | Local Risk360 reads preserved the canonical fan-out signal and withdrew it after repair. The frame matrix routed fixture evidence through declared risk bindings, checked sibling isolation and suppressed denied reads. Direct account risk used an evidenced assessment. |
@@ -226,7 +226,7 @@ Run `python scripts/cross_surface_reconciliation.py` at the worktree root. The f
 
 The audit supplies no further acceptance criteria for Contracts A and C. These checks use the metric registry and action presets in this branch. The frame matrix checks composition with controlled provider inputs. It cannot establish how every upstream provider handles late deliveries or whether a real intervention caused an outcome.
 
-The four ordered periods use seeds 11 through 14 and 160 principals each, evenly split by label. The dates in the fixture establish order only. The detector and thresholds stayed unchanged.
+The four ordered periods use seeds 11 through 14 and 160 principals each, evenly split by label. The dates in the fixture establish order only. These measurements use the original rule.
 
 | Seed | True positives | False positives | True negatives | False negatives | False-positive rate | False-negative rate |
 |---|---:|---:|---:|---:|---:|---:|
@@ -237,41 +237,64 @@ The four ordered periods use seeds 11 through 14 and 160 principals each, evenly
 
 Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3.75%. Their population variances in fractional units were 0.00072917 and 0.00010417. The replay excludes cohorts with fewer than 50 labels per class from the baseline and requires two prior cohorts for variance. Reproduce it with `services/api/tests/agent_lineage/test_calibration_labels.py`.
 
-### Offline five-window comparison
+### Risk360 fan-out and the five-window comparison
 
-Keep the deployed detector unchanged. Run the proposed rule alongside it with
-pre-aggregated observations. The current window is the last of five adjacent,
-equal-duration windows. Sum denied and total events separately. Missing history
-or fewer than 50 events falls back to the current rule. An incomplete current
-read without a decisive trigger stays unscored. Revocation bypasses the
-population floor in the candidate. Current scope violations and denial bursts
-of at least 15% bypass pooling at the existing five-agent floor. A scope-only
-flag with few denials is a configuration review candidate. Its label remains
-unchanged. Overlapping, duplicate and future windows fail validation.
+The draft `agent_lineage_fanout/2` rule keeps lifetime counters and uses
+deduplicated event times from verified links. The newest tenant evidence
+anchors the open UTC hour. Pool denials and total events across the five
+preceding hours, weighting each event equally. Each hour must have activity
+and the five must contain at least 50 events in total. Incomplete disclosure,
+missing hours, untimed events and legacy checkpoints without hourly counts
+retain the cumulative measurement. Rebuild from timed facts to backfill old
+checkpoints. The assessment reports the selected basis. A quiet recent
+period cannot erase lifetime denials from automatic benign labels.
+
+The rate rules still require five agents and use a 5% threshold. Verified
+activity after revocation triggers at any population. Out-of-scope execution
+keeps its own trigger. A denial burst of at least 15% in the latest closed
+hour or in the open hour bypasses pooling. An increase to at least 10% after
+a prior rate at or below 1% also bypasses pooling if each side has at least
+50 events. The open hour needs at least five denials to escalate and cannot
+dilute the closed hours. A 12% increase from zero on 100 events now triggers.
+An isolated 9% rate in the same example can still go unflagged.
+
+The offline evaluator compares a single complete window with the five closed
+windows. Its fallback uses the current window because the inputs lack lifetime
+totals. It excludes incomplete reads without a decisive trigger and rejects
+overlapping, duplicate and future windows. It does not exercise the open hour
+or measure differences from a deployed cumulative detector.
 
 ```sh
 python scripts/lineage_shadow_samples.py | node scripts/lineage_shadow_report.mjs
+python scripts/lineage_shadow_samples.py --replicate | node scripts/lineage_shadow_report.mjs
 PYTHONPATH=services/api python scripts/lineage_shadow_samples.py --reference --verify-engine | node scripts/lineage_shadow_report.mjs
 node --test tests/lineage_shadow.test.mjs
+PYTHONPATH=services/api python -m pytest services/api/tests/agent_lineage/test_{lineage_engine,lineage_risk_fanout,calibration_labels}.py
 ```
 
-The synthetic generator mirrors the current-window draw order in
-`actions.agent_lineage.calibration.seed_corpus`. The four additional intervals
-hold the underlying behavior and event volume fixed. A separate JavaScript
-replay matched the original four confusion matrices. On seeds 200–299 the
-offline evaluator produced the following paired results.
+The synthetic generator mirrors the current-window draws in
+`actions.agent_lineage.calibration.seed_corpus`. The four additional periods
+hold the denial propensity and event volume fixed. A JavaScript replay
+matched the four original confusion matrices. Each run below has 8,000
+positive and 8,000 negative synthetic labels.
 
-| Rule | False positives out of 8,000 | False negatives out of 8,000 |
-|---|---:|---:|
-| Current | 1,589 (19.86%) | 177 (2.21%) |
-| Five windows | 1,190 (14.88%) | 153 (1.91%) |
+| Seeds | Rule | False positives | False negatives |
+|---|---|---:|---:|
+| 200–299 | Single window | 1,589 (19.86%) | 177 (2.21%) |
+| 200–299 | Five windows | 1,190 (14.88%) | 153 (1.91%) |
+| 500–599 | Single window | 1,589 (19.86%) | 161 (2.01%) |
+| 500–599 | Five windows | 1,163 (14.54%) | 138 (1.73%) |
 
-Pooling corrected 617 errors and introduced 194. The candidate's 95% Wilson
-intervals are 14.11–15.67% and 1.63–2.24%. The proposed goals of under 10%
-and under 2% remain unproven. A sudden 12% denial rate after four quiet
-periods can go unflagged. Test abrupt changes and low-volume populations on
-independent data before any promotion. These stable synthetic cases have no
-revocations and do not measure production prevalence or precision.
+On seeds 200–299 pooling corrected 617 errors and introduced 194. The 95%
+Wilson intervals are 14.11–15.67% and 1.63–2.24%. The scope trigger alone
+flags 792 of 8,000 negative cases in the first run and 804 of 8,000 in the
+second. Even perfect denial decisions cannot bring the second run below
+10% with that scope rule intact. Review the labels and configurations
+independently before changing how the system handles scope violations.
+The targets below 10% and 2% remain unproven. These stable synthetic cases
+have no revocations and cannot establish production prevalence or precision.
+The backend regression tests pin the five-window counts for both runs and exercise
+open-hour decisions, checkpoint recovery and order independence separately.
 
 For a local held-out replay, pipe one JSON object into the report command.
 Use pseudonymous identifiers. Include `tenant`, `source` (seeded or adjudicated),

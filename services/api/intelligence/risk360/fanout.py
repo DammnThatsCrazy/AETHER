@@ -26,11 +26,18 @@ from .contracts import RiskSignal
 from .signals import _evidence_id, _signal_id
 
 SOURCE = "agent_lineage_fanout"
-DETECTOR_VERSION = "agent_lineage_fanout/1"
+DETECTOR_VERSION = "agent_lineage_fanout/2"
 
 #: Reported on every assessment. Thresholds have never been fit to adjudicated
 #: outcomes, so nothing here may be read as a calibrated probability.
+MIN_EVENTS = 50
+MIN_ONSET_DENIALS = 5
+BURST_RATE = 0.15
+ONSET_RATE = 0.10
+QUIET_RATE = 0.01
 POLICY = {
+    "closed_hours": 5, "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
+    "onset_rate": ONSET_RATE, "quiet_rate": QUIET_RATE, "min_onset_denials": MIN_ONSET_DENIALS,
     "version": DETECTOR_VERSION, "calibrated": False, "elevated_rate": 0.05, "min_population": 5,
 }
 #: Evidence of misbehaviour, as opposed to mere size. Only these drive a segment.
@@ -85,11 +92,72 @@ def _identity_churn(summary: dict[str, Any], agents: Optional[int]) -> Optional[
     return round(max(0.0, 1 - definitions / agents), 6)
 
 
+def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
+    """Select an evidenced rate, never a mean of rates or a sum of snapshots.
+
+    The engine emits five closed hours plus the open hour. The open hour
+    can escalate a decision but cannot dilute the last complete measurement.
+    """
+    activity = summary.get("activity") or {}
+    events = activity.get("event_count")
+    denied = activity.get("denied_event_count")
+    if (type(events) is not int or events <= 0 or type(denied) is not int or not 0 <= denied <= events):
+        return None, "unavailable"
+    fallback = (_rate(denied, events), "cumulative")
+    hours = activity.get("decision_hours")
+    disclosure = summary.get("disclosure") or {}
+    if (not isinstance(hours, list) or len(hours) != 6 or not isinstance(disclosure, dict)
+            or disclosure.get("completeness") != "complete" or disclosure.get("truncated") is not False):
+        return fallback
+
+    from shared.temporal.instant import parse_instant_strict
+
+    try:
+        boundary = int(parse_instant_strict(disclosure["as_of"]).timestamp() // 3600) * 3600
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return fallback
+    volume = failures = 0
+    for index, row in enumerate(hours):
+        if not isinstance(row, dict):
+            return fallback
+        start, n, d = row.get("start"), row.get("events"), row.get("denied")
+        if (type(start) is not int or start != boundary + (index - 5) * 3600
+                or type(n) is not int or type(d) is not int or not 0 <= d <= n
+                or (index < 5 and n == 0)):
+            return fallback
+        if index < 5:
+            volume += n
+            failures += d
+    current, latest = hours[-1], hours[-2]
+    if (volume < MIN_EVENTS or failures + current["denied"] > denied
+            or volume - failures + current["events"] - current["denied"] > events - denied):
+        return fallback
+
+    # Keep a sudden increase after quiet history visible. For an hour still
+    # in progress, wait for five actual denials before reacting to a burst.
+    for row, prior_n, prior_d, phase in (
+        (current, volume, failures, "open"),
+        (latest, volume - latest["events"], failures - latest["denied"], "closed"),
+    ):
+        n, d = row["events"], row["denied"]
+        if not n or (phase == "open" and d < MIN_ONSET_DENIALS):
+            continue
+        if d / n >= BURST_RATE:
+            return _rate(d, n), f"{phase}_burst"
+        if (n >= MIN_EVENTS and d >= MIN_ONSET_DENIALS and d / n >= ONSET_RATE
+                and prior_n >= MIN_EVENTS and prior_d / prior_n <= QUIET_RATE):
+            return _rate(d, n), f"{phase}_onset"
+    return _rate(failures, volume), "five_closed_hours"
+
+
 def fanout_signals(summary: dict[str, Any]) -> dict[str, Optional[float]]:
     """The work order's fan-out vocabulary. Unsupported signals stay ``None``."""
+    return _signals(summary, _denial_measurement(summary)[0])
+
+
+def _signals(summary: dict[str, Any], denial_rate: Optional[float]) -> dict[str, Optional[float]]:
     activity = summary.get("activity") or {}
     agents = activity.get("agent_count")
-    events = activity.get("event_count")
     wallets = activity.get("wallet_count")
     providers = activity.get("provider_count")
     tools = activity.get("tool_count")
@@ -109,7 +177,7 @@ def fanout_signals(summary: dict[str, Any]) -> dict[str, Optional[float]]:
         "runtime_churn": _rate(instance_total, agents) if instance_total else None,
         # Agent ids beyond the logical identities they report. Context, never a trigger.
         "identity_churn": _identity_churn(summary, agents),
-        "authority_failure_rate": _rate(activity.get("denied_event_count"), events),
+        "authority_failure_rate": denial_rate,
         "revoked_agent_activity": activity.get("revoked_agent_activity"),
         "out_of_scope_execution_rate": _rate(activity.get("out_of_scope_agents"), agents),
         "shared_infrastructure_density": _rate(activity.get("shared_infra_largest_share"), agents),
@@ -130,7 +198,8 @@ def assess_principal(
     if confirmed_malicious_agents is None:
         confirmed_malicious_agents = activity.get("confirmed_malicious_agents")
     agents = activity.get("agent_count")
-    signals = fanout_signals(summary)
+    denial_rate, basis = _denial_measurement(summary)
+    signals = _signals(summary, denial_rate)
     triggered = triggered_signals(signals, agents)
     clusters = list(clusters)
     unresolved = summary.get("unresolved_agents")
@@ -155,7 +224,7 @@ def assess_principal(
         "principal_entity_id": summary.get("principal_entity_id"),
         "assessment_level": level,
         "scale_is_context": True,
-        "policy": dict(POLICY),
+        "policy": {**POLICY, "authority_failure_basis": basis},
         "segments": {
             "attributable_agents": agents,
             "no_indicators": benign,
@@ -187,15 +256,16 @@ def _sum_known(*values: Optional[int]) -> Optional[int]:
 
 
 def triggered_signals(signals: dict[str, Optional[float]], agents: Optional[int]) -> set[str]:
+    # Verified activity after revocation is a direct observation. Only
+    # the two rate rules require a minimum fleet size.
+    revoked = signals.get("revoked_agent_activity")
+    triggered = {"revoked_agent_activity"} if type(revoked) in (int, float) and revoked > 0 else set()
     if not agents or agents < MIN_POPULATION:
-        return set()
-    triggered = set()
+        return triggered
     for name in ("authority_failure_rate", "out_of_scope_execution_rate"):
         value = signals.get(name)
         if value is not None and value >= ELEVATED_RATE:
             triggered.add(name)
-    if signals.get("revoked_agent_activity"):
-        triggered.add("revoked_agent_activity")
     return triggered
 
 

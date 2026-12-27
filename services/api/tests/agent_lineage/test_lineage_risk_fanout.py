@@ -132,3 +132,90 @@ def test_the_producer_adapter_is_scoped_to_the_principal_and_stays_silent_on_cle
         adapt(S.MALICIOUS_HUMAN, kind="agent")
     with pytest.raises(ValueError):
         adapt(S.MALICIOUS_HUMAN, subject="human:someone-else")
+
+
+def _hourly_summary(closed, current=(0, 0)):
+    hours = [dict(start=i * 3600, events=n, denied=d) for i, (n, d) in enumerate([*closed, current])]
+    return {
+        "tenant_id": "tenant-calibration-seed", "principal_entity_id": "human:test",
+        "disclosure": {"as_of": "1970-01-01T05:30:00Z", "completeness": "complete", "truncated": False},
+        "activity": {
+            "agent_count": 5, "decision_hours": hours,
+            "event_count": sum(row["events"] for row in hours),
+            "denied_event_count": sum(row["denied"] for row in hours),
+            "out_of_scope_agents": 0, "revoked_agent_activity": 0,
+        },
+    }
+
+
+@pytest.mark.parametrize("prior,latest,current,basis,rate,flagged", [
+    ((100, 0), (100, 6), (0, 0), "five_closed_hours", 0.012, False),
+    ((100, 6), (100, 1), (500, 0), "five_closed_hours", 0.05, True),
+    ((500, 0), (100, 9), (0, 0), "five_closed_hours", 0.004286, False),
+    ((100, 1), (100, 12), (0, 0), "closed_onset", 0.12, True),
+    ((100, 2), (100, 15), (0, 0), "closed_burst", 0.15, True),
+    ((100, 0), (100, 0), (5, 5), "open_burst", 1.0, True),
+    ((100, 0), (100, 0), (4, 4), "five_closed_hours", 0.0, False),
+    ((100, 0), (100, 0), (50, 5), "open_onset", 0.1, True),
+])
+def test_denial_measurement(prior, latest, current, basis, rate, flagged):
+    summary = _hourly_summary([prior] * 4 + [latest], current)
+    assessment = assess_principal(summary)
+    assert assessment["policy"]["authority_failure_basis"] == basis
+    assert assessment["signals"]["authority_failure_rate"] == rate
+    assert bool(assessment["triggered_signals"]) == flagged
+    for signal in signals_from_assessment(summary, assessment):
+        assert signal.detector_version == "agent_lineage_fanout/2"
+
+
+@pytest.mark.parametrize("fault", ["legacy", "missing", "future", "partial", "invalid", "totals", "clock", "short"])
+def test_unusable_windows_keep_cumulative_measurement(fault):
+    summary = _hourly_summary([(5 if fault == "short" else 100, 0)] * 5)
+    activity = summary["activity"]
+    activity.update(event_count=1000, denied_event_count=80)
+    hours = activity["decision_hours"]
+    if fault == "legacy":
+        del activity["decision_hours"]
+    elif fault == "missing":
+        hours[2]["events"] = 0
+    elif fault == "future":
+        hours[-1]["start"] += 3600
+    elif fault == "partial":
+        summary["disclosure"]["truncated"] = True
+    elif fault == "invalid":
+        hours[0]["denied"] = True
+    elif fault == "totals":
+        hours[0]["events"] = 1000
+    elif fault == "clock":
+        summary["disclosure"]["as_of"] = "invalid"
+    assessment = assess_principal(summary)
+    assert assessment["policy"]["authority_failure_basis"] == "cumulative"
+    assert assessment["signals"]["authority_failure_rate"] == 0.08
+    assert assessment["triggered_signals"] == ["authority_failure_rate"]
+
+
+@pytest.mark.parametrize("seeds,expected", [
+    (range(11, 15), (45, 9, 311, 275)),
+    (range(200, 300), (1190, 153, 7847, 6810)),
+    (range(500, 600), (1163, 138, 7862, 6837)),
+])
+def test_risk360_matches_closed_window_replay(seeds, expected):
+    from collections import Counter
+    from pathlib import Path
+    from runpy import run_path
+
+    generator = Path(__file__).resolve().parents[4] / "scripts" / "lineage_shadow_samples.py"
+    cohort = run_path(str(generator))["cohort"]
+    counts = Counter()
+    for seed in seeds:
+        for case in cohort(seed):
+            windows = case["windows"]
+            latest = windows[-1]
+            summary = _hourly_summary([(row["events"], row["denied"]) for row in windows])
+            summary["principal_entity_id"] = case["principal"]
+            summary["activity"].update(agent_count=latest["agents"], out_of_scope_agents=latest["outOfScope"],
+                                       revoked_agent_activity=latest["revoked"])
+            result = assess_principal(summary)
+            assert result["policy"]["authority_failure_basis"] in {"five_closed_hours", "closed_burst", "closed_onset"}
+            counts[bool(result["triggered_signals"]), case["confirmed"]] += 1
+    assert (counts[True, False], counts[False, True], counts[True, True], counts[False, False]) == expected

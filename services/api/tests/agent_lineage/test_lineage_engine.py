@@ -646,3 +646,38 @@ def test_scoped_summaries_equal_a_full_rebuild_across_incremental_passes():
     assert latest.keys() == expected.keys()
     for principal, summary in expected.items():
         assert latest[principal] == summary, principal
+
+
+@pytest.mark.parametrize("mode", ["ordered", "reversed", "restored"])
+def test_decision_hours_follow_event_time_and_preserve_lifetime_counts(mode):
+    from actions.agent_lineage.checkpoint import decode, encode
+    from intelligence.risk360.fanout import assess_principal
+
+    engine = LineageEngine(T)
+    for index in range(5):
+        engine.upsert_authority(_grant(f"a{index}"))
+    # Hour zero should expire from the rolling counts, but stay in the lifetime total.
+    facts = [
+        _fact(f"a{i % 5}", at=f"2026-10-01T{hour:02d}:00:{i % 60:02d}Z",
+              source_event_id=f"hour-{hour}-{i}", policy_decision="denied" if i < denied else "allow")
+        for hour, denied in enumerate([100, 0, 0, 0, 0, 6, 0])
+        for i in range(100 if hour < 6 else 1)
+    ]
+    if mode == "restored":
+        engine.ingest(facts[:400])
+        engine.resolve()
+        engine = decode(encode(engine), LineageEngine(T))
+        engine.ingest(facts[400:])
+    else:
+        engine.ingest(reversed(facts) if mode == "reversed" else facts)
+    assert engine.ingest(facts) == 0
+    summary = next(s for s in engine.resolve().summaries if s["principal_entity_id"] == "human:h")
+    activity = summary["activity"]
+    assert (activity["event_count"], activity["denied_event_count"]) == (601, 106)
+    hours = activity["decision_hours"]
+    assert [row["denied"] for row in hours] == [0, 0, 0, 0, 6, 0]
+    assert [row["events"] for row in hours] == [100] * 5 + [1]
+    result = assess_principal(summary)
+    assert result["policy"]["authority_failure_basis"] == "five_closed_hours"
+    assert result["signals"]["authority_failure_rate"] == 0.012
+    assert result["triggered_signals"] == []

@@ -156,7 +156,10 @@ def automated_label(summary: dict[str, Any], signals: dict[str, Any]) -> Optiona
     failures = signals.get("authority_failure_rate") or 0.0
     if revoked >= AUTO_MALICIOUS_MIN_REVOKED_ACTIVITY or out_of_scope >= AUTO_MALICIOUS_MIN_OUT_OF_SCOPE_RATE:
         return True
-    if revoked == 0 and out_of_scope <= AUTO_BENIGN_MAX_RATE and failures <= AUTO_BENIGN_MAX_RATE:
+    # A quiet recent period must not erase earlier denials from the label.
+    denied = activity.get("denied_event_count")
+    if (type(denied) is int and denied == 0 and revoked == 0
+            and out_of_scope <= AUTO_BENIGN_MAX_RATE and failures <= AUTO_BENIGN_MAX_RATE):
         return False
     return None
 

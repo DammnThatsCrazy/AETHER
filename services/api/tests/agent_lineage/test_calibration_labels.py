@@ -30,6 +30,7 @@ def test_automated_labels_need_volume_and_unambiguous_evidence():
     assert C.automated_label(_summary(80), {"out_of_scope_execution_rate": 0.4}) is True
     assert C.automated_label(_summary(80), {"authority_failure_rate": 0.0, "out_of_scope_execution_rate": 0.0,
                                            "revoked_agent_activity": 0}) is False
+    assert C.automated_label(_summary(80, denied=2), {"authority_failure_rate": 0.0}) is None
     # Some denials but no clear signal either way: no label.
     assert C.automated_label(_summary(80), {"authority_failure_rate": 0.05}) is None
     # Shared infrastructure, tool repetition and similar behaviour are not inputs.
@@ -76,7 +77,10 @@ def test_replay_deployed_policy_preserves_population_gate_and_revocations():
     def replay(points):
         return replay_policy([("2026-02-01T00:00:00Z", points)], tenant_id="t", source="human")[0]
 
-    cases = [point("a", True, 5, 1), point("b", True, 4, 1), point("c", False, 5, 1),
+    assert replay([point("small", True, 4, 1)])["tp"] == 1
+    small = point("b", True, 4, 0)
+    small["signals"]["authority_failure_rate"] = 0.99
+    cases = [point("a", True, 5, 1), small, point("c", False, 5, 1),
              point("d", False, 5, 0), point("e", None, 5, 0), point("f", True, 5, None)]
     row = replay(cases)
     assert all(row[k] == 1 for k in ("tp", "fp", "tn", "fn"))

@@ -39,8 +39,18 @@ test('revocation, violations and bursts bypass smoothing', () => {
   assert.equal(compareWindows(sample({ revoked: 1, complete: false })).candidate, true);
 });
 
-test('abrupt moderate onset is a possible miss and must be counted', () => {
-  const r = evaluate({ ...bundle, risk: [{ ...sample({ denied: 12 }), confirmed: true }] });
+test('a sudden rise after quiet history bypasses pooling at the onset boundary', () => {
+  for (const denied of [10, 12]) {
+    const row = compareWindows(sample({ denied }, 1));
+    assert.equal(row.reason, 'onset');
+    assert.equal(row.candidate, true);
+  }
+  assert.equal(compareWindows(sample({ denied: 12 }, 2)).candidate, false);
+  assert.equal(compareWindows(sample({ denied: 4, events: 40 })).candidate, false);
+});
+
+test('a smaller abrupt increase can still be a miss and must be counted', () => {
+  const r = evaluate({ ...bundle, risk: [{ ...sample({ denied: 9 }), confirmed: true }] });
   assert.equal(r.risk.introduced, 1);
   assert.equal(r.risk.candidate.fn, 1);
   assert.equal(r.risk.candidate.falsePositive, null);
@@ -61,6 +71,14 @@ test('short, incomplete and sparse history use the current policy', () => {
   const report = evaluate({ ...bundle, risk: [sample({ complete: false })] });
   assert.equal(report.risk.excluded, 1);
   assert.equal(report.risk.candidate.negatives, 0);
+});
+
+test('scope flags among negative cases stay visible in the false-positive count', () => {
+  const example = sample({ outOfScope: 1, denied: 0 });
+  const { risk } = evaluate({ ...bundle, risk: [example] });
+  assert.equal(risk.scopeFalsePositives, 1);
+  assert.equal(risk.candidate.fp, 1);
+  assert.equal(risk.scopeReview, 1);
 });
 
 test('pooled rates use event counts, not the mean of window percentages', () => {
