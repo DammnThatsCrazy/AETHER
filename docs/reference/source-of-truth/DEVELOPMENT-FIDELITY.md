@@ -287,6 +287,49 @@ observed rates by confidence band. Missing labels are excluded. The tool
 cannot establish label independence or verify the supplied training split.
 Only aggregate statistics are emitted. It grants no certification.
 
+### Operational evidence rehearsal
+
+Use a disposable local database and S3 emulator for the lineage proof. Set
+`AGENT_LINEAGE_E2E_DSN` and `E2E_S3_ENDPOINT` to numeric loopback locations
+before starting either command. The first command populates the migrated,
+empty fixture database. The second rebuilds the fixture tenant's checkpoint
+and writes a new JSON report in the current directory.
+
+```sh
+python scripts/agent_lineage_e2e_proof.py --agents 100 --readers 4 --output /tmp/lineage-local.json
+python scripts/lineage_recovery_rehearsal.py
+node --test tests/fidelity_operations.test.mjs
+```
+
+The rehearsal invokes the actual sweep twice for each of two hourly buckets
+using a local queue. It dispatches the registered full and incremental
+handlers. A local inbox records one revocation receipt across two simulated
+attempts. Two spawned services share PostgreSQL and the object store. Each
+restores the checkpoint and reads both fixture principals 25 times. A fresh
+pair repeats the load. The run fails on replay, missing or changing summaries,
+changed table counts, serial reads or a different checkpoint. This tests
+controlled restarts. It does not exercise a broker, actual alert destination,
+load balancer or host failure.
+
+Use `node scripts/lineage_shadow_report.mjs --operations < report.json` for
+offline evidence review. The report contains a run ID, revision, tenant and
+environment. Each record must match this scope. The checker exits 2 for
+incomplete evidence, including a local service run without a browser
+observation. It exits 1 on input errors. See `tests/fidelity_operations.test.mjs`
+for the schema. Passing this structural check always leaves certification open.
+
+| Evidence | Independent records to retain with the run |
+|---|---|
+| Graph rollout | Effective boolean `attribution_graph_v1` build flag and a runtime observation from that deployed revision. The local flag test also checks rollback. |
+| Scheduling | Hourly bucket keys, unique job IDs, UTC timestamps and worker completion for a 03:00 full and adjacent incremental run. |
+| Alert delivery | Sender event and correlation IDs, destination alias, delivery budget and a matching receiver receipt. A successful send alone is insufficient. |
+| Replica recovery | Matched checkpoint reference, distinct worker process IDs, overlapping reads, read counts, zero replay and zero errors before and after restart. |
+
+Retain only pseudonyms in review bundles. Keep credentials and raw audit
+records outside the repository. Independent identity, behavior and traffic
+adjudications use the separate held-out replay above. The remaining seven
+checks still need physical devices, live integrations or financial records.
+
 ### Verification record
 
 The follow-up passed 492 measurement and action API cases, 1,845 projection and provider cases, 250 measurement, decision and registry cases, 30 lineage and outcome cases and 177 geographic cases. The web client and Access Kit each passed the same 96 frame contract cases. The 19 named scenarios passed again. On PostgreSQL 16.2 two writers attempted to replace one result. Exactly one committed, leaving three linked versions and two audit records. These local selections overlap.
