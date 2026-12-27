@@ -2199,6 +2199,17 @@ export const api = {
           current_presence_asserted?: boolean;
           /** Subjects counted in more than one child place. */
           subjects_in_multiple_children?: number | 'suppressed';
+          regional_baseline?: {
+            observed_history: {
+              bounds: string[];
+              regions: Record<string, {
+                shares: number[];
+                prior_mean: number;
+                prior_variance: number;
+                change: number;
+              }>;
+            } | null;
+          } | null;
           tier_distribution: Record<string, number>;
           avg_edges_per_entity: number | null;
           conversion_rate: number | null;
@@ -2224,6 +2235,7 @@ export const api = {
         .then(r => r.data as {
           entities: Array<{
             entity_id: string;
+            subject_type?: string;
             display_name: string | null;
             tier: string | null;
             ltv: number | null;

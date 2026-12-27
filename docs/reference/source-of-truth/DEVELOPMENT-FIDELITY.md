@@ -67,7 +67,7 @@ activity refresh.
 
 The baseline was `development` at `0a7009c9`.
 
-**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 16 have local implementation evidence, 13 have partial coverage and 14 require external verification. No hosted certification is claimed.
+**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 18 have local implementation evidence, 11 have partial coverage and 14 require external verification. No hosted certification is claimed.
 
 Local means the implementation has focused development evidence. Partial identifies narrower coverage or remaining engineering work. External identifies a decision that requires a deployed system, credentialed provider or independently labelled data. Previously checked items and prior CI verdicts retain their original audit status. They were outside this reassessment.
 
@@ -177,9 +177,9 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
 | Connect the demographic lens to a verified canonical profile-fact reader. | Local | The default lens reads canonical human entities with a source reference and analytics consent. It applies small-cell suppression. A source reference alone cannot verify the underlying demographic claim. |
-| Implement advanced geographic hierarchies. | Partial | Continent, subregion and administrative subregion drill paths follow explicit stored links. A full region gazetteer and arbitrary ancestor traversal remain open. |
-| Implement jurisdictional and infrastructure intelligence. | Partial | Place summaries count explicit jurisdictions, execution regions and network egress separately. This does not evaluate governing law or resolve infrastructure owners. |
-| Complete movement-pattern and regional-baseline intelligence. | Partial | Historical observations yield suppressed country transitions and distinct-subject regional shares. Longer-term trend and variance baselines remain open. |
+| Implement advanced geographic hierarchies. | Local | Summary, entity listing and dashboard follow explicit tenant-scoped parent links across supported levels. Fixtures cover six levels, cycles, conflicting parents and tenant isolation. No external gazetteer fills missing links. |
+| Implement jurisdictional and infrastructure intelligence. | Partial | Jurisdiction-only facts count globally. Infrastructure breakdowns require country, role and jurisdiction on the same fact and suppress small groups. Governing law and infrastructure ownership remain unresolved. |
+| Complete movement-pattern and regional-baseline intelligence. | Local | Historical reads count observed country transitions and compare distinct-subject shares across four equal intervals. The dashboard shows the latest share and change from the prior mean. The API also reports prior variance. Small groups and truncated scans withhold the comparison. This measures recorded associations only. |
 | Implement predictive engagement windows. | Local | Consistent recent activity and baseline weeks yield up to three inferred day-type and local-hour windows. Forecast accuracy has no real-world calibration. |
 | Implement individual quiet-hour preferences. | Local | Outreach checks subject metadata quiet hours in the resolved local zone. Tests cover both occurrences of a repeated daylight-saving hour. |
 | Validate conflicting geographic roles and agent location evidence. | Local | Fixtures isolate agent and network evidence, flag simultaneous same-role country conflicts and suppress rare cells. |
@@ -223,4 +223,4 @@ Run `python scripts/cross_surface_reconciliation.py` at the worktree root. The f
 
 ### Verification record
 
-The focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.
+The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests and a PostgreSQL restatement test. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.

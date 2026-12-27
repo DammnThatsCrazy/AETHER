@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:aa61c2ced5e51a2cf46960108016cb06f3282401a460ccfcc3f27b15c8ecfa23"
+  "apps/aether-web/": "sha256:fb52d06adf8d1324c96321c24dc953ebadb7c1dceae3089c039e76ec350a26a9"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:e53eb41ed0d3047f83a2b6afee2cdaeb00c763bd5e0b7f2a25246ff6b687f087"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -274,7 +274,10 @@ they add is base geography for the Graph globe and the Geography dot map
 (continent outlines, a land bitmask, country centroids); it places tenant
 locations and carries no tenant or operational values. The Geography page's
 counts come from `/v1/geo/summary` and `/v1/geo/entities` over governed location
-facts; a place below the minimum group size shows as suppressed, never as zero.
+facts. A place below the minimum group size is suppressed. Historical
+comparisons display only the server's four-part observed-presence series.
+Missing or suppressed regions receive no comparison. The entity list uses
+the returned subject type to route agents separately from people.
 
 The Campaign 360 attribution drill-down and the graph page's attribution
 overlay (both behind the `attribution_graph_v1` flag) render the shared

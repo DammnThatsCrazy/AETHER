@@ -134,6 +134,30 @@ plane revokes the subject's location edges with reason `dsr_erasure`.
   metro area is its own level (`metro_area` records), never a city, and each
   child carries its `geo_level`. Conversion and anomaly figures are `null`, with
   the reason in `unavailable_metrics`.
+
+  The summary and entity pages use the same subject type and ID pair. They
+  follow explicit region parents in the eligible tenant facts toward coarser
+  levels only. Conflicting parents, cycles and missing links cannot establish
+  new membership. An explicit country code can still establish the country.
+  No coordinates, gazetteer or address lookup fill missing levels. A truncated
+  erasure scan excludes superseded rows.
+
+  The global view includes jurisdiction-only records. Counts by jurisdiction,
+  agent execution region and network egress are separate. An infrastructure
+  entry under a jurisdiction requires that jurisdiction and country on the
+  same fact. These counts carry no legal or ownership determination.
+
+  For a bounded history window, `regional_baseline.observed_history` divides
+  the UTC interval into four equal half-open parts by last recorded time.
+  In each part the denominator is distinct subjects with observed presence
+  in scope and the numerator is those in the child region. A subject may
+  occur in multiple regions. The response includes the four shares, the
+  first three shares' mean and population variance, and the latest share
+  minus that mean. A small numerator, a small nonempty complement or an
+  incomplete scan withholds the series. The transition counts instead use
+  observation time and compare consecutive, unambiguous countries within
+  the observed-presence role. They establish neither travel nor current
+  whereabouts.
 - **Cluster geography** (`/v1/clusters/{id}/geography`) counts members' location
   facts, not raw vertex properties, with the same suppression. Each member
   counts once, at the place Geographic 360 would show as its primary (role
