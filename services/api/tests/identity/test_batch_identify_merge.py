@@ -459,3 +459,17 @@ async def test_existing_profile_record_is_never_overwritten():
     await resolver.resolve_event(_identify("reg-e7", "anon_V", "sess_V", "user_reg_v"), TENANT)
     kept = await _profiles().get_profile(TENANT, first.canonical_entity_id)
     assert kept["display_name"] == "Kept"
+
+
+@pytest.mark.asyncio
+async def test_cross_surface_merge_profile_lookup_tracks_survivor():
+    from identity.identity.profile_identity import canonical_entity_for_sdk_user
+
+    resolver = _resolver()
+    known = await resolver.resolve_event(_identify("phone", "anon1", "s1", "u42"), TENANT)
+    visitor = await resolver.resolve_event(_page("web", "anon2", "s2"), TENANT)
+    merged = await resolver.resolve_event(_identify("login", "anon2", "s2", "u42"), TENANT)
+    lookup = await canonical_entity_for_sdk_user(TENANT, "u42", repository=resolver._repo)
+    assert lookup == merged.canonical_entity_id == await _survivor(resolver, visitor.canonical_entity_id)
+    assert lookup == await _survivor(resolver, known.canonical_entity_id)
+    assert await canonical_entity_for_sdk_user("other", "u42", repository=resolver._repo) is None
