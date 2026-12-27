@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { ThemeProvider } from '@aether/ui';
@@ -160,4 +160,26 @@ describe('Agent 360 behavior panel', () => {
       expect(container.textContent).toBe('');
     });
   });
+});
+
+
+it('records a scoped decision and reloads the canonical binding state', async () => {
+  let confirmed = false;
+  const review = { id: 'r1', status: 'open', deployment_ids: ['one', 'two'], scope_complete: true };
+  server.use(
+    http.get(`${API}/v1/agent/agents/review-agent/behavior`, () => HttpResponse.json(envelope({
+      ...available, agent_ref: 'review-agent', sections: { ...available.sections, identity: { state: 'available',
+        data: confirmed ? { continuity_decisions: [{ ...review, status: 'confirmed', claim: 'Same logical agent',
+          binding_resolution: 'binding_required' }] } : { queued_reviews: [review] } } },
+    }))),
+    http.post(`${API}/v1/agent/agents/review-agent/continuity-reviews/r1/confirm`, () => {
+      confirmed = true;
+      return HttpResponse.json(envelope({ id: 'r1', status: 'confirmed', merge_performed: false }));
+    }),
+  );
+  renderPanel('review-agent');
+  fireEvent.click(await screen.findByRole('button', { name: 'Same agent' }));
+  expect(await screen.findByText(/Canonical binding · binding required/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'two' })).toHaveAttribute('href', '/deployments/two');
+  expect(screen.queryByRole('button', { name: 'Distinct agents' })).toBeNull();
 });

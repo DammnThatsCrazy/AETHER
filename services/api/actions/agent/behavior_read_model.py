@@ -494,6 +494,36 @@ async def load_decision_detail(
     return detail, truncated
 
 
+async def _review_binding(tenant_id: str, deployment_id: str, agent_ref: str) -> dict:
+    from actions.agent.deployments import get_deployment_repository
+    from actions.agent_marketplace.identity_binding import deployment_binding
+    from repositories.repos import EntityRepository
+
+    try:
+        record = await get_deployment_repository().get_record(tenant_id, deployment_id)
+        if (not record or record.get("tenant_id") != tenant_id or record.get("id") != deployment_id
+                or record.get("agent_id") != agent_ref):
+            return {"status": "unresolved"}
+        return await deployment_binding(tenant_id, deployment_id, record, EntityRepository())
+    except Exception:
+        return {"status": "unavailable"}
+
+
+def _binding_resolution(status: str, source: dict, candidates: list[dict]) -> str:
+    """A reviewer verdict may agree with, or contradict, existing authoritative bindings."""
+    records = [source, *candidates]
+    if any(r["status"] == "unavailable" for r in records):
+        return "unavailable"
+    if any(r["status"] == "ambiguous" for r in records):
+        return "conflict"
+    if not candidates or any(r["status"] != "matched" for r in records):
+        return "binding_required"
+    canonical = source["canonical_agent_entity_id"]
+    matches = [r["canonical_agent_entity_id"] == canonical for r in candidates]
+    consistent = all(matches) if status == "confirmed" else not any(matches)
+    return "resolved" if consistent else "conflict"
+
+
 async def agent_continuity_reviews(tenant_id: str, agent_ref: str) -> list[dict[str, Any]]:
     """Open and reviewer-decided continuity items touching this agent's source identities."""
     from identity.identity.pending_review import PendingIdentityReviewRepository
@@ -502,15 +532,36 @@ async def agent_continuity_reviews(tenant_id: str, agent_ref: str) -> list[dict[
     repo = getattr(get_identity_resolver(), "_repo", None)
     if repo is None:
         return []
-    ids = {str(row.get("id")) for row in await repo.list_source_identities_by_identifier(
-        tenant_id, "agent_id", agent_ref, limit=20)}
+    prefix = f"tenant:{tenant_id}:agent:deployment:"
+    sources = await repo.list_source_identities_by_identifier(tenant_id, "agent_id", agent_ref, limit=100)
+    deployments = {
+        str(row["id"]): row["source_namespace"][len(prefix):]
+        for row in sources if row.get("tenant_id") == tenant_id and row.get("source_kind") == "agent"
+        and row.get("agent_id") == agent_ref and row.get("source_system_id") == "aether-agent-telemetry"
+        and str(row.get("source_namespace")).startswith(prefix)
+    }
     items = await PendingIdentityReviewRepository().list_agent_continuity(tenant_id)
-    return [
-        {k: item.get(k) for k in ("id", "status", "reason_codes", "candidate_source_identity_ids",
-                                  "identify_source_identity_id", "created_at", "seen_count", "decision")}
-        for item in items
-        if ids & ({item.get("identify_source_identity_id")} | set(item.get("candidate_source_identity_ids") or []))
-    ]
+    reviews = []
+    bindings = {}
+    for item in items:
+        ids = {item.get("identify_source_identity_id"), *(item.get("candidate_source_identity_ids") or [])}
+        if not ids.intersection(deployments):
+            continue
+        view = {k: item.get(k) for k in ("id", "status", "reason_codes", "candidate_source_identity_ids",
+                                         "identify_source_identity_id", "created_at", "seen_count", "decision")}
+        view["deployment_ids"] = sorted({deployments[i] for i in ids if deployments.get(i)})
+        view["scope_complete"] = len(view["deployment_ids"]) == len(ids)
+        if view["status"] in {"confirmed", "rejected"}:
+            view["binding_resolution"] = "incomplete"
+            if view["scope_complete"]:
+                for source_id in ids:
+                    if source_id not in bindings:
+                        bindings[source_id] = await _review_binding(tenant_id, deployments[source_id], agent_ref)
+                source = item["identify_source_identity_id"]
+                view["binding_resolution"] = _binding_resolution(
+                    view["status"], bindings[source], [bindings[i] for i in ids if i != source])
+        reviews.append(view)
+    return reviews
 
 
 def compose_behavior_read_model(inputs: BehaviorInputs, agent_ref: str, *,

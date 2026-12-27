@@ -4,7 +4,8 @@ import {
 import { Link } from 'react-router-dom';
 import { patternsOf, useChoice360Enabled } from '../agent-patterns';
 import { pageOf } from '../choice-360/api';
-import { useAgentBehavior } from './use-agent360';
+import { useState } from 'react';
+import { decideContinuity, useAgentBehavior } from './use-agent360';
 
 type ValueRecord = Record<string, unknown>;
 
@@ -38,6 +39,55 @@ function overrideSentence(override: ValueRecord): string {
   const outcome = override.outcome_state === 'linked' ? `Outcome: ${words(override.outcome_after)}.`
     : override.outcome_state === 'ambiguous' ? 'Reported outcomes disagree.' : 'Outcome unconfirmed.';
   return `A person changed this decision${kind}. ${outcome}`;
+}
+
+function ContinuityReview({ agent, identity, refresh }: { agent: string; identity: ValueRecord; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const rows = [...asList(identity.queued_reviews), ...asList(identity.continuity_decisions)];
+  if (!rows.length) return null;
+
+  async function decide(id: string, decision: 'confirm' | 'reject') {
+    setFailed(false);
+    setBusy(true);
+    try {
+      await decideContinuity(agent, id, decision);
+      await refresh();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="space-y-2 text-xs">
+      <h4 className="font-medium">Agent continuity</h4>
+      <p>A review records whether deployments report the same agent. To resolve identity, open each deployment and verify its canonical Agent binding.</p>
+      {rows.map(row => {
+        const id = String(row.id ?? row.review_id);
+        const deployments = Array.isArray(row.deployment_ids) ? row.deployment_ids.map(String) : [];
+        return (
+          <div key={id} className="space-y-2 border-t border-border-default py-2">
+            <p>{String(row.claim ?? 'Do these deployments report the same agent?')}</p>
+            {typeof row.binding_resolution === 'string' && (
+              <p>Canonical binding · {row.binding_resolution.replace(/_/g, ' ')}</p>
+            )}
+            {deployments.map(deployment => (
+              <Link className="block underline" key={deployment} to={`/deployments/${encodeURIComponent(deployment)}`}>{deployment}</Link>
+            ))}
+            {row.scope_complete !== true && <p>Deployment evidence incomplete</p>}
+            {row.status === 'open' && row.scope_complete === true && deployments.length > 1 && (
+              <div className="flex gap-4">
+                <button type="button" disabled={busy} onClick={() => void decide(id, 'confirm')}>Same agent</button>
+                <button type="button" disabled={busy} onClick={() => void decide(id, 'reject')}>Distinct agents</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {failed && <p role="alert">Could not verify this decision. <button onClick={refresh}>Reload reviews</button></p>}
+    </section>
+  );
 }
 
 const STATE_VARIANT = { available: 'success', partial: 'warning', unavailable: 'default' } as const;
@@ -77,6 +127,8 @@ export function AgentBehaviorPanel({ agentRef }: { agentRef: string }) {
         {model && !sections && model.source_status !== 'ambiguous_runtime_binding' && (
           <EmptyState title="Behavior could not be read" description="The behavior source was unavailable for this request." />
         )}
+        {sections && model && <ContinuityReview key={model.agent_ref} agent={model.agent_ref}
+          identity={asRecord(sections.identity?.data)} refresh={query.refetch} />}
         {sections && state === 'unavailable' && (
           <EmptyState title="No behavior observed yet" description={sections.behavior?.reason ?? 'No facts for this agent.'} />
         )}

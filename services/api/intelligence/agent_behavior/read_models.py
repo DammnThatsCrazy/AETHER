@@ -280,6 +280,8 @@ def _governance(facts: list[AgentFact], agent_ref: str, model: dict[str, Any],
                  "decided_by": (r.get("decision") or {}).get("decided_by"),
                  "decided_at": (r.get("decision") or {}).get("decided_at"),
                  "basis": "reviewer_asserted", "merge_performed": False,
+                 "binding_resolution": r.get("binding_resolution", "incomplete"),
+                 "deployment_ids": r.get("deployment_ids", []), "scope_complete": r.get("scope_complete", False),
                  "source_identity_ids": sorted({str(i) for i in (r.get("candidate_source_identity_ids") or [])}
                                                | {str(r.get("identify_source_identity_id"))}),
                  "claim": ("reviewer judged the deployments report one logical agent"

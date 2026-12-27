@@ -181,3 +181,27 @@ async def test_decided_continuity_appears_as_reviewer_asserted_not_resolution(mo
     assert dec["basis"] == "reviewer_asserted" and dec["merge_performed"] is False
     assert dec["decided_by"] == "analyst-1" and dec["decision"] == "confirmed"
     assert agent_continuity_reviews  # shared lister now includes decided items
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route,same,expected", [
+    ("confirm_agent_continuity", True, "resolved"), ("confirm_agent_continuity", False, "conflict"),
+    ("reject_agent_continuity", False, "resolved"), ("reject_agent_continuity", True, "conflict"),
+])
+async def test_resolution_tracks_bindings_without_mutating_identity(continuity, monkeypatch, route, same, expected):
+    from actions.agent import behavior_read_model
+
+    review = await _queue_review()
+    await getattr(agent_routes, route)(AGENT, review["id"], _request())
+    before = await _source_rows()
+    [pending] = await agent_routes._agent_continuity_reviews(T, AGENT)
+    assert pending["binding_resolution"] == "binding_required"
+
+    async def verified(tenant, deployment, ref):
+        assert tenant == T and ref == AGENT and deployment in review["deployment_ids"]
+        return {"status": "matched", "canonical_agent_entity_id": "canonical" if same else deployment}
+
+    monkeypatch.setattr(behavior_read_model, "_review_binding", verified)
+    [resolved] = await agent_routes._agent_continuity_reviews(T, AGENT)
+    assert resolved["binding_resolution"] == expected
+    assert await _source_rows() == before
