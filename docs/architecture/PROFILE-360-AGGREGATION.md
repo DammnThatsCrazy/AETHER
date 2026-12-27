@@ -11,7 +11,7 @@ canonical_owner: backend@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
+  "services/api/identity/profile/aggregator.py": "sha256:cd4f8ae73f27dbc455e1b31428768441732b121ab5e117e5a6ca24e2df33fc1d"
   "services/api/identity/profile/intelligence.py": "sha256:731bec299ead635bb695029d34e5f00436619ce220c789a3c4d329c223480dff"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:bc98e315d2b6fb05fdee13f973834b71f99ed6ecf55c74ad30957192e6a795fd"
@@ -766,3 +766,11 @@ place_network_lookup` from them; `sample_size` counts the UTC bins only. The
 location history's summary carries a `location_basis` naming the Gold rollup:
 its `primary_location` is the rollup's own classification, not the
 Geographic360 primary.
+
+### Attribution view
+
+Profile 360 pages the journey with the server cursor. Only explicitly eligible
+steps with a captured touchpoint ID and an observed, confirmed, finalized or
+adjusted status can take an attribution role. The final page establishes the
+latest or sole touch. The UI keeps detailed quality reasons and separates
+referral mediation from medium. Unpriced credit leaves net revenue unknown.

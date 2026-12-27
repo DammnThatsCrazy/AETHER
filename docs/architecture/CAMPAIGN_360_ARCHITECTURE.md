@@ -12,11 +12,11 @@ toc_depth: 4
 source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
-  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:82b6088ca090ce182bd2ee40c1c9e2799313b4619dfa84968e9e41c4c15b4614"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:b84593d1e769c41449a95c4a55e9b6f89533b544f8238d6592b372fd9635aa23"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
+  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
+  "services/api/journeys/campaign/routes.py": "sha256:d59b99317559d9a8b96448570b274188b11dbb0d14b68389b8ef33a4ab5b6b00"
+  "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:2770d3d3c432c4b5f4bde56eeff10282c2dca9ccdd4450171df958e427ba6349"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:89b5b2728d276b4651c40c813743aaf7423910b42b14bfdd20c2ef67b19aa89d"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:c054c42fb43d29c624ca58a449c93294f2980bfffcf3abc7c622096ae3cae57d"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
 
@@ -84,18 +84,18 @@ registry minimum is met.
 
 ### Reconciliation invariants
 
-The overview targets this funnel ordering:
+Touchpoint counts follow `engaged ≤ resolved ≤ observed`. A clamp reports
+`inconsistent`. The lower funnel counts distinct conversion events linked
+by the selected active credits, so one person can contribute several
+conversions. The overview derives its breakdown, gross, net and fractional
+conversion totals from one credit read. An empty run selection is explicit.
 
-```
-attributed_count ≤ converted_count ≤ resolved_count ≤ observed_count
-```
-
-The current implementation clamps `resolved` to `observed`, `engaged` to the
-clamped `resolved`, and `attributed` to `converted`. It does not clamp
-`converted` to `resolved`. If one of those three clamps changes a value,
-`data_quality.reconciliation_status` is `inconsistent`; otherwise it is
-`unknown`. The explorer does not raise an assertion or report `ok` for this
-check.
+The reporting context includes the tenant, campaign, timezone, half-open UTC
+interval, attribution model and selected run IDs. Spend and exposures describe
+the campaign interval. The run filter applies to credited events. The
+`weight_reconciliation` result checks each selected run's total across
+campaigns to within 0.001 of one. Missing weights leave the check unknown.
+This checks allocation and does not attest provider reconciliation.
 
 ---
 
@@ -176,7 +176,7 @@ when no rate is known (unconverted). Attribution credits and runs carry revenue
 in the conversion's normalized currency (USD): `native × exchange_rate`, and
 NULL for an unconverted conversion. Campaign revenue totals, the cluster
 rollup, and referral rollups therefore sum a single currency; unconverted
-credits are excluded and counted in `unconverted_credit_count` (the summary's
+credits are counted in `unconverted_credit_count` and the overview withholds incomplete revenue (the summary's
 `data_quality` becomes `partial`). The canonical row for a dedup key is owned
 by the greatest `(authority_rank, occurred_at, source_event_id)` source record,
 so it does not depend on arrival order (Silver conversions are written through

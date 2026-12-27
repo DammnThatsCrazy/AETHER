@@ -16,8 +16,8 @@ reviewed_source_commits:
   - commit: "4535d1e"
     reason: "Reviewed Workstream D: the overview now reads credits for its own window and reports credit_state, and the additive attribution reader routes and graph view read credits only; connector freshness and spend reads diagnosed by this runbook are unchanged."
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
+  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
+  "services/api/journeys/campaign/routes.py": "sha256:d59b99317559d9a8b96448570b274188b11dbb0d14b68389b8ef33a4ab5b6b00"
 ---
 
 # Runbook — Stale Spend Warning (Campaign 360)
@@ -70,7 +70,7 @@ displayed in Campaign 360 may be stale by hours or days.
 | No spend in window (campaign paused) | Expected behavior — verify with tenant |
 | Platform API rate-limited | Wait for rate limit reset; job will auto-retry |
 | Sync errors say `rows skipped, provider reported no billing currency` | Neither the provider rows, the connector config nor the provider's account lookup returned a currency, so those rows are rejected rather than written as USD and the sync cursor stays put. Check the connector's account-read permission, or set the account currency in the connector config (`currency`), and re-run the sync; the same window is retried. |
-| Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and left out of `spend_usd`; see `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
+| Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and make `spend_usd` unknown. Inspect `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
 
 ### Campaign Sources self-service surface (additive)
 

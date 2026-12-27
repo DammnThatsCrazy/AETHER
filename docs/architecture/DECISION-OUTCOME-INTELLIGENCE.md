@@ -19,7 +19,7 @@ source_hashes:
   "services/api/intelligence/intelligence/decision_models.py": "sha256:969f672c4b0557e055e230ada00724d5a18df5dc749d5dfe85af2d1788086c74"
   "services/api/intelligence/intelligence/lineage.py": "sha256:4f1e4c163e35c4aae9a4bc2365aebb2efff54ecb71754274f06c3de2bba0bd17"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"
-  "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
+  "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:e97e5337217019a0e20896d42adaddd1b4ce2f72974d2f218004fb3aa069425d"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
   "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
@@ -222,3 +222,7 @@ the server. The compatibility request field cannot override audit identity.
 | `FLOW_TRACE_MAX_HOPS` | `10` | Maximum BFS hops for flow-of-funds trace |
 
 These flags are independent of the decision/outcome intelligence flags and have no effect on recommendation or playbook behavior.
+
+The [outcome ledger](OUTCOME-LEDGER.md) checks a recommendation against its
+observed post-action value only when identity, approval, execution, time
+window, measure and currency align. The comparison is descriptive.

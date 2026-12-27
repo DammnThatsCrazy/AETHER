@@ -13,8 +13,8 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges, no fabricated relationship layer): conversion ingestion, attribution runs and FX handling diagnosed here are unchanged; no body change.'}
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:b84593d1e769c41449a95c4a55e9b6f89533b544f8238d6592b372fd9635aa23"
+  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:89b5b2728d276b4651c40c813743aaf7423910b42b14bfdd20c2ef67b19aa89d"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -57,8 +57,9 @@ presence alone does not explain a missing Campaign360 conversion count.
    curl "$API_BASE/v1/campaigns/$CAMPAIGN_ID/overview" \
      | jq '{run_id: .attribution_run_id, run_freshness: .data_quality.attribution_run_freshness}'
    ```
-   If `attribution_run_id` is `null`, no attribution run has completed for this
-   campaign. Conversions will not be attributed. If `credit_state` is
+   A null `attribution_run_id` means the request has no run pin. Check
+   `measurement_context.attribution_run_ids` for the selected runs. A pin
+   without a matching active credit produces `no_matching_run`. If `credit_state` is
    `unavailable`, the credit read failed and the counts are `null`, not zero.
    Credits are counted only inside the overview's `time_start`/`time_end`
    window, so widen the window before concluding a conversion is missing.

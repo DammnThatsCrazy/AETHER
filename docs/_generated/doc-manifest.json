@@ -12265,6 +12265,18 @@
       "canonical_owner": "platform@aether"
     },
     {
+      "path": "docs/reference/source-of-truth/DEVELOPMENT-FIDELITY.md",
+      "title": "Development fidelity checks",
+      "slug": "source-of-truth/development-fidelity",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "dev-senior"
+      ],
+      "status": "stable",
+      "since_version": "0.1.0"
+    },
+    {
       "path": "docs/reference/source-of-truth/DUNE_ACCESS_MODES.md",
       "title": "Dune Access Modes",
       "slug": "architecture/dune-access-modes",

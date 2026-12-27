@@ -38,12 +38,12 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/shared/identity.ts": "sha256:574974d03d8c4f8b99ad414c7b738b675cc293723f764e2ca3b76dc2ca40d8a2"
-  "services/api/actions/agent/deployment_routes.py": "sha256:a93f10cd23bd0f2a8eb9bd25f41c12d1f2497ad4c1a251f7f18e0ba2ed98a3e7"
+  "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
-  "services/api/actions/agent_marketplace/identity_binding.py": "sha256:0508f1094a8d369cd6c02004a18456c4b21b3b15f7160742d0ba6c9155aae352"
+  "services/api/actions/agent_marketplace/identity_binding.py": "sha256:1738b9c6391dc8890a6766e09ecd479c3b2b703933790200ba818d503e34dcca"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/identity/identity/": "sha256:69e5d8b4fa8cbad0c68f122a0f6775890b2219fb073ae2e6471b631bdb30bb34"
-  "services/api/identity/profile/aggregator.py": "sha256:6aba9bdfefacbf8e3d3c3b224cd25a3a05e3084dd5bde9ce25b8c3df922c543d"
+  "services/api/identity/profile/aggregator.py": "sha256:cd4f8ae73f27dbc455e1b31428768441732b121ab5e117e5a6ca24e2df33fc1d"
   "services/api/identity/profile/composer.py": "sha256:61a646aba862464da05395335ccdd6ef119853afe0105b7fca5f2ba03afea08a"
   "services/api/ingestion/ingestion/batch.py": "sha256:a6905b9203b1a0e669cbccae53cb17164d1d90199a1449de4b94613044514a61"
   "services/api/intelligence/analytics/routes.py": "sha256:dc47e688c80291b4b0e9468ec06985f8cc04d2ab125c3563c5f91f691a6df745"
@@ -850,3 +850,13 @@ are authoritative: missing graph mirrors are recreated, while graph-only edges
 are revoked. Every edge returns an explicit outcome; partial failures remain
 visible and retryable. The service rejects any repair input that crosses tenant
 ownership boundaries.
+
+### Agent continuity decisions
+
+The Agent 360 behavior panel lets reviewers confirm or reject a complete
+deployment comparison. A decision records the reviewer's assertion. The read
+model separately checks the tenant's explicit namespace bindings and canonical
+Agent records. Confirmation requires the same canonical target for each
+deployment. Rejection requires that the source differs from every candidate.
+A missing binding, conflicting evidence or unavailable authority keeps the
+review unresolved. The decision handler never merges or binds identities.

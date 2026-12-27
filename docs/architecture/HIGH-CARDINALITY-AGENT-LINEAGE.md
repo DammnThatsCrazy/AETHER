@@ -120,8 +120,9 @@ rows to equal a full rebuild. Authority records and bindings are versioned, so a
 record cannot undo a correction. Restated rows are logged; past the log cap they are
 counted, and the count is stored.
 
-Roll-ups and clusters are recomputed tenant-wide on each pass, so reconcile in batches
-rather than per event.
+With an unchanged evidence clock the engine recomputes affected trees,
+including both the former and new roots of a moved node. A clock advance
+refreshes all activity windows. Reconciliation still benefits from batching.
 
 ## Sub-agent identity under a deployment
 
@@ -147,6 +148,12 @@ loads the checkpoint only when all three match, then folds only new facts. A che
 is written after every rebuild and every 100,000 facts or 15 minutes. An erasure
 deletes the tenant's checkpoint, because it holds subject references. With
 externalization off, no checkpoint is written and every cold start rebuilds.
+
+Large mappings and sets are written in independently checksummed parts. Restore
+validates the inventory and offsets before publishing the candidate engine.
+The local proof reports its object backend and fails if a restart replays
+facts. Shared in-process memory tests a service restart. A separate storage
+service is required to demonstrate recovery across process boundaries.
 
 ## Action trail
 

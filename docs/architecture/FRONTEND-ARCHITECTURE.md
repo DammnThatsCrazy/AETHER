@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:7d67c8d14620effdf29ccadcf1ccdb5c9685d64edd2053e4b1a9ae189c3320c4"
+  "apps/aether-web/src/": "sha256:75abc0c0cd3323ef9c49f03365d86a3ddf43361e81960b3d13c94d02f0ddaab8"
   "apps/kyber-web/src/": "sha256:834014061ec59c71fb94bd650aa692bfdee02940f66604ac3c4f97ac07b83cab"
   "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
 ---
@@ -1729,3 +1729,11 @@ Typed value tuples (`dataArtifactStatuses`, `dataExchangeDirections`,
 `ReportSpecContract` shapes come from `@olympuslabs/aether-shared`
 (`packages/shared/data-exchange.ts`), the M0 parity twin of the backend
 contracts.
+
+### Evidence on 360 pages
+
+Profile attribution uses explicitly eligible, deduplicated touches from
+successive journey pages. The evidence inspector leaves absent actor and
+conflict information unknown. Campaign overview uses its own credit breakdown.
+The attribution graph needs a literal boolean opt-in. Agent continuity links
+a review decision to the separate tenant-admin deployment binding workflow.

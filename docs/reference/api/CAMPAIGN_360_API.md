@@ -12,9 +12,9 @@ toc_depth: 3
 source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
 source_hashes:
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
+  "services/api/journeys/campaign/exploration.py": "sha256:c836caa34aec4128f5899c2ebd64ab338454758b81bb6c480b2a5f4699a7397b"
+  "services/api/journeys/campaign/routes.py": "sha256:d59b99317559d9a8b96448570b274188b11dbb0d14b68389b8ef33a4ab5b6b00"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:c054c42fb43d29c624ca58a449c93294f2980bfffcf3abc7c622096ae3cae57d"
 ---
 
 # Campaign 360 API Reference
@@ -125,7 +125,10 @@ economics, and data quality indicators.
   "identity_resolution_rate": null,
   "attribution_model": "last_touch",
   "attribution_run_id": null,
-  "credit_state": "available | unavailable",
+  "credit_state": "available | unavailable | no_matching_run",
+  "credit_count": "number | null",
+  "weight_reconciliation": "run counts, tolerance and state | null",
+  "measurement_context": "tenant, campaign, window, timezone, model, run IDs and hash",
   "total_credit_weight": "number | null",
   "data_quality": {
     "connector_freshness": "ok | warn | error | unknown",
@@ -137,8 +140,10 @@ economics, and data quality indicators.
 }
 ```
 
-> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). `spend_usd` is `null` with `spend_state: unavailable` when spend cannot be read or no row converts; `roas`, `cpm` and `cpc` are then `null`.
+> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). Any missing USD price or failed read leaves `spend_usd`, `roas`, `cpm` and `cpc` null.
 
+> The overview counts distinct credited conversions separately from credit rows. A run pin with no matching active credit yields `no_matching_run`. Revenue requires USD pricing. A run can split weight across several campaigns. The weight check includes all of them and uses an absolute tolerance of 0.001. Population requests accept the same `attribution_model`, `attribution_run_id` and `tz` filters. Converted population reads with a model or run filter require a matching credit.
+>
 > **Credits.** Attribution credits are read for the same `time_start`/`time_end` window as spend and touchpoints. When the credit read fails, `credit_state` is `unavailable`, `attributed_count` and `total_credit_weight` are `null` (never `0`) and `attribution_run_freshness` is `unavailable`.
 
 > **`data_quality` computed fields.** `projection_lag_hours` is `now − max(touchpoint.occurred_at)` in hours (the pipeline-freshness watermark); `completeness_pct` is `observed distinct entities ÷ connector-reported reach × 100`, capped at 100. Both are `null` — never a fabricated `0` — when their inputs are absent (no touchpoints, or no connector-reported reach), and `reconciliation_status` stays `unknown` until a reconciliation signal exists.
@@ -414,7 +419,7 @@ Returns tenant-scoped active credit totals plus dimension rollups for channel,
 source class, referral mediation, AI provider/product, actor type, and journey
 role. Credit rows retain verification, evidence-confidence, classifier-version,
 classification-ID, and verified-referral-link provenance. The route accepts
-`model`, `start_date`, and `end_date`; date-only `end_date` is inclusive by
+`model`, `attribution_run_id`, `start_date` and `end_date`. A date-only `end_date` is inclusive by
 normalizing it to an exclusive next-day UTC boundary. Datetimes without an
 offset are interpreted as UTC.
 The backend 360 read uses the exact tenant, touchpoint, and classification ID

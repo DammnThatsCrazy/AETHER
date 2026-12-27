@@ -14,7 +14,7 @@ estimated_read_minutes: 5
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/routes.py": "sha256:bc98e315d2b6fb05fdee13f973834b71f99ed6ecf55c74ad30957192e6a795fd"
-  "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:8edf9b6a8db71127202f8225cb8b03330eef96f058ae555eb38a7a576cdbf206"
+  "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:e97e5337217019a0e20896d42adaddd1b4ce2f72974d2f218004fb3aa069425d"
   "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
 ---
 # Outcome Ledger
@@ -67,3 +67,13 @@ The ledger is read-only and requires tenant `read` permission. It does not mutat
 ## Value review and EBR inputs
 
 Outcome Ledger metrics now feed tenant Value Review, customer health, expansion scoring, renewal risk scoring, and EBR generation. Commercial claims should reference observed outcomes and distinguish expected, pending, and observed value.
+
+### Comparing observed and expected value
+
+Each item carries `claim_comparison`. The comparison requires a single
+observation for the same subject, action, tenant, outcome type and currency,
+an approved decision, an executed action and an ordered post-action window.
+The signed difference is observed minus expected. An unknown result includes
+a reason and a null difference. This comparison makes no causal claim.
+Empty or incomplete value series produce null totals. Rates without a
+denominator are also null.
