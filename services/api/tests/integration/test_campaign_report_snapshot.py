@@ -136,3 +136,56 @@ async def test_conversion_restatement_replaces_provider_references_with_provenan
         assert stored["order_id"] == "new-order" and stored["payment_id"] is None
         assert str(stored["conversion_id"]) == str(original["conversion_id"])
         assert conversion_reference(stored) == ("order_id", "shopify", "order", "5550001")
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a test PostgreSQL")
+async def test_ordered_measurement_restatement_has_one_winner(monkeypatch):
+    """Competing writers cannot fork the same publication or replay an older revision."""
+    import asyncio
+
+    import asyncpg
+
+    from repositories import measurement_results_repo
+    from shared.common.common import BadRequestError
+    from shared.measurement.compute import build_result
+    from shared.measurement.context import MeasurementContext
+
+    schema = f"revisions_{uuid4().hex}"
+    scope = MeasurementContext(tenant_id="t", campaign_id="campaign", window_start="2026-01-01",
+                               window_end="2026-01-02")
+
+    def publication(at, value):
+        result = build_result(scope, metric_name="conversion_rate", numerator=value, denominator=100,
+                              lineage={"source_revision_at": at})
+        return result.model_dump(mode="json")
+
+    async with asyncpg.create_pool(os.environ["TEST_PG_DSN"], min_size=2, max_size=2,
+                                   server_settings={"search_path": schema}) as pool:
+        monkeypatch.setattr(measurement_results_repo, "get_pool", AsyncMock(return_value=pool))
+        repo = measurement_results_repo.MeasurementResultsRepository()
+        await pool.execute(f"CREATE SCHEMA {schema}")
+        try:
+            start = await repo.insert_result(publication("2026-01-01T00:00:00Z", 10))
+            prior = await repo.supersede("t", start["id"], publication("2026-01-01T01:00:00Z", 20),
+                                         reason="late events")
+            for replay in ["2026-01-01T00:30:00Z", "2026-01-01T03:00:00+02:00"]:
+                with pytest.raises(BadRequestError, match="advance"):
+                    await repo.supersede("t", prior["id"], publication(replay, 99), reason="stale revision")
+            for changes in [dict(lineage={}), dict(unit="count"), dict(context_hash="other")]:
+                with pytest.raises(BadRequestError):
+                    await repo.supersede("t", prior["id"], {**publication("2026-01-01T02:00:00Z", 30), **changes},
+                                         reason="invalid revision")
+            attempts = await asyncio.gather(*(
+                repo.supersede("t", prior["id"], publication("2026-01-01T02:00:00Z", value), reason="repair")
+                for value in (30, 40)
+            ), return_exceptions=True)
+            assert sum(isinstance(row, BadRequestError) for row in attempts) == 1
+            winner, = (row for row in attempts if isinstance(row, dict))
+            active = await repo.get_active("t", "conversion_rate", start["metric_version"], scope.context_hash())
+            assert active["id"] == winner["id"]
+            chain = await repo.restatement_chain("t", active["id"])
+            assert [row["id"] for row in chain] == [start["id"], prior["id"], winner["id"]]
+            assert len(await repo.list_restatements("t")) == 2
+        finally:
+            await pool.execute(f"DROP SCHEMA {schema} CASCADE")

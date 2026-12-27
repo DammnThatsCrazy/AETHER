@@ -528,3 +528,19 @@ async def test_revised_publication_and_signal_withdrawal(surface_id, kind, monke
     summary["activity"]["denied_event_count"] = 1
     corrected = (await compose(fixed)).model_dump_json()
     assert fixed["id"] in corrected and late["id"] not in corrected and signal.signal_id not in corrected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("surface_id", ["identity360", "account360"])
+@pytest.mark.parametrize("anchor", ["asOf", "validAt"])
+async def test_historical_frames_never_read_current_direct_identity(surface_id, anchor):
+    events = []
+    request = Experience360FrameRequest(surfaceId=surface_id, tenantId=TENANT_ID,
+                                        subject=ProjectionSubject(kind="entity", id="the-subject"),
+                                        **{anchor: GENERATED_AT})
+    frame = await build_experience360_frame(
+        request, policy_evaluator=_AllowedPolicy(events), projection_runtime=_EmptyProjectionRuntime(events),
+        generated_at=GENERATED_AT, identity360_provider=_IdentityReader(events),
+        account360_provider=Account360Provider(source=_AccountSource(events)))
+    assert not any(event[0] in ("account_identity", "identity_read") for event in events)
+    assert "identityAuthorityRead" not in frame.model_dump_json()

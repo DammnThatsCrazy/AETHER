@@ -14,7 +14,7 @@ reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges, no fabricated relationship layer): conversion ingestion, attribution runs and FX handling diagnosed here are unchanged; no body change.'}
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:a4e90572c2526f3f61364735c00d9bb49a6f00d8d34be7651cf426d68ba335ec"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:62f9113cc39a48067e76a7b4fb7f47f1181b212c1162921c54164e1690296f3b"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -112,3 +112,8 @@ measurement engineering team with:
 - Attribution run ID
 - A sample conversion ID
 - The output of `GET /v1/campaigns/{id}/overview`
+
+For a conversion with missing normalized revenue, compare the ledger rate
+with the priced FX evidence at eight decimal places. Check the quote against
+the native currency and the base against the reporting currency. Preserve
+the native amount while correcting mismatched or missing pricing evidence.

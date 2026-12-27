@@ -49,7 +49,8 @@ hosted routing, physical-device continuity or provider completeness.
   transitions exclude simultaneous conflicting observations. They describe
   observations and cannot prove physical travel.
 - Risk replay reports separately labelled cohorts. The outcome ledger checks
-  a single priced post-action observation and makes no causal claim.
+  a priced observation or an approved sum over contiguous post-action
+  intervals. The difference is descriptive.
 
 ## Replaying lineage
 
@@ -67,9 +68,9 @@ activity refresh.
 
 The baseline was `development` at `0a7009c9`.
 
-**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 19 have local implementation evidence, 10 have partial coverage and 14 require external verification. No hosted certification is claimed.
+**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 29 have local implementation evidence and 14 require external verification. No hosted certification is claimed.
 
-Local means the implementation has focused development evidence. Partial identifies narrower coverage or remaining engineering work. External identifies a decision that requires a deployed system, credentialed provider or independently labelled data. Previously checked items and prior CI verdicts retain their original audit status. They were outside this reassessment.
+Local means the implementation has focused development evidence. External identifies a decision that requires a deployed system, credentialed provider or independently labelled data. Previously checked items and prior CI verdicts retain their original audit status. They were outside this reassessment.
 
 ### Release checks
 
@@ -128,7 +129,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Reconcile conversion summary, spend, touchpoints and credits against the same immutable context and run. | Local | A PostgreSQL 16 test committed a restatement between the spend and population queries. The overview retained the original spend, subjects and active run, then read the new version on the next request. The same credits supply conversion totals. The context distinguishes requested and contributing runs. |
 | Verify attribution graph feature activation in the target environment. | External | Local tests exercise off, malformed and true values. The hosted flag remains unverified. |
 | Validate conversion explanations across all supported providers. | Local | The explanation path proved Stripe payments and charges plus Shopify REST and GraphQL orders in fixtures. The other six registered correlation families retained credits without acquiring commerce proof from lookalike IDs. PostgreSQL replay preserved the winning references. This covers the local correlation registry only. Live provider certification remains open. |
-| Complete shared measurement-context enforcement across projections. | Partial | Overview and attribution responses carry campaign, model, window, run IDs and a stable context hash. The remaining projections need matching context enforcement. |
+| Complete shared measurement-context enforcement across projections. | Local | The registry checks projection, tenant and claim subject. The engine carries both temporal anchors and binds normalized bounds and timezone into the digest. Governed frames reject conflicting invocation scopes. Campaign attribution also binds model and run IDs. |
 | Certify refunds, chargebacks and late attribution corrections. | External | Local adjustment and restatement fixtures cover specific paths. Live settlement and correction certification remains open. |
 
 ### C. Unified journey fidelity
@@ -139,7 +140,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Calculate attribution roles from eligible touches, not arbitrary journey boundaries. | Local | The role calculation deduplicates eligible touches. The final page establishes latest or sole touch. |
 | Preserve detailed backend degradation states through the frontend hook. | Local | The hook carries quality, reasons and degraded dimensions and distinguishes failed version and step reads. |
 | Complete pagination in the Profile attribution tab, which currently requests only 100 steps. | Local | The tab follows server cursors beyond 100 rows and recovers from version changes. A 103-step fixture exercises the page boundary. |
-| Certify late-arriving, reordered and restated events across every surface. | Partial | Ordering uses UTC instants. Episode, Profile, campaign and lineage fixtures exercise replay or corrections. A full late-event matrix is still open. |
+| Certify late-arriving, reordered and restated events across every surface. | Local | All 77 surface and subject combinations replayed an earlier event published late, a correction, a stale delivery and a duplicate instant with an offset. Only the corrected publication survived. Provider inputs were local fixtures. |
 
 ### D. Evidence and explainability
 
@@ -167,10 +168,10 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
 | Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. No policy threshold changed. |
-| Measure false-positive and false-negative rates. | Partial | At the 5% rate threshold two seeded 160-principal cohorts gave false-positive rates of 20% and 15%, and false-negative rates of 2.5% and 3.75%. These figures cover the rate rule alone. |
+| Measure false-positive and false-negative rates. | Local | The deployed population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
 | Validate production alert delivery. | External | No alert was sent. Delivery and receipt need a hosted rehearsal. |
-| Complete historical variance replay. | Partial | The replay helper orders labelled cohorts, excludes missing measurements and reports rate changes. Historical tenant data remains untested. |
-| Certify risk propagation across every relevant projection. | Partial | The risk, social and location cases exercise selected paths. Catalog permission checks cannot prove full signal propagation. |
+| Complete historical variance replay. | Local | Ordered replay computes prior means and population variances from sufficient earlier cohorts. Reversed input gave identical results. The four synthetic periods are illustrative. Independently labelled tenant history remains external. |
+| Certify risk propagation across every relevant projection. | Local | Local Risk360 reads preserved the canonical fan-out signal and withdrew it after repair. The frame matrix routed fixture evidence through declared risk bindings, checked sibling isolation and suppressed denied reads. Direct account risk used an evidenced assessment. |
 
 ### G. Population, geographic and temporal intelligence
 
@@ -178,7 +179,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 |---|---|---|
 | Connect the demographic lens to a verified canonical profile-fact reader. | Local | The default lens reads canonical human entities with a source reference and analytics consent. It applies small-cell suppression. A source reference alone cannot verify the underlying demographic claim. |
 | Implement advanced geographic hierarchies. | Local | Summary, entity listing and dashboard follow explicit tenant-scoped parent links across supported levels. Fixtures cover six levels, cycles, conflicting parents and tenant isolation. No external gazetteer fills missing links. |
-| Implement jurisdictional and infrastructure intelligence. | Partial | Jurisdiction-only facts count globally. Infrastructure breakdowns require country, role and jurisdiction on the same fact and suppress small groups. Governing law and infrastructure ownership remain unresolved. |
+| Implement jurisdictional and infrastructure intelligence. | Local | Current summaries count explicit jurisdiction policy scopes and match execution facts to active tenant deployments and canonical agents. Platform, environment and territory groups require sufficient distinct subjects. Governing law and ownership of physical networks cannot be inferred. |
 | Complete movement-pattern and regional-baseline intelligence. | Local | Historical reads count observed country transitions and compare distinct-subject shares across four equal intervals. The dashboard shows the latest share and change from the prior mean. The API also reports prior variance. Small groups and truncated scans withhold the comparison. This measures recorded associations only. |
 | Implement predictive engagement windows. | Local | Consistent recent activity and baseline weeks yield up to three inferred day-type and local-hour windows. Forecast accuracy has no real-world calibration. |
 | Implement individual quiet-hour preferences. | Local | Outreach checks subject metadata quiet hours in the resolved local zone. Tests cover both occurrences of a repeated daylight-saving hour. |
@@ -188,12 +189,12 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
-| Complete Measurement Contract A. | Partial | The audit identifies Contract A as partial without exhaustive acceptance criteria. Campaign scope, pricing and conservation checks are implemented. A universal measurement conformance result is still open. |
-| Complete remaining Measurement Contract C checks. | Partial | The action preset now includes a dedicated spend comparison. Exhaustive action and projection coverage remains open. |
+| Complete Measurement Contract A. | Local | The local registry defines the test scope. All 30 metrics were exercised across six value states, with unit, version, bounds, sufficiency, uncertainty and correction checks. |
+| Complete remaining Measurement Contract C checks. | Local | All seven presets were evaluated across 77 declared surface and subject combinations. Narrow reads cannot remove required slots. Separate tests cover consent, delegation, quiet hours, activity, routine and spend comparisons. |
 | Validate spend recommendations against comparable periods, priced revenue and attribution coverage. | Local | The spend check compares equal adjacent completed periods and requires positive conversion coverage, complete spend and priced gross and net outcomes in the same currency. This checks input eligibility only. |
 | Reconcile real provider invoices. | External | Actual provider invoices were outside the local scope. |
-| Certify financial consistency across currencies and projections. | Partial | Fixtures cover unavailable pricing, mixed currencies and FX. Financial certification across all projection and currency pairs remains open. |
-| Validate observed post-action outcomes against recommendation claims. | Partial | The ledger verifies a single scoped observation after an approved, executed action and reports the signed difference without claiming causality. Multiple or unmatched observations stay unresolved. Real outcomes remain open. |
+| Certify financial consistency across currencies and projections. | Local | All 121 ordered pairs in the local 11-currency snapshot passed through conversion and spend writers, Campaign360 and attribution reads at eight-decimal FX precision. Mismatched pricing evidence was rejected. Live settlement remains external. |
+| Validate observed post-action outcomes against recommendation claims. | Local | The ledger checks identity, approval, execution, amount, currency and post-action windows. Explicitly approved sums must cover a complete interval exactly once. Conflicting revisions, gaps and overlaps withhold the difference. Fixtures establish no causal effect. |
 
 ### I. Cross-360 reconciliation
 
@@ -221,6 +222,23 @@ Run `python scripts/cross_surface_reconciliation.py` at the worktree root. The f
 | Support | Pass | `test_canonical_case_joins_only_same_tenant_connection_and_source_case_communications` |
 | Choice outcomes | Pass | `test_choice_execution_does_not_invent_a_fulfilled_outcome` |
 
+### Local replay and measurement scope
+
+The audit supplies no further acceptance criteria for Contracts A and C. These checks use the metric registry and action presets in this branch. The frame matrix checks composition with controlled provider inputs. It cannot establish how every upstream provider handles late deliveries or whether a real intervention caused an outcome.
+
+The four ordered periods use seeds 11 through 14 and 160 principals each, evenly split by label. The dates in the fixture establish order only. The detector and thresholds stayed unchanged.
+
+| Seed | True positives | False positives | True negatives | False negatives | False-positive rate | False-negative rate |
+|---|---:|---:|---:|---:|---:|---:|
+| 11 | 78 | 16 | 64 | 2 | 20% | 2.5% |
+| 12 | 77 | 12 | 68 | 3 | 15% | 3.75% |
+| 13 | 76 | 11 | 69 | 4 | 13.75% | 5% |
+| 14 | 78 | 14 | 66 | 2 | 17.5% | 2.5% |
+
+Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3.75%. Their population variances in fractional units were 0.00072917 and 0.00010417. The replay excludes cohorts with fewer than 50 labels per class from the baseline and requires two prior cohorts for variance. Reproduce it with `services/api/tests/agent_lineage/test_calibration_labels.py`.
+
 ### Verification record
+
+The follow-up passed 492 measurement and action API cases, 1,845 projection and provider cases, 250 measurement, decision and registry cases, 30 lineage and outcome cases and 177 geographic cases. The web client and Access Kit each passed the same 96 frame contract cases. The 19 named scenarios passed again. On PostgreSQL 16.2 two writers attempted to replace one result. Exactly one committed, leaving three linked versions and two audit records. These local selections overlap.
 
 The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests, 138 provider and attribution tests and two PostgreSQL restatement tests. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.

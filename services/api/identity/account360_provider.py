@@ -1213,7 +1213,7 @@ class Account360Provider:
                     request.subject.id,
                     reason_codes=("account_contract_evidence_not_requested",),
                 )
-            elif request.asOf is not None or request.timeRange is not None:
+            elif request.asOf is not None or request.validAt is not None or request.timeRange is not None:
                 contracts_read = AccountContractsRead(
                     "unknown",
                     request.tenantId,
@@ -1237,6 +1237,7 @@ class Account360Provider:
             and effective_slot_policy[ACCOUNT_RISK_SLOT].state
             in {"allowed", "not_applicable"}
             and request.asOf is None
+            and request.validAt is None
             and request.timeRange is None
         )
         if risk_policy_allows_members:
@@ -1463,7 +1464,7 @@ class Account360Provider:
             return AccountIdentityRead("unknown", "account_entity_scope_invalid")
         # Current canonical entity membership cannot establish historical
         # identity. Do not reuse a present-day row for an as-of request.
-        if request.asOf is not None:
+        if request.asOf is not None or request.validAt is not None:
             return AccountIdentityRead(
                 "unknown", "account_entity_temporal_identity_unavailable"
             )
@@ -1933,7 +1934,7 @@ class Account360Provider:
         it never expands journeys for agents or other entity kinds.
         """
 
-        if request.asOf is not None or request.timeRange is not None:
+        if request.asOf is not None or request.validAt is not None or request.timeRange is not None:
             return AccountMemberJourneysRead(
                 "unknown",
                 reason_codes=("account_member_journey_valid_time_unavailable",),
@@ -2194,7 +2195,7 @@ class Account360Provider:
         unknown because neither authority supplies the required watermarks.
         """
 
-        if request.asOf is not None or request.timeRange is not None:
+        if request.asOf is not None or request.validAt is not None or request.timeRange is not None:
             return AccountMemberRisksRead(
                 "unknown",
                 reason_codes=("account_member_risk_temporal_read_unavailable",),
@@ -2380,7 +2381,7 @@ class Account360Provider:
                 "unknown",
                 reason_codes=("account_risk_entity_subject_unavailable",),
             )
-        if request.asOf is not None or request.timeRange is not None:
+        if request.asOf is not None or request.validAt is not None or request.timeRange is not None:
             return AccountRiskRead(
                 "unknown",
                 reason_codes=("account_risk_temporal_projection_unavailable",),
@@ -2789,7 +2790,7 @@ class Account360Provider:
                 source_as_of=members_read.source_as_of,
             )
 
-        if request.asOf is not None or request.timeRange is not None:
+        if request.asOf is not None or request.validAt is not None or request.timeRange is not None:
             return unknown("account_member_communication_valid_time_unavailable")
         if member_communications_reader is None:
             return unknown("account_member_communication_reader_unavailable")
@@ -3081,7 +3082,7 @@ class Account360Provider:
                 source_as_of=members_read.source_as_of,
             )
 
-        if request.asOf is not None or request.timeRange is not None:
+        if request.asOf is not None or request.validAt is not None or request.timeRange is not None:
             return unknown("account_member_value_valid_time_unavailable")
         if member_value_reader is None:
             return unknown("account_member_value_reader_unavailable")

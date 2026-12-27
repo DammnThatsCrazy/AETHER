@@ -104,7 +104,7 @@ source_hashes:
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
-  "services/api/identity/account360_provider.py": "sha256:286025f87b2d51bc5f05138ba669b67ee0dafeb41bc9d16486809c8c5591dbad"
+  "services/api/identity/account360_provider.py": "sha256:1a5b6b82b092fff513b9d9cf1edb9dddbc147b9e93d1cc9f21bb599e414d9812"
   "services/api/ingestion/ingestion/replay.py": "sha256:06d2fd9779a440efe0b39d0d646458a6b09ef7e60e4d07f0d7a2d4e91b74064f"
   "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -118,7 +118,7 @@ source_hashes:
   "services/api/middleware/middleware.py": "sha256:a4c45d0576addcc2925dc210b79533414787dc2614ad2aad76d3e5ed440dd699"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
-  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:eddd84899e27377754633d54f2d77cc58f14abb60750f63ef84739b506198306"
+  "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:e46523b7ab969c57c253905bf5dae7a9d2fe1fb2045ded78f874b63021d6da92"
   "services/api/value/commerce/commerce360_provider.py": "sha256:8090e7182cf0329293b8f1edde244bf63d23bebeb62b712033a1fb8ea9cb988e"
   "services/api/value/commerce/commerce_intents.py": "sha256:c452c03579bc73e3df33a817ee97edea530d5954450c8d3a25635904120ba1d0"
   "services/api/value/commerce/order_payment_reconciliation.py": "sha256:5157c6edf87ab788f47e03985947a306d0559d04889dc389d40ed45298cf5a38"
@@ -2156,3 +2156,13 @@ reads minimal public listing metadata from xAI's JSON-LD catalog index. It does
 not collect template configuration or connect a public slug to a canonical
 Agent. Catalog graph snapshots use the `platform` tenant scope and can be
 reconciled with the same Kyber routes using `tenant_id=platform`.
+
+### Projection measurement identity
+
+Projection plans preserve both `asOf` and `validAt`. The execution digest
+includes the normalized measurement scope. The provider registry checks tenant,
+projection and claim subject before returning data. A conflicting scope is
+withheld before actor derivation and frame composition.
+Current direct entity reads cannot establish historical identity. Account360
+withholds direct identity for either temporal anchor. Identity360 also skips
+its current-only direct reader for a bounded window.

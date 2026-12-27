@@ -147,6 +147,16 @@ plane revokes the subject's location edges with reason `dsr_erasure`.
   entry under a jurisdiction requires that jurisdiction and country on the
   same fact. These counts carry no legal or ownership determination.
 
+  For complete current reads, `current_authority_coverage` groups fresh,
+  unexpired facts with explicit jurisdiction policy references. Conflicting
+  references for one jurisdiction withhold that group. Execution evidence
+  must match a deployment rights reference and an active tenant registration
+  for the same canonical agent. Counts group distinct agents by country,
+  platform, environment and declared territory status. Small cells and
+  small remainders are suppressed. The output omits policy references and
+  deployment IDs. A registry failure yields null deployment coverage. History
+  never borrows current registration status.
+
   For a bounded history window, `regional_baseline.observed_history` divides
   the UTC interval into four equal half-open parts by last recorded time.
   In each part the denominator is distinct subjects with observed presence

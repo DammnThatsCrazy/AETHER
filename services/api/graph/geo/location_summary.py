@@ -157,6 +157,98 @@ def _child_key(chain: dict, level: str, geo_id: Optional[str]) -> Optional[tuple
     return None
 
 
+def _current_evidence(row: dict, now: datetime) -> bool:
+    """Exclude stale observations and malformed, future or expired validity intervals."""
+    if (row.get("lifecycle_state") != LOCATION_FACT_ACTIVE or row.get("conflict_state") not in (None, "none")
+            or freshness_state(row, now=now) != "fresh" or (_seen_at(row) or now) > now):
+        return False
+    for key in ("valid_from", "valid_to", "observed_at"):
+        if row.get(key) is not None:
+            instant = coerce_utc_lenient(row[key])
+            if instant is None or (instant <= now if key == "valid_to" else instant > now):
+                return False
+    return True
+
+
+async def _authority_coverage(tenant_id: str, rows: list[dict], k: int,
+                              links: dict[str, str | None], now: datetime) -> dict:
+    """Current, explicitly referenced policy and deployment facts only."""
+    jurisdictions = defaultdict(lambda: defaultdict(set))
+    jurisdiction_totals, country_totals = defaultdict(set), defaultdict(set)
+    agents = defaultdict(set)
+    for row in rows:
+        if row.get("tenant_id") != tenant_id:
+            continue
+        subject = _subject(row)
+        authority = row.get("jurisdiction") or {}
+        jid, kind, ref = (authority.get(key) for key in ("jurisdiction_id", "kind", "policy_scope_ref"))
+        country = _region_chain(row.get("region") or {}, links)["country"]
+        if jid:
+            jurisdiction_totals[jid].add(subject)
+        if country and row.get("role") == "agent_execution_region":
+            country_totals[country].add(subject)
+        if not _current_evidence(row, now):
+            continue
+        if all(isinstance(s, str) and s.strip() for s in (jid, kind, ref)):
+            jurisdictions[jid][kind, ref].add(subject)
+
+        rights = row.get("rights_ref")
+        evidence = row.get("evidence_refs")
+        if (row.get("role") != "agent_execution_region" or row.get("subject_type") != "agent"
+                or not row.get("validation_version") or not isinstance(rights, str)
+                or not rights.startswith("agent_deployment:") or not isinstance(evidence, (list, tuple))
+                or rights not in evidence):
+            continue
+        deployment_id = rights.removeprefix("agent_deployment:")
+        if deployment_id and country:
+            agents[deployment_id].add((subject, country))
+
+    def publishable(group, total):
+        # The existing marginal counts must not reveal a small remainder.
+        return len(group) >= k and (group == total or len(total - group) >= k)
+
+    # A policy id can be sensitive. Report only a single unambiguous scope per authority.
+    scopes = [{"jurisdiction_id": jid, "kind": kind, "subjects": len(group)}
+              for jid, variants in sorted(jurisdictions.items()) if len(variants) == 1
+              for (kind, _), group in variants.items() if publishable(group, jurisdiction_totals[jid])]
+    result = {"jurisdiction_policy_scopes": scopes, "registered_deployments": []}
+    if len(agents) < k:
+        return result
+
+    from actions.agent.deployments import AgentDeploymentEnvironment, ExternalPlatform, get_deployment_repository
+    from intelligence.risk360.assessment_producer import canonical_agent_subject
+
+    groups = defaultdict(set)
+    try:
+        records = await get_deployment_repository().list(tenant_id, status="active")
+        for record in records:
+            key = record.get("id")
+            if (key not in agents or record.get("tenant_id") != tenant_id or record.get("status") != "active"
+                    or len(agents[key]) != 1):
+                continue
+            (subject, country), = agents[key]
+            agent = await canonical_agent_subject(tenant_id, {**record, "deployment_id": key})
+            if not agent or agent != subject[1]:
+                continue
+            platform = ExternalPlatform(record["external_platform"]).value
+            environment = AgentDeploymentEnvironment(record["environment"]).value
+            countries = record.get("authorized_execution_countries")
+            territory = "undeclared"
+            if isinstance(countries, list) and countries:
+                territory = "declared" if country.removeprefix("geo:country:") in countries else "outside_declaration"
+            groups[country, platform, environment, territory].add(subject)
+    except Exception:
+        # An unavailable registry cannot establish tenant control over any deployment.
+        return {**result, "registered_deployments": None}
+    result["registered_deployments"] = [
+        {"country": country, "platform": platform, "environment": environment,
+         "territory": territory, "subjects": len(group)}
+        for (country, platform, environment, territory), group in sorted(groups.items())
+        if publishable(group, country_totals[country])
+    ]
+    return result
+
+
 def _associations(rows: list[dict], k: int, historical: bool, links: dict[str, str | None],
                   since: datetime | None, now: datetime) -> dict:
     """Count recorded associations only. Never treat network egress as movement."""
@@ -435,6 +527,8 @@ async def place_summary(
             "anomaly_flags": "not_evaluated_for_places",
         },
         "children": children,
+        "current_authority_coverage": await _authority_coverage(tenant_id, scoped_rows, k, links, now)
+        if not truncated and basis == "current" else None,
         "association_evidence": _associations(
             scoped_rows, k, basis == "observed_in_window", links, since, now,
         ) if not truncated else None,

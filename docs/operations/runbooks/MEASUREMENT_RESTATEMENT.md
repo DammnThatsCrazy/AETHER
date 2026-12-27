@@ -13,9 +13,9 @@ source_files: [services/api/repositories/measurement_results_repo.py, services/a
 source_hashes:
   "services/api/journeys/measurement/routes/integrity.py": "sha256:a0b5704ca62eb3b7fd7bf9e066559c228ecbdc772c16967627713ab690cb6a47"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
-  "services/api/repositories/measurement_results_repo.py": "sha256:35a40c028d487f0bbe1b1d19cf3f542c1e0212ff13d40693ad443cbb9ec3f906"
-  "services/api/shared/measurement/compute.py": "sha256:d2e12e2518394cea733465f54ecee92b88980274490dd639876a3d056bd628f9"
-  "services/api/shared/measurement/restatement.py": "sha256:1217bf79afa2c8cb11bd36908aebf616953c382822098f493cc2d8b8a58b8428"
+  "services/api/repositories/measurement_results_repo.py": "sha256:7eec7ba8ce24178fab18c6f602886c0501cb71356580a67cb7d140e7448b556e"
+  "services/api/shared/measurement/compute.py": "sha256:002383ed31f59c16d379edebc94ff0d2e1bc635b61e94bdd1e865bf5879394f6"
+  "services/api/shared/measurement/restatement.py": "sha256:415139c2537dbaefec02763cf4f03816dce589e55ada001a21162e30a50451c9"
 ---
 
 # Runbook — Measurement Restatement
@@ -103,3 +103,14 @@ re-read the now-active result and restate from it. If the chain looks
 inconsistent (two active rows for one context, which the index should prevent),
 capture the `measurement_results` + `measurement_restatements` rows for the
 context and escalate to `platform@aether`; do not hand-edit rows.
+
+## Replaying ordered publications
+
+Keep tenant, metric, version, unit and context hash fixed. Supply a new
+result ID and a reason. For versioned publications, record the zoned source
+revision instant in `lineage.source_revision_at`. It identifies the complete
+publication and may be later than the underlying event. Once present, every
+replacement must advance it strictly. The repository compares instants under
+the prior row lock. A replay, older revision or missing revision leaves the
+active version unchanged. Verify the active ID and restatement chain after
+a retry because the best-effort rate writer can return the existing row.

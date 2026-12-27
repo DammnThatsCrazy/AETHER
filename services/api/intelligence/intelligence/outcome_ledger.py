@@ -43,13 +43,13 @@ def _compare_claim(rec: dict, decisions: list, actions: list, outcomes: list) ->
     for check in checks:
         if check["state"] != "observed":
             return check
-    if len(outcomes) == 1 and not window:
-        return checks[0]
     if len({c["action_id"] for c in checks}) != 1:
         return {**unknown, "reason": "multiple_executions"}
     action_id = checks[0]["action_id"]
     decision_id = next(a["decision_id"] for a in actions if a.get("action_id") == action_id)
     selected = next(d["selected_action"] for d in decisions if d.get("decision_id") == decision_id)
+    if len(outcomes) == 1 and window is None and selected.get("expected_window") is None:
+        return checks[0]
     if not window or window != selected.get("expected_window"):
         return {**unknown, "reason": "claim_window_unverified"}
     if len(outcomes) > 1 and (candidate.get("value_aggregation") != "sum" or selected.get("value_aggregation") != "sum"):

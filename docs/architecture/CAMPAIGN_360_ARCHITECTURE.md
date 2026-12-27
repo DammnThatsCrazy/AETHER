@@ -16,9 +16,9 @@ source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:856889f8cc038721346fab50a8d20c0d18c4e43c51a1461ed8e4342767376fc9"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:a4e90572c2526f3f61364735c00d9bb49a6f00d8d34be7651cf426d68ba335ec"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:62f9113cc39a48067e76a7b4fb7f47f1181b212c1162921c54164e1690296f3b"
   "services/api/journeys/measurement/repositories/report_snapshot.py": "sha256:5162db730f8c09b7c9ca6c65a5331d8be65ca15a34ad878b2c99ccd94d5ede7c"
-  "services/api/journeys/measurement/repositories/spend_repo.py": "sha256:991bc6d7f5f8e00549f56a3ad417c1436f8a710634847bf92f2e820b5d3694a5"
+  "services/api/journeys/measurement/repositories/spend_repo.py": "sha256:5d557a8e1cfcd45b0d2507bd950d76766fafec34d297ee525d443457a4e773a3"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
 ---
@@ -429,3 +429,11 @@ Audit events are emitted for:
 | Security | `tests/security/test_campaign_360_tenant_isolation.py` | Cross-tenant isolation |
 | E2E (flow) | `tests/e2e/test_campaign_360_flow.py` | Full A/B/C scenarios |
 | E2E (paid media) | `tests/e2e/test_paid_media_ecommerce_flow.py` | Full paid-media journey with Campaign 360 verification |
+
+## Monetary consistency
+
+Spend and conversion writers round positive FX rates to the eight decimal
+places stored in PostgreSQL. Cross-currency reads require matching finite,
+positive rate evidence. When present, quote and base identify the native and
+reporting currency respectively. A missing price leaves the normalized value
+unavailable. Native totals stay separate by currency.

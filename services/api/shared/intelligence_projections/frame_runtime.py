@@ -174,7 +174,7 @@ async def build_experience360_frame(
     else:
         readable_slot_ids = set()
 
-    if freshness_by_slot is None and request.asOf is None:
+    if freshness_by_slot is None and request.asOf is None and request.validAt is None:
         # Current reads only: a point-in-time read cannot be judged against now.
         freshness_by_slot = await _watermark_freshness(
             surface, [slot_id for slot_id in requested_slot_ids if slot_id in readable_slot_ids],
@@ -303,7 +303,10 @@ async def build_experience360_frame(
         if request.surfaceId == "identity360"
         else set()
     )
-    if identity_readable_slot_ids:
+    # This direct authority has no temporal arguments. Do not attach today's
+    # identity facts to a historical or bounded measurement.
+    if (identity_readable_slot_ids and request.asOf is None
+            and request.validAt is None and request.timeRange is None):
         from identity.identity.identity360_provider import Identity360Provider
 
         identity_provider = identity360_provider or Identity360Provider()

@@ -237,3 +237,43 @@ def test_incomplete_erasure_scan_cannot_disclose_superseded_people(monkeypatch):
     page = _run(place_entities("t1", level="country", geo_id="geo:country:GB", basis="observed_in_window",
                                store=_Store(rows), policies=_Policies()))
     assert page["truncated"] and not page["entities"]
+
+
+def test_current_authorities_are_scoped_suppressed_and_not_projected_into_history(monkeypatch):
+    from actions.agent import deployments
+
+    rows = _group("agent", "Berlin", "DE", role="agent_execution_region")
+    records = []
+    for index, row in enumerate(rows):
+        key = f"private-key-{index}"
+        rights = f"agent_deployment:{key}"
+        row.update(subject_type="agent", validation_version="v1", rights_ref=rights, evidence_refs=[rights],
+                   jurisdiction={"jurisdiction_id": "DE", "kind": "country", "policy_scope_ref": "private-policy"})
+        records.append(dict(id=key, tenant_id="t1", agent_id=row["subject_id"], status="active",
+                            agent_source_namespace="sdk", environment="production", external_platform="api_agent",
+                            authorized_execution_countries=["FR"]))
+
+    class Registry:
+        async def list(self, tenant_id, status):
+            assert (tenant_id, status) == ("t1", "active")
+            return records
+
+    monkeypatch.setattr(deployments, "get_deployment_repository", Registry)
+    key = "current_authority_coverage"
+    result = _summary(rows + rows)[key]
+    assert result["jurisdiction_policy_scopes"] == [{"jurisdiction_id": "DE", "kind": "country", "subjects": K}]
+    assert result["registered_deployments"] == [
+        {"country": "geo:country:DE", "environment": "production", "platform": "api_agent",
+         "territory": "outside_declaration", "subjects": K}]
+    assert "private" not in str(result)
+    assert _summary(rows, basis="observed_in_window")[key] is None
+    assert _summary(rows + [{**rows[0], "jurisdiction": {**rows[0]["jurisdiction"], "policy_scope_ref": "other"}}]
+                    )[key]["jurisdiction_policy_scopes"] == []
+    for patch in [dict(conflict_state="disputed"), dict(valid_to=utc_now().isoformat()), dict(evidence_refs=[]),
+                  dict(subject_type="person"), dict(rights_ref="agent_deployment:unknown")]:
+        assert not _summary([{**rows[0], **patch}, *rows[1:]])[key]["registered_deployments"]
+    for patch in [dict(status="revoked"), dict(tenant_id="t2"), dict(agent_id="different")]:
+        with monkeypatch.context() as change:
+            for field, value in patch.items():
+                change.setitem(records[0], field, value)
+            assert not _summary(rows)[key]["registered_deployments"]

@@ -79,3 +79,5 @@ def test_additive_claim_requires_the_approved_window_once_without_gaps():
         assert compare(first, {**second, **change})["difference"] is None
     decision["selected_action"].pop("value_aggregation")
     assert compare(first, second)["reason"] == "aggregation_unverified"
+    candidate.pop("expected_window")
+    assert compare(first)["reason"] == "claim_window_unverified"
