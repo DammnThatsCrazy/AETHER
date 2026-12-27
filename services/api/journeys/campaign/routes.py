@@ -433,6 +433,7 @@ async def get_attribution(
     model: str = Query(default="last_touch"),
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    attribution_run_id: Optional[str] = None,
 ):
     """Return attribution credits for a campaign from the canonical measurement engine.
 
@@ -453,28 +454,45 @@ async def get_attribution(
     except ValueError as exc:
         raise BadRequestError(f"Invalid attribution date: {exc}")
 
+    if start_at and end_at and start_at >= end_at:
+        raise BadRequestError("Invalid attribution window")
     try:
-        from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
-        run_repo = AttributionRunRepository()
-        summary = await run_repo.campaign_credit_summary(
-            tenant_id=tenant.tenant_id,
-            campaign_id=campaign_id,
-            model_type=model,
-            start_date=start_at,
-            end_date=end_at,
+        summary = await AttributionRunRepository().campaign_credit_summary(
+            tenant_id=tenant.tenant_id, campaign_id=campaign_id, model_type=model,
+            attribution_run_id=attribution_run_id, start_date=start_at, end_date=end_at,
         )
+        from shared.measurement.context import MeasurementContext
+        from journeys.measurement.repositories.conversion_repo import campaign_conversion_totals
+
+        rows = summary.get("credits", [])
+        missing_run = bool(attribution_run_id and not rows)
+        summary["credit_state"] = "no_matching_run" if missing_run else "available"
+        ids = {str(row["attribution_run_id"]) for row in rows if row.get("attribution_run_id")}
+        if attribution_run_id:
+            ids.add(attribution_run_id)
+        context = MeasurementContext(tenant_id=tenant.tenant_id, campaign_id=campaign_id, attribution_model=model,
+                                     window_start=start_at.isoformat() if start_at else "",
+                                     window_end=end_at.isoformat() if end_at else "",
+                                     attribution_run_ids=tuple(sorted(ids)))
+        summary["measurement_context"] = {**context.model_dump(), "hash": context.context_hash()}
+        amounts = campaign_conversion_totals(summary) if rows else {}
+        if missing_run:
+            summary["conversions"] = summary["total_attributed_conversions"] = None
+        for field in ("attributed_net_revenue", "attributed_gross_revenue"):
+            if missing_run or (rows and amounts.get(field) is None):
+                summary[field] = summary["total_" + field] = None
+        summary["revenue_complete"] = all(summary.get(f) is not None
+                                          for f in ("attributed_net_revenue", "attributed_gross_revenue"))
     except Exception as exc:
-        logger.warning(
-            "Attribution credits unavailable for campaign=%s: %s — returning empty summary",
-            campaign_id, exc,
-        )
+        logger.warning("Attribution credits unavailable for campaign=%s: %s", campaign_id, type(exc).__name__)
         summary = {
-            "conversions": 0,
-            "attributed_gross_revenue": 0.0,
-            "attributed_net_revenue": 0.0,
-            "total_credit_weight": 0.0,
-            "touchpoint_count": 0,
-            "quality": {"status": "not_provisioned", "message": str(exc)},
+            "credit_state": "unavailable",
+            "conversions": None,
+            "attributed_gross_revenue": None,
+            "attributed_net_revenue": None,
+            "total_credit_weight": None,
+            "touchpoint_count": None,
+            "quality": {"status": "unavailable", "message": "Attribution credit read failed"},
         }
 
     emit_latency("campaign_attribution", ctx.elapsed_ms(), labels={"model": model})
@@ -919,6 +937,9 @@ async def get_campaign_population(
     time_end: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     cursor: Optional[str] = Query(default=None),
+    attribution_model: Optional[str] = None,
+    attribution_run_id: Optional[str] = None,
+    tz: Optional[str] = None,
 ):
     """Paginated population for a campaign at a given funnel stage."""
     tenant = request.state.tenant
@@ -928,11 +949,12 @@ async def get_campaign_population(
     ctx = trace_request(request, service="campaign")
     time_range = None
     if time_start or time_end:
-        time_range = {"start": time_start or "", "end": time_end or ""}
+        time_range = {"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"}
 
     result = await _explorer.get_population(
         tenant.tenant_id, campaign_id,
         population=population,
+        attribution_model=attribution_model, attribution_run_id=attribution_run_id,
         time_range=time_range,
         channel=channel,
         cluster_id=cluster_id,

@@ -88,5 +88,5 @@ function loadFlags(): AetherFeatureFlags {
 }
 
 export function isFeatureEnabled(flag: keyof AetherFeatureFlags): boolean {
-  return loadFlags()[flag];
+  return loadFlags()[flag] === true;
 }

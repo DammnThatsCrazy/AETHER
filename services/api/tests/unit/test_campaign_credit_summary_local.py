@@ -67,3 +67,21 @@ async def test_sql_campaign_credits_carry_the_conversion_time() -> None:
     repo._pool = pool  # type: ignore[method-assign]
     await repo.campaign_credit_summary("t1", "camp")
     assert "cc.occurred_at AS conversion_occurred_at" in seen[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other,state", [("0.6", "reconciled"), ("0.599", "reconciled"),
+                                         ("0.598", "inconsistent"), (None, "unknown")])
+async def test_credit_conservation_includes_sibling_campaigns_only_in_same_tenant_and_run(monkeypatch, other, state):
+    run = {"tenant_id": "t", "conversion_id": "cv", "model_type": "linear", "is_active": True}
+    monkeypatch.setattr(attribution_run_repo, "_local_runs", {"r": run, "ignored": run})
+    base = {"tenant_id": "t", "campaign_id": "c", "conversion_id": "cv", "attribution_run_id": "r",
+            "attributed_conversion_count": "0.4", "credit_weight": "0.4"}
+    monkeypatch.setattr(attribution_run_repo, "_local_credits", [
+        base, {**base, "campaign_id": "sibling", "credit_weight": other}, {**base, "tenant_id": "foreign"},
+        {**base, "conversion_id": "wrong"}, {**base, "attribution_run_id": "ignored"},
+    ])
+    summary = await AttributionRunRepository().campaign_credit_summary("t", "c", model_type="linear",
+                                                                      attribution_run_id="r")
+    assert summary["credit_count"] == 1
+    assert summary["weight_reconciliation"]["state"] == state

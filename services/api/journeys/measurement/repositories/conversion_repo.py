@@ -636,6 +636,7 @@ class ConversionRepository:
         conversion_type: Optional[str] = None,
         status: Optional[str] = None,
         attribution_run_id: Optional[str] = None,
+        model_type: Optional[str] = None,
         channel: Optional[str] = None,
         creative_id: Optional[str] = None,
         after_occurred: Optional[datetime] = None,
@@ -670,14 +671,17 @@ class ConversionRepository:
             # profile or cluster touched the campaign (touchpoint facts).
             from journeys.measurement.repositories import attribution_run_repo, touchpoint_repo
 
+            from shared.measurement.context import in_window
+
             active_runs = {
-                run_id for run_id, run in attribution_run_repo._local_runs.items()
+                str(run_id) for run_id, run in attribution_run_repo._local_runs.items()
                 if run.get("tenant_id") == tenant_id and run.get("is_active") is True
+                and (model_type is None or run.get("model_type") == model_type)
             }
             credited = {
                 str(c.get("conversion_id")) for c in attribution_run_repo._local_credits
-                if c.get("campaign_id") == campaign_id
-                and str(c.get("attribution_run_id")) in {str(r) for r in active_runs}
+                if c.get("tenant_id") == tenant_id and c.get("campaign_id") == campaign_id
+                and str(c.get("attribution_run_id")) in active_runs
                 and (attribution_run_id is None or str(c.get("attribution_run_id")) == str(attribution_run_id))
                 and (channel is None or c.get("channel") == channel)
                 and (creative_id is None or c.get("creative_id") == creative_id)
@@ -694,7 +698,7 @@ class ConversionRepository:
                 touched_profiles |= crosswalked
 
             def _linked(r: dict[str, Any]) -> bool:
-                if r.get("campaign_id") == campaign_id or str(r.get("conversion_id")) in credited:
+                if str(r.get("conversion_id")) in credited or (include_unattributed and r.get("campaign_id") == campaign_id):
                     return True
                 return include_unattributed and (
                     (r.get("profile_id") and str(r["profile_id"]) in touched_profiles)
@@ -708,8 +712,7 @@ class ConversionRepository:
                 and (cluster_id is None or r.get("cluster_id") == cluster_id)
                 and (conversion_type is None or r.get("conversion_type") == conversion_type)
                 and (status is None or r.get("conversion_status") == status)
-                and (after_occurred is None or r.get("occurred_at", "") > after_occurred.isoformat())
-                and (before_occurred is None or r.get("occurred_at", "") < before_occurred.isoformat())
+                and in_window(r.get("occurred_at"), after_occurred, before_occurred)
             ]
             rows.sort(key=lambda r: r.get("occurred_at", ""))
             return rows[:limit]
@@ -723,6 +726,7 @@ class ConversionRepository:
                 "("
                 " EXISTS (SELECT 1 FROM attribution_credits ac"
                 "  JOIN attribution_runs ar ON ar.attribution_run_id = ac.attribution_run_id"
+                " AND ar.tenant_id = ac.tenant_id AND ac.tenant_id = cc.tenant_id AND ar.conversion_id = cc.conversion_id"
                 "  WHERE ac.conversion_id = cc.conversion_id AND ac.campaign_id = $2"
                 "  AND ar.is_active = TRUE)"
                 " OR EXISTS (SELECT 1 FROM silver_campaign_touchpoint_facts tp"
@@ -741,7 +745,12 @@ class ConversionRepository:
             join_clause = (
                 "JOIN attribution_credits ac ON ac.conversion_id = cc.conversion_id "
                 "JOIN attribution_runs ar ON ar.attribution_run_id = ac.attribution_run_id"
+                " AND ar.tenant_id = ac.tenant_id AND ac.tenant_id = cc.tenant_id AND ar.conversion_id = cc.conversion_id"
             )
+            if model_type:
+                conditions.append(f"ar.model_type = ${p}")
+                params.append(model_type)
+                p += 1
             if attribution_run_id:
                 conditions.append(f"ac.attribution_run_id = ${p}")
                 params.append(attribution_run_id)
@@ -768,7 +777,7 @@ class ConversionRepository:
             params.append(status)
             p += 1
         if after_occurred:
-            conditions.append(f"cc.occurred_at > ${p}")
+            conditions.append(f"cc.occurred_at >= ${p}")
             params.append(after_occurred)
             p += 1
         if before_occurred:
@@ -794,56 +803,20 @@ class ConversionRepository:
             return [dict(r) for r in rows]
 
     async def campaign_population_summary(
-        self,
-        tenant_id: str,
-        campaign_id: str,
-        *,
+        self, tenant_id: str, campaign_id: str, *,
         attribution_run_id: Optional[str] = None,
+        model_type: Optional[str] = None,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
     ) -> dict[str, Any]:
-        """Return converted/attributed counts and revenue for a campaign.
+        """Conversions linked through the campaign's exact immutable credits."""
+        from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
 
-        Queries canonical_conversions + attribution_credits to give the lower
-        funnel numbers that complement touchpoint-level population_summary().
-        """
-        pool = await self._pool()
-        if pool is None:
-            rows = [r for r in _local_store.values() if r.get("tenant_id") == tenant_id]
-            converted = len([r for r in rows if r.get("attribution_eligible")])
-            return {
-                "converted_count": converted,
-                "attributed_count": 0,
-                "attributed_gross_revenue": 0.0,
-                "attributed_net_revenue": 0.0,
-            }
-
-        run_filter = ""
-        params: list[Any] = [tenant_id, campaign_id]
-        if attribution_run_id:
-            run_filter = "AND ac.attribution_run_id = $3"
-            params.append(attribution_run_id)
-
-        sql = f"""
-            SELECT
-              COUNT(DISTINCT cc.conversion_id) AS converted_count,
-              COUNT(DISTINCT CASE WHEN ac.conversion_id IS NOT NULL THEN cc.conversion_id END) AS attributed_count,
-              COALESCE(SUM(ac.credit_weight * cc.gross_value), 0) AS attributed_gross_revenue,
-              COALESCE(SUM(ac.credit_weight * cc.net_value), 0) AS attributed_net_revenue
-            FROM canonical_conversions cc
-            JOIN attribution_credits ac ON ac.conversion_id = cc.conversion_id
-            JOIN attribution_runs ar ON ar.attribution_run_id = ac.attribution_run_id
-            WHERE cc.tenant_id = $1
-              AND ac.campaign_id = $2
-              AND ar.is_active = TRUE
-              {run_filter}
-        """
-        async with pool.acquire() as conn:
-            row = await conn.fetchrow(sql, *params)
-            return {
-                "converted_count": row["converted_count"] or 0,
-                "attributed_count": row["attributed_count"] or 0,
-                "attributed_gross_revenue": float(row["attributed_gross_revenue"] or 0),
-                "attributed_net_revenue": float(row["attributed_net_revenue"] or 0),
-            }
+        summary = await AttributionRunRepository().campaign_credit_summary(
+            tenant_id, campaign_id, attribution_run_id=attribution_run_id,
+            model_type=model_type, start_date=start_date, end_date=end_date,
+        )
+        return campaign_conversion_totals(summary)
 
     async def list_by_tenant(
         self,
@@ -1129,3 +1102,24 @@ def _decode_cursor(cursor: str) -> datetime:
         return datetime.fromisoformat(cursor)
     except ValueError:
         return datetime.min.replace(tzinfo=timezone.utc)
+
+def campaign_conversion_totals(summary: dict[str, Any]) -> dict[str, Any]:
+    """Use one credit snapshot. Count conversions once even when a run splits credit."""
+    credits = summary["credits"]
+    ids = {str(c["conversion_id"]) for c in credits if c.get("conversion_id")}
+    identified = all(c.get("conversion_id") for c in credits)
+    weighted = all(c.get("credit_weight", c.get("attributed_conversion_count")) is not None for c in credits)
+
+    def priced(field: str) -> Optional[float]:
+        if any(c.get(field) is None or c.get("normalized_currency") != "USD" for c in credits):
+            return None
+        return float(summary["total_" + field])
+
+    return {
+        "converted_count": len(ids) if identified else None,
+        "attributed_count": len({str(c["conversion_id"]) for c in credits
+                                 if Decimal(str(c.get("credit_weight", c.get("attributed_conversion_count")))) > 0})
+        if identified and weighted else None,
+        "attributed_gross_revenue": priced("attributed_gross_revenue"),
+        "attributed_net_revenue": priced("attributed_net_revenue"),
+    }

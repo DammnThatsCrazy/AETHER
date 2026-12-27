@@ -37,7 +37,9 @@ class _Runs:
         self.calls.append(kwargs)
         if self.fail:
             raise RuntimeError("attribution store down")
-        return {"credit_count": 2, "total_attributed_conversions": 1.0, "credits": [{"x": 1}]}
+        return {"credit_count": 2, "total_attributed_conversions": 1.0,
+                "credits": [{"conversion_id": "a", "credit_weight": 0.5},
+                            {"conversion_id": "b", "credit_weight": 0.5}]}
 
 
 def _explorer(runs: _Runs) -> CampaignPopulationExplorer:
@@ -86,3 +88,18 @@ async def test_overview_date_only_window_uses_the_shared_attribution_boundary():
     assert call["end_date"].isoformat() == "2026-10-06T00:00:00+00:00"
     assert result["credit_state"] == "available"
 
+
+
+@pytest.mark.asyncio
+async def test_split_credit_is_one_conversion_and_two_credits():
+    runs = _Runs()
+
+    async def split(*args, **kwargs):
+        return {"credit_count": 2, "total_attributed_conversions": 1.0,
+                "credits": [{"conversion_id": "a", "credit_weight": 0.5}] * 2}
+
+    runs.campaign_credit_summary = split
+    report = await _explorer(runs).get_overview("t-a", "c-1")
+    assert report["conversion_count"] == report["converted_count"] == 1
+    assert report["credit_count"] == 2
+    assert report["net_attributed_revenue"] is None

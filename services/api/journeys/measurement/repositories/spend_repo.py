@@ -10,6 +10,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
+from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
 
 logger = get_logger("aether.measurement.spend_repo")
@@ -183,6 +184,8 @@ class SpendRepository:
             rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id and r.get("campaign_id") == campaign_id
+                and (period_start is None or _in_window(r.get("period_end"), period_start, None))
+                and (period_end is None or _in_window(r.get("period_start"), None, period_end))
             ]
             rows.sort(key=lambda r: r.get("period_start", ""))
             return rows[:limit]
@@ -195,7 +198,7 @@ class SpendRepository:
             params.append(period_start)
             p += 1
         if period_end:
-            conditions.append(f"period_start <= ${p}")
+            conditions.append(f"period_start < ${p}")
             params.append(period_end)
             p += 1
         params.append(limit)

@@ -5,9 +5,8 @@ Powers all campaign exploration surfaces (tenant and Kyber operator).
 Attribution is always delegated to the canonical measurement repos — this
 service never calculates attribution independently.
 
-Reconciliation invariants enforced in get_overview():
-  attributed_count <= converted_count <= resolved_count <= observed_count
-  credit sum per conversion reconciles within 1.0 ± 0.001 tolerance
+The population counts subjects. Conversions count distinct credited events.
+Credit conservation is evaluated per active run across all campaigns.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger
+from shared.measurement.context import MeasurementContext
 from shared.graph.graph import VertexType
 
 logger = get_logger("aether.campaign.exploration")
@@ -75,35 +75,36 @@ class CampaignPopulationExplorer:
     ) -> dict[str, Any]:
         """Reconciled campaign overview from spend + touchpoints + conversions + credits."""
         campaign = campaign or {}
-        after = _parse_ts(time_range.get("start")) if time_range else None
-        before = _parse_ts(time_range.get("end")) if time_range else None
+        after, before = _credit_window(time_range)
 
-        # Collect data in parallel conceptually but via sequential awaits (asyncpg does not
-        # support concurrent queries on the same connection pool by default without tasks)
         spend_summary = await self._get_spend_summary(tenant_id, campaign_id, after, before)
         pop_summary = await self._tp.population_summary(
             tenant_id, campaign_id,
             after_occurred=after,
             before_occurred=before,
         )
-        conv_summary = await self._cv.campaign_population_summary(
-            tenant_id, campaign_id,
-            attribution_run_id=attribution_run_id,
-        )
+        from journeys.measurement.repositories.conversion_repo import campaign_conversion_totals
+
         # The same reporting window as spend and touches: one filter governs
         # the whole page. A failed credit read is unavailable, never zero.
         try:
-            credit_start, credit_end = _credit_window(time_range)
             credit_summary = await self._ar.campaign_credit_summary(
                 tenant_id, campaign_id,
                 model_type=attribution_model,
-                start_date=credit_start,
-                end_date=credit_end,
+                attribution_run_id=attribution_run_id,
+                start_date=after,
+                end_date=before,
             )
-            credit_state = "available"
+            if attribution_run_id and not credit_summary["credits"]:
+                credit_state = "no_matching_run"
+                conv_summary = {}
+            else:
+                conv_summary = campaign_conversion_totals(credit_summary)
+                credit_state = "available"
         except Exception as exc:  # noqa: BLE001 - source failure is a typed state
             logger.warning("Credit summary unavailable for campaign=%s: %s", campaign_id, exc)
             credit_summary = {}
+            conv_summary = {}
             credit_state = "unavailable"
         # Freshness watermark for projection_lag_hours below. Deliberately NOT
         # scoped to the requested time_range: this reports pipeline currency
@@ -123,39 +124,35 @@ class CampaignPopulationExplorer:
         observed = pop_summary.get("observed", 0)
         resolved = pop_summary.get("resolved", 0)
         engaged = pop_summary.get("engaged", 0)
-        converted = conv_summary.get("converted_count", 0)
-        attributed = conv_summary.get("attributed_count", 0)
-
-        # Enforce reconciliation invariants (clamp, do not raise — data may be
-        # eventually consistent). Whether the clamp actually changes a value is a
-        # real signal: if the raw counts violated resolved<=observed,
-        # engaged<=resolved, or attributed<=converted, that inconsistency must be
-        # surfaced, not hidden behind a hardcoded reconciliation_status of "ok".
-        clamped_resolved = min(resolved, observed)
-        clamped_engaged = min(engaged, clamped_resolved)
-        clamped_attributed = min(attributed, converted)
-        reconciliation_inconsistent = (
-            clamped_resolved != resolved
-            or clamped_engaged != engaged
-            or clamped_attributed != attributed
+        converted = conv_summary.get("converted_count")
+        attributed = conv_summary.get("attributed_count")
+        reconciliation_inconsistent = resolved > observed or engaged > resolved
+        resolved = min(resolved, observed)
+        engaged = min(engaged, resolved)
+        gross_rev = conv_summary.get("attributed_gross_revenue")
+        net_rev = conv_summary.get("attributed_net_revenue")
+        run_ids = {str(c["attribution_run_id"]) for c in credit_summary.get("credits", [])
+                   if c.get("attribution_run_id")}
+        if attribution_run_id:
+            run_ids.add(attribution_run_id)
+        context = MeasurementContext(
+            tenant_id=tenant_id, campaign_id=campaign_id, attribution_model=attribution_model,
+            window_start=after.isoformat() if after else "", window_end=before.isoformat() if before else "",
+            timezone=(time_range or {}).get("tz") or "UTC", attribution_run_ids=tuple(sorted(run_ids)),
         )
-        resolved, engaged, attributed = clamped_resolved, clamped_engaged, clamped_attributed
-
-        gross_rev = conv_summary.get("attributed_gross_revenue", 0.0)
-        net_rev = conv_summary.get("attributed_net_revenue", 0.0)
         raw_spend = spend_summary.get("total_spend_usd")
         spend_usd = float(raw_spend) if raw_spend is not None else None
-        roas = (gross_rev / spend_usd) if spend_usd else None
+        roas = gross_rev / spend_usd if spend_usd and gross_rev is not None else None
 
-        impressions = int(spend_summary.get("total_impressions", 0) or 0)
-        clicks = int(spend_summary.get("total_clicks", 0) or 0)
-        cpm = (spend_usd * 1000 / impressions) if impressions > 0 and spend_usd is not None else None
-        cpc = (spend_usd / clicks) if clicks > 0 and spend_usd is not None else None
-        ctr = (clicks / impressions) if impressions > 0 else None
+        impressions = spend_summary.get("total_impressions")
+        clicks = spend_summary.get("total_clicks")
+        cpm = (spend_usd * 1000 / impressions) if impressions and spend_usd is not None else None
+        cpc = (spend_usd / clicks) if clicks and spend_usd is not None else None
+        ctr = (clicks / impressions) if impressions and clicks is not None else None
 
         resolution_rate = (resolved / observed) if observed > 0 else None
         credits_read = credit_state == "available"
-        conversion_count = int(credit_summary.get("credit_count", 0)) if credits_read else None
+        credit_count = credit_summary.get("credit_count") if credits_read else None
         frac_conversions = (
             float(credit_summary.get("total_attributed_conversions") or 0) if credits_read else None
         )
@@ -213,7 +210,7 @@ class CampaignPopulationExplorer:
             "engaged_count": engaged,
             "converted_count": converted,
             "attributed_count": attributed,
-            "conversion_count": conversion_count,
+            "conversion_count": converted,
             "fractional_attributed_conversions": frac_conversions,
             "gross_attributed_revenue": gross_rev,
             "net_attributed_revenue": net_rev,
@@ -222,8 +219,14 @@ class CampaignPopulationExplorer:
             "attribution_model": attribution_model,
             "attribution_run_id": attribution_run_id,
             "credit_state": credit_state,
+            "credit_count": credit_count,
+            "weight_reconciliation": credit_summary.get("weight_reconciliation"),
+            "measurement_context": {**context.model_dump(), "hash": context.context_hash()},
+            "dimension_rollups": credit_summary.get("dimension_rollups"),
+            "unconverted_credit_count": credit_summary.get("unconverted_credit_count"),
+            "revenue_complete": gross_rev is not None and net_rev is not None,
             "total_credit_weight": frac_conversions,
-            "touchpoint_count": int(spend_summary.get("touchpoint_count", 0) or 0),
+            "touchpoint_count": pop_summary.get("touchpoint_count"),
             "data_quality": {
                 "connector_freshness": "unknown",
                 "attribution_run_freshness": (
@@ -248,6 +251,8 @@ class CampaignPopulationExplorer:
         *,
         population: str = "observed",
         population_type: Optional[str] = None,
+        attribution_model: Optional[str] = None,
+        attribution_run_id: Optional[str] = None,
         time_range: Optional[dict[str, str]] = None,
         channel: Optional[str] = None,
         cluster_id: Optional[str] = None,
@@ -256,8 +261,7 @@ class CampaignPopulationExplorer:
     ) -> dict[str, Any]:
         """Paginated entity population for a campaign, filtered by funnel stage."""
         population = population_type or population
-        after = _parse_ts(time_range.get("start")) if time_range else None
-        before = _parse_ts(time_range.get("end")) if time_range else None
+        after, before = _credit_window(time_range)
 
         if population in ("observed", "resolved", "engaged"):
             rows = await self._tp.list_by_campaign(
@@ -275,7 +279,8 @@ class CampaignPopulationExplorer:
                 cluster_id=cluster_id,
                 after_occurred=after,
                 before_occurred=before,
-                include_unattributed=True,
+                model_type=attribution_model, attribution_run_id=attribution_run_id, channel=channel,
+                include_unattributed=not (attribution_model or attribution_run_id),
                 limit=limit,
                 cursor=cursor,
             )
@@ -285,7 +290,8 @@ class CampaignPopulationExplorer:
             credit_summary = await self._ar.campaign_credit_summary(
                 tenant_id, campaign_id,
                 cluster_id=cluster_id,
-                channel=channel,
+                start_date=after, end_date=before,
+                model_type=attribution_model, attribution_run_id=attribution_run_id, channel=channel,
             )
             credits = credit_summary.get("credits", [])
             items = _credits_to_population_rows(credits[:limit])
@@ -315,8 +321,7 @@ class CampaignPopulationExplorer:
         limit: int = 100,
         cursor: Optional[str] = None,
     ) -> dict[str, Any]:
-        after = _parse_ts(time_range.get("start")) if time_range else None
-        before = _parse_ts(time_range.get("end")) if time_range else None
+        after, before = _credit_window(time_range)
 
         rows = await self._tp.list_by_campaign(
             tenant_id, campaign_id,
@@ -416,8 +421,7 @@ class CampaignPopulationExplorer:
         limit: int = 50,
         cursor: Optional[str] = None,
     ) -> dict[str, Any]:
-        after = _parse_ts(time_range.get("start")) if time_range else None
-        before = _parse_ts(time_range.get("end")) if time_range else None
+        after, before = _credit_window(time_range)
 
         journeys = await self._jn.list_by_campaign(
             tenant_id, campaign_id,
@@ -586,16 +590,18 @@ class CampaignPopulationExplorer:
                 tenant_id, campaign_id,
                 period_start=after,
                 period_end=before,
-                limit=1000,
+                limit=1001,
             )
+            if len(records) > 1000:
+                raise ValueError("spend_read_truncated")
             from journeys.measurement.repositories.spend_repo import normalized_spend_amount
 
             # Normalized currency only: an unpriced foreign row is counted as
             # unconverted, never summed at a fabricated parity.
-            normalized = [normalized_spend_amount(r) for r in records]
+            normalized = [normalized_spend_amount(r) if r.get("normalized_currency") == "USD" else None
+                          for r in records]
             total_spend = float(sum(a for a in normalized if a is not None))
-            unconverted = sum(1 for r, a in zip(records, normalized)
-                              if a is None and r.get("media_spend") not in (None, "", 0, "0"))
+            unconverted = sum(a is None for a in normalized)
             total_impressions = sum(int(r.get("impressions") or 0) for r in records)
             total_clicks = sum(int(r.get("clicks") or 0) for r in records)
             # Reach is the connector's own distinct-audience estimate for the
@@ -607,7 +613,7 @@ class CampaignPopulationExplorer:
             # Every spend row unconverted: the normalized total is unknown, not 0.
             all_unconverted = bool(unconverted) and converted == 0
             return {
-                "total_spend_usd": None if all_unconverted else total_spend,
+                "total_spend_usd": None if unconverted else total_spend,
                 "unconverted_spend_records": unconverted,
                 "spend_state": ("unavailable" if all_unconverted
                                 else "partial" if unconverted else "available"),
@@ -623,8 +629,8 @@ class CampaignPopulationExplorer:
                 "total_spend_usd": None,
                 "unconverted_spend_records": None,
                 "spend_state": "unavailable",
-                "total_impressions": 0,
-                "total_clicks": 0,
+                "total_impressions": None,
+                "total_clicks": None,
                 "total_reach": 0,
                 "touchpoint_count": 0,
             }
@@ -633,33 +639,26 @@ class CampaignPopulationExplorer:
 # ── Module-level helpers ──────────────────────────────────────────────────────
 
 def _credit_window(time_range: Optional[dict[str, str]]) -> tuple[Optional[datetime], Optional[datetime]]:
-    """The overview's credit window, read by the same rule as the attribution reader.
-
-    Aware UTC instants; a date-only end includes that whole day. An
-    unparseable edge is no bound, as for spend and touches.
-    """
+    """A single UTC interval for every reader. Reject invalid or reversed windows."""
     from journeys.campaign.attribution_reader import attribution_boundary
+    from shared.common.common import BadRequestError
+    from shared.temporal.windows import resolve_filter_bound
 
-    def edge(value: Any, exclusive_end: bool) -> Optional[datetime]:
-        try:
-            return attribution_boundary(value, exclusive_end=exclusive_end)
-        except (TypeError, ValueError):
-            return None
+    scope = time_range or {}
 
-    if not time_range:
-        return None, None
-    return edge(time_range.get("start"), False), edge(time_range.get("end"), True)
+    def edge(key: str, end: bool) -> Optional[datetime]:
+        value = scope.get(key)
+        if value and len(value) == 10:
+            return resolve_filter_bound(value, zone_id=scope.get("tz") or "UTC", end=end)
+        return attribution_boundary(value, exclusive_end=end)
 
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return None
+        start, end = edge("start", False), edge("end", True)
+        if start and end and start >= end:
+            raise ValueError("end must follow start")
+        return start, end
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise BadRequestError("Invalid campaign reporting window") from exc
 
 
 def _max_occurred_at(rows: list[dict[str, Any]]) -> Optional[datetime]:
@@ -764,8 +763,8 @@ def _conversions_to_population_rows(rows: list[dict[str, Any]]) -> list[dict[str
             "cluster_id": row.get("cluster_id"),
             "touchpoint_count": 0,
             "conversion_count": 1,
-            "attributed_revenue": float(row.get("gross_value") or 0),
-            "attribution_credit": 0.0,
+            "attributed_revenue": None,
+            "attribution_credit": None,
             "identity_confidence": None,
             "last_activity_at": row.get("occurred_at"),
             "channels": [],
@@ -783,9 +782,9 @@ def _credits_to_population_rows(credits: list[dict[str, Any]]) -> list[dict[str,
                 "entity_type": "cluster" if c.get("cluster_id") else "anonymous",
                 "cluster_id": c.get("cluster_id"),
                 "touchpoint_count": 1,
-                "conversion_count": int(float(c.get("attributed_conversion_count") or 0)),
-                "attributed_revenue": float(c.get("attributed_gross_revenue") or 0),
-                "attribution_credit": float(c.get("credit_weight") or 0),
+                "conversion_count": c.get("attributed_conversion_count"),
+                "attributed_revenue": c.get("attributed_gross_revenue") if c.get("normalized_currency") == "USD" else None,
+                "attribution_credit": c.get("credit_weight"),
                 "identity_confidence": c.get("identity_confidence"),
                 "last_activity_at": None,
                 "channels": [c["channel"]] if c.get("channel") else [],

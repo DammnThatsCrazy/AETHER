@@ -709,9 +709,7 @@ def _touchpoint_ids(activities: list[dict[str, Any]]) -> list[str]:
 def _sort_deterministically(activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Stable canonical sort: occurred_at → sequence_key → activity_id."""
     def _key(a: dict[str, Any]) -> tuple:
-        ts = a.get("occurred_at") or ""
-        if isinstance(ts, datetime):
-            ts = ts.isoformat()
+        ts = _parse_ts(a.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)
         seq = a.get("sequence_key") or ""
         uid = str(a.get("activity_id") or "")
         return (ts, seq, uid)

@@ -32,17 +32,17 @@ function useQuery<T>(fetcher: () => Promise<T>, deps: unknown[]): UseQueryState<
   return { data, loading, error, refetch };
 }
 
-export function useCampaign360Overview(campaignId: string, params?: { time_start?: string; time_end?: string; attribution_model?: string }) {
+export function useCampaign360Overview(campaignId: string, params?: { time_start?: string; time_end?: string; attribution_model?: string; attribution_run_id?: string }) {
   return useQuery<AnyRecord>(
     () => (api.campaigns.overview(campaignId, params) as Promise<AnyRecord>),
-    [campaignId, params?.time_start, params?.time_end, params?.attribution_model],
+    [campaignId, params?.time_start, params?.time_end, params?.attribution_model, params?.attribution_run_id],
   );
 }
 
-export function useCampaign360Population(campaignId: string, params?: { population?: string; time_start?: string; time_end?: string; limit?: number }) {
+export function useCampaign360Population(campaignId: string, params?: { population?: string; attribution_model?: string; attribution_run_id?: string; time_start?: string; time_end?: string; limit?: number }) {
   return useQuery<AnyRecord>(
     () => (api.campaigns.population(campaignId, params) as Promise<AnyRecord>),
-    [campaignId, params?.population, params?.time_start, params?.time_end],
+    [campaignId, params?.population, params?.time_start, params?.time_end, params?.attribution_model, params?.attribution_run_id],
   );
 }
 
@@ -60,10 +60,10 @@ export function useCampaign360Conversions(campaignId: string, params?: { after?:
   );
 }
 
-export function useCampaign360Attribution(campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) {
+export function useCampaign360Attribution(campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; attribution_run_id?: string }) {
   return useQuery<AnyRecord>(
     () => (api.campaigns.attribution(campaignId, params) as Promise<AnyRecord>),
-    [campaignId, params?.model, params?.start_date, params?.end_date],
+    [campaignId, params?.model, params?.start_date, params?.end_date, params?.attribution_run_id],
   );
 }
 

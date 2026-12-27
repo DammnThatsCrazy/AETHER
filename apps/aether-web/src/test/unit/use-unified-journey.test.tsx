@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { appendSteps, fetchJourneyPage, useUnifiedJourney, type JourneyStep } from '@aether-app/features/journey/use-unified-journey';
+import { attributionTouches, appendSteps, fetchJourneyPage, useUnifiedJourney, type JourneyStep } from '@aether-app/features/journey/use-unified-journey';
 import { api } from '@aether-app/lib/api/endpoints';
 
 const unifiedJourney = vi.spyOn(api.profile, 'unifiedJourney');
@@ -74,5 +74,24 @@ describe('journey paging', () => {
     await waitFor(() => expect(result.current.steps).toHaveLength(1));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.steps.map(s => s.step_id)).toEqual(['x']));
+  });
+});
+
+it('computes roles from eligible Silver touches across pages, independent of step bounds', () => {
+  const touch = (id: string) => ({ ...step(id, 1), attribution_eligible: true, touchpoint_id: id, activity_status: 'observed' as const });
+  const first = [step('start', 0), { ...touch('x'), attribution_eligible: false }, touch('a'),
+    { ...touch('unknown'), attribution_eligible: null }, { ...touch('a'), step_id: 'again' }];
+  expect(attributionTouches(first, true).map(t => [t.step_id, t.first, t.latest])).toEqual([['a', true, undefined]]);
+  expect(attributionTouches(first, false)[0]?.attributionRole).toBe('Sole touch');
+  const all = [...first, touch('b'), { ...touch('c'), activity_status: 'reverted' as const }, step('end', 4)];
+  expect(attributionTouches(all, false).map(t => t.attributionRole)).toEqual(['First touch', 'Latest touch']);
+  expect(appendSteps([], [touch('a'), touch('a')])).toHaveLength(1);
+});
+
+it('preserves backend failure reasons and degraded dimensions', async () => {
+  unifiedJourney.mockResolvedValueOnce({ steps: [], meta: { quality_status: 'not_provisioned',
+    data_quality: { status: 'dependency_unavailable' } }, degraded_dimensions: ['attribution_credits'] });
+  expect((await fetchJourneyPage('p', {})).meta).toMatchObject({
+    quality_status: 'dependency_unavailable', degraded_dimensions: ['attribution_credits'],
   });
 });

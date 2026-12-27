@@ -202,9 +202,12 @@ function rollupDimValue(row: AnyRecord, dim: Dim): string {
   return v === null || v === undefined || v === '' ? 'Not classified' : String(v).replace(/_/g, ' ');
 }
 
-function dimensionRollups(attribution: AnyRecord | null): AnyRecord[] {
+function dimensionRollups(attribution: AnyRecord | null, dim: Dim): AnyRecord[] {
   const raw = attribution?.dimension_rollups;
   if (Array.isArray(raw)) return raw as AnyRecord[];
+  const key = { source_class: 'source_class', actor: 'actor_type', provider: 'ai_provider', role: 'journey_role' }[dim];
+  const groups = asRecord(raw)[key];
+  if (Array.isArray(groups)) return groups.map(group => ({ ...group, [key]: group.value }));
   const items = asRecord(raw).items;
   return Array.isArray(items) ? (items as AnyRecord[]) : [];
 }
@@ -264,7 +267,6 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
     ...(timeEnd !== undefined ? { time_end: timeEnd } : {}),
     attribution_model: attributionModel,
   });
-  const attribution = useCampaign360Attribution(campaignId, attributionScope(attributionModel, timeStart, timeEnd));
 
   const d = (data ?? {}) as AnyRecord;
   const observed = num(d.observed_count);
@@ -283,11 +285,11 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
   const model = String(d.attribution_model ?? attributionModel).replace(/_/g, ' ');
   const count = (n: number | null) => (n === null ? '—' : formatCount(n, timeCtx));
 
-  const rollups = useMemo(() => dimensionRollups(attribution.data as AnyRecord | null), [attribution.data]);
+  const rollups = useMemo(() => dimensionRollups(data as AnyRecord | null, dim), [data, dim]);
   const breakdown = useMemo(() => {
     const byValue = kpi === 'inf';
     const totals = new Map<string, number>();
-    for (const row of rollups) {
+    for (const row of byValue && (d.unconverted_credit_count || d.revenue_complete === false) ? [] : rollups) {
       const key = rollupDimValue(row, dim);
       const v = byValue
         ? num(row.attributed_net_revenue ?? row.net_revenue)
@@ -298,7 +300,7 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
     const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
     const sum = rows.reduce((n, [, v]) => n + v, 0);
     return { rows: rows.slice(0, 6), sum, byValue };
-  }, [rollups, dim, kpi]);
+  }, [rollups, dim, kpi, d.unconverted_credit_count, d.revenue_complete]);
 
   if (loading) return <LoadingRow label="Loading campaign overview…" />;
   if (error) {
@@ -398,13 +400,14 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
         <div className="grid items-start gap-3.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))' }}>
           <div className="flex flex-col gap-2">
             <Eyebrow>{breakdown.byValue ? 'Attributed net revenue' : 'Attributed conversions'} by {dimLabel.toLowerCase()}</Eyebrow>
-            {attribution.loading && <LoadingRow label="Loading attribution credits…" />}
-            {!attribution.loading && attribution.error && (
+            {d.credit_state === 'unavailable' && (
               <span className="text-[12px]" style={{ color: 'var(--ae-amber)' }}>Attribution credits are unavailable right now.</span>
             )}
-            {!attribution.loading && !attribution.error && breakdown.rows.length === 0 && (
+            {d.credit_state !== 'unavailable' && breakdown.rows.length === 0 && (
               <span className="text-[12px] leading-relaxed" style={{ color: 'var(--ae-mute)' }}>
-                No dimension credits yet. They appear after classified touchpoints are attributed.
+                {breakdown.byValue && d.revenue_complete === false
+                  ? 'Revenue cannot be compared until all credits are priced in USD.'
+                  : 'No dimension credits yet. They appear after classified touchpoints are attributed.'}
               </span>
             )}
             {breakdown.rows.map(([label, value], i) => (
@@ -479,7 +482,8 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
 
 const POPULATIONS = ['observed', 'resolved', 'engaged', 'converted', 'attributed'] as const;
 
-function PopulationTab({ campaignId, timeStart, timeEnd, population, onPopulation }: {
+function PopulationTab({ campaignId, timeStart, timeEnd, population, onPopulation, attributionModel }: {
+  attributionModel: string;
   campaignId: string;
   timeStart?: string;
   timeEnd?: string;
@@ -488,7 +492,7 @@ function PopulationTab({ campaignId, timeStart, timeEnd, population, onPopulatio
 }) {
   const timeCtx = useTimeContext();
   const { data, loading, error } = useCampaign360Population(campaignId, {
-    population,
+    population, attribution_model: attributionModel,
     ...(timeStart !== undefined ? { time_start: timeStart } : {}),
     ...(timeEnd !== undefined ? { time_end: timeEnd } : {}),
     limit: 50,
@@ -516,8 +520,8 @@ function PopulationTab({ campaignId, timeStart, timeEnd, population, onPopulatio
                     { key: 'entity_id', header: 'Entity', render: r => <span className="font-mono text-xs">{String(r.entity_id ?? '').slice(0, 16)}…</span> },
                     { key: 'entity_type', header: 'Type', render: r => String(r.entity_type ?? '—') },
                     { key: 'touchpoint_count', header: 'Touchpoints', render: r => formatCount(Number(r.touchpoint_count ?? 0), timeCtx) },
-                    { key: 'conversion_count', header: 'Conversions', render: r => formatCount(Number(r.conversion_count ?? 0), timeCtx) },
-                    { key: 'attributed_revenue', header: 'Attributed $', render: r => fmtUSD(r.attributed_revenue, timeCtx) },
+                    { key: 'conversion_count', header: 'Conversions', render: r => r.conversion_count == null ? '—' : formatCount(Number(r.conversion_count), timeCtx) },
+                    { key: 'attributed_revenue', header: 'Attributed $', render: r => r.attributed_revenue == null ? '—' : fmtUSD(r.attributed_revenue, timeCtx) },
                     { key: 'last_activity_at', header: 'Last active', render: r => r.last_activity_at ? formatDate(String(r.last_activity_at), timeCtx) : '—' },
                     {
                       key: 'journey',
@@ -644,7 +648,7 @@ function ClustersTab({ campaignId }: { campaignId: string }) {
               keyExtractor={r => String(r.cluster_id ?? Math.random())}
               columns={[
                 { key: 'cluster_id', header: 'Cluster', render: r => r.cluster_id ? <span className="font-mono text-xs">{String(r.cluster_id).slice(0, 16)}…</span> : <span className="text-text-muted text-xs">unresolved</span> },
-                { key: 'conversion_count', header: 'Conversions', render: r => formatCount(Number(r.conversion_count ?? 0), timeCtx) },
+                { key: 'conversion_count', header: 'Conversions', render: r => r.conversion_count == null ? '—' : formatCount(Number(r.conversion_count), timeCtx) },
                 { key: 'attributed_gross_revenue', header: 'Gross $', render: r => fmtUSD(r.attributed_gross_revenue, timeCtx) },
                 { key: 'attributed_net_revenue', header: 'Net $', render: r => fmtUSD(r.attributed_net_revenue, timeCtx) },
               ]}
@@ -1082,23 +1086,25 @@ function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
   timeEnd?: string;
 }) {
   const timeCtx = useTimeContext();
+  const agentCases = useWorkEvidenceEnabled();
   const { data, loading, error } = useCampaign360Attribution(campaignId, attributionScope(attributionModel, timeStart, timeEnd));
   if (loading) return <LoadingState lines={4} />;
   if (error) return <ErrorState title="Attribution unavailable" message={error} />;
   if (!data) return null;
 
   const d = data as AnyRecord;
+  if (d.credit_state === 'unavailable') return <ErrorState title="Attribution unavailable" message="Credit data could not be read." />;
   const rawDimensionRollups = d.dimension_rollups;
   const dimensionRollups = (
     Array.isArray(rawDimensionRollups)
       ? rawDimensionRollups
       : Array.isArray((rawDimensionRollups as AnyRecord | null)?.items)
         ? (rawDimensionRollups as AnyRecord).items
-        : []
+        : Object.entries(asRecord(rawDimensionRollups)).flatMap(([key, values]) =>
+          Array.isArray(values) ? values.map(row => ({ ...row, [key]: row.value })) : [])
   ) as AnyRecord[];
 
   const drilldown = isFeatureEnabled('attribution_graph_v1');
-  const agentCases = useWorkEvidenceEnabled();
 
   return (
     <div className="space-y-4">
@@ -1157,8 +1163,8 @@ function AttributionTab({ campaignId, attributionModel, timeStart, timeEnd }: {
                   { key: 'actor', header: 'Actor', render: r => String(r.actor_type ?? r.actor ?? '—') },
                   { key: 'role', header: 'Journey role', render: r => String(r.journey_role ?? r.role ?? '—') },
                   { key: 'verification', header: 'Verification', render: r => String(r.verification_level ?? '—') },
-                  { key: 'conversions', header: 'Conversions', render: r => formatCount(Number(r.conversions ?? r.attributed_conversions ?? 0), timeCtx) },
-                  { key: 'net_revenue', header: 'Net revenue', render: r => fmtUSD(r.attributed_net_revenue ?? r.net_revenue, timeCtx) },
+                  { key: 'conversions', header: 'Conversions', render: r => r.conversions == null && r.attributed_conversions == null ? '—' : formatCount(Number(r.conversions ?? r.attributed_conversions), timeCtx) },
+                  { key: 'net_revenue', header: 'Net revenue', render: r => d.revenue_complete === false || d.unconverted_credit_count || (r.attributed_net_revenue == null && r.net_revenue == null) ? '—' : fmtUSD(r.attributed_net_revenue ?? r.net_revenue, timeCtx) },
                 ]}
               />
             )
@@ -1312,6 +1318,7 @@ export function Campaign360Page() {
               {tab === 'overview' && campaignId && <PatternLensPanel lens="campaign360" subject={campaignId} />}
               {tab === 'population' && (
                 <PopulationTab
+                  attributionModel={attributionModel}
                   campaignId={campaignId}
                   {...(timeStart !== undefined ? { timeStart } : {})}
                   {...(timeEnd !== undefined ? { timeEnd } : {})}
