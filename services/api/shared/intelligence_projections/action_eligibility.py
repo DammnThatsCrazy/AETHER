@@ -87,7 +87,8 @@ def slot_use(slot: Any) -> SlotUse:
         return "refresh_first"
     if state == "empty":
         return "do_not_infer" if _has_blocking_reason(slot) else "use"
-    # available
+    if state != "available":
+        return "do_not_infer"
     freshness = _field(_field(slot, "freshness") or {}, "state")
     if freshness not in {"fresh", "not_applicable"}:
         return "refresh_first"
@@ -163,8 +164,13 @@ def comparable_spend_currency(frame: Any) -> Optional[str]:
         if (result["state"] != "available" or spend["complete"] is not True
                 or outcome["state"] != "available" or not 0 < outcome["conversionCount"] <= outcome["creditCount"]):
             return None
+        if any(type(outcome[key]) is not int for key in ("conversionCount", "creditCount")):
+            return None
         totals = spend["totalsByCurrency"]
         (currency,) = totals.keys()
+        if not (isinstance(currency, str) and len(currency) == 3 and currency.isascii()
+                and currency.isalpha() and currency.isupper()):
+            return None
         cost = Decimal(str(totals[currency]))
         if not cost.is_finite() or cost <= 0:
             return None

@@ -228,8 +228,15 @@ async def post_experience360_frame_eligibility(
     # (outreach without consent must not read as eligible).
     preset = ACTION_PRESETS.get(str(body.action)) or {}
     consequential = bool(body.consequential) or bool(preset.get("consequential"))
+    required = body.actionSlotIds
+    if preset.get("consequential"):
+        # Both requestedSlotIds and actionSlotIds are caller-controlled. Missing
+        # catalog requirements must remain visible as blockers on a narrow read.
+        surface = PRODUCT_360_SURFACE_DEFINITIONS[str(body.surfaceId)]
+        floor = [slot["id"] for slot in surface["domainSlots"] if slot.get("requirement") == "required"]
+        required = list(dict.fromkeys([*floor, *(required or [])]))
     decision = evaluate_action_eligibility(
-        frame, action=body.action, required_slot_ids=body.actionSlotIds,
+        frame, action=body.action, required_slot_ids=required,
         consequential=consequential,
     )
     if consequential and not body.consequential:
@@ -254,6 +261,13 @@ async def post_experience360_frame_eligibility(
         requirements = {
             "preset": None, "evaluated": False, "met": False, "unmet": [], "requirements": [],
             "reason": "frame_read_not_allowed",
+        }
+    elif preset.get("consequential") and (
+        body.asOf or body.subject.kind != ("campaign" if body.action == "adjust_spend" else "entity")
+    ):
+        requirements = {
+            "preset": body.action, "evaluated": False, "met": False, "unmet": ["current_action_subject"],
+            "requirements": [], "reason": "incompatible_subject_or_as_of",
         }
     else:
         actor = body.actor or Experience360ActionActor()
@@ -294,7 +308,10 @@ async def _spend_comparison(body: Experience360EligibilityBody, request: Request
         previous = window.model_copy(update={"from_": (start - (end - start)).isoformat(), "to": start.isoformat()})
     except (ValueError, OverflowError):
         return {**check, "reason": "invalid_window"}
-    prior = await _compose_governed_frame(body.model_copy(update={"timeRange": previous}), request)
+    try:
+        prior = await _compose_governed_frame(body.model_copy(update={"timeRange": previous}), request)
+    except Exception:
+        return {**check, "reason": "prior_period_unavailable"}
     if comparable_spend_currency(prior) != currency:
         return {**check, "reason": "prior_period_incomplete_or_different_currency"}
     return {**check, "met": True, "currency": currency, "comparisonWindow": previous.model_dump(by_alias=True)}

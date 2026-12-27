@@ -1062,61 +1062,20 @@ def _currency_code(value: Any) -> Optional[str]:
     return code if len(code) == 3 and code.isascii() and code.isalpha() else None
 
 
-def _provenance_mapping(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    if isinstance(value, str):
-        try:
-            decoded = json.loads(value)
-        except (TypeError, ValueError):
-            return {}
-        return decoded if isinstance(decoded, dict) else {}
-    return {}
-
-
 def _conversion_monetary_state(record: dict[str, Any]) -> str:
-    """Whether canonical conversion amounts have a known normalized currency."""
-    source_currency = _currency_code(record.get("currency"))
-    normalized_currency = _currency_code(record.get("normalized_currency"))
-    if source_currency is None or normalized_currency is None:
+    from shared.measurement.money import evidenced_rate
+
+    if not _currency_code(record.get("currency")) or not _currency_code(record.get("normalized_currency")):
         return "unknown"
-    if source_currency == normalized_currency:
-        return "normalized"
-    provenance = _provenance_mapping(record.get("provenance"))
-    fx = provenance.get("fx_conversion")
-    if not isinstance(fx, dict) or fx.get("priced") is not True:
-        return "unpriced"
-    rate = _finite_decimal(record.get("exchange_rate"))
-    evidence_rate = _finite_decimal(fx.get("exchange_rate"))
-    if rate is None or rate <= 0 or evidence_rate is None or evidence_rate != rate:
-        return "unpriced"
-    return "normalized"
+    return "normalized" if evidenced_rate(record, "currency") is not None else "unpriced"
 
 
-def _normalized_spend_amount(
-    row: dict[str, Any],
-) -> Optional[tuple[Decimal, str]]:
-    """Return a spend amount only when its currency conversion is evidenced."""
-    amount = _finite_decimal(row.get("total_cost"))
-    billing_currency = _currency_code(row.get("billing_currency"))
-    normalized_currency = _currency_code(row.get("normalized_currency"))
-    if (
-        amount is None
-        or billing_currency is None
-        or normalized_currency is None
-    ):
-        return None
-    if billing_currency == normalized_currency:
-        return amount, normalized_currency
-    provenance = _provenance_mapping(row.get("provenance"))
-    fx = provenance.get("fx_conversion")
-    if not isinstance(fx, dict) or fx.get("priced") is not True:
-        return None
-    rate = _finite_decimal(row.get("exchange_rate"))
-    evidence_rate = _finite_decimal(fx.get("exchange_rate"))
-    if rate is None or rate <= 0 or evidence_rate is None or evidence_rate != rate:
-        return None
-    return amount * rate, normalized_currency
+def _normalized_spend_amount(row: dict[str, Any]) -> Optional[tuple[Decimal, str]]:
+    from shared.measurement.money import normalized_amount
+
+    amount = normalized_amount(row, "total_cost", "billing_currency")
+    currency = _currency_code(row.get("normalized_currency"))
+    return (amount, currency) if amount is not None and currency else None
 
 
 def _safe_evidence_ref(value: Any) -> Optional[EvidenceRef]:

@@ -49,3 +49,33 @@ def test_mixed_currencies_are_not_totaled_and_foreign_tenant_outcomes_are_exclud
     assert mixed["by_entity"][0]["observed_value"] is None
     other = ledger.build([rec], [], [], [dollar, {**dollar, "tenant_id": "other"}])
     assert other["summary"]["observed_value"] == 2
+
+
+def test_additive_claim_requires_the_approved_window_once_without_gaps():
+    base = {"tenant_id": "t", "recommendation_id": "r"}
+    times = [f"2026-01-0{day}T00:00:00Z" for day in range(1, 8)]
+    candidate = {"action_key": "renew", "action_type": "contact", "currency": "USD",
+                 "value_aggregation": "sum", "expected_window": {"start": times[3], "end": times[5]}}
+    rec = {**base, "entity_id": "e", "recommendation_type": "retention", "expected_value": 10,
+           "recommended_action": candidate, "computed_at": times[0]}
+    decision = {**base, "selected_action": candidate.copy(), "decision_id": "d", "decision_status": "approved",
+                "created_at": times[1]}
+    action = {**base, "action_id": "a", "decision_id": "d", "status": "executed", "action_type": "contact",
+              "created_at": times[2]}
+    first = {**base, "action_id": "a", "outcome_id": "o1", "entity_id": "e", "outcome_type": "retention",
+             "currency": "USD", "value": 4, "computed_at": times[6],
+             "observed_window": {"start": times[3], "end": times[4]}}
+    second = {**first, "value": 7, "outcome_id": "o2", "observed_window": {"start": times[4], "end": times[5]}}
+
+    def compare(*rows):
+        item = OutcomeLedgerAggregator().build([rec], [decision], [action], list(rows))["items"][0]
+        return item["claim_comparison"]
+
+    check = compare(second, first, first)
+    assert check["difference"] == "1" and check["outcome_ids"] == ["o1", "o2"] and not check["causal"]
+    assert compare(first)["state"] == "unknown"
+    for change in [{"outcome_id": "o1"}, {"currency": "EUR"}, {"action_id": "other"},
+                   {"observed_window": {"start": times[3], "end": times[5]}}]:
+        assert compare(first, {**second, **change})["difference"] is None
+    decision["selected_action"].pop("value_aggregation")
+    assert compare(first, second)["reason"] == "aggregation_unverified"

@@ -150,6 +150,13 @@ def _result_row(record: dict) -> dict:
     return row
 
 
+def _same_measurement(prior, replacement: dict) -> None:
+    if prior["id"] == replacement["id"] or any(
+        prior[key] != replacement[key] for key in ("metric_name", "metric_version", "context_hash", "unit")
+    ):
+        raise BadRequestError("a correction needs a new ID and the same metric, version, unit and context")
+
+
 class MeasurementResultsRepository:
     """Immutable, tenant-scoped measurement-result store.
 
@@ -206,6 +213,18 @@ class MeasurementResultsRepository:
         rec["computed_at"] = _iso(rec.get("computed_at")) or now.isoformat()
         rec["superseded_by"] = rec.get("superseded_by", None)
         rec["created_at"] = _iso(rec.get("created_at")) or now.isoformat()
+        from shared.measurement.contracts import MeasurementResult
+        from shared.measurement.validators import MeasurementValidationError
+
+        # Legacy spellings remain readable on the wire. Validate their canonical equivalents.
+        state = {"measured": "observed", "insufficient": "insufficient_data"}.get(
+            rec["value_state"], rec["value_state"])
+        try:
+            MeasurementResult.model_validate({**rec, "value_state": state})
+        except (ValueError, MeasurementValidationError) as exc:
+            raise BadRequestError("invalid measurement result") from exc
+        if rec["superseded_by"] is not None:
+            raise BadRequestError("a newly written measurement must be active")
         return rec
 
     # ── SQL insert helper (assumes the active-duplicate check already ran or
@@ -249,6 +268,8 @@ class MeasurementResultsRepository:
         pool = await self._backend()
 
         if pool is None:
+            if rec["id"] in self._results:
+                raise BadRequestError("measurement ID already exists")
             self._mem_reject_active_dup(rec)
             self._results[rec["id"]] = rec
             return _result_row(rec)
@@ -323,6 +344,9 @@ class MeasurementResultsRepository:
                 raise BadRequestError(
                     "prior measurement result is already superseded"
                 )
+            _same_measurement(prior, rec)
+            if rec["id"] in self._results:
+                raise BadRequestError("measurement ID already exists")
             # New row must not collide with a *different* active row.
             self._mem_reject_active_dup(rec, ignore_id=prior["id"])
             prior["superseded_by"] = rec["id"]
@@ -340,7 +364,7 @@ class MeasurementResultsRepository:
         async with pool.acquire() as conn:
             async with conn.transaction():
                 prior = await conn.fetchrow(
-                    "SELECT id, superseded_by FROM measurement_results "
+                    "SELECT id, superseded_by, metric_name, metric_version, context_hash, unit FROM measurement_results "
                     "WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
                     prior_result_id, tenant_id,
                 )
@@ -350,6 +374,7 @@ class MeasurementResultsRepository:
                     raise BadRequestError(
                         "prior measurement result is already superseded"
                     )
+                _same_measurement(prior, rec)
                 await conn.execute(
                     "UPDATE measurement_results SET superseded_by = $3 "
                     "WHERE id = $1 AND tenant_id = $2",

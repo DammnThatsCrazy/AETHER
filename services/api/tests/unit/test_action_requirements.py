@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from shared.intelligence_projections.action_requirements import (
+    ACTION_PRESETS,
     ActionActor,
     RequirementProviders,
     evaluate_action_requirements,
@@ -371,3 +372,40 @@ async def test_spend_comparison_needs_complete_same_currency_periods(monkeypatch
         timeRange={"from": "2025-10-01T00:00:00Z", "to": "2025-10-08T00:00:00Z"})
     result = await routes._spend_comparison(body, None, frame("USD", complete))
     assert result["met"] is met
+
+
+@pytest.mark.asyncio
+async def test_untyped_or_incomplete_authorities_cannot_satisfy_presets():
+    for grant in (_grant(tenant_id="other"), _grant(grantee_entity_id="other")):
+        assert not (await _eval(grants=[grant]))["met"]
+    assert not (await _eval(consent="denied", grants=[_grant()]))["met"]
+    bad = {"available": True, "complete": True, "person_events_30d": False}
+    assert not (await _eval(action="retention_intervention", actor=ActionActor(), activity=bad))["met"]
+    bad.update(complete=False, routine_state="established")
+    assert not (await _eval(action="evaluate_behavioral_drift", activity=bad))["met"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ACTION_PRESETS)
+async def test_preset_cannot_bypass_catalog_with_narrow_read(monkeypatch, action):
+    from shared.intelligence_projections import action_requirements, routes
+
+    async def narrow(body, request):
+        return {
+            "state": "ready", "policyDisposition": {"state": "allowed"},
+            "slots": [{"id": body.requestedSlotIds[0], "state": "available", "requirement": "optional",
+                       "quality": {"state": "adequate"}, "freshness": {"state": "fresh"}}],
+        }
+
+    monkeypatch.setattr(routes, "_compose_governed_frame", narrow)
+    monkeypatch.setattr(routes, "_tenant_id_for_read", lambda req: "t1")
+    monkeypatch.setattr(action_requirements, "default_providers", _providers)
+    for sid, surface in routes.PRODUCT_360_SURFACE_DEFINITIONS.items():
+        slots = surface["domainSlots"]
+        optional = next((s["id"] for s in slots if s["requirement"] != "required"), slots[-1]["id"])
+        for kind in surface["subjectKinds"]:
+            body = routes.Experience360EligibilityBody(
+                surfaceId=sid, subject={"kind": kind, "id": "subject"}, action=action,
+                requestedSlotIds=[optional], actionSlotIds=[], consequential=False)
+            decision = await routes.post_experience360_frame_eligibility(body, None)
+            assert decision["eligible"] is not ACTION_PRESETS[action]["consequential"], (sid, kind)

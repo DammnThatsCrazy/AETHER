@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
+from shared.measurement.money import evidenced_rate, normalized_amount, stored_rate
 
 logger = get_logger("aether.measurement.conversion_repo")
 
@@ -152,20 +153,7 @@ def conversion_is_unconverted(row: dict[str, Any]) -> bool:
     Rows written before exchange_rate became nullable carry ``1.0`` with
     ``provenance.fx_conversion.priced = false``; the provenance marker wins.
     """
-    currency = str(row.get("currency") or "USD").strip().upper()
-    normalized = str(row.get("normalized_currency") or "USD").strip().upper()
-    if currency == normalized:
-        return False
-    provenance = row.get("provenance") or {}
-    if isinstance(provenance, str):
-        try:
-            provenance = json.loads(provenance)
-        except ValueError:
-            provenance = {}
-    fx = provenance.get("fx_conversion") if isinstance(provenance, dict) else None
-    if isinstance(fx, dict) and fx.get("priced") is False:
-        return True
-    return _to_decimal(row.get("exchange_rate")) is None
+    return evidenced_rate(row, "currency") is None
 
 
 def normalized_money(row: dict[str, Any], field: str) -> Optional[Decimal]:
@@ -176,14 +164,7 @@ def normalized_money(row: dict[str, Any], field: str) -> Optional[Decimal]:
     a missing amount -- never a 1:1 guess and never a fabricated 0. Decimal
     end-to-end (docs/reference/source-of-truth/FINANCIAL_VALUE_SEMANTICS.md).
     """
-    amount = _to_decimal(row.get(field))
-    if amount is None or conversion_is_unconverted(row):
-        return None
-    currency = str(row.get("currency") or "USD").strip().upper()
-    normalized = str(row.get("normalized_currency") or "USD").strip().upper()
-    if currency == normalized:
-        return amount
-    return amount * _to_decimal(row.get("exchange_rate"))
+    return normalized_amount(row, field, "currency")
 
 
 class ConversionRepository:
@@ -1053,10 +1034,12 @@ def _resolve_conversion_rate(
 
     source_usd = Decimal(source_leg["conversion_rate"])
     normalized_usd = Decimal(normalized_leg["conversion_rate"])
-    if normalized_usd == 0:
+    if not normalized_usd.is_finite() or normalized_usd <= 0:
         return _unpriced
 
-    rate = source_usd / normalized_usd
+    rate = stored_rate(source_usd / normalized_usd)
+    if rate is None:
+        return _unpriced
     source = source_leg.get("conversion_source")
     if normalized_currency != "USD":
         # Cross rate: provenance names both legs it was derived from.

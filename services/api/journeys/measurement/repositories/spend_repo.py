@@ -10,6 +10,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
+from shared.measurement.money import normalized_amount, stored_rate
 from shared.measurement.context import in_window as _in_window
 from shared.temporal.instant import coerce_utc_lenient
 from repositories.repos import get_pool
@@ -419,10 +420,12 @@ def _resolve_conversion_rate(
 
     source_usd = Decimal(source_leg["conversion_rate"])
     normalized_usd = Decimal(normalized_leg["conversion_rate"])
-    if normalized_usd == 0:
+    if not normalized_usd.is_finite() or normalized_usd <= 0:
         return _unpriced
 
-    rate = source_usd / normalized_usd
+    rate = stored_rate(source_usd / normalized_usd)
+    if rate is None:
+        return _unpriced
     source = source_leg.get("conversion_source")
     if normalized_currency != "USD":
         # Cross rate: provenance names both legs it was derived from.
@@ -444,28 +447,7 @@ def normalized_spend_amount(row: dict[str, Any], field: str = "media_spend") -> 
     an unpriced row is excluded (counted as unconverted by callers), never
     summed at a fabricated 1.0.
     """
-    amount = _to_decimal(row.get(field))
-    if amount is None:
-        return None
-    billing = str(row.get("billing_currency") or "").upper()
-    normalized = str(row.get("normalized_currency") or "").upper()
-    if not billing or not normalized:
-        return None
-    if billing == normalized:
-        return amount
-    provenance = row.get("provenance")
-    if isinstance(provenance, str):
-        try:
-            provenance = json.loads(provenance)
-        except ValueError:
-            provenance = {}
-    fx = (provenance or {}).get("fx_conversion") if isinstance(provenance, dict) else None
-    rate = _to_decimal(row.get("exchange_rate"))
-    if not isinstance(fx, dict) or fx.get("priced") is not True or rate is None or rate <= 0:
-        return None
-    if _to_decimal(fx.get("exchange_rate")) != rate:
-        return None
-    return amount * rate
+    return normalized_amount(row, field, "billing_currency")
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:

@@ -135,6 +135,9 @@ async def _check(
                 return {**out, "met": False, "reason": "timezone_resolution_unavailable"}
             resolution = await providers.timezone(tenant_id, subject_id)
             state = resolution.get("state")
+            from shared.temporal.zones import is_valid_iana_zone
+            if state == "known" and not is_valid_iana_zone(resolution.get("zone")):
+                return {**out, "met": False, "reason": "timezone_invalid"}
             if state == "known" and action == "schedule_outreach" and not outside_quiet_hours(
                     resolution.get("quiet_hours"), resolution.get("zone"), now):
                 return {**out, "met": False, "reason": "subject_quiet_hours"}
@@ -149,20 +152,22 @@ async def _check(
                 met = granted.get("granted") is True
                 return {**out, "met": met,
                         "reason": None if met else (granted.get("reason") or "consent_not_granted")}
-            return {**out, "met": bool(granted), "reason": None if granted else "consent_not_granted"}
+            return {**out, "met": granted is True, "reason": None if granted is True else "consent_not_granted"}
         if requirement in {"human_inactive", "routine_established"}:
             if providers.activity is None:
                 return {**out, "met": False, "reason": "activity_unavailable"}
             activity = await providers.activity(tenant_id, subject_id)
-            if not activity.get("available"):
+            if activity.get("available") is not True:
                 return {**out, "met": False, "reason": activity.get("reason") or "activity_unavailable"}
+            if activity.get("complete") is not True:
+                return {**out, "met": False, "reason": "activity_read_incomplete"}
             if requirement == "routine_established":
                 state = activity.get("routine_state")
                 return {**out, "met": state == "established",
                         "reason": None if state == "established" else f"routine_{state}"}
-            if not activity.get("complete"):
-                return {**out, "met": False, "reason": "activity_read_incomplete"}
             events = activity.get("person_events_30d")
+            if type(events) is not int or events < 0:
+                return {**out, "met": False, "reason": "invalid_person_event_count"}
             return {**out, "met": events == 0, "reason": None if events == 0 else "person_recently_active",
                     "person_events_30d": events}
         if requirement == "current_delegation":
@@ -177,6 +182,9 @@ async def _check(
             # (``agent:agent-2`` is not ``entity:agent-2``).
             resource = f"{subject_kind or 'entity'}:{subject_id}"
             for row in rows:
+                if (row.get("tenant_id", tenant_id) != tenant_id
+                        or row.get("grantee_entity_id") != actor.entity_id):
+                    continue
                 if _delegation_covers(row, action=action, resource=resource,
                                       principal=actor.principal_entity_id, now=now):
                     return {**out, "met": True, "reason": None,

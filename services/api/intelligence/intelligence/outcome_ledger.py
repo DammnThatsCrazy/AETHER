@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from math import isfinite
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -16,24 +17,66 @@ def _parse_dt(value: str | None) -> datetime | None:
 def _sum(values: list[float | int | None]) -> float | None:
     if not values or None in values:
         return None
-    total = sum(Decimal(str(v)) for v in values)
-    return float(round(total, 2)) if total.is_finite() else None
+    try:
+        total = sum(Decimal(str(v)) for v in values)
+        return float(round(total, 2)) if total.is_finite() and isfinite(float(total)) else None
+    except (InvalidOperation, ValueError, OverflowError):
+        return None
 
 
 def _amount(rows: list[dict], *, expected: bool = False) -> float | None:
     currencies = {(row.get("recommended_action") or {}).get("currency") if expected else row.get("currency")
                   for row in rows}
-    if len(currencies) != 1:
+    if len(currencies) != 1 or (len(rows) > 1 and not all(currencies)):
         return None
     return _sum([row.get("expected_value" if expected else "value") for row in rows])
 
 
 def _compare_claim(rec: dict, decisions: list, actions: list, outcomes: list) -> dict:
+    """Only an explicitly additive claim permits combining separate observations."""
+    unknown = {"state": "unknown", "causal": False, "difference": None}
+    if not outcomes:
+        return {**unknown, "reason": "no_observations"}
+    candidate = rec.get("recommended_action") or {}
+    window = candidate.get("expected_window")
+    checks = [_compare_one(rec, decisions, actions, row) for row in outcomes]
+    for check in checks:
+        if check["state"] != "observed":
+            return check
+    if len(outcomes) == 1 and not window:
+        return checks[0]
+    if len({c["action_id"] for c in checks}) != 1:
+        return {**unknown, "reason": "multiple_executions"}
+    action_id = checks[0]["action_id"]
+    decision_id = next(a["decision_id"] for a in actions if a.get("action_id") == action_id)
+    selected = next(d["selected_action"] for d in decisions if d.get("decision_id") == decision_id)
+    if not window or window != selected.get("expected_window"):
+        return {**unknown, "reason": "claim_window_unverified"}
+    if len(outcomes) > 1 and (candidate.get("value_aggregation") != "sum" or selected.get("value_aggregation") != "sum"):
+        return {**unknown, "reason": "aggregation_unverified"}
+    try:
+        start, end = (parse_instant_strict(window[key]) for key in ("start", "end"))
+    except (KeyError, TypeError, ValueError):
+        return {**unknown, "reason": "invalid_claim_window"}
+    ordered = sorted(outcomes, key=lambda row: parse_instant_strict(row["observed_window"]["start"]))
+    cursor = start
+    total = Decimal(0)
+    for row in ordered:
+        interval = row["observed_window"]
+        if parse_instant_strict(interval["start"]) != cursor:
+            return {**unknown, "reason": "gap_or_overlap"}
+        cursor = parse_instant_strict(interval["end"])
+        total += Decimal(str(row["value"]))
+    if cursor != end:
+        return {**unknown, "reason": "incomplete_window"}
+    return {**checks[0], "outcome_id": ordered[0]["outcome_id"] if len(ordered) == 1 else None,
+            "outcome_ids": [row["outcome_id"] for row in ordered],
+            "observed": str(total), "difference": str(total - Decimal(str(rec["expected_value"])))}
+
+
+def _compare_one(rec: dict, decisions: list, actions: list, outcome: dict) -> dict:
     """Align a single priced observation with the actual accepted recommendation."""
     unknown = {"state": "unknown", "causal": False, "difference": None}
-    if len(outcomes) != 1:
-        return {**unknown, "reason": "single_observation_required"}
-    outcome = outcomes[0]
     linked = [a for a in actions if a.get("action_id") and a["action_id"] == outcome.get("action_id")]
     if len(linked) != 1 or linked[0].get("status") != "executed":
         return {**unknown, "reason": "execution_unverified"}
@@ -46,7 +89,9 @@ def _compare_claim(rec: dict, decisions: list, actions: list, outcomes: list) ->
     selected = decision.get("selected_action") or {}
     tenant = rec.get("tenant_id")
     subject = (rec.get("entity_id"), rec.get("population_id"))
-    if (not tenant or any(r.get("tenant_id") != tenant for r in (decision, action, outcome))
+    if (not tenant or not outcome.get("outcome_id")
+            or selected.get("action_type") != candidate.get("action_type")
+            or any(r.get("tenant_id") != tenant for r in (decision, action, outcome))
             or not any(subject) or subject != (outcome.get("entity_id"), outcome.get("population_id"))
             or not candidate.get("action_key") or selected.get("action_key") != candidate["action_key"]
             or action.get("recommendation_id") not in (None, rec.get("recommendation_id"))
@@ -63,12 +108,15 @@ def _compare_claim(rec: dict, decisions: list, actions: list, outcomes: list) ->
                 < parse_instant_strict(window["end"]) <= parse_instant_strict(outcome["computed_at"])):
             return {**unknown, "reason": "window_mismatch"}
         expected, observed = Decimal(str(rec["expected_value"])), Decimal(str(outcome["value"]))
+        if any(row.get("expected_value") is not None and Decimal(str(row["expected_value"])) != expected
+               for row in (candidate, selected)):
+            return {**unknown, "reason": "expected_value_mismatch"}
         if not expected.is_finite() or not observed.is_finite():
             return {**unknown, "reason": "value_missing"}
     except (ValueError, TypeError, KeyError, InvalidOperation):
         return {**unknown, "reason": "invalid_or_missing_evidence"}
     return {"state": "observed", "causal": False, "currency": currency,
-            "difference": str(observed - expected), "action_id": action["action_id"],
+            "expected": str(expected), "observed": str(observed), "difference": str(observed - expected), "action_id": action["action_id"],
             "outcome_id": outcome.get("outcome_id")}
 
 
@@ -86,6 +134,18 @@ class OutcomeLedgerAggregator:
                 return [r for r in rows if r.get("tenant_id") in (None, tenant)]
             decisions, actions, outcomes = scoped(decisions), scoped(actions), scoped(outcomes)
             feedback, playbooks, runs = scoped(feedback or []), scoped(playbooks or []), scoped(runs or [])
+        # Identical deliveries are one observation. Conflicts for the same ID
+        # invalidate the associated claims, regardless of arrival order.
+        unique, anonymous, conflicts = {}, [], set()
+        for outcome in outcomes:
+            oid = outcome.get("outcome_id")
+            if not oid:
+                anonymous.append(outcome)
+            elif unique.setdefault(oid, outcome) != outcome:
+                conflicts.update((outcome.get("recommendation_id"), unique[oid].get("recommendation_id")))
+        outcomes = [*unique.values(), *anonymous]
+        if conflicts:
+            outcomes = [o for o in outcomes if o.get("recommendation_id") not in conflicts]
         feedback = feedback or []
         playbooks = playbooks or []
         runs = runs or []
@@ -122,13 +182,17 @@ class OutcomeLedgerAggregator:
                 incomplete_loops.append(rid)
             if any(o.get("label") == "failure" for o in rec_outcomes):
                 failed_loops.append(rid)
+            comparison = _compare_claim(rec, rec_decisions, rec_actions, rec_outcomes)
+            if rid in conflicts:
+                comparison = {"state": "unknown", "reason": "conflicting_revision",
+                              "difference": None, "causal": False}
             ledger_items.append({
                 "recommendation_id": rid,
                 "entity_id": rec.get("entity_id"),
                 "recommendation_type": rec.get("recommendation_type"),
                 "expected_value": rec.get("expected_value"),
                 "observed_value": _amount(rec_outcomes),
-                "claim_comparison": _compare_claim(rec, rec_decisions, rec_actions, rec_outcomes),
+                "claim_comparison": comparison,
                 "decision_count": len(rec_decisions),
                 "action_count": len(rec_actions),
                 "outcome_count": len(rec_outcomes),

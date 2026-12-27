@@ -41,6 +41,11 @@ class RecommendationConfidence(BaseModel):
     model_version: str | None = None
 
 
+class ObservedWindow(BaseModel):
+    start: str
+    end: str
+
+
 class CandidateAction(BaseModel):
     action_key: str
     action_type: str
@@ -49,6 +54,8 @@ class CandidateAction(BaseModel):
     system: str | None = None
     integration: str | None = None
     expected_outcome: str | None = None
+    expected_window: ObservedWindow | None = None
+    value_aggregation: Literal["sum"] | None = None
     expected_value: float | None = None
     currency: str | None = None
     downside_risk: str | None = None
@@ -208,11 +215,6 @@ class RevenueMeteringEvent(BaseModel):
     currency: str = "USD"
     created_at: str
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class ObservedWindow(BaseModel):
-    start: str
-    end: str
 
 
 class OutcomeObservation(BaseModel):
