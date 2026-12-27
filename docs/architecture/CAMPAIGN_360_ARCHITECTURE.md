@@ -9,13 +9,14 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 estimated_read_minutes: 20
 toc_depth: 4
-source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py, services/api/journeys/measurement/repositories/report_snapshot.py, services/api/journeys/measurement/repositories/spend_repo.py]
+source_files: [services/api/journeys/campaign/exploration.py, services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/measurement/repositories/conversion_repo.py, services/api/journeys/measurement/repositories/attribution_run_repo.py, services/api/journeys/traffic/repair.py, services/api/journeys/measurement/repositories/report_snapshot.py, services/api/journeys/measurement/repositories/spend_repo.py, services/api/journeys/campaign/attribution_proof.py]
 source_hashes:
+  "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:856889f8cc038721346fab50a8d20c0d18c4e43c51a1461ed8e4342767376fc9"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:89b5b2728d276b4651c40c813743aaf7423910b42b14bfdd20c2ef67b19aa89d"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:a4e90572c2526f3f61364735c00d9bb49a6f00d8d34be7651cf426d68ba335ec"
   "services/api/journeys/measurement/repositories/report_snapshot.py": "sha256:5162db730f8c09b7c9ca6c65a5331d8be65ca15a34ad878b2c99ccd94d5ede7c"
   "services/api/journeys/measurement/repositories/spend_repo.py": "sha256:991bc6d7f5f8e00549f56a3ad417c1436f8a710634847bf92f2e820b5d3694a5"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
@@ -315,6 +316,15 @@ attribution run and its credits, and takes spend and ROAS from the Campaign 360
 performance projection, so coverage uses the same spend-completeness and
 currency rules as the Campaign 360 page. A failed read is `unavailable`, never
 zero, and timestamps are printed in one UTC form.
+
+On a restatement, the winning source supplies the canonical order, payment
+and external conversion IDs together with its provenance. The canonical
+conversion ID survives. For direct records the conversion source identifies
+the provider. For commerce-ledger records the provider comes from provenance,
+and the Shopify order ID is the external conversion ID. A payment reference
+requires a Stripe payment intent or charge. A Shopify order reference accepts
+a numeric ID or an Order GraphQL ID. Other Stripe objects and Shopify object
+types cannot establish a payment or order.
 
 Agent proof (`attribution_proof.py`) maps a conversion's Stripe payment or
 Shopify order to the correlation engine's verified system-of-record binding

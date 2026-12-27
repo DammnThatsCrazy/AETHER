@@ -67,7 +67,7 @@ activity refresh.
 
 The baseline was `development` at `0a7009c9`.
 
-**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 18 have local implementation evidence, 11 have partial coverage and 14 require external verification. No hosted certification is claimed.
+**19 of 19 named reconciliation scenarios passed locally.** Of the 43 other open items, 19 have local implementation evidence, 10 have partial coverage and 14 require external verification. No hosted certification is claimed.
 
 Local means the implementation has focused development evidence. Partial identifies narrower coverage or remaining engineering work. External identifies a decision that requires a deployed system, credentialed provider or independently labelled data. Previously checked items and prior CI verdicts retain their original audit status. They were outside this reassessment.
 
@@ -127,7 +127,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 |---|---|---|
 | Reconcile conversion summary, spend, touchpoints and credits against the same immutable context and run. | Local | A PostgreSQL 16 test committed a restatement between the spend and population queries. The overview retained the original spend, subjects and active run, then read the new version on the next request. The same credits supply conversion totals. The context distinguishes requested and contributing runs. |
 | Verify attribution graph feature activation in the target environment. | External | Local tests exercise off, malformed and true values. The hosted flag remains unverified. |
-| Validate conversion explanations across all supported providers. | Partial | Local explanation tests cover run identity, currency, credit provenance and missing data. Provider-by-provider coverage remains open. |
+| Validate conversion explanations across all supported providers. | Local | The explanation path proved Stripe payments and charges plus Shopify REST and GraphQL orders in fixtures. The other six registered correlation families retained credits without acquiring commerce proof from lookalike IDs. PostgreSQL replay preserved the winning references. This covers the local correlation registry only. Live provider certification remains open. |
 | Complete shared measurement-context enforcement across projections. | Partial | Overview and attribution responses carry campaign, model, window, run IDs and a stable context hash. The remaining projections need matching context enforcement. |
 | Certify refunds, chargebacks and late attribution corrections. | External | Local adjustment and restatement fixtures cover specific paths. Live settlement and correction certification remains open. |
 
@@ -223,4 +223,4 @@ Run `python scripts/cross_surface_reconciliation.py` at the worktree root. The f
 
 ### Verification record
 
-The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests and a PostgreSQL restatement test. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.
+The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests, 138 provider and attribution tests and two PostgreSQL restatement tests. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.

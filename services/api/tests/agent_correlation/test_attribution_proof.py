@@ -195,3 +195,90 @@ async def test_correlation_failure_is_unavailable(service, tenant_id) -> None:
     proof = await AttributionProof(service).for_conversion(tenant_id, _conversion())
     assert proof["state"] == "unavailable"
     assert proof["reason"] == "correlation_read_failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider, object_type, ref", [
+    ("stripe", "payment_intent", PAYMENT),
+    ("stripe", "charge", "ch_1Abcdefghij"),
+    ("shopify", "order", "5550001"),
+    ("shopify", "order_graphql", "gid://shopify/Order/5550001"),
+])
+async def test_provider_explanation_matches_bound_object_and_completed_run(
+    service, tenant_id, monkeypatch, provider, object_type, ref,
+):
+    from journeys.campaign.attribution_reader import AttributionReader
+    from journeys.measurement.repositories import attribution_run_repo as runs, conversion_repo as conversions
+    from value.economic.commerce_conversion_producer import purchase_conversion_row
+
+    monkeypatch.setattr(runs, "_local_runs", {})
+    monkeypatch.setattr(runs, "_local_credits", [])
+    monkeypatch.setattr(conversions, "_local_store", {})
+    await connect_verified_account(tenant_id, family=provider,
+                                   account_key="acct_1" if provider == "stripe" else "acme.myshopify.com")
+    if provider == "stripe":
+        await _agent_names(service, tenant_id, ref)
+        await service.ingest_record(tenant_id, provider, "event", {
+            "id": "evt_fixture", "created": int(T0.timestamp()) + 4, "livemode": True,
+            "data": {"object": {"object": object_type, "id": ref}},
+        })
+    else:
+        await _agent_names(service, tenant_id, "gid://shopify/Order/5550001")
+        timestamp_key = "updatedAt" if object_type == "order_graphql" else "updated_at"
+        await service.ingest_record(tenant_id, provider, object_type, {"id": ref, timestamp_key: _iso(4)})
+
+    # The commerce join key is deliberately different from the provider order.
+    # A non-Stripe payment can share a local identifier with a Stripe object.
+    common = {"currency": "USD", "amount": "40.00", "occurredAt": _iso(4),
+              "reconciliationState": "matched", "commerceOrderRef": "store-ref"}
+    row = purchase_conversion_row(tenant_id, "buyer", "store-ref", [
+        {**common, "kind": "order", "provider": "shopify", "providerOrderId": ref if provider == "shopify" else "42",
+         "revisionId": "rev", "sourceRevisionAt": _iso(4)},
+        {**common, "kind": "payment", "provider": "stripe" if provider == "stripe" else "other",
+         "sourceRecordId": ref if provider == "stripe" else PAYMENT, "lifecycleState": "completed"},
+    ], ["activity"])
+    assert row is not None
+    conversion_repo = conversions.ConversionRepository()
+    await conversion_repo.upsert(row)
+    cid = row["conversion_id"]
+    run_repo = runs.AttributionRunRepository()
+    run = await run_repo.create_run({"tenant_id": tenant_id, "conversion_id": cid,
+                                     "model_type": "linear", "model_version": "v1"})
+    await run_repo.complete_run_atomically(run["attribution_run_id"], tenant_id, cid, [
+        {"campaign_id": "campaign", "touchpoint_id": "touch", "credit_weight": "1.0",
+         "attributed_conversion_count": "1", "attributed_gross_revenue": "40.00", "attributed_net_revenue": "40.00"},
+    ], {"completed_at": _iso(6)})
+    reader = AttributionReader(run_repo=run_repo, conversion_repo=conversion_repo, proof=AttributionProof(service))
+    result = await reader.explain_conversion(tenant_id, "campaign", cid, model="linear")
+    assert result["state"] == "available"
+    assert result["run"]["attribution_run_id"] == run["attribution_run_id"]
+    assert result["conversion"]["money"]["net"] == result["campaign_share"]["net"] == "40.00"
+    proof = result["proof"]
+    assert proof["state"] == "proven", proof["gaps"]
+    assert proof["references"][0]["provider_family"] == provider
+    assert proof["references"][0]["object_type"] == ("order" if provider == "shopify" else object_type)
+    assert ref not in str(proof["references"])
+    assert proof["chain"]["proven_links"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provenance", [
+    {"payment_provider": "other"}, "invalid-json", None,
+    {"order_provider": "shopify", "payment_provider": "other"},
+])
+async def test_ledger_never_joins_a_foreign_payment_or_merchant_reference(service, tenant_id, provenance):
+    await connect_verified_account(tenant_id, family="stripe", account_key="acct_1")
+    await _agent_names(service, tenant_id, PAYMENT)
+    await _payment_recorded(service, tenant_id)
+    conversion = _conversion(conversion_source="commerce_order_payment_ledger", provenance=provenance,
+                             order_id="5550001", external_conversion_id="gid://shopify/Product/5550001")
+    proof = await AttributionProof(service).for_conversion(tenant_id, conversion)
+    assert proof["state"] == "not_proven"
+    assert proof["references"] == [] and proof["gaps"][0]["code"] == "unknown_reference_type"
+
+@pytest.mark.parametrize("prefix", ["re", "dp", "in", "sub", "cus", "po"])
+def test_related_stripe_objects_cannot_prove_a_payment(prefix):
+    from journeys.campaign.attribution_proof import conversion_reference
+
+    reference = conversion_reference(_conversion(payment_id=f"{prefix}_1Abcdefghij"))
+    assert reference == ("unknown_reference_type", None, None, None)

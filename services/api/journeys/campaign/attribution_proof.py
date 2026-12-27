@@ -13,10 +13,13 @@ agent involvement was found" apart from "we could not look".
 
 from __future__ import annotations
 
+import json
 from typing import Any, Mapping, Optional
 
 from actions.agent_correlation.engine import _object_key
-from actions.agent_correlation.mappers._common import _STRIPE_TYPES, binding_remedy, shopify_ref, stripe_ref
+from actions.agent_correlation.mappers._common import (
+    _SHOPIFY_GID, _STRIPE_ID, _STRIPE_TYPES, binding_remedy, shopify_ref, stripe_ref,
+)
 from shared.agents.gap_owners import NEXT_STEP, owner_of
 
 _AGENT_ROLES = frozenset({"agent_runtime", "tool_bridge"})
@@ -24,7 +27,7 @@ _TASK_PREFIX = "aether_mcp:task:"
 
 GAP_DETAIL: Mapping[str, str] = {
     "no_reference": "the conversion names no payment or order",
-    "unknown_reference_type": "the payment reference is not a known provider object type",
+    "unknown_reference_type": "the reference lacks a supported provider and matching object type",
     "no_account_binding": "no provider account is bound for this tenant, so the reference cannot be scoped",
     "test_realm_binding": "the bound provider account is a test account, so live conversions do not join it",
     "no_matching_observation": "no system-of-record observation names this object",
@@ -53,14 +56,37 @@ def conversion_reference(conversion: Mapping[str, Any]) -> tuple[Optional[str], 
     """``(kind, family, object_type, object_id)`` for a conversion, or a gap code in ``kind``'s place."""
     payment_id = str(conversion.get("payment_id") or "").strip()
     order_id = str(conversion.get("order_id") or "").strip()
-    if payment_id:
-        object_type = _STRIPE_TYPES.get(payment_id.split("_", 1)[0])
-        if object_type is None:
+    source = str(conversion.get("conversion_source") or "").strip().lower()
+    if source == "commerce_order_payment_ledger":
+        # The ledger's order_id is a cross-system join key. Only the external
+        # order ID belongs in the provider's account-scoped object index.
+        provenance = conversion.get("provenance")
+        if isinstance(provenance, str):
+            try:
+                provenance = json.loads(provenance)
+            except ValueError:
+                provenance = None
+        if not isinstance(provenance, Mapping):
             return "unknown_reference_type", None, None, None
-        return "payment_id", "stripe", object_type, payment_id
-    if order_id and str(conversion.get("conversion_source") or "").lower() == "shopify":
-        return "order_id", "shopify", "order", order_id
-    if order_id:
+        payment_provider = str(provenance.get("payment_provider") or "").strip().lower()
+        order_provider = str(provenance.get("order_provider") or "").strip().lower()
+        order_id = str(conversion.get("external_conversion_id") or "").strip()
+    else:
+        payment_provider = order_provider = source
+
+    if payment_provider == "stripe" and (match := _STRIPE_ID.fullmatch(payment_id)):
+        # Other Stripe objects (including refunds and disputes) can appear
+        # in tool traces, but are not themselves payments for this conversion.
+        object_type = _STRIPE_TYPES[match.group(1)]
+        if object_type in {"payment_intent", "charge"}:
+            return "payment_id", "stripe", object_type, payment_id
+    if order_provider == "shopify" and order_id:
+        gid = _SHOPIFY_GID.fullmatch(order_id)
+        if gid and gid.group(1) == "Order":
+            order_id = gid.group(2)
+        if order_id.isascii() and order_id.isdecimal():
+            return "order_id", "shopify", "order", order_id
+    if order_id or payment_id:
         return "unknown_reference_type", None, None, None
     return "no_reference", None, None, None
 

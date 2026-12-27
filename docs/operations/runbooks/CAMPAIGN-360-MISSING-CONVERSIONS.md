@@ -14,7 +14,7 @@ reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges, no fabricated relationship layer): conversion ingestion, attribution runs and FX handling diagnosed here are unchanged; no body change.'}
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:89b5b2728d276b4651c40c813743aaf7423910b42b14bfdd20c2ef67b19aa89d"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:a4e90572c2526f3f61364735c00d9bb49a6f00d8d34be7651cf426d68ba335ec"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -35,6 +35,13 @@ campaign's active attribution run.
 Account360 and Agent360 also read conversions by explicit account or agent ID.
 Those subject-scoped reads do not establish a campaign association, so their
 presence alone does not explain a missing Campaign360 conversion count.
+
+If the conversion is visible but agent proof is missing, compare the winning
+record's provider and object type with the bound account. A payment ID alone
+cannot establish the provider. For a commerce-ledger order, check
+`provenance.order_provider` and `external_conversion_id`. The merchant's
+cross-system order reference is unsuitable for this lookup. An unsupported
+reference leaves the credit visible with an `unknown_reference_type` gap.
 
 ## Diagnosis steps
 

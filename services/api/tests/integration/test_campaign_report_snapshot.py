@@ -107,3 +107,32 @@ async def _check_versions(writer):
     await writer.execute("ALTER TABLE attribution_credits RENAME TO missing_credits")
     failed = await read()
     assert failed["credit_state"] == "unavailable" and failed["conversion_count"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a migrated test PostgreSQL")
+async def test_conversion_restatement_replaces_provider_references_with_provenance(monkeypatch):
+    import asyncpg
+
+    from journeys.campaign.attribution_proof import conversion_reference
+    from journeys.measurement.repositories import conversion_repo
+
+    async with asyncpg.create_pool(os.environ["TEST_PG_DSN"], min_size=1, max_size=1) as pool:
+        monkeypatch.setattr(conversion_repo, "get_pool", AsyncMock(return_value=pool))
+        async with pool.acquire() as conn:
+            await conn.execute("CREATE TEMP TABLE canonical_conversions (LIKE public.canonical_conversions INCLUDING ALL)")
+        repo = conversion_repo.ConversionRepository()
+        common = dict(tenant_id="tenant", deduplication_key="one-order", conversion_type="purchase",
+                      occurred_at="2026-11-01T03:00:00Z")
+        original = dict(common, conversion_source="stripe", payment_id="pi_1Abcdefghij",
+                        order_id="old-order", authority_rank=20)
+        winner = dict(common, conversion_source="commerce_order_payment_ledger", order_id="new-order",
+                      external_conversion_id="gid://shopify/Order/5550001", authority_rank=90,
+                      provenance={"order_provider": "shopify", "payment_provider": "other"})
+        await repo.upsert(original)
+        await repo.upsert(winner)
+        await repo.upsert(original)
+        stored = await repo.get_by_dedup_key("tenant", "one-order")
+        assert stored["order_id"] == "new-order" and stored["payment_id"] is None
+        assert str(stored["conversion_id"]) == str(original["conversion_id"])
+        assert conversion_reference(stored) == ("order_id", "shopify", "order", "5550001")

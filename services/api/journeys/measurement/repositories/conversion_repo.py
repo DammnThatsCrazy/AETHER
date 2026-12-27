@@ -50,6 +50,8 @@ _WINNER_OWNED_COLUMNS = (
     "currency", "normalized_currency", "exchange_rate", "quantity",
     "product_ids", "line_items", "occurred_at", "confirmed_at",
     "conversion_status", "conversion_source", "provenance",
+    # Proof must never pair one source's provider with another source's IDs.
+    "order_id", "payment_id", "external_conversion_id",
     "source_connector_id", "source_event_id",
 )
 

@@ -9,8 +9,9 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
-source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
+source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/campaign/attribution_proof.py]
 source_hashes:
+  "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
   "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
@@ -638,6 +639,14 @@ becomes active between the two reads they are read again, so credits are
 never shown under another run's model. `touchpoint_at` is the credited
 touchpoint's `occurred_at` from the touchpoint ledger (UTC, `Z`), or `null`
 when the ledger has no row for it.
+
+Proof accepts a provider-identified Stripe payment intent or charge, or a
+Shopify order identified by its numeric ID or Order GraphQL ID. Direct rows
+use `conversion_source`. Ledger rows use the recorded payment and order
+providers. A Stripe payment takes precedence over an eligible Shopify order.
+An ID with an unknown provider or unsupported object type cannot establish
+agent activity. The explanation retains the credited amounts and reports
+`not_proven` with an `unknown_reference_type` gap when no reference qualifies.
 
 `credits` lists every campaign's credit on the run (highest weight first),
 with `this_campaign` marking this campaign's rows. `proof` is `proven` only
