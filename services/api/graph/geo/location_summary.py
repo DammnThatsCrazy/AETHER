@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from statistics import fmean, pvariance
 from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 
@@ -47,18 +48,18 @@ from graph.geo.location_policy import (
 )
 from shared.common.common import utc_now
 
-LEVELS = ("global", "country", "admin_region", "metro", "city")
+LEVELS = ("global", "continent", "subregion", "country", "admin_region", "admin_subregion", "metro", "city")
 # A metro area is its own level: it is never a city. A metro bucket holds only
 # associations recorded at metro precision; cities are not rolled up into
 # metros because no city-to-metro membership is recorded.
-_LEVEL_ALIASES = {"state": "admin_region", "region": "admin_region", "metro_area": "metro"}
+_LEVEL_ALIASES = {"county": "admin_subregion", "state": "admin_region", "region": "admin_region", "metro_area": "metro"}
 BASES = ("current", "observed_in_window")
 
 
 def normalize_level(level: Optional[str], geo_id: Optional[str] = None) -> str:
     value = _LEVEL_ALIASES.get(level or "global", level or "global")
     if value not in LEVELS:
-        raise ValueError("level must be one of global, country, state, metro, city")
+        raise ValueError("level must be one of " + ", ".join(LEVELS))
     if value == "metro" and (geo_id or "").startswith("geo:city:"):
         return "city"  # a city id reached through an older metro drill link
     return value
@@ -73,9 +74,13 @@ _SCAN_LIMIT = 100_000
 _WINDOW = re.compile(r"^(\d{1,4})d$")
 
 
-def _since(window: Optional[str]) -> Optional[datetime]:
+def _since(window: Optional[str], now: datetime) -> Optional[datetime]:
     match = _WINDOW.match(window or "")
-    return utc_now() - timedelta(days=int(match.group(1))) if match else None
+    if not window or window in {"all", "lifetime"}:
+        return None
+    if not match or not int(match.group(1)):
+        raise ValueError("window must be a positive number of days, such as 30d")
+    return now - timedelta(days=int(match.group(1)))
 
 
 def _seen_at(row: dict) -> Optional[datetime]:
@@ -85,60 +90,224 @@ def _seen_at(row: dict) -> Optional[datetime]:
     return coerce_utc_lenient(raw)
 
 
-def _region_chain(region: dict) -> dict[str, Optional[str]]:
-    """country / admin_region / city ids a stored region sits under."""
-    rid = region.get("region_id") or ""
-    rtype = region.get("region_type")
+Subject = tuple[str, str]
+
+
+def _subject(row: dict) -> Subject:
+    return row.get("subject_type") or "entity", row["subject_id"]
+
+
+def _parent_index(rows: list[dict]) -> dict[str, str | None]:
+    """Only links from eligible facts. Conflicting parents block further traversal."""
+    links: dict[str, str | None] = {}
+    for row in rows:
+        region = row.get("region") or {}
+        rid, parent = region.get("region_id"), region.get("parent_region_id")
+        if not rid or not parent or not row.get("subject_id"):
+            continue
+        if links.setdefault(rid, parent) != parent:
+            links[rid] = None
+    return links
+
+
+def _region_chain(region: dict, links: dict[str, str | None] | None = None) -> dict[str, Optional[str]]:
+    """Follow explicit links only toward coarser levels, bounded by the level count."""
+    rid = region.get("region_id")
+    kind = region.get("region_type")
+    level = _LEVEL_ALIASES.get(kind, kind)
+    chain: dict[str, Optional[str]] = dict.fromkeys(LEVELS[1:])
+    if level in chain:
+        chain[level] = rid
     country = region.get("country_code")
-    parent = region.get("parent_region_id")
-    chain: dict[str, Optional[str]] = {
-        "country": f"geo:country:{country}" if country else None,
-        "admin_region": None,
-        "metro": None,
-        "city": None,
-    }
-    if rtype == "admin_region":
-        chain["admin_region"] = rid
-    elif rtype in ("city", "metro_area"):
-        chain["city" if rtype == "city" else "metro"] = rid
-        if parent and parent.startswith("geo:admin_region:"):
-            chain["admin_region"] = parent
-        elif parent and parent.startswith("geo:metro"):
-            chain["metro"] = parent
+    if country and level in LEVELS[3:]:
+        chain["country"] = f"geo:country:{country}"
+    if level not in chain:
+        return chain
+    direct = chain.copy()
+    links = links if links is not None else {rid: region.get("parent_region_id")}
+    while rid:
+        parent = links.get(rid)
+        if not parent and LEVELS.index(level) > LEVELS.index("country"):
+            parent = chain["country"]
+        if not parent:
+            break
+        parts = parent.split(":", 2)
+        if len(parts) != 3 or parts[0] != "geo" or not parts[2]:
+            break
+        ancestor = _LEVEL_ALIASES.get(parts[1], parts[1])
+        if ancestor not in chain:
+            break
+        if LEVELS.index(ancestor) >= LEVELS.index(level) or (chain[ancestor] and chain[ancestor] != parent):
+            return direct
+        chain[ancestor] = parent
+        rid, level = parent, ancestor
     return chain
 
 
 def _in_scope(chain: dict, level: str, geo_id: Optional[str]) -> bool:
-    if level == "global":
-        return True
-    return chain.get(level) == geo_id
+    return level == "global" or bool(geo_id and chain.get(level) == geo_id)
 
 
 def _child_key(chain: dict, level: str, geo_id: Optional[str]) -> Optional[tuple[str, str]]:
-    """The child bucket a record falls in below ``level``, with that child's level."""
-    if level == "global":
-        return (chain["country"], "country") if chain["country"] else None
-    if level == "country":
-        if chain["country"] != geo_id:
-            return None
-        if chain["admin_region"]:
-            return chain["admin_region"], "admin_region"
-        if chain["metro"]:
-            return chain["metro"], "metro"
-        return (chain["city"], "city") if chain["city"] else None
-    if level == "admin_region":
-        if chain["admin_region"] != geo_id:
-            return None
-        if chain["metro"]:
-            return chain["metro"], "metro"
-        return (chain["city"], "city") if chain["city"] else None
-    if level == "metro":
-        return (chain["city"], "city") if chain["metro"] == geo_id and chain["city"] else None
+    if not _in_scope(chain, level, geo_id):
+        return None
+    for child in LEVELS[LEVELS.index(level) + 1:]:
+        if chain.get(child):
+            return chain[child], child
     return None
 
 
+def _current_evidence(row: dict, now: datetime) -> bool:
+    """Exclude stale observations and malformed, future or expired validity intervals."""
+    if (row.get("lifecycle_state") != LOCATION_FACT_ACTIVE or row.get("conflict_state") not in (None, "none")
+            or freshness_state(row, now=now) != "fresh" or (_seen_at(row) or now) > now):
+        return False
+    for key in ("valid_from", "valid_to", "observed_at"):
+        if row.get(key) is not None:
+            instant = coerce_utc_lenient(row[key])
+            if instant is None or (instant <= now if key == "valid_to" else instant > now):
+                return False
+    return True
+
+
+async def _authority_coverage(tenant_id: str, rows: list[dict], k: int,
+                              links: dict[str, str | None], now: datetime) -> dict:
+    """Current, explicitly referenced policy and deployment facts only."""
+    jurisdictions = defaultdict(lambda: defaultdict(set))
+    jurisdiction_totals, country_totals = defaultdict(set), defaultdict(set)
+    agents = defaultdict(set)
+    for row in rows:
+        if row.get("tenant_id") != tenant_id:
+            continue
+        subject = _subject(row)
+        authority = row.get("jurisdiction") or {}
+        jid, kind, ref = (authority.get(key) for key in ("jurisdiction_id", "kind", "policy_scope_ref"))
+        country = _region_chain(row.get("region") or {}, links)["country"]
+        if jid:
+            jurisdiction_totals[jid].add(subject)
+        if country and row.get("role") == "agent_execution_region":
+            country_totals[country].add(subject)
+        if not _current_evidence(row, now):
+            continue
+        if all(isinstance(s, str) and s.strip() for s in (jid, kind, ref)):
+            jurisdictions[jid][kind, ref].add(subject)
+
+        rights = row.get("rights_ref")
+        evidence = row.get("evidence_refs")
+        if (row.get("role") != "agent_execution_region" or row.get("subject_type") != "agent"
+                or not row.get("validation_version") or not isinstance(rights, str)
+                or not rights.startswith("agent_deployment:") or not isinstance(evidence, (list, tuple))
+                or rights not in evidence):
+            continue
+        deployment_id = rights.removeprefix("agent_deployment:")
+        if deployment_id and country:
+            agents[deployment_id].add((subject, country))
+
+    def publishable(group, total):
+        # The existing marginal counts must not reveal a small remainder.
+        return len(group) >= k and (group == total or len(total - group) >= k)
+
+    # A policy id can be sensitive. Report only a single unambiguous scope per authority.
+    scopes = [{"jurisdiction_id": jid, "kind": kind, "subjects": len(group)}
+              for jid, variants in sorted(jurisdictions.items()) if len(variants) == 1
+              for (kind, _), group in variants.items() if publishable(group, jurisdiction_totals[jid])]
+    result = {"jurisdiction_policy_scopes": scopes, "registered_deployments": []}
+    if len(agents) < k:
+        return result
+
+    from actions.agent.deployments import AgentDeploymentEnvironment, ExternalPlatform, get_deployment_repository
+    from intelligence.risk360.assessment_producer import canonical_agent_subject
+
+    groups = defaultdict(set)
+    try:
+        records = await get_deployment_repository().list(tenant_id, status="active")
+        for record in records:
+            key = record.get("id")
+            if (key not in agents or record.get("tenant_id") != tenant_id or record.get("status") != "active"
+                    or len(agents[key]) != 1):
+                continue
+            (subject, country), = agents[key]
+            agent = await canonical_agent_subject(tenant_id, {**record, "deployment_id": key})
+            if not agent or agent != subject[1]:
+                continue
+            platform = ExternalPlatform(record["external_platform"]).value
+            environment = AgentDeploymentEnvironment(record["environment"]).value
+            countries = record.get("authorized_execution_countries")
+            territory = "undeclared"
+            if isinstance(countries, list) and countries:
+                territory = "declared" if country.removeprefix("geo:country:") in countries else "outside_declaration"
+            groups[country, platform, environment, territory].add(subject)
+    except Exception:
+        # An unavailable registry cannot establish tenant control over any deployment.
+        return {**result, "registered_deployments": None}
+    result["registered_deployments"] = [
+        {"country": country, "platform": platform, "environment": environment,
+         "territory": territory, "subjects": len(group)}
+        for (country, platform, environment, territory), group in sorted(groups.items())
+        if publishable(group, country_totals[country])
+    ]
+    return result
+
+
+def _associations(rows: list[dict], k: int, historical: bool, links: dict[str, str | None],
+                  since: datetime | None, now: datetime) -> dict:
+    """Count recorded associations only. Never treat network egress as movement."""
+    jurisdictions, infrastructure, transitions = defaultdict(set), defaultdict(set), defaultdict(set)
+    infrastructure_jurisdictions = defaultdict(set)
+    observations = defaultdict(lambda: defaultdict(set))
+    for row in rows:
+        subject = _subject(row)
+        role = row.get("role")
+        jurisdiction = (row.get("jurisdiction") or {}).get("jurisdiction_id")
+        if jurisdiction:
+            jurisdictions[jurisdiction].add(subject)
+        country = _region_chain(row.get("region") or {}, links)["country"]
+        if not country:
+            continue
+        if role in {"agent_execution_region", "network_egress"}:
+            infrastructure[role, country].add(subject)
+            # Require both dimensions on the same fact. A person's address or
+            # another deployment's jurisdiction cannot supply this association.
+            if jurisdiction:
+                infrastructure_jurisdictions[role, country, jurisdiction].add(subject)
+        instant = coerce_utc_lenient(row.get("observed_at"))
+        if role and instant and (since is None or since <= instant < now):
+            observations[subject, role][instant].add(country)
+
+    conflicts = set()
+    for (subject, role), times in observations.items():
+        previous = None
+        for _, countries in sorted(times.items()):
+            if len(countries) > 1:
+                conflicts.add(subject)
+                previous = None
+                continue
+            current = next(iter(countries))
+            if historical and role == "observed_presence" and previous and previous != current:
+                transitions[previous, current].add(subject)
+            previous = current
+
+    return {
+        "jurisdictions": [{"jurisdiction_id": key, "subjects": len(group)}
+                          for key, group in sorted(jurisdictions.items()) if len(group) >= k],
+        "infrastructure": [{"role": role, "country": country, "subjects": len(group)}
+                           for (role, country), group in sorted(infrastructure.items()) if len(group) >= k],
+        "infrastructure_jurisdictions": [
+            {"role": role, "country": country, "jurisdiction_id": jurisdiction, "subjects": len(group)}
+            for (role, country, jurisdiction), group in sorted(infrastructure_jurisdictions.items())
+            if len(group) >= k
+        ],
+        "simultaneous_role_conflicts": len(conflicts) if len(conflicts) >= k else "suppressed",
+        "observed_presence_transitions": [
+            {"from": origin, "to": destination, "subjects": len(group)}
+            for (origin, destination), group in sorted(transitions.items()) if len(group) >= k
+        ] if historical else None,
+        "suppression_applied": True,
+    }
+
+
 async def _active_rows(store: LocationFactRepository, tenant_id: str, role: Optional[str],
-                       window: Optional[str], basis: str = "current") -> tuple[list[dict], bool]:
+                       since: datetime | None, now: datetime, basis: str = "current") -> tuple[list[dict], bool]:
     """Records that count under ``basis``.
 
     ``current``: active associations last recorded in the window. ``observed_in
@@ -160,10 +329,13 @@ async def _active_rows(store: LocationFactRepository, tenant_id: str, role: Opti
     if basis != "current":
         erased, erased_truncated = await _erased_before(store, tenant_id)
         truncated = truncated or erased_truncated
-        rows = [r for r in rows if not _erased_history(r, erased)]
-    since = _since(window)
+        if erased_truncated:
+            # Without a complete erasure index we cannot clear superseded facts.
+            rows = [r for r in rows if r.get("lifecycle_state") == LOCATION_FACT_ACTIVE]
+        else:
+            rows = [r for r in rows if not _erased_history(r, erased)]
     if since is not None:
-        rows = [r for r in rows if (seen := _seen_at(r)) is not None and seen >= since]
+        rows = [r for r in rows if (seen := _seen_at(r)) is not None and since <= seen < now]
     return rows, truncated
 
 
@@ -207,6 +379,36 @@ def _strictest_k(roles: set[str], tenant_subjects: int, policy: TenantLocationPo
                default=suppression_threshold(None, tenant_subjects, policy))
 
 
+def _share_history(
+    periods: list[dict[str | None, set[Subject]]], k: int, since: datetime, now: datetime,
+) -> dict[str, Any] | None:
+    """Compare the latest quarter of the selected window with the preceding three."""
+    counts = [len(period.get(None, ())) for period in periods]
+    if min(counts) < k:
+        return None
+    regions = {}
+    for key in sorted(key for key in periods[-1] if key is not None):
+        totals = [len(period.get(key, ())) for period in periods]
+        # Withhold the whole series if either side would reveal a small group.
+        if any(n < k or 0 < size - n < k for n, size in zip(totals, counts)):
+            continue
+        shares = [n / size for n, size in zip(totals, counts)]
+        reference = fmean(shares[:-1])
+        regions[key] = {
+            "shares": shares,
+            "prior_mean": reference,
+            "prior_variance": pvariance(shares[:-1]),
+            "change": shares[-1] - reference,
+        }
+    if not regions:
+        return None
+    return {
+        "measure": "distinct_observed_presence_share_by_last_recorded_at",
+        "bounds": [(since + (now - since) * i / 4).isoformat() for i in range(5)],
+        "regions": regions,
+    }
+
+
 async def place_summary(
     tenant_id: str,
     *,
@@ -226,29 +428,43 @@ async def place_summary(
         raise ValueError(f"role {role!r} is not in the {perspective!r} perspective")
     store = store or location_fact_repo
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
-    rows, truncated = await _active_rows(store, tenant_id, role, window, basis)
+    now = utc_now()
+    since = _since(window, now)
+    rows, truncated = await _active_rows(store, tenant_id, role, since, now, basis)
     if allowed is not None:
         rows = [r for r in rows if r.get("role") in allowed]
 
-    tenant_subjects = len({r.get("subject_id") for r in rows if r.get("subject_id")})
-    members: dict[str, set[str]] = defaultdict(set)
+    links = _parent_index(rows) if not truncated else {}
+    tenant_subjects = len({_subject(r) for r in rows if r.get("subject_id")})
+    members: dict[str, set[Subject]] = defaultdict(set)
     child_levels: dict[str, str] = {}
     names: dict[str, str] = {}
-    scope_subjects: set[str] = set()
+    scope_subjects: set[Subject] = set()
+    scoped_rows = []
+    periods: list[dict[str | None, set[Subject]]] = [defaultdict(set) for _ in range(4)]
+    compare = basis == "observed_in_window" and not truncated
     roles: set[str] = set()
-    perspective_members: dict[str, set[str]] = defaultdict(set)
+    perspective_members: dict[str, set[Subject]] = defaultdict(set)
     for row in rows:
         region = row.get("region") or {}
-        subject = row.get("subject_id")
-        if not region or not subject:
+        if not row.get("subject_id") or not (region or (row.get("jurisdiction") or {}).get("jurisdiction_id")):
             continue
-        chain = _region_chain(region)
+        subject = _subject(row)
+        chain = _region_chain(region, links)
         if not _in_scope(chain, level, geo_id):
             continue
+        scoped_rows.append(row)
         scope_subjects.add(subject)
         roles.add(str(row.get("role") or ""))
         perspective_members[ROLE_PERSPECTIVE.get(str(row.get("role") or ""), "unknown")].add(subject)
         child = _child_key(chain, level, geo_id)
+        if compare and since and region and row.get("role") == "observed_presence":
+            seen = _seen_at(row)
+            if seen is not None:
+                bucket = periods[(seen - since) // ((now - since) / 4)]
+                bucket[None].add(subject)
+                if child:
+                    bucket[child[0]].add(subject)
         if child:
             key, child_levels[child[0]] = child
             members[key].add(subject)
@@ -269,7 +485,7 @@ async def place_summary(
                          "geo_level": child_levels.get(key),
                          "entity_count": n, "conversion_rate": None, "anomaly_flags": None})
     # A subject with associations in several child places is in each bucket.
-    bucket_count: dict[str, int] = defaultdict(int)
+    bucket_count: dict[Subject, int] = defaultdict(int)
     for key, subjects in members.items():
         for subject in subjects:
             bucket_count[subject] += 1
@@ -311,11 +527,21 @@ async def place_summary(
             "anomaly_flags": "not_evaluated_for_places",
         },
         "children": children,
+        "current_authority_coverage": await _authority_coverage(tenant_id, scoped_rows, k, links, now)
+        if not truncated and basis == "current" else None,
+        "association_evidence": _associations(
+            scoped_rows, k, basis == "observed_in_window", links, since, now,
+        ) if not truncated else None,
+        "regional_baseline": {
+            "measure": "share_of_distinct_subjects_in_scope",
+            "observed_history": _share_history(periods, k, since, now) if compare and since else None,
+            "shares": {child["geo_id"]: child["entity_count"] / len(scope_subjects) for child in children},
+        } if not truncated and len(scope_subjects) >= k else None,
         "suppression": {"k": k, "suppressed_buckets": suppressed,
                         "rule": "role floor, rising with tenant size, tenant may raise"},
         "truncated": truncated,
         "source": "location_facts",
-        "computed_at": utc_now().isoformat(),
+        "computed_at": now.isoformat(),
     }
 
 
@@ -337,16 +563,19 @@ async def place_entities(
     basis = normalize_basis(basis)
     store = store or location_fact_repo
     policy = await (policies or TenantLocationPolicyRepository()).for_tenant(tenant_id)
-    rows, truncated = await _active_rows(store, tenant_id, role, window, basis)
-    tenant_subjects = len({r.get("subject_id") for r in rows if r.get("subject_id")})
-    found: dict[str, dict] = {}
+    now = utc_now()
+    since = _since(window, now)
+    rows, truncated = await _active_rows(store, tenant_id, role, since, now, basis)
+    links = _parent_index(rows) if not truncated else {}
+    tenant_subjects = len({_subject(r) for r in rows if r.get("subject_id")})
+    found: dict[Subject, dict] = {}
     roles: set[str] = set()
     for row in rows:
         region = row.get("region") or {}
-        subject = row.get("subject_id")
-        if not subject or not region:
+        if not row.get("subject_id") or not (region or (row.get("jurisdiction") or {}).get("jurisdiction_id")):
             continue
-        chain = _region_chain(region)
+        subject = _subject(row)
+        chain = _region_chain(region, links)
         if level != "global" and not _in_scope(chain, level, geo_id):
             continue
         roles.add(str(row.get("role") or ""))
@@ -354,7 +583,8 @@ async def place_entities(
         prev = found.get(subject)
         role_name = str(row.get("role") or "")
         if prev is None or (seen and (prev["last_recorded_at"] or "") < seen.isoformat()):
-            found[subject] = {"entity_id": subject, "display_name": None, "tier": None,
+            found[subject] = {"entity_id": subject[1], "subject_type": subject[0],
+                              "display_name": None, "tier": None,
                               "ltv": None, "risk_score": None,
                               # When the association was last recorded, not
                               # when the subject was last active.
@@ -370,7 +600,7 @@ async def place_entities(
     if len(found) < k:
         # The roles of a hidden group would say something about the people in it.
         return {"entities": [], "total": "suppressed", **meta, "roles": []}
-    ordered = sorted(found.values(), key=lambda e: e["entity_id"])
+    ordered = sorted(found.values(), key=lambda e: (e["entity_id"], e["subject_type"]))
     return {"entities": ordered[offset: offset + limit], "total": len(ordered), **meta}
 
 

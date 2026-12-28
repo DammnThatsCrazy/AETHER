@@ -117,8 +117,11 @@ few clicks to trust a rate.
   against the hand-authored `registry.py`). Threading `MeasurementContext` through
   the remaining Campaign360 calculators (attribution credits, journey economics)
   beyond the tenant-day conversion rate is the next increment.
-- `MeasurementContext` grain is tenant-window (no per-campaign dimension), so the
-  engine records the tenant-day aggregate conversion rate, not one per campaign.
+- Campaign overview and attribution reads extend the context with campaign ID
+  and distinguish the requested run from sorted contributing run IDs. The
+  legacy tenant-day fingerprint is unchanged. PostgreSQL overview reads share
+  one read-only repeatable-read snapshot across spend, exposures and credits.
+  The scope hash does not identify a database revision or prove provider coverage.
 - `bootstrap_ci` is seeded for determinism; it is not a substitute for a
   calibrated model where one is required.
 ## Campaign360 communication rates
@@ -130,3 +133,18 @@ and lineage alongside each result. The tenant UI withholds the number when the
 state is `missing_inputs` or `insufficient_data`; compatibility scalar fields
 remain nullable for older clients. A zero is shown only when it is an observed
 zero backed by the registry's minimum sample.
+
+## Projection scope and correction identity
+
+A projection invocation binds tenant, subject kind and ID, UTC window bounds,
+timezone, knowledge time and valid time. The engine carries this scope into
+its digest and checks scoped results before frame composition. The internal
+stamp does not survive a wire round trip. Providers remain responsible for
+reading the requested scope. The campaign model and attribution runs refine
+the report scope separately.
+
+Registered results must match their metric version, unit and numeric bounds.
+A supplied sample must meet the minimum for a numeric result. Confidence
+intervals must contain the value. Corrections preserve unit and context.
+See the [restatement runbook](../../operations/runbooks/MEASUREMENT_RESTATEMENT.md)
+for ordering late publications.

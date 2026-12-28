@@ -33,6 +33,8 @@ first-write-wins semantics.
 
 from __future__ import annotations
 
+from itertools import groupby
+
 import json
 import uuid
 from datetime import date, datetime
@@ -203,19 +205,24 @@ class SilverFactWriter:
     ) -> int:
         written = 0
         async with pool.acquire() as conn:
-            for row in rows:
-                typed = [(c, t) for c, t in columns if c in row]
+            # Batch only consecutive rows with the same columns. Reordering
+            # shapes would change the winner of an idempotency conflict.
+            def shape(row: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+                return tuple((c, t) for c, t in columns if c in row)
+
+            for typed, group in groupby(rows, key=shape):
                 if not typed:
                     continue
                 cols = [c for c, _ in typed]
-                values = [_coerce_value(table, c, t, row[c]) for c, t in typed]
                 placeholders = ", ".join(f"${i+1}" for i in range(len(cols)))
-                await conn.execute(
-                    f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders}) "
-                    "ON CONFLICT DO NOTHING",
-                    *values,
-                )
-                written += 1
+                sql = (f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders}) "
+                       "ON CONFLICT DO NOTHING")
+                values = [[_coerce_value(table, c, t, row[c]) for c, t in typed] for row in group]
+                if len(values) == 1:
+                    await conn.execute(sql, *values[0])
+                else:
+                    await conn.executemany(sql, values)
+                written += len(values)
         return written
 
     async def _table_columns(

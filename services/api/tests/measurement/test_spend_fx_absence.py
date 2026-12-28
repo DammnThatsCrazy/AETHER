@@ -81,7 +81,8 @@ async def test_exploration_sums_normalized_spend_and_reports_unconverted_and_una
     ]
     service = CampaignPopulationExplorer(None, None, None, None, _Spend(rows))
     summary = await service._get_spend_summary("t", "c", None, None)  # noqa: SLF001
-    assert summary["total_spend_usd"] == pytest.approx(160.0)
+    assert summary["priced_subtotal_usd"] == pytest.approx(160.0)
+    assert summary["total_spend_usd"] is None
     assert summary["unconverted_spend_records"] == 1 and summary["spend_state"] == "partial"
     down = CampaignPopulationExplorer(None, None, None, None, _Spend(fail=True))
     unavailable = await down._get_spend_summary("t", "c", None, None)  # noqa: SLF001

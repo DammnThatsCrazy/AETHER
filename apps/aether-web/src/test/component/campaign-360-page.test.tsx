@@ -11,6 +11,7 @@ const s = vi.hoisted(() => ({
   externalRefs: vi.fn(),
   aliases: vi.fn(),
   overview: null as unknown,
+  overviewParams: [] as unknown[],
   attribution: null as unknown,
   attributionParams: [] as unknown[],
   conversions: null as unknown,
@@ -26,7 +27,10 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
 vi.mock('@aether-app/features/campaigns/use-campaign-360', () => {
   const q = (data: unknown) => ({ data, loading: false, error: null, refetch: vi.fn() });
   return {
-    useCampaign360Overview: () => s.overview,
+    useCampaign360Overview: (_id: string, params: unknown) => {
+      s.overviewParams.push(params);
+      return s.overview;
+    },
     useCampaign360Population: () => q({ items: [] }),
     useCampaign360Clusters: () => q({ items: [] }),
     useCampaign360Conversions: () => q({ items: [] }),
@@ -81,7 +85,12 @@ describe('Campaign 360', () => {
   beforeEach(() => {
     queryCache.invalidatePrefix('campaign:');
     s.get.mockResolvedValue({ id: 'c1', name: 'Spring Upgrade', status: 'active', channel: 'email', platform: 'hubspot' });
+    s.overviewParams.length = 0;
     s.overview = q({
+      dimension_rollups: {
+        actor_type: [{ value: 'human', attributed_conversions: 70 }, { value: 'agent', attributed_conversions: 30 }],
+        source_class: [{ value: 'email', attributed_conversions: 70 }, { value: 'paid_social', attributed_conversions: 30 }],
+      },
       observed_count: 1000, resolved_count: 800, engaged_count: 400, converted_count: 100, attributed_count: 90,
       spend_usd: 2000, impressions: 50000, clicks: 1500, roas: 3.1, gross_attributed_revenue: 6200,
       net_attributed_revenue: 5800, touchpoint_count: 4200, identity_resolution_rate: 0.8, attribution_model: 'last_touch',
@@ -124,11 +133,12 @@ describe('Campaign 360', () => {
     expect(screen.queryByText(/No aliases recorded/)).not.toBeInTheDocument();
   });
 
-  it('passes the page window and model to the overview attribution read', async () => {
+  it('reads the breakdown from the same overview window and model', async () => {
     s.attributionParams.length = 0;
     renderPage('/campaigns/c1?start=2026-11-01&end=2026-11-30&attribution_model=linear');
     expect(await screen.findByRole('heading', { name: 'Spring Upgrade' })).toBeInTheDocument();
-    expect(s.attributionParams).toContainEqual({ model: 'linear', start_date: '2026-11-01', end_date: '2026-11-30' });
+    expect(s.overviewParams).toContainEqual({ attribution_model: 'linear', time_start: '2026-11-01', time_end: '2026-11-30' });
+    expect(s.attributionParams).toHaveLength(0);
   });
 
   it('Influence uses the page model and window, not a fixed last touch', async () => {

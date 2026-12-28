@@ -21,6 +21,7 @@ import {
   useUserProtocolMetrics, useUserGovernanceActivity,
   useUserQuality, useUserDataFreshness, useUserWeb2Profile, useUserTimeline,
 } from '@aether-app/features/users/use-user-profile';
+import { attributionTouches } from '@aether-app/features/journey/use-unified-journey';
 import { useUnifiedJourney, TouchpointEvidenceInspector } from '@aether-app/features/journey';
 import { Profile360IdentityPanel } from '@aether-app/features/identity/Profile360IdentityPanel';
 import { PrincipalAgentLineagePanel } from '@aether-app/features/agent360';
@@ -1221,30 +1222,30 @@ function SignalRowWithEvidence({ sig, severityVariant }: {
 // ── Attribution "Where" tab ───────────────────────────────────────────────────
 
 function AttributionTab({ userId }: { userId: string }) {
-  const { steps, meta, hasMore, loading, error } = useUnifiedJourney({ profileId: userId, limit: 100 });
-  const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
-
-  type Row = Record<string, unknown>;
-  const touchpoints = steps as unknown as Row[];
-
-  // First and latest touch are journey-wide (from the API), not the edges of
-  // the 100 loaded steps: a longer journey's latest touch is past this page.
-  // Without the bounds, the last loaded step counts only when nothing is left.
-  const bounds = meta?.journey_bounds;
-  const firstTouchId = bounds?.available ? String(bounds.first_step_id ?? '')
-    : touchpoints.length > 0 ? String(touchpoints[0]?.step_id ?? '') : '';
-  const latestTouchId = bounds?.available ? String(bounds.last_step_id ?? '')
-    : touchpoints.length > 0 && !hasMore ? String(touchpoints[touchpoints.length - 1]?.step_id ?? '') : '';
-  const selectedId = selected ? String(selected.step_id ?? '') : '';
+  const { steps, meta, hasMore, loading, error, loadMore } = useUnifiedJourney({ profileId: userId, limit: 100 });
+  const [selection, setSelection] = useState<{ id: unknown; version: string | null } | null>(null);
+  const touchpoints = attributionTouches(steps, hasMore);
+  type Row = (typeof touchpoints)[number];
+  const select = (tp: Row) => setSelection({ id: tp.step_id, version: meta?.journey_version_id ?? null });
+  const selected = touchpoints.find(tp => selection?.version === meta?.journey_version_id && tp.step_id === selection?.id) ?? null;
+  const unavailable = meta?.quality_status?.endsWith('_unavailable') || meta?.quality_status === 'not_provisioned';
 
   return (
-    <Section title="Attribution journey (where conversions came from)" loading={loading} error={error}>
-      <p className="text-xs text-text-muted mb-2">Select a touchpoint to inspect its full classification evidence.</p>
+    <Section title="Attribution journey (where conversions came from)" loading={loading && !steps.length} error={!hasMore ? error : null}>
+      <p className="text-xs text-text-muted mb-2">Only eligible touchpoints are shown. Select one to inspect its evidence.</p>
+      {meta && meta.quality_status !== 'complete' && (
+        <InlineNotice tone="amber">{meta.data_quality?.message || humanizeRegistryValue(meta.quality_status)}</InlineNotice>
+      )}
+      {!!meta?.degraded_dimensions?.length && (
+        <InlineNotice tone="amber">Incomplete data · {meta.degraded_dimensions.map(humanizeRegistryValue).join(', ')}</InlineNotice>
+      )}
+      {error && hasMore && <InlineNotice tone="amber">{error}</InlineNotice>}
+      {!unavailable && (
       <DataTable<Row>
         keyExtractor={tp => String(tp.step_id ?? 'touchpoint')}
-        data={touchpoints as Row[]}
-        emptyMessage="No touchpoints recorded"
-        onRowClick={tp => setSelected(tp)}
+        data={touchpoints}
+        emptyMessage={hasMore ? 'No eligible touches on loaded pages' : 'No eligible touchpoints recorded'}
+        onRowClick={tp => select(tp)}
         columns={[
           { key: 'channel', header: 'Channel', render: tp => <Badge variant="default" size="sm">{fmt(tp.channel)}</Badge> },
           { key: 'source', header: 'Source', render: tp => <span className="text-text-secondary">{fmt(tp.source)}</span> },
@@ -1268,7 +1269,7 @@ function AttributionTab({ userId }: { userId: string }) {
           { key: 'ai', header: 'AI provider / product', render: tp => [tp.ai_provider, tp.ai_product].filter(Boolean).map(String).join(' / ') || '—' },
           { key: 'mediation', header: 'Mediation', render: tp => fmt(tp.referral_mediation_type) },
           { key: 'actor', header: 'Actor', render: tp => fmt(tp.actor_type) },
-          { key: 'role', header: 'Journey role', render: tp => fmt(tp.journey_role) },
+          { key: 'role', header: 'Attribution role', render: tp => tp.attributionRole },
           { key: 'verification', header: 'Verification', render: tp => (
             <span>{fmt(tp.verification_level)}{tp.evidence_confidence != null ? ` · ${Math.round(Number(tp.evidence_confidence) * 100)}%` : ''}</span>
           ) },
@@ -1279,7 +1280,7 @@ function AttributionTab({ userId }: { userId: string }) {
           { key: 'evidence', header: 'Evidence', render: tp => (
             <button
               type="button"
-              onClick={e => { e.stopPropagation(); setSelected(tp); }}
+              onClick={e => { e.stopPropagation(); select(tp); }}
               className="text-xs font-mono text-accent hover:underline"
               aria-label="Inspect touchpoint evidence"
             >
@@ -1288,12 +1289,16 @@ function AttributionTab({ userId }: { userId: string }) {
           ) },
         ]}
       />
+      )}
+      {hasMore && <button type="button" disabled={loading} onClick={loadMore}>
+        {loading ? 'Loading…' : 'Load more journey steps'}
+      </button>}
       <TouchpointEvidenceInspector
         touchpoint={selected}
         open={selected !== null}
-        onClose={() => setSelected(null)}
-        isFirstTouch={selectedId !== '' && selectedId === firstTouchId}
-        isLatestTouch={selectedId !== '' && selectedId === latestTouchId}
+        onClose={() => setSelection(null)}
+        isFirstTouch={selected?.first}
+        isLatestTouch={selected?.latest}
       />
     </Section>
   );

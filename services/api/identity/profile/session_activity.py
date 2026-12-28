@@ -360,6 +360,7 @@ def routine_profile(sessions: list[dict], *, now: Optional[datetime] = None) -> 
     )
     base: dict[str, Any] = {
         "basis": "person_events_in_device_local_time",
+        "engagement_windows": [],
         "baseline_days": ROUTINE_BASELINE_DAYS - ROUTINE_RECENT_DAYS,
         "recent_days": ROUTINE_RECENT_DAYS,
         "baseline_weeks_observed": len(baseline_weeks),
@@ -383,5 +384,16 @@ def routine_profile(sessions: list[dict], *, now: Optional[datetime] = None) -> 
         change = "shifted"
     else:
         change = "consistent"
+    # Forecast the next recurring hour by distinct active weeks. A burst
+    # within a single week cannot establish a weekly pattern.
+    if change == "consistent":
+        ranked = sorted(in_routine.intersection(recent_slots),
+                        key=lambda slot: (-len(slot_weeks[slot]), -recent_slots[slot], slot))
+        base["engagement_windows"] = [
+            {"day_type": slot[0], "start_hour_local": slot[1], "duration_minutes": 60,
+             "method": "weekly_recurrence", "claim_state": "inferred",
+             "active_week_share": round(len(slot_weeks[slot]) / len(baseline_weeks), 4)}
+            for slot in ranked[:3]
+        ]
     return {**base, "state": "established", "change": change,
             "baseline_in_routine_share": baseline_share, "recent_in_routine_share": recent_share}

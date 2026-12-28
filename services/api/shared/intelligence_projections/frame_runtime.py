@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Optional, Protocol
 
+from shared.measurement.context import projection_context
 from shared.intelligence_projections.composition import (
     INTELLIGENCE_PROJECTION_DEFINITIONS,
     PRODUCT_360_SURFACE_DEFINITIONS,
@@ -173,7 +174,7 @@ async def build_experience360_frame(
     else:
         readable_slot_ids = set()
 
-    if freshness_by_slot is None and request.asOf is None:
+    if freshness_by_slot is None and request.asOf is None and request.validAt is None:
         # Current reads only: a point-in-time read cannot be judged against now.
         freshness_by_slot = await _watermark_freshness(
             surface, [slot_id for slot_id in requested_slot_ids if slot_id in readable_slot_ids],
@@ -302,7 +303,10 @@ async def build_experience360_frame(
         if request.surfaceId == "identity360"
         else set()
     )
-    if identity_readable_slot_ids:
+    # This direct authority has no temporal arguments. Do not attach today's
+    # identity facts to a historical or bounded measurement.
+    if (identity_readable_slot_ids and request.asOf is None
+            and request.validAt is None and request.timeRange is None):
         from identity.identity.identity360_provider import Identity360Provider
 
         identity_provider = identity360_provider or Identity360Provider()
@@ -728,7 +732,14 @@ async def build_experience360_frame(
                 }
                 if read_authorizations:
                     execution_kwargs["experience360_read_authorizations"] = read_authorizations
-                result = await runner.execute_projection(projection_request, **execution_kwargs)
+                expected = projection_context(request).context_hash()
+                result = await runner.execute_projection(projection_request.model_copy(deep=True), **execution_kwargs)
+                if (result.projectionId != projection_id or result.tenantId != request.tenantId
+                        or any(claim.subject != request.subject for claim in result.claims)
+                        or result._measurement_context_hash not in (None, expected)):
+                    raise ValueError("projection scope mismatch")
+                result = result.model_copy()
+                result._measurement_context_hash = expected
             except Exception:  # noqa: BLE001 - fail-isolated projection boundary
                 result = _unavailable_result(
                     projection_id,
@@ -779,6 +790,7 @@ async def build_experience360_frame(
                     id=member.entity_id,
                 ),
                 asOf=account_request.asOf,
+                validAt=account_request.validAt,
                 timeRange=account_request.timeRange,
                 includeEvidence=account_request.includeEvidence,
                 lensIds=profile_lens_ids_for_request,
@@ -821,6 +833,7 @@ async def build_experience360_frame(
                 subject=ProjectionSubject(kind="entity", id=member.entity_id),
                 requestedSlotIds=["journey_participation"],
                 asOf=account_request.asOf,
+                validAt=account_request.validAt,
                 timeRange=account_request.timeRange,
                 includeEvidence=account_request.includeEvidence,
                 lensIds=profile_lens_ids_for_request,
@@ -857,6 +870,7 @@ async def build_experience360_frame(
                 subject=ProjectionSubject(kind="entity", id=member.entity_id),
                 requestedSlotIds=["communications"],
                 asOf=account_request.asOf,
+                validAt=account_request.validAt,
                 timeRange=account_request.timeRange,
                 includeEvidence=account_request.includeEvidence,
                 lensIds=lens_ids,
@@ -893,6 +907,7 @@ async def build_experience360_frame(
                 subject=ProjectionSubject(kind="entity", id=member.entity_id),
                 requestedSlotIds=["value_summary"],
                 asOf=account_request.asOf,
+                validAt=account_request.validAt,
                 timeRange=account_request.timeRange,
                 includeEvidence=account_request.includeEvidence,
                 lensIds=lens_ids,
@@ -937,6 +952,7 @@ async def build_experience360_frame(
                     id=member.entity_id,
                 ),
                 asOf=account_request.asOf,
+                validAt=account_request.validAt,
                 timeRange=account_request.timeRange,
                 includeEvidence=account_request.includeEvidence,
                 lensIds=risk_lens_ids_for_request,

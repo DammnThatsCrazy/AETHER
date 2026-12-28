@@ -37,6 +37,7 @@ class ProjectionIR:
     page: Optional[PageRequest] = None
     time_range: Optional[TimeRangeFilter] = None
     as_of: Optional[str] = None
+    valid_at: Optional[str] = None
     incompatible_lenses: tuple[Any, ...] = field(default_factory=tuple)
 
     @property

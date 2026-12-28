@@ -16,22 +16,22 @@ reviewed_source_commits:
   - commit: "4535d1e"
     reason: "Reviewed Workstream D: the overview now reads credits for its own window and reports credit_state, and the additive attribution reader routes and graph view read credits only; connector freshness and spend reads diagnosed by this runbook are unchanged."
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
+  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
 ---
 
 # Runbook — Stale Spend Warning (Campaign 360)
 
 ## Alert condition
 
-The Campaign 360 overview shows `data_quality.connector_freshness: "warn"` or
-`"error"`. The frontend displays a yellow or red badge on the Overview tab.
+A connector sync is overdue or a spend report is missing recent periods.
+The overview reports `connector_freshness` as `unknown`. Its touchpoint
+watermark measures touchpoint capture only.
 
 ## What it means
 
-The spend connector for this campaign has not produced a new record within the
-expected freshness window. This means the spend, impressions, and clicks
-displayed in Campaign 360 may be stale by hours or days.
+A delayed sync can leave spend, impressions and clicks hours or days behind.
+Compare the last successful sync with the most recent ledger period.
 
 ## Diagnosis steps
 
@@ -40,7 +40,7 @@ displayed in Campaign 360 may be stale by hours or days.
    # In the Kyber operator Quality tab, check "Connector freshness" row.
    # Or via API:
    curl -H "Authorization: Bearer $TOKEN" \
-     "$API_BASE/v1/campaigns/$CAMPAIGN_ID/overview" | jq .data_quality
+     "$API_BASE/v1/campaigns/$CAMPAIGN_ID/overview" | jq '.data | {spend_state, unconverted_spend_records, data_quality}'
    ```
 
 2. **Identify the connector source**:
@@ -67,10 +67,11 @@ displayed in Campaign 360 may be stale by hours or days.
 |------------|-----|
 | Connector credential expired | Re-authorize in tenant settings → Integrations |
 | Import job crashed | Trigger a manual backfill via `POST /v1/spend/imports` |
+| Unavailable spend with a custom window | Check whether the bounds split a provider period. Retry with complete billing periods before diagnosing sync failure. |
 | No spend in window (campaign paused) | Expected behavior — verify with tenant |
 | Platform API rate-limited | Wait for rate limit reset; job will auto-retry |
 | Sync errors say `rows skipped, provider reported no billing currency` | Neither the provider rows, the connector config nor the provider's account lookup returned a currency, so those rows are rejected rather than written as USD and the sync cursor stays put. Check the connector's account-read permission, or set the account currency in the connector config (`currency`), and re-run the sync; the same window is retried. |
-| Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and left out of `spend_usd`; see `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
+| Spend shows `spend_state: partial` or `unavailable` (not stale) | Foreign-currency rows with no known FX rate are stored unconverted (`exchange_rate` NULL) and make `spend_usd` unknown. Inspect `unconverted_spend_records`. Add a rate source for that currency; never backfill `1.0`. |
 
 ### Campaign Sources self-service surface (additive)
 

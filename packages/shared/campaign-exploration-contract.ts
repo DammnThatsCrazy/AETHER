@@ -11,8 +11,8 @@ import type { RelationshipLayer } from './graph-contract';
 // ── Population funnel ─────────────────────────────────────────────────────────
 
 /**
- * Population funnel stages — always monotonically decreasing:
- * observed >= resolved >= engaged >= converted >= attributed
+ * Exposure counts distinct subjects. Conversions count distinct events.
+ * observed >= resolved >= engaged and converted >= attributed
  * 'incremental' is additionality-only (requires holdout/control)
  */
 export type PopulationType =
@@ -50,10 +50,10 @@ export interface CampaignExplorationFilter {
 // ── Overview ──────────────────────────────────────────────────────────────────
 
 export interface CampaignDataQuality {
-  connector_freshness: 'fresh' | 'stale' | 'missing';
-  attribution_run_freshness: 'fresh' | 'stale' | 'missing';
+  connector_freshness: 'unknown' | 'fresh' | 'stale' | 'missing';
+  attribution_run_freshness: 'unavailable' | 'fresh' | 'stale' | 'missing';
   projection_lag_hours: number | null;
-  reconciliation_status: 'ok' | 'warn' | 'error';
+  reconciliation_status: 'unknown' | 'inconsistent' | 'ok' | 'warn' | 'error';
   completeness_pct: number | null;
 }
 
@@ -65,9 +65,9 @@ export interface CampaignOverviewResponse {
   period: CampaignTimeRange;
 
   // Spend
-  spend_usd: number;
-  impressions: number;
-  clicks: number;
+  spend_usd: number | null;
+  impressions: number | null;
+  clicks: number | null;
   cpm: number | null;
   cpc: number | null;
   ctr: number | null;
@@ -76,25 +76,39 @@ export interface CampaignOverviewResponse {
   observed_count: number;
   resolved_count: number;
   engaged_count: number;
-  converted_count: number;
-  attributed_count: number;
+  converted_count: number | null;
+  attributed_count: number | null;
 
   // Conversion & revenue
-  conversion_count: number;
-  fractional_attributed_conversions: number;
-  gross_attributed_revenue: number;
-  net_attributed_revenue: number;
+  conversion_count: number | null;
+  fractional_attributed_conversions: number | null;
+  gross_attributed_revenue: number | null;
+  net_attributed_revenue: number | null;
   roas: number | null;
 
   // Identity quality
   identity_resolution_rate: number | null;
   data_quality: CampaignDataQuality;
 
+  spend_state: 'available' | 'partial' | 'unavailable';
+  credit_state: 'available' | 'unavailable' | 'no_matching_run';
+  credit_count: number | null;
+  revenue_complete: boolean;
+  unconverted_credit_count: number | null;
+  weight_reconciliation: {
+    runs: number; within_tolerance: number; unknown: number; tolerance: string;
+    state: 'inconsistent' | 'unknown' | 'reconciled';
+  } | null;
+  measurement_context: {
+    tenant_id: string; campaign_id: string; attribution_run_ids: string[]; hash: string;
+    window_start: string; window_end: string; timezone: string; attribution_model: string; registry_version: string;
+  };
+
   // Attribution context
   attribution_model: string;
   attribution_run_id: string | null;
-  total_credit_weight: number;
-  touchpoint_count: number;
+  total_credit_weight: number | null;
+  touchpoint_count: number | null;
 }
 
 // ── Population row ────────────────────────────────────────────────────────────
@@ -104,9 +118,9 @@ export interface CampaignPopulationRow {
   entity_type: string;
   cluster_id: string | null;
   touchpoint_count: number;
-  conversion_count: number;
-  attributed_revenue: number;
-  attribution_credit: number;
+  conversion_count: number | null;
+  attributed_revenue: number | null;
+  attribution_credit: number | null;
   identity_confidence: number | null;
   last_activity_at: string | null;
   channels: string[];

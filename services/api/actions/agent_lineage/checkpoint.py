@@ -31,6 +31,8 @@ import dataclasses
 import hashlib
 import io
 import json
+from itertools import islice
+from collections.abc import Iterator
 from collections import defaultdict
 from typing import Any, Optional
 
@@ -47,6 +49,7 @@ logger = get_logger("aether.agent_lineage.checkpoint")
 
 RESOURCE_TYPE = "agent_lineage_fold_checkpoints"
 CODEC_VERSION = 1
+PARTITION_ENTRIES = 8192
 
 _NAMED_TUPLES = {"Edge": Edge, "Link": Link, "Resolution": Resolution}
 _DATACLASSES = {"AuthorityRecord": AuthorityRecord, "PrincipalBinding": PrincipalBinding}
@@ -260,6 +263,61 @@ def decode(payload: bytes, engine: LineageEngine) -> LineageEngine:
 
 # ── store ───────────────────────────────────────────────────────────────────
 
+def _partitions(engine: LineageEngine) -> Iterator[bytes]:
+    """Stream tagged mappings and sets in bounded batches, including the run trail.
+
+    Small fields share a final metadata object. Each partition is independently
+    checksummed by the storage manager. The index is published only after all
+    writes succeed.
+    """
+    small = {}
+    for prefix, owner in (("", engine), ("_trail.", engine._trail)):
+        for name, value in vars(owner).items():
+            if name in _SKIP_ATTRS or name == "_trail":
+                continue
+            path = prefix + name
+            if not isinstance(value, (dict, set)) or len(value) <= PARTITION_ENTRIES:
+                small[path] = _enc(value)
+                continue
+            entries = iter(value.items() if isinstance(value, dict) else value)
+            for start in range(0, len(value), PARTITION_ENTRIES):
+                batch = list(islice(entries, PARTITION_ENTRIES))
+                yield json.dumps({"field": path, "offset": start, "total": len(value),
+                                  "entries": _enc(batch)}, separators=(",", ":")).encode()
+    yield json.dumps({"metadata": small}, separators=(",", ":")).encode()
+
+
+def _apply_partition(engine: LineageEngine, part: dict, totals: dict[str, int]) -> None:
+    def target(path: str) -> tuple[Any, str]:
+        owner = engine._trail if path.startswith("_trail.") else engine
+        name = path.removeprefix("_trail.")
+        if name in _SKIP_ATTRS or name == "_trail" or name not in vars(owner):
+            raise CheckpointError("unknown fold field")
+        return owner, name
+
+    if "metadata" in part:
+        expected = {prefix + name for prefix, obj in (("", engine), ("_trail.", engine._trail))
+                    for name in vars(obj) if name not in _SKIP_ATTRS and name != "_trail"}
+        if set(part["metadata"]) | set(totals) != expected:
+            raise CheckpointError("incomplete field inventory")
+        for path, item in part["metadata"].items():
+            owner, name = target(path)
+            if path in totals:
+                raise CheckpointError("duplicate fold field")
+            setattr(owner, name, _dec(item))
+        for path, total in totals.items():
+            owner, name = target(path)
+            if len(getattr(owner, name)) != total:
+                raise CheckpointError("incomplete fold field")
+        return
+    path = part["field"]
+    owner, name = target(path)
+    collection = getattr(owner, name)
+    if len(collection) != part["offset"] or totals.setdefault(path, part["total"]) != part["total"]:
+        raise CheckpointError("fold partition mismatch")
+    collection.update(_dec(part["entries"]))
+
+
 class FoldCheckpointIndex(BaseRepository):
     """Latest checkpoint per tenant (table ``agent_lineage_fold_checkpoints``)."""
 
@@ -286,31 +344,49 @@ class FoldCheckpointStore:
         """Persist the fold; returns the index row, or None when storage is off."""
         from shared.storage.manager import StoragePolicyViolationError
 
-        payload = encode(engine)
-        try:
-            descriptor = await self._storage().externalize(
-                RESOURCE_TYPE, engine.tenant_id, payload=payload,
-                lineage=(f"generation:{generation}",))
-        except StoragePolicyViolationError:
-            return None  # externalization disabled: keep the in-memory behaviour
+        partitioned = any(isinstance(v, (dict, set)) and len(v) > PARTITION_ENTRIES
+                          for obj in (engine, engine._trail) for v in vars(obj).values())
         previous = await self._index.find_by_id(engine.tenant_id)
+        descriptors = []
+        try:
+            for payload in (_partitions(engine) if partitioned else (encode(engine),)):
+                descriptor = await self._storage().externalize(
+                    RESOURCE_TYPE, engine.tenant_id, payload=payload,
+                    lineage=(f"generation:{generation}",))
+                descriptors.append(descriptor.to_dict())
+        except BaseException as exc:
+            await self._delete_object({"partitions": descriptors})
+            if isinstance(exc, StoragePolicyViolationError):
+                return None
+            raise
         row = {
             "tenant_id": engine.tenant_id,
             "generation": generation,
             "alias_key": alias_key,
             "projection_version": PROJECTION_VERSION,
             "codec_version": CODEC_VERSION,
-            "descriptor": descriptor.to_dict(),
+            "descriptor": None if partitioned else descriptors[0],
+            "partitions": descriptors if partitioned else [],
+            "partition_count": len(descriptors) if partitioned else 0,
             "facts_seen": facts_seen,
             "agents": len(engine._nodes),  # noqa: SLF001 - same package
             "branches": _branch_index(engine),
             "saved_at": utc_now().isoformat(),
         }
+        try:
+            if previous:
+                await self._index.update(engine.tenant_id, row)
+            else:
+                await self._index.insert(engine.tenant_id, row)
+        except Exception:
+            # A transport error may occur after a commit. Only discard staged
+            # objects when the index confirms they are not the current ones.
+            current = await self._index.find_by_id(engine.tenant_id)
+            if not current or (current.get("partitions") or [current.get("descriptor")]) != descriptors:
+                await self._delete_object(row)
+            raise
         if previous:
-            await self._index.update(engine.tenant_id, row)
             await self._delete_object(previous)
-        else:
-            await self._index.insert(engine.tenant_id, row)
         return row
 
     async def load(self, engine: LineageEngine, *, generation: int,
@@ -326,8 +402,29 @@ class FoldCheckpointStore:
                 or row.get("codec_version") != CODEC_VERSION):
             return None
         try:
-            payload = await self._storage().hydrate(StorageDescriptor.from_dict(row["descriptor"]))
-            return decode(payload, engine)
+            async def read(raw: dict) -> bytes:
+                descriptor = StorageDescriptor.from_dict(raw)
+                if descriptor.tenant_id != engine.tenant_id or descriptor.resource_type != RESOURCE_TYPE:
+                    raise CheckpointError("foreign fold partition")
+                return await self._storage().hydrate(descriptor)
+
+            if not row.get("partitions"):
+                if row.get("partition_count"):
+                    raise CheckpointError("missing partitions")
+                return decode(await read(row["descriptor"]), engine)
+            parts = row["partitions"]
+            if len(parts) != row.get("partition_count") or len({part["locator"] for part in parts}) != len(parts):
+                raise CheckpointError("incomplete manifest")
+            candidate = LineageEngine(engine.tenant_id, engine.config)
+            totals: dict[str, int] = {}
+            for index, raw in enumerate(parts):
+                part = json.loads(await read(raw))
+                if ("metadata" in part) != (index == len(parts) - 1):
+                    raise CheckpointError("missing or misplaced metadata")
+                _apply_partition(candidate, part, totals)
+            if len(candidate._nodes) != row["agents"]:
+                raise CheckpointError("incomplete agent fold")
+            return candidate
         except Exception as exc:  # noqa: BLE001 - a bad checkpoint means rebuild
             logger.warning("agent_lineage_checkpoint_unusable", extra={"error": type(exc).__name__})
             return None
@@ -350,14 +447,15 @@ class FoldCheckpointStore:
             "branches": len(row.get("branches") or {})}
 
     async def _delete_object(self, row: dict[str, Any]) -> None:
-        locator = (row.get("descriptor") or {}).get("locator")
-        if not locator:
-            return
-        try:
-            self._storage().object_store.delete(locator)
-        except Exception as exc:  # noqa: BLE001 - an orphan object is reported, not fatal
-            logger.warning("agent_lineage_checkpoint_delete_failed",
-                           extra={"error": type(exc).__name__})
+        for raw in row.get("partitions") or [row.get("descriptor")]:
+            locator = (raw or {}).get("locator")
+            if not locator:
+                continue
+            try:
+                self._storage().object_store.delete(locator)
+            except Exception as exc:  # noqa: BLE001 - an orphan object is reported, not fatal
+                logger.warning("agent_lineage_checkpoint_delete_failed",
+                               extra={"error": type(exc).__name__})
 
 
 __all__ = [

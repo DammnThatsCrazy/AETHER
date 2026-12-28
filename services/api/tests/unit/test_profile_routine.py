@@ -59,3 +59,11 @@ def test_an_agent_working_overnight_does_not_become_the_persons_routine():
     assert summary["sample_size"] == 0
     assert summary["excluded_automated_sessions"] == 6
     assert summary["excluded_automated_events"] == 30
+
+
+def test_forecast_needs_baseline_and_recent_human_support():
+    rows = _weekday_mornings(6, 20)
+    assert not routine_profile(rows, now=NOW)["engagement_windows"]
+    prediction = routine_profile(rows + _weekday_mornings(1, 3), now=NOW)["engagement_windows"]
+    assert prediction[0]["start_hour_local"] == 8 and prediction[0]["claim_state"] == "inferred"
+    assert not routine_profile(rows + _weekday_mornings(2, 1, hour_utc=2), now=NOW)["engagement_windows"]

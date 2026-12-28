@@ -32,6 +32,7 @@ const DIRECT_TOUCHPOINT = {
   sdk: 'aether-swift',
   sanitization_status: 'sanitized',
   actor_type: 'human',
+  attribution_eligible: true,
 };
 
 const PAID_TOUCHPOINT = {
@@ -119,11 +120,21 @@ describe('TouchpointEvidenceInspector', () => {
       />,
     );
     expect(screen.getAllByText('Organic Search').length).toBeGreaterThan(0);
-    // Missing conflicts / signals render honest empty copy, not fabricated rows.
+    expect(screen.queryByText('None')).toBeNull();
+    expect(screen.queryByText('Human-eligible')).toBeNull();
+    expect(screen.queryByText('Mid-journey')).toBeNull();
+    expect(screen.getAllByText('Unknown').length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('Channel family').parentElement).toHaveTextContent('—');
+  });
+
+  it('keeps an explicit empty conflict list and referral mediation distinct from medium', () => {
+    render(<TouchpointEvidenceInspector open onClose={() => {}} touchpoint={{
+      actor_type: 'human', evidence_conflicts: [], referral_mediation_type: 'ai_assisted',
+    }} />);
     expect(screen.getByText('None')).toBeInTheDocument();
-    expect(screen.getByText('None reported')).toBeInTheDocument();
-    // Mid-journey when neither first nor latest.
-    expect(screen.getByText('Mid-journey')).toBeInTheDocument();
+    expect(screen.queryByText('Human-eligible')).toBeNull();
+    expect(screen.getByText('Medium').parentElement).toHaveTextContent('—');
+    expect(screen.getByText('Referral mediation').parentElement).toHaveTextContent('ai assisted');
   });
 
   it('renders nothing when there is no touchpoint', () => {

@@ -1,11 +1,6 @@
 import {
   Badge, Modal, ModalBody, ModalFooter, ModalHeader, Button,
 } from '@aether/ui';
-import {
-  SOURCE_CLASS_DEFAULTS,
-  canonicalSourceClass,
-  type SourceClass,
-} from '@olympuslabs/aether-shared/traffic-source';
 import { sourceClassLabel, humanizeRegistryValue } from '@aether-app/lib/traffic-source';
 
 type Row = Record<string, unknown>;
@@ -25,8 +20,8 @@ function text(value: unknown, fallback = '—'): string {
   return String(value);
 }
 
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
+function asArray(value: unknown): unknown[] | null {
+  return Array.isArray(value) ? value : null;
 }
 
 function pct(value: unknown): string {
@@ -69,9 +64,9 @@ export interface TouchpointEvidenceInspectorProps {
   readonly open: boolean;
   readonly onClose: () => void;
   /** Whether this touchpoint is the first observed touch in the journey. */
-  readonly isFirstTouch?: boolean;
+  readonly isFirstTouch?: boolean | undefined;
   /** Whether this touchpoint is the most recent touch in the journey. */
-  readonly isLatestTouch?: boolean;
+  readonly isLatestTouch?: boolean | undefined;
 }
 
 /**
@@ -92,9 +87,6 @@ export function TouchpointEvidenceInspector({
   const tp = touchpoint;
 
   const rawSourceClass = firstDefined(tp, ['source_class']);
-  const canonical = rawSourceClass !== undefined ? canonicalSourceClass(String(rawSourceClass)) : undefined;
-  const defaults = canonical !== undefined ? SOURCE_CLASS_DEFAULTS[canonical as SourceClass] : undefined;
-
   const conflicts = asArray(firstDefined(tp, ['evidence_conflicts', 'classification_conflicts', 'conflicts']));
   const signals = asArray(firstDefined(tp, ['evidence_signals', 'evidence', 'signals']));
 
@@ -121,14 +113,11 @@ export function TouchpointEvidenceInspector({
         <div className="space-y-4">
           <Section title="Classification">
             <DetailRow label="Final classification">{sourceClassLabel(rawSourceClass)}</DetailRow>
-            {defaults && (
-              <>
-                <DetailRow label="Channel family"><Badge variant="default" size="sm">{humanizeRegistryValue(defaults.channelFamily)}</Badge></DetailRow>
-                <DetailRow label="Economic class"><Badge variant="default" size="sm">{humanizeRegistryValue(defaults.economicClass)}</Badge></DetailRow>
-              </>
-            )}
+            <DetailRow label="Channel family">{humanizeRegistryValue(tp.channel_family)}</DetailRow>
+            <DetailRow label="Economic class">{humanizeRegistryValue(tp.economic_class)}</DetailRow>
             <DetailRow label="Source">{text(firstDefined(tp, ['source']))}</DetailRow>
-            <DetailRow label="Medium">{text(firstDefined(tp, ['medium', 'referral_mediation_type']))}</DetailRow>
+            <DetailRow label="Medium">{text(tp.medium)}</DetailRow>
+            <DetailRow label="Referral mediation">{humanizeRegistryValue(tp.referral_mediation_type)}</DetailRow>
             <DetailRow label="Placement">{text(firstDefined(tp, ['placement', 'ad_placement']))}</DetailRow>
             <DetailRow label="Proof level">
               {proofLevel ? <Badge variant="default" size="sm">{humanizeRegistryValue(proofLevel)}</Badge> : '—'}
@@ -145,7 +134,7 @@ export function TouchpointEvidenceInspector({
 
           <Section title="Evidence chain">
             <DetailRow label="Conflicts">
-              {conflicts.length === 0
+              {conflicts === null ? 'Unknown' : conflicts.length === 0
                 ? <span className="text-text-muted">None</span>
                 : (
                   <span className="flex flex-col items-end gap-1">
@@ -156,7 +145,7 @@ export function TouchpointEvidenceInspector({
                 )}
             </DetailRow>
             <DetailRow label="Signals">
-              {signals.length === 0
+              {signals === null ? 'Unknown' : signals.length === 0
                 ? <span className="text-text-muted">None reported</span>
                 : (
                   <span className="flex flex-col items-end gap-1">
@@ -184,13 +173,15 @@ export function TouchpointEvidenceInspector({
               {isFirstTouch && isLatestTouch ? 'Sole touch'
                 : isFirstTouch ? 'Entry touch'
                 : isLatestTouch ? 'Most recent touch'
-                : 'Mid-journey'}
+                : isFirstTouch === false && isLatestTouch === false ? 'Mid-journey' : 'Unknown'}
             </DetailRow>
             <DetailRow label="Journey role">{text(firstDefined(tp, ['journey_role']))}</DetailRow>
             <DetailRow label="Machine traffic">
               {isMachineTraffic(tp)
                 ? <Badge variant="warning" size="sm">Machine-excluded</Badge>
-                : <Badge variant="success" size="sm">Human-eligible</Badge>}
+                : tp.actor_type === 'human' && tp.attribution_eligible === true
+                  ? <Badge variant="success" size="sm">Human-eligible</Badge>
+                  : tp.attribution_eligible === false ? 'Excluded' : 'Unknown'}
             </DetailRow>
             <DetailRow label="Platform">{text(platform)}</DetailRow>
             <DetailRow label="SDK">{text(sdk)}</DetailRow>

@@ -59,6 +59,13 @@ The `ci-evidence` and selection details for each run are written to the job
 summary. Because cancelled runs fail closed, a superseded run's `verdict` shows
 as failed; judge the run for the current head.
 
+The `backend-campaigns` suite owns cross-currency projection tests and
+campaign snapshot tests. The latter require `TEST_PG_DSN` pointing to a
+migrated test database. Without it, pytest reports those cases as skipped.
+The `root-unit-commerce-value` suite runs measurement conformance across
+the metric registry. Both suites include the files in their runner arguments
+so the ownership check can verify coverage.
+
 ### Why selection exists
 
 Aether is a large multi-language monorepo (Python backend, ML models,

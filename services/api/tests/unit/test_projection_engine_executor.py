@@ -299,3 +299,44 @@ async def test_executor_digest_stable_across_reruns_of_same_content() -> None:
     second = await executor.execute(_request())
     assert first.generatedAt != second.generatedAt  # fresh timestamps
     assert first.digest == second.digest
+
+
+@pytest.mark.asyncio
+async def test_scope_is_preserved_and_partitions_identical_content():
+    class Recording(_SectionedProvider):
+        async def project(self, request, context):
+            calls.append(request.validAt)
+            return await super().project(request, context)
+
+    calls = []
+    engine = _executor_with([Recording("temporal360"), Recording("outcome360")])
+    day = {"from": "2026-03-08", "to": "2026-03-08", "timezone": "America/New_York"}
+    instant = {"from": "2026-03-08T05:00:00Z", "to": "2026-03-09T04:00:00Z", "timezone": day["timezone"]}
+    at = "2026-03-08T10:00:00Z"
+    result = await engine.execute(_request(timeRange=day, validAt=at))
+    assert calls == [at, at]
+    equivalent = await engine.execute(_request(timeRange=instant, validAt=at))
+    assert equivalent.digest == result.digest
+    for change in [dict(timeRange=day), dict(validAt=at), dict(validAt=at, asOf=at, timeRange=day)]:
+        other = await engine.execute(_request(**change))
+        assert result.digest != other.digest and result._measurement_context_hash != other._measurement_context_hash
+
+
+@pytest.mark.asyncio
+async def test_provider_cannot_relabel_a_previous_window_or_another_tenant():
+    class Cached(_SectionedProvider):
+        prior = None
+
+        async def project(self, request, context):
+            return self.prior or await super().project(request, context)
+
+    provider = Cached("outcome360")
+    engine = _executor_with([provider])
+    provider.prior = await engine.execute(_request())
+    assert provider.prior.sections
+    for request in [_request(timeRange={"from": "2026-03-09T04:00:00Z"}),
+                    _request(tenantId="other"), _request(subject=_subject(ident="different")),
+                    _request(validAt="2026-03-09T04:00:00Z")]:
+        result = await engine.execute(request)
+        assert not result.sections and not result.claims
+        assert result.degradedReasons == ["projection scope mismatch"]

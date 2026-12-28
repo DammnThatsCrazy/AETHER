@@ -17,7 +17,7 @@ from identity.population360.demographics import (
     HumanProfileFact,
     LENS_DIMENSIONS,
     SmallCellSuppression,
-    UnavailableProfileFactsReader,
+    CanonicalProfileFactsReader,
     aggregate_human_profile,
     derive_age_band,
     suppress_distribution,
@@ -174,15 +174,14 @@ async def test_population_with_no_active_members_is_empty_not_fabricated_zero():
 
 
 @pytest.mark.asyncio
-async def test_default_reader_degrades_to_missing_while_profile360_in_flight():
-    # UnavailableProfileFactsReader is the default when no reader is injected.
+async def test_default_reader_reports_missing_when_no_canonical_entities_resolve():
     lens = DemographicLens()
-    assert isinstance(lens._reader, UnavailableProfileFactsReader)
+    assert isinstance(lens._reader, CanonicalProfileFactsReader)
     result = await lens.lens_for_population(
         tenant_id=TENANT, subject_kind="population", entity_ids=["u1"]
     )
     assert result.applicable is True
-    assert result.state == "missing"  # profile360 is in_flight — honest, not fake
+    assert result.state == "missing"
     assert result.total_members == 1
 
 
@@ -227,3 +226,26 @@ async def test_reader_failure_degrades_not_raises():
     )
     assert result.state == "degraded"
     assert result.warnings
+
+
+@pytest.mark.asyncio
+async def test_canonical_humans_only_after_authoritative_consent(monkeypatch):
+    from types import SimpleNamespace
+    from repositories.repos import EntityRepository
+    from shared.intelligence_projections import action_requirements
+
+    async def consent(tenant, subject, purpose):
+        assert tenant == TENANT and purpose == "analytics"
+        return {"granted": subject != "denied"}
+
+    monkeypatch.setattr(action_requirements, "default_providers", lambda: SimpleNamespace(consent=consent))
+    ids = [f"person-{i}" for i in range(5)] + ["bot", "foreign", "denied"]
+    for eid in ids:
+        await EntityRepository().create_entity(
+            eid, "other" if eid == "foreign" else TENANT, "agent" if eid == "bot" else "human",
+            metadata={"profile_facts": {"source_ref": "crm:1", "gender": "female", "language": "en", "age": 22}},
+        )
+    result = await DemographicLens().lens_for_population(tenant_id=TENANT, subject_kind="population", entity_ids=ids)
+    assert result.profiled_members == 5
+    assert result.dimensions["age_band"].buckets == {"18-24": 5}
+    assert result.dimensions["language"].buckets == {"en": 5}

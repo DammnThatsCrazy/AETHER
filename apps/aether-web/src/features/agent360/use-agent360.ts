@@ -166,3 +166,14 @@ export function useAgentBehavior(agentRef: string) {
     staleTime: 30_000,
   });
 }
+
+
+export async function decideContinuity(agent: string, review: string, decision: 'confirm' | 'reject') {
+  const path = `/v1/agent/agents/${encodeURIComponent(agent)}/continuity-reviews/${encodeURIComponent(review)}/${decision}`;
+  const result = await restClient.post(path, z.object({
+    data: z.object({ id: z.string(), status: z.enum(['confirmed', 'rejected']), merge_performed: z.literal(false) }),
+  }));
+  if (result.data.id !== review || result.data.status !== (decision === 'confirm' ? 'confirmed' : 'rejected')) {
+    throw new Error('Review response mismatch');
+  }
+}

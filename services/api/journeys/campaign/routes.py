@@ -35,7 +35,7 @@ from journeys.campaign.ad_source_links import (
     set_source_account,
     set_source_enabled,
 )
-from journeys.campaign.exploration import CampaignPopulationExplorer
+from journeys.campaign.exploration import CampaignPopulationExplorer, campaign_context, campaign_window
 from journeys.campaign.attribution_cursor import AttributionCursorError, AttributionCursorStale
 from journeys.campaign.attribution_reader import AttributionNotFound, AttributionReader
 from journeys.campaign.campaign_population_links import (
@@ -433,6 +433,8 @@ async def get_attribution(
     model: str = Query(default="last_touch"),
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
+    attribution_run_id: Optional[str] = None,
+    tz: Optional[str] = None,
 ):
     """Return attribution credits for a campaign from the canonical measurement engine.
 
@@ -447,36 +449,42 @@ async def get_attribution(
 
     ctx = trace_request(request, service="campaign")
 
+    zone = tz or "UTC"
+    start_at, end_at = campaign_window({"start": start_date or "", "end": end_date or "", "tz": zone})
     try:
-        start_at = _attribution_boundary(start_date, exclusive_end=False)
-        end_at = _attribution_boundary(end_date, exclusive_end=True)
-    except ValueError as exc:
-        raise BadRequestError(f"Invalid attribution date: {exc}")
+        summary = await AttributionRunRepository().campaign_credit_summary(
+            tenant_id=tenant.tenant_id, campaign_id=campaign_id, model_type=model,
+            attribution_run_id=attribution_run_id, start_date=start_at, end_date=end_at,
+        )
+        from journeys.measurement.repositories.conversion_repo import campaign_conversion_totals
 
-    try:
-        from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
-        run_repo = AttributionRunRepository()
-        summary = await run_repo.campaign_credit_summary(
-            tenant_id=tenant.tenant_id,
-            campaign_id=campaign_id,
-            model_type=model,
-            start_date=start_at,
-            end_date=end_at,
-        )
+        rows = summary.get("credits", [])
+        missing_run = bool(attribution_run_id and not rows)
+        summary["credit_state"] = "no_matching_run" if missing_run else "available"
+        amounts = campaign_conversion_totals(summary) if rows else {}
+        if missing_run:
+            summary["conversions"] = summary["total_attributed_conversions"] = None
+        for field in ("attributed_net_revenue", "attributed_gross_revenue"):
+            if missing_run or (rows and amounts.get(field) is None):
+                summary[field] = summary["total_" + field] = None
+        summary["revenue_complete"] = all(summary.get(f) is not None
+                                          for f in ("attributed_net_revenue", "attributed_gross_revenue"))
     except Exception as exc:
-        logger.warning(
-            "Attribution credits unavailable for campaign=%s: %s — returning empty summary",
-            campaign_id, exc,
-        )
+        logger.warning("Attribution credits unavailable for campaign=%s: %s", campaign_id, type(exc).__name__)
         summary = {
-            "conversions": 0,
-            "attributed_gross_revenue": 0.0,
-            "attributed_net_revenue": 0.0,
-            "total_credit_weight": 0.0,
-            "touchpoint_count": 0,
-            "quality": {"status": "not_provisioned", "message": str(exc)},
+            "credit_state": "unavailable",
+            "conversions": None,
+            "attributed_gross_revenue": None,
+            "attributed_net_revenue": None,
+            "total_credit_weight": None,
+            "touchpoint_count": None,
+            "quality": {"status": "unavailable", "message": "Attribution credit read failed"},
         }
 
+    context = campaign_context(
+        tenant.tenant_id, campaign_id, model, start_at, end_at, zone, attribution_run_id, summary,
+    )
+    summary["measurement_context"] = {**context.model_dump(), "hash": context.context_hash()}
     emit_latency("campaign_attribution", ctx.elapsed_ms(), labels={"model": model})
     metrics.increment("campaign_attribution_computed", labels={"model": model})
 
@@ -589,7 +597,7 @@ async def get_campaign_overview(
 
     ctx = trace_request(request, service="campaign")
     time_range = None
-    if time_start or time_end:
+    if time_start or time_end or tz:
         time_range = {"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"}
 
     overview = await _explorer.get_overview(
@@ -919,6 +927,9 @@ async def get_campaign_population(
     time_end: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     cursor: Optional[str] = Query(default=None),
+    attribution_model: Optional[str] = None,
+    attribution_run_id: Optional[str] = None,
+    tz: Optional[str] = None,
 ):
     """Paginated population for a campaign at a given funnel stage."""
     tenant = request.state.tenant
@@ -928,11 +939,12 @@ async def get_campaign_population(
     ctx = trace_request(request, service="campaign")
     time_range = None
     if time_start or time_end:
-        time_range = {"start": time_start or "", "end": time_end or ""}
+        time_range = {"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"}
 
     result = await _explorer.get_population(
         tenant.tenant_id, campaign_id,
         population=population,
+        attribution_model=attribution_model, attribution_run_id=attribution_run_id,
         time_range=time_range,
         channel=channel,
         cluster_id=cluster_id,

@@ -281,3 +281,12 @@ def test_the_cli_and_mcp_reach_it_as_a_decision_read():
 
     assert _access_kit_capability("GET", "/v1/choice360/decisions/{decision_ref}") == "agents.decision.read"
     assert _access_kit_capability("GET", "/v1/choice360/patterns/{about}") == "agents.choices.read"
+
+
+def test_choice_execution_does_not_invent_a_fulfilled_outcome(client, facts):
+    detail = client.get(f"{BASE}/d-1", params={"agent": BOT}).json()["decision"]
+    projection = slots(frame(client))
+    assert projection["attempted"]["state"] == "available"
+    assert projection["fulfilled"]["state"] == "unknown"
+    assert "run-1-x" in str(detail)
+    assert "run-1-x" in str(projection["evidence_trace"])

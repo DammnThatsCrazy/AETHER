@@ -50,7 +50,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:7d67c8d14620effdf29ccadcf1ccdb5c9685d64edd2053e4b1a9ae189c3320c4"
+  "apps/aether-web/src/": "sha256:b7fafcdbf412be407950971b29f6c319bc2e43554b81fccd9b33e9c2e6b4b713"
   "apps/kyber-web/src/": "sha256:834014061ec59c71fb94bd650aa692bfdee02940f66604ac3c4f97ac07b83cab"
   "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
 ---
@@ -381,7 +381,7 @@ The intelligence graph is the primary analysis surface. Entity profiles are avai
 /profile/{entity_id}             → full-screen Profile360 for selected entity
 /profile/{entity_id}/{tab}       → Profile360 at a specific tab
 /geo                             → geographic intelligence view (global)
-/geo/{level}/{geo_id}            → geographic drill-down at country/state/metro/city
+/geo/{level}/{geo_id}            → geographic drill-down through evidenced parent levels
 /deployments                     → external agent deployments (flag-gated, observation-only)
 /payment-rails                   → payment rail observability (flag-gated, observation-only)
 /ai-efficiency                   → AI efficiency dashboard (flag-gated; proposals only)
@@ -621,7 +621,9 @@ design elements without a backing read are omitted or empty-stated.
   `dimension_rollups` and a Sources tab. **Geography** (`/geo`) draws geo
   summary children on a dot map (lat/lon when present, else ISO2 or country
   name; unplaceable regions are listed) with entity-density, conversion and
-  anomaly lenses. These routes are frameless.
+  anomaly lenses. Historical views can show the latest observed-presence share
+  against the preceding three equal parts of the selected period. Agent rows
+  link to Agent 360. These routes are frameless.
 - **Value** (`/value-review`) has Overview, Sources, Campaigns, Customers and
   Outcomes tabs over value-created events, the outcome ledger and campaign
   overviews. A page-wide window of the last 7/30/90 local calendar days,
@@ -820,10 +822,13 @@ Geographic Intelligence answers: *where are our entities, what patterns emerge b
 ### Drill-Down Hierarchy
 
 ```
-Global  →  Country  →  State/Region  →  Metro/District  →  City  →  Town
+Global → Continent → Subregion → Country → State/Region → Administrative subregion → Metro → City
 ```
 
-### At Each Level, Show
+Only evidenced levels appear. A city can be directly under its country or
+administrative region. Missing links do not establish metro membership.
+
+### Design targets for each level
 
 - Entity count and tier distribution (heatmap choropleth)
 - Demographic signals aggregated across entities (income distribution, age range, platform mix) — aggregated only, never individual PII
@@ -1729,3 +1734,11 @@ Typed value tuples (`dataArtifactStatuses`, `dataExchangeDirections`,
 `ReportSpecContract` shapes come from `@olympuslabs/aether-shared`
 (`packages/shared/data-exchange.ts`), the M0 parity twin of the backend
 contracts.
+
+### Evidence on 360 pages
+
+Profile attribution uses explicitly eligible, deduplicated touches from
+successive journey pages. The evidence inspector leaves absent actor and
+conflict information unknown. Campaign overview uses its own credit breakdown.
+The attribution graph needs a literal boolean opt-in. Agent continuity links
+a review decision to the separate tenant-admin deployment binding workflow.

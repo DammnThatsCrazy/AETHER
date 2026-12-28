@@ -10,11 +10,26 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from shared.logger.logger import get_logger
+from shared.measurement.money import normalized_amount, stored_rate
+from shared.measurement.context import in_window as _in_window
+from shared.temporal.instant import coerce_utc_lenient
 from repositories.repos import get_pool
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 
 logger = get_logger("aether.measurement.spend_repo")
 
 _local_store: dict[str, dict[str, Any]] = {}
+
+
+def _overlaps_start(row: dict[str, Any], lower: datetime | None) -> bool:
+    """Half-open periods exclude the prior day. Point records at the boundary count."""
+    if lower is None:
+        return True
+    end = coerce_utc_lenient(row.get("period_end"))
+    bound = coerce_utc_lenient(lower)
+    return end is not None and bound is not None and (
+        end > bound or (end == bound and coerce_utc_lenient(row.get("period_start")) == bound)
+    )
 
 
 class SpendRepository:
@@ -174,15 +189,18 @@ class SpendRepository:
         tenant_id: str,
         campaign_id: str,
         *,
+        snapshot: ReportSnapshot | None = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
         limit: int = 500,
     ) -> list[dict[str, Any]]:
-        pool = await self._pool()
+        pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
             rows = [
                 r for r in _local_store.values()
                 if r.get("tenant_id") == tenant_id and r.get("campaign_id") == campaign_id
+                and _overlaps_start(r, period_start)
+                and (period_end is None or _in_window(r.get("period_start"), None, period_end))
             ]
             rows.sort(key=lambda r: r.get("period_start", ""))
             return rows[:limit]
@@ -191,11 +209,11 @@ class SpendRepository:
         params: list[Any] = [tenant_id, campaign_id]
         p = 3
         if period_start:
-            conditions.append(f"period_end >= ${p}")
+            conditions.append(f"(period_end > ${p} OR (period_end = ${p} AND period_start = ${p}))")
             params.append(period_start)
             p += 1
         if period_end:
-            conditions.append(f"period_start <= ${p}")
+            conditions.append(f"period_start < ${p}")
             params.append(period_end)
             p += 1
         params.append(limit)
@@ -402,10 +420,12 @@ def _resolve_conversion_rate(
 
     source_usd = Decimal(source_leg["conversion_rate"])
     normalized_usd = Decimal(normalized_leg["conversion_rate"])
-    if normalized_usd == 0:
+    if not normalized_usd.is_finite() or normalized_usd <= 0:
         return _unpriced
 
-    rate = source_usd / normalized_usd
+    rate = stored_rate(source_usd / normalized_usd)
+    if rate is None:
+        return _unpriced
     source = source_leg.get("conversion_source")
     if normalized_currency != "USD":
         # Cross rate: provenance names both legs it was derived from.
@@ -427,28 +447,7 @@ def normalized_spend_amount(row: dict[str, Any], field: str = "media_spend") -> 
     an unpriced row is excluded (counted as unconverted by callers), never
     summed at a fabricated 1.0.
     """
-    amount = _to_decimal(row.get(field))
-    if amount is None:
-        return None
-    billing = str(row.get("billing_currency") or "").upper()
-    normalized = str(row.get("normalized_currency") or "").upper()
-    if not billing or not normalized:
-        return None
-    if billing == normalized:
-        return amount
-    provenance = row.get("provenance")
-    if isinstance(provenance, str):
-        try:
-            provenance = json.loads(provenance)
-        except ValueError:
-            provenance = {}
-    fx = (provenance or {}).get("fx_conversion") if isinstance(provenance, dict) else None
-    rate = _to_decimal(row.get("exchange_rate"))
-    if not isinstance(fx, dict) or fx.get("priced") is not True or rate is None or rate <= 0:
-        return None
-    if _to_decimal(fx.get("exchange_rate")) != rate:
-        return None
-    return amount * rate
+    return normalized_amount(row, field, "billing_currency")
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:

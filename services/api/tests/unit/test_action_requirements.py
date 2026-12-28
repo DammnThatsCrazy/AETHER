@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from shared.intelligence_projections.action_requirements import (
+    ACTION_PRESETS,
     ActionActor,
     RequirementProviders,
     evaluate_action_requirements,
@@ -325,3 +326,98 @@ async def test_an_expired_or_revoked_receipt_is_not_consent_even_when_the_legacy
     out = await consent_across_identifiers(repo, "t1", "ent-1", "marketing", resolve_user_ids=_resolve,
                                            evaluate_receipt=_authority({}))
     assert out == {"granted": False, "reason": "consent_not_granted"}
+
+
+@pytest.mark.asyncio
+async def test_outreach_respects_individual_quiet_hours_at_both_dst_folds():
+    async def timezone_for_subject(tenant, subject):
+        return {"zone": "America/New_York", "state": "known", "quiet_hours": {"start": "22:00", "end": "07:00"}}
+
+    providers = _providers()
+    providers.timezone = timezone_for_subject
+    for hour, expected in [(5, False), (6, False), (12, True)]:
+        result = await evaluate_action_requirements(
+            tenant_id="t1", subject_id="p", action="schedule_outreach", providers=providers,
+            now=datetime(2026, 11, 1, hour, tzinfo=timezone.utc))
+        assert result["met"] is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prior_currency,complete,met", [("USD", True, True), ("EUR", True, False), ("USD", False, False)])
+@pytest.mark.parametrize("window,prior_start,prior_end", [
+    ({"from": "2025-10-01T00:00:00Z", "to": "2025-10-08T00:00:00Z"},
+     "2025-09-24T00:00:00+00:00", "2025-10-01T00:00:00+00:00"),
+    ({"from": "2025-10-01", "to": "2025-10-07", "timezone": "America/New_York"},
+     "2025-09-24T04:00:00+00:00", "2025-10-01T04:00:00+00:00"),
+    # The local day when DST ends covers 25 hours. Compare equal elapsed durations.
+    ({"from": "2025-11-02", "to": "2025-11-02", "timezone": "America/New_York"},
+     "2025-11-01T03:00:00+00:00", "2025-11-02T04:00:00+00:00"),
+])
+async def test_spend_comparison_needs_complete_same_currency_periods(
+    monkeypatch, prior_currency, complete, met, window, prior_start, prior_end,
+):
+    from shared.intelligence_projections import routes
+
+    def frame(currency, complete):
+        money = {"state": "available", "byCurrency": {currency: "20.50"}}
+        performance = {
+            "state": "available", "spendObservations": {"complete": complete, "totalsByCurrency": {currency: 10}},
+            "attributedOutcome": {"state": "available", "conversionCount": 2, "creditCount": 3,
+                                  "netRevenue": money, "grossRevenue": money},
+        }
+        section = {"projectionId": "campaign360", "sectionId": "performance", "state": "available",
+                   "content": performance}
+        return {"surfaceId": "campaign360", "state": "ready", "policyDisposition": {"state": "allowed"},
+                "slots": [{"id": "performance", "state": "available", "content": {"sections": [section]},
+                           "freshness": {"state": "fresh"}, "quality": {"state": "adequate"}}]}
+
+    async def prior(body, request):
+        assert complete
+        assert body.timeRange.from_ == prior_start
+        assert body.timeRange.to == prior_end
+        assert body.timeRange.timezone == window.get("timezone")
+        return frame(prior_currency, True)
+
+    monkeypatch.setattr(routes, "_compose_governed_frame", prior)
+    body = routes.Experience360EligibilityBody(
+        surfaceId="campaign360", subject={"kind": "campaign", "id": "c"}, action="adjust_spend",
+        timeRange=window)
+    result = await routes._spend_comparison(body, None, frame("USD", complete))
+    assert result["met"] is met
+
+
+@pytest.mark.asyncio
+async def test_untyped_or_incomplete_authorities_cannot_satisfy_presets():
+    for grant in (_grant(tenant_id="other"), _grant(grantee_entity_id="other")):
+        assert not (await _eval(grants=[grant]))["met"]
+    assert not (await _eval(consent="denied", grants=[_grant()]))["met"]
+    bad = {"available": True, "complete": True, "person_events_30d": False}
+    assert not (await _eval(action="retention_intervention", actor=ActionActor(), activity=bad))["met"]
+    bad.update(complete=False, routine_state="established")
+    assert not (await _eval(action="evaluate_behavioral_drift", activity=bad))["met"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ACTION_PRESETS)
+async def test_preset_cannot_bypass_catalog_with_narrow_read(monkeypatch, action):
+    from shared.intelligence_projections import action_requirements, routes
+
+    async def narrow(body, request):
+        return {
+            "state": "ready", "policyDisposition": {"state": "allowed"},
+            "slots": [{"id": body.requestedSlotIds[0], "state": "available", "requirement": "optional",
+                       "quality": {"state": "adequate"}, "freshness": {"state": "fresh"}}],
+        }
+
+    monkeypatch.setattr(routes, "_compose_governed_frame", narrow)
+    monkeypatch.setattr(routes, "_tenant_id_for_read", lambda req: "t1")
+    monkeypatch.setattr(action_requirements, "default_providers", _providers)
+    for sid, surface in routes.PRODUCT_360_SURFACE_DEFINITIONS.items():
+        slots = surface["domainSlots"]
+        optional = next((s["id"] for s in slots if s["requirement"] != "required"), slots[-1]["id"])
+        for kind in surface["subjectKinds"]:
+            body = routes.Experience360EligibilityBody(
+                surfaceId=sid, subject={"kind": kind, "id": "subject"}, action=action,
+                requestedSlotIds=[optional], actionSlotIds=[], consequential=False)
+            decision = await routes.post_experience360_frame_eligibility(body, None)
+            assert decision["eligible"] is not ACTION_PRESETS[action]["consequential"], (sid, kind)

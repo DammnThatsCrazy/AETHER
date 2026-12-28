@@ -22,7 +22,10 @@ export interface JourneyStep {
   verification_level: string | null;
   evidence_confidence: number | null;
   source_classifier_version?: string | null;
-  attribution_eligible?: boolean;
+  attribution_eligible?: boolean | null;
+  touchpoint_id?: string | null;
+  proof_level?: string | null;
+  entry_method?: string | null;
   attributed_net_revenue: number | null;
   transition_type: string | null;
   channel: string | null;
@@ -55,11 +58,14 @@ export interface JourneyBounds {
 }
 
 export interface JourneyMeta {
-  journey_id: string;
-  journey_version_id: string;
+  journey_id: string | null;
+  journey_version_id: string | null;
   step_count: number;
   compiler_version: string | null;
-  quality_status: 'complete' | 'partial' | 'empty' | 'not_provisioned';
+  quality_status: 'complete' | 'partial' | 'empty' | 'not_provisioned'
+    | 'dependency_unavailable' | 'version_unavailable' | 'steps_unavailable';
+  degraded_dimensions?: string[];
+  data_quality?: { status: string; message?: string | null };
   journey_bounds?: JourneyBounds;
 }
 
@@ -87,7 +93,31 @@ interface Params {
 /** Append a page, keeping one copy of each step. */
 export function appendSteps(prev: readonly JourneyStep[], next: readonly JourneyStep[]): JourneyStep[] {
   const seen = new Set(prev.map(s => s.step_id));
-  return [...prev, ...next.filter(s => !seen.has(s.step_id))];
+  const result = [...prev];
+  for (const step of next) {
+    if (seen.has(step.step_id)) continue;
+    seen.add(step.step_id);
+    result.push(step);
+  }
+  return result;
+}
+
+/** Only the compiler's Silver reference identifies a touch, across activity families. */
+export function attributionTouches(steps: JourneyStep[], hasMore: boolean) {
+  const seen = new Set<string>();
+  const touches = steps.filter(step => {
+    const id = step.touchpoint_id;
+    if (!id || seen.has(id) || step.attribution_eligible !== true ||
+        !['observed', 'confirmed', 'finalized', 'adjusted'].includes(step.activity_status)) return false;
+    seen.add(id);
+    return true;
+  });
+  return touches.map((step, index) => {
+    const first = index === 0;
+    const latest = index === touches.length - 1 ? (hasMore ? undefined : true) : false;
+    return { ...step, first, latest, attributionRole: first && latest ? 'Sole touch'
+      : first ? 'First touch' : latest ? 'Latest touch' : latest === false ? 'Middle touch' : 'Pending' };
+  });
 }
 
 export async function fetchJourneyPage(
@@ -98,9 +128,17 @@ export async function fetchJourneyPage(
   const record = data && typeof data === 'object' && !Array.isArray(data)
     ? data as Record<string, any>
     : {};
+  if (!Array.isArray(record.steps)) throw new Error('Journey steps unavailable');
+  const meta = record.meta ?? record.summary;
+  const quality = meta?.data_quality ?? record.summary?.data_quality;
   return {
-    steps: Array.isArray(record.steps) ? record.steps : [],
-    meta: record.meta ?? null,
+    steps: record.steps,
+    meta: meta ? {
+      ...meta,
+      data_quality: quality,
+      quality_status: quality?.status ?? meta.quality_status,
+      degraded_dimensions: record.degraded_dimensions ?? meta.degraded_dimensions ?? [],
+    } : null,
     next_cursor: record.pagination?.next_cursor ?? record.next_cursor ?? null,
     has_more: Boolean(record.pagination?.has_more ?? record.has_more),
   };
@@ -116,8 +154,11 @@ export function useUnifiedJourney(params: Params): UnifiedJourneyResult {
   const [error, setError] = useState<string | null>(null);
   const cursorRef = useRef<string | null>(null);
 
+  const request = useRef(0);
+  const version = useRef<string | null>(null);
   const load = useCallback(
     async (cursor: string | null, append: boolean) => {
+      const id = ++request.current;
       setLoading(true);
       setError(null);
       try {
@@ -128,23 +169,41 @@ export function useUnifiedJourney(params: Params): UnifiedJourneyResult {
         if ((after || before) && timeZone) pageParams.tz = timeZone;
         if (cursor != null) pageParams.cursor = cursor;
         const page = await fetchJourneyPage(profileId, pageParams);
-        setSteps(prev => append ? appendSteps(prev, page.steps) : page.steps);
-        setMeta(page.meta);
+        if (id !== request.current) return;
+        if (append && page.meta?.quality_status?.endsWith('_unavailable')) {
+          throw new Error(page.meta.quality_status);
+        }
+        if (append && version.current && version.current !== page.meta?.journey_version_id) {
+          throw Object.assign(new Error('Journey rebuilt'), { status: 409 });
+        }
+        if (page.has_more && (!page.next_cursor || page.next_cursor === cursor)) {
+          throw new Error('Incomplete journey pagination');
+        }
+        version.current = page.meta?.journey_version_id ?? null;
+        setSteps(prev => appendSteps(append ? prev : [], page.steps));
+        setMeta(prev => append && page.meta ? {
+          ...page.meta,
+          degraded_dimensions: [...new Set([...(prev?.degraded_dimensions ?? []), ...(page.meta.degraded_dimensions ?? [])])],
+        } : page.meta);
         setHasMore(page.has_more);
         setNextCursor(page.next_cursor);
         cursorRef.current = page.next_cursor;
       } catch (e) {
+        if (id !== request.current) return;
         if (append && (e as { status?: number } | null)?.status === 409) {
           // The journey was rebuilt between pages: start again from the first
           // page of the new version instead of mixing two versions.
           cursorRef.current = null;
-          setError('This journey was rebuilt while you were reading it. Showing the latest version.');
+          setSteps([]);
+          setHasMore(false);
+          setMeta(null);
+          setNextCursor(null);
           void load(null, false);
           return;
         }
         setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (id === request.current) setLoading(false);
       }
     },
     [profileId, family, after, before, timeZone, limit],
@@ -153,9 +212,11 @@ export function useUnifiedJourney(params: Params): UnifiedJourneyResult {
   useEffect(() => {
     cursorRef.current = null;
     setSteps([]);
+    setMeta(null);
     setNextCursor(null);
     setHasMore(false);
-    load(null, false);
+    void load(null, false);
+    return () => { request.current++; };
   }, [load]);
 
   const loadMore = useCallback(() => {

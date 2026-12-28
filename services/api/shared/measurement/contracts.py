@@ -8,14 +8,14 @@ calculator, not from a repository row, not from an API payload.
 
 from __future__ import annotations
 
-import math
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from shared.measurement.validators import MeasurementValidationError
+from shared.measurement.registry import get_definition
+from shared.measurement.validators import MeasurementValidationError, validate_value
 from shared.measurement.value_states import ValueState, requires_value
 
 
@@ -52,25 +52,43 @@ class MeasurementResult(BaseModel):
     computed_at: str = Field(default_factory=_utc_now_iso)
     superseded_by: Optional[str] = None
 
+    @field_validator("value", mode="before")
+    @classmethod
+    def _numeric_only(cls, value):
+        if value is not None and type(value) not in (int, float):
+            raise MeasurementValidationError("measurement must be a number")
+        return value
+
     @model_validator(mode="after")
     def _enforce_value_invariant(self) -> "MeasurementResult":
-        """Value-bearing states require a finite number; all others require None."""
-
+        """Enforce the registered definition and reject contradictory evidence."""
+        if not all(s.strip() for s in (self.tenant_id, self.context_hash, self.metric_name,
+                                       self.metric_version, self.unit)):
+            raise MeasurementValidationError("measurement identity and unit are required")
+        definition = get_definition(self.metric_name)
+        if definition and (definition.version != self.metric_version or definition.unit != self.unit):
+            raise MeasurementValidationError("measurement version or unit differs from the registry")
+        validate_value(self.value, self.value_state, unit=self.unit,
+                       lower=definition.lower if definition else None,
+                       upper=definition.upper if definition else None)
         if requires_value(self.value_state):
-            if self.value is None:
-                raise MeasurementValidationError(
-                    f"value_state {self.value_state.value!r} requires a numeric "
-                    "value but value is None"
-                )
-            if not math.isfinite(self.value):
-                raise MeasurementValidationError(
-                    f"value must be finite for value_state "
-                    f"{self.value_state.value!r} (got {self.value!r})"
-                )
-        else:
-            if self.value is not None:
-                raise MeasurementValidationError(
-                    f"value_state {self.value_state.value!r} forbids a value "
-                    f"but value is {self.value!r}"
-                )
+            if self.sufficiency.get("met") is False:
+                raise MeasurementValidationError("measurement has insufficient evidence")
+            size = self.sufficiency.get("sample_size")
+            if size is not None and (type(size) is not int or size < (definition.min_sample if definition else 1)):
+                raise MeasurementValidationError("sample does not meet the declared minimum")
+        band = self.uncertainty
+        if band is not None:
+            if self.value is None or not band.method.strip() or not 0 < band.confidence_level < 1:
+                raise MeasurementValidationError("invalid uncertainty basis")
+            if band.point is not None and band.point != self.value:
+                raise MeasurementValidationError("uncertainty point disagrees with measurement")
+            for edge in (band.lower, band.upper):
+                if edge is not None:
+                    validate_value(edge, self.value_state,
+                                   lower=definition.lower if definition else None,
+                                   upper=definition.upper if definition else None)
+            if ((band.lower is not None and band.lower > self.value)
+                    or (band.upper is not None and band.upper < self.value)):
+                raise MeasurementValidationError("interval excludes the measurement")
         return self

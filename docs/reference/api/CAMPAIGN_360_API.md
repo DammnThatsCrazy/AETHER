@@ -9,12 +9,13 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
-source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py]
+source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/campaign/campaign_population_links.py, services/api/journeys/campaign/exploration.py, services/api/journeys/measurement/repositories/touchpoint_repo.py, services/api/journeys/campaign/attribution_proof.py]
 source_hashes:
+  "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/campaign/routes.py": "sha256:20c5172fc3615ec5bb286a780dbcacd43c20bed5f01bf8568b42396eec59b1e5"
-  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:db36af8788cef4ac4c90eb8baa4cc5b86e8331f0c0d2384037b7f32d3ef61d36"
+  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
+  "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
 ---
 
 # Campaign 360 API Reference
@@ -125,10 +126,14 @@ economics, and data quality indicators.
   "identity_resolution_rate": null,
   "attribution_model": "last_touch",
   "attribution_run_id": null,
-  "credit_state": "available | unavailable",
+  "credit_state": "available | unavailable | no_matching_run",
+  "credit_count": "number | null",
+  "weight_reconciliation": "run counts, tolerance and state | null",
+  "measurement_context": "tenant, campaign, window, timezone, model, requested_run_id, attribution_run_ids and hash",
   "total_credit_weight": "number | null",
   "data_quality": {
-    "connector_freshness": "ok | warn | error | unknown",
+    "read_consistency": "repeatable_read | local",
+    "connector_freshness": "unknown",
     "attribution_run_freshness": "fresh | missing | unavailable",
     "projection_lag_hours": "number (hours since newest touchpoint watermark) | null",
     "reconciliation_status": "unknown | inconsistent",
@@ -137,15 +142,19 @@ economics, and data quality indicators.
 }
 ```
 
-> **Spend.** `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). `spend_usd` is `null` with `spend_state: unavailable` when spend cannot be read or no row converts; `roas`, `cpm` and `cpc` are then `null`.
+The overview uses one PostgreSQL snapshot for spend, touchpoints, credited conversions and credits. The in-memory adapter reports `local`. The attribution summary at `GET /{campaign_id}/attribution` accepts `start_date`, `end_date`, `tz`, `model` and `attribution_run_id` under the same rules. Date-only end bounds include the whole local day. The context distinguishes the requested run from the contributing runs. The hash identifies scope and does not freeze results across requests.
 
+> **Spend.** A period ending at the start of the window is excluded. A point record at the start counts. When the window cuts through a spend period, spend, impressions and clicks are unavailable. No prorating is assumed. `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). Any missing USD price or failed read leaves `spend_usd`, `roas`, `cpm` and `cpc` null.
+
+> The overview counts distinct credited conversions separately from credit rows. A run pin with no matching active credit yields `no_matching_run`. Revenue requires USD pricing. A run can split weight across several campaigns. The weight check includes all of them and uses an absolute tolerance of 0.001. Population requests accept the same `attribution_model`, `attribution_run_id` and `tz` filters. Converted population reads with a model or run filter require a matching credit.
+>
 > **Credits.** Attribution credits are read for the same `time_start`/`time_end` window as spend and touchpoints. When the credit read fails, `credit_state` is `unavailable`, `attributed_count` and `total_credit_weight` are `null` (never `0`) and `attribution_run_freshness` is `unavailable`.
 
 > **`data_quality` computed fields.** `projection_lag_hours` is `now − max(touchpoint.occurred_at)` in hours (the pipeline-freshness watermark); `completeness_pct` is `observed distinct entities ÷ connector-reported reach × 100`, capped at 100. Both are `null` — never a fabricated `0` — when their inputs are absent (no touchpoints, or no connector-reported reach), and `reconciliation_status` stays `unknown` until a reconciliation signal exists.
 
 **Errors:**
 - `404` — campaign not found or belongs to another tenant
-- `422` — invalid time range (start > end)
+- `400` — invalid time zone or reporting interval
 
 ---
 
@@ -414,7 +423,7 @@ Returns tenant-scoped active credit totals plus dimension rollups for channel,
 source class, referral mediation, AI provider/product, actor type, and journey
 role. Credit rows retain verification, evidence-confidence, classifier-version,
 classification-ID, and verified-referral-link provenance. The route accepts
-`model`, `start_date`, and `end_date`; date-only `end_date` is inclusive by
+`model`, `attribution_run_id`, `start_date` and `end_date`. A date-only `end_date` is inclusive by
 normalizing it to an exclusive next-day UTC boundary. Datetimes without an
 offset are interpreted as UTC.
 The backend 360 read uses the exact tenant, touchpoint, and classification ID
@@ -630,6 +639,14 @@ becomes active between the two reads they are read again, so credits are
 never shown under another run's model. `touchpoint_at` is the credited
 touchpoint's `occurred_at` from the touchpoint ledger (UTC, `Z`), or `null`
 when the ledger has no row for it.
+
+Proof accepts a provider-identified Stripe payment intent or charge, or a
+Shopify order identified by its numeric ID or Order GraphQL ID. Direct rows
+use `conversion_source`. Ledger rows use the recorded payment and order
+providers. A Stripe payment takes precedence over an eligible Shopify order.
+An ID with an unknown provider or unsupported object type cannot establish
+agent activity. The explanation retains the credited amounts and reports
+`not_proven` with an `unknown_reference_type` gap when no reference qualifies.
 
 `credits` lists every campaign's credit on the run (highest weight first),
 with `this_campaign` marking this campaign's rows. `proof` is `proven` only

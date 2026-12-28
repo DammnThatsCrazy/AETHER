@@ -13,8 +13,8 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 (graph anchor structural edges, no fabricated relationship layer): conversion ingestion, attribution runs and FX handling diagnosed here are unchanged; no body change.'}
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:d8ae32bc49a56eef5238ef21a34c2d4c1a89bdfd6d5b1f036f7a6b436135bf91"
-  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:b84593d1e769c41449a95c4a55e9b6f89533b544f8238d6592b372fd9635aa23"
+  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:62f9113cc39a48067e76a7b4fb7f47f1181b212c1162921c54164e1690296f3b"
 ---
 
 # Runbook — Missing Conversions (Campaign 360)
@@ -35,6 +35,13 @@ campaign's active attribution run.
 Account360 and Agent360 also read conversions by explicit account or agent ID.
 Those subject-scoped reads do not establish a campaign association, so their
 presence alone does not explain a missing Campaign360 conversion count.
+
+If the conversion is visible but agent proof is missing, compare the winning
+record's provider and object type with the bound account. A payment ID alone
+cannot establish the provider. For a commerce-ledger order, check
+`provenance.order_provider` and `external_conversion_id`. The merchant's
+cross-system order reference is unsuitable for this lookup. An unsupported
+reference leaves the credit visible with an `unknown_reference_type` gap.
 
 ## Diagnosis steps
 
@@ -57,8 +64,9 @@ presence alone does not explain a missing Campaign360 conversion count.
    curl "$API_BASE/v1/campaigns/$CAMPAIGN_ID/overview" \
      | jq '{run_id: .attribution_run_id, run_freshness: .data_quality.attribution_run_freshness}'
    ```
-   If `attribution_run_id` is `null`, no attribution run has completed for this
-   campaign. Conversions will not be attributed. If `credit_state` is
+   A null `attribution_run_id` means the request has no run pin. Check
+   `measurement_context.attribution_run_ids` for the selected runs. A pin
+   without a matching active credit produces `no_matching_run`. If `credit_state` is
    `unavailable`, the credit read failed and the counts are `null`, not zero.
    Credits are counted only inside the overview's `time_start`/`time_end`
    window, so widen the window before concluding a conversion is missing.
@@ -104,3 +112,8 @@ measurement engineering team with:
 - Attribution run ID
 - A sample conversion ID
 - The output of `GET /v1/campaigns/{id}/overview`
+
+For a conversion with missing normalized revenue, compare the ledger rate
+with the priced FX evidence at eight decimal places. Check the quote against
+the native currency and the base against the reporting currency. Preserve
+the native amount while correcting mismatched or missing pricing evidence.

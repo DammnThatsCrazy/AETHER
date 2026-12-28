@@ -102,3 +102,67 @@ async def test_save_is_a_no_op_when_externalization_is_off():
     store = checkpoint.FoldCheckpointStore(
         manager=StorageManager(object_store=InMemoryObjectStore(), externalization_enabled=False))
     assert await store.save(LineageEngine(TENANT), generation=1, alias_key="k", facts_seen=0) is None
+
+
+@pytest.mark.asyncio
+async def test_partitioned_restart_and_incomplete_manifest(monkeypatch):
+    from repositories.repos import reset_in_memory_stores
+    from shared.storage.manager import StorageManager
+    from shared.storage.object_store import InMemoryObjectStore
+
+    reset_in_memory_stores()
+    monkeypatch.setattr(checkpoint, "PARTITION_ENTRIES", 24)
+    objects = InMemoryObjectStore()
+    store = checkpoint.FoldCheckpointStore(manager=StorageManager(
+        object_store=objects, externalization_enabled=True))
+    engine = LineageEngine(TENANT)
+    load(engine, build_fixture(120, seed=4))
+    engine.resolve()
+    row = await store.save(engine, generation=1, alias_key="a", facts_seen=120)
+    assert len(row["partitions"]) > 2
+    restarted = await store.load(LineageEngine(TENANT), generation=1, alias_key="a")
+    assert restarted and _rows(restarted) == _rows(engine)
+    assert restarted.resolve().stats == engine.resolve().stats
+    locators = [d["locator"] for d in row["partitions"]]
+    objects.delete(locators[1])
+    fresh = LineageEngine(TENANT)
+    assert await store.load(fresh, generation=1, alias_key="a") is None
+    assert not fresh._nodes
+    await store.delete_tenant(TENANT)
+    for locator in locators:
+        with pytest.raises(Exception):
+            objects.get(locator)
+
+
+def test_same_clock_late_observation_rolls_up_only_its_tree():
+    facts = list(high_volume_facts(["a", "b", "c"], events_per_agent=2,
+                                   instances_per_agent=1, runs_per_agent=1))
+    incremental = LineageEngine(TENANT)
+    incremental.ingest(facts[1:])
+    assert incremental.resolve().stats["rollup_agents"] == 3
+    assert incremental.resolve().stats["rollup_agents"] == 0
+    incremental.ingest(facts[:1])
+    assert incremental.resolve().stats["rollup_agents"] == 1
+    reference = LineageEngine(TENANT)
+    reference.ingest(facts)
+    reference.resolve()
+    assert incremental._last_counts == reference._last_counts
+    assert incremental.rows() == reference.rows()
+
+
+@pytest.mark.parametrize("saved,mode,applied,passed", [
+    (True, "restored", 0, True), (False, "full", 100, False),
+    (True, "full", 0, False), (True, "restored", 1, False),
+])
+def test_local_proof_requires_actual_restore(monkeypatch, saved, mode, applied, passed):
+    import os
+    import runpy
+    import sys
+    from pathlib import Path
+
+    monkeypatch.setattr(os, "environ", {"AGENT_LINEAGE_E2E_DSN": "local-test"})
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    proof = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts/agent_lineage_e2e_proof.py"))
+    assert os.environ["OBJECT_BACKEND"] == "memory"
+    report = {"reconcile_full": {"checkpointed": saved}, "restart": {"mode": mode, "facts_applied": applied}}
+    assert proof["_restored_without_replay"](report) is passed

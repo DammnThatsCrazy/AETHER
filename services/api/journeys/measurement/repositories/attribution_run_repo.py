@@ -10,7 +10,9 @@ from typing import Any, Optional
 from uuid import UUID, uuid4
 
 from shared.logger.logger import get_logger
+from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
+from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 
 logger = get_logger("aether.measurement.attribution_run_repo")
 
@@ -801,6 +803,8 @@ class AttributionRunRepository:
         tenant_id: str,
         campaign_id: str,
         *,
+        snapshot: ReportSnapshot | None = None,
+        attribution_run_id: Optional[str] = None,
         model_type: Optional[str] = None,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
@@ -818,44 +822,58 @@ class AttributionRunRepository:
           - data_quality (QualityStatus string)
           - credits (list of per-touchpoint credit rows)
         """
-        pool = await self._pool()
+        pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
             active_run_ids = {
                 run_id for run_id, run in _local_runs.items()
                 if run.get("tenant_id") == tenant_id and run.get("is_active")
+                and (model_type is None or run.get("model_type") == model_type)
+                and (attribution_run_id is None or str(run_id) == attribution_run_id)
+            }
+            from journeys.measurement.repositories import conversion_repo
+
+            conversions_by_id = {
+                str(row["conversion_id"]): row
+                for row in conversion_repo._local_store.values()
+                if row.get("tenant_id") == tenant_id and row.get("conversion_id")
             }
             # Project the run fields the SQL path joins (model type/version and
             # run completion), so local credits carry the same shape.
-            credits = [
-                {
-                    **c,
-                    "model_type": _local_runs[c["attribution_run_id"]].get("model_type"),
-                    "model_version": _local_runs[c["attribution_run_id"]].get("model_version"),
-                    "run_completed_at": _local_runs[c["attribution_run_id"]].get("completed_at"),
-                }
-                for c in _local_credits
-                if c.get("tenant_id") == tenant_id
-                and c.get("attribution_run_id") in active_run_ids
-                and c.get("campaign_id") == campaign_id
-                and (
-                    start_date is None
-                    or (_parse_ts(c.get("conversion_occurred_at")) or datetime.min.replace(tzinfo=timezone.utc))
-                    >= start_date
-                )
-                and (
-                    end_date is None
-                    or (_parse_ts(c.get("conversion_occurred_at")) or datetime.max.replace(tzinfo=timezone.utc))
-                    < end_date
-                )
-                and (cluster_id is None or c.get("cluster_id") == cluster_id)
-                and (channel is None or c.get("channel") == channel)
-            ]
+            credits = []
+            weights: dict[str, list] = {}
+            for credit in _local_credits:
+                run_id = credit.get("attribution_run_id")
+                if credit.get("tenant_id") != tenant_id or run_id not in active_run_ids:
+                    continue
+                run = _local_runs[run_id]
+                if run.get("conversion_id") and str(run["conversion_id"]) != str(credit.get("conversion_id")):
+                    continue
+                # Weight is conserved across campaigns, even when this report
+                # selects only one campaign, cluster or channel from a run.
+                weights.setdefault(run_id, []).append(credit.get("credit_weight"))
+                conversion = conversions_by_id.get(str(credit.get("conversion_id")), {})
+                occurred = conversion.get("occurred_at", credit.get("conversion_occurred_at"))
+                if (credit.get("campaign_id") != campaign_id or not _in_window(occurred, start_date, end_date)
+                        or (cluster_id is not None and credit.get("cluster_id") != cluster_id)
+                        or (channel is not None and credit.get("channel") != channel)):
+                    continue
+                credits.append({**credit, "conversion_occurred_at": occurred, "model_type": run.get("model_type"),
+                                "normalized_currency": conversion.get("normalized_currency", credit.get("normalized_currency")),
+                                "model_version": run.get("model_version"), "run_completed_at": run.get("completed_at")})
+            totals = {key: sum(Decimal(str(v)) for v in values) if None not in values else None
+                      for key, values in weights.items()}
+            for credit in credits:
+                credit["run_weight"] = totals[credit["attribution_run_id"]]
             return _aggregate_campaign_credits(credits, model_type)
 
         conditions = ["ac.tenant_id = $1", "ac.campaign_id = $2", "ar.is_active = TRUE"]
         params: list[Any] = [tenant_id, campaign_id]
         p = 3
 
+        if attribution_run_id is not None:
+            conditions.append(f"ac.attribution_run_id = ${p}::uuid")
+            params.append(UUID(attribution_run_id))
+            p += 1
         if model_type:
             conditions.append(f"ar.model_type = ${p}")
             params.append(model_type)
@@ -883,11 +901,16 @@ class AttributionRunRepository:
                 ar.model_type,
                 ar.model_version,
                 ar.completed_at AS run_completed_at,
-                cc.occurred_at AS conversion_occurred_at
+                cc.occurred_at AS conversion_occurred_at, cc.normalized_currency,
+                (SELECT CASE WHEN COUNT(*) = COUNT(w.credit_weight) THEN SUM(w.credit_weight) END
+                   FROM attribution_credits w
+                  WHERE w.tenant_id = ac.tenant_id AND w.attribution_run_id = ac.attribution_run_id
+                    AND w.conversion_id = ac.conversion_id) AS run_weight
             FROM attribution_credits ac
             JOIN attribution_runs ar
               ON ar.tenant_id = ac.tenant_id
              AND ar.attribution_run_id = ac.attribution_run_id
+             AND ar.conversion_id = ac.conversion_id
             JOIN canonical_conversions cc
               ON cc.tenant_id = ac.tenant_id
              AND cc.conversion_id = ac.conversion_id
@@ -1181,6 +1204,14 @@ async def _insert_credits_conn(conn: Any, credits: list[dict[str, Any]]) -> None
     )
 
 def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optional[str]) -> dict[str, Any]:
+    weights = {str(c["attribution_run_id"]): c.get("run_weight") for c in credits if c.get("attribution_run_id")}
+    matched = sum(1 for w in weights.values() if w is not None and abs(Decimal(str(w)) - 1) <= Decimal("0.001"))
+    unknown = sum(w is None for w in weights.values())
+    reconciliation = {
+        "runs": len(weights), "within_tolerance": matched, "unknown": unknown, "tolerance": "0.001",
+        "state": ("inconsistent" if matched + unknown < len(weights) else "unknown" if unknown or not weights
+                  else "reconciled"),
+    }
     if not credits:
         return {
             "total_attributed_conversions": Decimal("0"),
@@ -1196,6 +1227,7 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
             "unconverted_credit_count": 0,
             "identity_verified_conversions": Decimal("0"),
             "identity_unverified_conversions": Decimal("0"),
+            "weight_reconciliation": reconciliation,
             "dimension_rollups": _dimension_rollups([]),
             "credits": [],
         }
@@ -1240,6 +1272,7 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
         "model_type": model_type or derived_model,
         "data_quality": "partial" if unconverted else "complete",
         "unconverted_credit_count": unconverted,
+        "weight_reconciliation": reconciliation,
         "dimension_rollups": _dimension_rollups(credits),
         "credits": credits,
     }

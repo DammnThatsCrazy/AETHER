@@ -23,9 +23,8 @@ Requirements:
                             against (``routine_profile``)
 =========================  =================================================
 
-Quiet hours for outreach are not checked here: no per-person quiet-hours
-preference exists yet (operator notification quiet hours are a separate,
-tenant setting).
+Outreach evaluates the person's quiet hours in the resolved timezone.
+The operator's notification settings are independent.
 
 Unknown actions have no preset: only their data is judged.
 """
@@ -105,6 +104,25 @@ def _delegation_covers(row: dict, *, action: str, resource: str, principal: str,
     return not resources or any(DelegationEngine._resource_matches(p, resource) for p in resources)
 
 
+def outside_quiet_hours(preference: Any, zone: str, at: datetime) -> bool:
+    """Half-open local wall times, including overnight ranges and DST folds."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    if preference is None:
+        return True
+    if not isinstance(preference, dict):
+        return False
+    try:
+        start, end = (time.fromisoformat(preference[key]) for key in ("start", "end"))
+        if start.tzinfo or end.tzinfo or start == end:
+            return False
+        local = at.astimezone(ZoneInfo(zone)).time()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return not (start <= local < end if start < end else local >= start or local < end)
+
+
 async def _check(
     requirement: str, *, tenant_id: str, subject_id: str, action: str,
     actor: ActionActor, providers: RequirementProviders, now: datetime,
@@ -117,6 +135,12 @@ async def _check(
                 return {**out, "met": False, "reason": "timezone_resolution_unavailable"}
             resolution = await providers.timezone(tenant_id, subject_id)
             state = resolution.get("state")
+            from shared.temporal.zones import is_valid_iana_zone
+            if state == "known" and not is_valid_iana_zone(resolution.get("zone")):
+                return {**out, "met": False, "reason": "timezone_invalid"}
+            if state == "known" and action == "schedule_outreach" and not outside_quiet_hours(
+                    resolution.get("quiet_hours"), resolution.get("zone"), now):
+                return {**out, "met": False, "reason": "subject_quiet_hours"}
             return {**out, "met": state == "known", "reason": None if state == "known" else f"timezone_{state}",
                     "zone": resolution.get("zone")}
         if requirement.startswith("consent:"):
@@ -128,20 +152,22 @@ async def _check(
                 met = granted.get("granted") is True
                 return {**out, "met": met,
                         "reason": None if met else (granted.get("reason") or "consent_not_granted")}
-            return {**out, "met": bool(granted), "reason": None if granted else "consent_not_granted"}
+            return {**out, "met": granted is True, "reason": None if granted is True else "consent_not_granted"}
         if requirement in {"human_inactive", "routine_established"}:
             if providers.activity is None:
                 return {**out, "met": False, "reason": "activity_unavailable"}
             activity = await providers.activity(tenant_id, subject_id)
-            if not activity.get("available"):
+            if activity.get("available") is not True:
                 return {**out, "met": False, "reason": activity.get("reason") or "activity_unavailable"}
+            if activity.get("complete") is not True:
+                return {**out, "met": False, "reason": "activity_read_incomplete"}
             if requirement == "routine_established":
                 state = activity.get("routine_state")
                 return {**out, "met": state == "established",
                         "reason": None if state == "established" else f"routine_{state}"}
-            if not activity.get("complete"):
-                return {**out, "met": False, "reason": "activity_read_incomplete"}
             events = activity.get("person_events_30d")
+            if type(events) is not int or events < 0:
+                return {**out, "met": False, "reason": "invalid_person_event_count"}
             return {**out, "met": events == 0, "reason": None if events == 0 else "person_recently_active",
                     "person_events_30d": events}
         if requirement == "current_delegation":
@@ -156,6 +182,9 @@ async def _check(
             # (``agent:agent-2`` is not ``entity:agent-2``).
             resource = f"{subject_kind or 'entity'}:{subject_id}"
             for row in rows:
+                if (row.get("tenant_id", tenant_id) != tenant_id
+                        or row.get("grantee_entity_id") != actor.entity_id):
+                    continue
                 if _delegation_covers(row, action=action, resource=resource,
                                       principal=actor.principal_entity_id, now=now):
                     return {**out, "met": True, "reason": None,
@@ -255,7 +284,17 @@ def default_providers() -> RequirementProviders:
     async def _timezone(tenant_id: str, subject_id: str) -> dict:
         from identity.profile.subject_timezone import resolve_subject_timezone
 
-        return await resolve_subject_timezone(tenant_id, subject_id)
+        from repositories.repos import EntityRepository
+
+        resolution = await resolve_subject_timezone(tenant_id, subject_id)
+        if resolution.get("state") != "known":
+            return resolution
+        rows, truncated = await EntityRepository().find_many_for_tenant_entity_ids(tenant_id, [subject_id])
+        if truncated or len(rows) != 1 or rows[0].get("entity_type") != "human" or (
+            rows[0].get("tenant_id"), rows[0].get("entity_id")
+        ) != (tenant_id, subject_id):
+            return {"state": "preference_unavailable"}
+        return {**resolution, "quiet_hours": (rows[0].get("metadata") or {}).get("quiet_hours")}
 
     async def _consent(tenant_id: str, subject_id: str, purpose: str) -> dict:
         from identity.identity.profile_identity import resolved_sdk_user_ids

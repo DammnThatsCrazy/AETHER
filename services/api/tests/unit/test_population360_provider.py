@@ -508,9 +508,7 @@ async def test_demographic_lens_is_dormant_unless_requested():
 
 
 @pytest.mark.asyncio
-async def test_demographic_lens_requested_degrades_missing_while_profile360_in_flight():
-    # No lens injected -> the default UnavailableProfileFactsReader -> the lens
-    # degrades to missing (profile360 in_flight). Honest, never fabricated.
+async def test_demographic_lens_missing_without_canonical_entities():
     members = (_member("pop-vips", "u1"), _member("pop-vips", "u2"))
     posture = _population_posture(members=members, updated_at=T_CREATE)
     provider = Population360Provider(reader=_FakePopulationReader({

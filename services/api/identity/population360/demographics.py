@@ -5,12 +5,8 @@ canonical profile facts — there is **no ``Demographic360`` backend** and no
 ``Spatiotemporal360`` (standing rule 6 of ``CONTEXTUAL_360_PHASES.md``). The
 lens:
 
-* reads canonical per-human profile facts through an injectable
-  :class:`ProfileFactsReader` seam. The production reader talks to the
-  ``profile360`` dependency, which is still ``in_flight``; until a profile-fact
-  source is implemented the default reader raises
-  :class:`ProfileFactsUnavailable` and the lens degrades to a typed ``missing``
-  state — it never fabricates a demographic;
+* reads only tenant-scoped human entity profile facts after analytics consent
+  has been established. Missing sources and unknown values stay distinct;
 * aggregates three profile dimensions — age band, gender, language — over the
   cohort's human members; and
 * applies **configurable small-cell suppression** (minimum cell size, default 5)
@@ -98,22 +94,67 @@ class ProfileFactsReader(Protocol):
         ...
 
 
-class UnavailableProfileFactsReader:
-    """Default reader: profile360 is ``in_flight``, so no fact source yet.
+class CanonicalProfileFactsReader:
+    """Read the allowlisted subset of tenant-authored human profile metadata.
 
-    Honest by construction — the lens degrades to ``missing`` until a canonical
-    profile-fact repository exists, exactly the "demographic lens lifts when
-    profile360 lands" dependency story in the population360 blueprint.
+    Entity identity comes from the repository. Metadata is never accepted as
+    proof of consent, identity or independent verification.
     """
+
+    async def facts_for(self, *, tenant_id: str, entity_ids: list[str]) -> dict[str, HumanProfileFact]:
+        from repositories.repos import EntityRepository
+        from shared.intelligence_projections.action_requirements import default_providers
+
+        requested = set(entity_ids)
+        rows, truncated = await EntityRepository().find_many_for_tenant_entity_ids(tenant_id, requested)
+        if truncated or len({r.get("entity_id") for r in rows}) != len(rows):
+            raise ProfileFactsUnavailable("ambiguous canonical entity read")
+        if not rows:
+            raise ProfileFactsUnavailable("no canonical entities resolved for this cohort")
+        consent = default_providers().consent
+        if consent is None:
+            raise ProfileFactsUnavailable("consent authority unavailable")
+        facts: dict[str, HumanProfileFact] = {}
+        for row in rows:
+            eid = row.get("entity_id")
+            if row.get("tenant_id") != tenant_id or eid not in requested or row.get("entity_type") != "human":
+                continue
+            raw = (row.get("metadata") or {}).get("profile_facts")
+            if (not isinstance(raw, dict) or not isinstance(raw.get("source_ref"), str)
+                    or not raw["source_ref"].strip()):
+                continue
+            decision = await consent(tenant_id, eid, "analytics")
+            if not isinstance(decision, dict) or decision.get("granted") is not True:
+                continue
+            fact: HumanProfileFact = {}
+            age = raw.get("age")
+            if type(age) is int and 0 <= age <= 125:
+                fact["age"] = age
+            elif isinstance(raw.get("birthdate"), str):
+                try:
+                    birthday = date.fromisoformat(raw["birthdate"])
+                    today = date.today()
+                    years = today.year - birthday.year - ((today.month, today.day) < (birthday.month, birthday.day))
+                    if 0 <= years <= 125:
+                        fact["age"] = years
+                except ValueError:
+                    pass
+            if isinstance(raw.get("gender"), str) and raw["gender"].strip():
+                fact["gender"] = raw["gender"]
+            if isinstance(raw.get("language"), str) and raw["language"].strip():
+                fact["language"] = raw["language"]
+            if fact:
+                facts[eid] = fact
+        return facts
+
+
+class UnavailableProfileFactsReader:
+    """Explicit fallback for installations without canonical entity storage."""
 
     async def facts_for(
         self, *, tenant_id: str, entity_ids: list[str]
     ) -> dict[str, HumanProfileFact]:
-        raise ProfileFactsUnavailable(
-            "no canonical profile-fact source is implemented yet "
-            "(profile360 is in_flight); the demographic lens is missing, "
-            "never fabricated"
-        )
+        raise ProfileFactsUnavailable("canonical profile facts unavailable")
 
 
 # ── Small-cell suppression (configurable; not differential privacy) ───────────
@@ -316,7 +357,7 @@ class DemographicLens:
         as_of_year: Optional[int] = None,
     ) -> None:
         self._reader = (
-            facts_reader if facts_reader is not None else UnavailableProfileFactsReader()
+            facts_reader if facts_reader is not None else CanonicalProfileFactsReader()
         )
         self._as_of_year = as_of_year or date.today().year
 
@@ -417,6 +458,7 @@ __all__ = [
     "ProfileFactsUnavailable",
     "SmallCellSuppression",
     "SuppressedDistribution",
+    "CanonicalProfileFactsReader",
     "UnavailableProfileFactsReader",
     "aggregate_human_profile",
     "derive_age_band",

@@ -35,8 +35,10 @@ def wilson_interval(successes: int, trials: int, z: float = 1.96) -> tuple[float
     lower = (center - margin) / denominator
     upper = (center + margin) / denominator
 
-    lower = max(0.0, min(1.0, lower))
-    upper = max(0.0, min(1.0, upper))
+    # The boundary facing the observed proportion is exact for these
+    # samples. Roundoff can otherwise move it just inside (0, 1).
+    lower = 0.0 if successes == 0 else max(0.0, min(1.0, lower))
+    upper = 1.0 if successes == trials else max(0.0, min(1.0, upper))
     return (lower, upper)
 
 

@@ -972,7 +972,7 @@ export const api = {
      * Models: multi_touch | first_touch | last_touch | linear | time_decay.
      * Returns weighted credits per channel/source/campaign.
      */
-    attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
+    attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; attribution_run_id?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/attribution${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
     /** The one conversion reader (v1.1 Workstream D): list, explain, coverage and the attribution_v1 graph. */
@@ -982,7 +982,7 @@ export const api = {
     explainConversion: (campaignId: string, conversionId: string, params?: { model?: string }) =>
       restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions/${encodeURIComponent(conversionId)}${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
-    attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string }) =>
+    attributionCoverage: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; attribution_run_id?: string }) =>
       restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/coverage${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
     attributionGraph: (campaignId: string, body: { conversion_id?: string; model?: string; relationship_layers?: string[]; depth?: number; max_nodes?: number; max_edges?: number; continuation_token?: string; time_range?: { start?: string; end?: string }; actor_roles?: string[]; channels?: string[]; payment_states?: string[]; min_confidence?: number; focus?: string }) =>
@@ -993,7 +993,7 @@ export const api = {
     overview: (campaignId: string, params?: { time_start?: string; time_end?: string; attribution_model?: string; attribution_run_id?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/overview${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
-    population: (campaignId: string, params?: { population?: string; channel?: string; cluster_id?: string; time_start?: string; time_end?: string; limit?: number; cursor?: string }) =>
+    population: (campaignId: string, params?: { population?: string; attribution_model?: string; attribution_run_id?: string; channel?: string; cluster_id?: string; time_start?: string; time_end?: string; limit?: number; cursor?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/population${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
     clusters: (campaignId: string, params?: { attribution_run_id?: string; limit?: number; cursor?: string }) =>
@@ -2199,6 +2199,17 @@ export const api = {
           current_presence_asserted?: boolean;
           /** Subjects counted in more than one child place. */
           subjects_in_multiple_children?: number | 'suppressed';
+          regional_baseline?: {
+            observed_history: {
+              bounds: string[];
+              regions: Record<string, {
+                shares: number[];
+                prior_mean: number;
+                prior_variance: number;
+                change: number;
+              }>;
+            } | null;
+          } | null;
           tier_distribution: Record<string, number>;
           avg_edges_per_entity: number | null;
           conversion_rate: number | null;
@@ -2224,6 +2235,7 @@ export const api = {
         .then(r => r.data as {
           entities: Array<{
             entity_id: string;
+            subject_type?: string;
             display_name: string | null;
             tier: string | null;
             ltv: number | null;

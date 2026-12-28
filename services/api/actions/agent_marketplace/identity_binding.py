@@ -233,3 +233,94 @@ def build_agent_deployment_identity_mutations(
             ),
         ),
     ]
+
+
+
+async def deployment_binding(tenant_id: str, deployment_id: str, deployment: dict,
+                             entities: Any) -> dict[str, Any]:
+    """Verify the explicit namespace binding and current canonical Agent together."""
+    source_namespace = str(deployment.get("agent_source_namespace") or "").strip().lower()
+    source_agent_ref = str(deployment.get("agent_id") or "").strip()
+    base = {
+        "tenant_id": tenant_id,
+        "deployment_id": deployment_id,
+        "source_namespace": source_namespace or None,
+        "source_agent_ref": source_agent_ref or None,
+    }
+    if not source_namespace or not source_agent_ref:
+        return {
+            **base,
+            "status": "unresolved",
+            "reason": "deployment_source_reference_missing",
+        }
+
+    try:
+        bindings = await AgentDeploymentIdentityBindingRepository().find_for_source(
+            tenant_id, source_namespace, source_agent_ref,
+        )
+    except Exception as exc:
+        return {
+            **base,
+            "status": "unavailable",
+            "reason": "identity_binding_authority_unavailable",
+            "error_type": type(exc).__name__,
+        }
+
+    if len(bindings) > 1:
+        return {
+            **base,
+            "status": "ambiguous",
+            "reason": "multiple_active_identity_bindings",
+        }
+    if not bindings:
+        return {
+            **base,
+            "status": "unresolved",
+            "reason": "identity_binding_not_found",
+        }
+
+    binding = bindings[0]
+    canonical_id = str(binding.get("canonical_agent_entity_id") or "")
+    if (
+        binding.get("tenant_id") != tenant_id
+        or binding.get("source_namespace") != source_namespace
+        or binding.get("source_agent_ref") != source_agent_ref
+        or binding.get("status") != "active"
+        or binding.get("binding_authority") != "tenant_admin_explicit"
+        or not canonical_id
+    ):
+        return {
+            **base,
+            "status": "unresolved",
+            "reason": "identity_binding_record_invalid",
+        }
+
+    try:
+        entity = await entities.find_by_id(canonical_id)
+    except Exception as exc:
+        return {
+            **base,
+            "status": "unavailable",
+            "reason": "canonical_agent_authority_unavailable",
+            "error_type": type(exc).__name__,
+        }
+    if (
+        not entity
+        or entity.get("tenant_id") != tenant_id
+        or entity.get("entity_type") != "agent"
+        or entity.get("entity_id") != canonical_id
+    ):
+        return {
+            **base,
+            "status": "unresolved",
+            "reason": "canonical_agent_entity_not_found_in_tenant",
+        }
+
+    return {
+        **base,
+        "status": "matched",
+        "reason": "tenant_admin_explicit_binding",
+        "binding_authority": "tenant_admin_explicit",
+        "canonical_agent_entity_id": canonical_id,
+        **({"bound_at": binding["bound_at"]} if isinstance(binding.get("bound_at"), str) else {}),
+    }

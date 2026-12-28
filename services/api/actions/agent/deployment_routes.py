@@ -285,95 +285,9 @@ async def get_deployment_agent_identity_binding(
     _require_registry_enabled()
     tenant = _tenant(request)
     deployment = await _repo().get(tenant.tenant_id, deployment_id)
-    source_namespace = str(deployment.get("agent_source_namespace") or "").strip().lower()
-    source_agent_ref = str(deployment.get("agent_id") or "").strip()
-    base = {
-        "tenant_id": tenant.tenant_id,
-        "deployment_id": deployment_id,
-        "source_namespace": source_namespace or None,
-        "source_agent_ref": source_agent_ref or None,
-    }
-    if not source_namespace or not source_agent_ref:
-        return APIResponse(data={
-            **base,
-            "status": "unresolved",
-            "reason": "deployment_source_reference_missing",
-        }).to_dict()
+    from actions.agent_marketplace.identity_binding import deployment_binding
 
-    from actions.agent_marketplace.identity_binding import (
-        AgentDeploymentIdentityBindingRepository,
-    )
-
-    try:
-        bindings = await AgentDeploymentIdentityBindingRepository().find_for_source(
-            tenant.tenant_id, source_namespace, source_agent_ref,
-        )
-    except Exception as exc:
-        return APIResponse(data={
-            **base,
-            "status": "unavailable",
-            "reason": "identity_binding_authority_unavailable",
-            "error_type": type(exc).__name__,
-        }).to_dict()
-
-    if len(bindings) > 1:
-        return APIResponse(data={
-            **base,
-            "status": "ambiguous",
-            "reason": "multiple_active_identity_bindings",
-        }).to_dict()
-    if not bindings:
-        return APIResponse(data={
-            **base,
-            "status": "unresolved",
-            "reason": "identity_binding_not_found",
-        }).to_dict()
-
-    binding = bindings[0]
-    canonical_id = str(binding.get("canonical_agent_entity_id") or "")
-    if (
-        binding.get("tenant_id") != tenant.tenant_id
-        or binding.get("source_namespace") != source_namespace
-        or binding.get("source_agent_ref") != source_agent_ref
-        or binding.get("status") != "active"
-        or binding.get("binding_authority") != "tenant_admin_explicit"
-        or not canonical_id
-    ):
-        return APIResponse(data={
-            **base,
-            "status": "unresolved",
-            "reason": "identity_binding_record_invalid",
-        }).to_dict()
-
-    try:
-        entity = await EntityRepository().find_by_id(canonical_id)
-    except Exception as exc:
-        return APIResponse(data={
-            **base,
-            "status": "unavailable",
-            "reason": "canonical_agent_authority_unavailable",
-            "error_type": type(exc).__name__,
-        }).to_dict()
-    if (
-        not entity
-        or entity.get("tenant_id") != tenant.tenant_id
-        or entity.get("entity_type") != "agent"
-        or entity.get("entity_id") != canonical_id
-    ):
-        return APIResponse(data={
-            **base,
-            "status": "unresolved",
-            "reason": "canonical_agent_entity_not_found_in_tenant",
-        }).to_dict()
-
-    return APIResponse(data={
-        **base,
-        "status": "matched",
-        "reason": "tenant_admin_explicit_binding",
-        "binding_authority": "tenant_admin_explicit",
-        "canonical_agent_entity_id": canonical_id,
-        **({"bound_at": binding["bound_at"]} if isinstance(binding.get("bound_at"), str) else {}),
-    }).to_dict()
+    return APIResponse(data=await deployment_binding(tenant.tenant_id, deployment_id, deployment, EntityRepository())).to_dict()
 
 
 @deployments_router.get("")

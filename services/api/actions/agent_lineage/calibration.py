@@ -124,6 +124,7 @@ def seed_corpus(principals: int = 160, seed: int = 11) -> dict[str, Any]:
         principal = summary.get("principal_entity_id")
         if principal in labels:
             points.append({"principal": principal, "signals": fanout_signals(summary),
+                           "tenant_id": SEED_TENANT, "agent_count": summary["activity"]["agent_count"],
                            "confirmed": labels[principal], "source": "seeded"})
     return {"principals": principals, "seed": seed, "points": points}
 
@@ -155,7 +156,10 @@ def automated_label(summary: dict[str, Any], signals: dict[str, Any]) -> Optiona
     failures = signals.get("authority_failure_rate") or 0.0
     if revoked >= AUTO_MALICIOUS_MIN_REVOKED_ACTIVITY or out_of_scope >= AUTO_MALICIOUS_MIN_OUT_OF_SCOPE_RATE:
         return True
-    if revoked == 0 and out_of_scope <= AUTO_BENIGN_MAX_RATE and failures <= AUTO_BENIGN_MAX_RATE:
+    # A quiet recent period must not erase earlier denials from the label.
+    denied = activity.get("denied_event_count")
+    if (type(denied) is int and denied == 0 and revoked == 0
+            and out_of_scope <= AUTO_BENIGN_MAX_RATE and failures <= AUTO_BENIGN_MAX_RATE):
         return False
     return None
 

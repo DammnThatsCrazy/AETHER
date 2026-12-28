@@ -21,6 +21,7 @@ _IDENTITY_FIELDS: tuple[str, ...] = (
     "metric_name",
     "metric_version",
     "context_hash",
+    "unit",
 )
 
 
@@ -31,6 +32,8 @@ def build_restatement(prior: MeasurementResult, new: MeasurementResult, reason: 
     and ``context_hash``; otherwise :class:`MeasurementValidationError` is raised.
     """
 
+    if prior.id == new.id or not reason.strip():
+        raise MeasurementValidationError("restatement requires a new identity and a reason")
     for field in _IDENTITY_FIELDS:
         prior_value = getattr(prior, field)
         new_value = getattr(new, field)

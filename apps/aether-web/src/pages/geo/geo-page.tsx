@@ -44,18 +44,24 @@ function errorText(error: unknown): string {
 
 // ── Levels ─────────────────────────────────────────────────────────────────────
 
-const GEO_LEVELS = ['global', 'country', 'state', 'metro', 'city'] as const;
+const GEO_LEVELS = ['global', 'continent', 'subregion', 'country', 'state', 'admin_subregion', 'metro', 'city'] as const;
 type GeoLevel = typeof GEO_LEVELS[number];
 
 const LEVEL_LABEL: Record<GeoLevel, string> = {
   global: 'World',
+  continent: 'Continent',
+  subregion: 'Subregion',
   country: 'Country',
   state: 'State / Province',
+  admin_subregion: 'Administrative subregion',
   metro: 'Metro area',
   city: 'City',
 };
 
 function nextLevel(current: GeoLevel): GeoLevel | null {
+  // Legacy payloads omit geo_level and go directly to countries and metros.
+  if (current === 'global') return 'country';
+  if (current === 'state') return 'metro';
   const idx = GEO_LEVELS.indexOf(current);
   if (idx < 0 || idx >= GEO_LEVELS.length - 1) return null;
   return GEO_LEVELS[idx + 1] ?? null;
@@ -65,7 +71,10 @@ function nextLevel(current: GeoLevel): GeoLevel | null {
  *  and a city under a state is a city, not a metro. */
 function pageLevelOf(geoLevel: unknown): GeoLevel | null {
   switch (geoLevel) {
-    case 'country': return 'country';
+    case 'continent':
+    case 'subregion':
+    case 'admin_subregion':
+    case 'country': return geoLevel;
     case 'admin_region': return 'state';
     case 'metro': return 'metro';
     case 'city': return 'city';
@@ -326,7 +335,12 @@ export function GeoPage() {
 
   const tiers = Object.entries(summary?.tier_distribution ?? {}).filter(([, v]) => typeof v === 'number');
   const tierTotal = tiers.reduce((n, [, v]) => n + (v as number), 0);
-  const entities = (entitiesData?.entities ?? []) as Array<Record<string, unknown>>;
+  const entities = entitiesData?.entities ?? [];
+  const history = basis === 'observed_in_window' ? summary?.regional_baseline?.observed_history : null;
+  const comparisons = children.flatMap(child => {
+    const entry = history?.regions[child.geo_id];
+    return entry && entry.shares.length === 4 ? [{ child, entry }] : [];
+  });
 
   return (
     <GlassPage>
@@ -503,6 +517,37 @@ export function GeoPage() {
           </div>
         </div>
 
+        {comparisons.length > 0 && (
+          <GlassSection testId="geo-history">
+            <Eyebrow>Observed presence by region</Eyebrow>
+            <p className="text-[13px]" style={{ color: 'var(--ae-mute)' }}>
+              Each share counts distinct subjects with observed presence in the region.
+              The latest quarter of this window is compared with the average of the preceding three.
+              Regions with small groups are omitted.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-[13px]">
+                <thead><tr>
+                  <th className="text-left" scope="col">Region</th>
+                  <th scope="col">Prior average</th>
+                  <th scope="col">Latest</th>
+                  <th scope="col">Change</th>
+                </tr></thead>
+                <tbody>
+                  {comparisons.map(({ child, entry }) => (
+                    <tr key={child.geo_id} className="border-t" style={{ borderColor: 'var(--ae-edge)' }}>
+                      <th className="py-2 text-left" scope="row">{child.geo_name}</th>
+                      <td>{fmtPct(entry.prior_mean)}</td>
+                      <td>{fmtPct(entry.shares[3])}</td>
+                      <td>{entry.change > 0 ? '+' : ''}{(entry.change * 100).toFixed(1)} pp</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </GlassSection>
+        )}
+
         {/* Entities at this level */}
         <GlassSection testId="geo-entities">
           <span className="flex flex-wrap items-baseline justify-between gap-2">
@@ -531,18 +576,21 @@ export function GeoPage() {
             <div className="flex flex-col">
               {entities.map(e => {
                 const id = String(e.entity_id);
+                const type = e.subject_type ?? 'entity';
+                const target = type === 'agent' ? '/agents' : type === 'entity' ? '/users' : null;
                 const name = fmt(e.display_name) !== '—' ? fmt(e.display_name) : fmt(e.entity_id);
                 const risk = typeof e.risk_score === 'number' ? e.risk_score : null;
                 const ltv = typeof e.ltv === 'number' ? e.ltv : null;
                 return (
-                  <div key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-2 text-[13px]" style={{ borderColor: 'var(--ae-edge)' }}>
+                  <div key={`${type}:${id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-2 text-[13px]" style={{ borderColor: 'var(--ae-edge)' }}>
                     <button
                       type="button"
-                      onClick={() => void navigate(`/users/${encodeURIComponent(id)}`)}
+                      disabled={!target}
+                      onClick={() => target && navigate(`${target}/${encodeURIComponent(id)}`)}
                       className="ae-focus min-w-0 flex-1 truncate text-left hover:underline"
                       style={{ color: 'var(--ae-blue-ink)' }}
                     >
-                      {name}
+                      {name}{type !== 'entity' ? ` · ${type}` : ''}
                     </button>
                     {e.tier ? <TonePill tone="blue">{fmt(e.tier)}</TonePill> : null}
                     <span className="ae-mono w-20 text-right text-[12px]">{ltv !== null ? `$${formatCount(ltv, timeCtx)}` : '—'}</span>

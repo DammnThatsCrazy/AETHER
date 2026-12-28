@@ -13,6 +13,8 @@ from decimal import Decimal
 
 import pytest
 
+from actions.agent_correlation.mappers import PROVIDERS
+
 from journeys.campaign.attribution_cursor import AttributionCursorStale
 from journeys.campaign.attribution_reader import AttributionNotFound, AttributionReader
 from journeys.campaign.campaign360_provider import AttributionRead, ConversionRecordRead
@@ -455,3 +457,17 @@ async def test_credit_touchpoint_time_comes_from_the_touchpoint_ledger() -> None
                                touchpoint_repo=LedgerTouchpoints())
     out = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
     assert out["credits"][0]["touchpoint_at"] == "2026-10-04T07:00:00Z"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", sorted(set(PROVIDERS) - {"stripe", "shopify"}))
+async def test_other_registered_families_do_not_inherit_commerce_proof(provider):
+    from journeys.campaign.attribution_proof import AttributionProof
+
+    row = _conversion(conversion_source=provider, payment_id="pi_1Abcdefghij", order_id="5550001")
+    runs = FakeRuns([_credit("credit", "conv-1", CAMPAIGN_ID, "1", gross="120.00", net="100.00")])
+    reader = AttributionReader(run_repo=runs, conversion_repo=FakeConversions(row), proof=AttributionProof(None))
+    result = await reader.explain_conversion(TENANT, CAMPAIGN_ID, "conv-1")
+    assert result["state"] == "available" and result["campaign_share"]["net"] == "100.00"
+    assert result["proof"]["state"] == "not_proven"
+    assert result["proof"]["references"] == []
+    assert [gap["code"] for gap in result["proof"]["gaps"]] == ["unknown_reference_type"]

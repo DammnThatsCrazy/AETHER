@@ -140,7 +140,7 @@ class _Node:
         "protocols", "edges", "self_edge", "observed", "terminated", "economic",
         "communication", "risk_seen", "risk_count", "denied", "wallets",
         "transactions", "providers", "effects_verified", "effects_reported",
-        "outcomes", "verification",
+        "outcomes", "verification", "decision_hours",
     )
 
     def __init__(self, agent_id: str) -> None:
@@ -159,7 +159,36 @@ class _Node:
         self.risk_seen = False
         self.risk_count = 0
         self.denied = 0
+        # None also describes a pre-window checkpoint. The empty tuple means
+        # a single timed hour, whose counts already live on this node.
+        self.decision_hours: Optional[tuple[tuple[int, int, int], ...]] = None
 
+    def record_decision(self, occurred: Optional[float], denied: bool) -> None:
+        """Called once per deduplicated fact, before updating first/last and totals."""
+        if occurred is None:
+            self.decision_hours = None
+            return
+        if not self.events:
+            self.decision_hours = ()
+            return
+        if self.decision_hours is None:
+            return  # An untimed event or legacy checkpoint requires a full rebuild.
+        hour = int(occurred // 3600)
+        if self.decision_hours == () and self.last is not None and int(self.last // 3600) == hour:
+            return  # Counts follow the lifetime counters until a second hour appears.
+        buckets = self.recent_hours()
+        for index, (key, events, failures) in enumerate(buckets):
+            if key == hour:
+                updated = (hour, events + 1, failures + denied)
+                self.decision_hours = buckets[:index] + (updated,) + buckets[index + 1:]
+                return
+        # Retain five closed UTC hours and the open hour even on out-of-order delivery.
+        self.decision_hours = tuple(sorted((*buckets, (hour, 1, int(denied))))[-6:])
+
+    def recent_hours(self) -> tuple[tuple[int, int, int], ...]:
+        if self.decision_hours == () and self.last is not None:
+            return ((int(self.last // 3600), self.events, self.denied),)
+        return self.decision_hours or ()
 
     # Most agents only ever fill a few of these. Unset ones read as a shared
     # empty frozenset and are created on first write (``put`` / ``put_all``),
@@ -268,6 +297,7 @@ class LineageEngine:
         self._source_truncation: list[str] = []
         self._pass_disclosures: list[str] = []
         self._persisted_summaries: set[str] = set()
+        self._risk_summary_changed = False
         self._last_as_of: Optional[float] = None
         self._last_disclosures: tuple = ((), ())
         self._trail = RunTrail()
@@ -341,7 +371,11 @@ class LineageEngine:
                 self._dirty.add(self._authority[key].grantee_entity_id)
             self._dirty.update(self._edge_children.get(agent, ()))
             self._dirty.update(self._principal_refs.get(agent, ()))
+        decision = str(row.get("policy_decision") or row.get("status") or "").lower()
+        denied = decision in DENIED_DECISIONS
+        node.record_decision(occurred, denied)
         node.events += 1
+        node.denied += denied
         node.digest ^= digest_int(event_id)
         samples = node.samples
         if len(samples) < self.config.evidence_ref_sample:
@@ -402,9 +436,6 @@ class LineageEngine:
             self._risk_input_seen = True
             if risk_level.lower() in HIGH_RISK_LEVELS:
                 node.risk_count += 1
-        decision = str(row.get("policy_decision") or row.get("status") or "").lower()
-        if decision in DENIED_DECISIONS:
-            node.denied += 1
         effect = ref(row.get("external_effect_ref"))
         if effect:
             node.put("effects_verified" if state in EFFECT_PROOF_STATES else "effects_reported", effect)
@@ -486,11 +517,16 @@ class LineageEngine:
 
     def set_adjudications(self, verdicts: dict[str, str]) -> None:
         """A person's verdicts per agent. The only source of confirmed malicious."""
-        self._adjudications = dict(verdicts)
+        if self._adjudications != verdicts:
+            self._risk_summary_changed = True
+            self._adjudications = dict(verdicts)
 
     def set_risky_resources(self, resources: Iterable[str]) -> None:
         """Wallets, tools and providers the risk plane flags. Input, never derived here."""
-        self._risky_resources = frozenset(resources)
+        current = frozenset(resources)
+        if current != self._risky_resources:
+            self._risk_summary_changed = True
+            self._risky_resources = current
 
     def set_pass_disclosures(self, reasons: Iterable[str]) -> None:
         """Reasons true of this pass only. Source truncation stays until a clean rebuild."""
@@ -800,6 +836,7 @@ class LineageEngine:
             self._cycle.pop(agent, None)
             self._cycle_cut.discard(agent)
             self._last_counts.pop(agent, None)
+            self._risky_ancestors.discard(agent)
             self._dirty.update(self._edge_children.get(agent, ()))
             self._dirty.update(self._principal_refs.get(agent, ()))
             for key in self._auth_by_grantor.get(agent, ()):
@@ -812,6 +849,9 @@ class LineageEngine:
             return self._resolve()
 
     def _resolve(self) -> ResolveResult:
+        # Include former roots too. Moving a child changes counts on both
+        # sides of the move, even when no facts changed at the old parent.
+        prior_roots = {self._res[a].root for a in self._dirty if a in self._res}
         removed = self._prune()
         dirty = set(self._dirty)
         for agent in dirty:
@@ -845,19 +885,26 @@ class LineageEngine:
             result.nodes_removed.append(agent)
         for agent in rebuilt:
             self._rebuild_rows(agent, as_of, result, changed)
-        counts = self._rollup(as_of, changed)
+        # A moving evidence clock can change every active window. Otherwise
+        # each connected tree is independent and cached sibling trees stand.
+        scope_roots = prior_roots | {self._res[a].root for a in rebuilt}
+        rollup_scope = None
+        if as_of == self._last_as_of and self._last_counts:
+            rollup_scope = self._closure(scope_roots)
+        counts = self._rollup(as_of, changed, rollup_scope)
         live_principals = {p for p, agents in self._principal_agents.items() if agents}
         # Only principals whose rows changed are re-summarized and re-clustered,
         # unless the evidence clock moved (activity windows shift for everyone) or
         # nothing was persisted yet. A pass with nothing new does no tenant-wide work.
         # Pass-level disclosures appear in every summary, so a change re-summarizes all.
         disclosures = (tuple(self._pass_disclosures), tuple(self._source_truncation))
-        if (as_of != self._last_as_of or not self._persisted_summaries
+        if (self._risk_summary_changed or as_of != self._last_as_of or not self._persisted_summaries
                 or disclosures != self._last_disclosures):
             scope = set(live_principals)
         else:
             scope = {principal for principal, _ in changed} | {p for p, _ in result.rows_removed}
             scope &= live_principals
+        self._risk_summary_changed = False
         self._last_as_of = as_of
         self._last_disclosures = disclosures
         clusters = self._clusters(changed, scope)
@@ -890,6 +937,7 @@ class LineageEngine:
             "rows": len(self._rows),
             "dirty": len(dirty),
             "affected": len(rebuilt),
+            "rollup_agents": len(counts),
             "rows_changed": len(changed),
             "runs": len(self._trail.runs),
             "runs_changed": len(result.runs_upserted),
@@ -1124,23 +1172,28 @@ class LineageEngine:
             return "unknown"
         return "active" if as_of - node.last <= self.config.active_window_seconds else "inactive"
 
-    def _rollup(self, as_of: Optional[float], changed: set[tuple[str, str]]) -> dict[str, dict[str, Any]]:
-        """Activity windows move with ``as_of``; descendant counts roll up leaf-first."""
-        iso_as_of = iso(as_of)
-        for key, row in self._rows.items():
-            node = self._nodes[key[1]]
-            state = self._active_state(node, row["relationship_status"], as_of)
-            if row["active_state"] != state:
-                row["active_state"] = state
-                changed.add(key)
-            row["last_reconciled_at"] = iso_as_of
+    def _rollup(self, as_of: Optional[float], changed: set[tuple[str, str]],
+                scope: Optional[set[str]] = None) -> dict[str, dict[str, Any]]:
+        """Activity windows move with the clock. Otherwise update entire affected trees."""
+        if scope is None:
+            iso_as_of = iso(as_of)
+            for key, row in self._rows.items():
+                node = self._nodes[key[1]]
+                state = self._active_state(node, row["relationship_status"], as_of)
+                if row["active_state"] != state:
+                    row["active_state"] = state
+                    changed.add(key)
+                row["last_reconciled_at"] = iso_as_of
+            self._risky_ancestors.clear()
+        else:
+            self._risky_ancestors.difference_update(scope)
 
+        agents = self._nodes.keys() if scope is None else scope
         counts: dict[str, dict[str, Any]] = {
             agent: {"direct": 0, "total": 0, "active": 0, "risk": None, "max_depth": 0}
-            for agent in self._nodes
+            for agent in agents
         }
-        order = sorted(self._nodes, key=lambda agent: -self._res[agent].depth)
-        self._risky_ancestors = set()
+        order = sorted(agents, key=lambda agent: -self._res[agent].depth)
         for agent in reversed(order):
             parent = self._res[agent].parent
             if parent is not None and (
@@ -1362,6 +1415,11 @@ class LineageEngine:
         effects_verified: set[str] = set()
         effects_reported: set[str] = set()
         outcomes: set[str] = set()
+        # Align every proven node to the same tenant evidence clock. Do not
+        # infer a zero denial rate from an hour without any events.
+        anchor = int(as_of // 3600) if as_of is not None else None
+        hourly = [[0, 0] for _ in range(6)]
+        timed = anchor is not None
         events = denied = ephemeral = instance_total = run_total = revoked_active = high_risk = terminated = 0
         for node in nodes:
             wallets |= node.wallets
@@ -1373,6 +1431,14 @@ class LineageEngine:
             outcomes |= node.outcomes
             events += node.events
             denied += node.denied
+            if node.events and node.decision_hours is None:
+                timed = False
+            if timed and anchor is not None:
+                for hour, volume, failures in node.recent_hours():
+                    offset = 5 + hour - anchor
+                    if 0 <= offset < 6:
+                        hourly[offset][0] += volume
+                        hourly[offset][1] += failures
             instance_total += len(node.instances)
             run_total += len(node.runs)
             high_risk += node.risk_count
@@ -1413,6 +1479,10 @@ class LineageEngine:
             "agent_count": len(nodes),
             "event_count": events,
             "denied_event_count": denied,
+            "decision_hours": [
+                {"start": (anchor + index - 5) * 3600, "events": volume, "denied": failures}
+                for index, (volume, failures) in enumerate(hourly)
+            ] if timed and anchor is not None and all(row[0] for row in hourly[:5]) else None,
             "high_risk_event_count": high_risk,
             "ephemeral_agents": ephemeral,
             "terminated_agents": terminated,

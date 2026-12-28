@@ -134,6 +134,7 @@ class ProjectionCompiler:
             page=request.page,
             time_range=request.timeRange,
             as_of=request.asOf,
+            valid_at=request.validAt,
             incompatible_lenses=tuple(incompatible),
         )
 

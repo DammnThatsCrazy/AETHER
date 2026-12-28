@@ -25,6 +25,9 @@ const RISK_TIER_VARIANT: Record<string, 'danger' | 'warning' | 'default'> = {
 };
 
 const QUALITY_BADGE: Record<string, { variant: 'success' | 'warning' | 'danger' | 'default'; label: string }> = {
+  dependency_unavailable: { variant: 'danger', label: 'Journey dependency unavailable' },
+  steps_unavailable: { variant: 'danger', label: 'Steps unavailable' },
+  version_unavailable: { variant: 'danger', label: 'Version unavailable' },
   complete: { variant: 'success', label: 'Complete' },
   partial: { variant: 'warning', label: 'Partial (older compiler)' },
   empty: { variant: 'default', label: 'Empty' },
@@ -137,7 +140,7 @@ function RailSummary({ meta }: { meta: NonNullable<ReturnType<typeof useUnifiedJ
       <span><strong className="text-text">{meta.step_count}</strong> steps</span>
       <span className="text-border">|</span>
       {(() => {
-        const entry = QUALITY_BADGE[meta.quality_status] ?? QUALITY_BADGE.complete;
+        const entry = QUALITY_BADGE[meta.quality_status] ?? QUALITY_BADGE.dependency_unavailable;
         if (!entry) return null;
         return <Badge variant={entry.variant}>{entry.label}</Badge>;
       })()}
@@ -268,6 +271,7 @@ export function JourneyExplorerPage() {
         ))}
       </div>
 
+      {!!meta?.degraded_dimensions?.length && <p role="status">Incomplete data · {meta.degraded_dimensions.join(', ')}</p>}
       {meta?.quality_status === 'partial' && (
         <div role="alert" className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
           Journey compiled with an older compiler version. Trigger a rebuild from the operator console for full cross-rail coverage.

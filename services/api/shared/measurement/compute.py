@@ -45,8 +45,17 @@ def rate_result(
     defn = definition if definition is not None else get_definition(metric_name)
     min_sample = int(getattr(defn, "min_sample", 1) or 1)
     # Fractional (allocated) credit is kept as is: never int()-cut into the value.
-    num = float(numerator)
-    trials = int(denominator)
+    from math import isfinite
+
+    try:
+        if isinstance(numerator, bool) or isinstance(denominator, bool):
+            raise ValueError
+        num, count = float(numerator), float(denominator)
+        if not isfinite(num) or not isfinite(count):
+            raise ValueError
+        trials = int(count)
+    except (ValueError, TypeError, OverflowError):
+        return None, ValueState.DEGRADED, None, {"met": False, "reason": "invalid_rate_inputs"}
 
     if trials <= 0:
         return (

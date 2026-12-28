@@ -173,7 +173,7 @@ def _unified_journey_unavailable(entity_id: str, tenant_id: str, reason: str) ->
         "journey_version_id": None,
         "step_count": 0,
         "compiler_version": None,
-        "quality_status": "not_provisioned",
+        "quality_status": reason,
         "data_quality": {"status": reason, "message": None},
     }
     return {
@@ -875,6 +875,8 @@ class Profile360Aggregator:
             "unified_journey.version_lookup",
             journey_repo.find_current_for_profile(tenant_id, entity_id),
         )
+        if not versions_read.available:
+            return _unified_journey_unavailable(entity_id, tenant_id, "version_unavailable")
         versions = versions_read.value_or([])
         if not versions:
             return _unified_journey_unavailable(entity_id, tenant_id, "not_provisioned")
@@ -911,6 +913,8 @@ class Profile360Aggregator:
                 before=before_dt,
             ),
         )
+        if not steps_read.available:
+            return _unified_journey_unavailable(entity_id, tenant_id, "steps_unavailable")
         steps = steps_read.value_or([])
         has_more = len(steps) > steps_limit
         steps = steps[:steps_limit]
@@ -963,12 +967,18 @@ class Profile360Aggregator:
         revenue_by_touchpoint: defaultdict[str, Decimal] = defaultdict(
             lambda: Decimal("0")
         )
+        unpriced = set()
         for credit in credits:
             touchpoint_id = credit.get("touchpoint_id")
+            if touchpoint_id and credit.get("attributed_net_revenue") is None:
+                unpriced.add(str(touchpoint_id))
+                continue
             if touchpoint_id:
                 revenue_by_touchpoint[str(touchpoint_id)] += Decimal(
                     str(credit.get("attributed_net_revenue") or "0")
                 )
+        if unpriced:
+            degraded_dimensions.append("unpriced_revenue")
         for step in steps:
             evidence_summary = step.get("evidence_summary") or {}
             if isinstance(evidence_summary, str):
@@ -976,10 +986,11 @@ class Profile360Aggregator:
                     evidence_summary = json.loads(evidence_summary)
                 except (TypeError, ValueError):
                     evidence_summary = {}
-            touchpoint_id = evidence_summary.get("touchpoint_id")
+            touchpoint_id = evidence_summary.get("touchpoint_id") if isinstance(evidence_summary, dict) else None
+            step["touchpoint_id"] = str(touchpoint_id) if touchpoint_id else None
             step["attributed_net_revenue"] = (
                 float(revenue_by_touchpoint[str(touchpoint_id)])
-                if touchpoint_id and str(touchpoint_id) in revenue_by_touchpoint
+                if touchpoint_id and str(touchpoint_id) not in unpriced and str(touchpoint_id) in revenue_by_touchpoint
                 else None
             )
 
@@ -1014,7 +1025,10 @@ class Profile360Aggregator:
                     "verification_level": s.get("verification_level"),
                     "evidence_confidence": s.get("evidence_confidence"),
                     "source_classifier_version": s.get("source_classifier_version"),
-                    "attribution_eligible": s.get("attribution_eligible", True),
+                    "attribution_eligible": s.get("attribution_eligible"),
+                    "touchpoint_id": s.get("touchpoint_id"),
+                    "medium": s.get("medium"),
+                    "classification_conflicts": s.get("classification_conflicts"),
                     "domain": s.get("domain"),
                     "chain_id": s.get("chain_id"),
                     "wallet_id": s.get("wallet_id"),
@@ -1086,7 +1100,10 @@ class Profile360Aggregator:
                 "verification_level": s.get("verification_level"),
                 "evidence_confidence": s.get("evidence_confidence"),
                 "source_classifier_version": s.get("source_classifier_version"),
-                "attribution_eligible": s.get("attribution_eligible", True),
+                "attribution_eligible": s.get("attribution_eligible"),
+                "touchpoint_id": s.get("touchpoint_id"),
+                "medium": s.get("medium"),
+                "classification_conflicts": s.get("classification_conflicts"),
                 "attributed_net_revenue": s.get("attributed_net_revenue"),
                 "transition_type": s.get("transition_type"),
                 "channel": s.get("channel"),

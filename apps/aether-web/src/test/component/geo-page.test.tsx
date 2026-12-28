@@ -25,6 +25,7 @@ function renderPage(path = '/geo') {
     <ThemeProvider>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/agents/:agentId" element={<Where />} />
           <Route path="/geo" element={<><GeoPage /><Where /></>} />
           <Route path="/geo/:level/:geoId" element={<><GeoPage /><Where /></>} />
         </Routes>
@@ -109,5 +110,42 @@ describe('Geography dot map and location insights', () => {
     expect(within(screen.getByTestId('geo-drill')).getByText('Drill: Metro area and City')).toBeInTheDocument();
     await userEvent.click(within(screen.getByTestId('geo-drill')).getByRole('button', { name: /Tampa/ }));
     expect(screen.getByTestId('where')).toHaveTextContent('/geo/city/geo%3Acity%3AUS-FL%3Atampa');
+  });
+
+  it.each(['continent', 'subregion', 'admin_subregion'])('opens the evidenced %s level', async level => {
+    state.summary = settled({
+      entity_count: 20,
+      children: [{ geo_id: 'place', geo_name: 'Example region', geo_level: level, entity_count: 20 }],
+    });
+    renderPage();
+    await userEvent.click(within(screen.getByTestId('geo-drill')).getByRole('button', { name: /Example region/ }));
+    expect(screen.getByTestId('where')).toHaveTextContent(`/geo/${level}/place`);
+  });
+
+  it('shows the comparison only for historical views with complete evidence', async () => {
+    state.summary = settled({
+      entity_count: 40,
+      children: [{ geo_id: 'us', geo_name: 'United States', geo_level: 'country', entity_count: 20 }],
+      regional_baseline: { observed_history: { regions: {
+        us: { shares: [0.25, 0.5, 0.75, 0.75], prior_mean: 0.5, change: 0.25 },
+      } } },
+    });
+    renderPage();
+    expect(screen.queryByTestId('geo-history')).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: 'Seen in period' }));
+    const comparison = within(screen.getByTestId('geo-history'));
+    expect(comparison.getByText('50.0%')).toBeInTheDocument();
+    expect(comparison.getByText('75.0%')).toBeInTheDocument();
+    expect(comparison.getByText('+25.0 pp')).toBeInTheDocument();
+  });
+
+  it('keeps agent and person destinations separate for a shared ID', async () => {
+    state.entities = settled({ entities: [
+      { entity_id: 'shared', subject_type: 'entity' },
+      { entity_id: 'shared', subject_type: 'agent' },
+    ], total: 2 });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'shared · agent' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/agents/shared');
   });
 });
