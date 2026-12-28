@@ -702,6 +702,75 @@ partition. If the previous cutoff pair is unavailable, the refinement is
 unavailable. If no new cutoffs improve both errors on every refinement
 group, retain the previous pair.
 
+#### A second review after two hours
+
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_followup.py --sample` to
+rebuild the previous volume and spread comparator and evaluate a separate
+decision two hours later. The first decision stays on record. Clearing a
+review later cannot undo the original interruption. Recovering a miss
+later still leaves two hours of exposure.
+
+The simulation preserves every original event and label. An independent
+random stream continues a transient burst with probability 75% for either
+class. Otherwise activity returns to its usual rate. In a second shifted
+workload all transient bursts end. Persistent activity continues in both.
+The later summary comes from the same lineage engine after two more hours
+of events. No model sees the latent workload or continuation indicator.
+
+The pilot added one false alert and one miss when all transient bursts
+ended. Its 48,000 test cases became threshold selection data (67101, 67201,
+67301). The revised model fits 11,469 eligible subjects from the original
+22,000 development cases (66101 through 66401 in steps of 100). It pools
+disjoint recent windows, measures the change from the earlier baseline,
+and distinguishes repeated single-agent denials from spread within a
+window. Two isolated windows need not involve the same agent. The score
+must be below 0.13 to clear a review or at least 0.295 to add one.
+Selection maximizes the weakest paired improvement over three workloads
+and both error types. No improving pair means the earlier decision stands.
+
+The independent tests use 16,000 original (78101), 32,000 shifted (78201)
+and 16,000 shifted cases with ended bursts (78301). Each rate pair gives
+FPR then FNR. The last two columns count changes from carrying forward
+the first decision. The latest-only column reruns the previous comparator
+on the second summary alone.
+
+| Workload | Negatives / positives | Carry forward | Latest only | Both windows | FP fixed / added | FN fixed / added |
+|---|---:|---:|---:|---:|---:|---:|
+| Original | 8,070 / 7,930 | 36.74% / 15.22% | 41.91% / 13.33% | 35.92% / 14.09% | 218 / 152 | 175 / 85 |
+| Shifted | 25,538 / 6,462 | 44.95% / 20.64% | 50.99% / 17.55% | 43.39% / 20.12% | 875 / 477 | 135 / 101 |
+| Shifted, bursts ended | 12,753 / 3,247 | 45.28% / 19.77% | 49.54% / 20.17% | 44.99% / 19.62% | 286 / 250 | 37 / 32 |
+
+Across these 64,000 cases the second review corrected 1,379 false alerts
+and added 879. It recovered 347 misses and introduced 218. That leaves
+500 fewer false alerts and 129 fewer misses. All 32,304 deferred cases
+remain in the totals. No protected alerts were lost.
+
+The one-sided exact McNemar tests use a cutoff of 0.00833 across six
+comparisons. Both original improvements and the shifted false-alert
+reduction passed. The shifted miss reduction (p = 0.0157) and both changes
+when bursts ended (p = 0.0653 for FP and 0.315 for FN) remain inconclusive.
+The result is `supportedAcrossWorkloads=false`. Using the latest snapshot
+alone missed fewer positives on the first two workloads at the cost of
+more false alerts.
+
+Every comparison retains direct scope and revocation alerts from either
+snapshot. Missing follow-ups, incomplete graph evidence or inconsistent
+shared hour counts keep the existing decision in the denominator. The
+combined review also defers when the second window has no denials.
+Neither model changes the live detector. The 10% FPR and 2% FNR Wilson
+upper-bound targets and independent certification remain open.
+
+For local adjudications, omit `--sample` and supply JSON on stdin. Use
+`tenant`, `source` set to `adjudicated`, and arrays named `fit`,
+`selection`, `shiftSelection`, `resolvedSelection`, `validation`, `shift`
+and `resolved`. Each standard adjudicated row adds a `followup` summary
+with the same tenant and principal exactly two hours after `summary`.
+Adjudication must follow that time even if the second summary is missing.
+All fit outcomes must precede the first selection observations and all
+selection outcomes must precede every test observation. Reused principals
+or outcomes invalidate the comparison. This path starts from the current
+policy and never imports simulation weights.
+
 #### Seven evidence checks
 
 Use `node scripts/lineage_shadow_report.mjs --evidence < bundle.json` to
