@@ -48,7 +48,9 @@ and every prior value remains visible via the explain surface.
    A rate whose inputs fall outside `[0, 1]` (more conversions than eligible
    events) is `degraded` with no value. Fractional attributed counts are kept
    as computed, not truncated, and get no Wilson interval (it needs integral
-   counts). Fix the inputs; restating the value does not resolve either case.
+   counts). Check the source counts before restating. A sufficient sample
+   with zero successes or all successes is a valid observation. Its Wilson
+   interval includes the exact endpoint of 0 or 1 respectively.
 
 ## Perform the restatement
 

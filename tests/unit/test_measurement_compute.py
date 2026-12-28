@@ -112,6 +112,16 @@ async def test_record_rate_persists_and_is_idempotent(repo):
     assert again is not None and again["id"] == row["id"]
 
 
+@pytest.mark.parametrize("successes,trials,edge", [(0, 88, "lower"), (100, 100, "upper")])
+async def test_record_rate_preserves_wilson_endpoints(repo, successes, trials, edge):
+    row = await record_rate(repo, CTX, metric_name="conversion_rate", numerator=successes, denominator=trials)
+    active = await repo.get_active("t-compute", "conversion_rate", "1", CTX.context_hash())
+    assert active is not None and active["id"] == row["id"]
+    assert active["value_state"] == "observed"
+    assert active["uncertainty"][edge] == active["value"] == successes / trials
+    assert active["uncertainty"]["lower"] < active["uncertainty"]["upper"]
+
+
 async def test_record_rate_insufficient_persists_stateful(repo):
     row = await record_rate(repo, CTX, metric_name="conversion_rate", numerator=0, denominator=4)
     assert row is not None
