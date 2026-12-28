@@ -216,15 +216,17 @@ def _apply_pair(data, mask, estimate, cutoffs):
     return pred
 
 
+def _excess(events, denied):
+    # Scale against the same reference rate as the policy. Descriptive
+    # features only. Correlated events are not independent trials.
+    return (denied - ELEVATED_RATE * events) / np.sqrt(events * ELEVATED_RATE * (1 - ELEVATED_RATE))
+
+
 def _dispersion_features(data, mask):
     """Compare the strength of equal denial rates at different event volumes."""
     prior_n, prior_d, n, d, affected = data.evidence[mask].T
 
-    def excess(events, denied):
-        # Scale against the same reference rate as the policy. Descriptive
-        # features only. Correlated events are not independent trials.
-        return (denied - ELEVATED_RATE * events) / np.sqrt(events * ELEVATED_RATE * (1 - ELEVATED_RATE))
-
+    excess = _excess
     prior = excess(prior_n, prior_d)
     recent = excess(n, d)
     pooled = np.maximum(0, excess(prior_n + n, prior_d + d))
@@ -243,6 +245,17 @@ def _dispersion_features(data, mask):
     ))
 
 
+def _fit_dispersion(selection, usable):
+    design = np.concatenate([_dispersion_features(data, usable(data)) for data in selection])
+    labels = np.concatenate([data.y[usable(data)] for data in selection])
+    weights = _fit(design, labels)
+
+    def score(data, mask):
+        return _sigmoid(_dispersion_features(data, mask) @ weights[1:] + weights[0])
+
+    return score
+
+
 def _dispersion_review(selection, refinement, tests, usable, estimate, paired):
     """Train on earlier selection rows. Compare against the frozen pair, not v6."""
     if not paired["available"] or paired["usesIncumbent"]:
@@ -252,16 +265,10 @@ def _dispersion_review(selection, refinement, tests, usable, estimate, paired):
     def baseline(data):
         return replace(data, policy=_apply_pair(data, usable(data), estimate, cutoffs))
 
-    design = np.concatenate([_dispersion_features(data, usable(data)) for data in selection])
-    labels = np.concatenate([data.y[usable(data)] for data in selection])
-    weights = _fit(design, labels)
-
-    def score(data, mask):
-        return _sigmoid(_dispersion_features(data, mask) @ weights[1:] + weights[0])
-
+    score = _fit_dispersion(selection, usable)
     result = _paired_review([baseline(g) for g in refinement],
                             {name: baseline(g) for name, g in tests.items()}, usable, score)
-    return dict(baseline="pairedReview", fitRows=len(labels), **result)
+    return dict(baseline="pairedReview", fitRows=sum(int(usable(g).sum()) for g in selection), **result)
 
 
 def _paired_review(selection, tests, usable, estimate):
@@ -275,7 +282,7 @@ def _paired_review(selection, tests, usable, estimate):
         groups.append((data.policy[mask], y, estimate(data, mask)))
     cutoffs = _select_cutoffs(groups)
     results = {}
-    # One prespecified comparison with two error types on each of two test sets.
+    # One prespecified comparison with two error types on every test set.
     alpha = 0.05 / (2 * len(tests))
     for name, data in tests.items():
         mask = usable(data)
@@ -294,6 +301,22 @@ def _paired_review(selection, tests, usable, estimate):
                 ))
 
 
+def _fit_scaled(fit, calibration, train, tune, width):
+    weights = _fit(fit.x[train, :width], fit.y[train])
+
+    def raw(data, mask):
+        return data.x[mask, :width] @ weights[1:] + weights[0]
+
+    scaling = _fit(raw(calibration, tune)[:, None], calibration.y[tune])
+    if scaling[1] < 0:
+        return raw, None
+
+    def estimate(data, mask):
+        return _sigmoid(scaling[0] + scaling[1] * raw(data, mask))
+
+    return raw, estimate
+
+
 def _model(fit, calibration, tests, names, *, conditional=False, selection=None, refinement=None):
     """Fit only on fit rows. Use calibration for Platt scaling and the operating point."""
     def usable(data):
@@ -305,17 +328,9 @@ def _model(fit, calibration, tests, names, *, conditional=False, selection=None,
     for data, mask in ((fit, train), (calibration, tune)):
         if min(sum(data.y[mask]), sum(~data.y[mask])) < MIN_LABELS:
             return {"available": False, "reason": "insufficient_feature_coverage"}
-    weights = _fit(fit.x[train, :len(names)], fit.y[train])
-
-    def raw(data, mask):
-        return data.x[mask, :len(names)] @ weights[1:] + weights[0]
-
-    scaling = _fit(raw(calibration, tune)[:, None], calibration.y[tune])
-    if scaling[1] < 0:
+    raw, estimate = _fit_scaled(fit, calibration, train, tune, len(names))
+    if estimate is None:
         return {"available": False, "reason": "inverted_calibration"}
-
-    def estimate(data, mask):
-        return _sigmoid(scaling[0] + scaling[1] * raw(data, mask))
 
     def candidate(data, mask, probabilities, threshold):
         # Scores without adverse observations cannot create a review. Missing

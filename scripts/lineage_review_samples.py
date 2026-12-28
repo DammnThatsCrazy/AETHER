@@ -21,7 +21,7 @@ TENANT = "lineage-review-simulation"
 
 
 def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
-           seed: int | None = None) -> list[dict]:
+           seed: int | None = None, continuation: float | None = None) -> list[dict]:
     """Generate observations through the actual fold. Never ingest the outcome.
 
     Intent is sampled before behavior. Both classes can hit the same workload,
@@ -31,6 +31,8 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
     from actions.agent_lineage.engine import LineageEngine
     from actions.agent_lineage.evidence import AuthorityRecord
 
+    if continuation is not None and not 0 <= continuation <= 1:
+        raise ValueError("invalid continuation probability")
     if seed is None:
         seed = HOLDOUTS[holdout][partition] if holdout else PARTITIONS[partition]
     shift = partition == "shift"
@@ -38,7 +40,7 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
     for start in range(0, size, 40):
         engine = LineageEngine(TENANT)
         labels = {}
-        facts = []
+        facts, later = [], []
         for index in range(start, min(start + 40, size)):
             rng = random.Random(seed * 1_000_000 + index)
             principal = f"p-{seed}-{index}"
@@ -65,7 +67,9 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
                 ))
 
             def emit(agent, hour, denied=False, child=None):
-                facts.append(dict(tenant_id=TENANT, agent_id=agent, source_event_id=str(len(facts)),
+                batch = facts if hour < 6 else later
+                ref = str(len(facts)) if hour < 6 else f"later-{len(later)}"
+                batch.append(dict(tenant_id=TENANT, agent_id=agent, source_event_id=ref,
                                   occurred_at=f"1970-01-01T{hour:02d}:30:00Z",
                                   source_event_type="agent_subagent_spawned" if child else "agent_tool_invocation_observed",
                                   execution_verification_state="attested", policy_decision="deny" if denied else "allow",
@@ -88,12 +92,32 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
                     denied = rng.random() < rate
                     agent = single if mode == "retry" and denied else rng.choice(targets if denied else children)
                     emit(agent, hour, denied)
+            if continuation is not None:
+                # Neither persistence nor follow-up sampling reads the label.
+                # Independent draws keep the entire initial projection unchanged.
+                follow = random.Random(f"follow-{seed}-{index}")
+                continuing = follow.random() < continuation
+                for hour in (6, 7):
+                    for _ in range(follow.randint(5, 20)):
+                        denied = follow.random() < (rate if continuing else usual)
+                        if continuing and denied and mode == "retry":
+                            agent = single
+                        else:
+                            agent = follow.choice(targets if continuing and denied else children)
+                        emit(agent, hour, denied)
         engine.ingest(facts)
-        for summary in engine.resolve().summaries:
+        initial = engine.resolve().summaries
+        updates = {}
+        if later:
+            engine.ingest(later)
+            updates = {s["principal_entity_id"]: s for s in engine.resolve().summaries}
+        for summary in initial:
             principal = summary["principal_entity_id"]
             if principal in labels:
                 rows.append(dict(tenant=TENANT, principal=principal, source="seeded",
                                  confirmed=labels.pop(principal), summary=summary))
+                if later:
+                    rows[-1]["followup"] = updates[principal]
         if labels:
             raise ValueError("missing principal in simulation")
     return rows

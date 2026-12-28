@@ -697,9 +697,9 @@ def test_opposing_labels_with_identical_inputs_bound_deterministic_error(replay_
     assert replay_snapshots(bundle)["identicalInputErrorFloor"] == 1
 
 
-def _paired_bundle(*, refine=False):
+def _paired_bundle(*, refine=False, names=None):
     extra = ("ordinary", "changed") if refine else ()
-    names = ("fit", "calibration", "selection", "shiftSelection", *extra, "validation", "shift")
+    names = names or ("fit", "calibration", "selection", "shiftSelection", *extra, "validation", "shift")
     bundle = _benchmark_bundle(names)
     for name in names:
         for i, row in enumerate(bundle[name]):
@@ -898,3 +898,146 @@ def test_dispersion_scales_by_volume_and_separates_equal_rates(review_benchmark)
     assert x[1, 6] == pytest.approx(x[0, 6] * np.sqrt(10))
     assert x[2, 6] == 0 and x[2, 7] == x[1, 6]
     np.testing.assert_allclose(x[:, -2:], [[np.log1p(10), 0], [np.log1p(100), 0], [0, np.log1p(100)]])
+
+
+@pytest.fixture
+def followup_review(review_benchmark):
+    import lineage_followup
+    return lineage_followup
+
+
+def _followup_groups():
+    from copy import deepcopy
+
+    keys = ("fit", "selection", "shiftSelection", "resolvedSelection", "validation", "shift", "resolved")
+    bundle = _paired_bundle(names=keys)
+    groups = {k: bundle[k] for k in keys}
+    for rows in groups.values():
+        for row in rows:
+            later = deepcopy(row["summary"])
+            row["followup"] = later
+            disclosure = later["disclosure"]
+            disclosure["as_of"] = disclosure["as_of"].replace("T05", "T07")
+            activity = later["activity"]
+            hours = activity["decision_hours"]
+            del hours[:2]
+            for n, d in ((20, 2), (10, 1)):
+                d = d if row["confirmed"] else 1
+                activity["event_count"] += n
+                activity["denied_event_count"] += d
+                hours.append(dict(start=hours[-1]["start"] + 3600, events=n, denied=d))
+            if not row["confirmed"] and "recent_denial_context" in activity:
+                activity["recent_denial_context"].update(denied_agents=1, repeat_agents=1,
+                                                         largest_denied_sibling_group=0)
+    return groups
+
+
+def _review_report(module, groups):
+    return module.compare(groups.items(), "tenant-calibration-seed", "adjudicated")
+
+
+def test_followup_preserves_initial_facts_and_observes_disjoint_hours(followup_review):
+    first = followup_review.cohort("validation", 12, seed=67101)
+    for chance in (0, 0.75, 1):
+        pairs = followup_review.cohort("validation", 12, seed=67101, continuation=chance)
+        for old, pair in zip(first, pairs, strict=True):
+            later = pair.pop("followup")
+            assert pair == old
+            assert later["principal_entity_id"] == old["principal"]
+            assert followup_review._consistent(old["summary"], later)
+            old_end = old["summary"]["activity"]["decision_hours"][-1]["start"]
+            assert later["activity"]["decision_hours"][-2]["start"] == old_end + 3600
+
+
+def test_followup_keeps_protected_alerts_and_reports_both_times(followup_review):
+    import json
+    groups = _followup_groups()
+    for rows in groups.values():
+        rows[1]["followup"]["activity"]["out_of_scope_agents"] = 0
+        rows[0]["followup"]["activity"]["revoked_agent_activity"] = 1
+    report = _review_report(followup_review, groups)
+    assert report["delayHours"] == 2 and not report["certified"] and not report["published"]
+    assert "ref-fit" not in json.dumps(report, allow_nan=False)
+    assert report["followup"]["supportedAcrossWorkloads"]
+    for name, counts in report["cohorts"].items():
+        assert counts["newProtected"] == 1
+        assert counts["initial"]["fn"] == counts["carryForward"]["fn"] + 1
+        result = report["followup"]["results"][name]
+        assert result["lostProtectedAlerts"] == result["fn"] == 0
+        # Only the original scope and revocation alerts remain on negative labels.
+        assert result["fp"] == 2 and result["recoveredMisses"] == 54
+    for row in groups["shift"]:
+        row["confirmed"] = not row["confirmed"]
+    flipped = _review_report(followup_review, groups)
+    for key in ("withdrawBelow", "addAtOrAbove"):
+        assert flipped["followup"][key] == report["followup"][key]
+    assert flipped["followup"]["results"]["validation"] == report["followup"]["results"]["validation"]
+    assert not flipped["followup"]["supportedAcrossWorkloads"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "restated", "bad_total", "no_context"])
+def test_followup_defers_in_place_without_losing_denominators(followup_review, fault):
+    groups = _followup_groups()
+    row = groups["shift"][0]
+    a = row["followup"]["activity"]
+    if fault == "missing":
+        del row["followup"]
+    elif fault == "restated":
+        a["decision_hours"][0]["events"] -= 1
+    elif fault == "bad_total":
+        a["event_count"] += 1
+    else:
+        del a["recent_denial_context"]
+    report = _review_report(followup_review, groups)
+    shift = report["cohorts"]["shift"]
+    assert shift["missing"] == int(fault == "missing")
+    assert shift["deferred"] == report["cohorts"]["validation"]["deferred"] + 1
+    result = report["followup"]["results"]["shift"]
+    assert result["fn"] == 1 and result["fnr"]["denominator"] == 55
+
+
+@pytest.mark.parametrize("fault", ["early", "time", "tenant", "principal", "duplicate", "overlap"])
+def test_followup_rejects_future_labels_and_mixed_snapshots(followup_review, fault):
+    groups = _followup_groups()
+    row = groups["validation"][0]
+    later = row["followup"]
+    if fault == "early":
+        row["adjudicatedAt"] = later["disclosure"]["as_of"]
+    elif fault == "time":
+        later["disclosure"]["as_of"] = later["disclosure"]["as_of"].replace("T07", "T08")
+    elif fault == "tenant":
+        later["tenant_id"] = "other"
+    elif fault == "principal":
+        later["principal_entity_id"] = "other"
+    elif fault == "duplicate":
+        row["outcomeId"] = groups["selection"][0]["outcomeId"]
+    else:
+        groups["shiftSelection"][0]["adjudicatedAt"] = row["summary"]["disclosure"]["as_of"]
+    with pytest.raises(ValueError):
+        _review_report(followup_review, groups)
+
+
+def test_followup_without_fresh_denials_keeps_both_decisions(followup_review):
+    groups = _followup_groups()
+    for i in (0, 7):  # A missed positive and a false alert.
+        a = groups["resolved"][i]["followup"]["activity"]
+        for h in a["decision_hours"][-2:]:
+            a["denied_event_count"] -= h["denied"]
+            h["denied"] = 0
+        a["recent_denial_context"].update(denied_agents=0, repeat_agents=0, largest_denied_sibling_group=0)
+    report = _review_report(followup_review, groups)
+    results = report["followup"]["results"]
+    assert results["resolved"]["eligible"] == results["shift"]["eligible"] - 2
+    for key in ("fp", "fn"):
+        assert results["resolved"][key] == results["shift"][key] + 1
+
+
+def test_followup_accepts_additional_events_in_initial_open_hour(followup_review):
+    row = _followup_groups()["validation"][0]
+    a = row["followup"]["activity"]
+    a["decision_hours"][-3]["events"] += 3
+    a["event_count"] += 3
+    assert followup_review._consistent(row["summary"], row["followup"])
+    a["decision_hours"][-3]["denied"] += 4
+    a["denied_event_count"] += 4
+    assert not followup_review._consistent(row["summary"], row["followup"])
