@@ -69,3 +69,40 @@ export function reviewOperations(evidence) {
     restart.every(r => !simultaneous.some(s => s.pid === r.pid));
   return { certified: false, attribution, workers, received, replicas };
 }
+
+// Keep operational observations and independently labeled outcomes separate.
+// Only copy aggregate counts from the identity evaluator. Its ordinal scores
+// cannot be treated as probabilities in a Brier score.
+export function evidenceChecklist(operations, evaluation, identity) {
+  const observed = operations ? reviewOperations(operations) : {};
+  const ordinal = identity?.schema_version === 'identity-confidence-calibration-evaluation.v2' &&
+    identity.score_kind === 'identity_match_score' && count(identity.label_count);
+  const reviewed = evaluation?.source === 'adjudicated';
+  const risk = evaluation?.risk;
+  const behavior = evaluation?.behavior;
+  const open = (evidence, required) => ({ status: 'open', evidence, required });
+  return {
+    certified: false,
+    checks: {
+      identity: open({ reviewedPairs: ordinal ? identity.label_count : 0,
+        sufficientForReview: Boolean(ordinal && identity.label_count > 0 &&
+          identity.evidence_sufficient_for_policy_review === true) },
+      'Independent same/different identity decisions with adequate band and source coverage.'),
+      behavior: open({ reviewedOutcomes: reviewed ? behavior.evaluated : 0,
+        brier: reviewed ? behavior.brier : null, bins: reviewed ? behavior.bins : [] },
+      'Independent held-out behavior outcomes and probability reliability by score band.'),
+      risk: open({ source: evaluation?.source ?? null, statisticalGate: evaluation?.riskGate === true,
+        comparison: risk ?? null },
+      'Adjudicated traffic with complete windows and upper error bounds below 10% and 2%.'),
+      attribution: open({ observed: observed.attribution === true },
+        'Boolean build flag and runtime observation on the same deployed revision.'),
+      scheduling: open({ observed: observed.workers === true },
+        'Hosted queue and handler records for consecutive full and incremental hours.'),
+      delivery: open({ observed: observed.received === true },
+        'Production sender and independent destination receipt within budget.'),
+      recovery: open({ observed: observed.replicas === true },
+        'Overlapping reads on hosted replicas before and after restart with no drift or replay.'),
+    },
+    localRehearsal: operations?.environment === 'local',
+  };
+}

@@ -108,3 +108,64 @@ test('score reliability keeps identity and behavior labels separate and omits id
   assert.equal(JSON.stringify(r).includes('private-id'), false);
   assert.throws(() => evaluate({ ...bundle, identity: [{ ...row, score: 1.2 }] }));
 });
+
+function extended(previous, recent, current = {}) {
+  const row = sample(current);
+  row.asOf = 20;
+  row.windows = [...Array(15).fill(previous), ...recent].map((denied, i) => ({
+    complete: true, events: 100, ...(i === 19 ? row.windows[4] : {}),
+    start: i, end: i + 1, denied,
+  }));
+  return row;
+}
+
+test('paired decisions keep scope enforcement and expose the cost of relaxing it', () => {
+  const row = extended(4, [6, 6, 6, 6, 6]);
+  const check = compareWindows(row);
+  assert.equal(check.fiveWindow, true);
+  assert.equal(check.candidate, false);
+  assert.equal(check.windowsUsed, 20);
+  assert.equal(check.evidence.rate, 0.045);
+  const negative = extended(0, [0, 0, 0, 0, 0], { outOfScope: 1 });
+  const positive = { ...negative, confirmed: true, principal: 'second' };
+  const { risk } = evaluate({ ...bundle, risk: [negative, positive] });
+  assert.equal(risk.scopeOnly.negativeLabels, 1);
+  assert.equal(risk.scopeOnly.positiveLabels, 1);
+  assert.equal(risk.candidate.fn, 0);
+  row.windows[1].complete = false;
+  assert.equal(compareWindows(row).windowsUsed, 5);
+  assert.equal(compareWindows(row).candidate, true);
+});
+
+test('recent changes, intermittent activity and recovery override older history', () => {
+  const rising = compareWindows(extended(0, [10, 0, 10, 0, 10]));
+  assert.equal(rising.reason, 'recent_shift');
+  assert.equal(rising.candidate, true);
+  const recovery = compareWindows(extended(12, [0, 0, 0, 0, 0]));
+  assert.equal(recovery.reason, 'recent_shift');
+  assert.equal(recovery.candidate, false);
+  const sudden = compareWindows(extended(0, [0, 0, 0, 0, 9]));
+  assert.equal(sudden.reason, 'onset');
+  assert.equal(sudden.fiveWindow, false);
+  assert.equal(sudden.candidate, true);
+});
+
+test('strict risk gate requires adjudicated labels, sufficient samples and both upper bounds', () => {
+  const risk = Array.from({ length: 500 }, (_, i) => ({
+    ...extended(0, [0, 0, 0, 0, i % 2 ? 20 : 0]), principal: String(i), confirmed: Boolean(i % 2),
+  }));
+  assert.equal(evaluate({ ...bundle, risk }).riskGate, false);
+  const adjudicated = { ...bundle, source: 'adjudicated',
+    risk: risk.map(r => ({ ...r, source: 'adjudicated' })) };
+  assert.equal(evaluate(adjudicated).riskGate, false);
+  for (const row of adjudicated.risk) {
+    row.asOf *= 3600;
+    row.windows = row.windows.map(w => ({ ...w, start: w.start * 3600, end: w.end * 3600 }));
+  }
+  assert.equal(evaluate(adjudicated).riskGate, true);
+  assert.equal(evaluate({ ...adjudicated, risk: adjudicated.risk.slice(0, 100) }).riskGate, false);
+  adjudicated.risk[0].windows.shift();
+  assert.equal(evaluate(adjudicated).riskGate, false);
+  adjudicated.risk[0].confirmed = null;
+  assert.equal(evaluate(adjudicated).riskGate, false);
+});

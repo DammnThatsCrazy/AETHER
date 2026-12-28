@@ -681,3 +681,27 @@ def test_decision_hours_follow_event_time_and_preserve_lifetime_counts(mode):
     assert result["policy"]["authority_failure_basis"] == "five_closed_hours"
     assert result["signals"]["authority_failure_rate"] == 0.012
     assert result["triggered_signals"] == []
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_twenty_hour_history_expires_and_survives_restore(gap):
+    from actions.agent_lineage.checkpoint import decode, encode
+    from intelligence.risk360.fanout import assess_principal
+
+    # Hour zero is outside the horizon. The open hour must not dilute the denominator.
+    facts = [
+        _fact(f"a{i % 5}", at=f"2026-10-01T{hour:02d}:00:00Z", source_event_id=f"{hour}-{i}",
+              policy_decision="deny" if hour == 0 or (hour == 21 and i < 4) else "allow")
+        for hour in range(22) if hour != 7 or not gap for i in range(10)
+    ]
+    engine, _ = _resolved(facts[:80], *[_grant(f"a{i}") for i in range(5)])
+    engine = decode(encode(engine), LineageEngine(T))
+    engine.ingest(reversed(facts[80:]))
+    assert engine.ingest(facts) == 0
+    summary = next(row for row in engine.resolve().summaries if row["principal_entity_id"] == "human:h")
+    activity = summary["activity"]
+    assert activity["denied_event_count"] == 14
+    assert [row["denied"] for row in activity["decision_hours"]] == [0] * (5 if gap else 20) + [4]
+    result = assess_principal(summary)
+    assert result["signals"]["authority_failure_rate"] == 0
+    assert result["policy"]["authority_failure_basis"] == ("five_closed_hours" if gap else "twenty_closed_hours")

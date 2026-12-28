@@ -5,7 +5,9 @@ from dataclasses import dataclass
 
 from shared.agent_lineage import vocabulary as vocab
 
-PROJECTION_VERSION = "1.1.0"
+# Earlier checkpoints retained six buckets per agent. Mixing those partial
+# histories with new folds could undercount the older hours for a principal.
+PROJECTION_VERSION = "1.2.0"
 
 
 @dataclass(frozen=True)

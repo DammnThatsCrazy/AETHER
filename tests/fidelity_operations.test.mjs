@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reviewOperations } from '../scripts/fidelity_operations.mjs';
+import { evidenceChecklist, reviewOperations } from '../scripts/fidelity_operations.mjs';
 
 function rehearsal() {
-  const scope = { tenant: 'fixture', revision: 'fixture-build', environment: 'local', runId: 'run' };
+  const scope = { tenant: 'fixture', revision: 'fixture-build', environment: 'local', runId: 'private-run-1234' };
   const at = ms => new Date(Date.UTC(2026, 0, 1, 3) + ms).toISOString();
   const jobs = [0, 1].map(i => ({
     ...scope, type: 'agent_lineage.reconcile', scheduled: at(i * 3600000),
@@ -67,4 +67,18 @@ test('reject serial reads, process reuse, replay, drift, errors or inadequate lo
     Object.assign(e.recovery.restart[1], patch);
     assert.equal(reviewOperations(e).replicas, false);
   }
+});
+
+test('evidence is aggregate only and every certification requires independent review', () => {
+  const data = rehearsal();
+  const report = evidenceChecklist(data, null, null);
+  assert.equal(Object.keys(report.checks).length, 7);
+  for (const check of Object.values(report.checks)) assert.equal(check.status, 'open');
+  assert.equal(report.certified, false);
+  assert.equal(report.localRehearsal, true);
+  assert.equal(report.checks.recovery.evidence.observed, true);
+  assert.equal(report.checks.identity.evidence.sufficientForReview, false);
+  assert.equal(report.checks.behavior.evidence.brier, null);
+  assert.equal(report.checks.risk.evidence.statisticalGate, false);
+  assert.equal(JSON.stringify(report).includes(data.runId), false);
 });

@@ -1,6 +1,6 @@
 """Generate stable-behavior holdouts for the offline lineage shadow only.
 
-The current window uses the same random draw order as seed_corpus. Four extra
+The current window uses the same random draw order as seed_corpus. Additional
 windows keep the volume and denial propensity fixed. No production labels,
 self-reported risk levels, deployment IDs or model scores enter the detector.
 """
@@ -14,7 +14,7 @@ import sys
 TENANT = "tenant-calibration-seed"
 
 
-def cohort(seed: int) -> list[dict]:
+def cohort(seed: int, *, extended: bool = False) -> list[dict]:
     rng = random.Random(seed)
     rows = []
     for index in range(160):
@@ -38,14 +38,24 @@ def cohort(seed: int) -> list[dict]:
                        agents=1 + children, outOfScope=max(0, depth - limit) * per_level, revoked=0)
         rows.append((probability, current, confirmed))
 
+    # Draw the extra history independently so all five original windows stay paired.
+    earlier = random.Random(90200 + seed)
     cases = []
     for index, (probability, current, confirmed) in enumerate(rows):
         windows = []
         for start in range(4):
             denied = sum(rng.random() < probability for _ in range(4 * (current["agents"] - 1)))
             windows.append(dict(start=start, end=start + 1, complete=True, events=current["events"], denied=denied))
+        windows.append(current)
+        if extended:
+            older = [dict(complete=True, events=current["events"],
+                          denied=sum(earlier.random() < probability for _ in range(4 * (current["agents"] - 1))))
+                     for _ in range(15)]
+            windows = [*older, *windows]
+            for i, window in enumerate(windows):
+                window.update(start=i, end=i + 1)
         cases.append(dict(tenant=TENANT, principal=f"case-{seed}-{index}", source="seeded",
-                          asOf=5, windows=[*windows, current], confirmed=confirmed))
+                          asOf=len(windows), windows=windows, confirmed=confirmed))
     return cases
 
 
@@ -72,12 +82,19 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--reference", action="store_true", help="use original seeds 11-14 instead of 200-299")
     group.add_argument("--replicate", action="store_true", help="repeat with separate seeds 500-599")
+    group.add_argument("--third", action="store_true", help="use the third sample, seeds 800-899")
+    group.add_argument("--holdout", action="store_true", help="use separate seeds 1100-1199")
+    parser.add_argument("--extended", action="store_true", help="supply twenty contiguous closed hours")
     parser.add_argument("--verify-engine", action="store_true", help="compare each current row with LineageEngine")
     args = parser.parse_args()
     rows = []
     seeds = range(500, 600) if args.replicate else range(200, 300)
+    if args.third:
+        seeds = range(800, 900)
+    if args.holdout:
+        seeds = range(1100, 1200)
     for seed in (range(11, 15) if args.reference else seeds):
-        cases = cohort(seed)
+        cases = cohort(seed, extended=args.extended)
         if args.verify_engine:
             verify_against_engine(seed, cases)
         rows.extend(cases)
