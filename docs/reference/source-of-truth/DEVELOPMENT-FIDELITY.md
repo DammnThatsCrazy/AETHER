@@ -630,6 +630,78 @@ or selection rows prevent selecting the pair. Each selection cohort requires
 at least 50 eligible examples per class. Exclusions in either test prevent
 a claim of improvement across workloads.
 
+#### Event volume and denial spread
+
+A second offline comparison asks whether the number of attempts changes
+how much weight to give a denial rate. A 10% rate can describe one denial
+in ten attempts or ten in a hundred. The model also distinguishes failures
+concentrated on one verified agent from failures spread across multiple agents.
+It uses only the same decision-time observations as the previous comparison.
+No earlier hours are synthesized to fill gaps and no later activity enters
+the score.
+
+Run both commands to reproduce the two experiments. They generate the
+lineage snapshots locally and may take several minutes each.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample dispersion
+OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample dispersion-repeat
+```
+
+The comparison in `conditionalLogistic.dispersionReview` starts with the
+previous two-cutoff decision (`pairedReview`). The added logistic model
+uses denial counts, deviations from the 5% reference rate scaled by event
+volume, increases between disjoint periods and interactions with denial
+spread. The scaled counts are descriptive features. Correlated denials
+do not establish independent trials. Scores below 0.10 clear an eligible
+alert and scores at or above 0.31 add a review. Inside the band the
+previous decision stands. Missing features and protected alerts keep their
+original decisions. The scores have no effect on the production policy.
+
+The new fit reuses 6,292 eligible subjects from the previous cutoff selection
+cohorts. The original fit and calibration remain unchanged. Four development
+samples (24101, 24201, 36101 and 36201) select the new cutoffs using the
+weakest paired gain across all groups and classes. These include the former
+24,000-case holdout and 32,000 cases where an exploratory candidate added
+three misses under shift. None of those rows count as new test evidence.
+
+The first test uses 24,000 subjects per workload (46101 and 46201). A
+separate repeat retains the exact model and cutoffs. It uses 24,000 new
+original cases (56101) and 72,000 new shifted cases (56201, 56301 and
+56401) because the first shifted sample showed only eight fewer misses.
+Interpret the repeat on its own. The two stages have different class mixes.
+
+| Experiment | Workload | Previous FP | New FP | Previous FN | New FN |
+|---|---|---:|---:|---:|---:|
+| First test | Original | 4,459 (37.14%) | 4,419 (36.81%) | 1,878 (15.66%) | 1,829 (15.25%) |
+| First test | Shifted | 8,804 (45.69%) | 8,666 (44.98%) | 978 (20.66%) | 970 (20.49%) |
+| Repeat | Original | 4,377 (36.72%) | 4,350 (36.49%) | 1,947 (16.12%) | 1,896 (15.70%) |
+| Repeat | Shifted | 26,359 (45.71%) | 25,934 (44.97%) | 2,925 (20.41%) | 2,924 (20.40%) |
+
+The first test corrected 408 false alerts and introduced 230. It recovered
+124 misses and introduced 67.
+The repeat corrected 930 false alerts and introduced 478. It recovered
+175 misses and introduced 123.
+Neither run lost a protected alert or excluded a test subject.
+
+On the repeat, the shifted workload accounted for 425 of the 452 fewer
+false alerts. It also produced 88 recovered misses and 87 new misses.
+The net decrease of one is inconclusive (one-sided exact McNemar p = 0.50).
+The original workload's 27 fewer false alerts also fell short of the
+adjusted significance threshold (p = 0.041). The adjusted threshold is
+0.0125 per comparison within each experiment. Both reports therefore
+return `supportedAcrossWorkloads=false`. The 10% and 2% rate targets
+remain open. No fitted model is published.
+
+For adjudicated data add `refinement` to the two-cutoff input. Supply an
+array of at least two independent arrays of rows, one for each workload
+to protect. The original selection outcomes must precede every refinement
+decision, and all refinement outcomes must precede both tests. Duplicate
+outcomes, repeated principals and mixed tenants are rejected across every
+partition. If the previous cutoff pair is unavailable, the refinement is
+unavailable. If no new cutoffs improve both errors on every refinement
+group, retain the previous pair.
+
 #### Seven evidence checks
 
 Use `node scripts/lineage_shadow_report.mjs --evidence < bundle.json` to
