@@ -9,10 +9,19 @@ HOLDOUTS = {
     "replicate": {"validation": 8802, "shift": 9902},
     "confirm": {"validation": 18802, "shift": 19902},
 }
+# Independent threshold selection and fresh tests for the two-cutoff experiment.
+# Each tuple specifies the workload distribution, random seed and number of subjects.
+ROBUST = {
+    "selection": ("calibration", 23201, 3600),
+    "shiftSelection": ("shift", 23101, 4800),
+    "validation": ("validation", 24101, 12000),
+    "shift": ("shift", 24201, 12000),
+}
 TENANT = "lineage-review-simulation"
 
 
-def cohort(partition: str, size: int = 1200, *, holdout: str | None = None) -> list[dict]:
+def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
+           seed: int | None = None) -> list[dict]:
     """Generate observations through the actual fold. Never ingest the outcome.
 
     Intent is sampled before behavior. Both classes can hit the same workload,
@@ -22,7 +31,8 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None) -> l
     from actions.agent_lineage.engine import LineageEngine
     from actions.agent_lineage.evidence import AuthorityRecord
 
-    seed = HOLDOUTS[holdout][partition] if holdout else PARTITIONS[partition]
+    if seed is None:
+        seed = HOLDOUTS[holdout][partition] if holdout else PARTITIONS[partition]
     shift = partition == "shift"
     rows = []
     for start in range(0, size, 40):

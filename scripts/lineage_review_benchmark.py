@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lineage_policy_replay import _identifier, _rates, _usable, sparse_sample  # noqa: E402
-from lineage_review_samples import HOLDOUTS, PARTITIONS, TENANT, cohort  # noqa: E402
+from lineage_review_samples import HOLDOUTS, PARTITIONS, ROBUST, TENANT, cohort  # noqa: E402
 from intelligence.risk360.fanout import ELEVATED_RATE, MIN_POPULATION, assess_principal  # noqa: E402
 from intelligence.risk360.fanout_calibration import MIN_LABELS  # noqa: E402
 from shared.temporal.instant import parse_instant_strict  # noqa: E402
@@ -153,7 +154,87 @@ def _reliability(y, p):
     return dict(brier=float(np.mean((p - y) ** 2)), bins=bins)
 
 
-def _model(fit, calibration, tests, names, *, conditional=False):
+def _select_cutoffs(groups):
+    """Maximize the weakest paired gain across both errors in both workloads.
+
+    Each matrix row is a cutoff for withdrawing a denial-only decision.
+    Columns are cutoffs for adding reviews. The intervening band defers.
+    """
+    grid = np.arange(201) / 200
+    worst = np.full((len(grid), len(grid)), np.inf)
+    for policy, labels, p in groups:
+        def below(mask):
+            return np.searchsorted(np.sort(p[mask]), grid, side="left")
+
+        def above(mask):
+            return mask.sum() - below(mask)  # includes equality at the add boundary
+
+        for fixed, new in (
+            (below(policy & ~labels)[:, None], above(~policy & ~labels)[None, :]),
+            (above(~policy & labels)[None, :], below(policy & labels)[:, None]),
+        ):
+            # Signed McNemar statistic ranks candidates on selection data only.
+            gain = (fixed - new) / np.sqrt(np.maximum(1, fixed + new))
+            worst = np.minimum(worst, gain)
+    worst[np.tril_indices(len(grid), -1)] = -np.inf
+    i, j = np.unravel_index(worst.argmax(), worst.shape)
+    if worst[i, j] <= 0:
+        return None
+    return float(grid[i]), float(grid[j])
+
+
+def _paired_p(fixed, new):
+    """One-sided exact McNemar test of fewer errors on the same examples."""
+    n = fixed + new
+    if not fixed:
+        return 1.0
+    # Sum the shorter binomial tail, starting at its largest mass.
+    k = min(new, fixed - 1)
+    mass = math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+                    - n * math.log(2))
+    tail = mass
+    while k and mass:
+        mass *= k / (n - k + 1)
+        tail += mass
+        k -= 1
+    return tail if fixed > new else 1 - tail
+
+
+def _paired_review(selection, tests, usable, estimate):
+    """Freeze the cutoffs before scoring either holdout. Never change protected alerts."""
+    groups = []
+    for data in selection:
+        mask = usable(data)
+        y = data.y[mask]
+        if data.excluded or min(y.sum(), (~y).sum()) < MIN_LABELS:
+            return dict(available=False, reason="insufficient_selection_coverage")
+        groups.append((data.policy[mask], y, estimate(data, mask)))
+    cutoffs = _select_cutoffs(groups)
+    results = {}
+    # One prespecified comparison with two error types on each of two test sets.
+    alpha = 0.05 / (2 * len(tests))
+    for name, data in tests.items():
+        pred = data.policy.copy()
+        mask = usable(data)
+        if cutoffs is not None:
+            low, high = cutoffs
+            p = estimate(data, mask)
+            pred[mask] = np.where(data.policy[mask], p >= low, p >= high)
+        result = _comparison(data, pred)
+        result["eligible"] = int(mask.sum())
+        result["fpPairedP"] = _paired_p(result["correctedFalseAlerts"], result["introducedFalseAlerts"])
+        result["fnPairedP"] = _paired_p(result["recoveredMisses"], result["introducedMisses"])
+        results[name] = result
+    return dict(available=True, usesIncumbent=cutoffs is None,
+                withdrawBelow=cutoffs[0] if cutoffs else None, addAtOrAbove=cutoffs[1] if cutoffs else None,
+                selectionEligible=[len(y) for _, y, _ in groups], adjustedAlpha=alpha, results=results,
+                supportedAcrossWorkloads=all(
+                    r["noRegression"] and max(r["fpPairedP"], r["fnPairedP"]) <= alpha
+                    for r in results.values()
+                ))
+
+
+def _model(fit, calibration, tests, names, *, conditional=False, selection=None):
     """Fit only on fit rows. Use calibration for Platt scaling and the operating point."""
     def usable(data):
         valid = np.isfinite(data.x[:, :len(names)]).all(axis=1)
@@ -208,6 +289,12 @@ def _model(fit, calibration, tests, names, *, conditional=False):
         if fp <= max_fp and fn <= max_fn and score < best:
             threshold, best = i / 100, score
 
+    paired = {}
+    if selection is not None:
+        if not conditional or fit.excluded or calibration.excluded:
+            paired["pairedReview"] = dict(available=False, reason="incomplete_training")
+        else:
+            paired["pairedReview"] = _paired_review(selection, tests, usable, estimate)
     outputs = {}
     for name, data in tests.items():
         mask = usable(data)
@@ -221,7 +308,7 @@ def _model(fit, calibration, tests, names, *, conditional=False):
             item["calibration"] = _reliability(data.y[mask], probs)
         outputs[name] = item
     return dict(available=True, features=list(names), fitRows=int(train.sum()), calibrationRows=int(tune.sum()),
-                operatingThreshold=threshold, usesIncumbent=threshold is None, results=outputs)
+                operatingThreshold=threshold, usesIncumbent=threshold is None, results=outputs, **paired)
 
 
 def _comparison(data, pred):
@@ -242,15 +329,24 @@ def compare(bundle):
     if source not in ("seeded", "adjudicated"):
         raise ValueError("invalid source")
     parts, seen, outcomes = {}, set(), set()
-    previous = None
-    for name in PARTITIONS:
-        if name == "shift" and name not in bundle:
-            continue
-        data, last = _partition(bundle[name], tenant, source, seen, outcomes, previous)
-        parts[name] = data
-        if name in ("fit", "calibration"):
-            previous = last
-    fit, calibration = parts.pop("fit"), parts.pop("calibration")
+
+    def read(name, boundary):
+        return _partition(bundle[name], tenant, source, seen, outcomes, boundary)
+
+    fit, previous = read("fit", None)
+    calibration, previous = read("calibration", previous)
+    selection = None
+    if "selection" in bundle or "shiftSelection" in bundle:
+        if not {"selection", "shiftSelection", "shift"} <= bundle.keys():
+            raise ValueError("paired review requires both selection and test workloads")
+        original, end = read("selection", previous)
+        shifted, shift_end = read("shiftSelection", previous)
+        selection = (original, shifted)
+        if source == "adjudicated":
+            previous = max(end, shift_end)
+    for name in ("validation", "shift"):
+        if name in bundle or name == "validation":
+            parts[name], _ = read(name, previous)
     summaries = {}
     for name, data in parts.items():
         # Identical feature vectors with opposing labels bound what any
@@ -271,7 +367,7 @@ def compare(bundle):
                 timedLogistic=_model(fit, calibration, parts, BASE + TIMED),
                 contextualLogistic=_model(fit, calibration, parts, BASE + TIMED + EXTRA),
                 conditionalLogistic=_model(fit, calibration, parts, BASE + TIMED + EXTRA + INTERACTIONS,
-                                           conditional=True))
+                                           conditional=True, selection=selection))
 
 
 def legacy():
@@ -286,10 +382,14 @@ def legacy():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", choices=("lineage", *HOLDOUTS, "legacy"))
+    parser.add_argument("--sample", choices=("lineage", *HOLDOUTS, "legacy", "robust"))
     args = parser.parse_args()
     try:
-        if args.sample in ("lineage", *HOLDOUTS):
+        if args.sample == "robust":
+            bundle = dict(tenant=TENANT, source="seeded", fit=cohort("fit"), calibration=cohort("calibration"))
+            for name, (workload, seed, size) in ROBUST.items():
+                bundle[name] = cohort(workload, size=size, seed=seed)
+        elif args.sample in ("lineage", *HOLDOUTS):
             bundle = dict(tenant=TENANT, source="seeded")
             for name in PARTITIONS:
                 holdout = args.sample if name in HOLDOUTS.get(args.sample, {}) else None

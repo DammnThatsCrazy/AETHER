@@ -589,9 +589,9 @@ def review_benchmark(monkeypatch):
     return lineage_review_benchmark
 
 
-def _benchmark_bundle():
+def _benchmark_bundle(partitions=("fit", "calibration", "validation")):
     bundle = dict(tenant="tenant-calibration-seed", source="adjudicated")
-    for day, name in enumerate(("fit", "calibration", "validation"), 1):
+    for day, name in enumerate(partitions, 1):
         rows = _bundle([True, False] * 55, source="adjudicated")["risk"]
         for i, row in enumerate(rows):
             key = f"{name}-{i}"
@@ -695,3 +695,97 @@ def test_opposing_labels_with_identical_inputs_bound_deterministic_error(replay_
     rows = bundle["risk"]
     rows[0]["summary"]["activity"] = rows[1]["summary"]["activity"]
     assert replay_snapshots(bundle)["identicalInputErrorFloor"] == 1
+
+
+def _paired_bundle():
+    bundle = _benchmark_bundle(("fit", "calibration", "selection", "shiftSelection", "validation", "shift"))
+    for name in ("fit", "calibration", "selection", "shiftSelection", "validation", "shift"):
+        for i, row in enumerate(bundle[name]):
+            a = row["summary"]["activity"]
+            a["out_of_scope_agents"] = int(i == 1)
+            a["revoked_agent_activity"] = int(i == 3)
+            if i == 5:
+                del a["recent_denial_context"]
+            elif not row["confirmed"]:
+                # A single-agent retry triggers policy. The distributed case does not.
+                a["decision_hours"][-2]["denied"] = 4
+                a["denied_event_count"] = 5
+                a["recent_denial_context"].update(denied_agents=1, repeat_agents=1,
+                                                  largest_denied_sibling_group=0)
+    return bundle
+
+
+def test_paired_review_freezes_cutoffs_and_never_withdraws_protected_alerts(review_benchmark):
+    bundle = _paired_bundle()
+    report = review_benchmark.compare(bundle)
+    assert not report["published"] and not report["certified"]
+    paired = report["conditionalLogistic"]["pairedReview"]
+    assert paired["available"] and paired["supportedAcrossWorkloads"]
+    assert paired["selectionEligible"] == [107, 107] and paired["adjustedAlpha"] == 0.0125
+    assert 0 < paired["withdrawBelow"] <= paired["addAtOrAbove"] <= 1
+    for result in paired["results"].values():
+        assert result["eligible"] == 107
+        assert result["lostProtectedAlerts"] == result["fn"] == 0
+        assert result["fp"] == 2 and result["recoveredMisses"] == 55
+        assert result["correctedFalseAlerts"] == 52
+    for row in bundle["shift"]:
+        row["confirmed"] = not row["confirmed"]
+    after = review_benchmark.compare(bundle)["conditionalLogistic"]["pairedReview"]
+    assert after["results"]["validation"] == paired["results"]["validation"]
+    assert after["withdrawBelow"] == paired["withdrawBelow"]
+    assert after["addAtOrAbove"] == paired["addAtOrAbove"]
+    assert not after["supportedAcrossWorkloads"]
+
+
+def test_paired_review_defers_if_the_workloads_disagree(review_benchmark):
+    bundle = _paired_bundle()
+    for row in bundle["shiftSelection"]:
+        row["confirmed"] = not row["confirmed"]
+    model = review_benchmark.compare(bundle)["conditionalLogistic"]["pairedReview"]
+    assert model["usesIncumbent"] and not model["supportedAcrossWorkloads"]
+    assert model["withdrawBelow"] is model["addAtOrAbove"] is None
+    for result in model["results"].values():
+        assert result["fpPairedP"] == result["fnPairedP"] == 1
+        assert result["recoveredMisses"] == result["correctedFalseAlerts"] == 0
+
+
+@pytest.mark.parametrize("fault", ["missing_shift", "missing_selection", "prior_outcome", "late", "duplicate"])
+def test_paired_review_rejects_incomplete_or_leaking_partitions(review_benchmark, fault):
+    bundle = _paired_bundle()
+    if fault == "missing_shift":
+        del bundle["shift"]
+    elif fault == "missing_selection":
+        del bundle["selection"]
+    elif fault == "prior_outcome":
+        bundle["calibration"][0]["adjudicatedAt"] = "1970-01-03T05:30:00Z"
+    elif fault == "late":
+        bundle["shiftSelection"][0]["adjudicatedAt"] = "1970-01-05T05:30:00Z"
+    else:
+        bundle["shift"][0] = bundle["selection"][0]
+    with pytest.raises(ValueError):
+        review_benchmark.compare(bundle)
+
+
+@pytest.mark.parametrize("fixed,new,expected", [(0, 0, 1), (5, 0, 1/32), (1, 4, 31/32), (3, 2, 0.5),
+                                               (2, 2, 11/16), (4, 1, 6/32)])
+def test_exact_paired_tail(review_benchmark, fixed, new, expected):
+    assert review_benchmark._paired_p(fixed, new) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("part", ["fit", "calibration", "selection", "shiftSelection", "validation", "shift"])
+def test_paired_review_cannot_claim_improvement_with_excluded_labels(review_benchmark, part):
+    bundle = _paired_bundle()
+    bundle[part][-1]["confirmed"] = None
+    paired = review_benchmark.compare(bundle)["conditionalLogistic"]["pairedReview"]
+    if part in ("validation", "shift"):
+        assert paired["available"] and not paired["supportedAcrossWorkloads"]
+    else:
+        assert not paired["available"]
+
+
+def test_paired_review_requires_enough_eligible_cases_in_both_selection_groups(review_benchmark):
+    bundle = _paired_bundle()
+    for row in bundle["shiftSelection"][:20]:
+        row["summary"]["activity"]["revoked_agent_activity"] = 1
+    paired = review_benchmark.compare(bundle)["conditionalLogistic"]["pairedReview"]
+    assert not paired["available"] and paired["reason"] == "insufficient_selection_coverage"
