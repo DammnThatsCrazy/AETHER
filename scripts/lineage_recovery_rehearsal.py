@@ -161,6 +161,10 @@ async def replica(pipe, expected: dict) -> None:
         started = time.monotonic()
         restored = await service.reconcile(proof.TENANT)
         check(restored["mode"] == "restored" and restored["facts_applied"] == 0, "unexpected full or delta replay")
+        # Restoration can finish at different times. Only start measuring
+        # reads after both processes have independently restored the fold.
+        pipe.send(("restored", os.getpid()))
+        check(pipe.poll(TIMEOUT) and pipe.recv() == "read", "read barrier failed")
         start_at = timestamp()
         for _ in range(READS):
             check(await snapshot(proof, service) == expected["summaries"], "replica summary drift")
@@ -198,6 +202,10 @@ def wave(expected: dict) -> list[dict]:
             check(pipe.poll(TIMEOUT) and pipe.recv() == ("ready", process.pid), "replica not ready")
         for _, pipe in workers:
             pipe.send("go")
+        for process, pipe in workers:
+            check(pipe.poll(TIMEOUT) and pipe.recv() == ("restored", process.pid), "replica did not restore")
+        for _, pipe in workers:
+            pipe.send("read")
         results = []
         for process, pipe in workers:
             check(pipe.poll(TIMEOUT), "replica timeout")
