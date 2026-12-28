@@ -165,7 +165,7 @@ def test_denial_measurement(prior, latest, current, basis, rate, flagged):
     assert assessment["signals"]["authority_failure_rate"] == rate
     assert bool(assessment["triggered_signals"]) == flagged
     for signal in signals_from_assessment(summary, assessment):
-        assert signal.detector_version == "agent_lineage_fanout/4"
+        assert signal.detector_version == "agent_lineage_fanout/5"
 
 
 @pytest.mark.parametrize("fault", ["legacy", "missing", "future", "partial", "invalid", "totals", "clock", "short"])
@@ -286,8 +286,9 @@ def test_adaptive_policy_regression_on_paired_cohorts():
 
 
 @pytest.mark.parametrize("earlier,latest,current,basis,flagged", [
-    ((0, 0), (0, 0), (15, 5), "sparse_open_burst", True),
-    ((0, 0), (40, 12), (500, 0), "sparse_closed_burst", True),
+    ((0, 0), (0, 0), (15, 5), "cumulative", False),
+    ((0, 0), (40, 12), (500, 0), "cumulative", False),
+    ((0, 0), (40, 14), (500, 0), "sparse_closed_burst", True),
     ((1, 0), (5, 5), (0, 0), "sparse_closed_burst", True),
     ((1, 0), (1, 0), (10, 5), "sparse_open_burst", True),
     ((0, 0), (4, 4), (4, 4), "cumulative", False),
@@ -401,3 +402,66 @@ def test_replay_checks_both_wilson_limits_and_never_certifies(replay_snapshots):
         report = replay_snapshots(bundle)
         assert report["sufficient"] and not report["withinBounds"]
         assert report["current"]["fnr"]["wilson95"][1] > 0.02
+
+
+@pytest.mark.parametrize("phase", ["open", "closed"])
+@pytest.mark.parametrize("sample,prior,expected", [
+    ((14, 5), (1000, 0), "cumulative"),
+    ((20, 7), (1000, 0), "cumulative"),
+    ((10, 5), (1000, 0), "burst"),
+    ((100, 16), (1000, 10), "onset"),
+    ((100, 15), (1000, 0), "cumulative"),
+    ((100, 16), (1000, 11), "cumulative"),
+    ((49, 10), (1000, 0), "cumulative"),
+    ((50, 10), (1000, 0), "onset"),
+    ((100, 16), (49, 0), "cumulative"),
+    ((100, 16), (50, 0), "onset"),
+])
+def test_sparse_onset_requires_quiet_preceding_events(phase, sample, prior, expected):
+    # Later allows cannot make the closed hour's preceding history quiet or sufficient.
+    latest, current = ((0, 0), sample) if phase == "open" else (sample, (1000, 0))
+    summary = _hourly_summary([(0, 0)] * 4 + [latest], current)
+    activity = summary["activity"]
+    activity["event_count"] += prior[0]
+    activity["denied_event_count"] += prior[1]
+    result = assess_principal(summary)
+    basis = f"sparse_{phase}_{expected}" if expected != "cumulative" else expected
+    assert result["policy"]["authority_failure_basis"] == basis
+    if expected == "cumulative":
+        rate = activity["denied_event_count"] / activity["event_count"]
+    else:
+        rate = sample[1] / sample[0]
+    assert result["signals"]["authority_failure_rate"] == round(rate, 6)
+    assert bool(result["triggered_signals"]) == (rate >= 0.05)
+
+
+def test_policy_replay_diagnoses_overlapping_alerts_and_absent_evidence(replay_snapshots):
+    bundle = _bundle([False, True, True, None])
+    rows = bundle["risk"]
+    rows[0]["summary"]["activity"].update(out_of_scope_agents=1, revoked_agent_activity=1)
+    for i in (1, 2, 3):
+        rows[i]["summary"]["activity"].update(decision_hours=None, denied_event_count=int(i == 2))
+    result = replay_snapshots(bundle)
+    assert result["current"]["fp"] == result["falsePositivesWithScopeOrRevocation"] == 1
+    assert result["soleFalsePositiveTriggers"] == {}
+    assert result["current"]["fn"] == 2
+    assert result["falseNegativesWithoutAdverseCounts"] == 1
+    assert result["excluded"] == 1
+
+
+@pytest.mark.parametrize("mode,fp,fn,corrected", [
+    ("idle-validation", 814, 853, 325),
+    ("low-validation", 784, 865, 31),
+])
+def test_policy_replay_sparse_validation(mode, fp, fn, corrected):
+    import json
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    script = Path(__file__).resolve().parents[4] / "scripts" / "lineage_policy_replay.py"
+    report = json.loads(subprocess.check_output([sys.executable, str(script), "--sample", mode]))
+    assert report["total"] == 16000 and report["excluded"] == 0
+    assert (report["baseline"]["fp"], report["baseline"]["fn"]) == (fp, fn)
+    assert report["changes"] == dict(correctedFn=corrected, introducedFn=0, correctedFp=0, introducedFp=0)
+    assert report["noRegression"] and not report["withinBounds"] and not report["certified"]

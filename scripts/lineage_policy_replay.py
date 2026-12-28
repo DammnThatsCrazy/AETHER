@@ -61,7 +61,7 @@ def replay(bundle: dict) -> dict:
         raise ValueError("expected training identifiers")
     seen = {_identifier(key) for key in bundle["trainingIds"]}
     previous, current, changes, bases, sole = (Counter() for _ in range(5))
-    excluded = 0
+    excluded = no_adverse_counts = scope_or_revoked = 0
     for row in rows:
         principal = _identifier(row["principal"])
         snapshot = row["summary"]
@@ -77,8 +77,15 @@ def replay(bundle: dict) -> dict:
         triggers = assessment["triggered_signals"]
         after = bool(triggers)
         bases[assessment["policy"]["authority_failure_basis"]] += 1
-        if not label and len(triggers) == 1:
-            sole[triggers[0]] += 1
+        if not label and after:
+            if len(triggers) == 1:
+                sole[triggers[0]] += 1
+            # Count overlapping scope and revocation triggers only once.
+            scope_or_revoked += bool({"out_of_scope_execution_rate", "revoked_agent_activity"}.intersection(triggers))
+        if label and not after:
+            activity = snapshot["activity"]
+            no_adverse_counts += (activity["denied_event_count"] == activity["out_of_scope_agents"]
+                                  == activity["revoked_agent_activity"] == 0)
         for counts, predicted in ((previous, before), (current, after)):
             counts[("t" if predicted == label else "f") + ("p" if predicted else "n")] += 1
         if before != after:
@@ -91,16 +98,23 @@ def replay(bundle: dict) -> dict:
     return dict(detector=DETECTOR_VERSION, source=source, total=len(rows), excluded=excluded,
                 baseline=_rates(previous), current=metrics, byBasis=dict(bases), soleFalsePositiveTriggers=dict(sole),
                 changes={k: changes[k] for k in ("correctedFn", "introducedFn", "correctedFp", "introducedFp")},
-                noRegression=no_regression,
+                falseNegativesWithoutAdverseCounts=no_adverse_counts,
+                falsePositivesWithScopeOrRevocation=scope_or_revoked, noRegression=no_regression,
                 sufficient=sufficient, withinBounds=within and not excluded and source == "adjudicated",
                 certified=False)
+
+
+SAMPLE_SEEDS = {
+    "idle": 1300, "low": 1500, "idle-holdout": 1700, "low-holdout": 1900,
+    "idle-validation": 2100, "low-validation": 2300,
+}
 
 
 def sparse_sample(mode: str) -> dict:
     """Synthetic restarts after 1,000 allows. Compare with the prior cumulative fallback."""
     from lineage_shadow_samples import TENANT, cohort
 
-    start = {"idle": 1300, "low": 1500, "idle-holdout": 1700, "low-holdout": 1900}[mode]
+    start = SAMPLE_SEEDS[mode]
     rng = random.Random(7200 + start)
     rows = []
     for seed in range(start, start + 100):
@@ -112,7 +126,8 @@ def sparse_sample(mode: str) -> dict:
             if mode.startswith("low"):
                 # Resample a short run from the observed synthetic denial fraction.
                 draws = rng.randint(5, 35)
-                d = sum(rng.random() < d / n for _ in range(draws))
+                probability = d / n
+                d = sum(rng.random() < probability for _ in range(draws))
                 n = draws
                 buckets[:active] = [(2, 0)] * active
             buckets[active] = (n, d)
@@ -133,7 +148,7 @@ def sparse_sample(mode: str) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", choices=("idle", "low", "idle-holdout", "low-holdout"))
+    parser.add_argument("--sample", choices=tuple(SAMPLE_SEEDS))
     args = parser.parse_args()
     try:
         bundle = sparse_sample(args.sample) if args.sample else json.load(sys.stdin)

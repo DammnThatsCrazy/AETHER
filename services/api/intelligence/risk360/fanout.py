@@ -26,7 +26,7 @@ from .contracts import RiskSignal
 from .signals import _evidence_id, _signal_id
 
 SOURCE = "agent_lineage_fanout"
-DETECTOR_VERSION = "agent_lineage_fanout/4"
+DETECTOR_VERSION = "agent_lineage_fanout/5"
 
 #: Reported on every assessment. Thresholds have never been fit to adjudicated
 #: outcomes, so nothing here may be read as a calibrated probability.
@@ -40,7 +40,9 @@ ONSET_RATE = 0.10
 QUIET_RATE = 0.01
 POLICY = {
     "closed_hours": SHORT_HOURS, "extended_hours": LONG_HOURS, "shift_sigma": SHIFT_SIGMA,
-    "min_events": MIN_EVENTS, "burst_rate": BURST_RATE, "sparse_burst_basis": "wilson95_lower",
+    "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
+    "sparse_burst_basis": "wilson_lower", "sparse_burst_z": SHIFT_SIGMA,
+    "sparse_onset_basis": "wilson95_lower",
     "onset_rate": ONSET_RATE, "quiet_rate": QUIET_RATE, "min_onset_denials": MIN_ONSET_DENIALS,
     "version": DETECTOR_VERSION, "calibrated": False, "elevated_rate": 0.05, "min_population": 5,
 }
@@ -161,16 +163,25 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
     volume, failures, older_n, older_d = totals
     current, latest = hours[-1], hours[-2]
 
-    # An idle hour or too few events rules out pooling. A burst can
-    # stand on its own, but needs five denials even in the closed hour.
+    # Explicit idle hours and low volume rule out pooling. Walk backwards
+    # so a closed hour is never compared with events that happened later.
     if volume < MIN_EVENTS or any(row["events"] == 0 for row in hours[:-1]):
         from shared.measurement.uncertainty import wilson_interval
 
-        # Use the lower bound as a conservative guard on short retry runs.
+        prior_n, prior_d = events, denied
         for row, phase in ((current, "open"), (latest, "closed")):
             n, d = row["events"], row["denied"]
-            if d >= MIN_ONSET_DENIALS and wilson_interval(d, n)[0] >= BURST_RATE:
+            prior_n -= n
+            prior_d -= d
+            if d < MIN_ONSET_DENIALS:
+                continue
+            # Require stronger evidence for a standalone burst. A sustained
+            # increase can also qualify against a populated, quiet history.
+            if wilson_interval(d, n, z=SHIFT_SIGMA)[0] >= BURST_RATE:
                 return _rate(d, n), f"sparse_{phase}_burst"
+            if (n >= MIN_EVENTS and prior_n >= MIN_EVENTS and prior_d / prior_n <= QUIET_RATE
+                    and wilson_interval(d, n)[0] >= ONSET_RATE):
+                return _rate(d, n), f"sparse_{phase}_onset"
         return fallback
 
     # Keep a sudden increase after quiet history visible. For an hour still

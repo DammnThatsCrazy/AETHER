@@ -54,7 +54,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:283e36f2f0228101f91fd559fa6c30bbcc3560794064022446dd2b6d3a8ff1af"
+  "services/api/intelligence/risk360/": "sha256:cd30d43940cb619504ac7514ffd19935cb72c306b5a5ee6f356fcdd4f8061302"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
@@ -881,14 +881,17 @@ fact and the binding. It says delivery to that address failed permanently,
 never why; soft bounces and SDK-asserted recipients produce nothing.
 Communications360 `risk_flags` reads it.
 
-Risk360 `agent_lineage_fanout/4` uses verified principal links. It pools
+Risk360 `agent_lineage_fanout/5` uses verified principal links. It pools
 20 populated hours for stable behavior. A shift of more than three pooled
 standard errors returns the comparison to the most recent five hours. Rate
 triggers require at least five agents. Activity observed after revocation
 can trigger at any fleet size. The assessment identifies the time basis
 for denials. After idle hours or low volume, a burst requires five denials
-in the open or latest closed hour and a 95% Wilson lower bound of at least
-15%. Malformed history still falls back to lifetime counts.
+in the open or latest closed hour and a Wilson lower bound of at least
+15% with z = 3. An onset requires five denials, a 95% Wilson lower bound
+of at least 10% and at least 50 events on each side. The historical rate
+must be at most 1%. Later events cannot qualify earlier hours.
+Malformed history still falls back to lifetime counts.
 Synthetic replay measures errors on the generated cohorts
 only and supplies no tenant calibration.
 

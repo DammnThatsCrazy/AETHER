@@ -239,7 +239,7 @@ Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3
 
 ### Risk360 fan-out and the five-window comparison
 
-The `agent_lineage_fanout/4` rule keeps lifetime counters and uses
+The `agent_lineage_fanout/5` rule keeps lifetime counters and uses
 deduplicated event times from verified links. The newest tenant evidence
 anchors the open UTC hour. Pool denials and total events across the five
 preceding hours, weighting each event equally. Each hour must have activity
@@ -251,16 +251,23 @@ period cannot erase lifetime denials from automatic benign labels.
 
 The six-hour projection can retain explicit zero-event hours when there
 are recent denials. If any closed hour was idle or the last five have
-fewer than 50 total events, skip pooling. Use the open or latest closed
-hour only if it contains at least five denials and the lower endpoint of
-the 95% Wilson interval for that hour is at least 15%. Report the observed
-rate as `sparse_open_burst` or `sparse_closed_burst`. Otherwise use the
-lifetime rate. This guard reduces sensitivity to short retry runs.
-Correlated retries can still trigger it.
+fewer than 50 total events, skip pooling. Evaluate the open hour first,
+then the latest closed hour. Each needs at least five denials.
+
+- A standalone burst requires a Wilson lower bound of at least 15% with
+  z = 3. The basis is `sparse_open_burst` or `sparse_closed_burst`.
+- A sustained increase requires 50 events in the evaluated hour, a 95%
+  Wilson lower bound of at least 10% and at least 50 earlier events with
+  at most 1% denials. Subtract the evaluated hour and all later events
+  from lifetime counts to obtain that history. The basis is
+  `sparse_open_onset` or `sparse_closed_onset`.
+
+Report the observed rate of a qualifying hour. Otherwise use lifetime
+counts. These guards cannot establish independence of correlated retries.
 
 The rate rules still require five agents and use a 5% threshold. Verified
 activity after revocation triggers at any population. Out-of-scope execution
-keeps its own trigger. A denial burst of at least 15% in the latest closed
+keeps its own trigger. With enough evidence to pool, a denial burst of at least 15% in the latest closed
 hour or in the open hour bypasses pooling. An increase to at least 10% after
 a prior rate at or below 1% also bypasses pooling if each side has at least
 50 events. The open hour needs at least five denials to escalate and cannot
@@ -373,7 +380,9 @@ omitted sparse counts require rebuilding from timed facts to test bursts.
 
 The command calls the backend detector. It reports paired changes, rate
 denominators, 95% Wilson intervals, selected measurement bases and sole
-triggers for false positives. Check both `noRegression` and `withinBounds`.
+triggers for false positives. It counts false positives with a scope or
+revocation trigger once even when both fire. It also counts missed positive
+labels with zero denials, out-of-scope agents and revoked activity. Check both `noRegression` and `withinBounds`.
 The latter requires adjudicated input, no exclusions, at least 50 labels per
 class and upper bounds below 10% FPR and 2% FNR. Neither field verifies
 provenance. Synthetic results cannot close external certification.
@@ -385,19 +394,31 @@ or open hour. The idle scenario reuses the seeded counts. Low volume draws
 5–35 events from that observation's denial fraction after two allows per
 preceding hour. The baseline uses the prior cumulative fallback.
 
-| Sample | Seeds | Previous FP | Current FP | Previous FN | Current FN |
-|---|---|---:|---:|---:|---:|
-| `idle` | 1300–1399 | 768 | 768 | 884 | 718 |
-| `low` | 1500–1599 | 839 | 840 | 900 | 824 |
-| `idle-holdout` | 1700–1799 | 796 | 796 | 848 | 682 |
-| `low-holdout` | 1900–1999 | 752 | 753 | 879 | 802 |
+| Sample | Seeds | Prior FP | Current FP | Prior FN | Current FN | Misses with no adverse counts |
+|---|---|---:|---:|---:|---:|---:|
+| `idle` | 1300–1399 | 768 | 768 | 884 | 542 | 36 |
+| `low` | 1500–1599 | 839 | 839 | 900 | 877 | 198 |
+| `idle-holdout` | 1700–1799 | 796 | 796 | 848 | 527 | 36 |
+| `low-holdout` | 1900–1999 | 752 | 752 | 879 | 848 | 176 |
+| `idle-validation` | 2100–2199 | 814 | 814 | 853 | 528 | 32 |
+| `low-validation` | 2300–2399 | 784 | 784 | 865 | 834 | 202 |
 
-On the first low-volume sample a raw 15% burst rule added 26 false
-positives and caught 215 misses. The Wilson guard reduced those changes
-to one extra false positive and 76 fewer misses. On the two separate
-holdouts combined, it caught 243 misses and added one false positive.
-The stable 1100–1199 comparison was unchanged. These deliberately sparse
-scenarios still exceed the false-negative target.
+The first four samples informed the revision. The previous draft raised
+an extra false alert on 5 denials in 14 events and another on 7 in 20.
+The stronger burst guard keeps both on the cumulative fallback.
+
+On the last two samples, which were reserved for validation, version 5
+caught 356 misses against version 3 with no added false positives. The
+false-negative rate fell from 10.74% to 8.51%. All 1,598 false positives
+(9.99%) included a scope trigger. Compared with draft version 4, version
+5 caught 160 more idle cases, missed 51 more low-volume cases and removed
+one false alert. The stable 1100–1199 sample was unchanged.
+
+Of 834 low-volume misses, 202 had none of the three adverse counts. Even
+flagging every positive with a nonzero adverse count would leave 2.53%
+of positives missed in that sample. Reaching the 2% goal needs additional
+evidence or review of the labels. These stress tests do not measure live
+traffic or certify the detector.
 
 #### Seven evidence checks
 
