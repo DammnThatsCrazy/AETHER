@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:38ea731538e083b9aa327c05ad95a7f3118f52fc4f990d43c60f947ed2c15f72"
+  "services/api/actions/": "sha256:3891ecd856b24c56771b6e6373ea92b6572e4fd71d1ca33b2ee249c88ace8ebb"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -53,7 +53,7 @@ source_hashes:
   "services/api/graph/": "sha256:51cbac86b988a0f4351b0e4190290b9c2ea8d037b06f9245aa793d2236765742"
   "services/api/identity/": "sha256:59203ac68800927d0f202efbde970f4276fc0c4c6c96f7daec7e56c69b00d0e0"
   "services/api/ingestion/": "sha256:b041608f3b7bd3db0ae890e68f84726b219e71adcdfb5df3f68468f1c3e14a4c"
-  "services/api/intelligence/": "sha256:ab34f7d3e053eee5c6c8cee33403c56235a5be22bb8211078c9a4af6733d7216"
+  "services/api/intelligence/": "sha256:c1a2a1eeb5dfdf7783a5334e87a5acbcf16ad001884e1a56ed1f7fbf216cf983"
   "services/api/journeys/": "sha256:4cb93d6dbd08ecfdf7eb59ca975e875be5a44a0e5373cfbfc36f5bb1a4234e61"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
@@ -5682,7 +5682,7 @@ All routes need `agent:manage` and the deployment registry flag. Tenant scope co
 - `GET /v1/agent-lineage/principals/{id}/agents` — lineage rows. Filters: `relationship`, `attribution_class`, `active_state`, `lineage_status`, `risk`, `cluster_id`, `deployment_id`, `operator_entity_id`, `authority_status`, `min_depth`, `max_depth`. An unknown filter value is a 400.
 - `GET /v1/agent-lineage/principals/{id}/clusters` — derived groupings, largest first, each stating its `bases`. `implies_common_control` is true only for an all-verified, non-weak grouping.
 - `GET /v1/agent-lineage/principals/{id}/tree` — one delegation level, each branch collapsed to its descendant count; `parent` expands a branch.
-- `GET /v1/agent-lineage/principals/{id}/risk` — Risk360 fan-out assessment. Scale is reported as context and cannot raise the level on its own; `triggered_signals` lists the behavioral evidence. In `agent_lineage_fanout/3`, `policy.authority_failure_basis` distinguishes `twenty_closed_hours`, `five_closed_hours`, a significant change measured over five hours (`recent_shift`), a burst or onset in the open or latest closed hour, a cumulative fallback and unavailable evidence. A complete `activity.decision_hours` array includes the open hour and has either six or 21 entries.
+- `GET /v1/agent-lineage/principals/{id}/risk` — Risk360 fan-out assessment. Scale is reported as context and cannot raise the level on its own; `triggered_signals` lists the behavioral evidence. In `agent_lineage_fanout/4`, `policy.authority_failure_basis` distinguishes `twenty_closed_hours`, `five_closed_hours`, a significant change measured over five hours (`recent_shift`), a burst or onset in the open or latest closed hour, a cumulative fallback and unavailable evidence. A complete `activity.decision_hours` array includes the open hour and has either six or 21 entries. Six entries may include zero counts for idle hours. With idle hours or fewer than 50 recent closed events, the basis can be `sparse_open_burst` or `sparse_closed_burst` when at least five denials in that hour give a 95% Wilson lower bound of at least 15%.
 - `GET /v1/agent-lineage/principals/{id}/restatements` — what corrections changed.
 - `POST /v1/agent-lineage/principals/{id}/export` — also needs `export` or `admin`. Enqueues the extraction as a job; `GET /v1/agent-lineage/exports/{job_id}` reports it. Each part holds at most 50,000 rows of evidence fields. A part with `rows_remaining: 1` continues with `after` set to its last agent id.
 - `GET /v1/agent-lineage/agents/{id}` — Agent360 lineage block: hierarchy, principals, ancestors, counts, effects, outcomes, evidence, and the agent's run count with its five most recent runs. `/counts`, `/descendants` (cursor) and `/ancestors` read parts of it. A sub-agent under a validated deployment has a scoped id such as `orch/worker-7`; the id is a path parameter, so it may contain `/`.

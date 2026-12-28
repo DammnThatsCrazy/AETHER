@@ -1478,6 +1478,9 @@ class LineageEngine:
         # Keep the existing six-bucket payload for shorter or gapped histories.
         if not all(row[0] for row in hourly[:-1]):
             hourly = hourly[-6:]
+        # Preserve recent denials across idle hours without expanding every
+        # idle principal's summary. Only Risk360 decides what counts as a burst.
+        include_hours = all(row[0] for row in hourly[:-1]) or any(row[1] for row in hourly[-2:])
         ordered_buckets = sorted(timeline.items())[-1440:]
         return {
             "agent_count": len(nodes),
@@ -1486,7 +1489,7 @@ class LineageEngine:
             "decision_hours": [
                 {"start": (anchor + index - len(hourly) + 1) * 3600, "events": volume, "denied": failures}
                 for index, (volume, failures) in enumerate(hourly)
-            ] if timed and anchor is not None and all(row[0] for row in hourly[:-1]) else None,
+            ] if timed and anchor is not None and include_hours else None,
             "high_risk_event_count": high_risk,
             "ephemeral_agents": ephemeral,
             "terminated_agents": terminated,

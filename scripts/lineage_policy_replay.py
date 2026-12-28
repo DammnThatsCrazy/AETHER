@@ -1,0 +1,142 @@
+"""Compare saved behavioral alerts with Risk360 on the same pseudonymous snapshots."""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
+
+from intelligence.risk360.fanout import DETECTOR_VERSION, assess_principal, validated_hour_totals  # noqa: E402
+from intelligence.risk360.fanout_calibration import MIN_LABELS  # noqa: E402
+from shared.measurement.uncertainty import wilson_interval  # noqa: E402
+from shared.temporal.instant import parse_instant_strict  # noqa: E402
+
+
+def _rates(counts: Counter) -> dict:
+    result = {key: counts[key] for key in ("tp", "tn", "fp", "fn")}
+    for name, error, correct in (("fpr", "fp", "tn"), ("fnr", "fn", "tp")):
+        n = counts[error] + counts[correct]
+        result[name] = dict(denominator=n, rate=counts[error] / n if n else None,
+                            wilson95=wilson_interval(counts[error], n) if n else None)
+    return result
+
+
+def _usable(snapshot: dict) -> bool:
+    activity = snapshot["activity"]
+    disclosure = snapshot["disclosure"]
+    if disclosure.get("completeness") != "complete" or disclosure.get("truncated") is not False:
+        return False
+    try:
+        parse_instant_strict(disclosure.get("as_of"))
+    except (ValueError, TypeError, OverflowError):
+        return False
+    keys = ("agent_count", "out_of_scope_agents", "revoked_agent_activity", "event_count", "denied_event_count")
+    if any(type(activity.get(k)) is not int or activity[k] < 0 for k in keys):
+        return False
+    agents, events, denied = activity["agent_count"], activity["event_count"], activity["denied_event_count"]
+    if (not agents or activity["out_of_scope_agents"] > agents or activity["revoked_agent_activity"] > agents
+            or not events or denied > events):
+        return False
+    hours = activity.get("decision_hours")
+    return hours is None or validated_hour_totals(hours, disclosure, events, denied) is not None
+
+
+def _identifier(value: str) -> str:
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValueError("invalid identifier")
+    return value
+
+
+def replay(bundle: dict) -> dict:
+    tenant = _identifier(bundle["tenant"])
+    source = bundle["source"]
+    rows = bundle["risk"]
+    if source not in ("seeded", "adjudicated") or not isinstance(rows, list) or not rows:
+        raise ValueError("expected one labeled cohort")
+    if not isinstance(bundle["trainingIds"], list):
+        raise ValueError("expected training identifiers")
+    seen = {_identifier(key) for key in bundle["trainingIds"]}
+    previous, current, changes, bases, sole = (Counter() for _ in range(5))
+    excluded = 0
+    for row in rows:
+        principal = _identifier(row["principal"])
+        snapshot = row["summary"]
+        if (principal in seen or row["source"] != source or row["tenant"] != tenant
+                or snapshot["principal_entity_id"] != principal or snapshot["tenant_id"] != tenant):
+            raise ValueError("cohort mismatch, overlap or duplicate")
+        seen.add(principal)
+        label, before = row.get("confirmed"), row.get("baselineTriggered")
+        if type(label) is not bool or type(before) is not bool or not _usable(snapshot):
+            excluded += 1
+            continue
+        assessment = assess_principal(snapshot)
+        triggers = assessment["triggered_signals"]
+        after = bool(triggers)
+        bases[assessment["policy"]["authority_failure_basis"]] += 1
+        if not label and len(triggers) == 1:
+            sole[triggers[0]] += 1
+        for counts, predicted in ((previous, before), (current, after)):
+            counts[("t" if predicted == label else "f") + ("p" if predicted else "n")] += 1
+        if before != after:
+            changes[("corrected" if after == label else "introduced") + ("Fn" if label else "Fp")] += 1
+
+    metrics = _rates(current)
+    sufficient = all(metrics[k]["denominator"] >= MIN_LABELS for k in ("fpr", "fnr"))
+    within = sufficient and metrics["fpr"]["wilson95"][1] < 0.10 and metrics["fnr"]["wilson95"][1] < 0.02
+    no_regression = sufficient and not excluded and all(current[k] <= previous[k] for k in ("fp", "fn"))
+    return dict(detector=DETECTOR_VERSION, source=source, total=len(rows), excluded=excluded,
+                baseline=_rates(previous), current=metrics, byBasis=dict(bases), soleFalsePositiveTriggers=dict(sole),
+                changes={k: changes[k] for k in ("correctedFn", "introducedFn", "correctedFp", "introducedFp")},
+                noRegression=no_regression,
+                sufficient=sufficient, withinBounds=within and not excluded and source == "adjudicated",
+                certified=False)
+
+
+def sparse_sample(mode: str) -> dict:
+    """Synthetic restarts after 1,000 allows. Compare with the prior cumulative fallback."""
+    from lineage_shadow_samples import TENANT, cohort
+
+    start = {"idle": 1300, "low": 1500, "idle-holdout": 1700, "low-holdout": 1900}[mode]
+    rng = random.Random(7200 + start)
+    rows = []
+    for seed in range(start, start + 100):
+        for case in cohort(seed):
+            latest = case["windows"][-1]
+            active = rng.choice((4, 5))
+            n, d = latest["events"], latest["denied"]
+            buckets = [(0, 0)] * 6
+            if mode.startswith("low"):
+                # Resample a short run from the observed synthetic denial fraction.
+                draws = rng.randint(5, 35)
+                d = sum(rng.random() < d / n for _ in range(draws))
+                n = draws
+                buckets[:active] = [(2, 0)] * active
+            buckets[active] = (n, d)
+            activity = dict(agent_count=latest["agents"], out_of_scope_agents=latest["outOfScope"],
+                            revoked_agent_activity=0, event_count=1000 + sum(x for x, _ in buckets),
+                            denied_event_count=d)
+            summary = dict(tenant_id=TENANT, principal_entity_id=case["principal"], activity=activity,
+                           disclosure=dict(as_of="1970-01-01T05:30:00Z", completeness="complete", truncated=False))
+            baseline = bool(assess_principal(summary)["triggered_signals"])
+            if d or all(x for x, _ in buckets[:-1]):
+                activity["decision_hours"] = [
+                    dict(start=i * 3600, events=x, denied=y) for i, (x, y) in enumerate(buckets)
+                ]
+            rows.append(dict(tenant=TENANT, source="seeded", principal=case["principal"], summary=summary,
+                             confirmed=case["confirmed"], baselineTriggered=baseline))
+    return dict(tenant=TENANT, source="seeded", trainingIds=[], risk=rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sample", choices=("idle", "low", "idle-holdout", "low-holdout"))
+    args = parser.parse_args()
+    try:
+        bundle = sparse_sample(args.sample) if args.sample else json.load(sys.stdin)
+        print(json.dumps(replay(bundle), sort_keys=True, allow_nan=False))
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        sys.exit("Invalid replay bundle. Check the cohort, identifiers and snapshot format.")

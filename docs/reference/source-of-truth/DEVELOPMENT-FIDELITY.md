@@ -239,7 +239,7 @@ Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3
 
 ### Risk360 fan-out and the five-window comparison
 
-The `agent_lineage_fanout/3` rule keeps lifetime counters and uses
+The `agent_lineage_fanout/4` rule keeps lifetime counters and uses
 deduplicated event times from verified links. The newest tenant evidence
 anchors the open UTC hour. Pool denials and total events across the five
 preceding hours, weighting each event equally. Each hour must have activity
@@ -248,6 +248,15 @@ missing hours, untimed events and legacy checkpoints without hourly counts
 retain the cumulative measurement. Rebuild from timed facts to backfill old
 checkpoints. The assessment reports the selected basis. A quiet recent
 period cannot erase lifetime denials from automatic benign labels.
+
+The six-hour projection can retain explicit zero-event hours when there
+are recent denials. If any closed hour was idle or the last five have
+fewer than 50 total events, skip pooling. Use the open or latest closed
+hour only if it contains at least five denials and the lower endpoint of
+the 95% Wilson interval for that hour is at least 15%. Report the observed
+rate as `sparse_open_burst` or `sparse_closed_burst`. Otherwise use the
+lifetime rate. This guard reduces sensitivity to short retry runs.
+Correlated retries can still trigger it.
 
 The rate rules still require five agents and use a 5% threshold. Verified
 activity after revocation triggers at any population. Out-of-scope execution
@@ -347,6 +356,48 @@ arrays take a probability `score` and report separate Brier scores and
 observed rates by confidence band. Missing labels are excluded. The tool
 cannot establish label independence or verify the supplied training split.
 Only aggregate statistics are emitted. It grants no certification.
+
+#### Replay of saved Risk360 decisions
+
+Run `python scripts/lineage_policy_replay.py < snapshots.json` to compare
+behavioral alerts on matched snapshots. Use the same tenant, source,
+training IDs, risk row identities and labels described above. Replace
+`windows` and `asOf` with the saved principal `summary` and a boolean
+`baselineTriggered` indicating whether the earlier assessment had any
+triggered signals at that instant. The summary needs matching `tenant_id`
+and `principal_entity_id`, complete untruncated disclosure with `as_of`,
+and activity counts for agents, out-of-scope agents, revoked activity,
+events and denials. Supply the original `decision_hours` when available.
+A missing array exercises the cumulative fallback. Historical exports that
+omitted sparse counts require rebuilding from timed facts to test bursts.
+
+The command calls the backend detector. It reports paired changes, rate
+denominators, 95% Wilson intervals, selected measurement bases and sole
+triggers for false positives. Check both `noRegression` and `withinBounds`.
+The latter requires adjudicated input, no exclusions, at least 50 labels per
+class and upper bounds below 10% FPR and 2% FNR. Neither field verifies
+provenance. Synthetic results cannot close external certification.
+
+For reproducible stress tests, append `--sample` and a sample name below
+instead of supplying stdin. Each sample contains 8,000 positives and 8,000
+negatives. A thousand allowed events precede a restart in the latest closed
+or open hour. The idle scenario reuses the seeded counts. Low volume draws
+5–35 events from that observation's denial fraction after two allows per
+preceding hour. The baseline uses the prior cumulative fallback.
+
+| Sample | Seeds | Previous FP | Current FP | Previous FN | Current FN |
+|---|---|---:|---:|---:|---:|
+| `idle` | 1300–1399 | 768 | 768 | 884 | 718 |
+| `low` | 1500–1599 | 839 | 840 | 900 | 824 |
+| `idle-holdout` | 1700–1799 | 796 | 796 | 848 | 682 |
+| `low-holdout` | 1900–1999 | 752 | 753 | 879 | 802 |
+
+On the first low-volume sample a raw 15% burst rule added 26 false
+positives and caught 215 misses. The Wilson guard reduced those changes
+to one extra false positive and 76 fewer misses. On the two separate
+holdouts combined, it caught 243 misses and added one false positive.
+The stable 1100–1199 comparison was unchanged. These deliberately sparse
+scenarios still exceed the false-negative target.
 
 #### Seven evidence checks
 

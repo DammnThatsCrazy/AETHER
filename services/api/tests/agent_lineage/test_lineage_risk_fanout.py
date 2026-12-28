@@ -165,7 +165,7 @@ def test_denial_measurement(prior, latest, current, basis, rate, flagged):
     assert assessment["signals"]["authority_failure_rate"] == rate
     assert bool(assessment["triggered_signals"]) == flagged
     for signal in signals_from_assessment(summary, assessment):
-        assert signal.detector_version == "agent_lineage_fanout/3"
+        assert signal.detector_version == "agent_lineage_fanout/4"
 
 
 @pytest.mark.parametrize("fault", ["legacy", "missing", "future", "partial", "invalid", "totals", "clock", "short"])
@@ -283,3 +283,121 @@ def test_adaptive_policy_regression_on_paired_cohorts():
     # Synthetic no-regression limits. External targets are gated separately.
     assert total_fp < 3554 and total_fn <= 459
     assert total_fn / 24000 < 0.02
+
+
+@pytest.mark.parametrize("earlier,latest,current,basis,flagged", [
+    ((0, 0), (0, 0), (15, 5), "sparse_open_burst", True),
+    ((0, 0), (40, 12), (500, 0), "sparse_closed_burst", True),
+    ((1, 0), (5, 5), (0, 0), "sparse_closed_burst", True),
+    ((1, 0), (1, 0), (10, 5), "sparse_open_burst", True),
+    ((0, 0), (4, 4), (4, 4), "cumulative", False),
+    ((0, 0), (16, 5), (16, 5), "cumulative", False),
+])
+def test_sparse_hours_require_a_standalone_burst(earlier, latest, current, basis, flagged):
+    summary = _hourly_summary([earlier] * 4 + [latest], current)
+    summary["activity"]["event_count"] += 1000
+    result = assess_principal(summary)
+    assert result["policy"]["authority_failure_basis"] == basis
+    assert bool(result["triggered_signals"]) == flagged
+    summary["activity"]["agent_count"] = 4
+    assert not assess_principal(summary)["triggered_signals"]
+
+
+@pytest.mark.parametrize("fault", ["truncated", "partial", "misaligned", "inconsistent", "missing", "long_gap"])
+def test_sparse_burst_never_overrides_incomplete_or_inconsistent_history(fault):
+    summary = _hourly_summary([(0, 0)] * (20 if fault == "long_gap" else 5), (10, 5))
+    activity = summary["activity"]
+    activity["event_count"] += 1000
+    if fault == "truncated":
+        summary["disclosure"]["truncated"] = True
+    elif fault == "partial":
+        summary["disclosure"]["completeness"] = "partial"
+    elif fault == "misaligned":
+        activity["decision_hours"][1]["start"] += 1
+    elif fault == "inconsistent":
+        activity["denied_event_count"] = 4
+    elif fault == "missing":
+        activity["decision_hours"].pop(0)
+    result = assess_principal(summary)
+    assert result["policy"]["authority_failure_basis"] == "cumulative"
+    assert not result["triggered_signals"]
+
+
+@pytest.fixture
+def replay_snapshots(monkeypatch):
+    from pathlib import Path
+    from runpy import run_path
+    import sys
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    return run_path(str(Path(__file__).resolve().parents[4] / "scripts" / "lineage_policy_replay.py"))["replay"]
+
+
+def _bundle(labels, source="seeded"):
+    tenant = "tenant-calibration-seed"
+    bundle = dict(tenant=tenant, source=source, trainingIds=[], risk=[])
+    for index, label in enumerate(labels):
+        snapshot = _hourly_summary([(0, 0)] * 5, (10, 5 if label else 0))
+        snapshot["activity"]["event_count"] += 1000
+        principal = f"human:private-{index}"
+        snapshot["principal_entity_id"] = principal
+        bundle["risk"].append(dict(principal=principal, source=source, tenant=tenant, summary=snapshot,
+                                   confirmed=label, baselineTriggered=False))
+    return bundle
+
+
+def test_replay_counts_changes_and_keeps_trigger_sources_separate(replay_snapshots):
+    bundle = _bundle([True, True, False, False, False, None])
+    rows = bundle["risk"]
+    rows[1]["summary"]["activity"].update(agent_count=1, revoked_agent_activity=1)
+    rows[1]["baselineTriggered"] = True
+    rows[2]["summary"]["activity"].update(out_of_scope_agents=1, decision_hours=None)
+    rows[3]["baselineTriggered"] = True
+    report = replay_snapshots(bundle)
+    assert report["changes"] == dict(correctedFn=1, introducedFn=0, correctedFp=1, introducedFp=1)
+    assert report["soleFalsePositiveTriggers"] == {"out_of_scope_execution_rate": 1}
+    assert report["current"]["fpr"]["rate"] == 1 / 3 and report["current"]["fnr"]["rate"] == 0
+    assert report["byBasis"] == {"sparse_open_burst": 2, "cumulative": 3}
+    assert report["excluded"] == 1 and not report["sufficient"]
+    assert not report["certified"] and not report["withinBounds"]
+    assert "private-" not in str(report) and bundle["tenant"] not in str(report)
+
+
+def test_replay_excludes_unknown_counts_partial_disclosures_and_malformed_history(replay_snapshots):
+    bundle = _bundle([True] * 5)
+    rows = bundle["risk"]
+    rows[0]["summary"]["activity"]["revoked_agent_activity"] = False
+    rows[1]["summary"]["disclosure"]["truncated"] = True
+    rows[2]["summary"]["activity"]["decision_hours"][1]["start"] += 1
+    rows[3]["summary"]["activity"]["denied_event_count"] = 1
+    del rows[4]["baselineTriggered"]
+    report = replay_snapshots(bundle)
+    assert report["excluded"] == 5
+    assert not report["noRegression"]
+    assert report["current"]["fnr"] == dict(denominator=0, rate=None, wilson95=None)
+
+
+@pytest.mark.parametrize("fault", ["tenant", "source", "principal", "duplicate", "overlap"])
+def test_replay_rejects_mixed_or_leaked_cohorts(fault, replay_snapshots):
+    bundle = _bundle([True])
+    row = bundle["risk"][0]
+    if fault == "overlap":
+        bundle["trainingIds"].append(row["principal"])
+    elif fault == "duplicate":
+        bundle["risk"].append(row)
+    else:
+        row[fault] = "other"
+    with pytest.raises(ValueError):
+        replay_snapshots(bundle)
+
+
+def test_replay_checks_both_wilson_limits_and_never_certifies(replay_snapshots):
+    for source in ("seeded", "adjudicated"):
+        bundle = _bundle([True, False] * 200, source)
+        report = replay_snapshots(bundle)
+        assert report["withinBounds"] == (source == "adjudicated")
+        assert not report["certified"]
+        bundle["risk"] = bundle["risk"][:100]
+        report = replay_snapshots(bundle)
+        assert report["sufficient"] and not report["withinBounds"]
+        assert report["current"]["fnr"]["wilson95"][1] > 0.02

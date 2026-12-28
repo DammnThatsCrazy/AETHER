@@ -705,3 +705,26 @@ def test_twenty_hour_history_expires_and_survives_restore(gap):
     result = assess_principal(summary)
     assert result["signals"]["authority_failure_rate"] == 0
     assert result["policy"]["authority_failure_basis"] == ("five_closed_hours" if gap else "twenty_closed_hours")
+
+
+def test_idle_hours_do_not_hide_verified_burst_after_restore():
+    from actions.agent_lineage.checkpoint import decode, encode
+    from intelligence.risk360.fanout import assess_principal
+
+    quiet = [
+        _fact(f"a{i % 5}", at="2026-10-01T00:00:00Z", source_event_id=f"quiet-{i}", policy_decision="allow")
+        for i in range(500)
+    ]
+    engine, _ = _resolved(quiet, *[_grant(f"a{i}") for i in range(5)])
+    engine = decode(encode(engine), LineageEngine(T))
+    burst = [
+        _fact(f"a{i}", at="2026-10-01T07:00:00Z", source_event_id=f"burst-{i}", policy_decision="deny")
+        for i in range(5)
+    ]
+    engine.ingest(burst)
+    assert engine.ingest(reversed(burst)) == 0
+    summary = next(row for row in engine.resolve().summaries if row["principal_entity_id"] == "human:h")
+    assert summary["activity"]["event_count"] == 505
+    result = assess_principal(summary)
+    assert result["triggered_signals"] == ["authority_failure_rate"]
+    assert result["policy"]["authority_failure_basis"] == "sparse_open_burst"
