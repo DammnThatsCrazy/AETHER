@@ -167,7 +167,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
-| Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. The draft rolling rule has synthetic evidence only. |
+| Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. The adaptive rule has synthetic evidence only. |
 | Measure false-positive and false-negative rates. | Local | The original population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
 | Validate production alert delivery. | External | No alert was sent. Delivery and receipt need a hosted rehearsal. |
 | Complete historical variance replay. | Local | Ordered replay computes prior means and population variances from sufficient earlier cohorts. Reversed input gave identical results. The four synthetic periods are illustrative. Independently labelled tenant history remains external. |
@@ -239,7 +239,7 @@ Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3
 
 ### Risk360 fan-out and the five-window comparison
 
-The draft `agent_lineage_fanout/2` rule keeps lifetime counters and uses
+The `agent_lineage_fanout/3` rule keeps lifetime counters and uses
 deduplicated event times from verified links. The newest tenant evidence
 anchors the open UTC hour. Pool denials and total events across the five
 preceding hours, weighting each event equally. Each hour must have activity
@@ -256,9 +256,20 @@ hour or in the open hour bypasses pooling. An increase to at least 10% after
 a prior rate at or below 1% also bypasses pooling if each side has at least
 50 events. The open hour needs at least five denials to escalate and cannot
 dilute the closed hours. A 12% increase from zero on 100 events now triggers.
-An isolated 9% rate in the same example can still go unflagged.
+With only five hours, a 9% increase can still go unflagged.
 
-The offline evaluator compares a single complete window with the five closed
+When all twenty preceding hours are populated and the older fifteen also have
+at least 50 events, compare the recent and older denial proportions. For
+pooled proportion p and group volumes n and m, the standard error is
+`sqrt(p * (1 - p) * (1/n + 1/m))`. Use the recent five hours when the
+absolute difference exceeds three standard errors. Otherwise pool all twenty.
+A single hour at or above 5% with at least 50 events and five denials also
+triggers if its longer preceding history is at or below 1% and the increase
+exceeds three standard errors. This catches the 9% example after 19 quiet
+hours. These are detection heuristics. They do not establish significance
+for correlated events. Projection 1.2.0 rebuilds older checkpoints once.
+
+The offline evaluator compares a single window, five windows and adaptive
 windows. Its fallback uses the current window because the inputs lack lifetime
 totals. It excludes incomplete reads without a decisive trigger and rejects
 overlapping, duplicate and future windows. It does not exercise the open hour
@@ -296,6 +307,33 @@ have no revocations and cannot establish production prevalence or precision.
 The backend regression tests pin the five-window counts for both runs and exercise
 open-hour decisions, checkpoint recovery and order independence separately.
 
+#### Adaptive replay
+
+Run each sample again with `--extended`. The generator adds fifteen older
+windows with a separate random stream while preserving the five paired
+observations and the underlying denial propensity. Use no sample option,
+`--replicate`, `--third` and `--holdout` respectively. Each row below has
+8,000 negative and 8,000 positive labels with no exclusions.
+
+| Seeds | Five-hour FP | Adaptive FP | Five-hour FN | Adaptive FN |
+|---|---:|---:|---:|---:|
+| 200–299 | 1,190 | 978 | 153 | 151 |
+| 500–599 | 1,163 | 952 | 138 | 142 |
+| 800–899 | 1,201 | 982 | 168 | 160 |
+| Separate 1100–1199 | 1,168 | 948 | 161 | 163 |
+
+Across the first three samples, false positives fell from 14.81% to 12.13%
+and false negatives from 1.91% to 1.89%. The adaptive 95% Wilson intervals
+are 11.73–12.55% and 1.72–2.07%. Scope alone triggered on 2,354 negative
+and 3,836 positive labels. Including overlaps, scope violations triggered
+on 2,412 of 24,000 negatives (10.05%). Suppressing those signals would hide
+verified violations. Review configuration and independent outcomes first.
+
+The separate sample had two more misses (2.04%) and 220 fewer false
+positives (11.85%). An improvement in recall is unproven. Unit scenarios
+also exercise intermittent activity, sharp increases, recovery, sparse
+volumes, missing windows, older checkpoints and the open hour.
+
 For a local held-out replay, pipe one JSON object into the report command.
 Use pseudonymous identifiers. Include `tenant`, `source` (seeded or adjudicated),
 `trainingIds` and optional arrays `risk`, `identity`, `behavior`. Each row repeats
@@ -309,6 +347,28 @@ arrays take a probability `score` and report separate Brier scores and
 observed rates by confidence band. Missing labels are excluded. The tool
 cannot establish label independence or verify the supplied training split.
 Only aggregate statistics are emitted. It grants no certification.
+
+#### Seven evidence checks
+
+Use `node scripts/lineage_shadow_report.mjs --evidence < bundle.json` to
+produce an aggregate checklist. Supply the following optional sections as
+JSON objects. Missing evidence stays open. All seven checks require review
+even when local observations pass.
+
+| Input | Contents |
+|---|---|
+| `identityEvaluation` | Output of `python scripts/identity_confidence_calibration_evaluation.py reviewed.jsonl`. Identity match strength is ordinal. Keep it separate from probability reliability. |
+| `calibration` | Held-out risk and behavior cases in the replay format above. Supply independent outcomes and a training exclusion list. |
+| `operations` | One scoped graph, scheduling, receipt and recovery bundle as described below. |
+
+For the strict risk check, pass the calibration section alone to
+`node scripts/lineage_shadow_report.mjs --gate`. Use UTC epoch seconds
+and twenty consecutive complete one-hour windows per principal. Exit 0
+requires adjudicated labels, eligible history for every row, no exclusions,
+at least 50 labels per class and both 95% Wilson upper bounds below 10% FP
+and 2% FN. Exit 2 means the gate remains open and exit 1 means bad input.
+The check cannot authenticate provenance, certify the live deployment or
+change a runtime setting.
 
 ### Operational evidence rehearsal
 
@@ -357,4 +417,4 @@ checks still need physical devices, live integrations or financial records.
 
 The follow-up passed 492 measurement and action API cases, 1,845 projection and provider cases, 250 measurement, decision and registry cases, 30 lineage and outcome cases and 177 geographic cases. The web client and Access Kit each passed the same 96 frame contract cases. The 19 named scenarios passed again. On PostgreSQL 16.2 two writers attempted to replace one result. Exactly one committed, leaving three linked versions and two audit records. These local selections overlap.
 
-The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests, 138 provider and attribution tests and two PostgreSQL restatement tests. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. The PR remains in draft. Hosted CI and release gates are open.
+The campaign follow-up passed 78 API tests, 96 additional campaign and measurement tests, 138 provider and attribution tests and two PostgreSQL restatement tests. The geographic follow-up passed 167 backend and 13 web tests. The earlier focused backend selection passed 383 tests. The PostgreSQL lineage and continuity suite passed 239, the commerce and attribution selection passed 148, and the final checkpoint suite passed 11. The web typecheck and focused web tests passed. Documentation checks, Ruff and both settings and projection validators passed. The projection validator reported six warnings. Counts overlap across suites. PR #954 merged after its hosted verdict passed. That verdict predates the adaptive policy. External certification remains open.

@@ -59,6 +59,11 @@ The `ci-evidence` and selection details for each run are written to the job
 summary. Because cancelled runs fail closed, a superseded run's `verdict` shows
 as failed; judge the run for the current head.
 
+The `backend-agent` PR suite runs the lineage engine and Risk360 fan-out
+tests. The latter check paired synthetic cohorts and fail on drift in the
+per-cohort confusion counts. The statistical gate for adjudicated traffic
+is separate from these regression tests.
+
 The `backend-campaigns` suite owns cross-currency projection tests and
 campaign snapshot tests. The latter require `TEST_PG_DSN` pointing to a
 migrated test database. Without it, pytest reports those cases as skipped.
