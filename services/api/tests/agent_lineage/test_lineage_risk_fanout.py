@@ -471,6 +471,12 @@ def test_policy_replay_sparse_validation(mode, fp, fn, corrected):
     assert (report["baseline"]["fp"], report["baseline"]["fn"]) == (fp, fn)
     assert report["changes"] == dict(correctedFn=corrected, introducedFn=0, correctedFp=0, introducedFp=0)
     assert report["noRegression"] and not report["withinBounds"] and not report["certified"]
+    errors = report["errorsByReason"]
+    assert sum(errors["fp"].values()) == fp
+    assert sum(errors["fn"].values()) == fn - corrected
+    assert set(errors["fp"]) == {"scope_with_denials", "scope_without_denials"}
+    assert set(errors["fn"]) == {"below_recent_denial_minimum", "insufficient_burst_or_onset_support",
+                                 "no_adverse_counts"}
     if mode == "split-validation":
         assert report["changesByBasis"]["sparse_open_pair"] == {"correctedFn": 11}
 
@@ -505,3 +511,187 @@ def test_sparse_pair_preserves_population_disclosure_and_direct_evidence_guards(
     summary["disclosure"]["truncated"] = True
     summary["activity"]["revoked_agent_activity"] = 1
     assert assess_principal(summary)["triggered_signals"] == ["revoked_agent_activity"]
+
+
+def _dispersed():
+    summary = _hourly_summary([(100, 0)] * 4 + [(20, 2)], (10, 1))
+    summary["activity"]["recent_denial_context"] = dict(
+        active_agents=5, denied_agents=3, repeat_agents=0, largest_denied_sibling_group=3,
+        out_of_scope_denied_agents=0,
+    )
+    return summary
+
+
+def test_review_explains_a_change_without_modifying_publication():
+    snapshot = _dispersed()
+    result = assess_principal(snapshot)
+    review = result.pop("behavior_review")
+    assert review["shadow"] and review["additional_review"] and not review["policy_alert"]
+    assert review["baseline"]["events"] == 400 and review["recent"]["events"] == 30
+    assert review["baseline"]["end"] == review["recent"]["start"]
+    assert review["points"] == 5 and set(review["reasons"]) == {
+        "multiple_denied_agents", "shared_verified_parent", "denials_in_both_hours",
+        "above_personal_baseline", "recent_denial_pressure",
+    }
+    del snapshot["activity"]["recent_denial_context"]
+    previous = assess_principal(snapshot)
+    assert previous.pop("behavior_review")["coverage"] == "missing_graph_context"
+    assert result == previous and not result["triggered_signals"]
+
+
+@pytest.mark.parametrize("fault,coverage", [
+    ("partial", "missing_or_incomplete_history"), ("corrupt", "inconsistent_graph_context"),
+    ("sparse", "insufficient_history"), ("small", "small_population"),
+])
+def test_review_abstains_and_preserves_revocation(fault, coverage):
+    snapshot = _dispersed()
+    a = snapshot["activity"]
+    a["revoked_agent_activity"] = 1
+    if fault == "partial":
+        snapshot["disclosure"]["truncated"] = True
+    elif fault == "corrupt":
+        a["recent_denial_context"]["repeat_agents"] = 2
+    elif fault == "small":
+        a["agent_count"] = a["recent_denial_context"]["active_agents"] = 3
+    else:
+        for row in a["decision_hours"][:-2]:
+            row["events"] = 10
+    result = assess_principal(snapshot)
+    review = result["behavior_review"]
+    assert "revoked_agent_activity" in result["triggered_signals"] and review["policy_alert"]
+    assert review["coverage"] == coverage
+    assert review["points"] is review["additional_review"] is None
+
+
+def test_review_requires_spread_and_an_increase_and_never_duplicates_policy():
+    for case in ("retry", "steady", "revoked"):
+        snapshot = _dispersed()
+        a = snapshot["activity"]
+        if case == "retry":
+            a["recent_denial_context"].update(denied_agents=1, repeat_agents=1, largest_denied_sibling_group=1)
+        elif case == "steady":
+            for row in a["decision_hours"][:-2]:
+                row["denied"] = 10
+            a["denied_event_count"] += 40
+        else:
+            a["revoked_agent_activity"] = 1
+        review = assess_principal(snapshot)["behavior_review"]
+        assert review["additional_review"] is False
+        assert ("above_personal_baseline" in review["reasons"]) == (case != "steady")
+
+
+@pytest.fixture
+def review_benchmark(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "scripts"))
+    import lineage_review_benchmark
+    return lineage_review_benchmark
+
+
+def _benchmark_bundle():
+    bundle = dict(tenant="tenant-calibration-seed", source="adjudicated")
+    for day, name in enumerate(("fit", "calibration", "validation"), 1):
+        rows = _bundle([True, False] * 55, source="adjudicated")["risk"]
+        for i, row in enumerate(rows):
+            key = f"{name}-{i}"
+            row.update(principal=key, outcomeId=f"ref-{key}", labelOrigin="independent_review",
+                       adjudicatedAt=f"1970-01-0{day}T08:00:00Z")
+            snapshot = _dispersed()
+            snapshot["principal_entity_id"] = key
+            snapshot["disclosure"]["as_of"] = f"1970-01-0{day}T05:30:00Z"
+            for hour in snapshot["activity"]["decision_hours"]:
+                hour["start"] += (day - 1) * 86400
+            if row["confirmed"]:
+                snapshot["activity"]["out_of_scope_agents"] = 1
+            row["summary"] = snapshot
+        bundle[name] = rows
+    return bundle
+
+
+def test_model_fit_is_insulated_from_validation_labels_and_protects_scope(review_benchmark):
+    import json
+
+    bundle = _benchmark_bundle()
+    bundle["validation"][0]["confirmed"] = None
+    a = review_benchmark.compare(bundle)
+    assert not a["certified"] and not a["published"]
+    assert "ref-fit" not in json.dumps(a, allow_nan=False)
+    assert a["cohorts"]["validation"]["excluded"] == 1
+    for row in bundle["validation"][1:]:
+        row["confirmed"] = not row["confirmed"]
+    b = review_benchmark.compare(bundle)
+    for name in ("logistic", "timedLogistic", "contextualLogistic"):
+        assert a[name]["available"] and a[name]["operatingThreshold"] == b[name]["operatingThreshold"]
+        first, second = (report[name]["results"]["validation"] for report in (a, b))
+        assert first["tp"] == second["fp"] and first["fn"] == second["tn"]
+        assert second["lostProtectedAlerts"] == second["fixedThresholdHalf"]["lostProtectedAlerts"] == 0
+        assert second["scored"] == 109 and not second["noRegression"]
+        assert [x["predicted"] for x in first["calibration"]["bins"]] == [
+            x["predicted"] for x in second["calibration"]["bins"]
+        ]
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "tenant", "origin", "mixed", "outcome", "future", "early", "few"])
+def test_benchmark_rejects_leakage_and_invalid_labels(review_benchmark, fault):
+    bundle = _benchmark_bundle()
+    row = bundle["validation"][0]
+    if fault == "duplicate":
+        row["principal"] = row["summary"]["principal_entity_id"] = bundle["fit"][0]["principal"]
+    elif fault == "tenant":
+        row["summary"]["tenant_id"] = "other"
+    elif fault == "origin":
+        row["labelOrigin"] = "detector"
+    elif fault == "mixed":
+        row["source"] = "seeded"
+    elif fault == "outcome":
+        row["outcomeId"] = bundle["fit"][0]["outcomeId"]
+    elif fault == "future":
+        bundle["calibration"][0]["adjudicatedAt"] = "1970-01-03T07:00:00Z"
+    elif fault == "early":
+        row["adjudicatedAt"] = "1970-01-03T05:30:00Z"
+    else:
+        del bundle["fit"][80:]
+    with pytest.raises(ValueError):
+        review_benchmark.compare(bundle)
+
+
+def test_simulation_uses_distinct_principals_and_real_graph_evidence(review_benchmark):
+    rows = review_benchmark.cohort("fit", 16)
+    assert rows == review_benchmark.cohort("fit", 16)
+    assert len({row["principal"] for row in rows + review_benchmark.cohort("shift", 8)}) == 24
+    assert any(row["summary"]["activity"]["out_of_scope_agents"] for row in rows)
+    for row in rows:
+        assert assess_principal(row["summary"])["behavior_review"]["coverage"] == "complete"
+
+
+def test_conditional_model_leaves_protected_and_unscorable_cases_to_policy(review_benchmark):
+    bundle = _benchmark_bundle()
+    for rows in (bundle["fit"], bundle["calibration"], bundle["validation"]):
+        for i, row in enumerate(rows):
+            a = row["summary"]["activity"]
+            if i < 4:
+                a["revoked_agent_activity"] = 1
+            elif i < 6:
+                del a["recent_denial_context"]
+            else:
+                a["out_of_scope_agents"] = 0
+                if not row["confirmed"]:
+                    a["recent_denial_context"].update(denied_agents=1, repeat_agents=1,
+                                                      largest_denied_sibling_group=0)
+    report = review_benchmark.compare(bundle)
+    model = report["conditionalLogistic"]
+    assert model["fitRows"] == model["calibrationRows"] == 104
+    assert not model["usesIncumbent"]
+    result = model["results"]["validation"]
+    assert result["scored"] == 104 and result["recoveredMisses"] == 52
+    assert result["lostProtectedAlerts"] == result["introducedFalseAlerts"] == 0
+    assert result["fp"] == 2
+    assert report["cohorts"]["validation"]["coverage"]["missing_graph_context"] == 2
+
+
+def test_opposing_labels_with_identical_inputs_bound_deterministic_error(replay_snapshots):
+    bundle = _bundle([True, False, False])
+    rows = bundle["risk"]
+    rows[0]["summary"]["activity"] = rows[1]["summary"]["activity"]
+    assert replay_snapshots(bundle)["identicalInputErrorFloor"] == 1

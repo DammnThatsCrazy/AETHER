@@ -51,6 +51,39 @@ def _identifier(value: str) -> str:
     return value
 
 
+def _error_bucket(snapshot: dict, triggers: list[str], basis: str) -> str:
+    """One observable reason per mismatch. No assumptions about intent or misconfiguration."""
+    from intelligence.risk360.fanout import MIN_ONSET_DENIALS, MIN_POPULATION
+
+    activity = snapshot["activity"]
+    denied = activity["denied_event_count"]
+    if triggers:
+        if "revoked_agent_activity" in triggers:
+            return "revocation"
+        if "out_of_scope_execution_rate" in triggers:
+            if "authority_failure_rate" in triggers:
+                return "scope_and_denial_alerts"
+            return "scope_with_denials" if denied else "scope_without_denials"
+        return "denial_alert"
+    if not denied and not activity["out_of_scope_agents"]:
+        return "no_adverse_counts"
+    if activity["agent_count"] < MIN_POPULATION:
+        return "below_population"
+    if not denied:
+        return "scope_below_threshold"
+    hours = activity.get("decision_hours")
+    if not hours:
+        return "no_timed_history"
+    if basis != "cumulative":
+        return "pooled_below_threshold"
+    recent = sum(h["denied"] for h in hours[-2:])
+    if not recent:
+        return "historical_denials_only"
+    if recent < MIN_ONSET_DENIALS:
+        return "below_recent_denial_minimum"
+    return "insufficient_burst_or_onset_support"
+
+
 def replay(bundle: dict) -> dict:
     tenant = _identifier(bundle["tenant"])
     source = bundle["source"]
@@ -62,6 +95,8 @@ def replay(bundle: dict) -> dict:
     seen = {_identifier(key) for key in bundle["trainingIds"]}
     previous, current, changes, bases, sole = (Counter() for _ in range(5))
     changes_by_basis = defaultdict(Counter)
+    errors = {"fp": Counter(), "fn": Counter()}
+    observations = defaultdict(Counter)
     excluded = no_adverse_counts = scope_or_revoked = 0
     for row in rows:
         principal = _identifier(row["principal"])
@@ -74,11 +109,20 @@ def replay(bundle: dict) -> dict:
         if type(label) is not bool or type(before) is not bool or not _usable(snapshot):
             excluded += 1
             continue
+        # Compare the exact policy inputs, keeping identities, labels and
+        # calendar dates out of the key. Track class collisions before scoring.
+        activity = snapshot["activity"]
+        history = tuple((h["events"], h["denied"]) for h in activity.get("decision_hours") or [])
+        observation = (activity["agent_count"], activity["event_count"], activity["denied_event_count"],
+                       activity["out_of_scope_agents"], activity["revoked_agent_activity"], history)
+        observations[observation][label] += 1
         assessment = assess_principal(snapshot)
         triggers = assessment["triggered_signals"]
         after = bool(triggers)
         basis = assessment["policy"]["authority_failure_basis"]
         bases[basis] += 1
+        if after != label:
+            errors["fn" if label else "fp"][_error_bucket(snapshot, triggers, basis)] += 1
         if not label and after:
             if len(triggers) == 1:
                 sole[triggers[0]] += 1
@@ -102,6 +146,8 @@ def replay(bundle: dict) -> dict:
     return dict(detector=DETECTOR_VERSION, source=source, total=len(rows), excluded=excluded,
                 baseline=_rates(previous), current=metrics, byBasis=dict(bases), soleFalsePositiveTriggers=dict(sole),
                 changes={k: changes[k] for k in ("correctedFn", "introducedFn", "correctedFp", "introducedFp")},
+                identicalInputErrorFloor=sum(min(v[True], v[False]) for v in observations.values()),
+                errorsByReason={key: dict(values) for key, values in errors.items()},
                 changesByBasis={basis: dict(counts) for basis, counts in changes_by_basis.items()},
                 falseNegativesWithoutAdverseCounts=no_adverse_counts,
                 falsePositivesWithScopeOrRevocation=scope_or_revoked, noRegression=no_regression,
@@ -116,14 +162,16 @@ SAMPLE_SEEDS = {
 }
 
 
-def sparse_sample(mode: str) -> dict:
+def sparse_sample(mode: str, *, seeds: range | None = None) -> dict:
     """Synthetic restarts after 1,000 allows. Compare with the prior cumulative fallback."""
     from lineage_shadow_samples import TENANT, cohort
 
-    start = SAMPLE_SEEDS[mode]
-    rng = random.Random(7200 + start)
+    if seeds is None:
+        start = SAMPLE_SEEDS[mode]
+        seeds = range(start, start + 100)
+    rng = random.Random(7200 + seeds.start)
     rows = []
-    for seed in range(start, start + 100):
+    for seed in seeds:
         for case in cohort(seed):
             latest = case["windows"][-1]
             n, d = latest["events"], latest["denied"]

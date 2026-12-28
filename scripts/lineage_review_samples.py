@@ -1,0 +1,89 @@
+"""Reproducible, disjoint local workloads for the behavioral review benchmark."""
+from __future__ import annotations
+
+import random
+
+# Independent random streams. The last cohort changes workload mix and base rate.
+PARTITIONS = {"fit": 4402, "calibration": 5502, "validation": 6602, "shift": 7702}
+HOLDOUTS = {
+    "replicate": {"validation": 8802, "shift": 9902},
+    "confirm": {"validation": 18802, "shift": 19902},
+}
+TENANT = "lineage-review-simulation"
+
+
+def cohort(partition: str, size: int = 1200, *, holdout: str | None = None) -> list[dict]:
+    """Generate observations through the actual fold. Never ingest the outcome.
+
+    Intent is sampled before behavior. Both classes can hit the same workload,
+    be quiet, exceed a grant or have a transient failure. Decisions depend on
+    evidence only. No risk-level hints, deployment IDs or label-coded names.
+    """
+    from actions.agent_lineage.engine import LineageEngine
+    from actions.agent_lineage.evidence import AuthorityRecord
+
+    seed = HOLDOUTS[holdout][partition] if holdout else PARTITIONS[partition]
+    shift = partition == "shift"
+    rows = []
+    for start in range(0, size, 40):
+        engine = LineageEngine(TENANT)
+        labels = {}
+        facts = []
+        for index in range(start, min(start + 40, size)):
+            rng = random.Random(seed * 1_000_000 + index)
+            principal = f"p-{seed}-{index}"
+            positive = rng.random() < (0.2 if shift else 0.5)
+            labels[principal] = positive
+            # A latent workload, never an input to the score. Allow both
+            # benign coordinated retries and low-observability positives.
+            modes = ("normal", "retry", "distributed", "persistent")
+            if positive:
+                weights = (12, 8, 55, 25) if not shift else (20, 15, 40, 25)
+            else:
+                weights = (77, 18, 3, 2) if not shift else (61, 25, 9, 5)
+            mode = rng.choices(modes, weights)[0]
+            narrow = rng.random() < (0.32 if positive else 0.09)
+            revoked = rng.random() < (0.04 if positive else 0.005)
+            roots = [f"{principal}-root-{i}" for i in range(rng.randint(1, 3))]
+            children = [f"{principal}-{i}" for i in range(rng.randint(6, 12))]
+            for i, root in enumerate(roots):
+                engine.upsert_authority(AuthorityRecord(
+                    tenant_id=TENANT, authority_ref=f"grant-{principal}-{i}", grantor_entity_id=principal,
+                    grantee_entity_id=root, grantor_kind="principal", delegation_allowed=True,
+                    maximum_delegation_depth=0 if narrow and i == 0 else 1,
+                    revoked_at=4 * 3600 if revoked and i == 0 else None,
+                ))
+
+            def emit(agent, hour, denied=False, child=None):
+                facts.append(dict(tenant_id=TENANT, agent_id=agent, source_event_id=str(len(facts)),
+                                  occurred_at=f"1970-01-01T{hour:02d}:30:00Z",
+                                  source_event_type="agent_subagent_spawned" if child else "agent_tool_invocation_observed",
+                                  execution_verification_state="attested", policy_decision="deny" if denied else "allow",
+                                  **({"parent_agent_ref": agent, "child_agent_ref": child} if child else {"tool_name": "work"})))
+
+            for i, child in enumerate(children):
+                emit(roots[i % len(roots)], 0, child=child)
+            usual = rng.uniform(0, 0.06)
+            if mode == "persistent":
+                usual = rng.uniform(0.04, 0.15)
+            for hour in range(4):
+                for _ in range(rng.randint(14, 24)):
+                    emit(rng.choice(children), hour, rng.random() < usual)
+            rate = rng.uniform(0.09, 0.36) if mode in ("retry", "distributed") else usual
+            single = rng.choice(children)
+            branch = children[rng.randrange(len(roots))::len(roots)]
+            targets = branch if mode == "distributed" and rng.random() < 0.6 else children
+            for hour in (4, 5):
+                for _ in range(rng.randint(5, 20)):
+                    denied = rng.random() < rate
+                    agent = single if mode == "retry" and denied else rng.choice(targets if denied else children)
+                    emit(agent, hour, denied)
+        engine.ingest(facts)
+        for summary in engine.resolve().summaries:
+            principal = summary["principal_entity_id"]
+            if principal in labels:
+                rows.append(dict(tenant=TENANT, principal=principal, source="seeded",
+                                 confirmed=labels.pop(principal), summary=summary))
+        if labels:
+            raise ValueError("missing principal in simulation")
+    return rows
