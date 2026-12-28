@@ -579,6 +579,57 @@ observations, reports coverage and emits aggregates only. The evaluator
 checks provenance fields but cannot independently verify a reviewer's
 judgment. Certification requires separate evidence.
 
+#### Two cutoffs across ordinary and shifted workloads
+
+The single cutoff removed too many denial alerts when the workload changed.
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample robust`
+to replay a separate, offline comparison against v6. The conditional model
+still fits on seed 4402 and uses seed 5502 for probability calibration.
+It selects two cutoffs using separate original and shifted workloads of
+3,600 and 4,800 principals (23201 and 23101). The final tests have 12,000
+new principals each (24101 and 24201). No subject appears in two groups.
+
+The experiment can withdraw a denial-only alert below 0.235 and add a
+review at or above 0.54. Between those values it keeps the policy decision.
+Scope and revocation alerts always stand. Cases without complete features
+or eligible adverse evidence defer to policy and stay in the denominators.
+These scores depend on the training mix. They do not estimate the probability
+of abuse for a live tenant.
+
+The selection grid spans 0 to 1 in steps of 0.005. For each ordered pair
+of cutoffs, count corrected and introduced errors separately for each class
+and workload. Divide their difference by the square root of the number of
+changed decisions, using zero for no changes. Choose the pair that maximizes
+the smallest of the four values. If any value fails to improve at the best
+pair, keep the existing policy. Selection scores serve only to rank pairs.
+
+| Fresh simulation | Policy FP | Two cutoffs FP | Policy FN | Two cutoffs FN |
+|---|---:|---:|---:|---:|
+| Original mix | 2,320 / 5,985 (38.76%) | 2,163 (36.14%) | 1,130 / 6,015 (18.79%) | 960 (15.96%) |
+| Shifted mix | 4,649 / 9,631 (48.27%) | 4,480 (46.52%) | 530 / 2,369 (22.37%) | 459 (19.38%) |
+
+Across both tests the candidate corrected 672 false alerts and introduced
+346. It recovered 381 misses and introduced 140. No protected alert was lost.
+The single 0.28 cutoff on these same tests produced fewer false alerts
+(1,896 and 3,778), but missed 1,033 and 544 positives respectively. The latter
+exceeds the shifted policy count by 14.
+
+The report's `conditionalLogistic.pairedReview` compares the frozen pair
+to policy using exact one-sided McNemar tests on changed decisions.
+All four p-values were below 0.0125 (0.05 divided by four). This supports
+relative improvement within these simulations assuming independent subjects.
+It does not establish the 10% and 2% targets, behavior under other shifts
+or production accuracy. The sparse cohorts above lack the required features.
+The new comparison has no effect on published signals.
+
+For adjudicated input, include both `selection` and `shiftSelection` arrays
+in addition to `fit`, `calibration`, `validation` and `shift`. All calibration
+outcomes must precede the two selection cohorts. Outcomes from both selection
+cohorts must precede every test decision. Excluded training, calibration
+or selection rows prevent selecting the pair. Each selection cohort requires
+at least 50 eligible examples per class. Exclusions in either test prevent
+a claim of improvement across workloads.
+
 #### Seven evidence checks
 
 Use `node scripts/lineage_shadow_report.mjs --evidence < bundle.json` to
