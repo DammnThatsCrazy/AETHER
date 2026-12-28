@@ -344,7 +344,18 @@ async def test_outreach_respects_individual_quiet_hours_at_both_dst_folds():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prior_currency,complete,met", [("USD", True, True), ("EUR", True, False), ("USD", False, False)])
-async def test_spend_comparison_needs_complete_same_currency_periods(monkeypatch, prior_currency, complete, met):
+@pytest.mark.parametrize("window,prior_start,prior_end", [
+    ({"from": "2025-10-01T00:00:00Z", "to": "2025-10-08T00:00:00Z"},
+     "2025-09-24T00:00:00+00:00", "2025-10-01T00:00:00+00:00"),
+    ({"from": "2025-10-01", "to": "2025-10-07", "timezone": "America/New_York"},
+     "2025-09-24T04:00:00+00:00", "2025-10-01T04:00:00+00:00"),
+    # The local day when DST ends covers 25 hours. Compare equal elapsed durations.
+    ({"from": "2025-11-02", "to": "2025-11-02", "timezone": "America/New_York"},
+     "2025-11-01T03:00:00+00:00", "2025-11-02T04:00:00+00:00"),
+])
+async def test_spend_comparison_needs_complete_same_currency_periods(
+    monkeypatch, prior_currency, complete, met, window, prior_start, prior_end,
+):
     from shared.intelligence_projections import routes
 
     def frame(currency, complete):
@@ -362,14 +373,15 @@ async def test_spend_comparison_needs_complete_same_currency_periods(monkeypatch
 
     async def prior(body, request):
         assert complete
-        assert body.timeRange.from_ == "2025-09-24T00:00:00+00:00"
-        assert body.timeRange.to == "2025-10-01T00:00:00+00:00"
+        assert body.timeRange.from_ == prior_start
+        assert body.timeRange.to == prior_end
+        assert body.timeRange.timezone == window.get("timezone")
         return frame(prior_currency, True)
 
     monkeypatch.setattr(routes, "_compose_governed_frame", prior)
     body = routes.Experience360EligibilityBody(
         surfaceId="campaign360", subject={"kind": "campaign", "id": "c"}, action="adjust_spend",
-        timeRange={"from": "2025-10-01T00:00:00Z", "to": "2025-10-08T00:00:00Z"})
+        timeRange=window)
     result = await routes._spend_comparison(body, None, frame("USD", complete))
     assert result["met"] is met
 

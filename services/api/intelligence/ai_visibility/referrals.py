@@ -36,11 +36,11 @@ def _usd(row: dict[str, Any]) -> Optional[Decimal]:
 
     if row.get("gross_value") in (None, ""):
         return Decimal("0")  # a conversion with no value (signup) adds no revenue
-    currency = str(row.get("currency") or "USD").strip().upper()
-    if str(row.get("normalized_currency") or "USD").strip().upper() != "USD":
-        if currency != "USD":
-            return None
+    # Native USD needs no conversion, including on legacy rows without a target.
+    if str(row.get("currency") or "").strip().upper() == "USD":
         row = {**row, "normalized_currency": "USD"}
+    elif str(row.get("normalized_currency") or "").strip().upper() != "USD":
+        return None
     try:
         return normalized_money(row, "gross_value")
     except (InvalidOperation, ValueError, TypeError):

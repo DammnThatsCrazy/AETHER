@@ -298,7 +298,7 @@ async def post_experience360_frame_eligibility(
 async def _spend_comparison(body: Experience360EligibilityBody, request: Request, frame: Any) -> dict:
     """Compare adjacent equal-duration windows through the same governed reader."""
     from shared.intelligence_projections.action_eligibility import comparable_spend_currency
-    from shared.temporal.instant import parse_instant_strict
+    from shared.temporal.windows import resolve_filter_bound
 
     check = {"requirement": "comparable_priced_attribution", "met": False}
     window = body.timeRange
@@ -308,7 +308,10 @@ async def _spend_comparison(body: Experience360EligibilityBody, request: Request
     if not currency:
         return {**check, "reason": "priced_revenue_or_attribution_coverage_incomplete"}
     try:
-        start, end = parse_instant_strict(window.from_), parse_instant_strict(window.to)
+        start = resolve_filter_bound(window.from_, zone_id=window.timezone)
+        end = resolve_filter_bound(window.to, zone_id=window.timezone, end=True)
+        if start is None or end is None:
+            return {**check, "reason": "bounded_campaign_window_required"}
         if start >= end or end > datetime.now(timezone.utc):
             return {**check, "reason": "incomplete_window"}
         previous = window.model_copy(update={"from_": (start - (end - start)).isoformat(), "to": start.isoformat()})

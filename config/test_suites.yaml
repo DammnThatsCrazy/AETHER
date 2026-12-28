@@ -397,6 +397,8 @@ suites:
         "services/api/tests/measurement/test_spend_writer_grain.py",
         "services/api/tests/measurement/test_experiment_effect.py",
         "services/api/tests/measurement/test_experiment_routes.py",
+        "services/api/tests/measurement/test_cross_currency_projection.py",
+        "services/api/tests/integration/test_campaign_report_snapshot.py",
       ]
     runner:
       [
@@ -408,6 +410,8 @@ suites:
         "services/api/tests/measurement/test_spend_writer_grain.py",
         "services/api/tests/measurement/test_experiment_effect.py",
         "services/api/tests/measurement/test_experiment_routes.py",
+        "services/api/tests/measurement/test_cross_currency_projection.py",
+        "services/api/tests/integration/test_campaign_report_snapshot.py",
         "-v",
         "--tb=short",
       ]
@@ -1290,6 +1294,7 @@ suites:
       "tests/unit/test_conversion_deduplication.py",
       "tests/unit/test_economic_noesis_ooda_wiring.py",
       "tests/unit/test_measurement_compute.py",
+      "tests/unit/test_measurement_conformance.py",
       "tests/unit/test_measurement_integrity.py",
       "tests/unit/test_measurement_results_repo.py",
       "tests/unit/test_p4_security_billing.py",

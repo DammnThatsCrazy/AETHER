@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
-  "services/api/actions/agent_lineage/engine.py": "sha256:170ebd0cdb6e316dbc39eff43bca695cb1b45dc0c5e4cab76b132d439fc97cde"
+  "services/api/actions/agent_lineage/engine.py": "sha256:4abcc4f1f853bb06dd81175fea54e939f0f0b11530fd2afdf1c69ee785deee30"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
@@ -453,6 +453,12 @@ separate, unscheduled product question:
 [Public Agent Registry](plans/PUBLIC-AGENT-REGISTRY.md).
 
 ### Fan-out evaluation
+
+For verified links, the lineage fold keeps lifetime counters plus the most
+recent six UTC hours of decisions per agent. Risk360 pools five populated
+closed hours with at least 50 events. The open hour can raise a signal on
+a burst or sudden increase. Missing or incomplete history leaves the
+cumulative rate in use. See [the comparison and limits](../reference/source-of-truth/DEVELOPMENT-FIDELITY.md#risk360-fan-out-and-the-five-window-comparison).
 
 The threshold report exposes false-positive and false-negative rates with
 separate denominators. Unlabelled or unmeasurable observations are excluded.

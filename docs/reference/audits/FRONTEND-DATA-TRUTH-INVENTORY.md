@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:fb52d06adf8d1324c96321c24dc953ebadb7c1dceae3089c039e76ec350a26a9"
+  "apps/aether-web/": "sha256:9b01540f7202cb0f57072b9c1f76b9015355dd4c19c725433f1155599a4d7a9a"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:e53eb41ed0d3047f83a2b6afee2cdaeb00c763bd5e0b7f2a25246ff6b687f087"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -280,7 +280,7 @@ Missing or suppressed regions receive no comparison. The entity list uses
 the returned subject type to route agents separately from people.
 
 The Campaign 360 attribution drill-down and the graph page's attribution
-overlay (both behind the `attribution_graph_v1` flag) render the shared
+overlay (both requiring boolean `true` for `attribution_graph_v1`) render the shared
 attribution reader's responses as sent: credit weights and amounts are the
 server's decimal strings, a withheld or failed read shows its reason rather
 than zero, a list amount without a normalized currency shows as "—", and a

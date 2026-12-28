@@ -853,7 +853,10 @@ def test_legacy_unpriced_foreign_conversions_are_not_counted_at_parity():
     legacy = {"gross_value": "10000", "currency": "JPY", "normalized_currency": "USD", "exchange_rate": 1.0,
               "provenance": {"fx_conversion": {"priced": False}}}
     assert _usd(legacy) is None
-    priced = {"gross_value": "10000", "currency": "JPY", "normalized_currency": "USD", "exchange_rate": "0.0065"}
+    foreign = {"gross_value": "10000", "currency": "JPY", "normalized_currency": "USD", "exchange_rate": "0.0065"}
+    assert _usd(foreign) is None  # a bare rate does not establish pricing
+    fx = {"priced": True, "exchange_rate": "0.0065", "quote_currency": "JPY", "base_currency": "USD"}
+    priced = {**foreign, "provenance": {"fx_conversion": fx}}
     assert _usd(priced) == Decimal("65.0000")
     assert _usd({"gross_value": "49", "currency": "USD"}) == Decimal("49")
     assert _usd({"currency": "USD"}) == Decimal("0")
