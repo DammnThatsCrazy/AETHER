@@ -674,6 +674,10 @@ def test_decision_hours_follow_event_time_and_preserve_lifetime_counts(mode):
     summary = next(s for s in engine.resolve().summaries if s["principal_entity_id"] == "human:h")
     activity = summary["activity"]
     assert (activity["event_count"], activity["denied_event_count"]) == (601, 106)
+    assert activity["recent_denial_context"] == dict(
+        active_agents=5, denied_agents=5, repeat_agents=1, out_of_scope_denied_agents=0,
+        largest_denied_sibling_group=0,
+    )
     hours = activity["decision_hours"]
     assert [row["denied"] for row in hours] == [0, 0, 0, 0, 6, 0]
     assert [row["events"] for row in hours] == [100] * 5 + [1]
@@ -751,3 +755,23 @@ def test_denials_straddling_utc_hour_survive_restore_then_expire():
         result = assess_principal(summary)
         assert result["policy"]["authority_failure_basis"] == basis
         assert bool(result["triggered_signals"]) == (hour < 9)
+
+
+def test_denial_context_uses_verified_lineage_and_distinct_recent_agents():
+    facts = [
+        _spawn("root", "a"), _spawn("root", "b"), _spawn("root", "weak", state=None),
+        _fact("a", at="2026-10-01T11:15:00Z", policy_decision="deny"),
+        _fact("a", at="2026-10-01T12:00:00Z", policy_decision="deny"),
+        _fact("b", at="2026-10-01T12:05:00Z", policy_decision="deny"),
+        _fact("weak", at="2026-10-01T12:06:00Z", policy_decision="deny"),
+    ]
+    engine, result = _resolved(reversed(facts), _grant("root", delegation_allowed=True, maximum_delegation_depth=0))
+    assert engine.ingest(facts) == 0
+    summary = next(s for s in result.summaries if s["principal_entity_id"] == "human:h")
+    assert summary["activity"]["recent_denial_context"] == dict(
+        active_agents=2, denied_agents=2, repeat_agents=1, out_of_scope_denied_agents=2,
+        largest_denied_sibling_group=2,
+    )
+    engine.ingest([_fact("a", at="2026-10-01T14:00:00Z")])
+    summary = next(s for s in engine.resolve().summaries if s["principal_entity_id"] == "human:h")
+    assert summary["activity"]["recent_denial_context"] is None

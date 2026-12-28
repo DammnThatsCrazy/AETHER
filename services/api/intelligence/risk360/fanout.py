@@ -266,6 +266,8 @@ def assess_principal(
     confirmed_malicious_agents: Optional[int] = None,
 ) -> dict[str, Any]:
     """Segment one principal's population. Scale alone never elevates anything."""
+    from .fanout_review import behavioral_review
+
     activity = summary.get("activity") or {}
     if confirmed_malicious_agents is None:
         confirmed_malicious_agents = activity.get("confirmed_malicious_agents")
@@ -307,6 +309,7 @@ def assess_principal(
         "attribution_kinds": _attribution_kinds(summary, clusters, triggered, confirmed_malicious_agents),
         "signals": signals,
         "triggered_signals": sorted(triggered),
+        "behavior_review": behavioral_review(summary, triggered),
         "context_signals": sorted(name for name, value in signals.items()
                                   if value is not None and name not in BEHAVIORAL_SIGNALS),
         "temporal": temporal_profile(activity),
