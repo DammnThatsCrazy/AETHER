@@ -26,7 +26,7 @@ from .contracts import RiskSignal
 from .signals import _evidence_id, _signal_id
 
 SOURCE = "agent_lineage_fanout"
-DETECTOR_VERSION = "agent_lineage_fanout/5"
+DETECTOR_VERSION = "agent_lineage_fanout/6"
 
 #: Reported on every assessment. Thresholds have never been fit to adjudicated
 #: outcomes, so nothing here may be read as a calibrated probability.
@@ -42,7 +42,7 @@ POLICY = {
     "closed_hours": SHORT_HOURS, "extended_hours": LONG_HOURS, "shift_sigma": SHIFT_SIGMA,
     "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
     "sparse_burst_basis": "wilson_lower", "sparse_burst_z": SHIFT_SIGMA,
-    "sparse_onset_basis": "wilson95_lower",
+    "sparse_onset_basis": "wilson95_lower", "sparse_pair_hours": 2,
     "onset_rate": ONSET_RATE, "quiet_rate": QUIET_RATE, "min_onset_denials": MIN_ONSET_DENIALS,
     "version": DETECTOR_VERSION, "calibrated": False, "elevated_rate": 0.05, "min_population": 5,
 }
@@ -182,6 +182,18 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
             if (n >= MIN_EVENTS and prior_n >= MIN_EVENTS and prior_d / prior_n <= QUIET_RATE
                     and wilson_interval(d, n)[0] >= ONSET_RATE):
                 return _rate(d, n), f"sparse_{phase}_onset"
+
+        # A UTC boundary can split one burst. Require activity above the
+        # burst threshold on both sides, and the same combined support as
+        # a standalone burst. Never borrow across an idle or quiet hour.
+        for first, second, phase in ((latest, current, "open"), (hours[-3], latest, "closed")):
+            if any(not hour["events"] or hour["denied"] / hour["events"] < BURST_RATE
+                   for hour in (first, second)):
+                continue
+            n = first["events"] + second["events"]
+            d = first["denied"] + second["denied"]
+            if d >= MIN_ONSET_DENIALS and wilson_interval(d, n, z=SHIFT_SIGMA)[0] >= BURST_RATE:
+                return _rate(d, n), f"sparse_{phase}_pair"
         return fallback
 
     # Keep a sudden increase after quiet history visible. For an hour still

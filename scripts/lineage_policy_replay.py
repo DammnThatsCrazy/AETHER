@@ -5,7 +5,7 @@ import argparse
 import json
 import random
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
@@ -61,6 +61,7 @@ def replay(bundle: dict) -> dict:
         raise ValueError("expected training identifiers")
     seen = {_identifier(key) for key in bundle["trainingIds"]}
     previous, current, changes, bases, sole = (Counter() for _ in range(5))
+    changes_by_basis = defaultdict(Counter)
     excluded = no_adverse_counts = scope_or_revoked = 0
     for row in rows:
         principal = _identifier(row["principal"])
@@ -76,7 +77,8 @@ def replay(bundle: dict) -> dict:
         assessment = assess_principal(snapshot)
         triggers = assessment["triggered_signals"]
         after = bool(triggers)
-        bases[assessment["policy"]["authority_failure_basis"]] += 1
+        basis = assessment["policy"]["authority_failure_basis"]
+        bases[basis] += 1
         if not label and after:
             if len(triggers) == 1:
                 sole[triggers[0]] += 1
@@ -89,7 +91,9 @@ def replay(bundle: dict) -> dict:
         for counts, predicted in ((previous, before), (current, after)):
             counts[("t" if predicted == label else "f") + ("p" if predicted else "n")] += 1
         if before != after:
-            changes[("corrected" if after == label else "introduced") + ("Fn" if label else "Fp")] += 1
+            change = ("corrected" if after == label else "introduced") + ("Fn" if label else "Fp")
+            changes[change] += 1
+            changes_by_basis[basis][change] += 1
 
     metrics = _rates(current)
     sufficient = all(metrics[k]["denominator"] >= MIN_LABELS for k in ("fpr", "fnr"))
@@ -98,6 +102,7 @@ def replay(bundle: dict) -> dict:
     return dict(detector=DETECTOR_VERSION, source=source, total=len(rows), excluded=excluded,
                 baseline=_rates(previous), current=metrics, byBasis=dict(bases), soleFalsePositiveTriggers=dict(sole),
                 changes={k: changes[k] for k in ("correctedFn", "introducedFn", "correctedFp", "introducedFp")},
+                changesByBasis={basis: dict(counts) for basis, counts in changes_by_basis.items()},
                 falseNegativesWithoutAdverseCounts=no_adverse_counts,
                 falsePositivesWithScopeOrRevocation=scope_or_revoked, noRegression=no_regression,
                 sufficient=sufficient, withinBounds=within and not excluded and source == "adjudicated",
@@ -107,6 +112,7 @@ def replay(bundle: dict) -> dict:
 SAMPLE_SEEDS = {
     "idle": 1300, "low": 1500, "idle-holdout": 1700, "low-holdout": 1900,
     "idle-validation": 2100, "low-validation": 2300,
+    "split": 2900, "split-holdout": 3100, "split-validation": 3300,
 }
 
 
@@ -120,17 +126,26 @@ def sparse_sample(mode: str) -> dict:
     for seed in range(start, start + 100):
         for case in cohort(seed):
             latest = case["windows"][-1]
-            active = rng.choice((4, 5))
             n, d = latest["events"], latest["denied"]
             buckets = [(0, 0)] * 6
-            if mode.startswith("low"):
-                # Resample a short run from the observed synthetic denial fraction.
+            if mode.startswith("split"):
+                # Draw a single short run and place a UTC boundary inside it.
                 draws = rng.randint(5, 35)
-                probability = d / n
-                d = sum(rng.random() < probability for _ in range(draws))
-                n = draws
-                buckets[:active] = [(2, 0)] * active
-            buckets[active] = (n, d)
+                cut = rng.randrange(1, draws)
+                outcomes = [rng.random() < d / n for _ in range(draws)]
+                buckets[4] = (cut, sum(outcomes[:cut]))
+                buckets[5] = (draws - cut, sum(outcomes[cut:]))
+            else:
+                active = rng.choice((4, 5))
+                if mode.startswith("low"):
+                    # Resample a short run from the observed synthetic denial fraction.
+                    draws = rng.randint(5, 35)
+                    probability = d / n
+                    d = sum(rng.random() < probability for _ in range(draws))
+                    n = draws
+                    buckets[:active] = [(2, 0)] * active
+                buckets[active] = (n, d)
+            d = sum(y for _, y in buckets)
             activity = dict(agent_count=latest["agents"], out_of_scope_agents=latest["outOfScope"],
                             revoked_agent_activity=0, event_count=1000 + sum(x for x, _ in buckets),
                             denied_event_count=d)

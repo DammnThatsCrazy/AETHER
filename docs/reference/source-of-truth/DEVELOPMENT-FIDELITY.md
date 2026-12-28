@@ -239,7 +239,7 @@ Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3
 
 ### Risk360 fan-out and the five-window comparison
 
-The `agent_lineage_fanout/5` rule keeps lifetime counters and uses
+The `agent_lineage_fanout/6` rule keeps lifetime counters and uses
 deduplicated event times from verified links. The newest tenant evidence
 anchors the open UTC hour. Pool denials and total events across the five
 preceding hours, weighting each event equally. Each hour must have activity
@@ -252,7 +252,7 @@ period cannot erase lifetime denials from automatic benign labels.
 The six-hour projection can retain explicit zero-event hours when there
 are recent denials. If any closed hour was idle or the last five have
 fewer than 50 total events, skip pooling. Evaluate the open hour first,
-then the latest closed hour. Each needs at least five denials.
+then the latest closed hour. Each standalone test needs at least five denials.
 
 - A standalone burst requires a Wilson lower bound of at least 15% with
   z = 3. The basis is `sparse_open_burst` or `sparse_closed_burst`.
@@ -262,16 +262,25 @@ then the latest closed hour. Each needs at least five denials.
   from lifetime counts to obtain that history. The basis is
   `sparse_open_onset` or `sparse_closed_onset`.
 
-Report the observed rate of a qualifying hour. Otherwise use lifetime
-counts. These guards cannot establish independence of correlated retries.
+If neither hour qualifies on its own, check two consecutive hours ending
+in the open hour (`sparse_open_pair`) or the latest closed hour
+(`sparse_closed_pair`), in that order. Both need at least 15% denials.
+Combine the event and denial counts and require five or more denials
+and a Wilson lower bound of at least 15% with z = 3. An idle hour breaks
+the pair. The detector never combines three hours to meet this minimum.
+
+Report the observed rate of the selected hour or pair. Otherwise use
+lifetime counts. Hour buckets cannot distinguish a continuous burst across
+a UTC boundary from two separate runs. Correlated retries can still trigger
+an alert.
 
 The rate rules still require five agents and use a 5% threshold. Verified
 activity after revocation triggers at any population. Out-of-scope execution
 keeps its own trigger. With enough evidence to pool, a denial burst of at least 15% in the latest closed
 hour or in the open hour bypasses pooling. An increase to at least 10% after
 a prior rate at or below 1% also bypasses pooling if each side has at least
-50 events. The open hour needs at least five denials to escalate and cannot
-dilute the closed hours. A 12% increase from zero on 100 events now triggers.
+50 events. With populated history the open hour needs at least five denials to
+escalate and cannot dilute the closed hours. A 12% increase from zero on 100 events now triggers.
 With only five hours, a 9% increase can still go unflagged.
 
 When all twenty preceding hours are populated and the older fifteen also have
@@ -380,7 +389,9 @@ omitted sparse counts require rebuilding from timed facts to test bursts.
 
 The command calls the backend detector. It reports paired changes, rate
 denominators, 95% Wilson intervals, selected measurement bases and sole
-triggers for false positives. It counts false positives with a scope or
+triggers for false positives. `changesByBasis` breaks down corrected and
+introduced errors by the selected denial measurement. A basis alone does
+not establish what caused an alert. The replay counts false positives with a scope or
 revocation trigger once even when both fire. It also counts missed positive
 labels with zero denials, out-of-scope agents and revoked activity. Check both `noRegression` and `withinBounds`.
 The latter requires adjudicated input, no exclusions, at least 50 labels per
@@ -392,7 +403,9 @@ instead of supplying stdin. Each sample contains 8,000 positives and 8,000
 negatives. A thousand allowed events precede a restart in the latest closed
 or open hour. The idle scenario reuses the seeded counts. Low volume draws
 5–35 events from that observation's denial fraction after two allows per
-preceding hour. The baseline uses the prior cumulative fallback.
+preceding hour. The split samples draw 5–35 events, then place a random
+UTC boundary between two events so the run spans the latest closed and
+open hours. The baseline uses the prior cumulative fallback.
 
 | Sample | Seeds | Prior FP | Current FP | Prior FN | Current FN | Misses with no adverse counts |
 |---|---|---:|---:|---:|---:|---:|
@@ -403,7 +416,7 @@ preceding hour. The baseline uses the prior cumulative fallback.
 | `idle-validation` | 2100–2199 | 814 | 814 | 853 | 528 | 32 |
 | `low-validation` | 2300–2399 | 784 | 784 | 865 | 834 | 202 |
 
-The first four samples informed the revision. The previous draft raised
+The first four samples informed version 5. The previous draft raised
 an extra false alert on 5 denials in 14 events and another on 7 in 20.
 The stronger burst guard keeps both on the cumulative fallback.
 
@@ -419,6 +432,24 @@ flagging every positive with a nonzero adverse count would leave 2.53%
 of positives missed in that sample. Reaching the 2% goal needs additional
 evidence or review of the labels. These stress tests do not measure live
 traffic or certify the detector.
+
+#### Split bursts across a UTC boundary
+
+The three additional samples use the same balanced class counts. The first
+two informed the boundary check. Seeds 3300–3399 were reserved for validation.
+
+| Sample | Seeds | FP in all three versions | FN v3 | FN v5 | FN v6 | Misses with no adverse counts |
+|---|---|---:|---:|---:|---:|---:|
+| `split` | 2900–2999 | 770 | 898 | 878 | 874 | 211 |
+| `split-holdout` | 3100–3199 | 804 | 878 | 854 | 845 | 202 |
+| `split-validation` | 3300–3399 | 838 | 876 | 851 | 840 | 211 |
+
+Compared with version 5, version 6 caught 24 extra cases across these
+48,000 observations, including 11 on the reserved sample. It added no
+false alerts on these samples. The six earlier sparse samples were unchanged.
+On the reserved sample the false-positive rate was 10.48% and the
+false-negative rate was 10.50%. Both exceed the targets. These results
+do not establish that the change is safe on live traffic.
 
 #### Seven evidence checks
 

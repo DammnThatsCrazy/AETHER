@@ -728,3 +728,26 @@ def test_idle_hours_do_not_hide_verified_burst_after_restore():
     result = assess_principal(summary)
     assert result["triggered_signals"] == ["authority_failure_rate"]
     assert result["policy"]["authority_failure_basis"] == "sparse_open_burst"
+
+
+def test_denials_straddling_utc_hour_survive_restore_then_expire():
+    from actions.agent_lineage.checkpoint import decode, encode
+    from intelligence.risk360.fanout import assess_principal
+
+    quiet = [_fact(f"a{i % 5}", at="2026-10-01T00:00:00Z", source_event_id=f"quiet-{i}",
+                   policy_decision="allow") for i in range(100)]
+    burst = [
+        _fact(f"a{i}", at="2026-10-01T06:59:59Z" if i < 3 else "2026-10-01T07:00:00Z",
+              source_event_id=f"burst-{i}", policy_decision="deny") for i in range(5)
+    ]
+    engine, _ = _resolved(quiet + burst[:3], *[_grant(f"a{i}") for i in range(5)])
+    engine = decode(encode(engine), LineageEngine(T))
+    assert engine.ingest(reversed(burst)) == 2
+    for hour, basis in [(7, "sparse_open_pair"), (8, "sparse_closed_pair"), (9, "cumulative")]:
+        if hour > 7:
+            engine.ingest([_fact("a0", at=f"2026-10-01T{hour:02d}:00:00Z", policy_decision="allow")])
+        summary = next(row for row in engine.resolve().summaries if row["principal_entity_id"] == "human:h")
+        assert summary["activity"]["denied_event_count"] == 5
+        result = assess_principal(summary)
+        assert result["policy"]["authority_failure_basis"] == basis
+        assert bool(result["triggered_signals"]) == (hour < 9)

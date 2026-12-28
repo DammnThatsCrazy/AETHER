@@ -165,7 +165,7 @@ def test_denial_measurement(prior, latest, current, basis, rate, flagged):
     assert assessment["signals"]["authority_failure_rate"] == rate
     assert bool(assessment["triggered_signals"]) == flagged
     for signal in signals_from_assessment(summary, assessment):
-        assert signal.detector_version == "agent_lineage_fanout/5"
+        assert signal.detector_version == "agent_lineage_fanout/6"
 
 
 @pytest.mark.parametrize("fault", ["legacy", "missing", "future", "partial", "invalid", "totals", "clock", "short"])
@@ -291,10 +291,11 @@ def test_adaptive_policy_regression_on_paired_cohorts():
     ((0, 0), (40, 14), (500, 0), "sparse_closed_burst", True),
     ((1, 0), (5, 5), (0, 0), "sparse_closed_burst", True),
     ((1, 0), (1, 0), (10, 5), "sparse_open_burst", True),
-    ((0, 0), (4, 4), (4, 4), "cumulative", False),
+    ((0, 0), (4, 4), (0, 0), "cumulative", False),
+    ((0, 0), (4, 4), (4, 4), "sparse_open_pair", True),
     ((0, 0), (16, 5), (16, 5), "cumulative", False),
 ])
-def test_sparse_hours_require_a_standalone_burst(earlier, latest, current, basis, flagged):
+def test_sparse_hours_require_supported_burst_evidence(earlier, latest, current, basis, flagged):
     summary = _hourly_summary([earlier] * 4 + [latest], current)
     summary["activity"]["event_count"] += 1000
     result = assess_principal(summary)
@@ -356,6 +357,10 @@ def test_replay_counts_changes_and_keeps_trigger_sources_separate(replay_snapsho
     rows[3]["baselineTriggered"] = True
     report = replay_snapshots(bundle)
     assert report["changes"] == dict(correctedFn=1, introducedFn=0, correctedFp=1, introducedFp=1)
+    assert report["changesByBasis"] == {
+        "sparse_open_burst": {"correctedFn": 1},
+        "cumulative": {"correctedFp": 1, "introducedFp": 1},
+    }
     assert report["soleFalsePositiveTriggers"] == {"out_of_scope_execution_rate": 1}
     assert report["current"]["fpr"]["rate"] == 1 / 3 and report["current"]["fnr"]["rate"] == 0
     assert report["byBasis"] == {"sparse_open_burst": 2, "cumulative": 3}
@@ -452,6 +457,7 @@ def test_policy_replay_diagnoses_overlapping_alerts_and_absent_evidence(replay_s
 @pytest.mark.parametrize("mode,fp,fn,corrected", [
     ("idle-validation", 814, 853, 325),
     ("low-validation", 784, 865, 31),
+    ("split-validation", 838, 876, 36),
 ])
 def test_policy_replay_sparse_validation(mode, fp, fn, corrected):
     import json
@@ -465,3 +471,37 @@ def test_policy_replay_sparse_validation(mode, fp, fn, corrected):
     assert (report["baseline"]["fp"], report["baseline"]["fn"]) == (fp, fn)
     assert report["changes"] == dict(correctedFn=corrected, introducedFn=0, correctedFp=0, introducedFp=0)
     assert report["noRegression"] and not report["withinBounds"] and not report["certified"]
+    if mode == "split-validation":
+        assert report["changesByBasis"]["sparse_open_pair"] == {"correctedFn": 11}
+
+
+@pytest.mark.parametrize("previous,latest,current,basis,expected", [
+    ((0, 0), (4, 2), (6, 3), "sparse_open_pair", 0.5),
+    ((4, 2), (6, 3), (1000, 0), "sparse_closed_pair", 0.5),
+    ((0, 0), (3, 3), (2, 2), "sparse_open_pair", 1.0),
+    ((0, 0), (9, 3), (1, 1), "cumulative", None),
+    ((0, 0), (5, 2), (6, 3), "cumulative", None),
+    ((3, 3), (0, 0), (2, 2), "cumulative", None),
+    ((2, 2), (1, 1), (2, 2), "cumulative", None),
+    ((4, 4), (6, 5), (2, 2), "sparse_closed_burst", 0.833333),
+])
+def test_sparse_pair_requires_adjacent_supported_hours(previous, latest, current, basis, expected):
+    summary = _hourly_summary([(0, 0)] * 3 + [previous, latest], current)
+    activity = summary["activity"]
+    activity["event_count"] += 1000
+    result = assess_principal(summary)
+    assert result["policy"]["authority_failure_basis"] == basis
+    rate = expected if expected is not None else round(activity["denied_event_count"] / activity["event_count"], 6)
+    assert result["signals"]["authority_failure_rate"] == rate
+    assert bool(result["triggered_signals"]) == (expected is not None)
+
+
+def test_sparse_pair_preserves_population_disclosure_and_direct_evidence_guards():
+    summary = _hourly_summary([(0, 0)] * 4 + [(3, 3)], (2, 2))
+    summary["activity"].update(event_count=1005, agent_count=4)
+    assert not assess_principal(summary)["triggered_signals"]
+    summary["activity"]["agent_count"] = 5
+    assert assess_principal(summary)["triggered_signals"] == ["authority_failure_rate"]
+    summary["disclosure"]["truncated"] = True
+    summary["activity"]["revoked_agent_activity"] = 1
+    assert assess_principal(summary)["triggered_signals"] == ["revoked_agent_activity"]

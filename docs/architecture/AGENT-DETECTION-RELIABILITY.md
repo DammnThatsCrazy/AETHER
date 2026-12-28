@@ -465,8 +465,10 @@ or sudden increase. When an hour was idle or the recent five have fewer
 than 50 events, a burst in the open or latest closed hour needs five denials
 and a Wilson lower bound of at least 15% with z = 3. With at least 50
 events in that hour and 50 earlier events at or below 1% denials, a 95%
-Wilson lower bound of at least 10% also qualifies as an onset. Otherwise
-the cumulative rate applies. Missing or incomplete history always uses lifetime counts. See [the comparison and limits](../reference/source-of-truth/DEVELOPMENT-FIDELITY.md#risk360-fan-out-and-the-five-window-comparison).
+Wilson lower bound of at least 10% also qualifies as an onset. If neither
+hour qualifies, a pair ending in the open or latest closed hour can meet
+the same burst test on combined counts. Each hour must have a denial rate
+of at least 15%. Otherwise the cumulative rate applies. Missing or incomplete history always uses lifetime counts. See [the comparison and limits](../reference/source-of-truth/DEVELOPMENT-FIDELITY.md#risk360-fan-out-and-the-five-window-comparison).
 
 The threshold report exposes false-positive and false-negative rates with
 separate denominators. Unlabelled or unmeasurable observations are excluded.
