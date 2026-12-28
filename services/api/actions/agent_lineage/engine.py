@@ -55,6 +55,7 @@ from .trail import RunTrail
 SPAWN_EVENT = "agent_subagent_spawned"
 DELEGATION_EVENTS = frozenset({"agent_delegated_task", "agent_handoff_observed"})
 TERMINAL_EVENTS = frozenset({"agent_terminated", "agent_instance_terminated"})
+DECISION_HISTORY_HOURS = 20
 DENIED_DECISIONS = frozenset({"deny", "denied", "block", "blocked", "rejected"})
 HIGH_RISK_LEVELS = frozenset({"high", "critical"})
 #: ``deployment_verified`` only says the deployment id exists in the tenant, and no
@@ -182,8 +183,8 @@ class _Node:
                 updated = (hour, events + 1, failures + denied)
                 self.decision_hours = buckets[:index] + (updated,) + buckets[index + 1:]
                 return
-        # Retain five closed UTC hours and the open hour even on out-of-order delivery.
-        self.decision_hours = tuple(sorted((*buckets, (hour, 1, int(denied))))[-6:])
+        # Retain the latest closed hours and the open hour regardless of arrival order.
+        self.decision_hours = tuple(sorted((*buckets, (hour, 1, int(denied))))[-(DECISION_HISTORY_HOURS + 1):])
 
     def recent_hours(self) -> tuple[tuple[int, int, int], ...]:
         if self.decision_hours == () and self.last is not None:
@@ -1418,7 +1419,7 @@ class LineageEngine:
         # Align every proven node to the same tenant evidence clock. Do not
         # infer a zero denial rate from an hour without any events.
         anchor = int(as_of // 3600) if as_of is not None else None
-        hourly = [[0, 0] for _ in range(6)]
+        hourly = [[0, 0] for _ in range(DECISION_HISTORY_HOURS + 1)]
         timed = anchor is not None
         events = denied = ephemeral = instance_total = run_total = revoked_active = high_risk = terminated = 0
         for node in nodes:
@@ -1435,8 +1436,8 @@ class LineageEngine:
                 timed = False
             if timed and anchor is not None:
                 for hour, volume, failures in node.recent_hours():
-                    offset = 5 + hour - anchor
-                    if 0 <= offset < 6:
+                    offset = DECISION_HISTORY_HOURS + hour - anchor
+                    if 0 <= offset < len(hourly):
                         hourly[offset][0] += volume
                         hourly[offset][1] += failures
             instance_total += len(node.instances)
@@ -1474,15 +1475,18 @@ class LineageEngine:
                 signatures[signature] += 1
             if node.first is not None:
                 coordinated[(int(node.first // self.config.swarm_bucket_seconds), signature)] += 1
+        # Keep the existing six-bucket payload for shorter or gapped histories.
+        if not all(row[0] for row in hourly[:-1]):
+            hourly = hourly[-6:]
         ordered_buckets = sorted(timeline.items())[-1440:]
         return {
             "agent_count": len(nodes),
             "event_count": events,
             "denied_event_count": denied,
             "decision_hours": [
-                {"start": (anchor + index - 5) * 3600, "events": volume, "denied": failures}
+                {"start": (anchor + index - len(hourly) + 1) * 3600, "events": volume, "denied": failures}
                 for index, (volume, failures) in enumerate(hourly)
-            ] if timed and anchor is not None and all(row[0] for row in hourly[:5]) else None,
+            ] if timed and anchor is not None and all(row[0] for row in hourly[:-1]) else None,
             "high_risk_event_count": high_risk,
             "ephemeral_agents": ephemeral,
             "terminated_agents": terminated,

@@ -476,6 +476,8 @@ suites:
       [
         "services/api/actions/agent",
         "services/api/tests/agent",
+        "services/api/tests/agent_lineage/test_lineage_engine.py",
+        "services/api/tests/agent_lineage/test_lineage_risk_fanout.py",
         "services/api/tests/one_person_ops",
       ]
     runner:
@@ -484,6 +486,8 @@ suites:
         "-m",
         "pytest",
         "services/api/tests/agent",
+        "services/api/tests/agent_lineage/test_lineage_engine.py",
+        "services/api/tests/agent_lineage/test_lineage_risk_fanout.py",
         "services/api/tests/one_person_ops",
         "-v",
         "--tb=short",

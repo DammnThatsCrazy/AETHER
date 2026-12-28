@@ -26,17 +26,21 @@ from .contracts import RiskSignal
 from .signals import _evidence_id, _signal_id
 
 SOURCE = "agent_lineage_fanout"
-DETECTOR_VERSION = "agent_lineage_fanout/2"
+DETECTOR_VERSION = "agent_lineage_fanout/3"
 
 #: Reported on every assessment. Thresholds have never been fit to adjudicated
 #: outcomes, so nothing here may be read as a calibrated probability.
+SHORT_HOURS = 5
+LONG_HOURS = 20
+SHIFT_SIGMA = 3
 MIN_EVENTS = 50
 MIN_ONSET_DENIALS = 5
 BURST_RATE = 0.15
 ONSET_RATE = 0.10
 QUIET_RATE = 0.01
 POLICY = {
-    "closed_hours": 5, "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
+    "closed_hours": SHORT_HOURS, "extended_hours": LONG_HOURS, "shift_sigma": SHIFT_SIGMA,
+    "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
     "onset_rate": ONSET_RATE, "quiet_rate": QUIET_RATE, "min_onset_denials": MIN_ONSET_DENIALS,
     "version": DETECTOR_VERSION, "calibrated": False, "elevated_rate": 0.05, "min_population": 5,
 }
@@ -92,10 +96,17 @@ def _identity_churn(summary: dict[str, Any], agents: Optional[int]) -> Optional[
     return round(max(0.0, 1 - definitions / agents), 6)
 
 
+def _shifted(n: int, d: int, prior_n: int, prior_d: int) -> bool:
+    """Compare non-overlapping periods using the pooled two-proportion standard error."""
+    p = (d + prior_d) / (n + prior_n)
+    variance = p * (1 - p) * (1 / n + 1 / prior_n)
+    return (d / n - prior_d / prior_n) ** 2 > SHIFT_SIGMA ** 2 * variance
+
+
 def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
     """Select an evidenced rate, never a mean of rates or a sum of snapshots.
 
-    The engine emits five closed hours plus the open hour. The open hour
+    The engine emits five or twenty closed hours plus the open hour. The open hour
     can escalate a decision but cannot dilute the last complete measurement.
     """
     activity = summary.get("activity") or {}
@@ -106,8 +117,9 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
     fallback = (_rate(denied, events), "cumulative")
     hours = activity.get("decision_hours")
     disclosure = summary.get("disclosure") or {}
-    if (not isinstance(hours, list) or len(hours) != 6 or not isinstance(disclosure, dict)
-            or disclosure.get("completeness") != "complete" or disclosure.get("truncated") is not False):
+    if (not isinstance(hours, list) or len(hours) not in (SHORT_HOURS + 1, LONG_HOURS + 1)
+            or not isinstance(disclosure, dict) or disclosure.get("completeness") != "complete"
+            or disclosure.get("truncated") is not False):
         return fallback
 
     from shared.temporal.instant import parse_instant_strict
@@ -116,21 +128,25 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
         boundary = int(parse_instant_strict(disclosure["as_of"]).timestamp() // 3600) * 3600
     except (KeyError, TypeError, ValueError, OverflowError):
         return fallback
-    volume = failures = 0
+    closed = len(hours) - 1
+    volume = failures = older_n = older_d = 0
     for index, row in enumerate(hours):
         if not isinstance(row, dict):
             return fallback
         start, n, d = row.get("start"), row.get("events"), row.get("denied")
-        if (type(start) is not int or start != boundary + (index - 5) * 3600
+        if (type(start) is not int or start != boundary + (index - closed) * 3600
                 or type(n) is not int or type(d) is not int or not 0 <= d <= n
-                or (index < 5 and n == 0)):
+                or (index < closed and n == 0)):
             return fallback
-        if index < 5:
+        if index < closed - SHORT_HOURS:
+            older_n += n
+            older_d += d
+        elif index < closed:
             volume += n
             failures += d
     current, latest = hours[-1], hours[-2]
-    if (volume < MIN_EVENTS or failures + current["denied"] > denied
-            or volume - failures + current["events"] - current["denied"] > events - denied):
+    if (volume < MIN_EVENTS or older_d + failures + current["denied"] > denied
+            or older_n - older_d + volume - failures + current["events"] - current["denied"] > events - denied):
         return fallback
 
     # Keep a sudden increase after quiet history visible. For an hour still
@@ -147,6 +163,15 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
         if (n >= MIN_EVENTS and d >= MIN_ONSET_DENIALS and d / n >= ONSET_RATE
                 and prior_n >= MIN_EVENTS and prior_d / prior_n <= QUIET_RATE):
             return _rate(d, n), f"{phase}_onset"
+        # Detect moderate new activity against a longer, quiet history.
+        if (older_n >= MIN_EVENTS and n >= MIN_EVENTS and d >= MIN_ONSET_DENIALS
+                and d / n >= ELEVATED_RATE and (prior_d + older_d) / (prior_n + older_n) <= QUIET_RATE
+                and _shifted(n, d, prior_n + older_n, prior_d + older_d)):
+            return _rate(d, n), f"{phase}_onset"
+    if older_n >= MIN_EVENTS:
+        if _shifted(volume, failures, older_n, older_d):
+            return _rate(failures, volume), "recent_shift"
+        return _rate(failures + older_d, volume + older_n), "twenty_closed_hours"
     return _rate(failures, volume), "five_closed_hours"
 
 
