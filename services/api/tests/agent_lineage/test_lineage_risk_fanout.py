@@ -697,9 +697,11 @@ def test_opposing_labels_with_identical_inputs_bound_deterministic_error(replay_
     assert replay_snapshots(bundle)["identicalInputErrorFloor"] == 1
 
 
-def _paired_bundle():
-    bundle = _benchmark_bundle(("fit", "calibration", "selection", "shiftSelection", "validation", "shift"))
-    for name in ("fit", "calibration", "selection", "shiftSelection", "validation", "shift"):
+def _paired_bundle(*, refine=False):
+    extra = ("ordinary", "changed") if refine else ()
+    names = ("fit", "calibration", "selection", "shiftSelection", *extra, "validation", "shift")
+    bundle = _benchmark_bundle(names)
+    for name in names:
         for i, row in enumerate(bundle[name]):
             a = row["summary"]["activity"]
             a["out_of_scope_agents"] = int(i == 1)
@@ -712,6 +714,8 @@ def _paired_bundle():
                 a["denied_event_count"] = 5
                 a["recent_denial_context"].update(denied_agents=1, repeat_agents=1,
                                                   largest_denied_sibling_group=0)
+    if refine:
+        bundle["refinement"] = [bundle.pop(name) for name in extra]
     return bundle
 
 
@@ -789,3 +793,108 @@ def test_paired_review_requires_enough_eligible_cases_in_both_selection_groups(r
         row["summary"]["activity"]["revoked_agent_activity"] = 1
     paired = review_benchmark.compare(bundle)["conditionalLogistic"]["pairedReview"]
     assert not paired["available"] and paired["reason"] == "insufficient_selection_coverage"
+
+
+def test_dispersion_compares_with_paired_review_and_keeps_its_decisions_on_fallback(review_benchmark):
+    bundle = _paired_bundle(refine=True)
+    conditional = review_benchmark.compare(bundle)["conditionalLogistic"]
+    previous, model = conditional["pairedReview"], conditional["dispersionReview"]
+    # The first pair already corrects all eligible mistakes.
+    assert model["usesIncumbent"] and not model["supportedAcrossWorkloads"]
+    assert model["fitRows"] == 214 and model["selectionEligible"] == [107, 107]
+    for name, item in model["results"].items():
+        assert item["fp"] == previous["results"][name]["fp"] == 2
+        assert item["fn"] == previous["results"][name]["fn"] == 0
+        assert not item["lostProtectedAlerts"] and not item["introducedMisses"]
+
+
+def test_dispersion_learns_only_from_prior_eligible_examples(review_benchmark):
+    import numpy as np
+
+    bundle = _paired_bundle(refine=True)
+    def data(rows):
+        return review_benchmark._partition(rows, bundle["tenant"], "adjudicated", set(), set(), None)[0]
+
+    def run():
+        return review_benchmark._dispersion_review(
+            [data(bundle[key]) for key in ("selection", "shiftSelection")],
+            [data(rows) for rows in bundle["refinement"]],
+            {key: data(bundle[key]) for key in ("validation", "shift")},
+            lambda d: np.isfinite(d.x).all(axis=1) & ~d.protected & d.adverse,
+            # A neutral first score leaves both retries and distributed cases for the second model.
+            lambda d, mask: np.full(mask.sum(), 0.5),
+            dict(available=True, usesIncumbent=False, withdrawBelow=0.2, addAtOrAbove=0.6),
+        )
+    model = run()
+    assert model["supportedAcrossWorkloads"] and not model["usesIncumbent"]
+    for result in model["results"].values():
+        assert result["correctedFalseAlerts"] == 52 and result["recoveredMisses"] == 55
+        assert result["fp"] == 2 and not result["lostProtectedAlerts"]
+    for row in bundle["shift"]:
+        row["confirmed"] = not row["confirmed"]
+    flipped = run()
+    assert not flipped["supportedAcrossWorkloads"]
+    assert flipped["withdrawBelow"] == model["withdrawBelow"]
+    assert flipped["addAtOrAbove"] == model["addAtOrAbove"]
+    assert flipped["results"]["validation"] == model["results"]["validation"]
+
+
+@pytest.mark.parametrize("fault", ["overlap", "missing", "early", "late", "no_baseline"])
+def test_dispersion_rejects_subject_overlap_and_future_labels(review_benchmark, fault):
+    bundle = _paired_bundle(refine=True)
+    groups = bundle["refinement"]
+    if fault == "overlap":
+        groups[1][0] = groups[0][0]
+    elif fault == "missing":
+        groups.pop()
+    elif fault == "early":
+        bundle["shiftSelection"][0]["adjudicatedAt"] = "1970-01-05T05:30:00Z"
+    elif fault == "late":
+        groups[1][0]["adjudicatedAt"] = "1970-01-07T05:30:00Z"
+    else:
+        del bundle["selection"], bundle["shiftSelection"]
+    with pytest.raises(ValueError):
+        review_benchmark.compare(bundle)
+
+
+def test_dispersion_rejects_exclusions_in_refinement_or_underlying_pair(review_benchmark):
+    for in_pair in (True, False):
+        bundle = _paired_bundle(refine=True)
+        rows = bundle["selection"] if in_pair else bundle["refinement"][1]
+        rows[-1]["confirmed"] = None
+        model = review_benchmark.compare(bundle)["conditionalLogistic"]["dispersionReview"]
+        assert not model["available"]
+
+
+def test_dispersion_repetitions_have_disjoint_tests_and_shared_training(review_benchmark, monkeypatch):
+    import lineage_review_samples as samples
+
+    def marker(workload, size=1200, *, seed=None):
+        return [(workload, size, seed or samples.PARTITIONS[workload])]
+
+    monkeypatch.setattr(samples, "cohort", marker)
+    initial, repeat = [samples.dispersion_sample(repeat=value) for value in (False, True)]
+    for key in ("fit", "calibration", "selection", "shiftSelection", "refinement"):
+        assert initial[key] == repeat[key]
+    training = [initial[key] for key in ("fit", "calibration", "selection", "shiftSelection")]
+    parts = [*training, *initial["refinement"], initial["validation"], initial["shift"],
+             repeat["validation"], repeat["shift"]]
+    seeds = [seed for rows in parts for _, _, seed in rows]
+    assert len(seeds) == len(set(seeds))
+    assert sum(n for workload, n, _ in repeat["shift"] if workload == "shift") == 72000
+
+
+def test_dispersion_scales_by_volume_and_separates_equal_rates(review_benchmark):
+    import numpy as np
+
+    bundle = _paired_bundle()
+    data, _ = review_benchmark._partition(
+        bundle["selection"], bundle["tenant"], "adjudicated", set(), set(), None,
+    )
+    # Same 10% denial rate, tenfold difference in support, then a change of spread only.
+    data.evidence[:3] = [[100, 0, 10, 1, 1], [100, 0, 100, 10, 1], [100, 0, 100, 10, 2]]
+    x = review_benchmark._dispersion_features(data, np.arange(3))
+    assert np.isfinite(x).all()
+    assert x[1, 6] == pytest.approx(x[0, 6] * np.sqrt(10))
+    assert x[2, 6] == 0 and x[2, 7] == x[1, 6]
+    np.testing.assert_allclose(x[:, -2:], [[np.log1p(10), 0], [np.log1p(100), 0], [0, np.log1p(100)]])

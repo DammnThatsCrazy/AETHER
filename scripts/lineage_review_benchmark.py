@@ -6,14 +6,14 @@ import json
 import math
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lineage_policy_replay import _identifier, _rates, _usable, sparse_sample  # noqa: E402
-from lineage_review_samples import HOLDOUTS, PARTITIONS, ROBUST, TENANT, cohort  # noqa: E402
+from lineage_review_samples import HOLDOUTS, PARTITIONS, ROBUST, TENANT, cohort, dispersion_sample  # noqa: E402
 from intelligence.risk360.fanout import ELEVATED_RATE, MIN_POPULATION, assess_principal  # noqa: E402
 from intelligence.risk360.fanout_calibration import MIN_LABELS  # noqa: E402
 from shared.temporal.instant import parse_instant_strict  # noqa: E402
@@ -37,6 +37,7 @@ class Data:
     adverse: np.ndarray
     coverage: dict
     excluded: int
+    evidence: np.ndarray
 
 
 def _features(snapshot, assessment):
@@ -66,7 +67,7 @@ def _features(snapshot, assessment):
 def _partition(rows, tenant, source, seen, outcomes, previous):
     """Validate the split before excluding missing evidence. Never split one subject."""
     x, y, alerts, protected, review, adverse = [], [], [], [], [], []
-    isolated = []
+    isolated, evidence = [], []
     coverage = Counter()
     latest = None
     if not isinstance(rows, list) or not rows:
@@ -102,6 +103,12 @@ def _partition(rows, tenant, source, seen, outcomes, previous):
         # A second, offline triage experiment. A denial burst isolated to
         # one agent while peers continue normally may be a retry loop.
         ctx = a.get("recent_denial_context")
+        if context["coverage"] == "complete":
+            prior, recent = context["baseline"], context["recent"]
+            evidence.append((prior["events"], prior["denied"], recent["events"], recent["denied"],
+                             ctx["denied_agents"]))
+        else:
+            evidence.append((np.nan,) * 5)
         isolated.append(context["coverage"] == "complete"
                         and triggers == {"authority_failure_rate"}
                         and not a["out_of_scope_agents"]
@@ -115,7 +122,7 @@ def _partition(rows, tenant, source, seen, outcomes, previous):
     if min(sum(y), len(y) - sum(y)) < MIN_LABELS:
         raise ValueError("insufficient independent labels")
     return Data(*(np.asarray(v) for v in (x, y, alerts, protected, review, isolated, adverse)),
-                dict(coverage), len(rows) - len(y)), latest
+                dict(coverage), len(rows) - len(y), np.asarray(evidence, dtype=float)), latest
 
 
 def _sigmoid(z):
@@ -200,6 +207,63 @@ def _paired_p(fixed, new):
     return tail if fixed > new else 1 - tail
 
 
+def _apply_pair(data, mask, estimate, cutoffs):
+    pred = data.policy.copy()
+    if cutoffs is not None:
+        low, high = cutoffs
+        p = estimate(data, mask)
+        pred[mask] = np.where(data.policy[mask], p >= low, p >= high)
+    return pred
+
+
+def _dispersion_features(data, mask):
+    """Compare the strength of equal denial rates at different event volumes."""
+    prior_n, prior_d, n, d, affected = data.evidence[mask].T
+
+    def excess(events, denied):
+        # Scale against the same reference rate as the policy. Descriptive
+        # features only. Correlated events are not independent trials.
+        return (denied - ELEVATED_RATE * events) / np.sqrt(events * ELEVATED_RATE * (1 - ELEVATED_RATE))
+
+    prior = excess(prior_n, prior_d)
+    recent = excess(n, d)
+    pooled = np.maximum(0, excess(prior_n + n, prior_d + d))
+    rate = (prior_d + d) / (prior_n + n)
+    variance = rate * (1 - rate) * (1 / prior_n + 1 / n)
+    rise = np.maximum(0, d / n - prior_d / prior_n) / np.sqrt(np.maximum(1e-5, variance))
+    isolated, spread = affected == 1, affected >= 2
+
+    def split(value):
+        return value * isolated, value * spread
+
+    return np.column_stack((
+        prior_d, prior, isolated, spread, *split(d), *split(recent), *split(np.log1p(d)),
+        pooled, np.maximum(0, prior), rise, *split(pooled), *split(np.log1p(prior_d)),
+        *split(np.log1p(n)),
+    ))
+
+
+def _dispersion_review(selection, refinement, tests, usable, estimate, paired):
+    """Train on earlier selection rows. Compare against the frozen pair, not v6."""
+    if not paired["available"] or paired["usesIncumbent"]:
+        return dict(available=False, reason="missing_paired_baseline")
+    cutoffs = paired["withdrawBelow"], paired["addAtOrAbove"]
+
+    def baseline(data):
+        return replace(data, policy=_apply_pair(data, usable(data), estimate, cutoffs))
+
+    design = np.concatenate([_dispersion_features(data, usable(data)) for data in selection])
+    labels = np.concatenate([data.y[usable(data)] for data in selection])
+    weights = _fit(design, labels)
+
+    def score(data, mask):
+        return _sigmoid(_dispersion_features(data, mask) @ weights[1:] + weights[0])
+
+    result = _paired_review([baseline(g) for g in refinement],
+                            {name: baseline(g) for name, g in tests.items()}, usable, score)
+    return dict(baseline="pairedReview", fitRows=len(labels), **result)
+
+
 def _paired_review(selection, tests, usable, estimate):
     """Freeze the cutoffs before scoring either holdout. Never change protected alerts."""
     groups = []
@@ -214,12 +278,8 @@ def _paired_review(selection, tests, usable, estimate):
     # One prespecified comparison with two error types on each of two test sets.
     alpha = 0.05 / (2 * len(tests))
     for name, data in tests.items():
-        pred = data.policy.copy()
         mask = usable(data)
-        if cutoffs is not None:
-            low, high = cutoffs
-            p = estimate(data, mask)
-            pred[mask] = np.where(data.policy[mask], p >= low, p >= high)
+        pred = _apply_pair(data, mask, estimate, cutoffs)
         result = _comparison(data, pred)
         result["eligible"] = int(mask.sum())
         result["fpPairedP"] = _paired_p(result["correctedFalseAlerts"], result["introducedFalseAlerts"])
@@ -234,7 +294,7 @@ def _paired_review(selection, tests, usable, estimate):
                 ))
 
 
-def _model(fit, calibration, tests, names, *, conditional=False, selection=None):
+def _model(fit, calibration, tests, names, *, conditional=False, selection=None, refinement=None):
     """Fit only on fit rows. Use calibration for Platt scaling and the operating point."""
     def usable(data):
         valid = np.isfinite(data.x[:, :len(names)]).all(axis=1)
@@ -295,6 +355,10 @@ def _model(fit, calibration, tests, names, *, conditional=False, selection=None)
             paired["pairedReview"] = dict(available=False, reason="incomplete_training")
         else:
             paired["pairedReview"] = _paired_review(selection, tests, usable, estimate)
+        if refinement is not None:
+            paired["dispersionReview"] = _dispersion_review(
+                selection, refinement, tests, usable, estimate, paired["pairedReview"]
+            )
     outputs = {}
     for name, data in tests.items():
         mask = usable(data)
@@ -344,6 +408,19 @@ def compare(bundle):
         selection = (original, shifted)
         if source == "adjudicated":
             previous = max(end, shift_end)
+    refinement = None
+    if "refinement" in bundle:
+        groups = bundle["refinement"]
+        if selection is None or not isinstance(groups, list) or len(groups) < 2:
+            raise ValueError("refinement requires a paired baseline and multiple selection workloads")
+        refinement = []
+        ends = []
+        for rows in groups:
+            group, last = _partition(rows, tenant, source, seen, outcomes, previous)
+            refinement.append(group)
+            ends.append(last)
+        if source == "adjudicated":
+            previous = max(ends)
     for name in ("validation", "shift"):
         if name in bundle or name == "validation":
             parts[name], _ = read(name, previous)
@@ -351,8 +428,9 @@ def compare(bundle):
     for name, data in parts.items():
         # Identical feature vectors with opposing labels bound what any
         # deterministic classifier on these observations can distinguish.
-        groups = Counter(tuple(None if np.isnan(v) else float(v) for v in row) for row in data.x)
-        positive = Counter(tuple(None if np.isnan(v) else float(v) for v in row) for row in data.x[data.y])
+        features = data.x if refinement is None else np.column_stack((data.x, data.evidence))
+        groups = Counter(tuple(None if np.isnan(v) else float(v) for v in row) for row in features)
+        positive = Counter(tuple(None if np.isnan(v) else float(v) for v in row) for row in features[data.y])
         summaries[name] = dict(
             policy=_counts(data.y, data.policy), shadow=_comparison(data, data.policy | data.review),
             triage=_comparison(data, (data.policy & ~data.isolated) | data.review),
@@ -367,7 +445,7 @@ def compare(bundle):
                 timedLogistic=_model(fit, calibration, parts, BASE + TIMED),
                 contextualLogistic=_model(fit, calibration, parts, BASE + TIMED + EXTRA),
                 conditionalLogistic=_model(fit, calibration, parts, BASE + TIMED + EXTRA + INTERACTIONS,
-                                           conditional=True, selection=selection))
+                                           conditional=True, selection=selection, refinement=refinement))
 
 
 def legacy():
@@ -382,10 +460,13 @@ def legacy():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", choices=("lineage", *HOLDOUTS, "legacy", "robust"))
+    parser.add_argument("--sample", choices=("lineage", *HOLDOUTS, "legacy", "robust",
+                                            "dispersion", "dispersion-repeat"))
     args = parser.parse_args()
     try:
-        if args.sample == "robust":
+        if args.sample in ("dispersion", "dispersion-repeat"):
+            bundle = dispersion_sample(repeat=args.sample == "dispersion-repeat")
+        elif args.sample == "robust":
             bundle = dict(tenant=TENANT, source="seeded", fit=cohort("fit"), calibration=cohort("calibration"))
             for name, (workload, seed, size) in ROBUST.items():
                 bundle[name] = cohort(workload, size=size, seed=seed)

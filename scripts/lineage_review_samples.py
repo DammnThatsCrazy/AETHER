@@ -97,3 +97,20 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
         if labels:
             raise ValueError("missing principal in simulation")
     return rows
+
+
+def dispersion_sample(*, repeat: bool) -> dict:
+    """Earlier test sets now select cutoffs. Never reuse them as final evidence."""
+    bundle = dict(tenant=TENANT, source="seeded", fit=cohort("fit"), calibration=cohort("calibration"))
+    for name in ("selection", "shiftSelection"):
+        workload, seed, size = ROBUST[name]
+        bundle[name] = cohort(workload, size, seed=seed)
+    bundle["refinement"] = [
+        cohort(workload, size, seed=seed) for workload, seed, size in (
+            ROBUST["validation"], ROBUST["shift"], ("validation", 36101, 16000), ("shift", 36201, 16000)
+        )
+    ]
+    bundle["validation"] = cohort("validation", 24000, seed=56101 if repeat else 46101)
+    shift_seeds = (56201, 56301, 56401) if repeat else (46201,)
+    bundle["shift"] = [row for seed in shift_seeds for row in cohort("shift", 24000, seed=seed)]
+    return bundle
