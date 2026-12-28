@@ -54,7 +54,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
-  "services/api/intelligence/risk360/": "sha256:e1b08da4d1d5f91d042f097fc0b7e2c6f4fb9582fa40bf3f33748ed05ea9e35e"
+  "services/api/intelligence/risk360/": "sha256:596e35d9a7cdbb9187c137de1f99c4acde4f95aa4a5484ecb704c2a71e2b9d00"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
@@ -895,6 +895,10 @@ When neither hour qualifies alone, two adjacent hours ending in the open
 or latest closed hour can meet the burst test together. Each needs at least
 15% denials. The buckets cannot establish exactly how close the events were.
 Malformed history still falls back to lifetime counts.
+The separate shadow review discloses its comparison period, evidence
+coverage and observed reasons. Only verified agents count toward denial
+spread. Missing context causes abstention. The review cannot create or
+remove Risk360 signals or assign a malicious label.
 Synthetic replay measures errors on the generated cohorts
 only and supplies no tenant calibration.
 

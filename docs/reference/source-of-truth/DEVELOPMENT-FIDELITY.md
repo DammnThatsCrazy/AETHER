@@ -451,6 +451,134 @@ On the reserved sample the false-positive rate was 10.48% and the
 false-negative rate was 10.50%. Both exceed the targets. These results
 do not establish that the change is safe on live traffic.
 
+#### What the remaining errors mean
+
+The three reserved v6 samples contain 24,000 labels per class. The 2,436
+false alerts (10.15%) and 2,202 misses (9.175%) compare a policy alert to
+a simulated intent label. A negative label can still have a real scope
+violation. All 2,436 false alerts triggered on scope alone. Keeping every
+such alert already exceeds the 10% target on this collection.
+
+Even pooling these simulations for a diagnostic, the 95% Wilson upper
+bounds are 10.54% and 9.55%. With 24,000 labels per class, upper bounds
+below 10% and 2% allow at most 2,308 false positives and 437 misses.
+The protected scope alerts exceed that budget by 128. Even catching every
+positive with an adverse count leaves 445 misses, eight over budget.
+Reaching both targets requires evidence beyond these counts or a separately
+adjudicated intent outcome. Keep policy violations visible in either case.
+
+| Observed reason | Idle | Low volume | Split | Total |
+|---|---:|---:|---:|---:|
+| FP, scope without denials | 213 | 556 | 597 | 1,366 |
+| FP, scope with subthreshold denials | 601 | 228 | 241 | 1,070 |
+| FN, fewer than five recent denials | 146 | 455 | 457 | 1,058 |
+| FN, insufficient burst or onset evidence | 350 | 177 | 172 | 699 |
+| FN, no adverse counts | 32 | 202 | 211 | 445 |
+
+Each mismatch appears once in `errorsByReason`. These are observed
+conditions. They cannot establish why an agent behaved as it did.
+`identicalInputErrorFloor` groups identical verified population, lifetime
+counts and relative hourly counts, then sums the minority label count in
+each group. Even a deterministic classifier with hindsight using just those
+inputs must make at least 941, 677 and 650 errors respectively. Those
+2,268 unavoidable disagreements overlap the table. They are not additional
+errors. No synthetic rows were discarded or relabeled.
+
+#### Behavioral review and model comparison
+
+Reproduce the comparisons from the repository root with NumPy installed.
+
+```sh
+for sample in idle-validation low-validation split-validation
+do
+  python scripts/lineage_policy_replay.py --sample "$sample"
+done
+for sample in legacy lineage replicate confirm
+do
+  OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample "$sample"
+done
+```
+
+The sparse comparison uses independent training and calibration groups of
+9,600 observations each and a 19,200-row test. These snapshots lack adequate
+history for the graph review. The policy made 940 false alerts and missed
+929 positives. A timing model at 0.50 recovered 289 misses and introduced
+53 false alerts. No tested timing threshold improved calibration counts
+without a regression, so the selected decision stayed with policy.
+
+The other samples pass simulated grants, spawns, denials, ordinary activity
+and retries through the lineage engine. An initial fixture allowed one
+delegation when the narrow grant was meant to allow zero. It was corrected
+before these runs. Both label classes can violate scope, retry on one
+agent, fail across a branch or have no adverse activity. Shifted workloads
+reduce expected positive prevalence from 50% to 20% and include more
+benign distributed failures. Rates across these workloads and the sparse
+restart simulation measure different tasks.
+
+The review adds a suggestion for denials across verified agents after a
+sharp increase against the principal's own history. It exposes the evidence
+and abstains without sufficient history. A separate offline triage experiment
+also discounts an isolated spike on a single agent with active peers.
+Neither experiment changes the published policy.
+
+The statistical comparison uses L2 logistic regression, then Platt scaling
+on a separate calibration partition. The basic model uses the policy's
+three behavioral measurements. The timing model adds the recent rate, log
+denial count and activity with denials in both hours. The context model
+also uses the prior rate, change and verified agent shares. The conditional
+model fits only eligible cases where a decision can change. It adds separate
+terms for isolated and distributed denials and sustained baseline excess.
+Protected scope and revocation alerts survive every comparison. Missing
+features defer to policy. Fleet size, identifiers, reported risk, scenario
+names and adjudications do not enter the feature vector.
+
+Candidate thresholds run from 0.01 through 1.00 in steps of 0.01. Selection
+on calibration requires no increase in either error count and minimizes
+balanced error. The conditional variant first maximizes the smaller relative
+improvement. Without an improvement the comparison keeps policy and still
+reports the fixed 0.50 result. Brier scores and reliability bins cover scored
+rows only. Confusion counts include deferrals. A lower Brier score does
+not guarantee a safer operating threshold.
+
+Training and calibration each use 1,200 principals, seeds 4402 and 5502.
+The timing model at 0.41 reduced both error counts on the initial 1,200-row
+holdouts (6602 and 7702). On two larger repeats (8802 and 9902) it removed
+123 false alerts but added 35 misses overall. The conditional experiment
+was designed after that repeat. Only the final pair below (18802 and 19902)
+was reserved for confirmation of this additional model.
+
+| Final 3,600-row cohort | Decision | FP | FN | FPR | FNR |
+|---|---|---:|---:|---:|---:|
+| Original mix | Policy v6 | 703 | 337 | 38.80% | 18.85% |
+| Original mix | Add review | 705 | 303 | 38.91% | 16.95% |
+| Original mix | Timing at 0.41 | 636 | 350 | 35.10% | 19.57% |
+| Original mix | Context at 0.41 | 532 | 364 | 29.36% | 20.36% |
+| Original mix | Conditional at 0.28 | 563 | 312 | 31.07% | 17.45% |
+| Shifted mix | Policy v6 | 1,373 | 156 | 47.69% | 21.64% |
+| Shifted mix | Add review | 1,385 | 153 | 48.11% | 21.22% |
+| Shifted mix | Timing at 0.41 | 1,286 | 172 | 44.67% | 23.86% |
+| Shifted mix | Context at 0.41 | 1,045 | 191 | 36.30% | 26.49% |
+| Shifted mix | Conditional at 0.28 | 1,099 | 168 | 38.17% | 23.30% |
+
+The conditional experiment removed 414 net false alerts and 13 net misses,
+but missed 12 more positives under shift. It preserved every protected
+alert. None of the candidates met both rate targets across workloads.
+No statistical model is deployed. External calibration remains open.
+
+For an independent review, pipe one JSON object to
+`python scripts/lineage_review_benchmark.py` without a sample flag.
+Use `tenant`, `source` set to `adjudicated`, and arrays named `fit`,
+`calibration`, `validation` and optionally `shift`. Each row carries the
+same tenant and source, a pseudonymous `principal`, a saved decision-time
+`summary`, boolean `confirmed`, unique `outcomeId`, `labelOrigin` set to
+`independent_review` and an `adjudicatedAt` timestamp after the decision.
+Principals cannot repeat. All training outcomes must predate calibration
+decisions, and calibration outcomes must predate both tests. Use at least
+50 valid labels per class in each partition. The report excludes unusable
+observations, reports coverage and emits aggregates only. The evaluator
+checks provenance fields but cannot independently verify a reviewer's
+judgment. Certification requires separate evidence.
+
 #### Seven evidence checks
 
 Use `node scripts/lineage_shadow_report.mjs --evidence < bundle.json` to

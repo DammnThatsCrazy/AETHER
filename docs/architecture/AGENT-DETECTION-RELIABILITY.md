@@ -33,7 +33,7 @@ source_hashes:
   "packages/shared/contracts/agent-name-registry.json": "sha256:b1ef5bf10276ec1539dab9fbde8e404919e43f213b8feaf4e9e90bb0d949f4aa"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
-  "services/api/actions/agent_lineage/engine.py": "sha256:95ee5ff956b2662dccaacde87ffa3e9772cf476d2fb913051c6bfc8c9e01ccda"
+  "services/api/actions/agent_lineage/engine.py": "sha256:15ed50e27a6bbe44d564d8d3d216c0d903cb48c530151cacf7c2e236b89533dd"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
   "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
@@ -469,6 +469,28 @@ Wilson lower bound of at least 10% also qualifies as an onset. If neither
 hour qualifies, a pair ending in the open or latest closed hour can meet
 the same burst test on combined counts. Each hour must have a denial rate
 of at least 15%. Otherwise the cumulative rate applies. Missing or incomplete history always uses lifetime counts. See [the comparison and limits](../reference/source-of-truth/DEVELOPMENT-FIDELITY.md#risk360-fan-out-and-the-five-window-comparison).
+
+The fold also counts distinct verified agents active in the last closed
+and open UTC hours, agents with denials, agents with repeated denials,
+agents with both denials and a scope violation, and the largest group of
+denied agents with the same verified parent. The fold derives these counts
+from existing hourly state. An inferred link or shared infrastructure cannot
+establish sibling membership. Older summaries without the counts remain readable.
+
+The shadow review compares those two hours with the preceding four or
+nineteen hours of the same principal. It requires at least 50 earlier events
+in two or more populated hours and at least five agents. A review needs all
+three of the following conditions.
+
+- At least three recent denials at a rate of at least 5%.
+- An increase above three pooled standard errors.
+- Denials across at least two verified agents.
+
+Each condition contributes one point. A shared verified parent, denials in
+both hours, repeated denials on one agent and scope overlap each contribute
+one more. Five points can suggest additional review when no existing signal
+has fired. Correlated indicators make the points unsuitable as a probability.
+The review has no effect on risk segments, published signals or adjudications.
 
 The threshold report exposes false-positive and false-negative rates with
 separate denominators. Unlabelled or unmeasurable observations are excluded.
