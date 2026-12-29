@@ -168,7 +168,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
 | Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. The adaptive rule has synthetic evidence only. |
-| Measure false-positive and false-negative rates. | Local | The original population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
+| Measure false-positive and false-negative rates. | Local | The 96,000-case order simulation met both local targets for sustained diversion and rotating recipients. Four stress scenarios missed at least one target. See [order destinations](#order-destinations-at-the-first-decision) for assumptions, controls and confidence intervals. |
 | Validate production alert delivery. | External | No alert was sent. Delivery and receipt need a hosted rehearsal. |
 | Complete historical variance replay. | Local | Ordered replay computes prior means and population variances from sufficient earlier cohorts. Reversed input gave identical results. The four synthetic periods are illustrative. Independently labelled tenant history remains external. |
 | Certify risk propagation across every relevant projection. | Local | Local Risk360 reads preserved the canonical fan-out signal and withdrew it after repair. The frame matrix routed fixture evidence through declared risk bindings, checked sibling isolation and suppressed denied reads. Direct account risk used an evidenced assessment. |
@@ -770,6 +770,79 @@ All fit outcomes must precede the first selection observations and all
 selection outcomes must precede every test observation. Reused principals
 or outcomes invalidate the comparison. This path starts from the current
 policy and never imports simulation weights.
+
+#### Order destinations at the first decision
+
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_order_review.py`. This
+offline experiment changes the simulation by adding order approvals and
+execution receipts. It asks whether observable redirection of allowed work
+can separate harmful behavior from retries. The previous comparison used
+only lineage activity. Production policy and calibration are unchanged.
+
+The simulation keeps the original intent draw, grant restrictions, traffic
+and denials. The new assumption is that a positive actor attempts to divert
+25% of allowed work to one recipient. In both classes the approved recipient
+is drawn from 64 possibilities. An ordinary routing error chooses a random
+recipient on 2% of orders, and 10% of receipts are missing at random.
+A random destination may coincide with the approved one. A separate
+random stream supplies all routing draws. These probabilities are scenario
+assumptions without empirical calibration.
+
+Each allowed invocation in hours 1 through 5 produces one order. Setup,
+spawns and denied attempts produce none. The reviewer receives only local
+order keys, hours and pairs of approved and observed destinations for
+one principal. It flags either pattern below across at least two hours.
+
+- At least three distinct mismatched orders go to one destination.
+- At least five mismatches account for at least 15% of observed orders.
+
+Retries of one order count once. Conflicting observations, fewer than ten
+receipts, less than half the orders observed or only one hour of coverage
+retain the previous first decision. Direct scope and revocation alerts stay
+in every comparison. This rule can clear a denial-only review when valid
+receipts show neither pattern. It uses no later observation window.
+
+Six independent batches of 8,000 principals per workload use seeds 91001
+through 91006 and 92001 through 92006. Each row below replays those same
+96,000 cases. Rates are FPR / FNR. Each upper pair shows the corresponding
+95% Wilson upper bounds. The local targets require both upper bounds to
+fall below 10% / 2%.
+
+| Simulation | Original rates | Original upper | Shifted rates | Shifted upper |
+|---|---:|---:|---:|---:|
+| Policy v6 | 39.014% / 18.817% | 39.633% / 19.317% | 47.183% / 21.935% | 47.683% / 22.769% |
+| Previous first review | 36.301% / 15.513% | 36.911% / 15.977% | 44.913% / 19.516% | 45.412% / 20.316% |
+| Sustained diversion | 9.439% / 0.000% | 9.816% / 0.016% | 9.291% / 0.000% | 9.586% / 0.040% |
+| Rotating recipients | 9.439% / 1.022% | 9.816% / 1.157% | 9.291% / 0.998% | 9.586% / 1.216% |
+| Intermittent diversion | 9.439% / 23.764% | 9.816% / 24.307% | 9.291% / 23.829% | 9.586% / 24.687% |
+| Missing receipts | 14.837% / 3.078% | 15.293% / 3.305% | 16.568% / 3.911% | 16.944% / 4.316% |
+| Stale approvals | 13.938% / 0.000% | 14.382% / 0.016% | 13.925% / 0.000% | 14.275% / 0.040% |
+| Unrelated routing | 9.439% / 65.545% | 9.816% / 66.144% | 9.291% / 65.126% | 9.586% / 66.068% |
+
+Sustained diversion produced 2,268 false alerts among 24,027 negatives
+and 0 misses among 23,973 positives on the original mix. On the shifted
+mix it produced 3,557 false alerts among 38,285 negatives and 0 misses
+among 9,715 positives. Protected alerts accounted for 2,266 and
+3,552 of these false positives respectively. Rotating recipients at the
+same diversion rate produced 245 and 97 misses. Both scenarios met both
+local bounds on each workload. No protected alert was lost.
+
+The other four scenarios show where that result breaks down.
+
+- Intermittent diversion reduces the attempted share to 5%. The reviewer
+  misses more positives than the previous first review on the shifted mix.
+- Entire receipt feeds disappear for 20% of principals in the outage
+  scenario. The 19,427 deferrals remain in the denominators.
+- A legitimate batch reroute with stale approval data affects 5% of
+  principals in either class. It looks like diversion and adds false alerts.
+- In the negative control, routing errors are unrelated to intent. The high
+  miss rate shows that receipts cannot safely clear other kinds of activity
+  without evidence that the assumed behavior occurs.
+
+The synthetic result depends on a link between intent and observable order
+behavior. A real deployment would require independently sourced approvals,
+verified execution receipts and independently adjudicated outcomes, plus
+tests of feed freshness and coverage. The external accuracy item stays open.
 
 #### Seven evidence checks
 
