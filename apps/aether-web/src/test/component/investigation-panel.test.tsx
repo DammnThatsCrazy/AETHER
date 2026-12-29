@@ -56,3 +56,14 @@ it('finds source templates by name and generates a network-specific command', ()
   expect(screen.getByText(/--template wallet privy --network base/)).toBeInTheDocument();
   expect(screen.queryByText(/--template venue kraken/)).toBeNull();
 });
+
+it('preserves metric units and microsecond order when labeling a series', () => {
+  const context = { ...row, dimensions: { currency: 'USD' }, metric_units: {}, approximate: true };
+  expect(marker({...context, metrics:{volume_eth:'5'}}, 'liquidity')?.label).toBe('volume_eth ≈ 5');
+  expect(marker({...context, metrics:{bid:'100'}}, 'liquidity')?.label).toBe('bid ≈ 100 USD');
+  const first = {...row, observed_at:'2026-01-01T00:00:00.000001Z'};
+  const last = {...row, observed_at:'2026-01-01T00:00:00.000002Z',metrics:{amount:'0.12'}};
+  for (const reports of [[first,last],[last,first]]) {
+    expect(evidenceMap(reports,'flow').get('feed')?.label).toContain('0.12 ETH');
+  }
+});

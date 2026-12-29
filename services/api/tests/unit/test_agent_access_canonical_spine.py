@@ -1169,3 +1169,70 @@ def test_financial_receipt_integrity_is_distinct_from_source_authority(spine_on)
     assert client.get(f"{_FEED_PATH}/{receipt}").status_code == 404
     read = client.post("/v1/observability/mcp/intelligence", json={"recipe": "market"}).json()
     assert read["reports"] == [] and "invalid_record" in read["gaps"]
+
+
+def test_financial_costs_respect_roles_reversals_and_limits(spine_off):
+    from shared.graph.graph import Vertex, VertexType
+
+    client = _client()
+    path = "/v1/observability/mcp/intelligence"
+    agent = {"id": "worker", "kind": "agent"}
+    payer = {"id": "payer", "kind": "wallet"}
+    requester = {"id": "requester", "kind": "organization"}
+
+    async def seed():
+        graph = get_graph_client()
+        await graph.connect()
+        for kind, actor in [(VertexType.AGENT, agent), (VertexType.WALLET, payer), (VertexType.ORGANIZATION, requester)]:
+            await graph.add_vertex(Vertex(kind, actor["id"], {"tenantId": "tenant-a"}))
+
+    _run(seed())
+
+    def post(i, stage, metrics, key="e"):
+        item = _feed_item(
+            record_id=f"{i:064x}", subject=agent, stage=stage, correlation_id=key * 64,
+            participants={"payer": payer, "requester": requester, "payee": agent},
+            activity="charge", observed_at=f"2026-06-01T12:00:0{i}Z", metrics=metrics,
+            metric_units={k: "USD" for k in metrics},
+        )
+        assert client.post(_FEED_PATH, json=item).status_code == 201
+
+    def costs(actor, **kwargs):
+        data = client.post(path, json={"recipe": "cost", "subject": actor, **kwargs}).json()
+        return {c["metric"]: c["amount"] for c in data["groups"][0]["costs"]["components"]}
+
+    post(1, "confirmed", {"gas_cost": "1"})
+    assert costs(payer) == {"gas_cost": "1"}
+    assert costs(agent) == costs(requester) == {}
+    post(2, "settled", {"gas_cost": "1", "tool_cost": "2", "revenue": "3"})
+    assert costs(payer, limit=1) == {"tool_cost": "2"}
+    assert costs(agent) == {"revenue": "3"}
+    post(3, "reversed", {"amount": "3"})
+    assert costs(payer) == costs(agent) == {}
+    post(4, "settled", {"gas_cost": "0.25"}, key="a")
+    post(5, "settled", {"gas_cost": "1.25"}, key="a")
+    assert costs(payer, limit=1) == {}
+    assert client.post(path, json={"recipe": "cost", "subject": agent, "receipt": "a" * 32}).status_code == 422
+
+
+def test_receipt_market_context_matches_network_currency_and_cutoff(spine_off):
+    client = _client()
+    path = "/v1/observability/mcp/intelligence"
+    dims = {"instrument": "ETH", "network": "base", "currency": "USD"}
+
+    def post(i, dimensions, public):
+        item = _feed_item(record_id=f"{i:064x}", dimensions=dimensions, public_sample=public,
+                          observed_at=f"2026-05-01T12:00:0{i}Z")
+        result = client.post(_FEED_PATH, json=item)
+        assert result.status_code == 201, result.text
+        return result.json()["observation_id"]
+
+    matching = post(1, dims, True)
+    post(2, dict(dims, network="ethereum"), True)
+    post(3, dict(dims, currency="USDT"), True)
+    for row in _bronze().values():
+        row["received_at"] = "2026-05-01T12:00:04Z"
+    receipt = post(5, dims, False)
+    post(4, dims, True)  # earlier observation first learned after the event
+    result = client.post(path, json={"recipe": "market", "receipt": receipt}).json()
+    assert [r["id"] for r in result["reports"]] == [matching]

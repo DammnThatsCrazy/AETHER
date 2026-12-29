@@ -5,7 +5,6 @@ import hmac
 import json
 import os
 import secrets
-from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,7 +19,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from aether_agentic import MCPFeed, pull_mcp
-from aether_agentic.feed_workflows import read_source
+from aether_agentic.feed_workflows import read_export, read_source
 from aether_agentic.public_feeds import PUBLIC_SOURCES, pull_public
 
 
@@ -80,13 +79,13 @@ def create_app(origin, token, case=None, export=None, plan=None):
         public_tool(name, source)
     if case:
         feed = MCPFeed(**case["feed"])
-        if feed.subject_path is not None or feed.role_paths or feed.prior_path is not None:
+        if feed.subject_path is not None or feed.subject_alias is not None or feed.role_paths or feed.prior_path is not None:
             raise ValueError("Use the SDK for preassigned subjects, roles and prior reports")
 
         async def configured():
             if export is None:
                 return await upstream(feed, case["arguments"])
-            data = json.loads(export.read_text(), parse_float=Decimal)
+            data = read_export(export)
             return feed.map_page(data, tenant_id="local", channel="import")
 
         kind = "export" if export else "upstream"
@@ -99,7 +98,7 @@ def create_app(origin, token, case=None, export=None, plan=None):
                 or entry["reader"] not in {"mcp", "dune", "coinmarketcap", "export"}):
             raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
         mapped = MCPFeed(**entry["feed"])
-        if mapped.subject_path is not None or mapped.role_paths or mapped.prior_path is not None:
+        if mapped.subject_path is not None or mapped.subject_alias is not None or mapped.role_paths or mapped.prior_path is not None:
             raise ValueError("use workflow.py for preassigned identities")
 
         async def read():

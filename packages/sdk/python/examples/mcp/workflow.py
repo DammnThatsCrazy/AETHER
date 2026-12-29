@@ -9,7 +9,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from aether_agentic.feed_workflows import discover, instant, intervals, read_source, resource_pages, session_for, template
+from aether_agentic.feed_workflows import (
+    discover, instant, intervals, read_source, require_submission_identity, resource_pages, session_for, template,
+)
 from aether_agentic.mcp_feed import MCP_OBSERVATIONS_PATH
 from aether_agentic.public_feeds import PUBLIC_SOURCES
 
@@ -75,22 +77,24 @@ async def run(args):
             try:
                 async for row in read_source(case, tenant_id=tenant, base=args.plan.parent, page=page, window=window):
                     item = {"captured_at": datetime.now(timezone.utc).isoformat(), "report": row}
+                    counts["mapped"] += 1
                     if api:
-                        if not (row["public_sample"] or row.get("subject") or row.get("participants")):
-                            raise ValueError("missing private identity mapping")
+                        require_submission_identity(row)
                         response = await api.post(MCP_OBSERVATIONS_PATH, json=row)
                         response.raise_for_status()
                         receipt = response.json()
                         counts["queued" if receipt["graph_mutations_queued"] else "duplicates"] += 1
                         item["receipt"] = receipt["observation_id"]
-                    counts["mapped"] += 1
                     if saved:
                         print(json.dumps(item), file=saved, flush=True)
                     print(json.dumps({"receipt": item["receipt"]} if api else item), flush=True)
                 counts["state"] = "ok" if counts["mapped"] else "empty"
             except Exception as exc:
                 failed = True
-                counts.update(state="partial" if counts["mapped"] else "failed", error=type(exc).__name__)
+                completed = counts["queued"] + counts["duplicates"] if api else counts["mapped"]
+                counts.update(state="partial" if completed else "failed", error=type(exc).__name__)
+                if hasattr(exc, "response"):
+                    counts["http_status"] = exc.response.status_code
             print(json.dumps(counts), file=sys.stderr, flush=True)
 
         if args.subscribe and next(iter(cases.values()))["reader"] == "resource":

@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:fe7feee117d0d27a280e688d5f342848d072e71483107f7fa46925dfd67cf06b"
+  "services/api/actions/": "sha256:53523cc3cc4b07a8523d61b2fbc1d697ee9ded9d159fe8111095648df61260e1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6076,6 +6076,11 @@ default, at most 100. Explicit traces follow up to 12 receipts. An
 `as_of` cutoff checks both observation and receipt times. Read state,
 gaps and truncation before interpreting totals. Receipt reads check
 the stored payload digest independently of the upstream evidence basis.
+Receipt-based market reads match any specified network and currency.
+Cost components use the payer, revenue uses the payee and savings use the
+subject. Missing monetary roles default to the subject. Repeated or
+reversed components are checked across accessible filtered receipts before
+the display limit. A partial result can still omit earlier activity.
 
 #### Crypto and agent observations
 

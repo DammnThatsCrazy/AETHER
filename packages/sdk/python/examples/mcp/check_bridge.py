@@ -1,4 +1,4 @@
-"""Exercise the browser bridge in-process with a synthetic export, offline."""
+"""Exercise all private account mappings through the loopback bridge, offline."""
 import json
 import secrets
 from pathlib import Path
@@ -11,7 +11,8 @@ from starlette.testclient import TestClient
 def check():
     origin = "http://localhost:5175"
     token = secrets.token_urlsafe(32)
-    case = json.loads(Path(__file__).with_name("accounts.json").read_text())["robinhood"]
+    accounts = json.loads(Path(__file__).with_name("accounts.json").read_text())
+    case = accounts["robinhood"]
     headers = {
         "Origin": origin, "Authorization": "Bearer " + token,
         "Accept": "application/json, text/event-stream",
@@ -20,7 +21,14 @@ def check():
         path = Path(temp) / "orders.json"
         case["result"]["results"][0]["account"] = "private-alias"
         path.write_text(json.dumps(case["result"]))
-        app = create_app(origin, token, case, path)
+        plan = Path(temp) / "accounts.plan.json"
+        entries = {}
+        for name, account in accounts.items():
+            export = Path(temp) / f"{name}.json"
+            export.write_text(json.dumps(account["result"]))
+            entries[name] = {"reader": "export", "file": export.name, "feed": account["feed"]}
+        plan.write_text(json.dumps(entries))
+        app = create_app(origin, token, case, path, plan)
         with TestClient(app, base_url="http://127.0.0.1:8765") as client:
             assert client.post("/mcp", headers={"Origin": origin}).status_code == 403
             assert client.post("/mcp", headers={**headers, "Origin": "https://other.test"}).status_code == 403
@@ -48,7 +56,14 @@ def check():
             assert row["provider"] == "robinhood" and row["channel"] == "import"
             assert "private-alias" not in str(result)
             assert "tenant_id" not in row and "subject" not in row and not row["public_sample"]
-            print(f"Verified {len(tools)} read tools and one private export without network access.")
+            for seq, (name, account) in enumerate(accounts.items(), start=4):
+                result = call("tools/call", {"name": f"aether_plan_{name}", "arguments": {}}, seq)
+                entry, = result["structuredContent"]["reports"]
+                assert entry["provider"] == account["feed"]["provider"]
+                assert entry["channel"] == "import" and not entry["public_sample"]
+                assert {"subject", "participants", "tenant_id"}.isdisjoint(entry)
+                assert "private-alias" not in str(result)
+            print(f"Verified {len(tools)} read tools including {len(accounts)} account mappings offline.")
 
 
 if __name__ == "__main__":

@@ -924,6 +924,12 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
         }} />}
       {receipts.length > 0 && <div className="text-sm flex items-center gap-3 flex-wrap">
         <span>{receipts.length} receipts · {projected} matching latest series in this view. Projection is asynchronous.</span>
+        <details className="text-xs">
+          <summary className="cursor-pointer">View receipt IDs</summary>
+          <div className="max-h-32 overflow-auto select-all">
+            {receipts.map((receipt, i) => <code className="block" key={i}>{receipt}</code>)}
+          </div>
+        </details>
         <Button size="sm" variant="ghost" onClick={refresh}>Refresh graph</Button>
       </div>}
       <TruthBanner

@@ -285,7 +285,9 @@ export function ExploreAdvancedView({ onBack }: { readonly onBack: () => void })
           </span>
         </div>
         <div className="min-w-0">
+          {/* Discard private previews, actor selections and receipts when graph scope changes. */}
           <GraphPage
+            key={JSON.stringify([context.scope.tenant_id, context.scope.workspace_id, context.scope.environment_id])}
             embedded
             onObjectSelected={handleObjectSelected}
             onClusterSelected={handleClusterSelected}

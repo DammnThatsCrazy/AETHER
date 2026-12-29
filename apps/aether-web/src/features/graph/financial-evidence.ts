@@ -63,11 +63,23 @@ export type Perspective = keyof typeof perspectives;
 export type Marker = { label: string; color: string };
 export type EvidenceMap = Map<string,Marker>;
 
+// Preserve sub-millisecond ordering for fills that share a JavaScript timestamp.
+export function compareEvents(a: Evidence, b: Evidence) {
+  function compareTime(left: string, right: string) {
+    const remainder = (value: string) => Number((value.match(/\.(\d+)/)?.[1] || '').padEnd(6, '0').slice(3, 6));
+    return Date.parse(left) - Date.parse(right) || remainder(left) - remainder(right);
+  }
+  return compareTime(a.observed_at, b.observed_at) || compareTime(a.received_at, b.received_at);
+}
+
 export function marker(r: Evidence, view: Perspective): Marker | undefined {
   const mark = (label: string, color = '#22d3ee') => ({ label, color });
   const metric = (pattern: RegExp, color: string) => {
     const key = Object.keys(r.metrics).find(k => pattern.test(k));
-    return key ? mark([key, r.metrics[key], r.metric_units[key] || r.dimensions.currency].filter(Boolean).join(' '), color) : undefined;
+    if (!key) return;
+    // Quote currency does not describe base volume, open interest or risk scores.
+    const unit = r.metric_units[key] || (/^(bid|ask|best_bid|best_ask|price)$/.test(key) ? r.dimensions.currency : undefined);
+    return mark([key, r.approximate ? '≈' : '', r.metrics[key], unit].filter(Boolean).join(' '), color);
   };
   switch (view) {
     case 'quality':
@@ -96,7 +108,7 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
 // Show one latest visible report per series. Never create edges or join shared labels.
 export function evidenceMap(rows: Evidence[], view: Perspective): EvidenceMap {
   const marks: EvidenceMap = new Map();
-  for (const r of [...rows].sort((a,b) => Date.parse(b.observed_at) - Date.parse(a.observed_at))) {
+  for (const r of [...rows].sort((a,b) => compareEvents(b, a))) {
     const tag = marker(r, view);
     if (!tag) continue;
     if (!marks.has(r.series_id)) marks.set(r.series_id, tag);

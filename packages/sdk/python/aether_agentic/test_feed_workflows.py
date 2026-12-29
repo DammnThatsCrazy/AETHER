@@ -143,3 +143,66 @@ def test_market_profiles_reuse_real_result_shapes(monkeypatch):
     assert read({"reader": "dune", **examples["dune"]})[0]["channel"] == "rest"
     assert calls == ["coinmarketcap", "dune"]
     assert {"polymarket", "kalshi", "advisories", "fx", "morpho", "aave", "dydx"} <= PUBLIC_SOURCES.keys()
+
+
+def test_single_account_export_requires_an_explicit_private_mapping(tmp_path):
+    case = json.loads((ROOT / "accounts.json").read_text())["kraken"]
+    path = tmp_path / "account.json"
+    path.write_text(json.dumps(case.pop("result")))
+    case.update(reader="export", file=path.name)
+    with pytest.raises(ValueError, match="private identity"):
+        feed_workflows.require_submission_identity(read(case, base=tmp_path)[0])
+    case["feed"]["subject_alias"] = "personal"
+    with pytest.raises(ValueError, match="unmapped subject"):
+        read(case, base=tmp_path)
+    case["subjects"] = {"personal": {"id": "user-42", "kind": "human"}}
+    row, = read(case, base=tmp_path)
+    feed_workflows.require_submission_identity(row)
+    assert row["subject"] == case["subjects"]["personal"] and "personal" not in str(row)
+    for invalid in ({"subject_path": "/account"}, {"public_sample": True}):
+        with pytest.raises(ValueError):
+            MCPFeed(**{**case["feed"], **invalid})
+
+
+def test_template_networks_cannot_collide_and_zoned_sql_time_is_accepted():
+    streams = []
+    for network in ("eip155:1", "eip155:8453"):
+        case = template(LIBRARY, "chain", "alchemy", network)
+        case["result"]["rows"][0]["at"] = "2026-06-01 12:00:00.000 UTC"
+        row, = read(dict(case, reader="fixture"))
+        assert row["observed_at"] == "2026-06-01T12:00:00+00:00"
+        streams.append(row["integration_id"])
+    assert len(set(streams)) == 2
+
+
+def test_backfill_does_not_overwrite_a_pagination_argument():
+    case = template(LIBRARY, "perp", "hyperliquid")
+    case["feed"].update(cursor_arg="start", next_cursor="/next")
+    window, = intervals("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", 24)
+    for invalid in ("ab", ["start", "end"], ["", "end"]):
+        with pytest.raises(ValueError, match="time arguments"):
+            read(dict(case, reader="mcp", window_args=invalid), window=window)
+
+
+def test_cli_export_refuses_unassigned_rows_before_http(tmp_path, monkeypatch, capsys):
+    from examples.mcp import run
+
+    case = json.loads((ROOT / "accounts.json").read_text())["robinhood"]
+    path = tmp_path / "orders.json"
+    path.write_text(json.dumps(case["result"]))
+    monkeypatch.setenv("AETHER_TENANT", "tenant")
+    sent = []
+
+    async def post(url, json):
+        sent.append(json)
+        return Obj(raise_for_status=lambda: None, json=lambda: {"observation_id": "abc", "graph_mutations_queued": 1})
+
+    args = Obj(send=True, public=False, feed="orders", input=path)
+    assert asyncio.run(run.collect(args, {"orders": case}, api=Obj(post=post))) == 1
+    assert not sent
+    assert json.loads(capsys.readouterr().err)["status"] == "failed"
+    case["feed"]["subject_alias"] = "account"
+    case["subjects"] = {"account": {"id": "agent-17", "kind": "agent"}}
+    assert asyncio.run(run.collect(args, {"orders": case}, api=Obj(post=post))) == 0
+    assert sent[0]["subject"] == case["subjects"]["account"]
+    assert json.loads(capsys.readouterr().err)["queued"] == 1

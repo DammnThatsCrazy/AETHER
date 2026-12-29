@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { api } from '@aether-app/lib/api/endpoints';
-import { evidenceMap, graphActors, marker, perspectives, recipes, type EvidenceMap, type Investigation,
+import { compareEvents, evidenceMap, graphActors, marker, perspectives, recipes, type EvidenceMap, type Investigation,
   type Perspective, type Recipe } from './financial-evidence';
 
 const input = 'max-w-full text-xs bg-surface-base border border-border-default rounded-md p-2';
@@ -38,7 +38,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
     const found = actors.find(a => a.id === key);
     return found ? { kind: found.kind, id: found.id } : undefined;
   };
-  const history = useMemo(() => [...(result?.reports ?? [])].sort((a,b) => Date.parse(a.observed_at) - Date.parse(b.observed_at)), [result]);
+  const history = useMemo(() => [...(result?.reports ?? [])].sort(compareEvents), [result]);
   const visible = useMemo(() => history.slice(0,frame).reverse().filter(r => !focus || focus === r.id), [frame,history,focus]);
   const marks = useMemo(() => result ? evidenceMap(visible, view) : undefined, [visible,view,result]);
   useEffect(() => { onMap(marks); return () => onMap(undefined); }, [marks,onMap]);
@@ -109,17 +109,21 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
           {Object.entries(perspectives).map(([k,v])=><option key={k} value={k}>{v}</option>)}
         </select>}
       </div>
+      {result.groups?.some(g => g.costs.omitted.length) && <p className="text-xs">
+        Totals exclude costs assigned to other actors, unconfirmed amounts, missing units and repeated or reversed claims.
+      </p>}
       {history.length > 1 && <label className="flex gap-2 text-xs items-center">Replay by event time
         <input type="range" min={1} max={history.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
         {frame} / {history.length} · {history[frame-1]?.observed_at}
       </label>}
+      {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full query.</p>}
       <div className="max-h-56 overflow-auto space-y-2 text-xs break-words">
         {result.outcome && <p>Reported outcome · {result.outcome.reported_stage || 'unknown'} · cause unknown · settlement unverified</p>}
         {result.shared && <p>Shared providers and instruments · {[...result.shared.providers,...result.shared.instruments].join(', ') || 'none observed'}</p>}
         {result.groups?.map(g => <div className="rounded border border-border-default p-2" key={g.subject.id}>
           <strong>{g.subject.id} · {g.count} reports across the query</strong> · {[...g.providers, ...g.instruments].join(', ')}
           <p>{g.dependencies.map(pair=>pair.join(' / ')).join(' · ')}</p>
-          <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' cost reports excluded'}</p>
+          <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
         </div>)}
         {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}</p>)}
         {!!history.length && <p>{visible.filter(r => marker(r,view)).length} matching reports · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}

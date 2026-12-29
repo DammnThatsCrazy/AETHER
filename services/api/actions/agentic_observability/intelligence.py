@@ -4,7 +4,7 @@ Only explicit event references reconcile. A shared instrument is context only.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from itertools import combinations
@@ -45,6 +45,8 @@ class EvidenceQuery(BaseModel):
             raise ValueError("invalid window")
         if self.recipe in ("trace", "outcome") and not self.receipt:
             raise ValueError("choose a receipt")
+        if self.receipt and self.recipe not in ("trace", "outcome", "market"):
+            raise ValueError("this recipe does not support a receipt")
         if self.recipe == "compare":
             if not self.subject or not self.compare_to or self.subject.id == self.compare_to.id:
                 raise ValueError("choose two distinct subjects")
@@ -87,10 +89,10 @@ def _item(event_id: str, report: MCPFeedObservation, at: str, cutoff: datetime) 
     }
 
 
-def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set, set]:
+def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set]:
     """Conflicts require the same stable event, actor, phase, dimensions and units."""
     groups = defaultdict(list)
-    excluded, conflicts, results = set(), set(), []
+    conflicts, results = set(), []
     for event_id, report in reports:
         if report.correlation_id:
             groups[(report.correlation_id, report.activity, report.stage,
@@ -99,7 +101,6 @@ def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set
         for (first, a), (second, b) in combinations(group, 2):
             if not (a.subjects().keys() & b.subjects().keys()):
                 continue
-            excluded.update((first, second))
             comparable = [m for m, unit in a.metric_units.items() if unit == b.metric_units.get(m)]
             different = sorted(m for m in comparable if Decimal(a.metrics[m]) != Decimal(b.metrics[m]))
             if different:
@@ -108,20 +109,49 @@ def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set
                                                       and a.basis == b.basis == "source_reported" else "unresolved")
             results.append({"first": first, "second": second, "state": status, "differences": different,
                             "compared": sorted(comparable)})
-    return results, excluded, conflicts
+    return results, conflicts
 
 
-def _costs(reports: list[tuple[str, MCPFeedObservation]], excluded: set) -> dict:
-    # Keep reported components separate. No price conversion or assumed attribution.
+_BOOKED = {"settled", "confirmed", "filled"}
+
+
+def _beneficiary(report: MCPFeedObservation, metric: str) -> FeedSubject | None:
+    # A co-reported operator, requester or approver need not be the account holder.
+    if metric == "savings":
+        return report.subject
+    role = "payee" if metric == "revenue" else "payer"
+    return report.participants.get(role, report.subject)
+
+
+def _costs(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservation]],
+           accessible: list[MCPFeedObservation]) -> dict:
+    """Aggregate only unambiguous claims, checking the whole accessible window before display limits."""
+    def reference(report):
+        return report.correlation_id, report.activity, tuple(sorted(report.dimensions.items()))
+
+    claims, reversed_events = Counter(), set()
+    for report in accessible:
+        if not report.correlation_id or report.basis != "source_reported" or subject not in report.roles().values():
+            continue
+        ref = reference(report)
+        if report.stage in ("removed", "reversed"):
+            reversed_events.add(ref)
+        elif report.stage in _BOOKED:
+            for metric in report.metrics.keys() & COSTS:
+                if _beneficiary(report, metric) == subject:
+                    claims[ref, metric] += 1
+
     amounts = defaultdict(Decimal)
     omitted = set()
     with localcontext() as ctx:
         ctx.prec = 2200  # preserve the full accepted decimal exponent range
         for event_id, report in reports:
+            ref = reference(report)
             for metric in report.metrics.keys() & COSTS:
                 unit = report.metric_units.get(metric)
-                if (event_id in excluded or not unit or report.basis != "source_reported"
-                        or report.stage not in ("settled", "confirmed", "filled")):
+                if (not unit or report.basis != "source_reported" or report.stage not in _BOOKED
+                        or _beneficiary(report, metric) != subject or claims[ref, metric] > 1
+                        or ref in reversed_events):
                     omitted.add(event_id)
                     continue
                 amounts[(unit, metric)] += Decimal(report.metrics[metric])
@@ -173,6 +203,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         return {**await _trace(tenant, query, cutoff), "as_of": cutoff.isoformat()}
 
     # A market-at-execution request must not use information learned after execution.
+    market_scope = {}
     instrument = query.instrument
     if query.recipe == "market" and query.receipt:
         pair = await read_report(tenant, query.receipt)
@@ -181,6 +212,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             return {**_base_state(False, []), "state": "withheld"}
         cutoff = pair[0].observed_at
         instrument = pair[0].dimensions.get("instrument")
+        market_scope = {k: v for k, v in pair[0].dimensions.items() if k in ("currency", "network")}
         if not instrument or (query.instrument and instrument != query.instrument):
             return {**_base_state(False, []), "gaps": ["missing_or_different_instrument"]}
 
@@ -211,22 +243,25 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         if query.recipe == "market":
             if not feed.public_sample or (instrument and feed.dimensions.get("instrument") != instrument):
                 continue
+            if any(feed.dimensions.get(k) != v for k, v in market_scope.items()):
+                continue
         elif not any(s in parties for s in subjects):
             continue
         if not _within(query, feed, row["received_at"], cutoff):
             continue
         if query.recipe in ("relationships", "delegation") and len(feed.subjects()) < 2:
             continue
+        candidates.append((feed.observed_at, row["event_id"], feed, row["received_at"]))
+    selected, rows, accessible = [], [], []
+    for _, event_id, feed, received in sorted(candidates, reverse=True):
+        # Never let a hidden co-participant's record affect counts or truncation.
+        if not all([await allowed(p) for p in feed.subjects().values()]):
+            continue
+        accessible.append(feed)
         if query.recipe == "cost" and not feed.metrics.keys() & COSTS:
             continue
-        candidates.append((feed.observed_at, row["event_id"], feed, row["received_at"]))
-    selected, rows = [], []
-    for _, event_id, feed, received in sorted(candidates, reverse=True):
         if len(rows) >= query.limit:
             gaps.add("result_limit")
-            break
-        if not all([await allowed(p) for p in feed.subjects().values()]):
-            gaps.add("withheld")
             continue
         item = _item(event_id, feed, received, cutoff)
         if item["freshness"] != "within_window":
@@ -241,7 +276,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             gaps.add("missing_event_reference")
         rows.append(item)
         selected.append((event_id, feed))
-    matches, duplicates, conflicts = _reconcile(selected)
+    matches, conflicts = _reconcile(selected)
     if conflicts:
         gaps.add("conflicting_reports")
     if len(matches) > 100:
@@ -261,9 +296,13 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             "providers": sorted({feed.provider for _, feed in group}),
             "instruments": sorted({feed.dimensions["instrument"] for _, feed in group if "instrument" in feed.dimensions}),
             "dependencies": sorted({(feed.server_name, feed.tool_name) for _, feed in group}),
-            "costs": _costs(group, duplicates),
+            "costs": _costs(subject, group, accessible),
         })
-    partial = bool(gaps & {"recent_scan_limit", "result_limit", "invalid_record", "withheld", "match_limit"})
+    if any(group["costs"]["omitted"] for group in groups):
+        gaps.add("excluded_cost_components")
+    if query.recipe == "compare" and any(not group["count"] for group in groups):
+        gaps.add("incomplete_comparison")
+    partial = bool(gaps & {"recent_scan_limit", "result_limit", "invalid_record", "match_limit"})
     result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100],
               "gaps": sorted(gaps), "as_of": cutoff.isoformat(), "scan_limit": RECENT_LIMIT}
     if len(groups) == 2:

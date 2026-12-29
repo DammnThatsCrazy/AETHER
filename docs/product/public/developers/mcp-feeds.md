@@ -51,7 +51,8 @@ and **Coverage report** to check which sources have live readers.
    Public context cannot be assigned to an actor.
 4. Select **Confirm import** to submit to your active tenant. Aether uses
    your signed-in write permission. The graph switches to Economic and
-   checks for projected series. Use **Refresh graph** again if necessary.
+   checks for projected series. Expand **View receipt IDs** to copy the
+   last batch, including duplicates. Use **Refresh graph** again if needed.
    A series can contain many observations. Select a series or link and
    choose **Inspect source report** for permission-checked details.
 5. Close the panel and stop the bridge with Ctrl+C to end access. If
@@ -93,7 +94,9 @@ Select the configured export or upstream tool in the panel. Choose one
 existing human, agent, wallet or organization for the entire preview.
 Add a second participant and reported role only if supported by the
 source. For example, select the execution agent as subject and the
-requesting human as requester. Human links require current
+requesting human as requester. Choose the role explicitly each time you
+change the second participant. The wallet role requires a wallet vertex.
+Human links require current
 `financial_activity` consent. The import stops on the first failed
 receipt. Unchanged rows can be retried.
 
@@ -118,7 +121,8 @@ authorized tool-cost records, then their exchange fills. Compare the two
 actors to find co-reported instruments. Look at **Delegation audit** for
 dated delegation evidence. Follow an exact receipt to check the source
 and earlier reports. **Check market at event** requires a matching
-instrument and public data already received by that time. A backfill saved
+instrument and public data already received by that time. A receipt
+that specifies currency or network also requires those dimensions to match. A backfill saved
 today cannot tell you what Aether knew yesterday.
 
 Choose a graph perspective to label matching series already on screen.
@@ -152,6 +156,10 @@ network for your data. The 32 network names are suggestions. A custom
 network such as `eip155:8453` and a new lowercase provider slug also work.
 Inspect `metric_units`, `stage_path`, `id_paths` and the timestamp. Keep
 source precision. Confirm the units and field paths against actual data.
+Generated templates include the chosen network in the integration ID
+so that two chains can reuse the same source record number. Keep a distinct
+integration ID for each account on that network. Preserve existing IDs on
+previously imported streams to avoid creating new receipts on replay.
 The generated fixture uses synthetic values and cannot be sent.
 
 To turn the example into a real read, remove `result`, give each account
@@ -191,7 +199,8 @@ printf '%s\n' '{"rows":[{"run":"run-01","at":"2026-06-01T12:00:00Z","cost":"0.00
   Omit `--cycles` to run until interrupted.
 - Backfill slices a start-inclusive, end-exclusive UTC interval into at
   most 100 windows of 1–744 hours each. For an MCP history tool set
-  `"window_args": ["start", "end"]` to two unbound ISO time argument names.
+  `"window_args": ["start", "end"]` to two distinct, unbound ISO time argument names.
+  Reserve the pagination cursor argument for pagination alone.
   File reads filter locally. Snapshot-only APIs cannot supply history.
 - Subscribe takes one verified JSON page per line. Your receiver must
   authenticate webhook deliveries, check replay protection and decode RPC
@@ -265,10 +274,18 @@ Map `basis` to `source_reported`, `user_declared` or `inferred`. For cost
 analysis supply `metric_units` for `inference_cost`, `tool_cost`, `x402_cost`,
 `infrastructure_cost`, `gas_cost`, `trading_commission`, `funding_cost`,
 `subscription_cost`, `revenue` or `savings`. Only source-reported settled,
-confirmed or filled amounts with units count. Repeated matched claims
-are excluded. Check omitted receipts. Unlinked duplicates can remain.
-Components stay separate by unit and metric. Avoid summing across actors
-when one receipt names both.
+confirmed or filled amounts with units count. An explicit payer receives
+costs and a payee receives revenue. Without the corresponding role the
+primary subject receives the amount. Savings belong to the primary subject.
+A requester, operator or approver alone receives no amount.
+
+Aether checks the accessible, filtered window before applying the display
+limit. With a shared event reference, activity and dimensions, a repeated
+cost component across confirmation and settlement is excluded. A unique
+component can still count. A matching reported reversal or removal excludes
+that event. Check omitted receipts. Unlinked duplicates and reports outside
+the scan or filters can still affect interpretation. Components stay
+separate by unit and metric.
 
 ## Run the examples
 
@@ -462,6 +479,13 @@ account aliases to existing Aether graph IDs.
   }
 }
 ```
+
+For a single-account CLI export without a field identifying the account,
+set `"subject_alias": "desk-a"` inside the feed and use the same `subjects`
+lookup. Only do this if every row belongs to that account. Choose either
+`subject_alias` or `subject_path`. Both CLI runners refuse to submit private
+records without a mapped participant or subject. The browser bridge
+requires a feed with neither option so you can select the actor in Explore.
 
 Use `agent`, `human`, `wallet` or `organization`. Keep this lookup private.
 The SDK stops on unmapped aliases. Aether checks the tenant and vertex kind

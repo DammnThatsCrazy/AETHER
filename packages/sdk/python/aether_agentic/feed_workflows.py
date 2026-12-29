@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -22,8 +23,10 @@ def template(library: dict, profile: str, provider: str, network: str | None = N
     if network and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,63}", network):
         raise ValueError("expected a network identifier")
     units = spec["metrics"]
+    # Scope a generated stream when the provider reuses local IDs across networks.
+    suffix = "-" + hashlib.sha256(network.encode()).hexdigest()[:16] if network else ""
     feed = {
-        "provider": provider, "integration_id": f"{provider}-{profile}-v1",
+        "provider": provider, "integration_id": f"{provider}-{profile}-v1{suffix}",
         "server_name": "local-reader", "tool_name": f"read_{profile}",
         "category": spec["category"], "activity": spec["activity"], "rows": "/rows",
         "id_paths": ["/id", "/at"], "timestamp": "/at", "public_sample": spec["public_sample"],
@@ -160,6 +163,19 @@ async def _api_page(reader, case):
     return data
 
 
+def require_submission_identity(row: dict) -> None:
+    if not (row["public_sample"] or row.get("subject") or row.get("participants")):
+        raise ValueError("missing private identity mapping")
+
+
+def read_export(path: Path):
+    with path.open("rb") as file:
+        body = file.read(16_777_217)
+    if len(body) > 16_777_216:
+        raise ValueError("split export into smaller pages")
+    return json.loads(body, parse_float=Decimal)
+
+
 async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None):
     """Iterate mapped records. Each explicit source handles its own reader and access."""
     reader = case["reader"]
@@ -186,7 +202,8 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
         args = dict(case.get("arguments", {}))
         if window:
             names = case["window_args"]
-            if len(names) != 2 or len(set(names)) != 2 or any(k in args for k in names):
+            if (not isinstance(names, list) or len(names) != 2 or names[0] == names[1]
+                    or any(not isinstance(k, str) or not k.strip() or k in args or k == feed.cursor_arg for k in names)):
                 raise ValueError("expected two distinct unbound time arguments")
             args.update(zip(names, (at.isoformat() for at in window)))
         async with session_for(case.get("env", "MCP")) as session:
@@ -196,9 +213,7 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
         return
     elif reader == "export":
         path = base / case["file"]
-        if path.stat().st_size > 16_777_216:
-            raise ValueError("split export into smaller pages")
-        data, channel = json.loads(path.read_bytes(), parse_float=Decimal), "import"
+        data, channel = read_export(path), "import"
     elif reader in ("coinmarketcap", "dune"):
         if window:
             raise ValueError("use a historical tool or export for backfill")

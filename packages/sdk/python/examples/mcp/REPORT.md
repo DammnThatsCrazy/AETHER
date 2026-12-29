@@ -151,6 +151,21 @@ profit attribution, causal inference or authorization decision is made.
 | Browser flow | Component tests cover preview before submission, public isolation, human requester and agent subject, explicit confirmation, receipts and rejection of upstream identity injection |
 | Boundaries | Local in-memory projection and test clients. No customer records, private brokerage credentials, live trading or production tenant writes. A running upstream service and compatible deployed Aether API are required for a hosted private import |
 
+## QA follow-up
+
+| Scenario | Expected result |
+|---|---|
+| One receipt names a requester, agent and paying wallet | Only the payer receives expenses. The payee receives revenue. A missing monetary role falls back to the primary subject. Co-reporting by itself gives no amount |
+| Confirmation and settlement repeat a charge | A matched duplicate component is omitted even if the other record falls beyond the display limit. A distinct component can still count. Reversals and removals use the same event reference |
+| Identical symbols on two networks | A market read anchored to a receipt checks its explicit currency and network as well as instrument and time. Generated plans separate integration IDs by network |
+| Two fills within a millisecond | Labels preserve microsecond order. Quote currency is never automatically appended to volume or risk indicators |
+| Private account export | Both CLI entry points require mapped actors before submission. The offline bridge test loads all 11 example accounts through a plan, plus a single Robinhood export |
+| Graph user changes participant or workspace | A participant change requires a fresh role choice. Changing the advanced graph scope discards the open preview and receipt list |
+
+The rerun used new responses from the 28 public readers. All 92 records
+were accepted in an isolated tenant. Repeating them queued no new records.
+The 35 series and 35 source edges agreed with the newest reports.
+
 ## Repeat the checks
 
 From the starter root, use a Python 3.11+ virtual environment. The first

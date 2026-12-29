@@ -27,7 +27,7 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
   const [rows, setRows] = useState<PreviewReport[]>([]);
   const [subject, setSubject] = useState('');
   const [partner, setPartner] = useState('');
-  const [role, setRole] = useState('requester');
+  const [role, setRole] = useState('');
   const [watch, setWatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -43,7 +43,10 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
     return actor && { id, kind: actor.kind };
   }
   const privateRead = rows[0]?.public_sample === false;
-  const valid = !privateRead || (identity(subject) && (!partner || (identity(partner) && partner !== subject)));
+  const participant = identity(partner);
+  const validPartner = !partner || (participant && partner !== subject && role
+    && (role !== 'wallet' || participant.kind === 'wallet'));
+  const valid = !privateRead || (identity(subject) && validPartner);
 
   const available = baskets.filter(b => b.names.every(n => bridge?.tools.some(t=>t.name === 'aether_'+n)));
   const basket = available.find(b => b.id === tool);
@@ -96,7 +99,7 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
   }
 
   async function submit() {
-    if (!valid || !rows.length || busy) return;
+    if (!valid || !rows.length || busy || watch) return;
     setBusy(true);
     setWatch(false);
     const ids: string[] = [];
@@ -151,18 +154,20 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
       {rows.length > 0 && <>
         <p>{rows.length} records · {privateRead ? 'Confirm the same subject for every row. Humans require financial activity consent.' : 'Public context only. No people or agents will be linked.'}</p>
         <div className="max-h-36 overflow-auto text-xs space-y-1">
-          {rows.map((r, i) => <p key={i} className="break-words">{r.provider} · {r.activity} {r.stage} · {Object.values(r.dimensions).join(' · ')} · {r.observed_at} · {r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v]) => k + ' ' + v + ' ' + (r.metric_units?.[k] || '')).join(' · ')}</p>)}
+          {rows.map((r, i) => <p key={i} className="break-words">{r.provider} · {r.activity} {r.stage} · {r.basis || 'source_reported'} · {Object.values(r.dimensions).join(' · ')} · {r.observed_at} · {r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v]) => k + ' ' + v + ' ' + (r.metric_units?.[k] || '')).join(' · ')}</p>)}
         </div>
         {privateRead && <fieldset className="flex flex-wrap gap-2 items-center min-w-0" disabled={busy}>
           <select className={input} aria-label="Subject" value={subject} onChange={e => { setSubject(e.target.value); setPartner(''); }}>
             <option value="">Choose a graph subject</option>
             {actors.map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>)}
           </select>
-          <select className={input} aria-label="Participant" value={partner} onChange={e => setPartner(e.target.value)}>
+          <select className={input} aria-label="Participant" value={partner} onChange={e => { setPartner(e.target.value); setRole(''); }}>
             <option value="">Optional participant</option>
             {actors.filter(a => a.id !== subject).map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>)}
           </select>
           {partner && <select className={input} aria-label="Reported role" value={role} onChange={e => setRole(e.target.value)}>
+            <option value="">Choose reported role</option>
+            {participant?.kind === 'wallet' && <option value="wallet">wallet</option>}
             {['requester', 'operator', 'approver', 'principal', 'payer', 'payee'].map(r => <option key={r}>{r}</option>)}
           </select>}
         </fieldset>}

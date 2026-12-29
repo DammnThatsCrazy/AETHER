@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from aether_agentic import MCPFeed, MCP_OBSERVATIONS_PATH, pull_mcp
+from aether_agentic.feed_workflows import read_export, require_submission_identity
 from aether_agentic.public_feeds import PUBLIC_SOURCES, pull_public
 
 
@@ -22,7 +23,7 @@ async def records(args, name, case, tenant, session):
         async for item in pull_mcp(session, feed, arguments=case["arguments"], **scope):
             yield item
     else:
-        data = json.loads(args.input.read_text(), parse_float=Decimal) if args.input else case["result"]
+        data = read_export(args.input) if args.input else case["result"]
         for item in feed.map_page(data, channel="import" if args.input else "mcp", **scope):
             yield item
 
@@ -40,6 +41,7 @@ async def collect(args, cases, session=None, api=None):
                 if not args.send:
                     print(json.dumps(item))
                     continue
+                require_submission_identity(item)
                 response = await api.post(MCP_OBSERVATIONS_PATH, json=item)
                 response.raise_for_status()
                 receipt = response.json()
@@ -49,7 +51,8 @@ async def collect(args, cases, session=None, api=None):
             summary["status"] = ("submitted" if args.send else "preview") if summary["mapped"] else "empty"
         except Exception as error:
             # Avoid echoing provider content, request URLs, subject aliases or credentials.
-            summary["status"] = "partial" if summary["mapped"] else "failed"
+            completed = summary["queued"] + summary["duplicates"] if args.send else summary["mapped"]
+            summary["status"] = "partial" if completed else "failed"
             summary["error"] = type(error).__name__
             if hasattr(error, "response"):
                 summary["http_status"] = error.response.status_code

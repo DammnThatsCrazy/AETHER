@@ -53,6 +53,9 @@ def _timestamp(value: Any) -> str:
         seconds = int(value)
         dt = datetime.fromtimestamp(seconds, timezone.utc).replace(microsecond=int((value - seconds) * 10**6))
     elif isinstance(value, str):
+        # Dune can return SQL timestamps with an explicit UTC suffix.
+        if value.endswith(" UTC"):
+            value = value[:-4] + "+00:00"
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     elif type(value) is int:
         seconds, ms = divmod(value, 1000) if value >= 10**12 else (value, 0)
@@ -94,6 +97,7 @@ class MCPFeed:
     correlation_paths: list[str] = field(default_factory=list)
     metric_units: dict[str, str] = field(default_factory=dict)
     basis: str = "source_reported"
+    subject_alias: str | None = None
 
     def __post_init__(self) -> None:
         if self.metric_units.keys() - self.metrics.keys():
@@ -118,7 +122,11 @@ class MCPFeed:
             raise ValueError("stage lookup requires a local mapping")
         if self.role_paths.keys() - {"requester", "approver", "operator", "payer", "payee", "wallet", "principal"}:
             raise ValueError("unknown participant role")
-        if self.public_sample and (self.subject_path is not None or self.role_paths or self.prior_path is not None):
+        if self.subject_alias is not None:
+            if not isinstance(self.subject_alias, str) or not self.subject_alias.strip() or self.subject_path is not None:
+                raise ValueError("choose one nonempty subject alias or a per-row path")
+        if self.public_sample and (self.subject_path is not None or self.subject_alias is not None
+                                   or self.role_paths or self.prior_path is not None):
             raise ValueError("public samples cannot carry subjects")
         if not self.metrics and not (self.stage_path and self.role_paths):
             raise ValueError("expected metrics or a participant event with a stage")
@@ -182,16 +190,17 @@ class MCPFeed:
                     raise ValueError("unmapped prior observation")
                 observation["prior_observation_id"] = prior_ids[prior]
 
-            def resolve(path: str) -> dict[str, str]:
-                ref = _key(_read(row, path))
+            def resolve(ref: str) -> dict[str, str]:
                 if not subjects or ref not in subjects:
                     raise ValueError("unmapped subject")
                 return dict(subjects[ref])
 
             if self.subject_path is not None:
-                observation["subject"] = resolve(self.subject_path)
+                observation["subject"] = resolve(_key(_read(row, self.subject_path)))
+            elif self.subject_alias is not None:
+                observation["subject"] = resolve(self.subject_alias)
             if self.role_paths:
-                observation["participants"] = {role: resolve(path) for role, path in self.role_paths.items()}
+                observation["participants"] = {role: resolve(_key(_read(row, path))) for role, path in self.role_paths.items()}
             page.append(observation)
         return page
 
