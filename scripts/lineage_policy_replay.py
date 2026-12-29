@@ -51,6 +51,18 @@ def _identifier(value: str) -> str:
     return value
 
 
+def _adjudication(row, outcomes, previous=None):
+    """Check supplied outcome metadata before any row can be excluded."""
+    ref = _identifier(row.get("outcomeId"))
+    decision = parse_instant_strict(row["summary"]["disclosure"]["as_of"])
+    outcome = parse_instant_strict(row.get("adjudicatedAt"))
+    if (row.get("labelOrigin") != "independent_review" or ref in outcomes or outcome <= decision
+            or (previous is not None and decision <= previous)):
+        raise ValueError("invalid adjudication or future leakage")
+    outcomes.add(ref)
+    return outcome
+
+
 def _error_bucket(snapshot: dict, triggers: list[str], basis: str) -> str:
     """One observable reason per mismatch. No assumptions about intent or misconfiguration."""
     from intelligence.risk360.fanout import MIN_ONSET_DENIALS, MIN_POPULATION
@@ -93,6 +105,12 @@ def replay(bundle: dict) -> dict:
     if not isinstance(bundle["trainingIds"], list):
         raise ValueError("expected training identifiers")
     seen = {_identifier(key) for key in bundle["trainingIds"]}
+    # Older exports without outcome metadata still support descriptive counts.
+    # If any row supplies metadata, require it on every row in the cohort.
+    outcomes = set()
+    check_outcomes = source == "adjudicated" and any(
+        key in row for row in rows for key in ("outcomeId", "labelOrigin", "adjudicatedAt")
+    )
     previous, current, changes, bases, sole = (Counter() for _ in range(5))
     changes_by_basis = defaultdict(Counter)
     errors = {"fp": Counter(), "fn": Counter()}
@@ -105,6 +123,8 @@ def replay(bundle: dict) -> dict:
                 or snapshot["principal_entity_id"] != principal or snapshot["tenant_id"] != tenant):
             raise ValueError("cohort mismatch, overlap or duplicate")
         seen.add(principal)
+        if check_outcomes:
+            _adjudication(row, outcomes)
         label, before = row.get("confirmed"), row.get("baselineTriggered")
         if type(label) is not bool or type(before) is not bool or not _usable(snapshot):
             excluded += 1
@@ -142,7 +162,8 @@ def replay(bundle: dict) -> dict:
     metrics = _rates(current)
     sufficient = all(metrics[k]["denominator"] >= MIN_LABELS for k in ("fpr", "fnr"))
     within = sufficient and metrics["fpr"]["wilson95"][1] < 0.10 and metrics["fnr"]["wilson95"][1] < 0.02
-    no_regression = sufficient and not excluded and all(current[k] <= previous[k] for k in ("fp", "fn"))
+    comparable = sufficient and not excluded and (source == "seeded" or check_outcomes)
+    no_regression = comparable and all(current[k] <= previous[k] for k in ("fp", "fn"))
     return dict(detector=DETECTOR_VERSION, source=source, total=len(rows), excluded=excluded,
                 baseline=_rates(previous), current=metrics, byBasis=dict(bases), soleFalsePositiveTriggers=dict(sole),
                 changes={k: changes[k] for k in ("correctedFn", "introducedFn", "correctedFp", "introducedFp")},
@@ -151,7 +172,7 @@ def replay(bundle: dict) -> dict:
                 changesByBasis={basis: dict(counts) for basis, counts in changes_by_basis.items()},
                 falseNegativesWithoutAdverseCounts=no_adverse_counts,
                 falsePositivesWithScopeOrRevocation=scope_or_revoked, noRegression=no_regression,
-                sufficient=sufficient, withinBounds=within and not excluded and source == "adjudicated",
+                sufficient=sufficient, withinBounds=within and not excluded and check_outcomes,
                 certified=False)
 
 

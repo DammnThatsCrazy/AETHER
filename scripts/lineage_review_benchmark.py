@@ -12,11 +12,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lineage_policy_replay import _identifier, _rates, _usable, sparse_sample  # noqa: E402
+from lineage_policy_replay import _adjudication, _identifier, _rates, _usable, sparse_sample  # noqa: E402
 from lineage_review_samples import HOLDOUTS, PARTITIONS, ROBUST, TENANT, cohort, dispersion_sample  # noqa: E402
 from intelligence.risk360.fanout import ELEVATED_RATE, MIN_POPULATION, assess_principal  # noqa: E402
 from intelligence.risk360.fanout_calibration import MIN_LABELS  # noqa: E402
-from shared.temporal.instant import parse_instant_strict  # noqa: E402
 
 # No identities, scenario names, grant limits, caller risk flags, labels or verdicts.
 BASE = ("denial_rate", "scope_rate", "revoked")
@@ -80,13 +79,7 @@ def _partition(rows, tenant, source, seen, outcomes, previous):
             raise ValueError("duplicate subject or mixed scope")
         seen.add(key)
         if source == "adjudicated":
-            ref = _identifier(row["outcomeId"])
-            decision = parse_instant_strict(snapshot["disclosure"]["as_of"])
-            outcome = parse_instant_strict(row["adjudicatedAt"])
-            if (row["labelOrigin"] != "independent_review" or ref in outcomes or outcome <= decision
-                    or (previous is not None and decision <= previous)):
-                raise ValueError("invalid adjudication or future leakage")
-            outcomes.add(ref)
+            outcome = _adjudication(row, outcomes, previous)
             latest = max(outcome, latest or outcome)
         if type(row.get("confirmed")) is not bool or not _usable(snapshot):
             continue

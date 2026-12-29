@@ -387,6 +387,16 @@ events and denials. Supply the original `decision_hours` when available.
 A missing array exercises the cumulative fallback. Historical exports that
 omitted sparse counts require rebuilding from timed facts to test bursts.
 
+For adjudicated replays, supply a unique nonblank `outcomeId` on every
+row, set `labelOrigin` to `independent_review` and give an offset-aware
+`adjudicatedAt` strictly later than the saved decision. The replay checks
+every outcome before excluding rows. Reused outcomes, incomplete metadata
+on some rows and invalid times reject the entire comparison. Legacy
+adjudicated exports with none of these fields still produce descriptive
+counts, with both `withinBounds` and `noRegression` set to false. These
+checks validate the supplied fields. Independent review still requires
+external evidence.
+
 The command calls the backend detector. It reports paired changes, rate
 denominators, 95% Wilson intervals, selected measurement bases and sole
 triggers for false positives. `changesByBasis` breaks down corrected and

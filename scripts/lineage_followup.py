@@ -11,6 +11,7 @@ import numpy as np
 
 import lineage_review_benchmark as bench
 from lineage_review_samples import ROBUST, TENANT, cohort
+from shared.temporal.instant import parse_instant_strict
 
 DELAY = timedelta(hours=2)
 # The same persistence assumption applies to both classes. The stress group
@@ -130,8 +131,8 @@ def _group(rows, tenant, source, seen, outcomes, previous, predict):
     second_rows = []
     missing = 0
     for row in rows:
-        start = bench.parse_instant_strict(row["summary"]["disclosure"]["as_of"])
-        if source == "adjudicated" and bench.parse_instant_strict(row["adjudicatedAt"]) <= start + DELAY:
+        start = parse_instant_strict(row["summary"]["disclosure"]["as_of"])
+        if source == "adjudicated" and parse_instant_strict(row["adjudicatedAt"]) <= start + DELAY:
             raise ValueError("label predates review")
         later = row.get("followup")
         if later is None:
@@ -139,7 +140,7 @@ def _group(rows, tenant, source, seen, outcomes, previous, predict):
             missing += 1
             second_rows.append(row)
             continue
-        if bench.parse_instant_strict(later["disclosure"]["as_of"]) != start + DELAY:
+        if parse_instant_strict(later["disclosure"]["as_of"]) != start + DELAY:
             raise ValueError("wrong follow-up time")
         second_rows.append({**row, "summary": later})
     later, _ = bench._partition(second_rows, tenant, source, set(), set(), None)

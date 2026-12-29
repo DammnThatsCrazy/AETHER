@@ -400,6 +400,10 @@ def test_replay_rejects_mixed_or_leaked_cohorts(fault, replay_snapshots):
 def test_replay_checks_both_wilson_limits_and_never_certifies(replay_snapshots):
     for source in ("seeded", "adjudicated"):
         bundle = _bundle([True, False] * 200, source)
+        if source == "adjudicated":
+            for i, row in enumerate(bundle["risk"]):
+                row.update(outcomeId=f"outcome-{i}", labelOrigin="independent_review",
+                           adjudicatedAt="1970-01-01T05:30:01Z")
         report = replay_snapshots(bundle)
         assert report["withinBounds"] == (source == "adjudicated")
         assert not report["certified"]
@@ -407,6 +411,39 @@ def test_replay_checks_both_wilson_limits_and_never_certifies(replay_snapshots):
         report = replay_snapshots(bundle)
         assert report["sufficient"] and not report["withinBounds"]
         assert report["current"]["fnr"]["wilson95"][1] > 0.02
+
+
+def test_replay_without_adjudication_metadata_is_descriptive_only(replay_snapshots):
+    report = replay_snapshots(_bundle([True, False] * 200, "adjudicated"))
+    assert report["sufficient"] and report["current"]["fn"] == report["current"]["fp"] == 0
+    assert not report["withinBounds"] and not report["noRegression"] and not report["certified"]
+
+
+@pytest.mark.parametrize("fault", ["reused", "model", "earlier", "equal", "naive", "empty", "partial", "excluded"])
+def test_replay_checks_outcomes_before_excluding_rows(replay_snapshots, fault):
+    bundle = _bundle([True, False], "adjudicated")
+    first, second = bundle["risk"]
+    for i, row in enumerate(bundle["risk"]):
+        row.update(outcomeId=f"review-{i}", labelOrigin="independent_review",
+                   adjudicatedAt="1970-01-01T05:30:01Z")
+    if fault in ("reused", "excluded"):
+        second["outcomeId"] = first["outcomeId"]
+        if fault == "excluded":
+            first["confirmed"] = None
+    elif fault == "model":
+        second["labelOrigin"] = "detector"
+    elif fault == "earlier":
+        second["adjudicatedAt"] = "1970-01-01T05:29:59Z"
+    elif fault == "equal":
+        second["adjudicatedAt"] = "1970-01-01T06:30:00+01:00"
+    elif fault == "naive":
+        second["adjudicatedAt"] = "1970-01-01T06:00:00"
+    elif fault == "empty":
+        second["outcomeId"] = "  "
+    else:
+        del second["outcomeId"]
+    with pytest.raises(ValueError):
+        replay_snapshots(bundle)
 
 
 @pytest.mark.parametrize("phase", ["open", "closed"])
