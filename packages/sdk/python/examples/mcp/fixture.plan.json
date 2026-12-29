@@ -1,0 +1,124 @@
+{
+  "openai_agents_sdk": {
+    "reader": "fixture",
+    "feed": {
+      "provider": "openai_agents_sdk",
+      "integration_id": "openai_agents_sdk-team1",
+      "server_name": "local-reader",
+      "tool_name": "read_expenses",
+      "category": "other",
+      "activity": "tool_run",
+      "rows": "/rows",
+      "id_paths": [
+        "/run",
+        "/at"
+      ],
+      "timestamp": "/at",
+      "metrics": {
+        "inference_cost": "/cost",
+        "tokens": "/tokens"
+      },
+      "metric_units": {
+        "inference_cost": "USD",
+        "tokens": "count"
+      },
+      "correlation_namespace": "shared-run-v1",
+      "correlation_paths": [
+        "/run"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "paid": "settled"
+      },
+      "subject_path": "/bot",
+      "role_paths": {
+        "requester": "/by"
+      },
+      "max_age_seconds": 86400
+    },
+    "subjects": {
+      "a": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "p": {
+        "kind": "human",
+        "id": "user-42"
+      }
+    },
+    "result": {
+      "rows": [
+        {
+          "run": "run-01",
+          "at": "2026-06-01T12:00:00Z",
+          "cost": "0.00123",
+          "tokens": "120",
+          "status": "paid",
+          "bot": "a",
+          "by": "p"
+        }
+      ]
+    }
+  },
+  "langgraph": {
+    "reader": "fixture",
+    "feed": {
+      "provider": "langgraph",
+      "integration_id": "langgraph-team1",
+      "server_name": "local-reader",
+      "tool_name": "read_expenses",
+      "category": "other",
+      "activity": "tool_run",
+      "rows": "/rows",
+      "id_paths": [
+        "/run",
+        "/at"
+      ],
+      "timestamp": "/at",
+      "metrics": {
+        "inference_cost": "/cost",
+        "tokens": "/tokens"
+      },
+      "metric_units": {
+        "inference_cost": "USD",
+        "tokens": "count"
+      },
+      "correlation_namespace": "shared-run-v1",
+      "correlation_paths": [
+        "/run"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "paid": "settled"
+      },
+      "subject_path": "/bot",
+      "role_paths": {
+        "requester": "/by"
+      },
+      "max_age_seconds": 86400
+    },
+    "subjects": {
+      "a": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "p": {
+        "kind": "human",
+        "id": "user-42"
+      }
+    },
+    "result": {
+      "rows": [
+        {
+          "run": "run-01",
+          "at": "2026-06-01T12:00:00Z",
+          "cost": "0.00125",
+          "tokens": "120",
+          "status": "paid",
+          "bot": "a",
+          "by": "p"
+        }
+      ]
+    }
+  }
+}

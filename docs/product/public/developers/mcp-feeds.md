@@ -7,7 +7,7 @@ audience: [dev-junior, dev-senior, ops]
 status: experimental
 since_version: "0.1.0"
 canonical_owner: platform@aether
-estimated_read_minutes: 12
+estimated_read_minutes: 20
 toc_depth: 3
 ---
 
@@ -18,7 +18,8 @@ belongs to the market. A fill may relate to a trading agent. A card
 authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
-The example pack includes 13 public reads, 23 illustrative mappings
+The example pack includes 28 public reads, 233 starter mappings across 203 source names,
+23 detailed fixture mappings
 and a two-report relationship example. The MCP tool names and fixture
 shapes are illustrative. Check the actual server's tool
 schema, credentials and data license before using a live source.
@@ -104,6 +105,171 @@ An export retains its import channel. The built-in public bridge tools
 report their MCP path. Use one intake path per stream to avoid counting
 parallel reports of the same underlying event.
 
+## Investigate a person, agent or wallet
+
+On the advanced graph select an existing actor and choose **Investigate
+finances**. Start with **Financial footprint**. Choose **Enrich from MCP**
+to bring a missing account into the same graph. Check the selected actor
+against the account before confirming. A public sample stays independent
+even if you started from a wallet.
+
+For example, start with a human requester and an agent. Import their
+authorized tool-cost records, then their exchange fills. Compare the two
+actors to find co-reported instruments. Look at **Delegation audit** for
+dated delegation evidence. Follow an exact receipt to check the source
+and earlier reports. **Check market at event** requires a matching
+instrument and public data already received by that time. A backfill saved
+today cannot tell you what Aether knew yesterday.
+
+Choose a graph perspective to label matching series already on screen.
+Capital flow, exposure, delegation, agent economics, liquidity, risk
+indicators, provenance, evidence quality, time and dependencies each use
+the same receipts. Moving the time slider changes visible evidence.
+Summaries still describe the query. Set the known-by cutoff and rerun to
+recompute them. Refresh after projection or expand graph filters if a
+receipt is present but its series is missing.
+
+In **Pull from MCP** you can also select a group of spot, perpetual,
+liquidity, prediction or context readers. Refresh public previews every
+minute while the panel is open. Pause and check the fixed preview before
+confirming. Watching a preview never imports automatically.
+
+## Build a source plan
+
+In the extracted starter, after installing the MCP extra, try these offline.
+
+```bash
+python examples/mcp/workflow.py --catalog
+python examples/mcp/workflow.py --template perp hyperliquid --network arbitrum-one > sample.plan.json
+python examples/mcp/workflow.py --plan sample.plan.json
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --backfill 2026-06-01T00:00:00Z 2026-06-03T00:00:00Z --hours 24 --snapshot history.jsonl
+python examples/mcp/workflow.py --replay history.jsonl
+```
+
+Use **Browse 203 source templates** to search by provider, activity or
+metric. Each command generates a normalized example. Choose the actual
+network for your data. The 32 network names are suggestions. A custom
+network such as `eip155:8453` and a new lowercase provider slug also work.
+Inspect `metric_units`, `stage_path`, `id_paths` and the timestamp. Keep
+source precision. Confirm the units and field paths against actual data.
+The generated fixture uses synthetic values and cannot be sent.
+
+To turn the example into a real read, remove `result`, give each account
+or query a unique integration ID and set the reader in its plan entry.
+
+| Reader | How to connect |
+|---|---|
+| `export` | Set `file` to a JSON file relative to the plan. Split files larger than 16 MiB. Use one account per graph tool. |
+| `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. |
+| `coinmarketcap` | Set `CMC_API_KEY` locally. The research plan asks for BTC and ETH in USD, including volume, rank and market cap. |
+| `dune` | Set `DUNE_API_KEY` and replace the example query ID with your saved query in `arguments.query_id`. Return up to 100 Base rows with a timezone-aware `day`, `chain`, `users` and `flow_usd`. Match the network and units to your query. This reads saved results without running SQL. |
+| `public` | Set `name` to a public source in the table below. These are already available in the graph bridge. |
+
+Keep only the entries you have access to. Use a trusted local plan with
+fixed arguments. Keep credentials out of configuration, prompts and logs.
+The research example needs both keys if you keep both entries. Respect
+upstream access rights, billing and retention limits.
+
+```bash
+python examples/mcp/workflow.py --plan examples/mcp/research.plan.json
+python examples/mcp/graph_server.py --origin http://localhost:5175 --plan examples/mcp/research.plan.json
+```
+
+Stop the earlier bridge first. A bridge plan can expose 1–50 reviewed
+export, MCP, Dune or CoinMarketCap readers, up to 100 records each.
+Assign participants in the graph. Use the workflow CLI for per-row
+identity aliases or prior receipts.
+
+### Watch, backfill, subscribe and replay
+
+```bash
+python examples/mcp/workflow.py --plan examples/mcp/markets.plan.json --watch 60 --cycles 2
+printf '%s\n' '{"rows":[{"run":"run-01","at":"2026-06-01T12:00:00Z","cost":"0.00123","tokens":"120","status":"paid","bot":"a","by":"p"}]}' | python examples/mcp/workflow.py --plan examples/mcp/subscription.plan.json --subscribe
+```
+
+- Watch runs in the foreground. Choose at least 30 seconds between cycles.
+  Omit `--cycles` to run until interrupted.
+- Backfill slices a start-inclusive, end-exclusive UTC interval into at
+  most 100 windows of 1–744 hours each. For an MCP history tool set
+  `"window_args": ["start", "end"]` to two unbound ISO time argument names.
+  File reads filter locally. Snapshot-only APIs cannot supply history.
+- Subscribe takes one verified JSON page per line. Your receiver must
+  authenticate webhook deliveries, check replay protection and decode RPC
+  messages before piping data. Replace the sample aliases with authorized
+  IDs. For an MCP subscription change the reader to `resource`, set
+  `resource` to a reviewed URI and configure the HTTPS MCP server. This
+  reads the initial JSON resource and refreshes on matching notifications.
+  Reconnect after an hour of inactivity. Reconcile gaps against history.
+- Snapshot creates a new private file. Replay reads it locally. Add
+  `--as-of 2026-06-02T00:00:00Z` to include only observations captured and
+  observed by that instant. A newer capture will correctly yield no rows.
+  Protect stdout and files. Revoking server access cannot erase a local copy.
+- CLI collection previews by default. With `AETHER_API` set to an HTTPS
+  origin, `AETHER_KEY` and `AETHER_TENANT`, adding `--send` submits each
+  mapped record, including future cycles. Check partial counts on stderr
+  before retrying. Private submissions need an explicit identity mapping.
+
+### Ask Aether through MCP
+
+The Access Kit reads evidence already in the tenant. The local starter
+bridge reads upstream providers. Use the Access Kit CLI with a configured
+Aether identity or invoke its named MCP tools directly.
+
+```bash
+aether access invoke financial.footprint --input-json '{"subject":{"kind":"agent","id":"agent-17"}}' --json
+```
+
+The same read is available through an authenticated
+`POST /v1/observability/mcp/intelligence` with the recipe name included.
+
+```json
+{"recipe":"compare","subject":{"kind":"agent","id":"agent-17"},"compare_to":{"kind":"human","id":"user-42"},"since":"2026-06-01T00:00:00Z","limit":40}
+```
+
+| Recipe | Access Kit MCP tool | Evidence |
+|---|---|---|
+| footprint | `get_agent_financial_footprint` | Subject activity, sources and measured costs |
+| relationships | `get_human_agent_relationships` | Co-reported roles for a subject |
+| wallet | `get_wallet_exposure` | A wallet's reported activity and balances |
+| trace | `trace_payment_lineage` | Up to 12 explicit links starting at a receipt |
+| compare | `compare_agent_performance` | Two subjects, overlapping instruments and costs by unit |
+| delegation | `get_delegation_evidence` | Participants and dated delegation checks |
+| market | `get_market_context_at_time` | Public context, optionally anchored to a receipt |
+| gaps | `get_observation_gaps` | Missing fields, stale samples and scan limits |
+| outcome | `explain_financial_outcome` | Reported stage and predecessors. Causality remains unknown |
+| cost | `get_agent_costs` | Attributed components, revenue and savings |
+| exposure | `get_economic_dependencies` | Providers, instruments and tools |
+| reconcile | `reconcile_financial_reports` | Agreement, conflicts and unresolved claims |
+
+Use `subject` for private queries, `compare_to` for the second subject
+and `receipt` for trace or outcome. Actor kinds are human, agent, wallet
+and organization. Filter by provider, instrument, since, until and
+`as_of` with zoned timestamps. Reads check current access and consent.
+The recent search scans up to 500 tenant feed records and returns up to
+40 by default, 100 maximum. A cutoff does not extend the scan. Read the
+state and gaps first. Unknown, partial and withheld results cannot
+establish inactivity.
+
+### Count an event once
+
+Use a stable shared `correlation_namespace` and `correlation_paths` for
+two systems that report the same event, as in `fixture.plan.json`.
+Keep each original receipt. A matching reference, activity, stage,
+dimensions and shared actor allow a comparison of metrics with matching
+units. Corroboration means different providers reported equal comparable
+values. They could still share a data source. Receipt integrity checks the
+stored payload against its digest. Upstream authenticity remains a
+separate responsibility.
+
+Map `basis` to `source_reported`, `user_declared` or `inferred`. For cost
+analysis supply `metric_units` for `inference_cost`, `tool_cost`, `x402_cost`,
+`infrastructure_cost`, `gas_cost`, `trading_commission`, `funding_cost`,
+`subscription_cost`, `revenue` or `savings`. Only source-reported settled,
+confirmed or filled amounts with units count. Repeated matched claims
+are excluded. Check omitted receipts. Unlinked duplicates can remain.
+Components stay separate by unit and metric. Avoid summing across actors
+when one receipt names both.
+
 ## Run the examples
 
 Use Python 3.10 or newer. In the repository, start in
@@ -136,7 +302,7 @@ PYTHONPATH=. python examples/mcp/run.py --stdio
 
 Run from the same directory. These read-only requests need no API key
 and make no writes to Aether. The CLI sends JSON Lines to stdout and
-coverage summaries to stderr. Choose one named source or run all 13.
+coverage summaries to stderr. Choose one named source or run all 28.
 
 ```bash
 PYTHONPATH=. python examples/mcp/run.py funding --public
@@ -156,6 +322,13 @@ PYTHONPATH=. python examples/mcp/run.py --public > reports.jsonl 2> coverage.jso
 | `blocks` | Bitcoin blocks returned by mempool.space | Height, transaction count, bytes and weight |
 | `liquidity` | Last seven Ethereum TVL entries from DefiLlama | Total value locked in USD |
 | `stablecoins` | Last seven DefiLlama supply entries | Circulating USD-pegged supply |
+| `gemini`, `cryptocom`, `gate` | Additional ETH spot snapshots | Bid, ask and venue measurements. Gate uses collection time |
+| `dydx`, `okx_funding` | ETH perpetuals | Completed hourly candles on dYdX and OKX funding and interest rates |
+| `solana` | Last seven Solana TVL samples | DefiLlama USD values |
+| `aave`, `morpho`, `uniswap`, `pendle` | DefiLlama protocol TVL | USD snapshots at collection time |
+| `polymarket`, `kalshi` | Up to three markets per venue | Instrument IDs, volume and liquidity or open interest |
+| `sentiment`, `fx` | Alternative.me and Frankfurter | Seven Fear and Greed values and daily USD and GBP per EUR. The FX date maps to midnight UTC |
+| `advisories` | Three GitHub advisories | Advisory ID and severity rank. Check applicability separately |
 
 The windows above are bounded. Endpoint limits, clock differences, outages
 and missing samples can leave gaps. A preview is a read, and a submitted

@@ -58,3 +58,15 @@ Python 3.11+ virtual environment. Run `python examples/mcp/graph_server.py
 Keep upstream credentials on the local machine. For custom ingestion use
 `MCPFeed.map_page` or `pull_mcp` with an authorized reader and explicit
 identity mappings. The base SDK has no MCP dependency.
+
+Use the local workflow runner for discovery, normalized templates,
+foreground watches, time windows, subscriptions and private snapshot
+files. These commands preview synthetic data. Read the integration guide
+before connecting a private source or enabling submission.
+
+```bash
+python examples/mcp/workflow.py --template wallet privy > wallet.plan.json
+python examples/mcp/workflow.py --plan wallet.plan.json
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --snapshot history.jsonl
+python examples/mcp/workflow.py --replay history.jsonl
+```

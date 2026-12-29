@@ -107,6 +107,14 @@ class MCPFeedObservation(BaseModel):
         return self
 
 
+def payload_intact(row: dict) -> bool:
+    """Verify the persisted receipt content only. A matching digest grants no source authority."""
+    from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash
+
+    payload = row.get("payload")
+    return isinstance(payload, dict) and row.get("payload_hash") == _payload_bytes_and_hash(payload)[1]
+
+
 async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation, str] | None:
     """Exact tenant-scoped receipt lookup. Never return the raw Bronze row."""
     from ingestion.ingestion.bronze_bulk import _bronze_id
@@ -116,6 +124,8 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
     row = await BronzeRepository("sdk_events").find_by_id(_bronze_id(tenant_id, event_id, SCHEMA_VERSION))
     if (not row or row.get("tenant_id") != tenant_id or row.get("event_id") != event_id
             or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp"):
+        return None
+    if not payload_intact(row):
         return None
     data = row["payload"]["properties"].get("mcpFeed")
     if not data:
@@ -132,7 +142,7 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
 def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
     """Only expose the mapped attributes of this one source report."""
     return {
-        "basis": report.basis, "metric_units": report.metric_units,
+        "receipt_integrity": "verified", "basis": report.basis, "metric_units": report.metric_units,
         "provider": report.provider, "activity": report.activity, "channel": report.channel,
         "stage": report.stage, "observed_at": report.observed_at.isoformat(), "received_at": received_at,
         "freshness": report.freshness(datetime.now(timezone.utc)), "max_age_seconds": report.max_age_seconds,

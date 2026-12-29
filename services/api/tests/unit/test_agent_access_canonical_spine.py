@@ -1041,6 +1041,7 @@ def test_public_history_retains_latest_projection_and_validates_freshness(spine_
     client = _client()
     for index, year in enumerate(["2021", "2020"]):
         item = _feed_item(provider="history", public_sample=True, metrics={"price": str(index)},
+                          basis="inferred" if index == 0 else "user_declared",
                           record_id=str(index) * 64, observed_at=year + "-01-01T00:00:00Z")
         assert client.post(_FEED_PATH, json=item).status_code == 201
 
@@ -1054,6 +1055,9 @@ def test_public_history_retains_latest_projection_and_validates_freshness(spine_
                 await SilverGraphProjector().maybe_emit(projection, event)
         nodes = await graph.get_vertices_for_tenant("tenant-a", limit=100)
         node, = [v for v in nodes if v.properties.get("provider_name") == "history"]
+        assert node.properties["evidence_status"] == "inferred"
+        edges = await graph.get_edges(node.vertex_id, direction="out")
+        assert [edge.properties["evidence_status"] for edge in edges] == ["inferred"]
         assert json.loads(node.properties["reported_sample"])["metrics"]["price"] == "0"
 
     _run(project())
@@ -1151,3 +1155,17 @@ def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
     assert read("footprint", subject=agent)["reports"] == []
     assert read("trace", receipt=c)["reports"] == []
     assert len(_outbox()) == 7
+
+
+
+def test_financial_receipt_integrity_is_distinct_from_source_authority(spine_on):
+    client = _client()
+    result = client.post(_FEED_PATH, json=_feed_item(public_sample=True, basis="inferred"))
+    receipt = result.json()["observation_id"]
+    report = client.get(f"{_FEED_PATH}/{receipt}").json()
+    assert report["basis"] == "inferred" and report["receipt_integrity"] == "verified"
+    row, = _bronze().values()
+    row["payload"]["properties"]["mcpFeed"]["metrics"]["funding_rate"] = "99"
+    assert client.get(f"{_FEED_PATH}/{receipt}").status_code == 404
+    read = client.post("/v1/observability/mcp/intelligence", json={"recipe": "market"}).json()
+    assert read["reports"] == [] and "invalid_record" in read["gaps"]

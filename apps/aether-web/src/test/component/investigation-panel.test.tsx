@@ -1,0 +1,58 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { InvestigationPanel } from '@aether-app/features/graph/investigation-panel';
+import { evidenceMap, intelligence, marker, type Evidence } from '@aether-app/features/graph/financial-evidence';
+import { SourceLibrary } from '@aether-app/features/graph/source-library';
+
+const investigate = vi.hoisted(() => vi.fn());
+vi.mock('@aether-app/lib/api/endpoints', () => ({ api: { graphIntelligence: { investigate } } }));
+const subject = { id: 'b', kind: 'agent', label: 'Bot', metadata: {} };
+const person = { id: 'p', kind: 'user', label: 'Person', metadata: {} };
+const row: Evidence = {
+  id: 'abc', provider: 'privy', series_id: 'feed', category: 'wallet', activity: 'transfer',
+  channel: 'mcp', source: { server: 's', tool: 't', integration: 'i' }, observed_at: '2026-01-01T00:00:00Z',
+  received_at: '2026-01-01T00:02:00Z', public_sample: false, approximate: false, freshness: 'unknown',
+  stage: 'confirmed', basis: 'source_reported', participants: [{ id:'b',kind:'agent',role:'payer' }],
+  metrics: { amount: '0.0000123' }, metric_units: { amount:'ETH' }, dimensions: {},
+};
+
+it('runs a bounded comparison with explicit kinds and drops prior results on a scope change', async () => {
+  const onMap = vi.fn();
+  const onImport = vi.fn();
+  investigate.mockResolvedValueOnce(intelligence.parse({
+    reports: [row], truncated: true, state: 'partial', execution_by_aether: false, gaps: ['result_limit'],
+  }));
+  render(<InvestigationPanel nodes={[subject,person]} selected={subject} receipts={[]} onMap={onMap} onClose={vi.fn()} onImport={onImport}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'),{target:{value:'compare'}});
+  expect(screen.getByText('Run investigation')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Compare with'),{target:{value:'p'}});
+  fireEvent.click(screen.getByText('Run investigation'));
+  await screen.findByText('result limit');
+  expect(investigate).toHaveBeenCalledWith(expect.objectContaining({
+    recipe: 'compare', subject: {id:'b',kind:'agent'}, compare_to:{id:'p',kind:'human'}, limit:100,
+  }));
+  fireEvent.change(screen.getByLabelText('Graph perspective'),{target:{value:'flow'}});
+  await waitFor(()=>expect(onMap.mock.calls[onMap.mock.calls.length - 1]?.[0]?.get('feed')?.label).toContain('0.0000123 ETH'));
+  fireEvent.click(screen.getByText('Enrich from MCP'));
+  expect(onImport).toHaveBeenCalledWith('b');
+  fireEvent.change(screen.getByLabelText('Provider'),{target:{value:'kraken'}});
+  expect(screen.queryByText('result limit')).toBeNull();
+  expect(onMap).toHaveBeenLastCalledWith(undefined);
+});
+
+it('preserves conflicting evidence and limits monetary labels to matching fields', () => {
+  expect(marker(row,'risk')).toBeUndefined();
+  expect(marker(row,'cost')).toBeUndefined();
+  expect(marker(row,'liquidity')).toBeUndefined();
+  expect(marker(row,'delegation')).toBeUndefined();
+  expect(evidenceMap([{...row,conflicting:true}],'quality').get('feed')?.label).toBe('Conflicting');
+  expect(marker({...row,metrics:{fee:'0.25'},metric_units:{fee:'EUR'}},'cost')?.label).toBe('fee 0.25 EUR');
+});
+
+it('finds source templates by name and generates a network-specific command', () => {
+  render(<SourceLibrary/>);
+  fireEvent.change(screen.getByLabelText('Find provider or metric'),{target:{value:'privy'}});
+  fireEvent.change(screen.getByLabelText('Template network'),{target:{value:'base'}});
+  expect(screen.getByText(/--template wallet privy --network base/)).toBeInTheDocument();
+  expect(screen.queryByText(/--template venue kraken/)).toBeNull();
+});

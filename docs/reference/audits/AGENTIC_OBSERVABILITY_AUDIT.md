@@ -37,7 +37,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:e084c55094644b35f85cf1ef4c5e24b07efd29876ae04b4b0a77eb6ab41f2bd8"
+  "services/api/actions/agentic_observability/": "sha256:f9c09fc78b765057e86aefb8d606f387e4253ee1f60c01bfa71b19b3c4346cd8"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/identity/profile/agent.py": "sha256:28e8fce8fb1971ee3bf1c0c4869f3013eebe833a33def2f7a09e3b724fc2e5a7"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:596e35d9a7cdbb9187c137de1f99c4acde4f95aa4a5484ecb704c2a71e2b9d00"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
@@ -705,6 +705,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | AgentMail-style message/attachment observation | `services/api/actions/agent_comm_observability/message_models.py` — observe messages, attachments, extractions |
 | AgentMail-style entity extraction observation | `services/api/actions/agent_comm_observability/extraction_models.py` — OTP, invoice, receipt, calendar intent, support routing |
 | x402 protocol observation (from observer perspective) | `services/api/graph/protocol_observability/` — observe challenges, requirements, signatures, verifications, settlements, resource access as seen by an external observer |
+| MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement |
 | MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |
 | Agent risk signals | `services/api/actions/agentic_observability/risk_signals.py` — compute and record risk signals from observed activity |

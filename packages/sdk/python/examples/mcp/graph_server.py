@@ -20,6 +20,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from aether_agentic import MCPFeed, pull_mcp
+from aether_agentic.feed_workflows import read_source
 from aether_agentic.public_feeds import PUBLIC_SOURCES, pull_public
 
 
@@ -42,7 +43,7 @@ async def upstream(feed, arguments):
     return rows
 
 
-def create_app(origin, token, case=None, export=None):
+def create_app(origin, token, case=None, export=None, plan=None):
     server = FastMCP(
         "aether-graph", stateless_http=True, json_response=True,
         transport_security=TransportSecuritySettings(
@@ -91,6 +92,33 @@ def create_app(origin, token, case=None, export=None):
         kind = "export" if export else "upstream"
         register("aether_configured", f"{feed.provider} · {feed.activity} ({kind})", configured)
 
+    def plan_tool(name, entry):
+        import re
+
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
+                or entry["reader"] not in {"mcp", "dune", "coinmarketcap", "export"}):
+            raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
+        mapped = MCPFeed(**entry["feed"])
+        if mapped.subject_path is not None or mapped.role_paths or mapped.prior_path is not None:
+            raise ValueError("use workflow.py for preassigned identities")
+
+        async def read():
+            rows = []
+            async for row in read_source(entry, tenant_id="local", base=plan.parent):
+                rows.append(row)
+                if len(rows) > 100:
+                    raise ValueError("narrow the read")
+            return rows
+
+        register("aether_plan_" + name, f"{mapped.provider} · {mapped.activity} ({name})", read)
+
+    if plan:
+        sources = json.loads(plan.read_text())
+        if not 1 <= len(sources) <= 50:
+            raise ValueError("expected 1–50 reviewed readers")
+        for name, entry in sources.items():
+            plan_tool(name, entry)
+
     app = server.streamable_http_app()
 
     async def authorized(scope, receive, send):
@@ -113,6 +141,7 @@ def main():
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("accounts.json"))
     parser.add_argument("--feed", help="One reviewed mapping for one subject or public series")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plan", type=Path, help="Reviewed JSON plan of graph readers")
     mode.add_argument("--input", type=Path, help="JSON export for one account")
     mode.add_argument("--upstream", action="store_true", help="Call the approved read tool at MCP_URL")
     args = parser.parse_args()
@@ -126,7 +155,7 @@ def main():
     if args.upstream and not os.getenv("MCP_URL", "").startswith("https://"):
         parser.error("Set MCP_URL to an approved HTTPS endpoint")
     token = "bridge-" + secrets.token_urlsafe(32)
-    app = create_app(args.origin, token, case, args.input)
+    app = create_app(args.origin, token, case, args.input, args.plan)
     print(f"Enter this temporary bridge token only in {args.origin} → Pull from MCP\n{token}", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=8765, access_log=False, log_level="warning")
 

@@ -1,0 +1,212 @@
+"""Local, explicit source plans. No credential or remote argument comes from a graph node."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+from aether_agentic.mcp_feed import MCPFeed, pull_mcp
+from aether_agentic.public_feeds import pull_public
+
+
+def template(library: dict, profile: str, provider: str, network: str | None = None) -> dict:
+    """A runnable normalized export contract. A local adapter supplies the reviewed fields."""
+    spec = library["profiles"][profile]
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", provider):
+        raise ValueError("expected a provider slug")
+    if network and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,63}", network):
+        raise ValueError("expected a network identifier")
+    units = spec["metrics"]
+    feed = {
+        "provider": provider, "integration_id": f"{provider}-{profile}-v1",
+        "server_name": "local-reader", "tool_name": f"read_{profile}",
+        "category": spec["category"], "activity": spec["activity"], "rows": "/rows",
+        "id_paths": ["/id", "/at"], "timestamp": "/at", "public_sample": spec["public_sample"],
+        "metrics": {key: "/" + key for key in units}, "metric_units": units,
+        "dimensions": {"network": network} if network else {},
+    }
+    sample = {"id": "example-1", "at": "2026-06-01T12:00:00Z", **dict.fromkeys(units, "1")}
+    if not spec["public_sample"]:
+        feed.update(stage_path="/stage", stages={s: s for s in (
+            "requested", "quoted", "approved", "denied", "submitted", "pending", "partially_filled",
+            "filled", "confirmed", "settled", "failed", "expired", "cancelled", "reversed", "removed",
+        )})
+        sample["stage"] = "confirmed"
+        feed["id_paths"].append("/stage")
+    return {"feed": feed, "arguments": {}, "result": {"rows": [sample]}}
+
+
+def instant(value: str) -> datetime:
+    at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if not at.tzinfo:
+        raise ValueError("include timezone")
+    return at.astimezone(timezone.utc)
+
+
+def intervals(start: str, end: str, hours: int):
+    """At most 100 consecutive half-open UTC reads."""
+    left, stop = instant(start), instant(end)
+    if not 1 <= hours <= 744 or not left < stop <= left + timedelta(hours=100 * hours):
+        raise ValueError("invalid backfill window or over 100 slices")
+    while left < stop:
+        right = min(stop, left + timedelta(hours=hours))
+        yield left, right
+        left = right
+
+
+@asynccontextmanager
+async def session_for(prefix: str, *, handler=None):
+    import httpx
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", prefix):
+        raise ValueError("expected a local environment prefix")
+    url = os.environ[prefix + "_URL"]
+    if not url.startswith("https://"):
+        raise ValueError("use HTTPS for MCP")
+    token = os.getenv(prefix + "_TOKEN")
+    headers = {"Authorization": "Bearer " + token} if token else {}
+    async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=False) as client:
+        async with streamable_http_client(url, http_client=client) as streams:
+            async with ClientSession(*streams[:2], message_handler=handler) as session:
+                await session.initialize()
+                yield session
+
+
+async def resource_pages(case, *, session_factory=session_for):
+    """Read the initial JSON resource and refresh only on notifications for its URI."""
+    from pydantic import AnyUrl
+
+    uri = AnyUrl(case["resource"])
+    changed = asyncio.Event()
+
+    async def notify(message):
+        event = getattr(message, "root", None)
+        if isinstance(message, Exception):
+            changed.set()
+        elif (getattr(event, "method", None) == "notifications/resources/updated"
+              and str(event.params.uri) == str(uri)):
+            changed.set()
+
+    async with session_factory(case.get("env", "MCP"), handler=notify) as session:
+        await session.subscribe_resource(uri)
+        try:
+            while True:
+                changed.clear()
+                result = await session.read_resource(uri)
+                if len(result.contents) != 1:
+                    raise ValueError("expected one resource")
+                resource = result.contents[0]
+                body = getattr(resource, "text", None)
+                if str(resource.uri) != str(uri) or not body or len(body) > 8_388_608:
+                    raise ValueError("expected a bounded JSON resource at the approved URI")
+                yield json.loads(body, parse_float=Decimal)
+                await asyncio.wait_for(changed.wait(), timeout=3600)
+        finally:
+            await session.unsubscribe_resource(uri)
+
+
+async def discover(session):
+    """List names and input field names only. No tool is called during discovery."""
+    cursor, seen = None, set()
+    for _ in range(20):
+        page = await session.list_tools(cursor=cursor)
+        for tool in page.tools:
+            if (getattr(tool.annotations, "readOnlyHint", False) is True
+                    and not getattr(tool.annotations, "destructiveHint", False)):
+                yield {"name": tool.name, "fields": sorted(tool.inputSchema.get("properties", {})),
+                       "required": tool.inputSchema.get("required", [])}
+        cursor = page.nextCursor
+        if not cursor:
+            return
+        if cursor in seen:
+            raise ValueError("repeated discovery cursor")
+        seen.add(cursor)
+    raise ValueError("tool discovery limit reached")
+
+
+async def _api_page(reader, case):
+    """Two fixed, read-only REST endpoints. Never forward credentials on redirects."""
+    import httpx
+
+    if reader == "coinmarketcap":
+        url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/quotes/latest"
+        headers = {"X-CMC_PRO_API_KEY": os.environ["CMC_API_KEY"]}
+        params = {"id": "1,1027", "convert": "USD"}
+    else:
+        number = str(case["arguments"]["query_id"])
+        if not re.fullmatch(r"[1-9][0-9]{0,11}", number):
+            raise ValueError("expected a saved Dune query ID")
+        url = f"https://api.dune.com/api/v1/query/{number}/results"
+        headers = {"X-Dune-API-Key": os.environ["DUNE_API_KEY"]}
+        params = {"limit": "100"}
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+        async with client.stream("GET", url, headers=headers, params=params) as response:
+            response.raise_for_status()
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > 8_388_608:
+                    raise ValueError("oversized response")
+    data = json.loads(body, parse_float=Decimal)
+    if reader == "dune" and (data.get("next_uri") or data.get("next_offset") is not None):
+        raise ValueError("narrow the saved query to 100 rows")
+    return data
+
+
+async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None):
+    """Iterate mapped records. Each explicit source handles its own reader and access."""
+    reader = case["reader"]
+    if reader == "public":
+        if window or page is not None:
+            raise ValueError("a public snapshot cannot be backfilled or subscribed")
+        for row in await asyncio.to_thread(pull_public, case["name"], tenant_id=tenant_id):
+            yield row
+        return
+    feed = MCPFeed(**case["feed"])
+    scope = dict(tenant_id=tenant_id, subjects=case.get("subjects"), prior_ids=case.get("prior_ids"))
+
+    def inside(row):
+        return not window or window[0] <= instant(row["observed_at"]) < window[1]
+
+    if page is not None:
+        if reader == "resource":
+            data, channel = page, "mcp"
+        elif reader != "subscription" or case["channel"] not in ("webhook", "rpc", "sdk", "rest"):
+            raise ValueError("expected a verified subscription")
+        else:
+            data, channel = page, case["channel"]
+    elif reader == "mcp":
+        args = dict(case.get("arguments", {}))
+        if window:
+            names = case["window_args"]
+            if len(names) != 2 or len(set(names)) != 2 or any(k in args for k in names):
+                raise ValueError("expected two distinct unbound time arguments")
+            args.update(zip(names, (at.isoformat() for at in window)))
+        async with session_for(case.get("env", "MCP")) as session:
+            async for row in pull_mcp(session, feed, arguments=args, **scope):
+                if inside(row):
+                    yield row
+        return
+    elif reader == "export":
+        path = base / case["file"]
+        if path.stat().st_size > 16_777_216:
+            raise ValueError("split export into smaller pages")
+        data, channel = json.loads(path.read_bytes(), parse_float=Decimal), "import"
+    elif reader in ("coinmarketcap", "dune"):
+        if window:
+            raise ValueError("use a historical tool or export for backfill")
+        data, channel = await _api_page(reader, case), "rest"
+    elif reader == "fixture":
+        data, channel = case["result"], "import"
+    else:
+        raise ValueError("unsupported reader")
+    for row in feed.map_page(data, channel=channel, **scope):
+        if inside(row):
+            yield row

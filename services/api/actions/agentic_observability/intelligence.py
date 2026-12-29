@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from actions.agentic_observability.mcp_feed import (
-    FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, read_report,
+    FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, payload_intact, read_report,
 )
 from repositories.lake import BronzeRepository
 
@@ -194,6 +194,9 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     for row in records[:RECENT_LIMIT]:
         if row.get("tenant_id") != tenant or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp":
             continue
+        if not payload_intact(row):
+            gaps.add("invalid_record")
+            continue
         raw = row["payload"]["properties"].get("mcpFeed")
         if not raw:
             continue
@@ -243,6 +246,8 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         gaps.add("conflicting_reports")
     if len(matches) > 100:
         gaps.add("match_limit")
+    if query.recipe == "reconcile" and not matches:
+        gaps.add("no_comparable_reports")
     if not rows:
         gaps.add("no_accessible_reports")
     for row in rows:

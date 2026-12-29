@@ -56,6 +56,12 @@ source-reported observations alongside the SDK. Providing a feed mapping
 confers no plugin certification, account grant or authority to mutate
 provider state.
 
+Local plans select fixed public reads, reviewed exports, approved MCP
+tools or credentialed research reads. The CLI can also subscribe to a
+reviewed MCP resource or receive verified JSON pages. The template
+inventory describes normalized data requirements. Only configured
+readers can access upstream data.
+
 The layer map:
 
 | Layer | Location | Role |

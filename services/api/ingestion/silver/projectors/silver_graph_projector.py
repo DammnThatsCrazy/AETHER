@@ -509,7 +509,8 @@ class SilverGraphProjector:
             feed.dimensions[k] for k in ("instrument", "network", "rail") if k in feed.dimensions
         )])
         props = {
-            **common, **feed.dimensions, "kind": "financial_activity", "display_name": label,
+            **common, **feed.dimensions, "evidence_status": feed.basis,
+            "kind": "financial_activity", "display_name": label,
             "provider_name": feed.provider, "activity": feed.activity, "economic_category": feed.category,
             "server_name": feed.server_name, "tool_name": feed.tool_name,
             "metric_names": ", ".join(sorted(feed.metrics)), "channel": feed.channel,
@@ -547,7 +548,7 @@ class SilverGraphProjector:
             if any(e.to_vertex_id == target and e.properties.get("tenant_id") == tenant_id for e in existing):
                 return
             edge = _bounded_edge(EdgeType.ENRICHED_BY, subject, target, tenant_id, source_id, at)
-            edge.properties["evidence_status"] = "source_reported"
+            edge.properties["evidence_status"] = feed.basis
             await _emit(edge, subject_id=subject)
 
         await enrich(series_id, server_id)

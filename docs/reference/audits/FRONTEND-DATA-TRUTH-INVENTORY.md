@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:beeee785d022589039f7d0950248a7a843275e424520c1bfcc464f7aabcf13fc"
+  "apps/aether-web/": "sha256:937117183f6ebf3c7e3ed44b364dc25efa2bf3dc32a150ba385d89fe10afc238"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:e53eb41ed0d3047f83a2b6afee2cdaeb00c763bd5e0b7f2a25246ff6b687f087"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -293,6 +293,13 @@ reported activity from verified ownership or settlement. For MCP series,
 a displayed public sample carries its reported time and an approximation
 label when the feed allows floating-point inputs. Reports are inspected on demand with separate observed and received times.
 The inspector distinguishes a dated graph match from approval of an action.
+
+The source template catalog contains example field requirements. Live
+previews come from reviewed local readers. Financial investigations
+use authenticated receipt queries. Series and enrichment links preserve
+the reported, declared or inferred basis. Temporary graph labels reflect
+the selected evidence window. Filtering the replay locally leaves the
+query summaries unchanged.
 
 The generated artifact distinguishes:
 

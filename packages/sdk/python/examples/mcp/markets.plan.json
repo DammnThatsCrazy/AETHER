@@ -1,0 +1,10 @@
+{
+  "ethereum": {
+    "reader": "public",
+    "name": "markets"
+  },
+  "rates": {
+    "reader": "public",
+    "name": "funding"
+  }
+}

@@ -7,6 +7,8 @@ import {
   cn,
 } from '@aether/ui';
 import { TruthBanner } from '@aether/ui/exploration';
+import { InvestigationPanel } from '@aether-app/features/graph/investigation-panel';
+import type { EvidenceMap } from '@aether-app/features/graph/financial-evidence';
 import { McpPull } from '@aether-app/features/graph/mcp-pull';
 import { economicGroup, economicGroups } from '@aether-app/features/graph/economic-overlay';
 import { GraphCanvas } from '@aether-app/components/graph/graph-canvas';
@@ -216,6 +218,7 @@ function ReportDetails({ report }: { report: NonNullable<FeedReport['prior']> })
       <p>{Object.values(report.dimensions).join(' · ')}</p>
       {report.stage && <p>Reported stage · {report.stage.replace(/_/g, ' ')}</p>}
       <Badge size="sm" variant={report.freshness === 'within_window' ? 'info' : 'warning'}>{freshness}</Badge>
+      {report.receipt_integrity && <p>Receipt integrity verified · {report.basis} · provider claim unchecked</p>}
       <p>Observed {report.observed_at}</p>
       <p>Received {report.received_at}</p>
       {report.max_age_seconds && <p>Freshness window · {report.max_age_seconds}s</p>}
@@ -224,7 +227,7 @@ function ReportDetails({ report }: { report: NonNullable<FeedReport['prior']> })
       ))}
       {report.approximate && <p>Approximate values</p>}
       {Object.entries(report.metrics).map(([name, value]) => (
-        <p key={name}>{name.replace(/_/g, ' ')} · <code>{value}</code></p>
+        <p key={name}>{name.replace(/_/g, ' ')} · <code>{value}</code> {report.metric_units?.[name]}</p>
       ))}
     </div>
   );
@@ -289,6 +292,8 @@ function AgentEvidenceProvenance({ node }: { node: GraphNode }) {
     ? 'Tenant declared'
     : assertion === 'public_source_observed'
       ? 'Public source observed'
+    : evidenceStatus === 'user_declared' ? 'User declared'
+    : evidenceStatus === 'inferred' ? 'Inferred'
     : evidenceStatus === 'source_reported'
       ? 'Source reported'
       : typeof node.metadata.agent_reference_authority === 'string'
@@ -518,7 +523,7 @@ function Inspector({ data, onClose, tenantId }: { data: InspectorPayload; onClos
                   <span className="font-mono text-text-primary">{data.edge.weight.toFixed(2)}</span>
                 </div>
               </div>
-              {data.edge.relationType === 'ENRICHED_BY' && data.edge.metadata.evidence_status === 'source_reported'
+              {data.edge.relationType === 'ENRICHED_BY' && ['source_reported', 'user_declared', 'inferred'].includes(String(data.edge.metadata.evidence_status))
                 && typeof data.edge.metadata.source_event_id === 'string' && (
                 <>
                   <p className="text-xs">Report that first established this link</p>
@@ -633,6 +638,9 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
   } = useGraphData({ asOf: replayDate, tenantId });
 
   const [pullOpen, setPullOpen] = useState(() => searchParams.get('pull') === 'mcp');
+  const [investigating, setInvestigating] = useState(false);
+  const [evidence, setEvidence] = useState<EvidenceMap>();
+  const [enrich, setEnrich] = useState('');
   const [receipts, setReceipts] = useState<string[]>([]);
   const projected = nodes.filter(n => receipts.includes(String(n.metadata?.report_id))).length;
   useEffect(() => {
@@ -876,7 +884,14 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {!pullOpen && <Button size="sm" onClick={() => setPullOpen(true)}>Pull from MCP</Button>}
+          {!investigating && <Button size="sm" variant="secondary" onClick={() => {
+            setInvestigating(true);
+            setOverlay('economic');
+          }}>Investigate finances</Button>}
+          {!pullOpen && <Button size="sm" onClick={() => {
+            setEnrich(inspector?.type === 'node' ? inspector.node.id : '');
+            setPullOpen(true);
+          }}>Pull from MCP</Button>}
           <Button
             variant="ghost"
             size="sm"
@@ -892,7 +907,14 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
         </div>
       </div>
 
-      {pullOpen && <McpPull key={tenantId} tenantId={tenantId} nodes={nodes}
+      {investigating && overlay === 'economic' && <InvestigationPanel
+        key={tenantId + ':' + (inspector?.type === 'node' ? inspector.node.id : '')}
+        selected={inspector?.type === 'node' ? inspector.node : undefined}
+        nodes={nodes} receipts={receipts} onMap={setEvidence}
+        onClose={() => setInvestigating(false)}
+        onImport={id => { setEnrich(id); setPullOpen(true); }}
+      />}
+      {pullOpen && <McpPull initialSubject={enrich} key={tenantId + ':' + enrich} tenantId={tenantId} nodes={nodes}
         onClose={() => setPullOpen(false)}
         onImported={ids => {
           setReceipts(ids);
@@ -970,7 +992,10 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
               variant={overlay === o.value ? 'primary' : 'ghost'}
               size="sm"
               aria-pressed={overlay === o.value}
-              onClick={() => setOverlay(o.value)}
+              onClick={() => {
+                setOverlay(o.value);
+                if (o.value !== 'economic') setInvestigating(false);
+              }}
             >
               {o.label}
             </Button>
@@ -1134,6 +1159,7 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
                 nodes={nodes}
                 edges={edges}
                 overlay={overlay}
+                evidence={evidence}
                 highlightedNodeIds={highlightedNodeIds}
                 pathNodeIds={pathResult?.nodeIds}
                 pathEdgeIds={pathResult?.edgeIds}

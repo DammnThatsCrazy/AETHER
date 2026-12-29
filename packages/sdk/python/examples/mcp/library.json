@@ -1,0 +1,532 @@
+{
+  "profiles": {
+    "wallet": {
+      "category": "wallet",
+      "activity": "balance",
+      "metrics": {
+        "balance": "ETH",
+        "approved_limit": "ETH",
+        "signers": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "privy",
+        "turnkey",
+        "dynamic",
+        "magic",
+        "safe",
+        "metamask",
+        "phantom",
+        "rabby",
+        "rainbow",
+        "coinbase_wallet",
+        "walletconnect",
+        "fireblocks",
+        "crossmint",
+        "zerodev",
+        "pimlico",
+        "coinbase_cdp",
+        "ledger",
+        "trezor",
+        "exodus",
+        "trust_wallet",
+        "backpack",
+        "argent",
+        "particle_network",
+        "unisat",
+        "keplr"
+      ]
+    },
+    "wallet_policy": {
+      "category": "wallet",
+      "activity": "permission_change",
+      "metrics": {
+        "threshold": "count",
+        "authorized_keys": "count",
+        "limit": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "privy",
+        "safe",
+        "turnkey",
+        "fireblocks",
+        "coinbase_cdp"
+      ]
+    },
+    "rail": {
+      "category": "payment",
+      "activity": "transfer",
+      "metrics": {
+        "amount": "USD",
+        "gas_cost": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "rail",
+        "bridge",
+        "circle",
+        "moonpay",
+        "stripe_onramp",
+        "coinbase",
+        "transak",
+        "ramp_network",
+        "bvnk",
+        "zerohash",
+        "lightspark",
+        "coinbase_commerce",
+        "plaid",
+        "modern_treasury",
+        "wise",
+        "paypal",
+        "ach",
+        "sepa",
+        "wire",
+        "swift",
+        "fednow",
+        "rtp",
+        "lightning",
+        "pix",
+        "upi"
+      ]
+    },
+    "card": {
+      "category": "payment",
+      "activity": "card_authorization",
+      "metrics": {
+        "amount": "USD",
+        "fee": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "stripe",
+        "lithic",
+        "marqeta",
+        "ramp",
+        "adyen",
+        "brex",
+        "visa",
+        "mastercard",
+        "amex"
+      ]
+    },
+    "perp": {
+      "category": "perpetuals",
+      "activity": "position",
+      "metrics": {
+        "quantity": "ETH",
+        "entry_price": "USD",
+        "mark_price": "USD",
+        "leverage": "ratio",
+        "liquidation_price": "USD",
+        "unrealized_pnl": "USD",
+        "realized_pnl": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "hyperliquid",
+        "dydx",
+        "gmx",
+        "drift",
+        "jupiter_perps",
+        "aevo",
+        "lighter",
+        "paradex",
+        "vertex",
+        "aster",
+        "extended",
+        "binance",
+        "okx",
+        "bybit",
+        "deribit",
+        "kraken",
+        "coinbase_exchange",
+        "backpack",
+        "bitmex",
+        "apex",
+        "gains_network",
+        "synthetix",
+        "ethereal",
+        "variational",
+        "edge_x"
+      ]
+    },
+    "broker": {
+      "category": "exchange",
+      "activity": "holding",
+      "metrics": {
+        "quantity": "shares",
+        "cost_basis": "USD",
+        "value": "USD",
+        "dividend": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "alpaca",
+        "ibkr",
+        "schwab",
+        "fidelity",
+        "webull",
+        "etrade",
+        "etoro",
+        "robinhood",
+        "vanguard",
+        "tradier",
+        "tastytrade"
+      ]
+    },
+    "venue": {
+      "category": "exchange",
+      "activity": "fill",
+      "metrics": {
+        "quantity": "ETH",
+        "price": "USD",
+        "trading_commission": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "robinhood",
+        "coinbase_exchange",
+        "coinbase",
+        "binance",
+        "okx",
+        "bybit",
+        "kraken",
+        "deribit",
+        "gemini",
+        "bitstamp",
+        "bitget",
+        "kucoin",
+        "gateio",
+        "crypto_com",
+        "uniswap",
+        "jupiter",
+        "cow_swap",
+        "one_inch",
+        "mexc",
+        "bitfinex",
+        "upbit",
+        "bithumb",
+        "bitmart",
+        "bitpanda",
+        "htx",
+        "bitmex"
+      ]
+    },
+    "chain": {
+      "category": "blockchain",
+      "activity": "token_transfer",
+      "metrics": {
+        "amount_atomic": "atomic",
+        "gas_cost": "ETH",
+        "confirmations": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "alchemy",
+        "helius",
+        "quicknode",
+        "infura",
+        "ankr",
+        "moralis",
+        "etherscan",
+        "blockscout",
+        "the_graph",
+        "dune",
+        "nansen",
+        "arkham",
+        "covalent",
+        "zerion",
+        "debank",
+        "bitquery",
+        "chainbase",
+        "tronscan",
+        "solscan"
+      ]
+    },
+    "cross_chain": {
+      "category": "blockchain",
+      "activity": "bridge_leg",
+      "metrics": {
+        "amount": "USDC",
+        "fee": "USDC"
+      },
+      "public_sample": false,
+      "providers": [
+        "wormhole",
+        "layerzero",
+        "across",
+        "stargate",
+        "debridge",
+        "cctp"
+      ]
+    },
+    "x402": {
+      "category": "x402",
+      "activity": "paid_resource",
+      "metrics": {
+        "x402_cost": "USDC",
+        "requests": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "x402",
+        "coinbase_x402",
+        "payai",
+        "thirdweb"
+      ]
+    },
+    "commerce": {
+      "category": "payment",
+      "activity": "payment_request",
+      "metrics": {
+        "amount": "USD",
+        "requests": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "ap2",
+        "acp",
+        "mpp",
+        "stripe",
+        "visa_agentic",
+        "mastercard_agent_pay"
+      ]
+    },
+    "agent": {
+      "category": "other",
+      "activity": "tool_run",
+      "metrics": {
+        "inference_cost": "USD",
+        "tool_cost": "USD",
+        "infrastructure_cost": "USD",
+        "subscription_cost": "USD",
+        "tokens": "count",
+        "latency_ms": "ms"
+      },
+      "public_sample": false,
+      "providers": [
+        "langgraph",
+        "crewai",
+        "openai_agents_sdk",
+        "mcp",
+        "anthropic",
+        "autogen",
+        "google_adk",
+        "langchain",
+        "langsmith",
+        "openrouter",
+        "bedrock",
+        "vertex_ai",
+        "llamaindex"
+      ]
+    },
+    "outcome": {
+      "category": "other",
+      "activity": "task_outcome",
+      "metrics": {
+        "revenue": "USD",
+        "savings": "USD",
+        "completed": "count",
+        "failed": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "agent_app",
+        "mcp",
+        "crewai",
+        "openai_agents_sdk",
+        "langgraph"
+      ]
+    },
+    "defi": {
+      "category": "defi",
+      "activity": "protocol_position",
+      "metrics": {
+        "collateral": "USD",
+        "debt": "USD",
+        "health_factor": "ratio",
+        "yield_bps": "bps",
+        "liquidity": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "aave",
+        "morpho",
+        "uniswap",
+        "pendle",
+        "compound",
+        "maker",
+        "sky",
+        "curve",
+        "yearn",
+        "balancer",
+        "lido",
+        "eigenlayer",
+        "kamino",
+        "jito",
+        "raydium"
+      ]
+    },
+    "prediction": {
+      "category": "market",
+      "activity": "prediction_position",
+      "metrics": {
+        "contracts": "count",
+        "entry_price": "USD",
+        "risk": "USD",
+        "realized_pnl": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "polymarket",
+        "kalshi"
+      ]
+    },
+    "market": {
+      "category": "market",
+      "activity": "quote",
+      "metrics": {
+        "price": "USD",
+        "volatility": "ratio",
+        "bid": "USD",
+        "ask": "USD",
+        "volume_24h": "USD",
+        "liquidity": "USD"
+      },
+      "public_sample": true,
+      "providers": [
+        "coinmarketcap",
+        "coingecko",
+        "tradingview",
+        "kaiko",
+        "defillama",
+        "dune",
+        "cryptocompare",
+        "pyth",
+        "chainlink",
+        "dex_screener",
+        "geckoterminal",
+        "messari",
+        "glassnode",
+        "santiment",
+        "alternative_me",
+        "frankfurter"
+      ]
+    },
+    "network": {
+      "category": "blockchain",
+      "activity": "network_health",
+      "metrics": {
+        "height": "count",
+        "active_addresses": "count",
+        "transactions": "count",
+        "fees": "USD"
+      },
+      "public_sample": true,
+      "providers": [
+        "dune",
+        "the_graph",
+        "etherscan",
+        "nansen",
+        "arkham",
+        "blockscout",
+        "mempool",
+        "alchemy",
+        "defillama"
+      ]
+    },
+    "governance": {
+      "category": "other",
+      "activity": "vote",
+      "metrics": {
+        "votes_for": "count",
+        "votes_against": "count",
+        "participation": "ratio"
+      },
+      "public_sample": true,
+      "providers": [
+        "snapshot",
+        "tally"
+      ]
+    },
+    "news": {
+      "category": "other",
+      "activity": "news_volume",
+      "metrics": {
+        "mentions": "count",
+        "sentiment": "ratio"
+      },
+      "public_sample": true,
+      "providers": [
+        "newsapi",
+        "gdelt",
+        "cryptopanic"
+      ]
+    },
+    "calendar": {
+      "category": "market",
+      "activity": "economic_release",
+      "metrics": {
+        "actual": "percent",
+        "forecast": "percent",
+        "previous": "percent"
+      },
+      "public_sample": true,
+      "providers": [
+        "fred",
+        "ecb",
+        "trading_economics"
+      ]
+    },
+    "security": {
+      "category": "other",
+      "activity": "advisory",
+      "metrics": {
+        "severity_rank": "rank",
+        "affected_assets": "count"
+      },
+      "public_sample": true,
+      "providers": [
+        "github",
+        "nvd",
+        "forta",
+        "chainabuse"
+      ]
+    }
+  },
+  "networks": [
+    "ethereum",
+    "bnb-chain",
+    "avalanche",
+    "fantom",
+    "gnosis",
+    "celo",
+    "moonbeam",
+    "arbitrum-one",
+    "optimism",
+    "base",
+    "polygon",
+    "polygon-zkevm",
+    "zksync-era",
+    "linea",
+    "scroll",
+    "mantle",
+    "blast",
+    "mode",
+    "unichain",
+    "sei",
+    "aurora",
+    "solana",
+    "bitcoin",
+    "near",
+    "tron",
+    "sui",
+    "aptos",
+    "cosmos-hub",
+    "osmosis",
+    "dydx-chain",
+    "hyperliquid",
+    "monad"
+  ]
+}

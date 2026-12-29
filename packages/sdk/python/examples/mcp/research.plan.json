@@ -1,0 +1,64 @@
+{
+  "quotes": {
+    "reader": "coinmarketcap",
+    "feed": {
+      "provider": "coinmarketcap",
+      "integration_id": "quotes-v1",
+      "server_name": "watcher",
+      "tool_name": "get_quotes",
+      "category": "market",
+      "activity": "quote",
+      "rows": "/data",
+      "id_paths": [
+        "/id",
+        "/last_updated"
+      ],
+      "timestamp": "/last_updated",
+      "metrics": {
+        "price": "/quote/USD/price",
+        "market_cap": "/quote/USD/market_cap",
+        "volume_24h": "/quote/USD/volume_24h",
+        "rank": "/cmc_rank"
+      },
+      "dimensions": {
+        "currency": "USD"
+      },
+      "public_sample": true,
+      "approximate": true,
+      "shape": "values",
+      "instrument_path": "/id",
+      "instruments": {
+        "1": "BTC",
+        "1027": "ETH"
+      }
+    }
+  },
+  "base": {
+    "reader": "dune",
+    "feed": {
+      "provider": "dune",
+      "integration_id": "dune-v1",
+      "server_name": "watcher",
+      "tool_name": "get_query_results",
+      "category": "blockchain",
+      "activity": "daily_active_addresses",
+      "rows": "/result/rows",
+      "id_paths": [
+        "/day",
+        "/chain"
+      ],
+      "timestamp": "/day",
+      "metrics": {
+        "active_addresses": "/users",
+        "net_flow_usd": "/flow_usd"
+      },
+      "dimensions": {
+        "network": "eip155:8453"
+      },
+      "public_sample": true
+    },
+    "arguments": {
+      "query_id": 12345
+    }
+  }
+}

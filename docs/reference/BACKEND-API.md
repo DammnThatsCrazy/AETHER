@@ -45,14 +45,14 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:aa71fa345ac430cbcb319eeebd089dddb83f7baea82741efa5e872ab89daadf3"
+  "services/api/actions/": "sha256:fe7feee117d0d27a280e688d5f342848d072e71483107f7fa46925dfd67cf06b"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
   "services/api/graph/": "sha256:5606ddb705fad93d382e0241bc821d88b05e8316292d2eb25c030a664740dd11"
   "services/api/identity/": "sha256:59203ac68800927d0f202efbde970f4276fc0c4c6c96f7daec7e56c69b00d0e0"
-  "services/api/ingestion/": "sha256:79db249c709eb7bac86757a88b229f271f5e6a4399e3231ccf60a43651f0cd68"
+  "services/api/ingestion/": "sha256:c462b1836a7ae8570034efa4af0b0cae84bc2a5fae65a980409bade581859f9a"
   "services/api/intelligence/": "sha256:40769dc4701a57053b184fb0097edc9387eb697b7ffe207f05be32a1f69c9ad0"
   "services/api/journeys/": "sha256:4cb93d6dbd08ecfdf7eb59ca975e875be5a44a0e5373cfbfc36f5bb1a4234e61"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -6038,6 +6038,7 @@ number of outbox rows written. The relay and Silver projection run later.
 | POST | `/v1/observability/agent/accounts` | Observe an external agentic account linkage |
 | POST | `/v1/observability/agent/tools` | Observe an agent tool invocation |
 | GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
+| POST | `/v1/observability/mcp/intelligence` | Read bounded evidence for a subject, two subjects, a market or a receipt |
 | POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |
@@ -6065,6 +6066,16 @@ observation with a shared subject. Changed content under an existing key
 returns 409. A tenant read checks the participants again and returns 404
 when evidence is unavailable. Only dated, consented graph relationships
 can yield a delegation match. Action scope remains unchecked.
+
+The intelligence POST is a read with current participant checks. Choose
+`footprint`, `relationships`, `wallet`, `trace`, `compare`, `delegation`,
+`market`, `gaps`, `outcome`, `cost`, `exposure` or `reconcile`. A private
+search requires a subject. Trace and outcome start from a receipt. The
+recent scan considers 500 tenant feed records and returns 40 reports by
+default, at most 100. Explicit traces follow up to 12 receipts. An
+`as_of` cutoff checks both observation and receipt times. Read state,
+gaps and truncation before interpreting totals. Receipt reads check
+the stored payload digest independently of the upstream evidence basis.
 
 #### Crypto and agent observations
 

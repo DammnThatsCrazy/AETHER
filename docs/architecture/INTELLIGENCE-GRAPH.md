@@ -59,7 +59,7 @@ source_hashes:
   "services/api/graph/web3/routes.py": "sha256:6d3077772a8453f0000b066927ef3bed015bf65b165cf2eacd3f31b512efdb01"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/graph/": "sha256:1b6dd92964194980108e0a760f7163e48bfdb448ce1e0f38dc9e41475c59deb6"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
@@ -936,6 +936,12 @@ and cards, x402, perpetuals, markets, blockchain sources and MCP tools.
 The legend counts visible nodes. Open a financial activity node to inspect
 the source, rail and network. One node can represent many records, so these
 counts cannot measure transaction volume or settled value.
+
+The financial investigation panel uses the same tenant series IDs as
+the projector. It attaches temporary evidence labels to visible series.
+Receipt lineage follows explicit earlier observations with shared actors.
+A comparison highlights overlapping instruments or providers without
+creating persistent identity, authority or ownership edges.
 
 The [MCP feed reader](../product/public/developers/mcp-feeds.md) groups reports
 by source, integration, activity and configured dimensions. A feed links
