@@ -91,6 +91,12 @@ relationships, lane, isolation, and runtime-budget metadata. Local runtime evide
 can be summarized with `scripts/validate_ci_runtime_budgets.py`; that validator reads
 JSON/JSONL files only and makes no hosted telemetry claim.
 
+The `backend-agent` PR suite runs the lineage engine, Risk360 fan-out
+and order receipt tests together. When adding a lineage test file to
+this suite, include it in both `paths` and the pytest `runner`. Run
+`python scripts/validate_test_file_ownership.py` to check that an ordinary
+PR suite actually executes each new test file.
+
 The classifier now uses the minimal `ci-control` dependency boundary through
 `make bootstrap-ci-control`; it does not install the application runtime merely
 to resolve changed paths. It emits the typed
