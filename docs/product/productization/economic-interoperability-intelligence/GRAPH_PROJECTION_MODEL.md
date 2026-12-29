@@ -18,7 +18,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0ef49ed28637dd653cd6b8d65d9b5ce9061eadfe70bf1b92efa2b8d98a649f66"
-  "packages/shared/graph-contract.ts": "sha256:e1bce032dd577cafeacc0827bd206d334c3c78d1a83365b699a8e2031ceed6bf"
+  "packages/shared/graph-contract.ts": "sha256:ef2a764b05068af945e850d06e287732fe96b1c41c05903301e96182d727c291"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
@@ -31,7 +31,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/graph/graph.py": "sha256:0bdb448688a70ebf3654eeb33b858f7c7bfe65b8978f0522828d062fd9d4f35c"
@@ -159,6 +159,35 @@ projected by the semantic graph projector
 — governed (edge intent, ledger-aware in shadow/enforce mode), idempotent, and
 tenant-scoped, gated on `SEMANTIC_GRAPH_PROJECTOR_ENABLED` (default OFF). See
 [`docs/architecture/INTELLIGENCE-GRAPH.md`](../../../architecture/INTELLIGENCE-GRAPH.md#semantic-relationship-overlay).
+
+## Financial activity reported by agents
+
+The synchronous agent event route and Silver graph projector use the same
+`financial_mutations` builder. For a named financial feed and an agent
+reference they reuse `AgentActivity` and `AGENT_TRIGGERED_ACTIVITY`. Provider,
+bounded activity type, recognized network and rail identify the tenant node.
+The event ID travels on the edge for provenance and stays out of its
+idempotency key. Distinct fills share a vertex. Prices, amounts, wallet
+addresses and instrument symbols stay off that vertex.
+
+An explicit MCP server can add `AGENT_CONNECTED_VIA_MCP`. An observed tool
+invocation can add `AGENT_USED_TOOL_OBS`. Shared graph clients classify
+these edges as A2A. Validated external deployments retain their separate
+run projection and identity-binding rules.
+
+## MCP feed series
+
+`ResourceProviderObserved` represents a configured feed series. The key
+includes tenant, provider, integration, server, tool, category, activity,
+dimensions and public sample mode. One `ENRICHED_BY` edge identifies the
+MCP server. Another may connect an existing tenant subject to that series.
+Human subject links require financial consent at ingestion and projection.
+Private values stay off shared graph nodes. Actors reported on the same
+record can independently link to the series. An edge references the
+observation that first established it. The inspector rechecks consent
+when loading that observation. A direct REST or import source is a
+`ResourceProviderObserved` and does not create an MCP connection.
+A tool that supplied context never implies a subject invoked that tool.
 
 ## External agent execution lineage
 

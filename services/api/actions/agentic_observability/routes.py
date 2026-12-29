@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from config.settings import settings
 from repositories.agentic_observability_repos import (
@@ -23,6 +23,7 @@ from actions.agentic_observability.graph_mutations import build_mutations, build
 from actions.agentic_observability.pipeline import ingest_observation
 from actions.agentic_observability.provenance import AgentEvidenceReference
 from ingestion.ingestion.validation import SCHEMA_VERSION
+from actions.agentic_observability.mcp_feed import MCPFeedObservation, delegation_context, evidence_summary, read_report
 from actions.agentic_observability.models import (
     AgenticObservationRecord, MCPConnectionObserved,
     AgentToolInvocationObserved, AgentRiskSignalRecord,
@@ -136,10 +137,13 @@ async def observe_agent_event(req: AgentEventRequest, request: Request) -> Obser
     validate_event_name(req.event_name)
     _check_no_execution(req)
 
+    if req.mcp and not settings.agentic_observability.mcp_enabled:
+        raise HTTPException(status_code=403, detail="MCP observability is disabled")
+
     # Normalize + evaluate risk on BOTH paths so derived signals
     # (autonomous_agent_without_known_id, unknown_mcp_server, large amount, …)
     # are computed for canary tenants too, not only the legacy path.
-    raw = req.model_dump()
+    raw = req.model_dump(mode="json")
     record = normalize(raw, req.source.provider.value, tenant_id, req.event_name)
     computed_risk = evaluate_risk(record)
     existing = record.risk
@@ -179,6 +183,7 @@ async def observe_agent_event(req: AgentEventRequest, request: Request) -> Obser
         provider_id = resolve_provider(raw)
         props: dict = {
             "agentId": agent_id,
+            "actionType": req.action.name if req.source.provider.category else None,
             "objectType": req.object.object_type,
             "objectId": req.object.object_id,
             "status": req.action.status.value if req.action else None,
@@ -189,7 +194,18 @@ async def observe_agent_event(req: AgentEventRequest, request: Request) -> Obser
             props["riskLevel"] = record.risk.risk_level.value if record.risk.risk_level else None
             props["reasonCodes"] = record.risk.reason_codes or None
             props["policyFlags"] = record.risk.policy_flags or None
+        if req.mcp:
+            props["serverName"] = req.mcp.server_name
+            props["toolName"] = req.mcp.tool_name
+            props["protocolVersion"] = req.mcp.protocol_version
         if req.economics:
+            props["rail"] = req.economics.rail
+            props["network"] = req.economics.network
+            props["price"] = req.economics.price
+            props["amountAtomic"] = req.economics.amount_atomic
+            props["quantity"] = req.economics.quantity
+            props["side"] = req.economics.side
+            props["symbol"] = req.economics.asset
             props["amount"] = req.economics.amount  # decimal string
             props["currency"] = req.economics.currency
             props["asset"] = req.economics.asset
@@ -319,6 +335,65 @@ async def observe_agent_tool(req: AgentToolRequest, request: Request) -> Observa
         graph_mutations_queued=0,
         tenant_id=tenant_id,
     )
+
+
+@mcp_router.post("/v1/observability/mcp/observations", response_model=ObservationResponse, status_code=201)
+async def observe_mcp_feed(req: MCPFeedObservation, request: Request) -> ObservationResponse:
+    """Queue a mapped read result. No remote calls or inferred actor identity."""
+    _require_perm(request, "write")
+    tenant_id = _tenant_id(request)
+    validate_payload_tenant(req, tenant_id)
+    if not settings.agentic_observability.mcp_enabled:
+        raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    for subject in req.subjects().values():
+        if not await subject.exists_in(tenant_id):
+            raise HTTPException(status_code=422, detail="Unknown subject for this tenant and kind")
+        if not await subject.permits_link(tenant_id):
+            raise HTTPException(status_code=403, detail="Financial activity consent required")
+    if req.prior_observation_id:
+        previous = await read_report(tenant_id, req.prior_observation_id)
+        if not previous or not req.subjects().keys() & previous[0].subjects().keys():
+            raise HTTPException(status_code=422, detail="Expected an accessible prior report with a shared subject")
+
+    # Keep provider labels out of metrics cardinality. Scope stable keys to the
+    # configured feed, leaving subject attribution independent of replay identity.
+    scoped_id = ":".join([req.provider, req.server_name, req.tool_name, req.activity, req.record_id])
+    result = await _delegate_to_spine(
+        tenant_id=tenant_id, event_name="agent_activity_observed", provider_id="mcp",
+        integration_id=req.integration_id, provider_event_id=scoped_id,
+        observed_at=req.observed_at.isoformat(),
+        properties={
+            "provider": "mcp", "objectType": "mcp_feed", "actionType": req.activity,
+            "serverName": req.server_name if req.channel == "mcp" else None,
+            "toolName": req.tool_name if req.channel == "mcp" else None,
+            "mcpFeed": req.model_dump(mode="json", exclude_none=True),
+        },
+    )
+    if result.graph_mutations_queued == 0:
+        previous = await read_report(tenant_id, result.observation_id)
+        if not previous or previous[0] != req:
+            raise HTTPException(status_code=409, detail="Record ID already used. Supply a distinct revision key.")
+    return result
+
+
+@mcp_router.get("/v1/observability/mcp/observations/{observation_id}")
+async def get_feed_evidence(observation_id: str, request: Request, response: Response) -> dict:
+    """A source-reported association has no authority to grant or settle anything."""
+    _require_perm(request, "read")
+    tenant_id = _tenant_id(request)
+    if not settings.agentic_observability.mcp_enabled:
+        raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    report = await read_report(tenant_id, observation_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Observation unavailable")
+    response.headers["Cache-Control"] = "private, no-store"
+    feed, received_at = report
+    data = evidence_summary(feed, received_at)
+    data["delegation_context"] = await delegation_context(feed)
+    if feed.prior_observation_id:
+        previous = await read_report(tenant_id, feed.prior_observation_id)
+        data["prior"] = evidence_summary(*previous) if previous else None
+    return data
 
 
 @mcp_router.post("/v1/observability/agent/mcp", response_model=ObservationResponse, status_code=201)

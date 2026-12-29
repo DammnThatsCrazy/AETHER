@@ -4,13 +4,9 @@
  * INVARIANT: execution_by_aether is always false. These are observation-only envelopes.
  */
 
-export type AgentEventProvider =
-  | "robinhood"
-  | "agentmail"
-  | "x402"
-  | "mcp"
-  | "custom"
-  | "unknown";
+import type { AgenticObservationProvider } from "@olympuslabs/aether-shared";
+
+export type AgentEventProvider = AgenticObservationProvider;
 
 export type ActorType = "human" | "agent" | "service" | "organization";
 
@@ -65,7 +61,12 @@ export interface AgentObservationAction {
 }
 
 export interface AgentObservationEconomics {
-  amount?: number;
+  /** Use decimal strings for fractional values. The API rejects binary floats. */
+  amount?: string | number;
+  price?: string;
+  amount_atomic?: string;
+  quantity?: string;
+  side?: "buy" | "sell";
   currency?: string;
   asset?: string;
   network?: string;
@@ -117,6 +118,7 @@ export interface PrivacyContext {
 export interface AgentEventEnvelope {
   tenant_id: string;
   event_name: string;
+  observed_at?: string;
   source: AgentObservationSource;
   actor: AgentObservationActor;
   agent?: AgentRef;

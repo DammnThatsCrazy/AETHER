@@ -31,13 +31,13 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   "packages/sdk/server/src/agent-telemetry.ts": "sha256:0ef49ed28637dd653cd6b8d65d9b5ce9061eadfe70bf1b92efa2b8d98a649f66"
-  "packages/shared/agentic-observability.ts": "sha256:b7619ae635280e2673b8632192005e24d7f2fdfbd4bbcb8f773b2efb5be6850e"
+  "packages/shared/agentic-observability.ts": "sha256:8ef735125352c0f8c7c1569746e2abd50bc6d8a76dca02f427cfd97de2ed0e61"
   "packages/shared/contracts/event-registry.json": "sha256:9fa841db8d56027d14890aed133fc65f42368a9819845fc7550cb89c9a4cf3c1"
   "packages/shared/contracts/intelligence-projection-registry.json": "sha256:08b965375acaa58c7ec72b606322cf9fe488a65040b13636a57b231546ba7e97"
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:d231b8d369ba1d7a48806e2efe36e5fd197944d087b466d278d260dc5160ff45"
+  "services/api/actions/agentic_observability/": "sha256:e084c55094644b35f85cf1ef4c5e24b07efd29876ae04b4b0a77eb6ab41f2bd8"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -52,7 +52,7 @@ source_hashes:
   "services/api/identity/profile/agent.py": "sha256:28e8fce8fb1971ee3bf1c0c4869f3013eebe833a33def2f7a09e3b724fc2e5a7"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:596e35d9a7cdbb9187c137de1f99c4acde4f95aa4a5484ecb704c2a71e2b9d00"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
@@ -646,6 +646,15 @@ unknown, and degrade malformed or after-execution timestamps. This improves
 decision-time evidence but does not establish current or standing authority,
 historical replay, or additional authority scopes.
 
+## Crypto observation coverage
+
+The agent event contract accepts wallet, rail, exchange, perpetuals, blockchain
+and x402 provider IDs. Both ingestion paths project bounded source reports.
+The Python observation helpers read selected receipts and account fills via
+caller-configured clients. No provider entry enables trading, custody or
+automatic settlement. See [the API guide](../BACKEND-API.md#crypto-and-agent-observations)
+for the distinction between native record mappings and normalized input.
+
 ## Bucket 1 — Correctly observation-only
 
 | File | Notes |
@@ -696,6 +705,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | AgentMail-style message/attachment observation | `services/api/actions/agent_comm_observability/message_models.py` — observe messages, attachments, extractions |
 | AgentMail-style entity extraction observation | `services/api/actions/agent_comm_observability/extraction_models.py` — OTP, invoice, receipt, calendar intent, support routing |
 | x402 protocol observation (from observer perspective) | `services/api/graph/protocol_observability/` — observe challenges, requirements, signatures, verifications, settlements, resource access as seen by an external observer |
+| MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |
 | Agent risk signals | `services/api/actions/agentic_observability/risk_signals.py` — compute and record risk signals from observed activity |
 | Canonical observation envelope | `packages/shared/agentic-observability.ts` — `AgenticObservationEvent` TypeScript type |

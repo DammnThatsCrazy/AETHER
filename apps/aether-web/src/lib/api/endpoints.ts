@@ -125,6 +125,15 @@ const campaignListSchema = z.object({
   }).optional(),
 });
 
+const feedReport = z.object({
+  provider: z.string(), activity: z.string(), channel: z.string(),
+  observed_at: z.string(), received_at: z.string(), stage: z.string().nullable(),
+  freshness: z.enum(['future', 'stale', 'unknown', 'within_window']),
+  max_age_seconds: z.number().nullable(), approximate: z.boolean(),
+  participants: z.array(z.object({ role: z.string(), kind: z.string(), id: z.string() })),
+  metrics: z.record(z.string(), z.string()), dimensions: z.record(z.string(), z.string()),
+});
+
 const tenantReadinessCheckSchema = z.object({
   name: z.string(),
   status: z.enum(['pending', 'passed', 'failed', 'not_applicable']),
@@ -1462,6 +1471,19 @@ export const api = {
 
   // ── Graph Intelligence (GraphTraversalEngine-backed routes) ───────────────
   graphIntelligence: {
+    importFeed: (body: Record<string, unknown>) => restClient.post(
+      '/v1/observability/mcp/observations',
+      z.object({ observation_id: z.string(), graph_mutations_queued: z.number() }), body,
+    ),
+    feedEvidence: (id: string) => restClient.get(
+      `/v1/observability/mcp/observations/${encodeURIComponent(id)}`,
+      feedReport.extend({
+        prior: feedReport.nullable().optional(),
+        delegation_context: z.array(z.object({
+          human: z.string(), agent: z.string(), status: z.enum(['recorded', 'no_dated_match', 'unavailable']),
+        })),
+      }),
+    ),
     traverse: (body: {
       tenantId: string;
       start: { kind: string; id: string; label?: string };

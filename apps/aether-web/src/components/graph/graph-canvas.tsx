@@ -1,4 +1,5 @@
 import { useRef, useEffect, useMemo } from 'react';
+import { economicGroup } from '@aether-app/features/graph/economic-overlay';
 import { cn } from '@aether/ui';
 import { useGraphRuntime, type RuntimeElement } from '@aether/ui/graph';
 import type { StylesheetJson } from 'cytoscape';
@@ -92,6 +93,9 @@ const GRAPH_STYLE: StylesheetJson = [
   { selector: 'node.ActionRecord', style: { 'background-color': '#f97316', 'shape': 'diamond' } },
   { selector: 'node.DecisionRecord', style: { 'background-color': '#eab308', 'shape': 'octagon' } },
   { selector: 'node.OutcomeObservation', style: { 'background-color': '#22c55e', 'shape': 'star' } },
+  { selector: 'node.agentactivity, node.AgentActivity', style: { 'shape': 'round-rectangle' } },
+  { selector: 'node.mcpconnection, node.MCPConnection', style: { 'shape': 'hexagon' } },
+  { selector: 'node.agenttoolobserved, node.AgentToolObserved', style: { 'shape': 'diamond' } },
   { selector: 'node.unknown', style: { 'background-color': '#64748b', 'shape': 'ellipse' } },
   { selector: 'node.highlighted', style: { 'border-width': 3, 'border-color': '#4a6cf7' } },
   { selector: 'node.path', style: { 'border-width': 3, 'border-color': '#a855f7' } },
@@ -195,10 +199,13 @@ export function GraphCanvas({
         const d = node.data();
         if (overlay === 'trust') node.style('background-color', trustColor(d.trustScore as number | undefined));
         else if (overlay === 'risk') node.style('background-color', riskColor(d.riskScore as number | undefined));
-        else node.style('background-color', '');
+        else if (overlay === 'economic') {
+          const source = nodesById.get(node.id());
+          node.style('background-color', (source && economicGroup(source)?.color) ?? '#475569');
+        } else node.removeStyle('background-color');
       });
     });
-  }, [runtimeRef, overlay, nodes, edges]);
+  }, [runtimeRef, overlay, nodesById, edges]);
 
   useEffect(() => {
     runtimeRef.current?.setNodeClass('highlighted', highlightedNodeIds ?? []);

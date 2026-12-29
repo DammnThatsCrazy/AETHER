@@ -7,6 +7,8 @@ import {
   cn,
 } from '@aether/ui';
 import { TruthBanner } from '@aether/ui/exploration';
+import { McpPull } from '@aether-app/features/graph/mcp-pull';
+import { economicGroup, economicGroups } from '@aether-app/features/graph/economic-overlay';
 import { GraphCanvas } from '@aether-app/components/graph/graph-canvas';
 import {
   useGraphData,
@@ -160,6 +162,119 @@ type InspectorPayload =
   | { type: 'edge'; edge: GraphEdge }
   | { type: 'cluster'; cluster: GraphCluster };
 
+function EconomicLegend({ nodes }: { nodes: GraphNode[] }) {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    const group = economicGroup(node);
+    if (group) counts.set(group.label, (counts.get(group.label) ?? 0) + 1);
+  }
+  return (
+    <div aria-label="Economic overlay legend" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
+      <span>{counts.size ? 'Visible nodes' : 'No economic or tool nodes in this view'}</span>
+      {Object.values(economicGroups).map(({ label, color }) => counts.has(label) && (
+        <span key={label} className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+          {label} ({counts.get(label)})
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ReportedSample({ value }: { value: unknown }) {
+  if (typeof value !== 'string') return null;
+  try {
+    const sample = JSON.parse(value);
+    if (typeof sample?.at !== 'string' || !sample.metrics || typeof sample.metrics !== 'object') return null;
+    return (
+      <div className="space-y-1 text-xs">
+        <p className="text-text-muted">Reported sample · {sample.at}{sample.approximate === true ? ' · Approximate' : ''}</p>
+        <dl>
+          {Object.entries(sample.metrics).map(([name, metric]) => typeof metric === 'string' && (
+            <div key={name} className="flex flex-wrap justify-between gap-x-2">
+              <dt>{name.replace(/_/g, ' ')}</dt>
+              <dd className="break-all font-mono">{metric}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  } catch {
+    return null;
+  }
+}
+
+type FeedReport = Awaited<ReturnType<typeof api.graphIntelligence.feedEvidence>>;
+
+function ReportDetails({ report }: { report: NonNullable<FeedReport['prior']> }) {
+  const freshness = {
+    future: 'Check source clock', stale: 'Stale', unknown: 'Freshness unknown', within_window: 'Within source window',
+  }[report.freshness];
+  return (
+    <div className="space-y-1 text-xs break-words">
+      <strong>{report.provider} · {report.activity} · {report.channel}</strong>
+      <p>{Object.values(report.dimensions).join(' · ')}</p>
+      {report.stage && <p>Reported stage · {report.stage.replace(/_/g, ' ')}</p>}
+      <Badge size="sm" variant={report.freshness === 'within_window' ? 'info' : 'warning'}>{freshness}</Badge>
+      <p>Observed {report.observed_at}</p>
+      <p>Received {report.received_at}</p>
+      {report.max_age_seconds && <p>Freshness window · {report.max_age_seconds}s</p>}
+      {report.participants.map(({ role, kind, id }) => (
+        <p key={role}>{role} · {kind} · <code>{id}</code></p>
+      ))}
+      {report.approximate && <p>Approximate values</p>}
+      {Object.entries(report.metrics).map(([name, value]) => (
+        <p key={name}>{name.replace(/_/g, ' ')} · <code>{value}</code></p>
+      ))}
+    </div>
+  );
+}
+
+function FeedEvidence({ id }: { id: string }) {
+  const [report, setReport] = useState<FeedReport>();
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  async function inspect() {
+    setState('loading');
+    try {
+      setReport(await api.graphIntelligence.feedEvidence(id));
+      setState('idle');
+    } catch {
+      setState('error');
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <Button size="sm" variant="secondary" disabled={state === 'loading'}
+        onClick={() => report ? setReport(undefined) : void inspect()}>
+        {report ? 'Hide report' : state === 'loading' ? 'Checking access…' : 'Inspect source report'}
+      </Button>
+      {state === 'error' && <p className="text-xs">Report unavailable or access restricted.</p>}
+      {report && (
+        <>
+          <ReportDetails report={report} />
+          {report.delegation_context.map(({ human, agent, status }) => (
+            <p key={JSON.stringify([human, agent])} className="break-words text-xs">
+              {human} → {agent} · {status === 'recorded'
+                ? 'Delegation recorded at event time. Action scope unchecked.'
+                : status === 'unavailable' ? 'Delegation evidence unavailable.' : 'No matching dated delegation found.'}
+            </p>
+          ))}
+          {report.prior && (
+            <>
+              <p className="text-xs font-semibold">Linked report</p>
+              <ReportDetails report={report.prior} />
+            </>
+          )}
+          {report.prior === null && <p className="text-xs">Linked report unavailable.</p>}
+          <p className="text-xs text-text-muted">
+            Roles apply to this report only. A link does not establish delegation or causation.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AgentEvidenceProvenance({ node }: { node: GraphNode }) {
   const assertion = node.metadata.assertion;
   const evidenceStatus = node.metadata.evidence_status;
@@ -191,6 +306,31 @@ function AgentEvidenceProvenance({ node }: { node: GraphNode }) {
           <Badge size="sm">{node.metadata.source_namespace}</Badge>
         )}
       </div>
+      {node.metadata.kind === 'financial_activity' && (
+        <>
+          <dl className="grid grid-cols-2 gap-1 text-xs">
+            {Object.entries({
+              Provider: node.metadata.provider_name, Activity: node.metadata.activity,
+              Rail: node.metadata.rail, Network: node.metadata.network,
+              Instrument: node.metadata.instrument, Currency: node.metadata.currency,
+              Source: node.metadata.server_name, Reader: node.metadata.tool_name, Channel: node.metadata.channel,
+              Metrics: node.metadata.reported_sample ? null : node.metadata.metric_names,
+            }).map(([field, value]) => typeof value === 'string' && (
+              <div key={field} className="min-w-0">
+                <dt className="text-text-muted">{field}</dt>
+                <dd className="break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <ReportedSample value={node.metadata.reported_sample} />
+          {typeof node.metadata.report_id === 'string' && (
+            <FeedEvidence key={node.metadata.report_id} id={node.metadata.report_id} />
+          )}
+          <p className="text-[11px] text-text-secondary">
+            This node groups provider reports. It does not confirm ownership, trade execution, or settlement.
+          </p>
+        </>
+      )}
       {isMarketplace && assertion === 'tenant_declared' && (
         <p className="text-[11px] text-text-secondary">
           Listing and template details are tenant-provided source references. Aether has not independently fetched or verified the marketplace record.
@@ -378,6 +518,13 @@ function Inspector({ data, onClose, tenantId }: { data: InspectorPayload; onClos
                   <span className="font-mono text-text-primary">{data.edge.weight.toFixed(2)}</span>
                 </div>
               </div>
+              {data.edge.relationType === 'ENRICHED_BY' && data.edge.metadata.evidence_status === 'source_reported'
+                && typeof data.edge.metadata.source_event_id === 'string' && (
+                <>
+                  <p className="text-xs">Report that first established this link</p>
+                  <FeedEvidence key={data.edge.metadata.source_event_id} id={data.edge.metadata.source_event_id} />
+                </>
+              )}
               {Object.keys(data.edge.metadata).length > 0 && (
                 <div>
                   <p className="text-xs font-medium text-text-secondary mb-2">Properties</p>
@@ -478,12 +625,21 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
   const { tenantId } = tenant;
 
   const {
-    nodes, edges, clusters,
+    nodes, edges, clusters, refresh,
     isLoading, error, status, truth, completeness, applicability,
     activeLayer, setActiveLayer,
     overlay, setOverlay,
     getNeighbors,
   } = useGraphData({ asOf: replayDate, tenantId });
+
+  const [pullOpen, setPullOpen] = useState(() => searchParams.get('pull') === 'mcp');
+  const [receipts, setReceipts] = useState<string[]>([]);
+  const projected = nodes.filter(n => receipts.includes(String(n.metadata?.report_id))).length;
+  useEffect(() => {
+    if (!receipts.length) return;
+    const timers = [2000, 8000, 20000].map(ms => window.setTimeout(refresh, ms));
+    return () => timers.forEach(timer => window.clearTimeout(timer));
+  }, [receipts, refresh]);
 
   const [viewMode, setViewMode] = useState<'graph' | 'table'>('graph');
   const [accessibleSearch, setAccessibleSearch] = useState('');
@@ -720,6 +876,7 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {!pullOpen && <Button size="sm" onClick={() => setPullOpen(true)}>Pull from MCP</Button>}
           <Button
             variant="ghost"
             size="sm"
@@ -735,6 +892,18 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
         </div>
       </div>
 
+      {pullOpen && <McpPull key={tenantId} tenantId={tenantId} nodes={nodes}
+        onClose={() => setPullOpen(false)}
+        onImported={ids => {
+          setReceipts(ids);
+          setReplayDate(null);
+          setOverlay('economic');
+          setActiveLayer('all');
+        }} />}
+      {receipts.length > 0 && <div className="text-sm flex items-center gap-3 flex-wrap">
+        <span>{receipts.length} receipts · {projected} matching latest series in this view. Projection is asynchronous.</span>
+        <Button size="sm" variant="ghost" onClick={refresh}>Refresh graph</Button>
+      </div>}
       <TruthBanner
         status={explorationStatus}
         surfaceLabel="Graph exploration"
@@ -800,6 +969,7 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
               key={o.value}
               variant={overlay === o.value ? 'primary' : 'ghost'}
               size="sm"
+              aria-pressed={overlay === o.value}
               onClick={() => setOverlay(o.value)}
             >
               {o.label}
@@ -864,6 +1034,7 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
           )}
         </div>
       </div>
+      {overlay === 'economic' && <EconomicLegend nodes={nodes} />}
 
       {/* Replay mode banner */}
       {replayDate && (

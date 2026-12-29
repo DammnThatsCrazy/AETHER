@@ -14,6 +14,7 @@ canonical_owner: integrations@aether
 Aether is connected through a suite of paths. Customers do not need to adopt
 one SDK or one connector to get the value of the platform. They choose the
 sources that contain the evidence needed for the first relationship question.
+See the [MCP integration guide](/doc/tutorials/mcp-feeds) for runnable examples covering market feeds, wallets, chains and payment rails.
 ## Connection families
 ### First-party application paths
 Web, iOS, Android, and React Native SDKs capture observations from applications,

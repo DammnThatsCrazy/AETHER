@@ -59,7 +59,7 @@ source_hashes:
   "services/api/graph/web3/routes.py": "sha256:6d3077772a8453f0000b066927ef3bed015bf65b165cf2eacd3f31b512efdb01"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/graph/": "sha256:1b6dd92964194980108e0a760f7163e48bfdb448ce1e0f38dc9e41475c59deb6"
   "services/api/value/x402/economic_mutations.py": "sha256:bdd180a936e048840636f221fdee3b142c0babab5d8e2bcc59b4a51983198f51"
@@ -927,6 +927,26 @@ Aether graph nodes are styled based on `observation_class`:
 | `manually_asserted` | Solid + annotation icon | Human-annotated |
 
 Predicted nodes must never render with the same visual weight as observed nodes.
+
+## Agent financial activity in the Economic overlay
+
+Aether groups agent observations by provider, activity, rail and recognized
+network within a tenant. Select **Economic** to distinguish wallets, rails
+and cards, x402, perpetuals, markets, blockchain sources and MCP tools.
+The legend counts visible nodes. Open a financial activity node to inspect
+the source, rail and network. One node can represent many records, so these
+counts cannot measure transaction volume or settled value.
+
+The [MCP feed reader](../product/public/developers/mcp-feeds.md) groups reports
+by source, integration, activity and configured dimensions. A feed links
+to its MCP server. Explicitly mapped subjects can link to the feed through
+`ENRICHED_BY`. Those links describe context only. The inspector shows
+timestamped values for opt-in public samples, including market and DeFi
+data. Sequential backfills preserve newer samples.
+The inspector can retrieve one report and its explicit predecessor. A
+series aggregates activity from multiple subjects. Only the selected
+report identifies which roles occurred together. A matching dated
+delegation is separate evidence and grants no action authority.
 
 ## External agent execution evidence
 

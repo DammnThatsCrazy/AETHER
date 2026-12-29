@@ -12,8 +12,26 @@
 
 export type AgenticObservationProvider =
   | 'robinhood'
+  | 'alpaca' | 'ibkr' | 'schwab' | 'fidelity' | 'webull'
+  | 'etrade' | 'gemini' | 'bitstamp' | 'bitget' | 'kucoin'
+  | 'gateio' | 'crypto_com' | 'coingecko' | 'coinmarketcap' | 'defillama'
+  | 'mempool' | 'etoro'
   | 'agentmail'
-  | 'x402'
+  | 'privy' | 'turnkey' | 'dynamic' | 'magic' | 'safe'
+  | 'metamask' | 'phantom' | 'rabby' | 'rainbow' | 'coinbase_wallet'
+  | 'walletconnect' | 'fireblocks' | 'crossmint' | 'zerodev' | 'pimlico'
+  | 'coinbase_cdp'
+  | 'rail' | 'bridge' | 'circle' | 'moonpay' | 'stripe_onramp'
+  | 'coinbase' | 'transak' | 'ramp_network' | 'bvnk' | 'zerohash'
+  | 'lightspark' | 'coinbase_commerce'
+  | 'hyperliquid' | 'dydx' | 'gmx' | 'drift' | 'jupiter_perps'
+  | 'aevo' | 'lighter' | 'paradex' | 'vertex' | 'aster'
+  | 'extended'
+  | 'binance' | 'okx' | 'bybit' | 'kraken' | 'deribit'
+  | 'coinbase_exchange' | 'uniswap' | 'jupiter' | 'cow_swap' | 'one_inch'
+  | 'alchemy' | 'helius' | 'quicknode' | 'infura' | 'ankr'
+  | 'moralis' | 'etherscan' | 'blockscout' | 'the_graph' | 'dune'
+  | 'x402' | 'coinbase_x402' | 'payai' | 'thirdweb'
   | 'mcp'
   | 'custom'
   | 'unknown';
@@ -36,6 +54,10 @@ export type AgenticObjectType =
   | 'paid_resource'
   | 'trade_intent'
   | 'trade_order'
+  | 'trade_fill'
+  | 'wallet'
+  | 'transfer'
+  | 'position'
   | 'portfolio_snapshot'
   | 'budget'
   | 'tool'
@@ -53,6 +75,8 @@ export type AgenticRiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type AgenticEconomicRail =
   | 'x402'
   | 'brokerage'
+  | 'stablecoin' | 'onchain' | 'perpetuals' | 'exchange'
+  | 'ach' | 'sepa' | 'wire' | 'lightning' | 'onramp' | 'offramp' | 'bridge'
   | 'card'
   | 'wallet'
   | 'internal'
@@ -114,8 +138,18 @@ export type AgenticObservationEvent = {
     outcome?: string;
   };
 
+  mcp?: {
+    server_name?: string;
+    tool_name?: string;
+    protocol_version?: string;
+  };
+
   economics?: {
-    amount?: number;
+    amount?: string | number;
+    price?: string;
+    amount_atomic?: string;
+    quantity?: string;
+    side?: 'buy' | 'sell';
     currency?: string;
     asset?: string;
     network?: string;

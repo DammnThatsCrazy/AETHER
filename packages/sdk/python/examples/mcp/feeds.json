@@ -1,0 +1,504 @@
+{
+  "quotes": {
+    "feed": {
+      "provider": "coinmarketcap",
+      "integration_id": "quotes-v1",
+      "server_name": "watcher",
+      "tool_name": "get_quotes",
+      "category": "market",
+      "activity": "quote",
+      "rows": "/data",
+      "id_paths": [
+        "/id",
+        "/last_updated"
+      ],
+      "timestamp": "/last_updated",
+      "metrics": {
+        "price": "/quote/USD/price",
+        "market_cap": "/quote/USD/market_cap",
+        "volume_24h": "/quote/USD/volume_24h",
+        "rank": "/cmc_rank"
+      },
+      "dimensions": {
+        "currency": "USD"
+      },
+      "public_sample": true,
+      "approximate": true,
+      "shape": "values",
+      "instrument_path": "/id",
+      "instruments": {
+        "1": "BTC",
+        "1027": "ETH"
+      }
+    },
+    "arguments": {
+      "symbol": "BTC,ETH",
+      "convert": "USD"
+    },
+    "result": {
+      "data": {
+        "1": {
+          "id": 1,
+          "last_updated": "2026-06-01T12:00:00Z",
+          "cmc_rank": 1,
+          "quote": {
+            "USD": {
+              "price": "65321.48",
+              "market_cap": "1296000000000",
+              "volume_24h": "24000000000"
+            }
+          }
+        },
+        "1027": {
+          "id": 1027,
+          "last_updated": "2026-06-01T12:00:00Z",
+          "cmc_rank": 2,
+          "quote": {
+            "USD": {
+              "price": "3200.000000001",
+              "market_cap": "384000000000",
+              "volume_24h": "10000000000"
+            }
+          }
+        }
+      }
+    }
+  },
+  "dune": {
+    "feed": {
+      "provider": "dune",
+      "integration_id": "dune-v1",
+      "server_name": "watcher",
+      "tool_name": "get_query_results",
+      "category": "blockchain",
+      "activity": "daily_active_addresses",
+      "rows": "/result/rows",
+      "id_paths": [
+        "/day",
+        "/chain"
+      ],
+      "timestamp": "/day",
+      "metrics": {
+        "active_addresses": "/users",
+        "net_flow_usd": "/flow_usd"
+      },
+      "dimensions": {
+        "network": "eip155:8453"
+      },
+      "public_sample": true
+    },
+    "arguments": {
+      "query_id": 12345
+    },
+    "result": {
+      "result": {
+        "rows": [
+          {
+            "day": "2026-06-01T12:00:00Z",
+            "chain": "base",
+            "users": 23012,
+            "flow_usd": "-765432.10"
+          }
+        ]
+      }
+    }
+  },
+  "funding": {
+    "feed": {
+      "provider": "perp-venue",
+      "integration_id": "funding-v1",
+      "server_name": "watcher",
+      "tool_name": "read_funding",
+      "category": "perpetuals",
+      "activity": "funding",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "funding_rate": "/rate",
+        "open_interest": "/oi",
+        "mark_price": "/mark"
+      },
+      "dimensions": {
+        "instrument": "ETH-PERP",
+        "rail": "perpetuals"
+      },
+      "public_sample": true
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "rate": "-0.000023",
+          "oi": "91234.56",
+          "mark": "3200.09"
+        }
+      ]
+    }
+  },
+  "fills": {
+    "feed": {
+      "provider": "hyperliquid",
+      "integration_id": "fills-v1",
+      "server_name": "watcher",
+      "tool_name": "get_fills",
+      "category": "perpetuals",
+      "activity": "fill",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "price": "/px",
+        "quantity": "/sz",
+        "fee": "/fee"
+      },
+      "dimensions": {
+        "rail": "perpetuals",
+        "instrument": "ETH-PERP",
+        "network": "hyperliquid"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "px": "3220.12",
+          "sz": "0.4",
+          "fee": "0.2",
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "agent",
+        "id": "agent-demo"
+      }
+    }
+  },
+  "pool": {
+    "feed": {
+      "provider": "dex-indexer",
+      "integration_id": "pool-v1",
+      "server_name": "watcher",
+      "tool_name": "get_pool",
+      "category": "defi",
+      "activity": "pool_snapshot",
+      "rows": "/pool",
+      "id_paths": [
+        "/id",
+        "/time"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "tvl_usd": "/tvl",
+        "apy": "/apy"
+      },
+      "dimensions": {
+        "network": "solana",
+        "instrument": "SOL-USDC"
+      },
+      "public_sample": true,
+      "shape": "object"
+    },
+    "arguments": {},
+    "result": {
+      "pool": {
+        "id": "example-1",
+        "time": "2026-06-01T12:00:00Z",
+        "tvl": "78231234",
+        "apy": "0.0124"
+      }
+    }
+  },
+  "wallet": {
+    "feed": {
+      "provider": "privy",
+      "integration_id": "wallet-v1",
+      "server_name": "watcher",
+      "tool_name": "read_balances",
+      "category": "wallet",
+      "activity": "balance",
+      "rows": "/rows",
+      "id_paths": [
+        "/account",
+        "/time"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "amount_atomic": "/balance"
+      },
+      "dimensions": {
+        "network": "eip155:1",
+        "instrument": "USDC",
+        "rail": "wallet"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "balance": "1045000012",
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "human",
+        "id": "human-demo"
+      }
+    }
+  },
+  "transfers": {
+    "feed": {
+      "provider": "chain-indexer",
+      "integration_id": "transfers-v1",
+      "server_name": "watcher",
+      "tool_name": "list_transfers",
+      "category": "blockchain",
+      "activity": "transfer",
+      "rows": "/rows",
+      "id_paths": [
+        "/tx",
+        "/index"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "amount_atomic": "/amount"
+      },
+      "dimensions": {
+        "network": "cosmos:osmosis-1",
+        "instrument": "OSMO"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "tx": "synthetic-tx",
+          "index": 2,
+          "amount": "9007199254740993",
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "wallet",
+        "id": "wallet-demo"
+      }
+    }
+  },
+  "payments": {
+    "feed": {
+      "provider": "rail",
+      "integration_id": "payments-v1",
+      "server_name": "watcher",
+      "tool_name": "get_payments",
+      "category": "payment",
+      "activity": "payout",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "amount_minor": "/minor"
+      },
+      "dimensions": {
+        "currency": "EUR",
+        "rail": "sepa"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "minor": 15025,
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "organization",
+        "id": "organization-demo"
+      }
+    }
+  },
+  "x402": {
+    "feed": {
+      "provider": "facilitator",
+      "integration_id": "x402-v1",
+      "server_name": "watcher",
+      "tool_name": "read_requests",
+      "category": "x402",
+      "activity": "requirement",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "amount_atomic": "/maxAmountRequired"
+      },
+      "dimensions": {
+        "rail": "x402",
+        "network": "eip155:8453",
+        "instrument": "USDC"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "maxAmountRequired": "10000",
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "agent",
+        "id": "agent-demo"
+      }
+    }
+  },
+  "cards": {
+    "feed": {
+      "provider": "issuer",
+      "integration_id": "cards-v1",
+      "server_name": "watcher",
+      "tool_name": "list_authorizations",
+      "category": "payment",
+      "activity": "authorization",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "amount": "/amount"
+      },
+      "dimensions": {
+        "currency": "USD",
+        "rail": "card"
+      },
+      "public_sample": false,
+      "subject_path": "/account"
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "amount": "32.50",
+          "account": "source-acct"
+        }
+      ]
+    },
+    "subjects": {
+      "source-acct": {
+        "kind": "human",
+        "id": "human-demo"
+      }
+    }
+  },
+  "bridge": {
+    "feed": {
+      "provider": "bridge-observer",
+      "integration_id": "bridge-v1",
+      "server_name": "watcher",
+      "tool_name": "get_flows",
+      "category": "blockchain",
+      "activity": "bridge_flow",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "volume_usd": "/amount",
+        "transfers": "/count"
+      },
+      "dimensions": {
+        "network": "arbitrum",
+        "rail": "bridge"
+      },
+      "public_sample": true
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "amount": "95123.89",
+          "count": 52
+        }
+      ]
+    }
+  },
+  "custom": {
+    "feed": {
+      "provider": "example-network",
+      "integration_id": "custom-v1",
+      "server_name": "watcher",
+      "tool_name": "get_status",
+      "category": "other",
+      "activity": "validator_health",
+      "rows": "/rows",
+      "id_paths": [
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "missed_blocks": "/missed",
+        "staked": "/stake"
+      },
+      "dimensions": {
+        "network": "custom-chain"
+      },
+      "public_sample": true
+    },
+    "arguments": {},
+    "result": {
+      "rows": [
+        {
+          "id": "example-1",
+          "time": "2026-06-01T12:00:00Z",
+          "missed": 4,
+          "stake": "8602.1"
+        }
+      ]
+    }
+  }
+}

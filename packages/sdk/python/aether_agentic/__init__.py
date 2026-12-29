@@ -23,10 +23,16 @@ from aether_agentic.request_evidence import (
     capture_request_evidence,
     capture_request_evidence_from_wsgi,
 )
+from aether_agentic.crypto import build_crypto_observation, read_perpetual_fills, read_wallet_transfers
+from aether_agentic.mcp_feed import MCPFeed, MCP_OBSERVATIONS_PATH, pull_mcp
 
 __all__ = [
+    "MCPFeed", "MCP_OBSERVATIONS_PATH", "pull_mcp",
     "build_agent_event",
     "build_behavior_event",
+    "build_crypto_observation",
+    "read_wallet_transfers",
+    "read_perpetual_fills",
     "build_deployment_context",
     "build_mcp_observation",
     "build_tool_invocation",

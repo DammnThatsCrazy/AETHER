@@ -117,7 +117,7 @@ def main() -> int:
         # Safety: docs outside docs/product/public/ are internal by default.
         # Only docs/product/public/** may be visibility P in the public manifest.
         rel = path.relative_to(DOCS_DIR)
-        if rel.parts[0] != "public" and entry.get("visibility") == "P":
+        if rel.parts[:2] != ("product", "public") and entry.get("visibility") == "P":
             entry["visibility"] = "I"
         docs.append(entry)
 

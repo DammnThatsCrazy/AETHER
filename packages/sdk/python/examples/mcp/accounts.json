@@ -1,0 +1,464 @@
+{
+  "robinhood": {
+    "feed": {
+      "provider": "robinhood",
+      "integration_id": "robinhood-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_robinhood",
+      "category": "exchange",
+      "activity": "order",
+      "rows": "/results",
+      "id_paths": [
+        "/id",
+        "/state",
+        "/updated_at"
+      ],
+      "timestamp": "/updated_at",
+      "metrics": {
+        "quantity": "/filled_asset_quantity",
+        "average_price": "/average_price"
+      },
+      "dimensions": {
+        "instrument": "ETH-USD",
+        "rail": "brokerage"
+      },
+      "shape": "list",
+      "stage_path": "/state",
+      "stages": {
+        "filled": "filled",
+        "partially_filled": "partially_filled"
+      },
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ETH-USD": "ETH-USD",
+        "BTC-USD": "BTC-USD"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "results": [
+        {
+          "id": "order-1",
+          "state": "filled",
+          "updated_at": "2026-06-01T12:00:00Z",
+          "symbol": "ETH-USD",
+          "filled_asset_quantity": "0.05",
+          "average_price": "2000"
+        }
+      ]
+    }
+  },
+  "kraken": {
+    "feed": {
+      "provider": "kraken",
+      "integration_id": "kraken-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_kraken",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/result/trades",
+      "id_paths": [
+        "/pair",
+        "/trade_id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/vol",
+        "fee": "/fee"
+      },
+      "dimensions": {
+        "instrument": "ETH-USD",
+        "rail": "exchange"
+      },
+      "shape": "values",
+      "instrument_path": "/pair",
+      "instruments": {
+        "XETHZUSD": "ETH-USD",
+        "XXBTZUSD": "BTC-USD"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "result": {
+        "trades": {
+          "example": {
+            "trade_id": 33,
+            "time": 1780315200,
+            "pair": "XETHZUSD",
+            "price": "2000",
+            "vol": "0.05",
+            "fee": "0.2"
+          }
+        }
+      }
+    }
+  },
+  "coinbase": {
+    "feed": {
+      "provider": "coinbase",
+      "integration_id": "coinbase-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_coinbase",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/fills",
+      "id_paths": [
+        "/entry_id"
+      ],
+      "timestamp": "/trade_time",
+      "metrics": {
+        "price": "/price",
+        "size": "/size",
+        "commission": "/commission"
+      },
+      "dimensions": {
+        "instrument": "ETH-USD",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/product_id",
+      "instruments": {
+        "ETH-USD": "ETH-USD",
+        "BTC-USD": "BTC-USD"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "fills": [
+        {
+          "entry_id": "fill-1",
+          "trade_time": "2026-06-01T12:00:00Z",
+          "product_id": "ETH-USD",
+          "price": "2000",
+          "size": "0.05",
+          "commission": "0.3"
+        }
+      ]
+    }
+  },
+  "alpaca": {
+    "feed": {
+      "provider": "alpaca",
+      "integration_id": "alpaca-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_alpaca",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "",
+      "id_paths": [
+        "/symbol",
+        "/id"
+      ],
+      "timestamp": "/transaction_time",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/qty"
+      },
+      "dimensions": {
+        "instrument": "AAPL",
+        "rail": "brokerage"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "AAPL": "AAPL"
+      }
+    },
+    "arguments": {},
+    "result": [
+      {
+        "id": "example",
+        "symbol": "AAPL",
+        "transaction_time": "2026-06-01T12:00:00Z",
+        "price": "150.12",
+        "qty": "1.001"
+      }
+    ]
+  },
+  "ibkr": {
+    "feed": {
+      "provider": "ibkr",
+      "integration_id": "ibkr-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_ibkr",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "",
+      "id_paths": [
+        "/symbol",
+        "/execution_id"
+      ],
+      "timestamp": "/trade_time",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/size"
+      },
+      "dimensions": {
+        "instrument": "AAPL",
+        "rail": "brokerage"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "AAPL": "AAPL"
+      }
+    },
+    "arguments": {},
+    "result": [
+      {
+        "execution_id": "example",
+        "symbol": "AAPL",
+        "trade_time": "2026-06-01T12:00:00Z",
+        "price": "150.12",
+        "size": "1.001"
+      }
+    ]
+  },
+  "binance": {
+    "feed": {
+      "provider": "binance",
+      "integration_id": "binance-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_binance",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "",
+      "id_paths": [
+        "/symbol",
+        "/id"
+      ],
+      "timestamp": "/time",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/qty"
+      },
+      "dimensions": {
+        "instrument": "ETHUSDT",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ETHUSDT": "ETHUSDT"
+      }
+    },
+    "arguments": {},
+    "result": [
+      {
+        "id": "example",
+        "symbol": "ETHUSDT",
+        "time": 1780315200000,
+        "price": "150.12",
+        "qty": "1.001"
+      }
+    ]
+  },
+  "okx": {
+    "feed": {
+      "provider": "okx",
+      "integration_id": "okx-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_okx",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/data",
+      "id_paths": [
+        "/instId",
+        "/tradeId"
+      ],
+      "timestamp": "/ts",
+      "metrics": {
+        "price": "/fillPx",
+        "quantity": "/fillSz"
+      },
+      "dimensions": {
+        "instrument": "ETH-USDT",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/instId",
+      "instruments": {
+        "ETH-USDT": "ETH-USDT"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "data": [
+        {
+          "tradeId": "example",
+          "instId": "ETH-USDT",
+          "ts": 1780315200000,
+          "fillPx": "150.12",
+          "fillSz": "1.001"
+        }
+      ]
+    }
+  },
+  "bybit": {
+    "feed": {
+      "provider": "bybit",
+      "integration_id": "bybit-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_bybit",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/result/list",
+      "id_paths": [
+        "/symbol",
+        "/execId"
+      ],
+      "timestamp": "/execTime",
+      "metrics": {
+        "price": "/execPrice",
+        "quantity": "/execQty"
+      },
+      "dimensions": {
+        "instrument": "ETHUSDT",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ETHUSDT": "ETHUSDT"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "result": {
+        "list": [
+          {
+            "execId": "example",
+            "symbol": "ETHUSDT",
+            "execTime": 1780315200000,
+            "execPrice": "150.12",
+            "execQty": "1.001"
+          }
+        ]
+      }
+    }
+  },
+  "kucoin": {
+    "feed": {
+      "provider": "kucoin",
+      "integration_id": "kucoin-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_kucoin",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/data/items",
+      "id_paths": [
+        "/symbol",
+        "/tradeId"
+      ],
+      "timestamp": "/createdAt",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/size"
+      },
+      "dimensions": {
+        "instrument": "ETH-USDT",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ETH-USDT": "ETH-USDT"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "data": {
+        "items": [
+          {
+            "tradeId": "example",
+            "symbol": "ETH-USDT",
+            "createdAt": 1780315200000,
+            "price": "150.12",
+            "size": "1.001"
+          }
+        ]
+      }
+    }
+  },
+  "gemini": {
+    "feed": {
+      "provider": "gemini",
+      "integration_id": "gemini-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_gemini",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "",
+      "id_paths": [
+        "/symbol",
+        "/tid"
+      ],
+      "timestamp": "/timestampms",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/amount"
+      },
+      "dimensions": {
+        "instrument": "ethusd",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ethusd": "ethusd"
+      }
+    },
+    "arguments": {},
+    "result": [
+      {
+        "tid": "example",
+        "symbol": "ethusd",
+        "timestampms": 1780315200000,
+        "price": "150.12",
+        "amount": "1.001"
+      }
+    ]
+  },
+  "bitget": {
+    "feed": {
+      "provider": "bitget",
+      "integration_id": "bitget-desk-v1",
+      "server_name": "account-reader",
+      "tool_name": "read_bitget",
+      "category": "exchange",
+      "activity": "fill",
+      "rows": "/data",
+      "id_paths": [
+        "/symbol",
+        "/tradeId"
+      ],
+      "timestamp": "/cTime",
+      "metrics": {
+        "price": "/price",
+        "quantity": "/size"
+      },
+      "dimensions": {
+        "instrument": "ETHUSDT",
+        "rail": "exchange"
+      },
+      "shape": "list",
+      "instrument_path": "/symbol",
+      "instruments": {
+        "ETHUSDT": "ETHUSDT"
+      }
+    },
+    "arguments": {},
+    "result": {
+      "data": [
+        {
+          "tradeId": "example",
+          "symbol": "ETHUSDT",
+          "cTime": 1780315200000,
+          "price": "150.12",
+          "size": "1.001"
+        }
+      ]
+    }
+  }
+}

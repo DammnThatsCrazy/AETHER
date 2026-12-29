@@ -14,3 +14,13 @@ describe('public documentation launch-pack loading', () => {
     expect(page.default).toBeTypeOf('function');
   });
 });
+
+it('publishes the MCP guide in the public index and loads its examples', async () => {
+  const { getDocsByVisibility } = await import('./docs-loader');
+  const slug = 'tutorials/mcp-feeds';
+  expect(getDocsByVisibility(['P']).some((entry) => entry.slug === slug)).toBe(true);
+  expect(getAvailableSlugs()).toContain(slug);
+  const guide = await getContentLoader(slug)?.();
+  expect(guide?.frontmatter.slug).toBe(slug);
+  expect(guide?.default).toBeTypeOf('function');
+});

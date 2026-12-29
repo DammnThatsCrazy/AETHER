@@ -1,10 +1,11 @@
+import { mcpDownloads } from './mcp-downloads';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { manualChunks } from './chunks';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), mcpDownloads()],
   // Served at the domain root by default; the unified staging app builds the
   // product under /app (VITE_BASE_PATH=/app/) next to the site.
   base: process.env.VITE_BASE_PATH || '/',

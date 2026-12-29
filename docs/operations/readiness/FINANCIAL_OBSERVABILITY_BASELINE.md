@@ -39,7 +39,7 @@ source_hashes:
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
   "config/storage_policies.yaml": "sha256:93779f27e74a4a1884d4f8f9eaa232a88bb00dce726a837edfbe929768112a14"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
-  "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
+  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"

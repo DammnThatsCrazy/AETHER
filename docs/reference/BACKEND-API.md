@@ -45,14 +45,14 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:fdc904e3b92030487264ef25ba462f2d6e2713f4622b5da92f5bb91b94697e41"
+  "services/api/actions/": "sha256:aa71fa345ac430cbcb319eeebd089dddb83f7baea82741efa5e872ab89daadf3"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
-  "services/api/graph/": "sha256:51cbac86b988a0f4351b0e4190290b9c2ea8d037b06f9245aa793d2236765742"
+  "services/api/graph/": "sha256:5606ddb705fad93d382e0241bc821d88b05e8316292d2eb25c030a664740dd11"
   "services/api/identity/": "sha256:59203ac68800927d0f202efbde970f4276fc0c4c6c96f7daec7e56c69b00d0e0"
-  "services/api/ingestion/": "sha256:b041608f3b7bd3db0ae890e68f84726b219e71adcdfb5df3f68468f1c3e14a4c"
+  "services/api/ingestion/": "sha256:79db249c709eb7bac86757a88b229f271f5e6a4399e3231ccf60a43651f0cd68"
   "services/api/intelligence/": "sha256:40769dc4701a57053b184fb0097edc9387eb697b7ffe207f05be32a1f69c9ad0"
   "services/api/journeys/": "sha256:4cb93d6dbd08ecfdf7eb59ca975e875be5a44a0e5373cfbfc36f5bb1a4234e61"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -6025,7 +6025,10 @@ A suspicious-activity finding (`actions/agent_attribution/finding.py`, WO-13 dec
 
 Only links with proof-class evidence project to the graph, as `CORRELATED_ACROSS_SOURCES` edges. See `docs/architecture/blueprints/universal-connector-runtime/agent-source-roles.md`.
 
-Graph projection is currently best-effort until the durable outbox ships. Responses distinguish mutations built from mutations actually persisted; `graph_mutations_queued` is retained for compatibility and equals the persisted count, not a fake queued count.
+For agent events the default synchronous path reports mutations built and persisted.
+With `AGENTIC_OBS_CANONICAL_SPINE_ENABLED` or an enrolled canary tenant, the
+response reports `graph_projection_status="queued"`. The queued count is the
+number of outbox rows written. The relay and Silver projection run later.
 
 ### Agentic Account / MCP / Tool Observability
 
@@ -6034,12 +6037,83 @@ Graph projection is currently best-effort until the durable outbox ships. Respon
 | POST | `/v1/observability/agent/events` | Observe a generic agent activity event (MCP tool call, activity record, risk signal) |
 | POST | `/v1/observability/agent/accounts` | Observe an external agentic account linkage |
 | POST | `/v1/observability/agent/tools` | Observe an agent tool invocation |
+| GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
+| POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |
 
-**Request fields (agent events):** `tenant_id`, `event_name`, `source.provider`, `actor.actor_type`, `object.object_type`, `action.name`, `action.status`, `provenance.raw_event_hash`, `provenance.normalized_by`, `provenance.schema_version`. Optional: `agent`, `economics` (`is_execution_by_aether` always false).
+Agent events require `tenant_id`, `event_name`, `actor.actor_type`,
+`object.object_type` and `action.name`. The server derives provenance. Use
+`source.provider` to identify the feed. Both execution flags stay false.
 
 **Event names (agentic family):** `agentic_account_observed`, `agentic_account_connected_observed`, `agentic_account_disconnected_observed`, `agent_budget_observed`, `agent_budget_changed_observed`, `agent_permission_observed`, `agent_mcp_connection_observed`, `agent_tool_observed`, `agent_tool_invocation_observed`, `agent_activity_observed`, `agent_risk_signal_observed`, `agent_notification_observed`
+
+#### Provider-independent MCP feeds
+
+The [integration guide and runnable examples](../product/public/developers/mcp-feeds.md) cover
+market quotes, custom queries, perpetuals, wallets, payments and arbitrary
+numeric feeds. Send one mapped record with tenant write permission to
+`POST /v1/observability/mcp/observations`. Both agentic observability and
+MCP must be enabled. The endpoint accepts an open provider label and a
+stable SHA-256 record ID from the reader. It always uses the durable
+outbox, regardless of the legacy agent route rollout. Only an explicit
+existing tenant subject can receive a contextual edge. Human links require
+`financial_activity` consent. Public samples cannot include subjects.
+Mapped participants may include a requester, operator, principal, approver,
+wallet, payer or payee. Reports may reference one earlier accepted feed
+observation with a shared subject. Changed content under an existing key
+returns 409. A tenant read checks the participants again and returns 404
+when evidence is unavailable. Only dated, consented graph relationships
+can yield a delegation match. Action scope remains unchecked.
+
+#### Crypto and agent observations
+
+Send source reports to `POST /v1/observability/agent/events` with the usual
+authenticated write permission. Use a stable integration ID per account and
+a distinct provider event ID per record. Supply the existing tenant agent
+reference to see its relationships in the graph. For example, a funding
+observation carried over MCP can use this body.
+
+```json
+{
+  "tenant_id": "tenant-a",
+  "event_name": "agent_activity_observed",
+  "source": {"provider": "privy", "integration_id": "wallet-1", "provider_event_id": "funding-37"},
+  "actor": {"actor_type": "agent", "actor_id": "agent-1"},
+  "object": {"object_type": "transfer"},
+  "action": {"name": "funding", "status": "observed"},
+  "economics": {"asset": "USDC", "amount": "12.50", "rail": "wallet", "network": "eip155:8453"},
+  "mcp": {"server_name": "wallet-reader"}
+}
+```
+
+The provider IDs in `packages/shared/agentic-observability.ts` describe
+source labels. Entries such as `rail`, `turnkey`, `safe`, `lighter`, and
+`jupiter_perps` accept normalized envelopes without provisioning provider
+credentials. The Python `aether_agentic.build_crypto_observation` helper also
+maps the following record shapes. Authenticate incoming data before mapping
+it. Submit the returned envelope with `.to_dict()` to the route above.
+
+| Helper kind | Input record | Economics |
+|---|---|---|
+| `perpetual_fill` | Hyperliquid, dYdX, OKX, Bybit, Binance or Deribit account fill | Native quantity, price, side and instrument on `agent_trade_fill_observed` |
+| `funding` | Privy funding data, Bridge transfer or Circle transfer | Privy destination amount, Bridge source amount or Circle money object |
+| `x402_requirement` | One x402 v1 or v2 payment option for `x402`, `coinbase_x402`, `payai` or `thirdweb` | Atomic amount and advertised network. Give each option a distinct ID |
+| `erc20_transfer` | EVM Transfer log from Alchemy, QuickNode, Infura or Ankr | Token contract and raw integer amount |
+| `spl_transfer` | Parsed Solana transferChecked from Helius, QuickNode or Alchemy | Mint and raw integer amount |
+
+For read-only polling, pass a configured JSON-RPC result callable to
+`read_wallet_transfers` for one wallet and transaction hash, or a read-only
+CCXT client's bound `fetch_my_trades` to `read_perpetual_fills` for one page
+of a perpetual swap market. The caller owns consent, credentials, scheduling,
+pagination, and submission. These helpers make no signing or execution calls.
+Use decimal strings for fractional values and `amount_atomic` for unscaled
+token units. The latter never enters the large-amount risk check.
+
+Optional MCP metadata accepts server name, tool name and protocol version.
+Keep URLs, arguments, signatures and secrets out of envelopes. Use
+`agent_tool_invocation_observed` for actual tool use. A payment requirement
+or trade report does not verify a settlement or authorize an action.
 
 ### x402 Protocol Observability
 

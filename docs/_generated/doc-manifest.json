@@ -8807,7 +8807,7 @@
       "title": "Olympus Labs + Aether Public Content",
       "slug": "public",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8825,7 +8825,7 @@
       "title": "How Aether Works",
       "slug": "product/how-it-works",
       "section": "concepts",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8843,7 +8843,7 @@
       "title": "Connections and Integrations",
       "slug": "product/connections",
       "section": "connectors",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "buyer",
         "dev-junior",
@@ -8861,7 +8861,7 @@
       "title": "The Aether Manifesto",
       "slug": "product/manifesto",
       "section": "concepts",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8878,7 +8878,7 @@
       "title": "Perspectives and Relationships",
       "slug": "product/perspectives",
       "section": "concepts",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8896,7 +8896,7 @@
       "title": "Aether Pricing and Packages",
       "slug": "product/pricing",
       "section": "enterprise",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer"
@@ -8912,7 +8912,7 @@
       "title": "Aether Product Overview",
       "slug": "product/overview",
       "section": "concepts",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8929,7 +8929,7 @@
       "title": "Aether Security and Trust",
       "slug": "product/security-and-trust",
       "section": "security",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "buyer",
         "security",
@@ -8947,7 +8947,7 @@
       "title": "Aether Stories and Proof",
       "slug": "stories",
       "section": "examples",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8964,7 +8964,7 @@
       "title": "Become an Aether Proof Partner",
       "slug": "stories/proof-partner",
       "section": "examples",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8981,7 +8981,7 @@
       "title": "Synthetic Proof: A Connection-to-Perspective Loop",
       "slug": "stories/synthetic-relationship-loop",
       "section": "examples",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -8998,7 +8998,7 @@
       "title": "Aether Privacy and Data Use",
       "slug": "compliance/privacy",
       "section": "compliance",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "security",
         "compliance",
@@ -9016,7 +9016,7 @@
       "title": "Aether Terms and Use Boundary",
       "slug": "compliance/terms",
       "section": "compliance",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9034,7 +9034,7 @@
       "title": "Aether Developers",
       "slug": "developers",
       "section": "developer",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "dev-junior",
         "dev-senior",
@@ -9051,7 +9051,7 @@
       "title": "Connection Model",
       "slug": "developers/connection-model",
       "section": "developer",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "dev-junior",
         "dev-senior",
@@ -9068,7 +9068,7 @@
       "title": "Events and Consent",
       "slug": "developers/events-and-consent",
       "section": "developer",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "dev-junior",
         "dev-senior",
@@ -9087,7 +9087,7 @@
       "title": "Identity and Relationships",
       "slug": "developers/identity-and-relationships",
       "section": "developer",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "dev-senior",
         "architect",
@@ -9100,11 +9100,28 @@
       "canonical_owner": "identity@aether"
     },
     {
+      "path": "docs/product/public/developers/mcp-feeds.md",
+      "title": "MCP integration guide for market data, wallets and payment rails",
+      "slug": "tutorials/mcp-feeds",
+      "section": "tutorials",
+      "visibility": "P",
+      "audience": [
+        "dev-junior",
+        "dev-senior",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "estimated_read_minutes": 12,
+      "toc_depth": 3,
+      "canonical_owner": "platform@aether"
+    },
+    {
       "path": "docs/product/public/developers/security-and-privacy.md",
       "title": "Developer Security and Privacy",
       "slug": "developers/security-and-privacy",
       "section": "developer",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "dev-senior",
         "architect",
@@ -9122,7 +9139,7 @@
       "title": "Olympus Labs and Aether",
       "slug": "company/aether",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9139,7 +9156,7 @@
       "title": "About Olympus Labs",
       "slug": "company/about",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer"
@@ -9155,7 +9172,7 @@
       "title": "Contact Olympus Labs",
       "slug": "company/contact",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9172,7 +9189,7 @@
       "title": "The Olympus Labs Manifesto",
       "slug": "company/manifesto",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer"
@@ -9188,7 +9205,7 @@
       "title": "Olympus Labs Principles",
       "slug": "company/principles",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9206,7 +9223,7 @@
       "title": "Olympus Labs Research Direction",
       "slug": "company/research",
       "section": "ai",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9224,7 +9241,7 @@
       "title": "Why Olympus Labs",
       "slug": "company/why-olympus",
       "section": "home",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9241,7 +9258,7 @@
       "title": "Aether Service Status",
       "slug": "operations/status",
       "section": "operations",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "buyer",
         "dev-senior",
@@ -9259,7 +9276,7 @@
       "title": "Aether Public Glossary",
       "slug": "glossary/aether",
       "section": "glossary",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "exec",
         "buyer",
@@ -9277,7 +9294,7 @@
       "title": "Aether Availability and Readiness",
       "slug": "security/availability",
       "section": "security",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "buyer",
         "security",
@@ -9296,7 +9313,7 @@
       "title": "Aether Procurement and Assurance",
       "slug": "enterprise/procurement",
       "section": "enterprise",
-      "visibility": "I",
+      "visibility": "P",
       "audience": [
         "buyer",
         "security",

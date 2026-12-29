@@ -32,6 +32,14 @@ Phase 0 makes these authoritative *and* enforced. See
 [`REPO_TRUTH_AND_GAP_MATRIX.md`](./REPO_TRUTH_AND_GAP_MATRIX.md) for the
 read-only gap assessment each blueprint section maps to.
 
+## MCP financial observation boundary
+
+The [Python reader](../../public/developers/mcp-feeds.md) maps
+approved read results locally. The server validates subjects, writes
+observations through the canonical outbox and checks ingress provenance
+in both normalization modes. Raw provider ingestion, identity resolution
+and certification remain with their existing authorities.
+
 ## Architecture dictum
 
 The architecture dictum is five clauses, each mapped to the concrete layer that

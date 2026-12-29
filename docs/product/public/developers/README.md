@@ -25,6 +25,7 @@ paths rather than one integration method.
 4. Review the event, consent, identity, and relationship contracts.
 5. Verify the resulting perspectives, provenance, quality, and outcomes.
 ## SDKs and references
+- [MCP integration guide and financial feed examples](/doc/tutorials/mcp-feeds)
 - [Web SDK](/doc/quickstart/web-sdk)
 - [iOS SDK](https://aether.olympuslabsml.com/developers/sdk/ios)
 - [Android SDK](https://aether.olympuslabsml.com/developers/sdk/android)

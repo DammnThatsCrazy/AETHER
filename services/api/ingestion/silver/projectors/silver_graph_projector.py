@@ -14,15 +14,18 @@ import asyncio
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from typing import Any
 
+from actions.agentic_observability.financial_graph import financial_mutations
+from actions.agentic_observability.mcp_feed import MCPFeedObservation
 from ingestion.silver.projectors.base import ProjectionResult
 from shared.graph.edge_properties import (
     build_edge_properties,
     build_lineage_edge_properties,
     make_edge_idempotency_key,
 )
-from shared.graph.graph import Edge, EdgeType, Vertex, VertexType
+from shared.graph.graph import Edge, EdgeType, Vertex, VertexType, get_graph_client
 from shared.graph.mutation_gateway import get_mutation_gateway
 from shared.graph.mutation_intents import edge_intent, vertex_intent
 from shared.logger.logger import get_logger
@@ -81,12 +84,12 @@ async def _emit(edge: Edge, *, subject_id: str = "") -> None:
     )
 
 
-async def _emit_vertex(vertex: Vertex, *, tenant_id: str) -> None:
+async def _emit_vertex(vertex: Vertex, *, tenant_id: str, versioned: bool = False) -> None:
     """Route a Silver-sourced vertex through the canonical mutation gateway."""
     await get_mutation_gateway().apply(
         vertex_intent(
             vertex,
-            operation="node_created",
+            operation="node_versioned" if versioned else "node_created",
             tenant_id=tenant_id,
             actor_id="silver_projector",
         )
@@ -481,6 +484,71 @@ class SilverGraphProjector:
         for row in result.rows:
             await projector.project_fact(row)
 
+    async def _emit_mcp_feed(self, row: dict[str, Any], tenant_id: str, source_id: str, at: str) -> None:
+        feed = MCPFeedObservation.model_validate(row["payload"]["mcpFeed"])
+        if feed.tenant_id != tenant_id or row.get("deployment_id"):
+            return
+        # Do not expose a subset of the parties if authority changes in flight.
+        for subject in feed.subjects().values():
+            if not await subject.exists_in(tenant_id) or not await subject.permits_link(tenant_id):
+                return
+        # One series per configured source and set of dimensions. Never key by
+        # transaction ID, time, value or subject, even for anonymous market data.
+        series_id = _tenant_scoped_graph_id(
+            "feed", tenant_id, feed.provider, feed.integration_id, feed.server_name,
+            feed.tool_name, feed.category, feed.activity, json.dumps(feed.dimensions, sort_keys=True),
+            "public" if feed.public_sample else "private",
+            *([feed.channel] if feed.channel != "mcp" else []),
+        )
+        common = {"tenantId": tenant_id, "tenant_id": tenant_id, "evidence_status": "source_reported"}
+        label = " · ".join([feed.provider, feed.activity, *(
+            feed.dimensions[k] for k in ("instrument", "network", "rail") if k in feed.dimensions
+        )])
+        props = {
+            **common, **feed.dimensions, "kind": "financial_activity", "display_name": label,
+            "provider_name": feed.provider, "activity": feed.activity, "economic_category": feed.category,
+            "server_name": feed.server_name, "tool_name": feed.tool_name,
+            "metric_names": ", ".join(sorted(feed.metrics)), "channel": feed.channel,
+            "report_id": source_id, "observed_at": feed.observed_at.isoformat(),
+        }
+        if feed.public_sample:
+            props["reported_sample"] = json.dumps({
+                "at": at, "metrics": feed.metrics, "approximate": feed.approximate,
+            })
+        # Backfills can add relationships but should not replace a newer sample.
+        # A future-dated observation cannot pin a series indefinitely.
+        existing = await get_graph_client().get_vertex_for_tenant(tenant_id, series_id)
+        stored = existing.properties.get("observed_at") if existing else None
+        now = datetime.now(timezone.utc)
+        if not stored or (datetime.fromisoformat(stored) - now).total_seconds() > 60 or (
+            feed.freshness(now) != "future" and feed.observed_at >= datetime.fromisoformat(stored)
+        ):
+            await _emit_vertex(
+                Vertex(VertexType.RESOURCE_PROVIDER_OBSERVED, series_id, props), tenant_id=tenant_id, versioned=True,
+            )
+        is_mcp = feed.channel == "mcp"
+        server_id = _tenant_scoped_graph_id(
+            "feed_server" if is_mcp else f"feed_{feed.channel}", tenant_id, feed.server_name,
+        )
+        source_type = VertexType.MCP_CONNECTION if is_mcp else VertexType.RESOURCE_PROVIDER_OBSERVED
+        await _emit_vertex(Vertex(source_type, server_id, {
+            **common, "server_name": feed.server_name, "display_name": feed.server_name, "channel": feed.channel,
+        }), tenant_id=tenant_id, versioned=True)
+
+        async def enrich(subject: str, target: str) -> None:
+            # The default graph backend appends edges even with an idempotency
+            # key. Repeated samples should reuse an active enrichment edge.
+            existing = await get_graph_client().get_edges(subject, edge_type=EdgeType.ENRICHED_BY)
+            if any(e.to_vertex_id == target and e.properties.get("tenant_id") == tenant_id for e in existing):
+                return
+            edge = _bounded_edge(EdgeType.ENRICHED_BY, subject, target, tenant_id, source_id, at)
+            edge.properties["evidence_status"] = "source_reported"
+            await _emit(edge, subject_id=subject)
+
+        await enrich(series_id, server_id)
+        for subject_id in feed.subjects():
+            await enrich(subject_id, series_id)
+
     async def _emit_agent_execution(self, result: ProjectionResult, event: dict[str, Any]) -> None:
         """Bounded graph emission for observed agent-execution facts.
 
@@ -494,6 +562,8 @@ class SilverGraphProjector:
           and never join a registry ``agent_id`` to a canonical Agent vertex.
         - Spawn / delegation events → one ``SPAWNED_SUBAGENT`` or
           ``DELEGATED_TO`` edge per (parent, child) (WO-021).
+        - Named financial feeds share bounded provider/activity/rail/network
+          vertices. Individual transactions and amounts stay in the fact.
         - Everything else (generic activity, risk signals, trades, …) stays a
           Silver fact only — no per-event vertex enters the graph (high-cardinality
           stays in Silver, not the graph).
@@ -510,6 +580,10 @@ class SilverGraphProjector:
             occurred_at = _as_iso(row.get("occurred_at"))
             event_name = row.get("event_name") or event.get("type") or ""
 
+            if event.get("validated_mcp_feed") and row.get("tenant_id"):
+                await self._emit_mcp_feed(row, tenant_id, source_event_id, occurred_at)
+                continue
+
             # A validated deployment reference is not canonical Agent identity.
             # Keep the legacy per-agent MCP/tool edges for internal agents only;
             # external telemetry enters the tenant-scoped run outbox below.
@@ -517,6 +591,23 @@ class SilverGraphProjector:
                 agent_id = str(agent_id)
             else:
                 agent_id = None
+
+            if agent_id and row.get("provider") and row.get("tenant_id"):
+                payload = row.get("payload") or {}
+                mutations = financial_mutations(
+                    tenant_id=tenant_id, agent_id=agent_id, event_name=event_name,
+                    provider=row["provider"], source_event_id=source_event_id,
+                    observed_at=occurred_at, silver=True, action=row.get("action_type"),
+                    network=payload.get("network"), rail=payload.get("rail"),
+                    server_name=row.get("server_name"), tool_name=row.get("tool_name"),
+                )
+                for mutation in mutations:
+                    if isinstance(mutation, Vertex):
+                        await _emit_vertex(mutation, tenant_id=tenant_id)
+                    else:
+                        await _emit(mutation, subject_id=agent_id)
+                if mutations:
+                    continue
 
             if agent_id and event_name in _MCP_EVENTS:
                 server_name = row.get("server_name")

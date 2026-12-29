@@ -70,9 +70,11 @@ CHAIN_SEED: list[dict] = [
     {"chain_id": "cosmos-hub", "canonical_name": "Cosmos Hub", "vm_family": "cosmos", "chain_type": "l1", "native_token_symbol": "ATOM", "block_explorer_url": "https://mintscan.io/cosmos", "status": "active", "source": "seed"},
     {"chain_id": "osmosis", "canonical_name": "Osmosis", "vm_family": "cosmos", "chain_type": "appchain", "native_token_symbol": "OSMO", "block_explorer_url": "https://mintscan.io/osmosis", "status": "active", "source": "seed"},
 
+    {"chain_id": "dydx-chain", "canonical_name": "dYdX Chain", "vm_family": "cosmos", "chain_type": "appchain", "native_token_symbol": "DYDX", "status": "active", "source": "seed"},
+
     # ── Emerging / Pre-launch ───────────────────────────────────────────
-    {"chain_id": "hyperliquid", "canonical_name": "Hyperliquid", "vm_family": "evm", "chain_type": "l1", "native_token_symbol": "HYPE", "block_explorer_url": "https://hyperliquid.xyz", "status": "active", "source": "seed"},
-    {"chain_id": "monad", "canonical_name": "Monad", "vm_family": "evm", "chain_type": "l1", "native_token_symbol": "MON", "status": "active", "source": "seed"},
+    {"chain_id": "hyperliquid", "evm_chain_id": 999, "aliases": ["HyperEVM"], "canonical_name": "Hyperliquid", "vm_family": "evm", "chain_type": "l1", "native_token_symbol": "HYPE", "block_explorer_url": "https://hyperliquid.xyz", "status": "active", "source": "seed"},
+    {"chain_id": "monad", "evm_chain_id": 143, "canonical_name": "Monad", "vm_family": "evm", "chain_type": "l1", "native_token_symbol": "MON", "status": "active", "source": "seed"},
 ]
 
 
@@ -123,9 +125,12 @@ PROTOCOL_SEED: list[dict] = [
 
     # ── Derivatives ─────────────────────────────────────────────────────
     {"protocol_id": "gmx", "canonical_name": "GMX", "protocol_family": "derivatives", "chains": ["arbitrum-one", "avalanche"], "defillama_slug": "gmx", "status": "active", "source": "seed"},
-    {"protocol_id": "dydx", "canonical_name": "dYdX", "protocol_family": "derivatives", "chains": ["ethereum"], "defillama_slug": "dydx", "status": "active", "source": "seed"},
+    {"protocol_id": "dydx", "canonical_name": "dYdX", "protocol_family": "derivatives", "chains": ["ethereum", "dydx-chain"], "defillama_slug": "dydx", "status": "active", "source": "seed"},
     {"protocol_id": "hyperliquid-perps", "canonical_name": "Hyperliquid", "protocol_family": "derivatives", "chains": ["hyperliquid"], "defillama_slug": "hyperliquid", "status": "active", "source": "seed"},
     {"protocol_id": "synthetix", "canonical_name": "Synthetix", "protocol_family": "derivatives", "chains": ["ethereum", "optimism", "base"], "defillama_slug": "synthetix", "status": "active", "source": "seed"},
+
+    {"protocol_id": "drift", "canonical_name": "Drift", "protocol_family": "derivatives", "chains": ["solana"], "status": "active", "source": "seed"},
+    {"protocol_id": "jupiter-perps", "canonical_name": "Jupiter Perps", "protocol_family": "derivatives", "chains": ["solana"], "status": "active", "source": "seed"},
 
     # ── Governance / NFT / Other ────────────────────────────────────────
     {"protocol_id": "opensea", "canonical_name": "OpenSea", "protocol_family": "nft_marketplace", "chains": ["ethereum", "polygon", "arbitrum-one", "optimism", "base", "avalanche", "bnb-chain", "solana"], "defillama_slug": "opensea", "status": "active", "source": "seed"},
@@ -153,6 +158,12 @@ APP_SEED: list[dict] = [
     {"app_id": "uniswap-app", "canonical_name": "Uniswap App", "category": "dex_aggregator", "protocols": ["uniswap"], "frontend_domains": ["app.uniswap.org"], "source": "seed"},
     {"app_id": "aave-app", "canonical_name": "Aave App", "category": "lending_ui", "protocols": ["aave"], "frontend_domains": ["app.aave.com"], "source": "seed"},
     {"app_id": "curve-app", "canonical_name": "Curve App", "category": "dex_aggregator", "protocols": ["curve"], "frontend_domains": ["curve.fi"], "source": "seed"},
+    {"app_id": "privy", "canonical_name": "Privy", "category": "wallet", "frontend_domains": ["privy.io"], "source": "seed"},
+    {"app_id": "turnkey", "canonical_name": "Turnkey", "category": "wallet", "frontend_domains": ["turnkey.com"], "source": "seed"},
+    {"app_id": "dynamic", "canonical_name": "Dynamic", "category": "wallet", "frontend_domains": ["dynamic.xyz"], "source": "seed"},
+    {"app_id": "crossmint", "canonical_name": "Crossmint", "category": "wallet", "frontend_domains": ["crossmint.com"], "source": "seed"},
+    {"app_id": "drift-app", "canonical_name": "Drift", "category": "exchange", "protocols": ["drift"], "frontend_domains": ["app.drift.trade"], "source": "seed"},
+    {"app_id": "dydx-app", "canonical_name": "dYdX", "category": "exchange", "protocols": ["dydx"], "frontend_domains": ["dydx.trade"], "source": "seed"},
     {"app_id": "metamask", "canonical_name": "MetaMask", "category": "wallet", "protocols": [], "frontend_domains": ["portfolio.metamask.io"], "source": "seed"},
     {"app_id": "rainbow", "canonical_name": "Rainbow", "category": "wallet", "protocols": [], "frontend_domains": ["rainbow.me"], "source": "seed"},
     {"app_id": "opensea-app", "canonical_name": "OpenSea", "category": "nft_marketplace", "protocols": ["opensea"], "frontend_domains": ["opensea.io"], "source": "seed"},
@@ -215,6 +226,12 @@ TOKEN_SEED: list[dict] = [
 # ═══════════════════════════════════════════════════════════════════════════
 
 VENUE_SEED: list[dict] = [
+    {"venue_id": "hyperliquid", "canonical_name": "Hyperliquid", "venue_type": "derivatives", "protocol_id": "hyperliquid-perps", "chains": ["hyperliquid"], "source": "seed"},
+    {"venue_id": "dydx", "canonical_name": "dYdX", "venue_type": "derivatives", "protocol_id": "dydx", "chains": ["dydx-chain"], "source": "seed"},
+    {"venue_id": "drift", "canonical_name": "Drift", "venue_type": "derivatives", "protocol_id": "drift", "chains": ["solana"], "source": "seed"},
+    {"venue_id": "gmx", "canonical_name": "GMX", "venue_type": "derivatives", "protocol_id": "gmx", "chains": ["arbitrum-one", "avalanche"], "source": "seed"},
+    {"venue_id": "jupiter_perps", "canonical_name": "Jupiter Perps", "venue_type": "derivatives", "protocol_id": "jupiter-perps", "chains": ["solana"], "source": "seed"},
+    {"venue_id": "deribit", "canonical_name": "Deribit", "venue_type": "derivatives", "website": "https://www.deribit.com", "source": "seed"},
     {"venue_id": "binance", "canonical_name": "Binance", "venue_type": "cex", "api_provider": "binance", "website": "https://binance.com", "source": "seed"},
     {"venue_id": "coinbase-exchange", "canonical_name": "Coinbase Exchange", "venue_type": "cex", "api_provider": "coinbase", "website": "https://coinbase.com", "source": "seed"},
     {"venue_id": "kraken", "canonical_name": "Kraken", "venue_type": "cex", "website": "https://kraken.com", "source": "seed"},

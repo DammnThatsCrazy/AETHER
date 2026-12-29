@@ -115,6 +115,7 @@ class AgentEventEnvelope:
     privacy: Optional[dict[str, Any]] = None
     context: Optional[dict[str, Any]] = None
     execution_by_aether: Literal[False] = False
+    observed_at: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -129,6 +130,7 @@ def build_agent_event(
     actor: dict[str, Any],
     object: dict[str, Any],
     action: dict[str, Any],
+    observed_at: Optional[str] = None,
     agent: Optional[dict[str, Any]] = None,
     economics: Optional[dict[str, Any]] = None,
     runtime: Optional[dict[str, Any]] = None,
@@ -150,6 +152,7 @@ def build_agent_event(
         actor=actor,
         object=object,
         action=action,
+        observed_at=observed_at,
         agent=agent,
         economics=economics,
         runtime=runtime,

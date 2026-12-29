@@ -6,6 +6,7 @@ from typing import Optional
 from config.settings import settings
 from shared.graph.edge_properties import build_edge_properties
 from shared.graph.graph import Edge, EdgeType, Vertex, VertexType
+from actions.agentic_observability.financial_graph import financial_mutations
 from actions.agentic_observability.models import AgenticObservationRecord
 
 
@@ -36,6 +37,22 @@ def build_mutations(record: AgenticObservationRecord) -> list:
     agent_id = record.actor.actor_id or (record.agent.agent_id if record.agent else None)
     obj_id = record.object.object_id
 
+    if record.source.provider.category and not record.deployment_id:
+        agent_id = record.observed_agent_id
+        if agent_id:
+            mutations.extend(financial_mutations(
+                tenant_id=record.tenant_id, agent_id=agent_id, event_name=record.event_name,
+                provider=record.source.provider.value, source_event_id=record.observation_id,
+                action=record.action.name,
+                observed_at=record.observed_at,
+                rail=record.economics.rail if record.economics else None,
+                network=record.economics.network if record.economics else None,
+                server_name=record.mcp.server_name if record.mcp else None,
+                tool_name=record.mcp.tool_name if record.mcp else None,
+            ))
+
+    if mutations:
+        return mutations
     if record.event_name == "agent_mcp_connection_observed" and agent_id and obj_id:
         mutations.append(Vertex(
             vertex_type=VertexType.MCP_CONNECTION,

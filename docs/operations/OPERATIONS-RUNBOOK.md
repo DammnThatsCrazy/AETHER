@@ -57,12 +57,12 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:d9713185fcef22bde8832bda4798d1eeeae802d6f556d1429c4a27ea1a3141ac"
+  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
   "services/api/connectors/provider_runtime/": "sha256:abc296c96822a0e3a8a1c077520c861842858f444c284b464d638454be2b0926"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:2a49a255b2efa3344a709cf243e4b03f33873a44f0afaff748a23ba05aa81cc0"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
@@ -1234,3 +1234,15 @@ active storage legal hold) all fail closed. A sweep reports counters
 (`rows_scanned`, `deleted`, `already_absent`, `gate_blocked`, `not_due`,
 `held`, `refused_out_of_scope`, `blocked`) rather than what it attempted; rows
 that could not be deleted stay in a state that still surfaces them.
+
+## Financial MCP imports
+
+For **Explore → Pull from MCP**, first verify that the browser can reach the
+user's local bridge at `127.0.0.1:8765` with the exact app origin. Never
+collect the temporary token or raw exports for troubleshooting. A successful
+preview only confirms the read. Check API availability, write access,
+`AGENTIC_OBSERVABILITY_ENABLED`, `AGENTIC_MCP_OBSERVABILITY_ENABLED`,
+tenant vertices and human financial activity consent for failed submissions.
+For accepted receipts missing from the graph, check the agentic Bronze
+outbox, relay, Silver projection and active filters. Compare the latest
+sample time with the receipt. See the [integration guide](../product/public/developers/mcp-feeds.md).

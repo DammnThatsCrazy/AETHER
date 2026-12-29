@@ -14,7 +14,7 @@ from enum import Enum
 from typing import Any, Literal, Optional
 import uuid
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 
 def _utc_now() -> str:
@@ -55,12 +55,109 @@ def _new_id() -> str:
 
 
 class ObservationProvider(str, Enum):
-    ROBINHOOD = "robinhood"
+    """Named observation sources. Category describes the feed, never credential authority."""
+
+    display_name: str
+    category: str
+
+    def __new__(cls, value: str, display_name: str = "", category: str = ""):
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.display_name = display_name
+        member.category = category
+        return member
+
+    ROBINHOOD = "robinhood", "Robinhood", "exchange"
     AGENTMAIL = "agentmail"
-    X402 = "x402"
     MCP = "mcp"
     CUSTOM = "custom"
     UNKNOWN = "unknown"
+
+    PRIVY = "privy", "Privy", "wallet"
+    TURNKEY = "turnkey", "Turnkey", "wallet"
+    DYNAMIC = "dynamic", "Dynamic", "wallet"
+    MAGIC = "magic", "Magic", "wallet"
+    SAFE = "safe", "Safe", "wallet"
+    METAMASK = "metamask", "MetaMask", "wallet"
+    PHANTOM = "phantom", "Phantom", "wallet"
+    RABBY = "rabby", "Rabby", "wallet"
+    RAINBOW = "rainbow", "Rainbow", "wallet"
+    COINBASE_WALLET = "coinbase_wallet", "Coinbase Wallet", "wallet"
+    WALLETCONNECT = "walletconnect", "WalletConnect", "wallet"
+    FIREBLOCKS = "fireblocks", "Fireblocks", "wallet"
+    CROSSMINT = "crossmint", "Crossmint", "wallet"
+    ZERODEV = "zerodev", "ZeroDev", "wallet"
+    PIMLICO = "pimlico", "Pimlico", "wallet"
+    COINBASE_CDP = "coinbase_cdp", "Coinbase CDP", "wallet"
+
+    RAIL = "rail", "Rail", "payment"
+    BRIDGE = "bridge", "Bridge", "payment"
+    CIRCLE = "circle", "Circle", "payment"
+    MOONPAY = "moonpay", "MoonPay", "payment"
+    STRIPE_ONRAMP = "stripe_onramp", "Stripe Onramp", "payment"
+    COINBASE = "coinbase", "Coinbase", "payment"
+    TRANSAK = "transak", "Transak", "payment"
+    RAMP_NETWORK = "ramp_network", "Ramp Network", "payment"
+    BVNK = "bvnk", "BVNK", "payment"
+    ZEROHASH = "zerohash", "Zero Hash", "payment"
+    LIGHTSPARK = "lightspark", "Lightspark", "payment"
+    COINBASE_COMMERCE = "coinbase_commerce", "Coinbase Commerce", "payment"
+
+    HYPERLIQUID = "hyperliquid", "Hyperliquid", "perpetuals"
+    DYDX = "dydx", "dYdX", "perpetuals"
+    GMX = "gmx", "GMX", "perpetuals"
+    DRIFT = "drift", "Drift", "perpetuals"
+    JUPITER_PERPS = "jupiter_perps", "Jupiter Perps", "perpetuals"
+    AEVO = "aevo", "Aevo", "perpetuals"
+    LIGHTER = "lighter", "Lighter", "perpetuals"
+    PARADEX = "paradex", "Paradex", "perpetuals"
+    VERTEX = "vertex", "Vertex", "perpetuals"
+    ASTER = "aster", "Aster", "perpetuals"
+    EXTENDED = "extended", "Extended", "perpetuals"
+
+    ALPACA = "alpaca", "Alpaca", "exchange"
+    IBKR = "ibkr", "Interactive Brokers", "exchange"
+    SCHWAB = "schwab", "Charles Schwab", "exchange"
+    FIDELITY = "fidelity", "Fidelity", "exchange"
+    WEBULL = "webull", "Webull", "exchange"
+    ETRADE = "etrade", "E*TRADE", "exchange"
+    GEMINI = "gemini", "Gemini", "exchange"
+    BITSTAMP = "bitstamp", "Bitstamp", "exchange"
+    BITGET = "bitget", "Bitget", "exchange"
+    KUCOIN = "kucoin", "KuCoin", "exchange"
+    GATEIO = "gateio", "Gate.io", "exchange"
+    CRYPTO_COM = "crypto_com", "Crypto.com", "exchange"
+    COINGECKO = "coingecko", "CoinGecko", "exchange"
+    COINMARKETCAP = "coinmarketcap", "CoinMarketCap", "exchange"
+    DEFILLAMA = "defillama", "DefiLlama", "blockchain"
+    MEMPOOL = "mempool", "mempool.space", "blockchain"
+    ETORO = "etoro", "eToro", "exchange"
+    BINANCE = "binance", "Binance", "exchange"
+    OKX = "okx", "OKX", "exchange"
+    BYBIT = "bybit", "Bybit", "exchange"
+    KRAKEN = "kraken", "Kraken", "exchange"
+    DERIBIT = "deribit", "Deribit", "exchange"
+    COINBASE_EXCHANGE = "coinbase_exchange", "Coinbase Exchange", "exchange"
+    UNISWAP = "uniswap", "Uniswap", "exchange"
+    JUPITER = "jupiter", "Jupiter", "exchange"
+    COW_SWAP = "cow_swap", "CoW Swap", "exchange"
+    ONE_INCH = "one_inch", "1inch", "exchange"
+
+    ALCHEMY = "alchemy", "Alchemy", "blockchain"
+    HELIUS = "helius", "Helius", "blockchain"
+    QUICKNODE = "quicknode", "QuickNode", "blockchain"
+    INFURA = "infura", "Infura", "blockchain"
+    ANKR = "ankr", "Ankr", "blockchain"
+    MORALIS = "moralis", "Moralis", "blockchain"
+    ETHERSCAN = "etherscan", "Etherscan", "blockchain"
+    BLOCKSCOUT = "blockscout", "Blockscout", "blockchain"
+    THE_GRAPH = "the_graph", "The Graph", "blockchain"
+    DUNE = "dune", "Dune", "blockchain"
+
+    X402 = "x402", "x402", "x402"
+    COINBASE_X402 = "coinbase_x402", "Coinbase x402", "x402"
+    PAYAI = "payai", "PayAI", "x402"
+    THIRDWEB = "thirdweb", "thirdweb", "x402"
 
 
 class ActorType(str, Enum):
@@ -179,6 +276,11 @@ class ObservationEconomics(BaseModel):
     # Decimal-safe money: accepts str/int/Decimal, rejects binary float, and is
     # stored/serialized as a canonical decimal STRING (never a binary float).
     amount: Optional[str] = None
+    # Raw token units are not currency amounts and never enter amount-based risk checks.
+    amount_atomic: Optional[str] = Field(None, pattern=r"^[0-9]{1,78}$")
+    quantity: Optional[str] = None
+    price: Optional[str] = None
+    side: Optional[Literal["buy", "sell"]] = None
     currency: Optional[str] = None
     asset: Optional[str] = None
     network: Optional[str] = None
@@ -186,10 +288,13 @@ class ObservationEconomics(BaseModel):
     direction: Optional[str] = None
     is_execution_by_aether: Literal[False] = False
 
-    @field_validator("amount", mode="before")
+    @field_validator("amount", "price", "quantity", mode="before")
     @classmethod
-    def _coerce_amount(cls, value: Any) -> Optional[str]:
-        return decimal_str_from_provider(value, "economics.amount")
+    def _coerce_amount(cls, value: Any, info: ValidationInfo) -> Optional[str]:
+        amount = decimal_str_from_provider(value, f"economics.{info.field_name}")
+        if amount is not None and not Decimal(amount).is_finite():
+            raise ValueError(f"economics.{info.field_name} must be finite")
+        return amount
 
     @model_validator(mode="after")
     def _enforce_no_execution(self) -> "ObservationEconomics":
@@ -236,6 +341,12 @@ class AgenticObservationRecord(BaseModel):
     authorization: Optional[AuthorizationContext] = None
     verification: Optional[VerificationContext] = None
     privacy: Optional[PrivacyContext] = None
+
+    @property
+    def observed_agent_id(self) -> Optional[str]:
+        if self.agent and self.agent.agent_id:
+            return self.agent.agent_id
+        return self.actor.actor_id if self.actor.actor_type == ActorType.AGENT else None
 
     @classmethod
     def hash_payload(cls, raw: dict) -> str:

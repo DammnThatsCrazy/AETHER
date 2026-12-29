@@ -562,3 +562,15 @@ def test_semantic_to_semantic_payload_aether_subject_flag_on(monkeypatch) -> Non
     assert sem["actor_ref"] == "u-9"
     assert sem["occurred_at"] == "2026-09-05T00:00:00.000Z"
     assert sem["source_type"] == "commerce.order.created"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_mcp_feed_stamp_is_server_owned(enabled, monkeypatch):
+    monkeypatch.setattr(workers, "normalization_spine_enabled", lambda: enabled)
+    payload = _core_normalized()
+    payload["properties"]["mcpFeed"] = {"provider": "new-provider"}
+    payload["context"]["validated_mcp_feed"] = True
+    payload["source"] = "sdk"
+    assert "validated_mcp_feed" not in workers._bus_payload_to_sdk_envelope(payload)
+    payload["source"] = "agentic_observability"
+    assert workers._bus_payload_to_sdk_envelope(payload)["validated_mcp_feed"] is True

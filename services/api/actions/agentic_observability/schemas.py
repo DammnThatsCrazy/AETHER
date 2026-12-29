@@ -10,6 +10,14 @@ from actions.agentic_observability.models import (
 )
 
 
+class ObservedMCPNames(BaseModel):
+    """Only service and tool identifiers belong in an economic observation."""
+
+    server_name: Optional[str] = Field(None, pattern=r"^[a-zA-Z0-9_. -]{1,128}$")
+    tool_name: Optional[str] = Field(None, pattern=r"^[a-zA-Z0-9_.-]{1,128}$")
+    protocol_version: Optional[str] = Field(None, pattern=r"^[a-zA-Z0-9_.-]{1,32}$")
+
+
 class AgentEventRequest(BaseModel):
     schema_version: str = "1.0"
     event_name: str
@@ -20,6 +28,7 @@ class AgentEventRequest(BaseModel):
     agent: Optional[AgentRef] = None
     object: ObservationObject
     action: ObservationAction
+    mcp: Optional[ObservedMCPNames] = None
     economics: Optional[ObservationEconomics] = None
     risk: Optional[ObservationRisk] = None
     raw_payload: Optional[dict] = None

@@ -465,6 +465,10 @@ def _bus_payload_to_sdk_envelope(payload: dict) -> dict:
         envelope = _project_sdk_envelope(to_observation_view(payload))
     else:
         envelope = _legacy_sdk_envelope(payload)
+    # Only the server-owned ingress stamp may enable MCP feed projection.
+    # SDK context/properties can never opt a record into this path.
+    if payload.get("source") == "agentic_observability" and "mcpFeed" in envelope["properties"]:
+        envelope["validated_mcp_feed"] = True
 
     # ``validated_agent_deployment`` is attached by ingestion validation from
     # the tenant-scoped deployment registry. It is intentionally separate

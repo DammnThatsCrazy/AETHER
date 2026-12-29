@@ -1071,6 +1071,7 @@ class IngestReplayConfig:
 # for the Silver write path); ON additionally makes AetherEvent subject_id/
 # actor_id reachable as user_id/agent_id subjects. Emission convergence (every
 # publisher attaching an envelope) stays deferred to WS-B2/WS-B3.
+# The server-owned source check for MCP feeds applies in either mode.
 @dataclass(frozen=True)
 class NormalizationSpineConfig:
     enabled: bool = _env_bool("AETHER_NORMALIZATION_SPINE_ENABLED", False)

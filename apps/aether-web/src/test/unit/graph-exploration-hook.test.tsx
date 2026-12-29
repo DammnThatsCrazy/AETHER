@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExplorationClient } from '@aether/ui/exploration';
 import { GraphContextProvider } from '@aether/ui/exploration';
+import { economicGroup } from '@aether-app/features/graph/economic-overlay';
 import { api } from '@aether-app/lib/api/endpoints';
 import { useGraphData, useGraphZoom } from '@aether-app/features/graph/use-graph-data';
 
@@ -80,8 +81,12 @@ describe('canonical graph exploration hook', () => {
         nodes: [
           { id: 'human-1', kind: 'User', label: 'Human one', properties: {} },
           { id: 'agent-1', kind: 'Agent', label: 'Agent one', properties: {} },
+          { id: 'activity-1', kind: 'agentactivity', properties: {
+            kind: 'financial_activity', display_name: 'Bybit · Fill', economic_category: 'exchange', rail: 'perpetuals',
+          } },
         ],
         edges: [
+          { id: 'edge-2', type: 'AGENT_TRIGGERED_ACTIVITY', from_: 'agent-1', to: 'activity-1' },
           {
             id: 'edge-1',
             type: 'DELEGATES',
@@ -116,8 +121,11 @@ describe('canonical graph exploration hook', () => {
     const { result } = renderHook(() => useGraphData(), { wrapper });
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.nodes.map(node => node.id)).toEqual(['human-1', 'agent-1']);
+    expect(result.current.nodes.map(node => node.id)).toEqual(['human-1', 'agent-1', 'activity-1']);
+    expect(result.current.nodes[2]?.label).toBe('Bybit · Fill');
+    expect(economicGroup(result.current.nodes[2]!)?.label).toBe('Perpetuals');
     expect(result.current.edges).toEqual([
+      expect.objectContaining({ source: 'agent-1', target: 'activity-1', interactionClass: 'A2A' }),
       expect.objectContaining({
         id: 'edge-1',
         source: 'human-1',

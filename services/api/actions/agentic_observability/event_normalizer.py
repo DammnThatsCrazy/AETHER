@@ -34,7 +34,7 @@ def resolve_provider(raw: dict) -> str:
     )
     if not hint:
         return "unknown"
-    normalized = str(hint).strip().lower().replace("-", "_").replace(" ", "_")
+    normalized = str(hint.value if isinstance(hint, ObservationProvider) else hint).strip().lower().replace("-", "_").replace(" ", "_")
     if not normalized or normalized == "unknown":
         return "unknown"
     try:
@@ -130,6 +130,10 @@ def normalize(raw: dict, provider: str, tenant_id: str, event_name: str) -> Agen
             raise ValueError("execution_by_aether must be False")
         economics = ObservationEconomics(
             amount=econ.get("amount"),
+            amount_atomic=econ.get("amount_atomic"),
+            quantity=econ.get("quantity"),
+            price=econ.get("price"),
+            side=econ.get("side"),
             currency=econ.get("currency"),
             asset=econ.get("asset"),
             network=econ.get("network"),

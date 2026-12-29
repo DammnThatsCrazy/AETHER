@@ -458,6 +458,7 @@ export function ExploreNetworkView({
   onScope,
   onSelectObject,
   onOpenTrace,
+  onOpenMcp,
   onOpenAdvanced,
   highlightIds,
 }: {
@@ -466,6 +467,7 @@ export function ExploreNetworkView({
   readonly onScope: (id: string | null) => void;
   readonly onSelectObject: (node: GraphNode) => void;
   readonly onOpenTrace: (id: string | null, visual: 'globe' | 'flow') => void;
+  readonly onOpenMcp?: () => void;
   readonly onOpenAdvanced: () => void;
   /** Graph node ids to highlight (members of the pattern shown on the graph). */
   readonly highlightIds?: ReadonlySet<string> | undefined;
@@ -588,7 +590,8 @@ export function ExploreNetworkView({
             </span>
           )}
           <Segmented label="Perspective" items={PERSPECTIVES} value={perspective} onChange={setPerspective} />
-          <LinkButton className="ml-auto" onClick={onOpenAdvanced}>Advanced explorer →</LinkButton>
+          {onOpenMcp && <LinkButton className="ml-auto" onClick={onOpenMcp}>Pull from MCP</LinkButton>}
+          <LinkButton onClick={onOpenAdvanced}>Advanced explorer →</LinkButton>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Eyebrow className="mr-1">Hops</Eyebrow>

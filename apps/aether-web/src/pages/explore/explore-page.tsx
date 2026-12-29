@@ -60,6 +60,7 @@ export function ExplorePage() {
   const setView = useCallback((value: string | null, extra?: (next: URLSearchParams) => void) => update(next => {
     if (value) next.set('view', value);
     else next.delete('view');
+    next.delete('pull');
     if (value !== 'trace') next.delete('tv');
     extra?.(next);
   }), [update]);
@@ -147,6 +148,7 @@ function ExploreReadViews({ view, scopeId, params, setView, setScope, selectObje
             onScope={setScope}
             onSelectObject={selectObject}
             onOpenTrace={openTrace}
+            onOpenMcp={() => setView('advanced', next => next.set('pull', 'mcp'))}
             onOpenAdvanced={() => setView('advanced')}
             highlightIds={ids}
           />

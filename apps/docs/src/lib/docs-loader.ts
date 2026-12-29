@@ -34,7 +34,7 @@ type DocModule = {
 // These are fully MDX-safe files; use import.meta.glob for type safety.
 const contentModules = import.meta.glob<DocModule>('../content/**/*.{md,mdx}');
 
-// The public launch-pack corpus is authored under docs/public so it remains a
+// The public launch-pack corpus is authored under docs/product/public so it remains a
 // repository-level documentation source of truth. Render it through the same
 // MDX pipeline instead of leaving manifest entries as non-renderable stubs.
 const publicModules = import.meta.glob<DocModule>('../../../../docs/product/public/**/*.md');

@@ -629,3 +629,442 @@ def test_evaluate_risk_handles_decimal_string_amount_without_crash():
     assert "large_economic_amount_observed" in big.reason_codes
     small = evaluate_risk(_record("5"))
     assert "large_economic_amount_observed" not in small.reason_codes
+
+
+def test_crypto_sdk_through_route_relay_silver_and_tenant_graph(spine_on, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[4] / "packages/sdk/python"))
+    from aether_agentic import build_crypto_observation
+    from shared.graph.graph import Vertex, VertexType
+    from shared.graph.write_validator import GraphWriteValidator
+
+    envelope = build_crypto_observation(
+        tenant_id="tenant-a", agent_id="agent-1", provider="hyperliquid",
+        integration_id="account-1", provider_event_id="fill-1", kind="perpetual_fill",
+        network="eip155:999", mcp_server="markets", observed_at="2026-10-01T00:00:00Z",
+        record={"coin": "ETH", "side": "A", "sz": "0.000000001234", "px": "2500.123456789",
+                "secret": "must-not-survive"},
+    ).to_dict()
+    client = _client()
+    for expected in (1, 0):
+        response = client.post("/v1/observability/agent/events", json=envelope)
+        assert response.status_code == 201, response.text
+        assert response.json()["graph_mutations_queued"] == expected
+    (queued,) = _outbox().values()
+    assert "must-not-survive" not in str(queued)
+    event = _bus_payload_to_sdk_envelope(queued["payload"])
+    assert event["context"]["provider"] == "hyperliquid"
+
+    async def flow():
+        graph = get_graph_client()
+        await graph.connect()
+        await graph.add_vertex(Vertex(VertexType.AGENT, "agent-1", {"tenantId": "tenant-a"}))
+        outcome = await SilverDispatcher().project_with_outcome(event)
+        result = next(r for r in outcome.results if r.table == "silver_agent_execution_facts")
+        row = result.rows[0]
+        assert (row["side"], row["quantity"], row["symbol"]) == ("sell", "1.234E-9", "ETH")
+        assert row["payload"]["price"] == "2500.123456789"
+        await SilverGraphProjector().maybe_emit(result, event)
+        nodes = await graph.get_vertices_for_tenant("tenant-a", limit=10)
+        activity = next(n for n in nodes if n.vertex_type == VertexType.AGENT_ACTIVITY)
+        assert activity.properties["network"] == "hyperliquid"
+        assert activity.properties["rail"] == "perpetuals"
+        assert activity.properties["evidence_status"] == "source_reported"
+        assert "2500" not in str(activity.properties)
+        from types import SimpleNamespace
+        from graph.operational_intelligence.models import UniversalGraphQueryRequest
+        from graph.operational_intelligence.routes import universal_graph_query
+        from journeys.exploration.adapters.graph import GraphSurfaceAdapter
+
+        response = await universal_graph_query(
+            UniversalGraphQueryRequest(tenant_id="tenant-a"),
+            SimpleNamespace(state=SimpleNamespace(tenant=_Tenant())), graph, None,
+        )
+        view = GraphSurfaceAdapter()._reshape(response)
+        assert any(n["kind"] == "agentactivity" and n["label"] == "Hyperliquid · Fill"
+                   for n in view["nodes"])
+        assert any(e["to"] == activity.vertex_id and e["from_"] == "agent-1" for e in view["edges"])
+        assert await graph.get_vertices_for_tenant("tenant-b", limit=10) == []
+        edges = await graph.get_edges("agent-1", direction="out")
+        assert {e.edge_type for e in edges} == {"AGENT_TRIGGERED_ACTIVITY", "AGENT_CONNECTED_VIA_MCP"}
+        for edge in edges:
+            assert edge.properties["source_event_id"] == event["messageId"]
+            assert GraphWriteValidator().validate(edge, env="production").passed
+
+    _run(flow())
+
+
+def test_financial_provider_graph_is_bounded_and_preserves_mcp_semantics(spine_off, monkeypatch):
+    from actions.agentic_observability import routes
+    from actions.agentic_observability.foundation import GraphProjectionResult
+
+    writes = []
+
+    async def capture(mutations, **kwargs):
+        writes.append(mutations)
+        return GraphProjectionResult()
+
+    monkeypatch.setattr(routes, "_persist_mutations", capture)
+    client = _client()
+    for index, network in enumerate(["Base", "eip155:8453"]):
+        response = client.post("/v1/observability/agent/events", json=_agent_event(
+            source={"provider": "privy", "provider_event_id": str(index)},
+            object={"object_type": "wallet", "object_id": f"private-{index}"},
+            economics={"network": network, "rail": "wallet", "amount": "1.00000001"},
+            mcp={"server_name": "wallets", "tool_name": "listed", "server_url": "https://secret"},
+        ))
+        assert response.status_code == 201
+    first, second = writes
+    assert len(first) == 4  # No usage edge for a tool merely listed as context.
+    assert first[0].vertex_id == second[0].vertex_id
+    assert first[1].properties["idempotency_key"] == second[1].properties["idempotency_key"]
+    assert first[0].properties["network"] == "base"
+    assert "private-" not in str(writes) and "secret" not in str(writes)
+    response = client.post("/v1/observability/agent/events", json=_agent_event(
+        event_name="agent_tool_invocation_observed", source={"provider": "alchemy"},
+        mcp={"server_name": "evm", "tool_name": "get_balance"},
+    ))
+    assert response.status_code == 201
+    assert writes[-1][-1].edge_type == "AGENT_USED_TOOL_OBS"
+    assert writes[-1][-2].properties["tool_name"] == "get_balance"
+
+
+def test_financial_actor_and_deployment_boundaries(spine_on):
+    response = _client().post("/v1/observability/agent/events", json=_agent_event(
+        source={"provider": "rail"}, actor={"actor_type": "human", "actor_id": "person"},
+    ))
+    assert response.status_code == 201
+    (queued,) = _outbox().values()
+    assert "agentId" not in queued["payload"]["properties"]
+
+    async def flow():
+        graph = get_graph_client()
+        await graph.connect()
+        event = _bus_payload_to_sdk_envelope(queued["payload"])
+        event["validated_agent_deployment"] = {"deploymentId": "deployment", "agentId": "registry-agent"}
+        outcome = await SilverDispatcher().project_with_outcome(event)
+        for result in outcome.results:
+            await SilverGraphProjector().maybe_emit(result, event)
+        assert not await graph.get_edges("registry-agent", direction="out")
+        assert not await graph.get_edges("person", direction="out")
+
+    _run(flow())
+
+
+@pytest.mark.parametrize("economics", [{"price": 1.5}, {"quantity": "NaN"}, {"amount": "Infinity"},
+                                       {"amount_atomic": "1.5"}, {"is_execution_by_aether": True}])
+def test_financial_observation_rejects_invalid_economics(economics, spine_on):
+    response = _client().post("/v1/observability/agent/events", json=_agent_event(
+        source={"provider": "payai"}, economics=economics,
+    ))
+    assert response.status_code == 422
+    assert not _outbox()
+
+
+def test_crypto_source_contract_matches_shared_types_and_bounds_graph_values():
+    import re
+    from pathlib import Path
+
+    from actions.agentic_observability.models import ObservationProvider
+    from actions.agentic_observability.financial_graph import financial_mutations
+
+    contract = (Path(__file__).resolve().parents[4] / "packages/shared/agentic-observability.ts").read_text()
+    union = contract.split("export type AgenticObservationProvider =", 1)[1].split(";", 1)[0]
+    assert set(re.findall(r"'([^']+)'", union)) == {p.value for p in ObservationProvider}
+    for provider in ObservationProvider:
+        if not provider.category:
+            continue
+        args = dict(agent_id="agent", event_name="agent_activity_observed", provider=provider.value,
+                    source_event_id="event", observed_at="2026-10-01T00:00:00Z",
+                    network="private-network", rail="private-rail", action="private-action")
+        vertex, edge = financial_mutations(tenant_id="t1", **args)
+        other, _ = financial_mutations(tenant_id="t2", **args)
+        assert vertex.vertex_id != other.vertex_id
+        assert vertex.properties["provider"] == provider.value
+        assert "private-" not in str(vertex)
+        assert edge.to_vertex_id == vertex.vertex_id
+
+
+def test_nested_mcp_observation_respects_mcp_flag(spine_on, monkeypatch):
+    monkeypatch.setattr(settings.agentic_observability, "mcp_enabled", False)
+    response = _client().post("/v1/observability/agent/events", json=_agent_event(
+        source={"provider": "quicknode"}, mcp={"server_name": "chain"},
+    ))
+    assert response.status_code == 403
+    assert not _outbox()
+
+
+def _feed_item(**overrides):
+    return {
+        "tenant_id": "tenant-a", "provider": "unlisted-venue", "integration_id": "desk",
+        "server_name": "markets", "tool_name": "get_rates", "record_id": "1" * 64,
+        "observed_at": "2026-05-01T12:00:00Z", "activity": "funding", "category": "perpetuals",
+        "metrics": {"funding_rate": "-0.000123456789"}, **overrides,
+    }
+
+
+_FEED_PATH = "/v1/observability/mcp/observations"
+
+
+def test_mcp_recipe_pack_through_api_silver_and_graph(spine_off, monkeypatch):
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    sdk = Path(__file__).resolve().parents[4] / "packages/sdk/python"
+    monkeypatch.syspath_prepend(str(sdk))
+    from aether_agentic import MCPFeed, MCP_OBSERVATIONS_PATH
+    from graph.operational_intelligence.models import UniversalGraphQueryRequest
+    from graph.operational_intelligence.routes import universal_graph_query
+    from shared.graph.graph import Vertex, VertexType
+    from shared.graph.write_validator import GraphWriteValidator
+
+    assert MCP_OBSERVATIONS_PATH == _FEED_PATH
+    graph = get_graph_client()
+    subjects = {"agent": VertexType.AGENT, "human": VertexType.USER, "wallet": VertexType.WALLET,
+                "organization": VertexType.ORGANIZATION}
+
+    async def seed():
+        await graph.connect()
+        from governance.consent.authority import ConsentReceiptRepository
+        await ConsentReceiptRepository().record(
+            "receipt", "tenant-a", "financial_activity", "granted", subject_id="human-demo", mode="opt_in",
+        )
+        for kind, vertex_type in subjects.items():
+            await graph.add_vertex(Vertex(vertex_type, kind + "-demo", {"tenantId": "tenant-a"}))
+
+    _run(seed())
+    client = _client()
+    recipes = json.loads((sdk / "examples/mcp/feeds.json").read_text())
+    accounts = json.loads((sdk / "examples/mcp/accounts.json").read_text())
+    assert {"robinhood", "kraken", "coinbase"} <= accounts.keys()
+    for name, case in (recipes | accounts).items():
+        feed = MCPFeed(**case["feed"])
+        for item in feed.map_page(case["result"], tenant_id="tenant-a", subjects=case.get("subjects")):
+            if name in accounts:
+                assert item["public_sample"] is False
+                item.update(subject={"kind": "agent", "id": "agent-demo"},
+                            participants={"requester": {"kind": "human", "id": "human-demo"}})
+            for expected in (1, 0):
+                response = client.post(_FEED_PATH, json=item)
+                assert response.status_code == 201, response.text
+                assert response.json()["graph_mutations_queued"] == expected
+    assert len(_outbox()) == 13 + len(accounts)
+
+    async def project():
+        for queued in _outbox().values():
+            payload = queued["payload"]
+            assert "source-acct" not in str(payload)
+            event = _bus_payload_to_sdk_envelope(payload)
+            assert event["validated_mcp_feed"]
+            assert "validated_mcp_feed" not in _bus_payload_to_sdk_envelope(dict(payload, source="sdk"))
+            outcome = await SilverDispatcher().project_with_outcome(event)
+            result = next(r for r in outcome.results if r.table == "silver_agent_execution_facts")
+            row = result.rows[0]
+            assert row["agent_id"] is None and row["user_id"] is None
+            assert row["payload"]["mcpFeed"]["metrics"]
+            await SilverGraphProjector().maybe_emit(result, event)
+        response = await universal_graph_query(
+            UniversalGraphQueryRequest(tenant_id="tenant-a", limit=100),
+            SimpleNamespace(state=SimpleNamespace(tenant=_Tenant())), graph, None,
+        )
+        nodes = [n for n in response.nodes if n.kind == "resourceproviderobserved"]
+        assert len(nodes) == 13 + len(accounts)
+        quote = next(n for n in nodes if n.label == "coinmarketcap · quote · ETH")
+        assert "3200.000000001" in quote.properties["reported_sample"]
+        assert "1045000012" not in str(nodes)
+        assert "source-acct" not in str(nodes)
+        for kind in subjects:
+            edges = await graph.get_edges(kind + "-demo", direction="out")
+            assert edges
+            for edge in edges:
+                assert edge.edge_type == "ENRICHED_BY"
+                assert edge.to_vertex_id != quote.id
+                assert GraphWriteValidator().validate(edge, env="production").passed
+
+    _run(project())
+
+
+def test_mcp_feed_rejects_unverified_subject_and_invalid_data(spine_on, monkeypatch):
+    from shared.graph.graph import Vertex, VertexType
+    graph = get_graph_client()
+
+    async def seed():
+        await graph.connect()
+        await graph.add_vertex(Vertex(VertexType.USER, "foreign", {"tenantId": "tenant-b"}))
+        await graph.add_vertex(Vertex(VertexType.USER, "local", {"tenantId": "tenant-a"}))
+
+    _run(seed())
+    client = _client()
+    for fields in [
+        {"subject": {"kind": "human", "id": "foreign"}},
+        {"subject": {"kind": "agent", "id": "local"}},
+        {"subject": {"kind": "human", "id": "local"}, "public_sample": True},
+        {"subject": {"kind": "wallet", "id": "missing"}},
+        {"execution_by_aether": True}, {"raw_payload": {}}, {"metrics": {"private_key": "123"}},
+        {"metrics": {"price": 1.23}}, {"metrics": {"price": "NaN"}}, {"metrics": {}},
+        {"dimensions": {"account": "123"}}, {"observed_at": "2026-01-01"},
+    ]:
+        assert client.post(_FEED_PATH, json=_feed_item(**fields)).status_code == 422
+    denied = _feed_item(subject={"kind": "human", "id": "local"})
+    assert client.post(_FEED_PATH, json=denied).status_code == 403
+    assert client.post(_FEED_PATH, json=_feed_item(tenant_id="tenant-b")).status_code == 403
+    monkeypatch.setattr(settings.agentic_observability, "mcp_enabled", False)
+    assert client.post(_FEED_PATH, json=_feed_item()).status_code == 403
+    assert not _outbox()
+
+
+def test_mcp_feed_namespace_and_bounded_series(spine_on, monkeypatch):
+    from ingestion.ingestion import workers
+
+    client = _client()
+    for fields in [{}, {"record_id": "2" * 64}, {"provider": "second"}, {"integration_id": "other"}]:
+        response = client.post(_FEED_PATH, json=_feed_item(**fields))
+        assert response.status_code == 201, response.text
+    assert len(_outbox()) == 4
+    monkeypatch.setattr(workers, "normalization_spine_enabled", lambda: True)
+
+    async def project():
+        graph = get_graph_client()
+        await graph.connect()
+        for queued in _outbox().values():
+            event = _bus_payload_to_sdk_envelope(queued["payload"])
+            assert event["validated_mcp_feed"]
+            outcome = await SilverDispatcher().project_with_outcome(event)
+            for result in outcome.results:
+                await SilverGraphProjector().maybe_emit(result, event)
+        feeds = [v for v in await graph.get_vertices_for_tenant("tenant-a", limit=100)
+                 if v.properties.get("tool_name") == "get_rates"]
+        assert len(feeds) == 3
+        for series in feeds:
+            assert len(await graph.get_edges(series.vertex_id, edge_type="ENRICHED_BY")) == 1
+        assert all("reported_sample" not in v.properties for v in feeds)
+
+    _run(project())
+
+
+def test_reported_parties_and_prior_receipt_do_not_infer_delegation(spine_off, monkeypatch):
+    import json
+    from pathlib import Path
+
+    sdk = Path(__file__).resolve().parents[4] / "packages/sdk/python"
+    monkeypatch.syspath_prepend(str(sdk))
+    from aether_agentic import MCPFeed
+    from governance.consent.authority import ConsentReceiptRepository
+    from shared.graph.graph import Vertex, VertexType, Edge, EdgeType
+
+    cases = json.loads((sdk / "examples/mcp/relationship.json").read_text())
+    graph = get_graph_client()
+
+    async def seed():
+        await graph.connect()
+        for kind, vertex_id in [(VertexType.AGENT, "agent-17"), (VertexType.USER, "user-42"),
+                                (VertexType.WALLET, "wallet-8")]:
+            await graph.add_vertex(Vertex(kind, vertex_id, {"tenantId": "tenant-a"}))
+        for purpose in ("financial_activity", "agent"):
+            await ConsentReceiptRepository().record(
+                purpose, "tenant-a", purpose, "granted", subject_id="user-42", mode="opt_in",
+            )
+
+    _run(seed())
+    client = _client()
+
+    def submit(case, channel):
+        item, = MCPFeed(**case["feed"]).map_page(
+            case["result"], tenant_id="tenant-a", subjects=case["subjects"],
+            prior_ids=case.get("prior_ids"), channel=channel,
+        )
+        return client.post(_FEED_PATH, json=item)
+
+    assert submit(cases["outcome"], "webhook").status_code == 422
+    requested = submit(cases["request"], "sdk")
+    assert requested.status_code == 201, requested.text
+    cases["outcome"]["prior_ids"]["request-alias"] = requested.json()["observation_id"]
+    result = submit(cases["outcome"], "webhook")
+    assert result.status_code == 201, result.text
+    path = f'{_FEED_PATH}/{result.json()["observation_id"]}'
+    receipt = client.get(path)
+    assert receipt.status_code == 200 and "no-store" in receipt.headers["cache-control"]
+    evidence = receipt.json()
+    assert evidence["prior"]["stage"] == "requested"
+    assert evidence["prior"]["channel"] == "sdk"
+    assert evidence["channel"] == "webhook" and evidence["stage"] == "failed"
+    assert {r["role"] for r in evidence["participants"]} == {"requester", "operator", "wallet"}
+    assert evidence["delegation_context"][0]["status"] == "no_dated_match"
+    assert "private-attempt" not in str(_outbox()) and "request-alias" not in receipt.text
+
+    async def project():
+        for queued in _outbox().values():
+            event = _bus_payload_to_sdk_envelope(queued["payload"])
+            projected = await SilverDispatcher().project_with_outcome(event)
+            for projection in projected.results:
+                await SilverGraphProjector().maybe_emit(projection, event)
+        for vertex_id in ("user-42", "agent-17", "wallet-8"):
+            edges = await graph.get_edges(vertex_id)
+            assert len(edges) == 2 and {e.edge_type for e in edges} == {"ENRICHED_BY"}
+        nodes = await graph.get_vertices_for_tenant("tenant-a", limit=100)
+        assert "3000000" not in str([v for v in nodes if v.properties.get("report_id")])
+        assert not [v for v in nodes if v.vertex_type == VertexType.MCP_CONNECTION
+                    and v.properties.get("server_name") == "commerce-watch"]
+
+    _run(project())
+    for tenant, until, expected in [
+        ("tenant-b", "2026-07-01", "no_dated_match"),
+        ("tenant-a", "2026-05-15", "no_dated_match"),
+        ("tenant-a", "2026-07-01", "recorded"),
+    ]:
+        _run(graph.add_edge(Edge(EdgeType.DELEGATES, "user-42", "agent-17", {
+            "tenant_id": tenant, "consent_purpose": "agent", "valid_from": "2026-05-01T00:00:00Z",
+            "valid_to": until + "T00:00:00Z",
+        })))
+        assert client.get(path).json()["delegation_context"][0]["status"] == expected
+    monkeypatch.setattr(_Tenant, "tenant_id", "tenant-b")
+    assert client.get(path).status_code == 404
+    monkeypatch.setattr(_Tenant, "tenant_id", "tenant-a")
+    _run(ConsentReceiptRepository().record(
+        "revoke", "tenant-a", "financial_activity", "revoked", subject_id="user-42",
+    ))
+    assert client.get(path).status_code == 404
+
+
+def test_public_history_retains_latest_projection_and_validates_freshness(spine_off):
+    import json
+    from datetime import datetime, timezone
+    from actions.agentic_observability.mcp_feed import MCPFeedObservation
+
+    now = datetime(2026, 5, 1, 12, 1, tzinfo=timezone.utc)
+    assert MCPFeedObservation(**_feed_item(max_age_seconds=60)).freshness(now) == "within_window"
+    assert MCPFeedObservation(**_feed_item(max_age_seconds=59)).freshness(now) == "stale"
+    assert MCPFeedObservation(**_feed_item()).freshness(now) == "unknown"
+    assert MCPFeedObservation(**_feed_item(observed_at="2026-05-02T00:00:00Z")).freshness(now) == "future"
+    client = _client()
+    for index, year in enumerate(["2021", "2020"]):
+        item = _feed_item(provider="history", public_sample=True, metrics={"price": str(index)},
+                          record_id=str(index) * 64, observed_at=year + "-01-01T00:00:00Z")
+        assert client.post(_FEED_PATH, json=item).status_code == 201
+
+    async def project():
+        graph = get_graph_client()
+        await graph.connect()
+        for queued in _outbox().values():
+            event = _bus_payload_to_sdk_envelope(queued["payload"])
+            projected = await SilverDispatcher().project_with_outcome(event)
+            for projection in projected.results:
+                await SilverGraphProjector().maybe_emit(projection, event)
+        nodes = await graph.get_vertices_for_tenant("tenant-a", limit=100)
+        node, = [v for v in nodes if v.properties.get("provider_name") == "history"]
+        assert json.loads(node.properties["reported_sample"])["metrics"]["price"] == "0"
+
+    _run(project())
+
+
+def test_conflicting_replay_cannot_replace_existing_evidence(spine_off):
+    client = _client()
+    original = client.post(_FEED_PATH, json=_feed_item())
+    assert original.status_code == 201
+    replay = client.post(_FEED_PATH, json=_feed_item(metrics={"funding_rate": "1"}))
+    assert replay.status_code == 409
+    report = client.get(f'{_FEED_PATH}/{original.json()["observation_id"]}')
+    assert report.json()["metrics"] == _feed_item()["metrics"]
+    assert len(_outbox()) == 1

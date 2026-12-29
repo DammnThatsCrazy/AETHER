@@ -1,0 +1,131 @@
+{
+  "request": {
+    "feed": {
+      "server_name": "commerce-watch",
+      "category": "x402",
+      "rows": "/rows",
+      "id_paths": [
+        "/id",
+        "/status"
+      ],
+      "timestamp": "/at",
+      "dimensions": {
+        "rail": "x402",
+        "network": "eip155:8453",
+        "instrument": "USDC"
+      },
+      "max_age_seconds": 3600,
+      "provider": "agent-app",
+      "integration_id": "intent-v1",
+      "tool_name": "read_requests",
+      "activity": "request",
+      "role_paths": {
+        "requester": "/requested_by",
+        "operator": "/bot",
+        "wallet": "/account"
+      },
+      "stage_path": "/status",
+      "stages": {
+        "created": "requested"
+      },
+      "metrics": {}
+    },
+    "arguments": {},
+    "subjects": {
+      "desk": {
+        "kind": "human",
+        "id": "user-42"
+      },
+      "trader": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "custody": {
+        "kind": "wallet",
+        "id": "wallet-8"
+      }
+    },
+    "result": {
+      "rows": [
+        {
+          "id": "private-attempt-1",
+          "requested_by": "desk",
+          "bot": "trader",
+          "account": "custody",
+          "at": "2026-06-01T12:00:00Z",
+          "status": "created"
+        }
+      ]
+    }
+  },
+  "outcome": {
+    "feed": {
+      "server_name": "commerce-watch",
+      "category": "x402",
+      "rows": "/rows",
+      "id_paths": [
+        "/id",
+        "/status"
+      ],
+      "timestamp": "/at",
+      "dimensions": {
+        "rail": "x402",
+        "network": "eip155:8453",
+        "instrument": "USDC"
+      },
+      "max_age_seconds": 3600,
+      "provider": "payment-reader",
+      "integration_id": "outcome-v1",
+      "tool_name": "read_payment_status",
+      "activity": "payment_attempt",
+      "role_paths": {
+        "requester": "/requested_by",
+        "operator": "/bot",
+        "wallet": "/account"
+      },
+      "stage_path": "/status",
+      "stages": {
+        "declined": "failed",
+        "done": "settled"
+      },
+      "prior_path": "/request",
+      "metrics": {
+        "requested_atomic": "/requested",
+        "fee_atomic": "/fee"
+      }
+    },
+    "arguments": {},
+    "subjects": {
+      "desk": {
+        "kind": "human",
+        "id": "user-42"
+      },
+      "trader": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "custody": {
+        "kind": "wallet",
+        "id": "wallet-8"
+      }
+    },
+    "prior_ids": {
+      "request-alias": "00000000000000000000000000000000"
+    },
+    "result": {
+      "rows": [
+        {
+          "id": "private-attempt-1",
+          "requested_by": "desk",
+          "bot": "trader",
+          "account": "custody",
+          "at": "2026-06-01T12:00:03Z",
+          "request": "request-alias",
+          "status": "declined",
+          "requested": "3000000",
+          "fee": "0"
+        }
+      ]
+    }
+  }
+}

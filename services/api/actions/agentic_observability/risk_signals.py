@@ -29,7 +29,7 @@ def evaluate_risk(record: AgenticObservationRecord, recent_invocation_count: int
             risk_level = max_risk(risk_level, RiskLevel.MEDIUM)
 
     if record.event_name == "agent_mcp_connection_observed":
-        server = record.object.object_id or ""
+        server = (record.mcp.server_name if record.mcp else None) or record.object.object_id or ""
         if server and server not in _KNOWN_MCP_SERVERS:
             reason_codes.append("unknown_mcp_server")
             risk_level = max_risk(risk_level, RiskLevel.MEDIUM)

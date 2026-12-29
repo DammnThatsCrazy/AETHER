@@ -27,6 +27,15 @@ All first-party SDKs use one public ingestion path. Python's
 purpose checks and server-side surface metadata. Its receipt requests go to
 `/v1/consent/records` before event delivery.
 
+The [MCP feed reader](../../product/public/developers/mcp-feeds.md) uses a separate,
+authenticated observation route. It sends selected metrics and labels to
+the same durable outbox as agent observations. Both normalization modes
+derive `validated_mcp_feed` from the server-owned source stamp. A batch
+client cannot enable that projection through properties or context.
+A feed's channel label describes its upstream reader. It never authenticates
+the upstream system. A tenant receipt read uses a single Bronze key per
+report and allows at most one linked predecessor with shared participants.
+
 ## Endpoint
 
 ```

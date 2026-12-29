@@ -54,7 +54,7 @@ function mapNode(raw: unknown): GraphNode {
   const id = String(r.id ?? r.entity_id ?? '');
   return {
     id,
-    label: String(r.label ?? r.name ?? r.display_name ?? id),
+    label: String(r.label ?? r.name ?? r.display_name ?? props.display_name ?? props.server_name ?? props.tool_name ?? id),
     kind: String(r.type ?? r.kind ?? r.entity_type ?? 'unknown'),
     ...(typeof trustRaw === 'number' ? { trustScore: trustRaw } : {}),
     ...(typeof riskRaw === 'number' ? { riskScore: riskRaw } : {}),
@@ -108,7 +108,7 @@ function mapLinkEdge(raw: unknown, entityId: string, idx: number): GraphEdge | n
 
 function mapGraphEdge(raw: unknown, idx: number): GraphEdge | null {
   const r = asRecord(raw);
-  const fromId = String(r.from ?? r.from_vertex_id ?? '');
+  const fromId = String(r.from ?? r.from_ ?? r.from_vertex_id ?? '');
   const toId = String(r.to ?? r.to_vertex_id ?? '');
   if (!fromId || !toId) return null;
   const edgeType = String(r.edge_type ?? r.type ?? r.relation_type ?? '');
@@ -217,10 +217,14 @@ export function useGraphData(options?: { asOf?: string | null; tenantId?: string
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision(n => n + 1), []);
+  const lastRevision = useRef(0);
   const asOf = options?.asOf ?? null;
   useEffect(() => {
     let cancelled = false;
-    setIsLoading(true);
+    if (lastRevision.current === revision) setIsLoading(true);
+    lastRevision.current = revision;
     setStatus('loading');
     setError(null);
 
@@ -283,7 +287,7 @@ export function useGraphData(options?: { asOf?: string | null; tenantId?: string
       });
 
     return () => { cancelled = true; };
-  }, [asOf, client, graphContext, mountedContext]);
+  }, [asOf, client, graphContext, mountedContext, revision]);
 
   const nodes = useMemo(() => allNodes, [allNodes]);
 
@@ -302,7 +306,7 @@ export function useGraphData(options?: { asOf?: string | null; tenantId?: string
   }, [allNodes, allEdges]);
 
   return {
-    nodes, edges, clusters,
+    nodes, edges, clusters, refresh,
     isLoading, error, status, truth, completeness, applicability,
     activeLayer, setActiveLayer,
     overlay, setOverlay,

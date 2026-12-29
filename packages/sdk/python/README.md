@@ -37,3 +37,24 @@ with IngestionClient(endpoint, key, site_id=site, anonymous_id=device_id,
   is a final server decision. Missing confirmation raises `IngestionError` and
   leaves work in memory for retry. Timer errors are available in `last_error`.
   Use `flush()` to retry before exiting the process. A full queue raises `BufferError`.
+
+## Financial observations and MCP
+
+[Integration guide](../../../docs/product/public/developers/mcp-feeds.md) ·
+[Coverage and verification](examples/mcp/REPORT.md)
+
+Run from this directory. The first two commands use synthetic data. The
+third reads public sources. None submits observations.
+
+```bash
+PYTHONPATH=. python examples/mcp/run.py
+PYTHONPATH=. python examples/mcp/run.py --config examples/mcp/accounts.json
+PYTHONPATH=. python examples/mcp/run.py --public
+```
+
+For Explore → Pull from MCP, install `python -m pip install ".[mcp]"` in a
+Python 3.11+ virtual environment. Run `python examples/mcp/graph_server.py
+--origin http://localhost:5175` with the exact origin shown in Explore.
+Keep upstream credentials on the local machine. For custom ingestion use
+`MCPFeed.map_page` or `pull_mcp` with an authorized reader and explicit
+identity mappings. The base SDK has no MCP dependency.

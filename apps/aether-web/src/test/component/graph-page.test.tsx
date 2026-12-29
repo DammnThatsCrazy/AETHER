@@ -9,6 +9,8 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
       profile: vi.fn().mockResolvedValue({ tenant_id: 't1' }),
     },
     graphIntelligence: {
+      importFeed: vi.fn(),
+      feedEvidence: vi.fn(),
       paths: vi.fn().mockResolvedValue({
         data: {
           paths: [{
@@ -62,9 +64,24 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
   },
 }));
 
+const { activity, feed } = vi.hoisted(() => ({
+  feed: {
+    id: 'feed', kind: 'resourceproviderobserved', label: 'CMC · quote · ETH',
+    metadata: { kind: 'financial_activity', evidence_status: 'source_reported', economic_category: 'market',
+      provider_name: 'CMC', instrument: 'ETH', tool_name: 'get_quotes', report_id: 'sample-id',
+      reported_sample: JSON.stringify({ at: '2026-01-01T00:00:00Z', metrics: { market_cap: '1234.567891' } }) },
+  },
+  activity: {
+    id: 'activity', kind: 'agentactivity', label: 'Privy · Activity · base',
+    metadata: { kind: 'financial_activity', evidence_status: 'source_reported', economic_category: 'wallet',
+      provider_name: 'Privy', activity: 'Activity', network: 'base', rail: 'wallet' },
+  },
+}));
+
 vi.mock('@aether-app/features/graph/use-graph-data', () => ({
   useGraphData: () => ({
     nodes: [
+      activity, feed,
       { id: 'node-X', kind: 'human', label: 'Xander', trustScore: 0.9, riskScore: 0.1, metadata: {} },
       { id: 'node-Y', kind: 'agent', label: 'Ybot', trustScore: 0.7, riskScore: 0.2, metadata: {} },
       { id: 'listing-1', kind: 'AgentMarketplaceListing', label: 'Marketplace listing', metadata: { assertion: 'tenant_declared', source_namespace: 'xai.marketplace', listing_ref: 'listing-ref-1' } },
@@ -76,8 +93,9 @@ vi.mock('@aether-app/features/graph/use-graph-data', () => ({
     error: null,
     activeLayer: 'all',
     setActiveLayer: vi.fn(),
-    overlay: 'none',
+    overlay: 'economic',
     setOverlay: vi.fn(),
+    refresh: vi.fn(),
     getNeighbors: vi.fn().mockReturnValue([]),
   }),
 }));
@@ -85,6 +103,8 @@ vi.mock('@aether-app/features/graph/use-graph-data', () => ({
 vi.mock('@aether-app/components/graph/graph-canvas', () => ({
   GraphCanvas: ({ onSelectNode }: { onSelectNode: (n: unknown) => void }) => (
     <div data-testid="graph-canvas">
+      <button onClick={() => onSelectNode(feed)}>Select feed</button>
+      <button onClick={() => onSelectNode(activity)}>Select financial activity</button>
       <button onClick={() => onSelectNode({ id: 'node-X', kind: 'human', label: 'Xander', trustScore: 0.9, riskScore: 0.1, metadata: {} })}>
         Select node-X
       </button>
@@ -112,6 +132,46 @@ function renderWithRouter(initialEntries: string[] = ['/']) {
 }
 
 describe('GraphPage — path API integration', () => {
+  it('labels watcher samples with their reported time and preserves decimal strings', async () => {
+    renderWithRouter();
+    expect(await screen.findByText('Market data (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Select feed'));
+    expect(screen.getByText('Reported sample · 2026-01-01T00:00:00Z')).toBeInTheDocument();
+    expect(screen.getByText('market cap')).toBeInTheDocument();
+    expect(screen.getByText('1234.567891')).toBeInTheDocument();
+  });
+
+  it('shows the economic legend and separates financial observations from settlement', async () => {
+    renderWithRouter();
+    expect(await screen.findByText('Wallets (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Select financial activity'));
+    expect(screen.getByText('Source reported')).toBeInTheDocument();
+    expect(screen.getByText(/groups provider reports/)).toBeInTheDocument();
+    expect(screen.getAllByText('Privy').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('base').length).toBeGreaterThan(0);
+  });
+
+  it('only reads an individual feed report on demand and separates recorded delegation from scope', async () => {
+    const { api } = await import('@aether-app/lib/api/endpoints');
+    vi.mocked(api.graphIntelligence.feedEvidence).mockResolvedValueOnce({
+      provider: 'venue', activity: 'fill', channel: 'webhook', observed_at: '2026-05-12T00:00:00Z',
+      received_at: '2026-05-12T00:02:00Z', freshness: 'stale', max_age_seconds: 60,
+      metrics: { fee: '0.0079' }, dimensions: {}, stage: 'filled', approximate: false,
+      participants: [{ role: 'operator', kind: 'agent', id: 'bot' }, { role: 'requester', kind: 'human', id: 'owner' }],
+      delegation_context: [{ human: 'owner', agent: 'bot', status: 'recorded' }], prior: null,
+    });
+    renderWithRouter();
+    fireEvent.click(await screen.findByText('Select feed'));
+    expect(api.graphIntelligence.feedEvidence).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Inspect source report'));
+    expect(await screen.findByText('Stale')).toBeInTheDocument();
+    expect(screen.getByText('0.0079')).toBeInTheDocument();
+    expect(screen.getByText(/Action scope unchecked/)).toBeInTheDocument();
+    expect(screen.getByText('Linked report unavailable.')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Hide report'));
+    expect(screen.queryByText('0.0079')).not.toBeInTheDocument();
+  });
+
   it('renders graph canvas and page title', async () => {
     renderWithRouter();
     expect(await screen.findByText('Entity Graph')).toBeInTheDocument();
@@ -230,5 +290,69 @@ describe('GraphPage — path API integration', () => {
     expect(await screen.findByText('Entity Graph')).toBeInTheDocument();
     expect(screen.queryByTestId('attribution-graph-panel')).not.toBeInTheDocument();
     vi.unstubAllEnvs();
+  });
+});
+
+describe('MCP graph pull', () => {
+  function bridge(public_sample: boolean, extra = {}) {
+    const row = {
+      provider: 'robinhood', activity: 'order', server_name: 'account-reader', tool_name: 'read_orders',
+      integration_id: 'orders', record_id: 'a'.repeat(64), observed_at: '2026-06-01T12:00:00Z',
+      category: 'exchange', metrics: { size: '0.00000012345' }, channel: 'import', dimensions: {}, public_sample, ...extra,
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      expect(url).toBe('http://127.0.0.1:8765/mcp');
+      expect(init.credentials).toBe('omit');
+      const { method, id } = JSON.parse(init.body);
+      const replies: Record<string, unknown> = {
+        initialize: { protocolVersion: '2025-06-18', serverInfo: { name: 'aether-graph' } },
+        'tools/list': { tools: [
+          { name: 'aether_orders', annotations: { readOnlyHint: true, destructiveHint: false } },
+          { name: 'aether_trade', annotations: { readOnlyHint: true, destructiveHint: true } },
+        ] },
+        'tools/call': { structuredContent: { reports: [row] } },
+      };
+      return { ok: true, json: async () => ({ jsonrpc: '2.0', id, result: replies[method] }) };
+    }));
+  }
+
+  async function preview() {
+    renderWithRouter(['/explore?view=advanced&pull=mcp']);
+    fireEvent.change(await screen.findByLabelText('Bridge token'), { target: { value: 'bridge-' + 'x'.repeat(43) } });
+    fireEvent.click(screen.getByText('Connect bridge'));
+    fireEvent.click(await screen.findByText('Preview records'));
+    expect(screen.queryByText('aether_trade')).toBeNull();
+  }
+
+  it.each([false, true])('requires explicit confirmation and isolates public context (%s)', async isPublic => {
+    const { api } = await import('@aether-app/lib/api/endpoints');
+    const post = vi.mocked(api.graphIntelligence.importFeed).mockClear()
+      .mockResolvedValue({ observation_id: 'sample-id', graph_mutations_queued: 1 });
+    bridge(isPublic);
+    try {
+      await preview();
+      await screen.findByText(/0.00000012345/);
+      expect(post).not.toHaveBeenCalled();
+      if (!isPublic) {
+        expect(screen.getByText('Confirm import')).toBeDisabled();
+        fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'node-Y' } });
+        fireEvent.change(screen.getByLabelText('Participant'), { target: { value: 'node-X' } });
+      } else expect(screen.queryByLabelText('Subject')).toBeNull();
+      fireEvent.click(screen.getByText('Confirm import'));
+      await screen.findByText(/1 matching latest series/);
+      const body = post.mock.calls[0]![0];
+      expect(body.tenant_id).toBe('t1');
+      expect(body.subject).toEqual(isPublic ? undefined : { kind: 'agent', id: 'node-Y' });
+      expect(body.participants).toEqual(isPublic ? undefined : { requester: { kind: 'human', id: 'node-X' } });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('blocks identity supplied by a bridge', async () => {
+    bridge(false, { subject: { kind: 'human', id: 'unexpected' } });
+    try {
+      await preview();
+      await screen.findByText(/Read failed/);
+      expect(screen.queryByText('Confirm import')).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
   });
 });
