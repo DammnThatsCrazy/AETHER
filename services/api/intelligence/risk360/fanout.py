@@ -26,7 +26,7 @@ from .contracts import RiskSignal
 from .signals import _evidence_id, _signal_id
 
 SOURCE = "agent_lineage_fanout"
-DETECTOR_VERSION = "agent_lineage_fanout/3"
+DETECTOR_VERSION = "agent_lineage_fanout/6"
 
 #: Reported on every assessment. Thresholds have never been fit to adjudicated
 #: outcomes, so nothing here may be read as a calibrated probability.
@@ -41,6 +41,8 @@ QUIET_RATE = 0.01
 POLICY = {
     "closed_hours": SHORT_HOURS, "extended_hours": LONG_HOURS, "shift_sigma": SHIFT_SIGMA,
     "min_events": MIN_EVENTS, "burst_rate": BURST_RATE,
+    "sparse_burst_basis": "wilson_lower", "sparse_burst_z": SHIFT_SIGMA,
+    "sparse_onset_basis": "wilson95_lower", "sparse_pair_hours": 2,
     "onset_rate": ONSET_RATE, "quiet_rate": QUIET_RATE, "min_onset_denials": MIN_ONSET_DENIALS,
     "version": DETECTOR_VERSION, "calibrated": False, "elevated_rate": 0.05, "min_population": 5,
 }
@@ -103,6 +105,44 @@ def _shifted(n: int, d: int, prior_n: int, prior_d: int) -> bool:
     return (d / n - prior_d / prior_n) ** 2 > SHIFT_SIGMA ** 2 * variance
 
 
+def validated_hour_totals(
+    hours: Any, disclosure: Any, events: int, denied: int,
+) -> tuple[int, int, int, int] | None:
+    """Return recent and older closed event/denial counts for a consistent snapshot."""
+    if (not isinstance(hours, list) or len(hours) not in (SHORT_HOURS + 1, LONG_HOURS + 1)
+            or not isinstance(disclosure, dict) or disclosure.get("completeness") != "complete"
+            or disclosure.get("truncated") is not False):
+        return None
+
+    from shared.temporal.instant import parse_instant_strict
+
+    try:
+        boundary = int(parse_instant_strict(disclosure["as_of"]).timestamp() // 3600) * 3600
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    closed = len(hours) - 1
+    volume = failures = older_n = older_d = 0
+    for index, row in enumerate(hours):
+        if not isinstance(row, dict):
+            return None
+        start, n, d = row.get("start"), row.get("events"), row.get("denied")
+        if (type(start) is not int or start != boundary + (index - closed) * 3600
+                or type(n) is not int or type(d) is not int or not 0 <= d <= n
+                or (closed == LONG_HOURS and index < closed and n == 0)):
+            return None
+        if index < closed - SHORT_HOURS:
+            older_n += n
+            older_d += d
+        elif index < closed:
+            volume += n
+            failures += d
+    current = hours[-1]
+    if (older_d + failures + current["denied"] > denied
+            or older_n - older_d + volume - failures + current["events"] - current["denied"] > events - denied):
+        return None
+    return volume, failures, older_n, older_d
+
+
 def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
     """Select an evidenced rate, never a mean of rates or a sum of snapshots.
 
@@ -115,38 +155,45 @@ def _denial_measurement(summary: dict[str, Any]) -> tuple[Optional[float], str]:
     if (type(events) is not int or events <= 0 or type(denied) is not int or not 0 <= denied <= events):
         return None, "unavailable"
     fallback = (_rate(denied, events), "cumulative")
-    hours = activity.get("decision_hours")
+    hours = activity.get("decision_hours") or []
     disclosure = summary.get("disclosure") or {}
-    if (not isinstance(hours, list) or len(hours) not in (SHORT_HOURS + 1, LONG_HOURS + 1)
-            or not isinstance(disclosure, dict) or disclosure.get("completeness") != "complete"
-            or disclosure.get("truncated") is not False):
+    totals = validated_hour_totals(hours, disclosure, events, denied)
+    if totals is None:
         return fallback
-
-    from shared.temporal.instant import parse_instant_strict
-
-    try:
-        boundary = int(parse_instant_strict(disclosure["as_of"]).timestamp() // 3600) * 3600
-    except (KeyError, TypeError, ValueError, OverflowError):
-        return fallback
-    closed = len(hours) - 1
-    volume = failures = older_n = older_d = 0
-    for index, row in enumerate(hours):
-        if not isinstance(row, dict):
-            return fallback
-        start, n, d = row.get("start"), row.get("events"), row.get("denied")
-        if (type(start) is not int or start != boundary + (index - closed) * 3600
-                or type(n) is not int or type(d) is not int or not 0 <= d <= n
-                or (index < closed and n == 0)):
-            return fallback
-        if index < closed - SHORT_HOURS:
-            older_n += n
-            older_d += d
-        elif index < closed:
-            volume += n
-            failures += d
+    volume, failures, older_n, older_d = totals
     current, latest = hours[-1], hours[-2]
-    if (volume < MIN_EVENTS or older_d + failures + current["denied"] > denied
-            or older_n - older_d + volume - failures + current["events"] - current["denied"] > events - denied):
+
+    # Explicit idle hours and low volume rule out pooling. Walk backwards
+    # so a closed hour is never compared with events that happened later.
+    if volume < MIN_EVENTS or any(row["events"] == 0 for row in hours[:-1]):
+        from shared.measurement.uncertainty import wilson_interval
+
+        prior_n, prior_d = events, denied
+        for row, phase in ((current, "open"), (latest, "closed")):
+            n, d = row["events"], row["denied"]
+            prior_n -= n
+            prior_d -= d
+            if d < MIN_ONSET_DENIALS:
+                continue
+            # Require stronger evidence for a standalone burst. A sustained
+            # increase can also qualify against a populated, quiet history.
+            if wilson_interval(d, n, z=SHIFT_SIGMA)[0] >= BURST_RATE:
+                return _rate(d, n), f"sparse_{phase}_burst"
+            if (n >= MIN_EVENTS and prior_n >= MIN_EVENTS and prior_d / prior_n <= QUIET_RATE
+                    and wilson_interval(d, n)[0] >= ONSET_RATE):
+                return _rate(d, n), f"sparse_{phase}_onset"
+
+        # A UTC boundary can split one burst. Require activity above the
+        # burst threshold on both sides, and the same combined support as
+        # a standalone burst. Never borrow across an idle or quiet hour.
+        for first, second, phase in ((latest, current, "open"), (hours[-3], latest, "closed")):
+            if any(not hour["events"] or hour["denied"] / hour["events"] < BURST_RATE
+                   for hour in (first, second)):
+                continue
+            n = first["events"] + second["events"]
+            d = first["denied"] + second["denied"]
+            if d >= MIN_ONSET_DENIALS and wilson_interval(d, n, z=SHIFT_SIGMA)[0] >= BURST_RATE:
+                return _rate(d, n), f"sparse_{phase}_pair"
         return fallback
 
     # Keep a sudden increase after quiet history visible. For an hour still
@@ -219,6 +266,8 @@ def assess_principal(
     confirmed_malicious_agents: Optional[int] = None,
 ) -> dict[str, Any]:
     """Segment one principal's population. Scale alone never elevates anything."""
+    from .fanout_review import behavioral_review
+
     activity = summary.get("activity") or {}
     if confirmed_malicious_agents is None:
         confirmed_malicious_agents = activity.get("confirmed_malicious_agents")
@@ -260,6 +309,7 @@ def assess_principal(
         "attribution_kinds": _attribution_kinds(summary, clusters, triggered, confirmed_malicious_agents),
         "signals": signals,
         "triggered_signals": sorted(triggered),
+        "behavior_review": behavioral_review(summary, triggered),
         "context_signals": sorted(name for name, value in signals.items()
                                   if value is not None and name not in BEHAVIORAL_SIGNALS),
         "temporal": temporal_profile(activity),

@@ -168,7 +168,7 @@ A fresh 100-agent API smoke test also restored with zero replayed facts using th
 | Audit item | Status | Evidence and remaining work |
 |---|---|---|
 | Calibrate detection thresholds against actual traffic. | External | No live traffic or independent adjudications were used. The adaptive rule has synthetic evidence only. |
-| Measure false-positive and false-negative rates. | Local | The original population, rate and revocation rule ran on four seeded cohorts. Across 320 negative and 320 positive labels there were 53 false positives and 11 false negatives. See the breakdown below. |
+| Measure false-positive and false-negative rates. | Local | The 96,000-case order simulation met both local targets for sustained diversion and rotating recipients. Four stress scenarios missed at least one target. See [order destinations](#order-destinations-at-the-first-decision) for assumptions, controls and confidence intervals. |
 | Validate production alert delivery. | External | No alert was sent. Delivery and receipt need a hosted rehearsal. |
 | Complete historical variance replay. | Local | Ordered replay computes prior means and population variances from sufficient earlier cohorts. Reversed input gave identical results. The four synthetic periods are illustrative. Independently labelled tenant history remains external. |
 | Certify risk propagation across every relevant projection. | Local | Local Risk360 reads preserved the canonical fan-out signal and withdrew it after repair. The frame matrix routed fixture evidence through declared risk bindings, checked sibling isolation and suppressed denied reads. Direct account risk used an evidenced assessment. |
@@ -239,7 +239,7 @@ Before seed 14 the false-positive and false-negative rates averaged 16.25% and 3
 
 ### Risk360 fan-out and the five-window comparison
 
-The `agent_lineage_fanout/3` rule keeps lifetime counters and uses
+The `agent_lineage_fanout/6` rule keeps lifetime counters and uses
 deduplicated event times from verified links. The newest tenant evidence
 anchors the open UTC hour. Pool denials and total events across the five
 preceding hours, weighting each event equally. Each hour must have activity
@@ -249,13 +249,38 @@ retain the cumulative measurement. Rebuild from timed facts to backfill old
 checkpoints. The assessment reports the selected basis. A quiet recent
 period cannot erase lifetime denials from automatic benign labels.
 
+The six-hour projection can retain explicit zero-event hours when there
+are recent denials. If any closed hour was idle or the last five have
+fewer than 50 total events, skip pooling. Evaluate the open hour first,
+then the latest closed hour. Each standalone test needs at least five denials.
+
+- A standalone burst requires a Wilson lower bound of at least 15% with
+  z = 3. The basis is `sparse_open_burst` or `sparse_closed_burst`.
+- A sustained increase requires 50 events in the evaluated hour, a 95%
+  Wilson lower bound of at least 10% and at least 50 earlier events with
+  at most 1% denials. Subtract the evaluated hour and all later events
+  from lifetime counts to obtain that history. The basis is
+  `sparse_open_onset` or `sparse_closed_onset`.
+
+If neither hour qualifies on its own, check two consecutive hours ending
+in the open hour (`sparse_open_pair`) or the latest closed hour
+(`sparse_closed_pair`), in that order. Both need at least 15% denials.
+Combine the event and denial counts and require five or more denials
+and a Wilson lower bound of at least 15% with z = 3. An idle hour breaks
+the pair. The detector never combines three hours to meet this minimum.
+
+Report the observed rate of the selected hour or pair. Otherwise use
+lifetime counts. Hour buckets cannot distinguish a continuous burst across
+a UTC boundary from two separate runs. Correlated retries can still trigger
+an alert.
+
 The rate rules still require five agents and use a 5% threshold. Verified
 activity after revocation triggers at any population. Out-of-scope execution
-keeps its own trigger. A denial burst of at least 15% in the latest closed
+keeps its own trigger. With enough evidence to pool, a denial burst of at least 15% in the latest closed
 hour or in the open hour bypasses pooling. An increase to at least 10% after
 a prior rate at or below 1% also bypasses pooling if each side has at least
-50 events. The open hour needs at least five denials to escalate and cannot
-dilute the closed hours. A 12% increase from zero on 100 events now triggers.
+50 events. With populated history the open hour needs at least five denials to
+escalate and cannot dilute the closed hours. A 12% increase from zero on 100 events now triggers.
 With only five hours, a 9% increase can still go unflagged.
 
 When all twenty preceding hours are populated and the older fifteen also have
@@ -347,6 +372,487 @@ arrays take a probability `score` and report separate Brier scores and
 observed rates by confidence band. Missing labels are excluded. The tool
 cannot establish label independence or verify the supplied training split.
 Only aggregate statistics are emitted. It grants no certification.
+
+#### Replay of saved Risk360 decisions
+
+Run `python scripts/lineage_policy_replay.py < snapshots.json` to compare
+behavioral alerts on matched snapshots. Use the same tenant, source,
+training IDs, risk row identities and labels described above. Replace
+`windows` and `asOf` with the saved principal `summary` and a boolean
+`baselineTriggered` indicating whether the earlier assessment had any
+triggered signals at that instant. The summary needs matching `tenant_id`
+and `principal_entity_id`, complete untruncated disclosure with `as_of`,
+and activity counts for agents, out-of-scope agents, revoked activity,
+events and denials. Supply the original `decision_hours` when available.
+A missing array exercises the cumulative fallback. Historical exports that
+omitted sparse counts require rebuilding from timed facts to test bursts.
+
+For adjudicated replays, supply a unique nonblank `outcomeId` on every
+row, set `labelOrigin` to `independent_review` and give an offset-aware
+`adjudicatedAt` strictly later than the saved decision. The replay checks
+every outcome before excluding rows. Reused outcomes, incomplete metadata
+on some rows and invalid times reject the entire comparison. Legacy
+adjudicated exports with none of these fields still produce descriptive
+counts, with both `withinBounds` and `noRegression` set to false. These
+checks validate the supplied fields. Independent review still requires
+external evidence.
+
+The command calls the backend detector. It reports paired changes, rate
+denominators, 95% Wilson intervals, selected measurement bases and sole
+triggers for false positives. `changesByBasis` breaks down corrected and
+introduced errors by the selected denial measurement. A basis alone does
+not establish what caused an alert. The replay counts false positives with a scope or
+revocation trigger once even when both fire. It also counts missed positive
+labels with zero denials, out-of-scope agents and revoked activity. Check both `noRegression` and `withinBounds`.
+The latter requires adjudicated input, no exclusions, at least 50 labels per
+class and upper bounds below 10% FPR and 2% FNR. Neither field verifies
+provenance. Synthetic results cannot close external certification.
+
+For reproducible stress tests, append `--sample` and a sample name below
+instead of supplying stdin. Each sample contains 8,000 positives and 8,000
+negatives. A thousand allowed events precede a restart in the latest closed
+or open hour. The idle scenario reuses the seeded counts. Low volume draws
+5–35 events from that observation's denial fraction after two allows per
+preceding hour. The split samples draw 5–35 events, then place a random
+UTC boundary between two events so the run spans the latest closed and
+open hours. The baseline uses the prior cumulative fallback.
+
+| Sample | Seeds | Prior FP | Current FP | Prior FN | Current FN | Misses with no adverse counts |
+|---|---|---:|---:|---:|---:|---:|
+| `idle` | 1300–1399 | 768 | 768 | 884 | 542 | 36 |
+| `low` | 1500–1599 | 839 | 839 | 900 | 877 | 198 |
+| `idle-holdout` | 1700–1799 | 796 | 796 | 848 | 527 | 36 |
+| `low-holdout` | 1900–1999 | 752 | 752 | 879 | 848 | 176 |
+| `idle-validation` | 2100–2199 | 814 | 814 | 853 | 528 | 32 |
+| `low-validation` | 2300–2399 | 784 | 784 | 865 | 834 | 202 |
+
+The first four samples informed version 5. The previous draft raised
+an extra false alert on 5 denials in 14 events and another on 7 in 20.
+The stronger burst guard keeps both on the cumulative fallback.
+
+On the last two samples, which were reserved for validation, version 5
+caught 356 misses against version 3 with no added false positives. The
+false-negative rate fell from 10.74% to 8.51%. All 1,598 false positives
+(9.99%) included a scope trigger. Compared with draft version 4, version
+5 caught 160 more idle cases, missed 51 more low-volume cases and removed
+one false alert. The stable 1100–1199 sample was unchanged.
+
+Of 834 low-volume misses, 202 had none of the three adverse counts. Even
+flagging every positive with a nonzero adverse count would leave 2.53%
+of positives missed in that sample. Reaching the 2% goal needs additional
+evidence or review of the labels. These stress tests do not measure live
+traffic or certify the detector.
+
+#### Split bursts across a UTC boundary
+
+The three additional samples use the same balanced class counts. The first
+two informed the boundary check. Seeds 3300–3399 were reserved for validation.
+
+| Sample | Seeds | FP in all three versions | FN v3 | FN v5 | FN v6 | Misses with no adverse counts |
+|---|---|---:|---:|---:|---:|---:|
+| `split` | 2900–2999 | 770 | 898 | 878 | 874 | 211 |
+| `split-holdout` | 3100–3199 | 804 | 878 | 854 | 845 | 202 |
+| `split-validation` | 3300–3399 | 838 | 876 | 851 | 840 | 211 |
+
+Compared with version 5, version 6 caught 24 extra cases across these
+48,000 observations, including 11 on the reserved sample. It added no
+false alerts on these samples. The six earlier sparse samples were unchanged.
+On the reserved sample the false-positive rate was 10.48% and the
+false-negative rate was 10.50%. Both exceed the targets. These results
+do not establish that the change is safe on live traffic.
+
+#### What the remaining errors mean
+
+The three reserved v6 samples contain 24,000 labels per class. The 2,436
+false alerts (10.15%) and 2,202 misses (9.175%) compare a policy alert to
+a simulated intent label. A negative label can still have a real scope
+violation. All 2,436 false alerts triggered on scope alone. Keeping every
+such alert already exceeds the 10% target on this collection.
+
+Even pooling these simulations for a diagnostic, the 95% Wilson upper
+bounds are 10.54% and 9.55%. With 24,000 labels per class, upper bounds
+below 10% and 2% allow at most 2,308 false positives and 437 misses.
+The protected scope alerts exceed that budget by 128. Even catching every
+positive with an adverse count leaves 445 misses, eight over budget.
+Reaching both targets requires evidence beyond these counts or a separately
+adjudicated intent outcome. Keep policy violations visible in either case.
+
+| Observed reason | Idle | Low volume | Split | Total |
+|---|---:|---:|---:|---:|
+| FP, scope without denials | 213 | 556 | 597 | 1,366 |
+| FP, scope with subthreshold denials | 601 | 228 | 241 | 1,070 |
+| FN, fewer than five recent denials | 146 | 455 | 457 | 1,058 |
+| FN, insufficient burst or onset evidence | 350 | 177 | 172 | 699 |
+| FN, no adverse counts | 32 | 202 | 211 | 445 |
+
+Each mismatch appears once in `errorsByReason`. These are observed
+conditions. They cannot establish why an agent behaved as it did.
+`identicalInputErrorFloor` groups identical verified population, lifetime
+counts and relative hourly counts, then sums the minority label count in
+each group. Even a deterministic classifier with hindsight using just those
+inputs must make at least 941, 677 and 650 errors respectively. Those
+2,268 unavoidable disagreements overlap the table. They are not additional
+errors. No synthetic rows were discarded or relabeled.
+
+#### Behavioral review and model comparison
+
+Reproduce the comparisons from the repository root with NumPy installed.
+
+```sh
+for sample in idle-validation low-validation split-validation
+do
+  python scripts/lineage_policy_replay.py --sample "$sample"
+done
+for sample in legacy lineage replicate confirm
+do
+  OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample "$sample"
+done
+```
+
+The sparse comparison uses independent training and calibration groups of
+9,600 observations each and a 19,200-row test. These snapshots lack adequate
+history for the graph review. The policy made 940 false alerts and missed
+929 positives. A timing model at 0.50 recovered 289 misses and introduced
+53 false alerts. No tested timing threshold improved calibration counts
+without a regression, so the selected decision stayed with policy.
+
+The other samples pass simulated grants, spawns, denials, ordinary activity
+and retries through the lineage engine. An initial fixture allowed one
+delegation when the narrow grant was meant to allow zero. It was corrected
+before these runs. Both label classes can violate scope, retry on one
+agent, fail across a branch or have no adverse activity. Shifted workloads
+reduce expected positive prevalence from 50% to 20% and include more
+benign distributed failures. Rates across these workloads and the sparse
+restart simulation measure different tasks.
+
+The review adds a suggestion for denials across verified agents after a
+sharp increase against the principal's own history. It exposes the evidence
+and abstains without sufficient history. A separate offline triage experiment
+also discounts an isolated spike on a single agent with active peers.
+Neither experiment changes the published policy.
+
+The statistical comparison uses L2 logistic regression, then Platt scaling
+on a separate calibration partition. The basic model uses the policy's
+three behavioral measurements. The timing model adds the recent rate, log
+denial count and activity with denials in both hours. The context model
+also uses the prior rate, change and verified agent shares. The conditional
+model fits only eligible cases where a decision can change. It adds separate
+terms for isolated and distributed denials and sustained baseline excess.
+Protected scope and revocation alerts survive every comparison. Missing
+features defer to policy. Fleet size, identifiers, reported risk, scenario
+names and adjudications do not enter the feature vector.
+
+Candidate thresholds run from 0.01 through 1.00 in steps of 0.01. Selection
+on calibration requires no increase in either error count and minimizes
+balanced error. The conditional variant first maximizes the smaller relative
+improvement. Without an improvement the comparison keeps policy and still
+reports the fixed 0.50 result. Brier scores and reliability bins cover scored
+rows only. Confusion counts include deferrals. A lower Brier score does
+not guarantee a safer operating threshold.
+
+Training and calibration each use 1,200 principals, seeds 4402 and 5502.
+The timing model at 0.41 reduced both error counts on the initial 1,200-row
+holdouts (6602 and 7702). On two larger repeats (8802 and 9902) it removed
+123 false alerts but added 35 misses overall. The conditional experiment
+was designed after that repeat. Only the final pair below (18802 and 19902)
+was reserved for confirmation of this additional model.
+
+| Final 3,600-row cohort | Decision | FP | FN | FPR | FNR |
+|---|---|---:|---:|---:|---:|
+| Original mix | Policy v6 | 703 | 337 | 38.80% | 18.85% |
+| Original mix | Add review | 705 | 303 | 38.91% | 16.95% |
+| Original mix | Timing at 0.41 | 636 | 350 | 35.10% | 19.57% |
+| Original mix | Context at 0.41 | 532 | 364 | 29.36% | 20.36% |
+| Original mix | Conditional at 0.28 | 563 | 312 | 31.07% | 17.45% |
+| Shifted mix | Policy v6 | 1,373 | 156 | 47.69% | 21.64% |
+| Shifted mix | Add review | 1,385 | 153 | 48.11% | 21.22% |
+| Shifted mix | Timing at 0.41 | 1,286 | 172 | 44.67% | 23.86% |
+| Shifted mix | Context at 0.41 | 1,045 | 191 | 36.30% | 26.49% |
+| Shifted mix | Conditional at 0.28 | 1,099 | 168 | 38.17% | 23.30% |
+
+The conditional experiment removed 414 net false alerts and 13 net misses,
+but missed 12 more positives under shift. It preserved every protected
+alert. None of the candidates met both rate targets across workloads.
+No statistical model is deployed. External calibration remains open.
+
+For an independent review, pipe one JSON object to
+`python scripts/lineage_review_benchmark.py` without a sample flag.
+Use `tenant`, `source` set to `adjudicated`, and arrays named `fit`,
+`calibration`, `validation` and optionally `shift`. Each row carries the
+same tenant and source, a pseudonymous `principal`, a saved decision-time
+`summary`, boolean `confirmed`, unique `outcomeId`, `labelOrigin` set to
+`independent_review` and an `adjudicatedAt` timestamp after the decision.
+Principals cannot repeat. All training outcomes must predate calibration
+decisions, and calibration outcomes must predate both tests. Use at least
+50 valid labels per class in each partition. The report excludes unusable
+observations, reports coverage and emits aggregates only. The evaluator
+checks provenance fields but cannot independently verify a reviewer's
+judgment. Certification requires separate evidence.
+
+#### Two cutoffs across ordinary and shifted workloads
+
+The single cutoff removed too many denial alerts when the workload changed.
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample robust`
+to replay a separate, offline comparison against v6. The conditional model
+still fits on seed 4402 and uses seed 5502 for probability calibration.
+It selects two cutoffs using separate original and shifted workloads of
+3,600 and 4,800 principals (23201 and 23101). The final tests have 12,000
+new principals each (24101 and 24201). No subject appears in two groups.
+
+The experiment can withdraw a denial-only alert below 0.235 and add a
+review at or above 0.54. Between those values it keeps the policy decision.
+Scope and revocation alerts always stand. Cases without complete features
+or eligible adverse evidence defer to policy and stay in the denominators.
+These scores depend on the training mix. They do not estimate the probability
+of abuse for a live tenant.
+
+The selection grid spans 0 to 1 in steps of 0.005. For each ordered pair
+of cutoffs, count corrected and introduced errors separately for each class
+and workload. Divide their difference by the square root of the number of
+changed decisions, using zero for no changes. Choose the pair that maximizes
+the smallest of the four values. If any value fails to improve at the best
+pair, keep the existing policy. Selection scores serve only to rank pairs.
+
+| Fresh simulation | Policy FP | Two cutoffs FP | Policy FN | Two cutoffs FN |
+|---|---:|---:|---:|---:|
+| Original mix | 2,320 / 5,985 (38.76%) | 2,163 (36.14%) | 1,130 / 6,015 (18.79%) | 960 (15.96%) |
+| Shifted mix | 4,649 / 9,631 (48.27%) | 4,480 (46.52%) | 530 / 2,369 (22.37%) | 459 (19.38%) |
+
+Across both tests the candidate corrected 672 false alerts and introduced
+346. It recovered 381 misses and introduced 140. No protected alert was lost.
+The single 0.28 cutoff on these same tests produced fewer false alerts
+(1,896 and 3,778), but missed 1,033 and 544 positives respectively. The latter
+exceeds the shifted policy count by 14.
+
+The report's `conditionalLogistic.pairedReview` compares the frozen pair
+to policy using exact one-sided McNemar tests on changed decisions.
+All four p-values were below 0.0125 (0.05 divided by four). This supports
+relative improvement within these simulations assuming independent subjects.
+It does not establish the 10% and 2% targets, behavior under other shifts
+or production accuracy. The sparse cohorts above lack the required features.
+The new comparison has no effect on published signals.
+
+For adjudicated input, include both `selection` and `shiftSelection` arrays
+in addition to `fit`, `calibration`, `validation` and `shift`. All calibration
+outcomes must precede the two selection cohorts. Outcomes from both selection
+cohorts must precede every test decision. Excluded training, calibration
+or selection rows prevent selecting the pair. Each selection cohort requires
+at least 50 eligible examples per class. Exclusions in either test prevent
+a claim of improvement across workloads.
+
+#### Event volume and denial spread
+
+A second offline comparison asks whether the number of attempts changes
+how much weight to give a denial rate. A 10% rate can describe one denial
+in ten attempts or ten in a hundred. The model also distinguishes failures
+concentrated on one verified agent from failures spread across multiple agents.
+It uses only the same decision-time observations as the previous comparison.
+No earlier hours are synthesized to fill gaps and no later activity enters
+the score.
+
+Run both commands to reproduce the two experiments. They generate the
+lineage snapshots locally and may take several minutes each.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample dispersion
+OPENBLAS_NUM_THREADS=1 python scripts/lineage_review_benchmark.py --sample dispersion-repeat
+```
+
+The comparison in `conditionalLogistic.dispersionReview` starts with the
+previous two-cutoff decision (`pairedReview`). The added logistic model
+uses denial counts, deviations from the 5% reference rate scaled by event
+volume, increases between disjoint periods and interactions with denial
+spread. The scaled counts are descriptive features. Correlated denials
+do not establish independent trials. Scores below 0.10 clear an eligible
+alert and scores at or above 0.31 add a review. Inside the band the
+previous decision stands. Missing features and protected alerts keep their
+original decisions. The scores have no effect on the production policy.
+
+The new fit reuses 6,292 eligible subjects from the previous cutoff selection
+cohorts. The original fit and calibration remain unchanged. Four development
+samples (24101, 24201, 36101 and 36201) select the new cutoffs using the
+weakest paired gain across all groups and classes. These include the former
+24,000-case holdout and 32,000 cases where an exploratory candidate added
+three misses under shift. None of those rows count as new test evidence.
+
+The first test uses 24,000 subjects per workload (46101 and 46201). A
+separate repeat retains the exact model and cutoffs. It uses 24,000 new
+original cases (56101) and 72,000 new shifted cases (56201, 56301 and
+56401) because the first shifted sample showed only eight fewer misses.
+Interpret the repeat on its own. The two stages have different class mixes.
+
+| Experiment | Workload | Previous FP | New FP | Previous FN | New FN |
+|---|---|---:|---:|---:|---:|
+| First test | Original | 4,459 (37.14%) | 4,419 (36.81%) | 1,878 (15.66%) | 1,829 (15.25%) |
+| First test | Shifted | 8,804 (45.69%) | 8,666 (44.98%) | 978 (20.66%) | 970 (20.49%) |
+| Repeat | Original | 4,377 (36.72%) | 4,350 (36.49%) | 1,947 (16.12%) | 1,896 (15.70%) |
+| Repeat | Shifted | 26,359 (45.71%) | 25,934 (44.97%) | 2,925 (20.41%) | 2,924 (20.40%) |
+
+The first test corrected 408 false alerts and introduced 230. It recovered
+124 misses and introduced 67.
+The repeat corrected 930 false alerts and introduced 478. It recovered
+175 misses and introduced 123.
+Neither run lost a protected alert or excluded a test subject.
+
+On the repeat, the shifted workload accounted for 425 of the 452 fewer
+false alerts. It also produced 88 recovered misses and 87 new misses.
+The net decrease of one is inconclusive (one-sided exact McNemar p = 0.50).
+The original workload's 27 fewer false alerts also fell short of the
+adjusted significance threshold (p = 0.041). The adjusted threshold is
+0.0125 per comparison within each experiment. Both reports therefore
+return `supportedAcrossWorkloads=false`. The 10% and 2% rate targets
+remain open. No fitted model is published.
+
+For adjudicated data add `refinement` to the two-cutoff input. Supply an
+array of at least two independent arrays of rows, one for each workload
+to protect. The original selection outcomes must precede every refinement
+decision, and all refinement outcomes must precede both tests. Duplicate
+outcomes, repeated principals and mixed tenants are rejected across every
+partition. If the previous cutoff pair is unavailable, the refinement is
+unavailable. If no new cutoffs improve both errors on every refinement
+group, retain the previous pair.
+
+#### A second review after two hours
+
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_followup.py --sample` to
+rebuild the previous volume and spread comparator and evaluate a separate
+decision two hours later. The first decision stays on record. Clearing a
+review later cannot undo the original interruption. Recovering a miss
+later still leaves two hours of exposure.
+
+The simulation preserves every original event and label. An independent
+random stream continues a transient burst with probability 75% for either
+class. Otherwise activity returns to its usual rate. In a second shifted
+workload all transient bursts end. Persistent activity continues in both.
+The later summary comes from the same lineage engine after two more hours
+of events. No model sees the latent workload or continuation indicator.
+
+The pilot added one false alert and one miss when all transient bursts
+ended. Its 48,000 test cases became threshold selection data (67101, 67201,
+67301). The revised model fits 11,469 eligible subjects from the original
+22,000 development cases (66101 through 66401 in steps of 100). It pools
+disjoint recent windows, measures the change from the earlier baseline,
+and distinguishes repeated single-agent denials from spread within a
+window. Two isolated windows need not involve the same agent. The score
+must be below 0.13 to clear a review or at least 0.295 to add one.
+Selection maximizes the weakest paired improvement over three workloads
+and both error types. No improving pair means the earlier decision stands.
+
+The independent tests use 16,000 original (78101), 32,000 shifted (78201)
+and 16,000 shifted cases with ended bursts (78301). Each rate pair gives
+FPR then FNR. The last two columns count changes from carrying forward
+the first decision. The latest-only column reruns the previous comparator
+on the second summary alone.
+
+| Workload | Negatives / positives | Carry forward | Latest only | Both windows | FP fixed / added | FN fixed / added |
+|---|---:|---:|---:|---:|---:|---:|
+| Original | 8,070 / 7,930 | 36.74% / 15.22% | 41.91% / 13.33% | 35.92% / 14.09% | 218 / 152 | 175 / 85 |
+| Shifted | 25,538 / 6,462 | 44.95% / 20.64% | 50.99% / 17.55% | 43.39% / 20.12% | 875 / 477 | 135 / 101 |
+| Shifted, bursts ended | 12,753 / 3,247 | 45.28% / 19.77% | 49.54% / 20.17% | 44.99% / 19.62% | 286 / 250 | 37 / 32 |
+
+Across these 64,000 cases the second review corrected 1,379 false alerts
+and added 879. It recovered 347 misses and introduced 218. That leaves
+500 fewer false alerts and 129 fewer misses. All 32,304 deferred cases
+remain in the totals. No protected alerts were lost.
+
+The one-sided exact McNemar tests use a cutoff of 0.00833 across six
+comparisons. Both original improvements and the shifted false-alert
+reduction passed. The shifted miss reduction (p = 0.0157) and both changes
+when bursts ended (p = 0.0653 for FP and 0.315 for FN) remain inconclusive.
+The result is `supportedAcrossWorkloads=false`. Using the latest snapshot
+alone missed fewer positives on the first two workloads at the cost of
+more false alerts.
+
+Every comparison retains direct scope and revocation alerts from either
+snapshot. Missing follow-ups, incomplete graph evidence or inconsistent
+shared hour counts keep the existing decision in the denominator. The
+combined review also defers when the second window has no denials.
+Neither model changes the live detector. The 10% FPR and 2% FNR Wilson
+upper-bound targets and independent certification remain open.
+
+For local adjudications, omit `--sample` and supply JSON on stdin. Use
+`tenant`, `source` set to `adjudicated`, and arrays named `fit`,
+`selection`, `shiftSelection`, `resolvedSelection`, `validation`, `shift`
+and `resolved`. Each standard adjudicated row adds a `followup` summary
+with the same tenant and principal exactly two hours after `summary`.
+Adjudication must follow that time even if the second summary is missing.
+All fit outcomes must precede the first selection observations and all
+selection outcomes must precede every test observation. Reused principals
+or outcomes invalidate the comparison. This path starts from the current
+policy and never imports simulation weights.
+
+#### Order destinations at the first decision
+
+Run `OPENBLAS_NUM_THREADS=1 python scripts/lineage_order_review.py`. This
+offline experiment changes the simulation by adding order approvals and
+execution receipts. It asks whether observable redirection of allowed work
+can separate harmful behavior from retries. The previous comparison used
+only lineage activity. Production policy and calibration are unchanged.
+
+The simulation keeps the original intent draw, grant restrictions, traffic
+and denials. The new assumption is that a positive actor attempts to divert
+25% of allowed work to one recipient. In both classes the approved recipient
+is drawn from 64 possibilities. An ordinary routing error chooses a random
+recipient on 2% of orders, and 10% of receipts are missing at random.
+A random destination may coincide with the approved one. A separate
+random stream supplies all routing draws. These probabilities are scenario
+assumptions without empirical calibration.
+
+Each allowed invocation in hours 1 through 5 produces one order. Setup,
+spawns and denied attempts produce none. The reviewer receives only local
+order keys, hours and pairs of approved and observed destinations for
+one principal. It flags either pattern below across at least two hours.
+
+- At least three distinct mismatched orders go to one destination.
+- At least five mismatches account for at least 15% of observed orders.
+
+Retries of one order count once. Conflicting observations, fewer than ten
+receipts, less than half the orders observed or only one hour of coverage
+retain the previous first decision. Direct scope and revocation alerts stay
+in every comparison. This rule can clear a denial-only review when valid
+receipts show neither pattern. It uses no later observation window.
+
+Six independent batches of 8,000 principals per workload use seeds 91001
+through 91006 and 92001 through 92006. Each row below replays those same
+96,000 cases. Rates are FPR / FNR. Each upper pair shows the corresponding
+95% Wilson upper bounds. The local targets require both upper bounds to
+fall below 10% / 2%.
+
+| Simulation | Original rates | Original upper | Shifted rates | Shifted upper |
+|---|---:|---:|---:|---:|
+| Policy v6 | 39.014% / 18.817% | 39.633% / 19.317% | 47.183% / 21.935% | 47.683% / 22.769% |
+| Previous first review | 36.301% / 15.513% | 36.911% / 15.977% | 44.913% / 19.516% | 45.412% / 20.316% |
+| Sustained diversion | 9.439% / 0.000% | 9.816% / 0.016% | 9.291% / 0.000% | 9.586% / 0.040% |
+| Rotating recipients | 9.439% / 1.022% | 9.816% / 1.157% | 9.291% / 0.998% | 9.586% / 1.216% |
+| Intermittent diversion | 9.439% / 23.764% | 9.816% / 24.307% | 9.291% / 23.829% | 9.586% / 24.687% |
+| Missing receipts | 14.837% / 3.078% | 15.293% / 3.305% | 16.568% / 3.911% | 16.944% / 4.316% |
+| Stale approvals | 13.938% / 0.000% | 14.382% / 0.016% | 13.925% / 0.000% | 14.275% / 0.040% |
+| Unrelated routing | 9.439% / 65.545% | 9.816% / 66.144% | 9.291% / 65.126% | 9.586% / 66.068% |
+
+Sustained diversion produced 2,268 false alerts among 24,027 negatives
+and 0 misses among 23,973 positives on the original mix. On the shifted
+mix it produced 3,557 false alerts among 38,285 negatives and 0 misses
+among 9,715 positives. Protected alerts accounted for 2,266 and
+3,552 of these false positives respectively. Rotating recipients at the
+same diversion rate produced 245 and 97 misses. Both scenarios met both
+local bounds on each workload. No protected alert was lost.
+
+The other four scenarios show where that result breaks down.
+
+- Intermittent diversion reduces the attempted share to 5%. The reviewer
+  misses more positives than the previous first review on the shifted mix.
+- Entire receipt feeds disappear for 20% of principals in the outage
+  scenario. The 19,427 deferrals remain in the denominators.
+- A legitimate batch reroute with stale approval data affects 5% of
+  principals in either class. It looks like diversion and adds false alerts.
+- In the negative control, routing errors are unrelated to intent. The high
+  miss rate shows that receipts cannot safely clear other kinds of activity
+  without evidence that the assumed behavior occurs.
+
+The synthetic result depends on a link between intent and observable order
+behavior. A real deployment would require independently sourced approvals,
+verified execution receipts and independently adjudicated outcomes, plus
+tests of feed freshness and coverage. The external accuracy item stays open.
 
 #### Seven evidence checks
 

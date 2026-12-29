@@ -1421,8 +1421,12 @@ class LineageEngine:
         anchor = int(as_of // 3600) if as_of is not None else None
         hourly = [[0, 0] for _ in range(DECISION_HISTORY_HOURS + 1)]
         timed = anchor is not None
+        # Neutral evidence for the latest closed and open hour. Count an
+        # agent once even if it had denials on both sides of the boundary.
+        recent_active = affected = repeated = outside = 0
+        siblings: Counter[str] = Counter()
         events = denied = ephemeral = instance_total = run_total = revoked_active = high_risk = terminated = 0
-        for node in nodes:
+        for node, row in zip(nodes, rows, strict=True):
             wallets |= node.wallets
             transactions |= node.transactions
             providers |= node.providers
@@ -1435,11 +1439,25 @@ class LineageEngine:
             if node.events and node.decision_hours is None:
                 timed = False
             if timed and anchor is not None:
+                recent_events = recent_denials = 0
                 for hour, volume, failures in node.recent_hours():
                     offset = DECISION_HISTORY_HOURS + hour - anchor
                     if 0 <= offset < len(hourly):
                         hourly[offset][0] += volume
                         hourly[offset][1] += failures
+                        if offset >= len(hourly) - 2:
+                            recent_events += volume
+                            recent_denials += failures
+                recent_active += recent_events > 0
+                if recent_denials:
+                    affected += 1
+                    repeated += recent_denials > 1
+                    outside += row["authority_resolution_status"] == "out_of_scope"
+                    # A reported parent alone cannot establish a shared
+                    # delegation. Require an inherited proof-class link.
+                    parent = row["parent_agent_id"]
+                    if parent and row["direct_or_indirect"] == "indirect" and row["lineage_status"] == "complete":
+                        siblings[parent] += 1
             instance_total += len(node.instances)
             run_total += len(node.runs)
             high_risk += node.risk_count
@@ -1478,15 +1496,25 @@ class LineageEngine:
         # Keep the existing six-bucket payload for shorter or gapped histories.
         if not all(row[0] for row in hourly[:-1]):
             hourly = hourly[-6:]
+        # Preserve recent denials across idle hours without expanding every
+        # idle principal's summary. Only Risk360 decides what counts as a burst.
+        include_hours = all(row[0] for row in hourly[:-1]) or any(row[1] for row in hourly[-2:])
         ordered_buckets = sorted(timeline.items())[-1440:]
         return {
             "agent_count": len(nodes),
             "event_count": events,
             "denied_event_count": denied,
+            "recent_denial_context": {
+                "active_agents": recent_active,
+                "denied_agents": affected,
+                "repeat_agents": repeated,
+                "out_of_scope_denied_agents": outside,
+                "largest_denied_sibling_group": max(siblings.values(), default=0),
+            } if timed and include_hours else None,
             "decision_hours": [
                 {"start": (anchor + index - len(hourly) + 1) * 3600, "events": volume, "denied": failures}
                 for index, (volume, failures) in enumerate(hourly)
-            ] if timed and anchor is not None and all(row[0] for row in hourly[:-1]) else None,
+            ] if timed and anchor is not None and include_hours else None,
             "high_risk_event_count": high_risk,
             "ephemeral_agents": ephemeral,
             "terminated_agents": terminated,
