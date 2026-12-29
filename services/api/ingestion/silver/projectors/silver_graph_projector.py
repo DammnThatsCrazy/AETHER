@@ -66,6 +66,15 @@ def _tenant_scoped_graph_id(kind: str, tenant_id: str, *refs: str) -> str:
     return f"{kind}_{digest}"
 
 
+def feed_series_id(tenant_id: str, feed: MCPFeedObservation) -> str:
+    return _tenant_scoped_graph_id(
+        "feed", tenant_id, feed.provider, feed.integration_id, feed.server_name,
+        feed.tool_name, feed.category, feed.activity, json.dumps(feed.dimensions, sort_keys=True),
+        "public" if feed.public_sample else "private",
+        *([feed.channel] if feed.channel != "mcp" else []),
+    )
+
+
 async def _emit(edge: Edge, *, subject_id: str = "") -> None:
     """Route a Silver-sourced edge through the canonical mutation gateway.
 
@@ -494,12 +503,7 @@ class SilverGraphProjector:
                 return
         # One series per configured source and set of dimensions. Never key by
         # transaction ID, time, value or subject, even for anonymous market data.
-        series_id = _tenant_scoped_graph_id(
-            "feed", tenant_id, feed.provider, feed.integration_id, feed.server_name,
-            feed.tool_name, feed.category, feed.activity, json.dumps(feed.dimensions, sort_keys=True),
-            "public" if feed.public_sample else "private",
-            *([feed.channel] if feed.channel != "mcp" else []),
-        )
+        series_id = feed_series_id(tenant_id, feed)
         common = {"tenantId": tenant_id, "tenant_id": tenant_id, "evidence_status": "source_reported"}
         label = " · ".join([feed.provider, feed.activity, *(
             feed.dimensions[k] for k in ("instrument", "network", "rail") if k in feed.dimensions
@@ -509,6 +513,7 @@ class SilverGraphProjector:
             "provider_name": feed.provider, "activity": feed.activity, "economic_category": feed.category,
             "server_name": feed.server_name, "tool_name": feed.tool_name,
             "metric_names": ", ".join(sorted(feed.metrics)), "channel": feed.channel,
+            "basis": feed.basis, "public_sample": feed.public_sample,
             "report_id": source_id, "observed_at": feed.observed_at.isoformat(),
         }
         if feed.public_sample:

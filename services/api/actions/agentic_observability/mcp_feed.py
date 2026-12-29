@@ -55,6 +55,10 @@ class MCPFeedObservation(BaseModel):
     category: Literal["wallet", "payment", "x402", "perpetuals", "exchange", "blockchain", "defi", "market", "other"]
     dimensions: dict[Literal["network", "rail", "instrument", "currency"], _Dimension] = Field(default_factory=dict)
     metrics: dict[_Metric, _Number] = Field(max_length=24)
+    # Shared only when sources point to the same external event in an agreed namespace.
+    correlation_id: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    metric_units: dict[_Metric, _Dimension] = Field(default_factory=dict)
+    basis: Literal["source_reported", "user_declared", "inferred"] = "source_reported"
     channel: Literal["mcp", "rest", "rpc", "webhook", "import", "sdk"] = "mcp"
     max_age_seconds: int | None = Field(None, ge=1, le=31536000, strict=True)
     stage: _Stage | None = None
@@ -84,6 +88,10 @@ class MCPFeedObservation(BaseModel):
 
     @model_validator(mode="after")
     def validate_metrics(self) -> MCPFeedObservation:
+        if self.metric_units.keys() - self.metrics.keys():
+            raise ValueError("unit without a metric")
+        if self.public_sample and self.correlation_id:
+            raise ValueError("public context cannot identify an account event")
         if self.approximate and not self.public_sample:
             raise ValueError("approximate metrics require a public sample")
         if not self.metrics and not (self.stage and self.participants):
@@ -124,6 +132,7 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
 def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
     """Only expose the mapped attributes of this one source report."""
     return {
+        "basis": report.basis, "metric_units": report.metric_units,
         "provider": report.provider, "activity": report.activity, "channel": report.channel,
         "stage": report.stage, "observed_at": report.observed_at.isoformat(), "received_at": received_at,
         "freshness": report.freshness(datetime.now(timezone.utc)), "max_age_seconds": report.max_age_seconds,

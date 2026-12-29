@@ -1,0 +1,267 @@
+"""Read-only intelligence over the agentic feed receipts accessible now.
+
+Only explicit event references reconcile. A shared instrument is context only.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal, localcontext
+from itertools import combinations
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from actions.agentic_observability.mcp_feed import (
+    FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, read_report,
+)
+from repositories.lake import BronzeRepository
+
+RECENT_LIMIT = 500
+TRACE_LIMIT = 12
+COSTS = frozenset({
+    "inference_cost", "tool_cost", "x402_cost", "infrastructure_cost", "gas_cost",
+    "trading_commission", "funding_cost", "subscription_cost", "revenue", "savings",
+})
+
+
+class EvidenceQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipe: Literal["footprint", "relationships", "wallet", "trace", "compare", "delegation",
+                    "market", "gaps", "outcome", "cost", "exposure", "reconcile"]
+    subject: FeedSubject | None = None
+    compare_to: FeedSubject | None = None
+    receipt: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
+    instrument: str | None = Field(None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,63}$")
+    provider: str | None = Field(None, min_length=1, max_length=96)
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+    as_of: AwareDatetime | None = None
+    limit: int = Field(40, strict=True, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def scope(self) -> EvidenceQuery:
+        if self.since and self.until and self.since > self.until:
+            raise ValueError("invalid window")
+        if self.recipe in ("trace", "outcome") and not self.receipt:
+            raise ValueError("choose a receipt")
+        if self.recipe == "compare":
+            if not self.subject or not self.compare_to or self.subject.id == self.compare_to.id:
+                raise ValueError("choose two distinct subjects")
+        elif self.compare_to:
+            raise ValueError("comparison requires compare recipe")
+        if self.recipe == "wallet" and (not self.subject or self.subject.kind != "wallet"):
+            raise ValueError("choose a wallet")
+        if self.recipe not in ("market", "trace", "outcome") and not self.subject:
+            raise ValueError("choose a subject")
+        return self
+
+
+def _instant(at: str) -> datetime:
+    return datetime.fromisoformat(at.replace("Z", "+00:00"))
+
+
+def _within(q: EvidenceQuery, feed: MCPFeedObservation, received: str, cutoff: datetime) -> bool:
+    return bool(
+        _instant(received) <= cutoff and feed.observed_at <= cutoff
+        and (not q.since or feed.observed_at >= q.since)
+        and (not q.until or feed.observed_at <= q.until)
+        and (not q.provider or feed.provider == q.provider)
+        and (not q.instrument or feed.dimensions.get("instrument") == q.instrument)
+    )
+
+
+def _base_state(cut: bool, rows: list) -> dict:
+    return {"state": "partial" if cut else ("available" if rows else "unknown"),
+            "truncated": cut, "execution_by_aether": False, "reports": rows}
+
+
+def _item(event_id: str, report: MCPFeedObservation, at: str, cutoff: datetime) -> dict:
+    from ingestion.silver.projectors.silver_graph_projector import feed_series_id
+    return {
+        **evidence_summary(report, at), "id": event_id, "category": report.category,
+        "public_sample": report.public_sample, "freshness": report.freshness(cutoff),
+        "series_id": feed_series_id(report.tenant_id, report),
+        "source": {"server": report.server_name, "tool": report.tool_name,
+                   "integration": report.integration_id},
+    }
+
+
+def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set, set]:
+    """Conflicts require the same stable event, actor, phase, dimensions and units."""
+    groups = defaultdict(list)
+    excluded, conflicts, results = set(), set(), []
+    for event_id, report in reports:
+        if report.correlation_id:
+            groups[(report.correlation_id, report.activity, report.stage,
+                    tuple(sorted(report.dimensions.items())))].append((event_id, report))
+    for group in groups.values():
+        for (first, a), (second, b) in combinations(group, 2):
+            if not (a.subjects().keys() & b.subjects().keys()):
+                continue
+            excluded.update((first, second))
+            comparable = [m for m, unit in a.metric_units.items() if unit == b.metric_units.get(m)]
+            different = sorted(m for m in comparable if Decimal(a.metrics[m]) != Decimal(b.metrics[m]))
+            if different:
+                conflicts.update((first, second))
+            status = "conflicting" if different else ("corroborated" if comparable and a.provider != b.provider
+                                                      and a.basis == b.basis == "source_reported" else "unresolved")
+            results.append({"first": first, "second": second, "state": status, "differences": different,
+                            "compared": sorted(comparable)})
+    return results, excluded, conflicts
+
+
+def _costs(reports: list[tuple[str, MCPFeedObservation]], excluded: set) -> dict:
+    # Keep reported components separate. No price conversion or assumed attribution.
+    amounts = defaultdict(Decimal)
+    omitted = set()
+    with localcontext() as ctx:
+        ctx.prec = 2200  # preserve the full accepted decimal exponent range
+        for event_id, report in reports:
+            for metric in report.metrics.keys() & COSTS:
+                unit = report.metric_units.get(metric)
+                if (event_id in excluded or not unit or report.basis != "source_reported"
+                        or report.stage not in ("settled", "confirmed", "filled")):
+                    omitted.add(event_id)
+                    continue
+                amounts[(unit, metric)] += Decimal(report.metrics[metric])
+    return {"components": [{"unit": u, "metric": m, "amount": str(n)}
+                           for (u, m), n in sorted(amounts.items())], "omitted": sorted(omitted)}
+
+
+async def _trace(tenant: str, query: EvidenceQuery, cutoff: datetime) -> dict:
+    rows, seen, last = [], set(), None
+    receipt = query.receipt
+    while receipt and receipt not in seen and len(rows) < min(query.limit, TRACE_LIMIT):
+        pair = await read_report(tenant, receipt)
+        if not pair:
+            break
+        feed, received = pair
+        if not _within(query, feed, received, cutoff):
+            break
+        if last is None and query.subject and query.subject not in feed.roles().values():
+            break
+        if last and not (last.subjects().keys() & feed.subjects().keys()):
+            break
+        rows.append(_item(receipt, feed, received, cutoff))
+        seen.add(receipt)
+        last, receipt = feed, feed.prior_observation_id
+    result = _base_state(bool(rows and receipt), rows)
+    result["gaps"] = ["incomplete_lineage"] if receipt else []
+    if query.recipe == "outcome":
+        result["outcome"] = {"reported_stage": rows[0]["stage"] if rows else None,
+                             "causality": "unknown", "settlement_verified": False}
+    return result
+
+
+async def investigate(tenant: str, query: EvidenceQuery) -> dict:
+    now = datetime.now(timezone.utc)
+    cutoff = min(now, query.as_of or now)
+    authorized = {}
+
+    async def allowed(actor: FeedSubject) -> bool:
+        key = (actor.kind, actor.id)
+        if key not in authorized:
+            authorized[key] = await actor.exists_in(tenant) and await actor.permits_link(tenant)
+        return authorized[key]
+
+    subjects = [s for s in (query.subject, query.compare_to) if s]
+    for subject in subjects:
+        if not await allowed(subject):
+            return {**_base_state(False, []), "state": "withheld"}
+    if query.recipe in ("trace", "outcome"):
+        return {**await _trace(tenant, query, cutoff), "as_of": cutoff.isoformat()}
+
+    # A market-at-execution request must not use information learned after execution.
+    instrument = query.instrument
+    if query.recipe == "market" and query.receipt:
+        pair = await read_report(tenant, query.receipt)
+        if not pair or _instant(pair[1]) > cutoff or pair[0].observed_at > cutoff or (
+                query.subject and query.subject not in pair[0].roles().values()):
+            return {**_base_state(False, []), "state": "withheld"}
+        cutoff = pair[0].observed_at
+        instrument = pair[0].dimensions.get("instrument")
+        if not instrument or (query.instrument and instrument != query.instrument):
+            return {**_base_state(False, []), "gaps": ["missing_or_different_instrument"]}
+
+    records = await BronzeRepository("sdk_events").find_many(
+        filters={"tenant_id": tenant, "source": "agentic_observability", "source_tag": "mcp"},
+        limit=RECENT_LIMIT + 1,
+    )
+    gaps, candidates = set(), []
+    if len(records) > RECENT_LIMIT:
+        gaps.add("recent_scan_limit")
+    for row in records[:RECENT_LIMIT]:
+        if row.get("tenant_id") != tenant or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp":
+            continue
+        raw = row["payload"]["properties"].get("mcpFeed")
+        if not raw:
+            continue
+        try:
+            feed = MCPFeedObservation.model_validate(raw)
+        except ValidationError:
+            gaps.add("invalid_record")
+            continue
+        if feed.tenant_id != tenant:
+            continue
+        parties = list(feed.roles().values())
+        if query.recipe == "market":
+            if not feed.public_sample or (instrument and feed.dimensions.get("instrument") != instrument):
+                continue
+        elif not any(s in parties for s in subjects):
+            continue
+        if not _within(query, feed, row["received_at"], cutoff):
+            continue
+        if query.recipe in ("relationships", "delegation") and len(feed.subjects()) < 2:
+            continue
+        if query.recipe == "cost" and not feed.metrics.keys() & COSTS:
+            continue
+        candidates.append((feed.observed_at, row["event_id"], feed, row["received_at"]))
+    selected, rows = [], []
+    for _, event_id, feed, received in sorted(candidates, reverse=True):
+        if len(rows) >= query.limit:
+            gaps.add("result_limit")
+            break
+        if not all([await allowed(p) for p in feed.subjects().values()]):
+            gaps.add("withheld")
+            continue
+        item = _item(event_id, feed, received, cutoff)
+        if item["freshness"] != "within_window":
+            gaps.add(item["freshness"] + "_freshness")
+        if feed.basis != "source_reported":
+            gaps.add("declared_or_inferred")
+        if query.recipe == "delegation":
+            item["delegation"] = await delegation_context(feed)
+            if not item["delegation"] or any(d["status"] != "recorded" for d in item["delegation"]):
+                gaps.add("delegation_unconfirmed")
+        if query.recipe == "reconcile" and not feed.correlation_id:
+            gaps.add("missing_event_reference")
+        rows.append(item)
+        selected.append((event_id, feed))
+    matches, duplicates, conflicts = _reconcile(selected)
+    if conflicts:
+        gaps.add("conflicting_reports")
+    if len(matches) > 100:
+        gaps.add("match_limit")
+    if not rows:
+        gaps.add("no_accessible_reports")
+    for row in rows:
+        if row["id"] in conflicts:
+            row["conflicting"] = True
+    groups = []
+    for subject in subjects if query.recipe != "market" else []:
+        group = [(key, feed) for key, feed in selected if subject in feed.roles().values()]
+        groups.append({
+            "subject": subject.model_dump(), "count": len(group),
+            "providers": sorted({feed.provider for _, feed in group}),
+            "instruments": sorted({feed.dimensions["instrument"] for _, feed in group if "instrument" in feed.dimensions}),
+            "dependencies": sorted({(feed.server_name, feed.tool_name) for _, feed in group}),
+            "costs": _costs(group, duplicates),
+        })
+    partial = bool(gaps & {"recent_scan_limit", "result_limit", "invalid_record", "withheld", "match_limit"})
+    result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100],
+              "gaps": sorted(gaps), "as_of": cutoff.isoformat(), "scan_limit": RECENT_LIMIT}
+    if len(groups) == 2:
+        result["shared"] = {key: sorted(set(groups[0][key]) & set(groups[1][key]))
+                            for key in ("providers", "instruments")}
+    return result

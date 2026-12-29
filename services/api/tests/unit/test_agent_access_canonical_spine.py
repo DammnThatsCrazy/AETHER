@@ -1068,3 +1068,86 @@ def test_conflicting_replay_cannot_replace_existing_evidence(spine_off):
     report = client.get(f'{_FEED_PATH}/{original.json()["observation_id"]}')
     assert report.json()["metrics"] == _feed_item()["metrics"]
     assert len(_outbox()) == 1
+
+
+def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
+    from datetime import datetime, timedelta, timezone
+    import middleware.middleware as mw
+    from governance.consent.authority import ConsentReceiptRepository
+    from shared.graph.graph import Vertex, VertexType
+
+    path = "/v1/observability/mcp/intelligence"
+    assert ("POST", path) in mw._READ_SEMANTIC_POST_ROUTES
+    assert mw._ACCESS_KIT_CAPABILITIES["POST", path] in mw._NOT_DELEGATED_CAPABILITIES
+    assert path not in mw._MCP_OAUTH_READ_ROUTES
+    assert ("POST", _FEED_PATH) not in mw._ACCESS_KIT_CAPABILITIES
+    client = _client()
+    graph = get_graph_client()
+    agent = {"id": "bot", "kind": "agent"}
+    user = {"id": "owner", "kind": "human"}
+    wallet = {"id": "wallet", "kind": "wallet"}
+
+    async def seed():
+        await graph.connect()
+        for kind, item in [(VertexType.AGENT, agent), (VertexType.USER, user), (VertexType.WALLET, wallet)]:
+            await graph.add_vertex(Vertex(kind, item["id"], {"tenantId": "tenant-a"}))
+        await ConsentReceiptRepository().record(
+            "yes", "tenant-a", "financial_activity", "granted", subject_id="owner", mode="opt_in",
+        )
+
+    _run(seed())
+
+    def post(i, **fields):
+        item = _feed_item(
+            record_id=f"{i:064x}", subject=agent, participants={"requester": user, "wallet": wallet},
+            activity="charge", dimensions={"instrument": "ETH"}, **fields,
+        )
+        resp = client.post(_FEED_PATH, json=item)
+        assert resp.status_code == 201, resp.text
+        return resp.json()["observation_id"]
+
+    def read(recipe, **kwargs):
+        response = client.post(path, json={"recipe": recipe, **kwargs})
+        assert response.status_code == 200, response.text
+        assert "no-store" in response.headers["cache-control"]
+        data = response.json()
+        assert "tenant-a" not in str(data)
+        return data
+
+    fields = dict(stage="settled", metric_units={"gas_cost": "USD"})
+    a = post(1, correlation_id="f" * 64, metrics={"gas_cost": "2.01"}, **fields)
+    b = post(2, correlation_id="f" * 64, metrics={"gas_cost": "2.02"}, provider="bank", **fields)
+    c = post(3, metrics={"gas_cost": "0.000000000000000001"}, prior_observation_id=a, **fields)
+    post(4, metrics={"gas_cost": "1"}, **fields)
+    post(5, metrics={"gas_cost": "9"}, basis="inferred", **fields)
+    post(6, metrics={"gas_cost": "1"}, stage="denied", metric_units={"gas_cost": "EUR"})
+    observed = datetime.now(timezone.utc) - timedelta(hours=1)
+    public = _feed_item(record_id="a" * 64, public_sample=True, observed_at=observed.isoformat(),
+                        dimensions={"instrument": "ETH"})
+    assert client.post(_FEED_PATH, json=public).status_code == 201
+    assert len(read("market")["reports"]) == 1
+    assert read("market", receipt=c)["reports"] == []
+    assert read("market", as_of=observed.isoformat())["reports"] == []
+    assert [row["id"] for row in read("trace", receipt=c)["reports"]] == [c, a]
+    assert read("outcome", receipt=c)["outcome"]["settlement_verified"] is False
+    assert read("reconcile", subject=agent)["matches"][0]["state"] == "conflicting"
+    assert "conflicting_reports" in read("gaps", subject=agent)["gaps"]
+    assert read("exposure", subject=user)["groups"][0]["count"] == 6
+    assert read("relationships", subject=agent)["reports"][0]["participants"]
+    assert read("wallet", subject=wallet)["groups"][0]["instruments"] == ["ETH"]
+    assert read("compare", subject=agent, compare_to=user)["shared"]["instruments"] == ["ETH"]
+    assert "delegation_unconfirmed" in read("delegation", subject=user)["gaps"]
+    assert read("footprint", subject=agent, limit=1)["truncated"]
+    costs = read("cost", subject=agent)["groups"][0]["costs"]
+    assert costs["components"] == [{"unit": "USD", "metric": "gas_cost", "amount": "1.000000000000000001"}]
+    assert {a, b} <= set(costs["omitted"])
+    assert client.post(path, json={"recipe": "market", "tenant_id": "foreign"}).status_code == 422
+    assert client.post(path, json={"recipe": "compare", "subject": agent}).status_code == 422
+    assert client.post(path, json={"recipe": "market", "limit": 101}).status_code == 422
+    _run(ConsentReceiptRepository().record(
+        "no", "tenant-a", "financial_activity", "denied", subject_id="owner", mode="opt_in",
+    ))
+    assert read("footprint", subject=user)["state"] == "withheld"
+    assert read("footprint", subject=agent)["reports"] == []
+    assert read("trace", receipt=c)["reports"] == []
+    assert len(_outbox()) == 7

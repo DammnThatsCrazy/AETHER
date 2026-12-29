@@ -20,6 +20,7 @@ from repositories.agentic_observability_repos import (
 )
 from actions.agentic_observability.event_normalizer import normalize, resolve_provider
 from actions.agentic_observability.graph_mutations import build_mutations, build_account_mutations
+from actions.agentic_observability.intelligence import EvidenceQuery, investigate
 from actions.agentic_observability.pipeline import ingest_observation
 from actions.agentic_observability.provenance import AgentEvidenceReference
 from ingestion.ingestion.validation import SCHEMA_VERSION
@@ -335,6 +336,15 @@ async def observe_agent_tool(req: AgentToolRequest, request: Request) -> Observa
         graph_mutations_queued=0,
         tenant_id=tenant_id,
     )
+
+
+@mcp_router.post("/v1/observability/mcp/intelligence")
+async def query_financial_evidence(query: EvidenceQuery, request: Request, response: Response) -> dict:
+    _require_perm(request, "read")
+    if not settings.agentic_observability.mcp_enabled:
+        raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await investigate(_tenant_id(request), query)
 
 
 @mcp_router.post("/v1/observability/mcp/observations", response_model=ObservationResponse, status_code=201)

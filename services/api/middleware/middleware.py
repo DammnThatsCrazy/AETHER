@@ -128,12 +128,14 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/profile/{entity_id}/trading-reconciliation"): "trading.reconciliation.read",
     ("GET", "/v1/observability/external-accounts/trading-observations/coverage"): "trading.coverage.read",
     ("GET", "/v1/web3/trading-platforms"): "trading.platforms.read",
+    ("POST", "/v1/observability/mcp/intelligence"): "financial.intelligence.read",
     ("POST", "/v1/web3/classify/trading-platform"): "trading.classify.read",
 }
 # Capabilities whose owning route needs more than ``read``. A delegated MCP
 # OAuth token carries only ``read``, so these routes are never accepted for it:
 # naming a read for the CLI or MCP must not widen what a delegated session reaches.
 _NOT_DELEGATED_CAPABILITIES = frozenset({
+    "financial.intelligence.read",
     "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
     "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
     "attribution.graph.read",
@@ -217,6 +219,7 @@ def _access_kit_refusal(request: Request, route_template: str) -> Optional[Aethe
 # tokens) eligible for the read-route allowlist. Keep this set exact: a route
 # belongs here only if its handler performs no mutation.
 _READ_SEMANTIC_POST_ROUTES = frozenset({
+    ("POST", "/v1/observability/mcp/intelligence"),
     ("POST", "/v1/experience360/frames"),
     # Eligibility composes the same governed frame and evaluates it; it
     # changes nothing.

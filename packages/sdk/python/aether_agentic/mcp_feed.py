@@ -90,8 +90,20 @@ class MCPFeed:
     approximate: bool = False
     next_cursor: str | None = None
     cursor_arg: str | None = None
+    correlation_namespace: str | None = None
+    correlation_paths: list[str] = field(default_factory=list)
+    metric_units: dict[str, str] = field(default_factory=dict)
+    basis: str = "source_reported"
 
     def __post_init__(self) -> None:
+        if self.metric_units.keys() - self.metrics.keys():
+            raise ValueError("unit without a metric")
+        if self.basis not in {"source_reported", "user_declared", "inferred"}:
+            raise ValueError("invalid evidence basis")
+        if bool(self.correlation_namespace) != bool(self.correlation_paths) or len(self.correlation_paths) > 12:
+            raise ValueError("configure both correlation namespace and paths")
+        if self.correlation_paths and self.public_sample:
+            raise ValueError("public context cannot identify an account event")
         if self.shape not in ("list", "object", "values") or not 1 <= len(self.id_paths) <= 12:
             raise ValueError("invalid row shape or missing stable identity")
         if bool(self.next_cursor) != bool(self.cursor_arg):
@@ -147,6 +159,13 @@ class MCPFeed:
                 "dimensions": dimensions, "public_sample": self.public_sample,
                 "metrics": {name: _number(_read(row, path), approximate=self.approximate) for name, path in self.metrics.items()},
             }
+            if self.correlation_paths:
+                refs = [self.correlation_namespace, *[_key(_read(row, path)) for path in self.correlation_paths]]
+                observation["correlation_id"] = hashlib.sha256(json.dumps(refs, separators=(",", ":")).encode()).hexdigest()
+            if self.metric_units:
+                observation["metric_units"] = dict(self.metric_units)
+            if self.basis != "source_reported":
+                observation["basis"] = self.basis
             if self.approximate:
                 observation["approximate"] = True
             observation["channel"] = channel

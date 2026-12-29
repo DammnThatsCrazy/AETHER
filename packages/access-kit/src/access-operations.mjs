@@ -1,3 +1,4 @@
+import { financialReads } from './financial-reads.mjs';
 import * as z from 'zod/v4';
 
 import { agentChoicesInput, agentWorkInput } from './agent-behavior-tools.mjs';
@@ -142,6 +143,7 @@ export function offeredToCaller(descriptor, env = process.env) {
 const agentRef = z.string().trim().min(1).max(256);
 
 const definitions = [
+  ...financialReads,
   {
     id: 'account.context',
     description: 'Read the authenticated account context.',

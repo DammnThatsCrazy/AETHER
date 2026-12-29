@@ -43,6 +43,9 @@ const behavior = {
 
 test('operation table keeps read as the default and declares agent:manage only for behavior reads', () => {
   assert.deepEqual(accessOperationIds, [
+    'financial.footprint', 'financial.relationships', 'financial.wallet', 'financial.trace', 'financial.compare',
+    'financial.delegation', 'financial.market', 'financial.gaps', 'financial.outcome', 'financial.cost',
+    'financial.exposure', 'financial.reconcile',
     'account.context', 'entities.list', 'entities.get', 'entities.neighborhood',
     'agent_access.observed.list', 'agent_access.observed.overview', 'agent_access.observed.get',
     'agents.behavior', 'agents.decision', 'agents.choices', 'agents.work', 'experience360.frame.get',
