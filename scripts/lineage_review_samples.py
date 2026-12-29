@@ -21,7 +21,8 @@ TENANT = "lineage-review-simulation"
 
 
 def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
-           seed: int | None = None, continuation: float | None = None) -> list[dict]:
+           seed: int | None = None, continuation: float | None = None,
+           routing_factory=None) -> list[dict]:
     """Generate observations through the actual fold. Never ingest the outcome.
 
     Intent is sampled before behavior. Both classes can hit the same workload,
@@ -39,12 +40,14 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
     rows = []
     for start in range(0, size, 40):
         engine = LineageEngine(TENANT)
-        labels = {}
+        labels, routes = {}, {}
         facts, later = [], []
         for index in range(start, min(start + 40, size)):
             rng = random.Random(seed * 1_000_000 + index)
             principal = f"p-{seed}-{index}"
             positive = rng.random() < (0.2 if shift else 0.5)
+            if routing_factory is not None:
+                routes[principal] = routing_factory(principal, positive)
             labels[principal] = positive
             # A latent workload, never an input to the score. Allow both
             # benign coordinated retries and low-observability positives.
@@ -67,6 +70,10 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
                 ))
 
             def emit(agent, hour, denied=False, child=None):
+                # Observe only allowed work after the initial setup hour.
+                # Route receipts never enter the original lineage projection.
+                if routing_factory is not None and 1 <= hour <= 5 and not denied and child is None:
+                    routes[principal].observe(hour)
                 batch = facts if hour < 6 else later
                 ref = str(len(facts)) if hour < 6 else f"later-{len(later)}"
                 batch.append(dict(tenant_id=TENANT, agent_id=agent, source_event_id=ref,
@@ -116,6 +123,8 @@ def cohort(partition: str, size: int = 1200, *, holdout: str | None = None,
             if principal in labels:
                 rows.append(dict(tenant=TENANT, principal=principal, source="seeded",
                                  confirmed=labels.pop(principal), summary=summary))
+                if routing_factory is not None:
+                    rows[-1]["orders"] = routes.pop(principal).streams
                 if later:
                     rows[-1]["followup"] = updates[principal]
         if labels:
