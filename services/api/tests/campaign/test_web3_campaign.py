@@ -75,7 +75,7 @@ def click(**values):
     }
 
 
-def event(kind="transaction", **values):
+def event(kind="transaction", *, action="connect", network=1, **values):
     row = (
         Web3TransactionProjector()
         .project(
@@ -88,8 +88,8 @@ def event(kind="transaction", **values):
                 "userId": "person",
                 "properties": {
                     "txHash": TX if kind == "transaction" else None,
-                    "action": "connect",
-                    "chainId": 1,
+                    "action": action,
+                    "chainId": network,
                     "walletAddress": WALLET,
                     "value": "9999999999999999999999",
                     "campaign_id": "forged",
@@ -110,8 +110,10 @@ def leg(source=True):
     tx = TX if source else DELIVERY
     sender, recipient = (WALLET, GATE) if source else (TARGET, WALLET)
     units = 100_000_000 if source else 99_000_000
-    topic, encode = (
-        (TOPIC_SENT, encode_sent_data) if source else (TOPIC_CLAIMED, encode_claimed_data)
+    submission = bytes(range(32))
+    topic = TOPIC_SENT if source else TOPIC_CLAIMED
+    data = (
+        encode_sent_data(submission, units, 1) if source else encode_claimed_data(submission, units)
     )
     ref = {"transactionHash": tx, "blockNumber": "0x10", "blockHash": BLOCK}
     return {
@@ -131,7 +133,7 @@ def leg(source=True):
                 "logIndex": "0x2",
                 "address": network.gateway,
                 "topics": [topic, TX, word(hex(8453 if source else 1))],
-                "data": encode(bytes(range(32)), units, 1),
+                "data": data,
             },
         ],
     }
@@ -274,7 +276,7 @@ async def test_disputed_receipts_never_contribute(fault):
     if fault == "amount":
         dest[0]["data"] = word(hex(98_000_000))
     if fault == "key":
-        dest[1]["data"] = encode_claimed_data(bytes(32), 99_000_000, 1)
+        dest[1]["data"] = encode_claimed_data(bytes(32), 99_000_000)
     if fault == "asset":
         dest[1]["topics"][1] = BLOCK
     if fault == "sender":
@@ -554,3 +556,128 @@ async def test_hash_only_connection_survives_campaign_change_until_disconnect(di
         assert report["excluded"] == ({"wallet_mismatch": 1} if disconnect else {})
         assert report["active_wallets"] == report["cross_chain_actions"] == (0 if disconnect else 1)
         assert report["volume_usd"] == (None if disconnect else "100.00")
+
+
+@pytest.mark.asyncio
+async def test_gate_claim_uses_two_unindexed_words():
+    clients, worker = await setup_worker()
+    # Build the registered Claimed ABI independently of the adapter encoder.
+    claim = clients["8453"].row["logs"][1]
+    claim["data"] = "0x" + bytes(range(32)).hex() + f"{99_000_000:064x}"
+    assert (await worker.refresh(TX))["status"] == "finalized"
+    assert (await overview())["volume_usd"] == "100.00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("network,words", [("1", 2), ("1", 4), ("8453", 1), ("8453", 3)])
+async def test_gate_rejects_short_or_padded_data(network, words):
+    clients, worker = await setup_worker()
+    log = clients[network].row["logs"][1]
+    log["data"] = log["data"][: 2 + words * 64].ljust(2 + words * 64, "0")
+    assert (await worker.refresh(TX))["status"] == "disputed"
+    assert (await overview())["actions"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "switched",
+        "old_network",
+        "no_connect",
+        "disconnect_first",
+        "disconnect_tie",
+        "other_actor",
+        "other_session",
+        "other_app",
+        "other_wallet",
+        "late_switch",
+    ],
+)
+async def test_network_switch_moves_only_an_active_connection(case):
+    _, worker = await setup_worker()
+    await worker.refresh(TX)
+    rows = activity_repo._local_store
+    rows.clear()
+    # The transaction arrives first. Only event time establishes connection state.
+    rows["tx"] = event(wallet_address=None)
+    previous = 1 if case == "old_network" else 8453
+    target = 8453 if case == "old_network" else 1
+    switch_time = NOW + timedelta(seconds=1 if case == "late_switch" else -5)
+    switch = event(
+        "wallet", action="switch_chain", network=hex(target), occurred_at=switch_time.isoformat()
+    )
+    if case == "other_actor":
+        switch["profile_id"] = "another"
+    if case == "other_session":
+        switch["session_id"] = "another"
+    if case == "other_app":
+        switch["dapp_id"] = "another"
+    if case == "other_wallet":
+        switch["wallet_address"] = OTHER
+    rows["switch"] = switch
+    if case != "no_connect":
+        rows["connect"] = event(
+            "wallet", network=previous, occurred_at=(NOW - timedelta(seconds=15)).isoformat()
+        )
+    if case.startswith("disconnect"):
+        rows["disconnect"] = event(
+            "wallet",
+            action="disconnect",
+            network=previous,
+            occurred_at=(
+                NOW - timedelta(seconds=10 if case == "disconnect_first" else 5)
+            ).isoformat(),
+        )
+    report = await overview()
+    accepted = case == "switched"
+    assert report["connected_wallets"] == int(case != "no_connect")
+    assert report["actions"] == int(accepted)
+    assert report["excluded"] == ({} if accepted else {"wallet_mismatch": 1})
+    items = [{"address": WALLET, "chain": "evm", "metadata": {"tenant_id": "tenant"}}]
+    await wallet_history("tenant", "person", items, True)
+    assert len(items[0]["recent_transactions"]) == int(accepted)
+    if accepted:
+        assert items[0]["recent_transactions"][0]["campaign_id"] == "campaign"
+        assert report["volume_usd"] == "100.00"
+        assert any(
+            e["action"] == "switched" and e["chain"] == "1" for e in items[0]["connection_history"]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "disconnect", "switch_away", "switch_back"])
+async def test_pre_window_state_is_evidence_only(change):
+    _, worker = await setup_worker()
+    await worker.refresh(TX)
+    rows = activity_repo._local_store
+    rows.clear()
+    rows["tx"] = event(wallet_address=None)
+    rows["connect"] = event("wallet", occurred_at=(NOW - timedelta(seconds=50)).isoformat())
+    if change != "none":
+        rows["change"] = event(
+            "wallet",
+            action="disconnect" if change == "disconnect" else "switch_chain",
+            network=1 if change == "disconnect" else 8453,
+            occurred_at=(NOW - timedelta(seconds=40)).isoformat(),
+        )
+    if change == "switch_back":
+        rows["return"] = event(
+            "wallet", action="switch_chain", occurred_at=(NOW - timedelta(seconds=30)).isoformat()
+        )
+    rows["foreign"] = event(
+        "wallet",
+        action="disconnect",
+        tenant_id="other",
+        occurred_at=(NOW - timedelta(seconds=10)).isoformat(),
+    )
+    for campaign in ("campaign", None):
+        report = await campaign_wallets(
+            "tenant", campaign, NOW, END, None, None, "last_touch", None
+        )
+        assert report["connected_wallets"] == report["sessions"] == 0
+        assert report["activation_rate"] is None
+        accepted = change in {"none", "switch_back"}
+        assert report["actions"] == int(accepted)
+        assert report["volume_usd"] == ("100.00" if accepted else None)
+        assert report["excluded"] == ({} if accepted else {"wallet_mismatch": 1})

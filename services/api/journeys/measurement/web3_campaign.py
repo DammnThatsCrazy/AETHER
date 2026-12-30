@@ -8,6 +8,8 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, localcontext
+from itertools import chain as iter_chain, groupby, islice
+from operator import itemgetter
 
 from graph.web3.registries import Web3ObservationRepository
 from graph.web3.seed import CHAIN_SEED
@@ -27,6 +29,11 @@ LIMIT = 10_000
 RESTRICTED = {"deleted", "tombstoned", "consent_restricted", "denied"}
 CONNECT = {"wallet_connection", "wallet_connected"}
 DISCONNECT = {"wallet_disconnection", "wallet_disconnected"}
+WALLET_ACTIONS = {
+    **dict.fromkeys(CONNECT, "connected"),
+    **dict.fromkeys(DISCONNECT, "disconnected"),
+    "wallet_chain_switch": "switched",
+}
 TX = {"transaction", "transaction_submitted", "transaction_initiated"}
 
 
@@ -60,7 +67,6 @@ def _connection_key(row, address):
         address,
         actor,
         row.get("session_id"),
-        chain_id(row.get("chain_id")),
         row.get("dapp_id") or row.get("app_id"),
     )
 
@@ -70,29 +76,42 @@ def _connection_history(tenant, rows):
     changes = defaultdict(list)
     for row in rows:
         kind = row.get("activity_type")
-        if (
-            kind not in CONNECT | DISCONNECT
-            or not eligible(row, tenant)
-            or not row.get("session_id")
-        ):
+        if kind not in WALLET_ACTIONS or not eligible(row, tenant) or not row.get("session_id"):
             continue
         address = str(row.get("wallet_address") or "").lower()
         at = parse_event_time(row.get("occurred_at"))
         if at and re.fullmatch(ADDRESS, address):
-            changes[_connection_key(row, address)].append((at, kind in DISCONNECT))
-    for events in changes.values():
-        events.sort()
-    return changes
+            changes[_connection_key(row, address)].append((at, kind, chain_id(row.get("chain_id"))))
+
+    # The SDK reports the new chain only. Track one active network per wallet
+    # and actor in this app session, without counting switches as new connects.
+    history = {}
+    for key, events in changes.items():
+        states = []
+        active = None
+        events.sort(key=itemgetter(0))
+        for at, simultaneous in groupby(events, key=itemgetter(0)):
+            batch = list(simultaneous)
+            kinds = {kind for _, kind, _ in batch}
+            networks = {network for _, _, network in batch}
+            if kinds & DISCONNECT or len(networks) != 1:
+                # Disconnects win ties. Conflicting networks cannot prove a sender.
+                active = None
+            elif kinds & CONNECT or active is not None:
+                active = networks.pop()
+            states.append((at, active))
+        history[key] = states
+    return history
 
 
 def _connected_at(changes, row, sender):
     events = changes.get(_connection_key(row, sender))
     at = parse_event_time(row.get("occurred_at"))
-    if not events or not at:
+    network = chain_id(row.get("chain_id"))
+    if not events or not at or not network:
         return False
-    # At an unresolved timestamp tie, a disconnect wins.
-    index = bisect_right(events, (at, True))
-    return index > 0 and not events[index - 1][1]
+    index = bisect_right(events, at, key=itemgetter(0))
+    return index > 0 and events[index - 1][1] == network
 
 
 def receipt_key(row):
@@ -132,6 +151,51 @@ async def activity_rows(tenant, start, end, snapshot):
                 LIMIT + 1,
             )
         ]
+
+
+async def _prior_wallet_events(tenant, rows, start, snapshot):
+    """Read earlier state only for sessions with a hash-only submission in this window."""
+    if start is None:
+        return []
+    sessions = {
+        row["session_id"]
+        for row in rows
+        if eligible(row, tenant)
+        and row.get("session_id")
+        and row.get("activity_type") in TX
+        and not row.get("wallet_address")
+        and receipt_key(row)
+    }
+    if not sessions:
+        return []
+    if snapshot is None:
+        events = (
+            r
+            for r in activity_repo._local_store.values()
+            if r.get("tenant_id") == tenant
+            and r.get("activity_family") == "web3"
+            and r.get("session_id") in sessions
+            and r.get("activity_type") in WALLET_ACTIONS
+            and in_window(r.get("occurred_at"), None, start)
+        )
+        return list(islice(events, LIMIT + 1))
+    async with snapshot.acquire() as conn:
+        return await conn.fetch(
+            """
+            SELECT tenant_id, session_id, profile_id, anonymous_id, wallet_address,
+                   activity_type, activity_status, privacy_class, attribution_eligible,
+                   occurred_at, chain_id, app_id, dapp_id
+              FROM canonical_activity
+             WHERE tenant_id=$1 AND activity_family='web3' AND occurred_at < $2
+               AND session_id=ANY($3::text[]) AND activity_type=ANY($4::text[])
+             LIMIT $5
+            """,
+            tenant,
+            start,
+            list(sessions),
+            list(WALLET_ACTIONS),
+            LIMIT + 1,
+        )
 
 
 async def _sources(tenant, rows, snapshot):
@@ -254,7 +318,19 @@ def metrics(connections, actions, spend=None):
     }
 
 
-def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, start=None, end=None):
+def summarize(
+    tenant,
+    campaign,
+    rows,
+    touches,
+    proofs,
+    spend,
+    hours=720,
+    *,
+    start=None,
+    end=None,
+    prior_wallet_events=(),
+):
     by_session = defaultdict(list)
     for t in touches:
         if (
@@ -264,7 +340,8 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, star
             and (t.get("is_click_through") or t.get("touchpoint_type") in {"click", "ad_click"})
         ):
             by_session[t["session_id"]].append(t)
-    connections_by_actor = _connection_history(tenant, rows)
+    # Opening state is evidence only. All metrics still iterate in-window rows.
+    connections_by_actor = _connection_history(tenant, iter_chain(prior_wallet_events, rows))
     connected = set()
     transactions = defaultdict(list)
     excluded = Counter()
@@ -403,8 +480,22 @@ async def campaign_wallets(tenant, campaign, start, end, snapshot, spend, model,
     sessions = Counter(r.get("session_id") for r in rows)
     if len(touches) > LIMIT or sum(sessions[t.get("session_id")] for t in touches) > 100_000:
         return {"state": "window_too_large"}
+    prior = await _prior_wallet_events(tenant, rows, start, snapshot)
+    if len(prior) > LIMIT:
+        return {"state": "window_too_large"}
     hours = await lookback(tenant, snapshot)
-    return summarize(tenant, campaign, rows, touches, proofs, spend, hours, start=start, end=end)
+    return summarize(
+        tenant,
+        campaign,
+        rows,
+        touches,
+        proofs,
+        spend,
+        hours,
+        start=start,
+        end=end,
+        prior_wallet_events=prior,
+    )
 
 
 async def lookback(tenant, snapshot):
@@ -516,10 +607,10 @@ async def wallet_history(tenant, profile, items, include_campaigns):
             if not chain or (linked_chain != "evm" and chain_id(linked_chain) != chain):
                 continue
             kind = row["activity_type"]
-            if kind in CONNECT | DISCONNECT and len(events) < 10:
+            if kind in WALLET_ACTIONS and len(events) < 10:
                 events.append(
                     {
-                        "action": "connected" if kind in CONNECT else "disconnected",
+                        "action": WALLET_ACTIONS[kind],
                         "timestamp": row["occurred_at"],
                         "chain": chain,
                     }

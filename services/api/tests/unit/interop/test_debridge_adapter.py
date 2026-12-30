@@ -156,7 +156,7 @@ def test_gate_sent_and_claimed_use_submission_id_key():
         "network_id": ETH, "transactionHash": "0xg", "blockHash": "0xb", "logIndex": 0})
     claimed = adapter.decode_log({
         "topics": [TOPIC_CLAIMED, "0x" + (b"\x66" * 32).hex(), "0x" + (1).to_bytes(32, "big").hex()],
-        "data": encode_claimed_data(sub, amount=500, nonce=1),
+        "data": encode_claimed_data(sub, amount=500),
         "network_id": ARB, "transactionHash": "0xg2", "blockHash": "0xb", "logIndex": 0})
     assert sent["phase"] == "sent" and sent["protocol_product"] == "messaging"
     assert sent["correlation_key"] == "dbr:sub:0x" + sub.hex()
