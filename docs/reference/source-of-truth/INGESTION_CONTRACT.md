@@ -36,6 +36,12 @@ A feed's channel label describes its upstream reader. It never authenticates
 the upstream system. A tenant receipt read uses a single Bronze key per
 report and allows at most one linked predecessor with shared participants.
 
+A mapped observation can declare `basis`, `metric_units` and a private
+`correlation_id` derived from a shared namespace and source reference.
+The record key still controls replay. A correlation reference supports
+comparison across separate receipts. Intelligence reads recheck current
+access and stored payload integrity before using private reports.
+
 ## Endpoint
 
 ```

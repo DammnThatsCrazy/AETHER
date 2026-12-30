@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Button } from '@aether/ui';
+import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
+import { api } from '@aether-app/lib/api/endpoints';
+import { compareEvents, evidenceMap, graphActors, perspectives, recipes, type EvidenceMap, type Investigation,
+  type Perspective, type Recipe } from './financial-evidence';
+
+const input = 'max-w-full text-xs bg-surface-base border border-border-default rounded-md p-2';
+const initial: Partial<Record<Recipe, Perspective>> = {
+  trace: 'flow', outcome: 'time', exposure: 'dependency', delegation: 'delegation',
+  wallet: 'exposure', cost: 'cost', compare: 'exposure', market: 'liquidity', footprint: 'provenance',
+};
+const asInstant = (v: string) => v ? new Date(v).toISOString() : undefined;
+
+export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, onImport }: {
+  nodes: GraphNode[]; selected: GraphNode | undefined; receipts: string[];
+  onMap: (map: EvidenceMap | undefined) => void; onClose: () => void; onImport: (id: string) => void;
+}) {
+  const actors = graphActors(nodes);
+  const id = actors.find(a => a.id === selected?.id)?.id ?? '';
+  const anchor = String(selected?.metadata.report_id ?? '');
+  const [subject, setSubject] = useState(id);
+  const [compare, setCompare] = useState('');
+  const [receipt, setReceipt] = useState(anchor);
+  const [instrument, setInstrument] = useState('');
+  const [provider, setProvider] = useState('');
+  const [recipe, setRecipe] = useState<Recipe>(anchor ? 'outcome' : id ? 'footprint' : 'market');
+  const [view, setView] = useState<Perspective>('quality');
+  const [since, setSince] = useState('');
+  const [until, setUntil] = useState('');
+  const [asOf, setAsOf] = useState('');
+  const [result, setResult] = useState<Investigation>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [frame, setFrame] = useState(0);
+  const [focus, setFocus] = useState('');
+  const actor = (key: string) => {
+    const found = actors.find(a => a.id === key);
+    return found ? { kind: found.kind, id: found.id } : undefined;
+  };
+  const history = useMemo(() => [...(result?.reports ?? [])].sort(compareEvents), [result]);
+  const visible = useMemo(() => history.slice(0,frame).reverse().filter(r => !focus || focus === r.id), [frame,history,focus]);
+  const marks = useMemo(() => result ? evidenceMap(visible, view) : undefined, [visible,view,result]);
+  const markedSeries = new Set(visible.filter(r => marks?.has(r.series_id)).map(r => r.series_id)).size;
+  useEffect(() => { onMap(marks); return () => onMap(undefined); }, [marks,onMap]);
+  const anchored = recipe === 'trace' || recipe === 'outcome';
+  const needsSubject = !anchored && recipe !== 'market';
+  const needsReceipt = anchored || recipe === 'market';
+  const ready = (!needsSubject || actor(subject)) && (!anchored || receipt)
+    && (recipe !== 'compare' || (actor(compare) && compare !== subject))
+    && (recipe !== 'wallet' || actor(subject)?.kind === 'wallet');
+  function reset() {
+    setResult(undefined);
+    setError('');
+    setFocus('');
+  }
+  async function query() {
+    reset();
+    setBusy(true);
+    try {
+      const data = await api.graphIntelligence.investigate({
+        recipe, subject: needsSubject ? actor(subject) : undefined, compare_to: recipe === 'compare' ? actor(compare) : undefined,
+        receipt: needsReceipt && receipt ? receipt : undefined, instrument: instrument || undefined,
+        provider: provider || undefined, since: asInstant(since), until: asInstant(until), as_of: asInstant(asOf),
+        limit: 100,
+      });
+      setResult(data);
+      setFrame(data.reports.length);
+      setView(initial[recipe] || 'quality');
+    } catch { setError('Evidence unavailable. Check the window, permissions and API availability.'); }
+    finally { setBusy(false); }
+  }
+  const options = actors.map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>);
+  const ids = [...new Set([...receipts, ...nodes.flatMap(n => typeof n.metadata.report_id === 'string' ? [n.metadata.report_id] : [])])];
+  return <section className="shrink-0 space-y-3 rounded-lg border border-border-default bg-surface-raised p-4 text-sm" aria-label="Financial investigation">
+    <div className="flex flex-wrap items-center gap-3">
+      <strong>Investigate financial evidence</strong>
+      <Button size="sm" variant="secondary" onClick={() => onImport(needsSubject ? subject : '')}>Enrich from MCP</Button>
+      <Button className="ml-auto" size="sm" variant="ghost" onClick={onClose}>Close</Button>
+    </div>
+    <fieldset disabled={busy} onChange={reset} className="flex min-w-0 flex-wrap items-center gap-2">
+      <select aria-label="Investigation" className={input} value={recipe} onChange={e => setRecipe(e.target.value as Recipe)}>
+        {Object.entries(recipes).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      {needsSubject && <select aria-label="Investigate subject" className={input} value={subject} onChange={e=>setSubject(e.target.value)}>
+        <option value="">Choose {recipe === 'wallet' ? 'a wallet' : 'a subject'}</option>{options}
+      </select>}
+      {recipe === 'compare' && <select aria-label="Compare with" className={input} value={compare} onChange={e=>setCompare(e.target.value)}>
+        <option value="">Compare with…</option>{options}
+      </select>}
+      {needsReceipt && <>
+        <input aria-label="Receipt" className={input} list="financial-receipts" placeholder={anchored ? 'Receipt ID' : 'Optional execution receipt'} value={receipt} onChange={e=>setReceipt(e.target.value)} />
+        <datalist id="financial-receipts">{ids.map(v=><option key={v}>{v}</option>)}</datalist>
+      </>}
+      <input aria-label="Instrument" className={input} placeholder="Exact instrument" value={instrument} onChange={e=>setInstrument(e.target.value)} />
+      <input aria-label="Provider" className={input} placeholder="Provider" value={provider} onChange={e=>setProvider(e.target.value)} />
+      <label>From <input className={input} type="datetime-local" value={since} onChange={e=>setSince(e.target.value)} /></label>
+      <label>Through <input className={input} type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)} /></label>
+      <label>Known by <input className={input} type="datetime-local" value={asOf} onChange={e=>setAsOf(e.target.value)} /></label>
+      <Button size="sm" disabled={!ready || busy} onClick={query}>{busy ? 'Reading…' : 'Run investigation'}</Button>
+    </fieldset>
+    <p className="text-xs text-text-secondary">Dates use your local time. Up to 100 results from 500 recent source records. Receipt history follows up to 12 explicit links. Current consent applies.</p>
+    {error && <p role="alert">{error}</p>}
+    {result && <>
+      <div role="status" className="flex items-center gap-3 flex-wrap">
+        <strong>{result.state} · {history.length} reports</strong>
+        <span>{result.gaps?.map(g=>g.replace(/_/g,' ')).join(' · ')}</span>
+        {result.as_of && <span>Known by {new Date(result.as_of).toLocaleString()}</span>}
+        {history.length > 0 && <select aria-label="Graph perspective" className={input} value={view} onChange={e=>setView(e.target.value as Perspective)}>
+          {Object.entries(perspectives).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+        </select>}
+      </div>
+      {result.groups?.some(g => g.costs.omitted.length) && <p className="text-xs">
+        Totals exclude costs assigned to other actors, unconfirmed amounts, missing units and repeated or reversed claims.
+      </p>}
+      {history.length > 1 && <label className="flex gap-2 text-xs items-center">Replay by event time
+        <input type="range" min={1} max={history.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
+        {frame} / {history.length} · {history[frame-1]?.observed_at}
+      </label>}
+      {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full query.</p>}
+      <div className="max-h-56 overflow-auto space-y-2 text-xs break-words">
+        {result.outcome && <p>Reported outcome · {result.outcome.reported_stage || 'unknown'} · cause unknown · settlement unverified</p>}
+        {result.shared && <p>Shared providers and instruments · {[...result.shared.providers,...result.shared.instruments].join(', ') || 'none observed'}</p>}
+        {result.groups?.map(g => <div className="rounded border border-border-default p-2" key={g.subject.id}>
+          <strong>{g.subject.id} · {g.count} reports across the query</strong> · {[...g.providers, ...g.instruments].join(', ')}
+          <p>{g.dependencies.map(pair=>pair.join(' / ')).join(' · ')}</p>
+          <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
+        </div>)}
+        {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}</p>)}
+        {!!history.length && <p>{markedSeries} matching series · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}
+        {focus && <button className="underline" onClick={()=>setFocus('')}>Show all receipts</button>}
+        {visible.map(r => <article className="border-t border-border-default py-2 space-y-1" key={r.id}>
+          <strong>{r.provider} · {r.activity} {r.stage} · {Object.values(r.dimensions).join(' · ')}</strong>
+          <p>{r.observed_at} · received {r.received_at} · {r.receipt_integrity && 'receipt integrity verified · '}{r.basis} · {r.freshness} {r.conflicting && '· conflicting'}</p>
+          <p>{r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v])=>k+' '+v+' '+(r.metric_units[k] || '')).join(' · ')}</p>
+          <p>{r.participants.map(p=>p.role+' '+p.kind+' '+p.id).join(' · ')}</p>
+          {r.delegation?.map(d=><p key={d.human+d.agent}>{d.human} → {d.agent} · {d.status} · action scope unchecked</p>)}
+          <p>{r.channel} · {r.source.server} / {r.source.tool} · {r.source.integration} · <button className="underline" onClick={()=>setFocus(r.id)}>{r.id}</button></p>
+          {(['trace', 'outcome', 'market'] as const).map(next => <button key={next} className="underline mr-3" onClick={()=>{
+            reset();setReceipt(r.id);setRecipe(next);setInstrument('');setProvider('');setSince('');setUntil('');
+          }}>{next === 'trace' ? 'Trace this receipt' : next === 'market' ? 'Check market at event' : 'Inspect outcome'}</button>)}
+        </article>)}
+      </div>
+    </>}
+  </section>;
+}

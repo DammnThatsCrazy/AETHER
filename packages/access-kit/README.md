@@ -3,6 +3,11 @@
 The Access Kit package provides a Node CLI, local MCP stdio bridge, and hosted
 stateless MCP HTTP service for bounded customer operations:
 
+- Inspect financial evidence in a tenant using the twelve `financial.*`
+  operations. For example, run
+  `aether access invoke financial.footprint --input-json '{"subject":{"kind":"agent","id":"agent-17"}}' --json`.
+  See the [integration guide](../../docs/product/public/developers/mcp-feeds.md)
+  for MCP tool names, read limits, receipt traces and present-day consent checks.
 - Read the observed third-party agent access inventory owned by Agent Access
   Intelligence.
 - Read stable, bounded tenant entity pages, one entity, or a one-hop graph

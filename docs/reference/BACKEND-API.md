@@ -45,14 +45,14 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:aa71fa345ac430cbcb319eeebd089dddb83f7baea82741efa5e872ab89daadf3"
+  "services/api/actions/": "sha256:53523cc3cc4b07a8523d61b2fbc1d697ee9ded9d159fe8111095648df61260e1"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
   "services/api/graph/": "sha256:6790cd906ccda86dc470fe28a56dc9b4b2d2500cff15f5a7656ca59a1ca52fbb"
   "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
-  "services/api/ingestion/": "sha256:333e9614ec391aadbcdffb849bbeb809b10fd520182c5c9a65cb0d3d7bf6daab"
+  "services/api/ingestion/": "sha256:5845e6c30ccf5eee98a53f749d58212037e4d00487d2178c9a2e70d229bc1658"
   "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
   "services/api/journeys/": "sha256:37251b006ee20429004b4eb7eddd7e72a597219ccf8246dd585dfe8b5010b62b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
@@ -6049,6 +6049,7 @@ number of outbox rows written. The relay and Silver projection run later.
 | POST | `/v1/observability/agent/accounts` | Observe an external agentic account linkage |
 | POST | `/v1/observability/agent/tools` | Observe an agent tool invocation |
 | GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
+| POST | `/v1/observability/mcp/intelligence` | Requires `read` and excludes delegated MCP OAuth. Returns bounded evidence for a subject, two subjects, a market or a receipt |
 | POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |
@@ -6076,6 +6077,21 @@ observation with a shared subject. Changed content under an existing key
 returns 409. A tenant read checks the participants again and returns 404
 when evidence is unavailable. Only dated, consented graph relationships
 can yield a delegation match. Action scope remains unchecked.
+
+The intelligence POST is a read with current participant checks. Choose
+`footprint`, `relationships`, `wallet`, `trace`, `compare`, `delegation`,
+`market`, `gaps`, `outcome`, `cost`, `exposure` or `reconcile`. A private
+search requires a subject. Trace and outcome start from a receipt. The
+recent scan considers 500 tenant feed records and returns 40 reports by
+default, at most 100. Explicit traces follow up to 12 receipts. An
+`as_of` cutoff checks both observation and receipt times. Read state,
+gaps and truncation before interpreting totals. Receipt reads check
+the stored payload digest independently of the upstream evidence basis.
+Receipt-based market reads match any specified network and currency.
+Cost components use the payer, revenue uses the payee and savings use the
+subject. Missing monetary roles default to the subject. Repeated or
+reversed components are checked across accessible filtered receipts before
+the display limit. A partial result can still omit earlier activity.
 
 #### Crypto and agent observations
 

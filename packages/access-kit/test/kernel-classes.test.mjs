@@ -10,6 +10,7 @@ import { listAccessOperations } from '../src/access-operations.mjs';
 // The campaign graph is a POST because its limits travel in a body; it reads only.
 // Trading route classification is likewise a POST that reads only.
 const READ_SEMANTIC_POSTS = new Set([
+  'POST /v1/observability/mcp/intelligence',
   'POST /v1/experience360/frames', 'POST /v1/profile/resolve', 'POST /v1/campaigns/{campaign_id}/graph',
   // WO-18: route classification sends its route in a body; it changes nothing.
   'POST /v1/web3/classify/trading-platform',

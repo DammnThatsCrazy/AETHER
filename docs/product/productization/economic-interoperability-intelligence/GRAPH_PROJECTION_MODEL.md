@@ -31,7 +31,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261022_execution_approval_decisions.py": "sha256:6f3c2ff0235a78fd144f0b26bb76a36556c23a1bc5a8285e58588608e9fa7fb6"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:fcc9ad02a96b83805cd49420ddcef4461ffd52201e5aff9437f0f268e11d83c4"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/graph/graph.py": "sha256:0bdb448688a70ebf3654eeb33b858f7c7bfe65b8978f0522828d062fd9d4f35c"
@@ -187,6 +187,11 @@ record can independently link to the series. An edge references the
 observation that first established it. The inspector rechecks consent
 when loading that observation. A direct REST or import source is a
 `ResourceProviderObserved` and does not create an MCP connection.
+The read model and projector share `feed_series_id`. Series properties
+preserve the latest evidence basis. Edges preserve the basis of the first
+link. An inferred claim remains inferred even when the stored payload
+passes its integrity check. The intelligence panel can highlight the
+series without writing another graph relationship.
 A tool that supplied context never implies a subject invoked that tool.
 
 ## External agent execution lineage

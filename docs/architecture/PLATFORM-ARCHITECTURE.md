@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:7172a907caeac48963a65b5b4768d9cd84ad7bb73fd72e4b20929de89d6c7dbf"
+  "packages/shared/": "sha256:99c2396f32a7fbabe88c2feefcc9dedaf99bce5e4ff8537f8ca4a34855eab713"
   "scripts/generate_feature_surface_manifest.py": "sha256:747b321c4b7826e4b318deb6fb4390e60e0daeabffe51b228919739d22254fc0"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
@@ -115,7 +115,7 @@ source_hashes:
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
-  "services/api/middleware/middleware.py": "sha256:a4c45d0576addcc2925dc210b79533414787dc2614ad2aad76d3e5ed440dd699"
+  "services/api/middleware/middleware.py": "sha256:1f3fb6fd6accbff2cef77a8313002c955d340d1d8db5cf7bb19f42393f626764"
   "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:e46523b7ab969c57c253905bf5dae7a9d2fe1fb2045ded78f874b63021d6da92"
@@ -182,6 +182,10 @@ SDKs            →  /v1/batch        →       ↓
 SDK, CLI, and MCP event batches use the canonical `POST /v1/batch`
 intake path. Mapped financial reports use the separate tenant write endpoint
 `POST /v1/observability/mcp/observations` and the agentic Bronze outbox.
+A server-authenticated intelligence read at
+`POST /v1/observability/mcp/intelligence` filters existing feed receipts
+by subject, current consent, observation time and receipt time. The
+graph and Access Kit consume the same read model.
 The optional Explore bridge reads tools locally. The ingestion service
 never receives the upstream credential or a URL to fetch. The Access Kit CLI, MCP adapters, and Node client use the
 existing tenant-scoped APIs for named, bounded reads. The CLI and MCP adapters

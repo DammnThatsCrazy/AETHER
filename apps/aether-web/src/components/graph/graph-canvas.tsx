@@ -1,3 +1,4 @@
+import type { EvidenceMap } from '@aether-app/features/graph/financial-evidence';
 import { useRef, useEffect, useMemo } from 'react';
 import { economicGroup } from '@aether-app/features/graph/economic-overlay';
 import { cn } from '@aether/ui';
@@ -47,6 +48,7 @@ interface GraphCanvasProps {
   readonly nodes: GraphNode[];
   readonly edges: GraphEdge[];
   readonly overlay: GraphOverlay;
+  readonly evidence?: EvidenceMap | undefined;
   readonly highlightedNodeIds?: readonly string[] | undefined;
   readonly pathNodeIds?: readonly string[] | undefined;
   readonly pathEdgeIds?: readonly string[] | undefined;
@@ -168,7 +170,7 @@ function toElements(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): R
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function GraphCanvas({
-  nodes, edges, overlay,
+  nodes, edges, overlay, evidence,
   highlightedNodeIds, pathNodeIds, pathEdgeIds,
   onSelectNode, onSelectEdge, className,
 }: GraphCanvasProps) {
@@ -197,6 +199,13 @@ export function GraphCanvas({
     cy.batch(() => {
       cy.nodes().forEach((node) => {
         const d = node.data();
+        const tag = overlay === 'economic' && evidence?.get(node.id());
+        if (tag) {
+          node.style('label', d.label + ' · ' + tag.label);
+          node.style('background-color', tag.color);
+          return;
+        }
+        node.removeStyle('label');
         if (overlay === 'trust') node.style('background-color', trustColor(d.trustScore as number | undefined));
         else if (overlay === 'risk') node.style('background-color', riskColor(d.riskScore as number | undefined));
         else if (overlay === 'economic') {
@@ -205,7 +214,7 @@ export function GraphCanvas({
         } else node.removeStyle('background-color');
       });
     });
-  }, [runtimeRef, overlay, nodesById, edges]);
+  }, [runtimeRef, overlay, nodesById, edges, evidence]);
 
   useEffect(() => {
     runtimeRef.current?.setNodeClass('highlighted', highlightedNodeIds ?? []);

@@ -202,7 +202,8 @@ describe('Profile 360', () => {
     expect(within(tl).getByText('Timeline · 3 latest events')).toBeInTheDocument();
     expect(within(tl).getAllByRole('listitem')).toHaveLength(3);
     // Times are viewer display time, and the page says so.
-    expect(within(tl).getByTestId('profile-timeline-zone')).toHaveTextContent(/your display time zone, UTC/);
+    const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    expect(within(tl).getByTestId('profile-timeline-zone')).toHaveTextContent(`your display time zone, ${viewerZone},`);
     await userEvent.click(within(tl).getByRole('button', { name: 'purchase · 1' }));
     expect(within(tl).getAllByRole('listitem')).toHaveLength(1);
   });

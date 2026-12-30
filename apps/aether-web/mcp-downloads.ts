@@ -26,8 +26,8 @@ table{display:block;overflow:auto;border-collapse:collapse;font-size:14px}td,th{
   for (const name of [
     'pyproject.toml',
     ...['__init__','agentic','client','crypto','generated_purposes','ingestion','mcp_feed',
-      'origin','protocol_identity','public_feeds','request_evidence'].map(n => 'aether_agentic/' + n + '.py'),
-    ...['run.py','check_bridge.py','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
+      'origin','protocol_identity','public_feeds','feed_workflows','request_evidence'].map(n => 'aether_agentic/' + n + '.py'),
+    ...['run.py','workflow.py','check_bridge.py','library.json','subscription.plan.json','fixture.plan.json','markets.plan.json','research.plan.json','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
       'REPORT.md'].map(n => 'examples/mcp/' + n),
   ]) files[name] = readFileSync(resolve(sdk, name));
   return new Map([

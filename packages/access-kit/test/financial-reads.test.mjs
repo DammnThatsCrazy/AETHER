@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { financialReads } from '../src/financial-reads.mjs';
+import { getAccessOperation, invokeAccessOperation, listOfferedOperations } from '../src/access-operations.mjs';
+
+test('all financial recipes validate before dispatch and stay off delegated OAuth', async t => {
+  const env = { AETHER_API_KEY: 'test-only', AETHER_API_URL: 'https://api.example.test' };
+  const delegated = listOfferedOperations({ AETHER_MCP_OAUTH_TOKEN: 'test' });
+  const prev = globalThis.fetch;
+  t.after(() => { globalThis.fetch = prev; });
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, '/v1/observability/mcp/intelligence');
+    sent.push(JSON.parse(init.body));
+    return Response.json({ state: 'unknown', reports: [] });
+  };
+  const subject = { kind: 'agent', id: 'agent-1' };
+  assert.equal(financialReads.length, 12);
+  for (const { id, mcp } of financialReads) {
+    assert.equal(getAccessOperation(id).mcp, mcp);
+    assert.ok(!delegated.some(op => op.id === id));
+    await assert.rejects(invokeAccessOperation(id, { subject, tenant_id: 'foreign' }, env));
+    const recipe = id.split('.')[1];
+    const input = {
+      subject: recipe === 'wallet' ? { kind: 'wallet', id: 'wallet-1' } : subject,
+      ...(['trace', 'outcome'].includes(recipe) && { receipt: 'a'.repeat(32) }),
+      ...(recipe === 'compare' && { compare_to: { kind: 'human', id: 'person' } }),
+    };
+    const result = await invokeAccessOperation(id, input, env);
+    assert.equal(result.data.state, 'unknown');
+    assert.deepEqual(sent.at(-1), { ...input, recipe });
+  }
+  assert.equal(sent.length, financialReads.length);
+});

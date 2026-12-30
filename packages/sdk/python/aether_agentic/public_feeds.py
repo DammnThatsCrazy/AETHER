@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+import re
 from decimal import Decimal
 from typing import Any
 from urllib.request import Request, urlopen
@@ -109,6 +111,65 @@ PUBLIC_SOURCES = {
         {"usd_pegged_circulating": "/totalCirculating/peggedUSD"},
         {"rail": "stablecoin", "currency": "USD"}, age=172800,
     ),
+    "gemini": _source(
+        "gemini", "https://api.gemini.com/v1/pubticker/ethusd", "ticker", "exchange", "/volume/timestamp",
+        {"bid": "/bid", "ask": "/ask", "price": "/last", "volume_eth": "/volume/ETH"},
+        {"instrument": "ETH-USD", "currency": "USD"}, shape="object", age=300,
+    ),
+    "cryptocom": _source(
+        "crypto_com", "https://api.crypto.com/exchange/v1/public/get-tickers?instrument_name=ETH_USDT", "ticker", "exchange", "/t",
+        {"bid": "/b", "ask": "/k", "price": "/a", "volume_eth": "/v"},
+        {"instrument": "ETH-USDT", "currency": "USDT"}, rows="/result/data", age=300,
+    ),
+    "gate": _source(
+        "gateio", "https://api.gateio.ws/api/v4/spot/tickers?currency_pair=ETH_USDT", "ticker_snapshot", "exchange", "/sample_time",
+        {"bid": "/highest_bid", "ask": "/lowest_ask", "price": "/last", "volume_eth": "/base_volume"},
+        {"instrument": "ETH-USDT", "currency": "USDT"}, age=300,
+    ),
+    "dydx": _source(
+        "dydx", "https://indexer.dydx.trade/v4/candles/perpetualMarkets/ETH-USD?resolution=1HOUR&limit=3", "hourly_candle", "perpetuals", "/startedAt",
+        {"open": "/open", "high": "/high", "low": "/low", "close": "/close",
+         "trades": "/trades", "volume_usd": "/usdVolume", "initial_open_interest": "/startingOpenInterest"},
+        {"instrument": "ETH-USD", "rail": "perpetuals", "currency": "USD"}, age=10800,
+    ),
+    "okx_funding": _source(
+        "okx", "https://www.okx.com/api/v5/public/funding-rate?instId=ETH-USDT-SWAP", "funding", "perpetuals", "/ts",
+        {"funding_rate": "/fundingRate", "interest_rate": "/interestRate"},
+        {"instrument": "ETH-USDT-SWAP", "rail": "perpetuals"}, rows="/data", age=900,
+    ),
+    "solana": _source(
+        "defillama", "https://api.llama.fi/v2/historicalChainTvl/Solana", "tvl", "defi", "/date",
+        {"tvl_usd": "/tvl"}, {"network": "solana", "currency": "USD"}, age=172800,
+        id_paths=["/network", "/date"],
+    ),
+    **{name: _source(
+        "defillama", f"https://api.llama.fi/tvl/{slug}", "protocol_snapshot", "defi", "/sample_time",
+        {"tvl_usd": "/value"}, {"instrument": slug, "currency": "USD"}, shape="object", age=86400,
+        id_paths=["/slug", "/sample_time"],
+    ) for name, slug in (("aave", "aave-v3"), ("morpho", "morpho-blue"),
+                         ("uniswap", "uniswap-v3"), ("pendle", "pendle"))},
+    "polymarket": _source(
+        "polymarket", "https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=3", "market_update", "market", "/updatedAt",
+        {"volume": "/volume", "liquidity": "/liquidity"}, {}, age=86400, id_paths=["/id", "/updatedAt"],
+    ),
+    "kalshi": _source(
+        "kalshi", "https://external-api.kalshi.com/trade-api/v2/markets?limit=3&status=open", "market_update", "market", "/updated_time",
+        {"contracts": "/volume_fp", "open_interest": "/open_interest_fp", "price_usd": "/last_price_dollars"},
+        {"currency": "USD"}, age=86400, id_paths=["/ticker", "/updated_time"],
+    ),
+    "sentiment": _source(
+        "alternative_me", "https://api.alternative.me/fng/?limit=7", "sentiment", "market", "/timestamp",
+        {"fear_greed_index": "/value"}, {"instrument": "BTC"}, age=172800, rows="/data",
+    ),
+    "fx": _source(
+        "frankfurter", "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP", "daily_fx", "market", "/day",
+        {"usd_per_eur": "/rates/USD", "gbp_per_eur": "/rates/GBP"},
+        {"instrument": "EUR"}, shape="object", age=345600,
+    ),
+    "advisories": _source(
+        "github", "https://api.github.com/advisories?per_page=3", "security_advisory", "other", "/updated_at",
+        {"severity_rank": "/rank"}, {}, age=604800, id_paths=["/ghsa_id", "/updated_at"],
+    ),
 }
 
 
@@ -133,8 +194,29 @@ def pull_public(name: str, *, tenant_id: str) -> list[dict[str, Any]]:
             raise ValueError("Kraken returned an error")
         data = [{"price": r[0], "size": r[1], "time": r[2], "trade_id": r[6]}
                 for r in data["result"]["XETHZUSD"]]
-    if name in {"liquidity", "stablecoins"}:
+    if name == "dydx":
+        # The most recent bar can still change. Keep only earlier complete bars.
+        data = data["candles"][1:]
+    if name == "fx":
+        data["day"] = data["date"] + "T00:00:00Z"
+    if name == "gate" or source.feed.activity == "protocol_snapshot":
+        captured = datetime.now(timezone.utc).isoformat()
+        data = ([dict(r, sample_time=captured) for r in data] if name == "gate" else
+                {"sample_time": captured, "value": data, "slug": source.feed.dimensions["instrument"]})
+    if name in {"polymarket", "kalshi", "advisories"}:
+        key = {"polymarket": "id", "kalshi": "ticker", "advisories": "ghsa_id"}[name]
+        if name == "kalshi":
+            data = data["markets"]
+        if name == "advisories":
+            ranks = {"low": 1, "medium": 2, "high": 3, "critical": 4, "unknown": 0}
+            data = [dict(r, rank=ranks[r["severity"]]) for r in data]
+        # Only these public catalog IDs may become labels. Never forward free text.
+        if len(data) > 3 or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", r[key]) for r in data):
+            raise ValueError("invalid public instrument")
+        feed = replace(source.feed, instrument_path="/" + key, instruments={r[key]: r[key] for r in data}) if data else None
+        return feed.map_page(data, tenant_id=tenant_id, channel="rest") if feed else []
+    if name in {"liquidity", "stablecoins", "solana"}:
         if not isinstance(data, list):
             raise ValueError("expected a daily series")
-        data = [dict(row, date=int(row["date"])) for row in data[-7:]]
+        data = [dict(row, date=int(row["date"]), network=source.feed.dimensions.get("network")) for row in data[-7:]]
     return source.feed.map_page(data, tenant_id=tenant_id, channel="rest")

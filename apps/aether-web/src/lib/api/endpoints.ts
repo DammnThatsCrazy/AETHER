@@ -1,3 +1,4 @@
+import { intelligence } from '@aether-app/features/graph/financial-evidence';
 /**
  * AETHER tenant API endpoints.
  *
@@ -126,6 +127,8 @@ const campaignListSchema = z.object({
 });
 
 const feedReport = z.object({
+  basis: z.string().optional(), metric_units: z.record(z.string()).optional(),
+  receipt_integrity: z.literal('verified').optional(),
   provider: z.string(), activity: z.string(), channel: z.string(),
   observed_at: z.string(), received_at: z.string(), stage: z.string().nullable(),
   freshness: z.enum(['future', 'stale', 'unknown', 'within_window']),
@@ -1471,6 +1474,9 @@ export const api = {
 
   // ── Graph Intelligence (GraphTraversalEngine-backed routes) ───────────────
   graphIntelligence: {
+    investigate: (body: Record<string, unknown>) => restClient.post(
+      "/v1/observability/mcp/intelligence", intelligence, body,
+    ),
     importFeed: (body: Record<string, unknown>) => restClient.post(
       '/v1/observability/mcp/observations',
       z.object({ observation_id: z.string(), graph_mutations_queued: z.number() }), body,

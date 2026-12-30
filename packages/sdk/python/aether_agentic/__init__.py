@@ -26,7 +26,10 @@ from aether_agentic.request_evidence import (
 from aether_agentic.crypto import build_crypto_observation, read_perpetual_fills, read_wallet_transfers
 from aether_agentic.mcp_feed import MCPFeed, MCP_OBSERVATIONS_PATH, pull_mcp
 
+from aether_agentic.feed_workflows import discover, intervals, read_source, resource_pages, template
+
 __all__ = [
+    "discover", "intervals", "read_source", "resource_pages", "template",
     "MCPFeed", "MCP_OBSERVATIONS_PATH", "pull_mcp",
     "build_agent_event",
     "build_behavior_event",

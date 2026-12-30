@@ -55,6 +55,10 @@ class MCPFeedObservation(BaseModel):
     category: Literal["wallet", "payment", "x402", "perpetuals", "exchange", "blockchain", "defi", "market", "other"]
     dimensions: dict[Literal["network", "rail", "instrument", "currency"], _Dimension] = Field(default_factory=dict)
     metrics: dict[_Metric, _Number] = Field(max_length=24)
+    # Shared only when sources point to the same external event in an agreed namespace.
+    correlation_id: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    metric_units: dict[_Metric, _Dimension] = Field(default_factory=dict)
+    basis: Literal["source_reported", "user_declared", "inferred"] = "source_reported"
     channel: Literal["mcp", "rest", "rpc", "webhook", "import", "sdk"] = "mcp"
     max_age_seconds: int | None = Field(None, ge=1, le=31536000, strict=True)
     stage: _Stage | None = None
@@ -84,6 +88,10 @@ class MCPFeedObservation(BaseModel):
 
     @model_validator(mode="after")
     def validate_metrics(self) -> MCPFeedObservation:
+        if self.metric_units.keys() - self.metrics.keys():
+            raise ValueError("unit without a metric")
+        if self.public_sample and self.correlation_id:
+            raise ValueError("public context cannot identify an account event")
         if self.approximate and not self.public_sample:
             raise ValueError("approximate metrics require a public sample")
         if not self.metrics and not (self.stage and self.participants):
@@ -99,6 +107,14 @@ class MCPFeedObservation(BaseModel):
         return self
 
 
+def payload_intact(row: dict) -> bool:
+    """Verify the persisted receipt content only. A matching digest grants no source authority."""
+    from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash
+
+    payload = row.get("payload")
+    return isinstance(payload, dict) and row.get("payload_hash") == _payload_bytes_and_hash(payload)[1]
+
+
 async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation, str] | None:
     """Exact tenant-scoped receipt lookup. Never return the raw Bronze row."""
     from ingestion.ingestion.bronze_bulk import _bronze_id
@@ -108,6 +124,8 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
     row = await BronzeRepository("sdk_events").find_by_id(_bronze_id(tenant_id, event_id, SCHEMA_VERSION))
     if (not row or row.get("tenant_id") != tenant_id or row.get("event_id") != event_id
             or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp"):
+        return None
+    if not payload_intact(row):
         return None
     data = row["payload"]["properties"].get("mcpFeed")
     if not data:
@@ -124,6 +142,7 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
 def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
     """Only expose the mapped attributes of this one source report."""
     return {
+        "receipt_integrity": "verified", "basis": report.basis, "metric_units": report.metric_units,
         "provider": report.provider, "activity": report.activity, "channel": report.channel,
         "stage": report.stage, "observed_at": report.observed_at.isoformat(), "received_at": received_at,
         "freshness": report.freshness(datetime.now(timezone.utc)), "max_age_seconds": report.max_age_seconds,

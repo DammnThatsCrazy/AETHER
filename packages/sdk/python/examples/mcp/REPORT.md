@@ -5,12 +5,28 @@ agent, wallet or organization can be attached to a private report through
 explicit identifiers. Market samples provide context. A quote alone says
 nothing about a person's holdings, an agent's instructions or a trade.
 
+## Coverage at a glance
+
+| Surface | Included | What the number measures |
+|---|---:|---|
+| Public reads | 28 | Preconfigured calls exercised against public endpoints |
+| Credentialed research reads | 2 | Dune saved results and CoinMarketCap quotes. Tested with sample responses only |
+| Account examples | 11 | Private mappings exercised with synthetic records |
+| Mapping library | 233 | Runnable normalized samples for 203 distinct source names across 21 profiles |
+| Networks | 32 | Registry suggestions. The feed accepts custom network dimensions |
+| Investigation tools | 12 | Read operations over existing tenant evidence |
+| Graph perspectives | 10 | Temporary labels on visible financial series |
+
+These counts overlap. A name can occur in several profiles. Only the
+live public row measures successful calls to external providers.
+The verification run used local Aether services throughout.
+
 ## What a user can pull
 
 | Path | Included coverage | What access is needed |
 |---|---|---|
 | Explore → Pull from MCP | Local tool discovery, bounded preview, identity selection, confirmed import, receipts, Economic overlay and source inspection | Run the starter bridge locally, use an authorized Aether session and enable agentic and MCP observability |
-| Live public reads | CoinGecko, Coinbase, Kraken, Bitstamp, Binance public data, OKX, Bitget, KuCoin, Deribit, Hyperliquid, mempool.space and two DefiLlama series | Public endpoint access subject to regional limits, licensing, rate limits and availability |
+| Live public reads | CoinGecko, Coinbase, Kraken, Bitstamp, Binance public data, OKX, Bitget, KuCoin, Deribit, Hyperliquid, mempool.space Gemini, Crypto.com, Gate, dYdX, DefiLlama chain and protocol series, Polymarket, Kalshi, Alternative.me, Frankfurter and GitHub | Public endpoint access subject to regional limits, licensing, rate limits and availability |
 | Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Reviewed single-account exports or a configured authorized upstream read tool. Examples use synthetic inputs |
 | Additional mappings | CoinMarketCap-style quotes, Dune-style aggregates, perpetual funding and fills, liquidity pools, Privy balances, chain transfers, Rail payouts, x402 requirements, card authorizations, bridge volume and a custom chain | Local fixtures run offline. Connect your own provider or dataset for real values |
 | Relationship example | A person requests an action, an agent operates and a wallet participates in a declined x402 attempt | Two synthetic reports with explicit roles and a prior receipt. Live use requires verified local IDs and the actual earlier receipt |
@@ -19,9 +35,40 @@ nothing about a person's holdings, an agent's instructions or a trade.
 A named SDK provider selects a label and category. It does not supply an
 account login. The kit has no trading, execution or custody capability.
 For providers without a compatible MCP tool, supply authorized JSON or
-wrap their read API. The graph panel accepts one reviewed additional
-mapping per bridge process. Private account linking is explicit per batch.
+wrap their read API. The bridge accepts a single account mapping or a plan of up to 50 reviewed readers. Private account linking is explicit per batch.
 No background polling of providers starts after an import.
+
+## Searchable template inventory
+
+Use `python examples/mcp/workflow.py --template wallet privy` with any
+profile and source pair below. Generated rows demonstrate the fields an
+adapter must supply. Each owner must verify schema, licensing, identity,
+instrument, amount, scale and time before use. The catalog is open to
+additional source slugs.
+
+| Profile | Scope | Source names |
+|---|---|---|
+| wallet | Private | privy, turnkey, dynamic, magic, safe, metamask, phantom, rabby, rainbow, coinbase_wallet, walletconnect, fireblocks, crossmint, zerodev, pimlico, coinbase_cdp, ledger, trezor, exodus, trust_wallet, backpack, argent, particle_network, unisat, keplr |
+| wallet_policy | Private | privy, safe, turnkey, fireblocks, coinbase_cdp |
+| rail | Private | rail, bridge, circle, moonpay, stripe_onramp, coinbase, transak, ramp_network, bvnk, zerohash, lightspark, coinbase_commerce, plaid, modern_treasury, wise, paypal, ach, sepa, wire, swift, fednow, rtp, lightning, pix, upi |
+| card | Private | stripe, lithic, marqeta, ramp, adyen, brex, visa, mastercard, amex |
+| perp | Private | hyperliquid, dydx, gmx, drift, jupiter_perps, aevo, lighter, paradex, vertex, aster, extended, binance, okx, bybit, deribit, kraken, coinbase_exchange, backpack, bitmex, apex, gains_network, synthetix, ethereal, variational, edge_x |
+| broker | Private | alpaca, ibkr, schwab, fidelity, webull, etrade, etoro, robinhood, vanguard, tradier, tastytrade |
+| venue | Private | robinhood, coinbase_exchange, coinbase, binance, okx, bybit, kraken, deribit, gemini, bitstamp, bitget, kucoin, gateio, crypto_com, uniswap, jupiter, cow_swap, one_inch, mexc, bitfinex, upbit, bithumb, bitmart, bitpanda, htx, bitmex |
+| chain | Private | alchemy, helius, quicknode, infura, ankr, moralis, etherscan, blockscout, the_graph, dune, nansen, arkham, covalent, zerion, debank, bitquery, chainbase, tronscan, solscan |
+| cross_chain | Private | wormhole, layerzero, across, stargate, debridge, cctp |
+| x402 | Private | x402, coinbase_x402, payai, thirdweb |
+| commerce | Private | ap2, acp, mpp, stripe, visa_agentic, mastercard_agent_pay |
+| agent | Private | langgraph, crewai, openai_agents_sdk, mcp, anthropic, autogen, google_adk, langchain, langsmith, openrouter, bedrock, vertex_ai, llamaindex |
+| outcome | Private | agent_app, mcp, crewai, openai_agents_sdk, langgraph |
+| defi | Private | aave, morpho, uniswap, pendle, compound, maker, sky, curve, yearn, balancer, lido, eigenlayer, kamino, jito, raydium |
+| prediction | Private | polymarket, kalshi |
+| market | Public context | coinmarketcap, coingecko, tradingview, kaiko, defillama, dune, cryptocompare, pyth, chainlink, dex_screener, geckoterminal, messari, glassnode, santiment, alternative_me, frankfurter |
+| network | Public context | dune, the_graph, etherscan, nansen, arkham, blockscout, mempool, alchemy, defillama |
+| governance | Public context | snapshot, tally |
+| news | Public context | newsapi, gdelt, cryptopanic |
+| calendar | Public context | fred, ecb, trading_economics |
+| security | Public context | github, nvd, forta, chainabuse |
 
 ## Named sources and networks
 
@@ -67,21 +114,62 @@ Custom network dimensions in a feed require no registry change.
   for individual lookups. Empty, partial, stale and missing reads must not
   be interpreted as zero activity.
 
+## Questions this evidence can answer
+
+- **Who was involved?** Start with a footprint, a wallet or co-reported
+  participants. Compare people and agents in the same window. Look for
+  reported roles and delegation at the event time. Shared providers and
+  instruments alone carry no implication of ownership.
+- **What changed?** Trace a receipt through up to 12 linked observations.
+  Check the outcome and the public samples already known by the event.
+  Preserve cancellation, reversal and a corrected observation separately.
+- **What did it cost?** Keep inference, tool, x402, infrastructure, gas,
+  commission, funding, subscription, revenue and savings components
+  separate by unit. Check omitted claims before comparing two actors.
+- **What is missing?** Reconcile explicit shared references. Different
+  providers can repeat the same upstream data. Agreement alone cannot
+  establish truth. Receipt integrity checks storage consistency. Review
+  coverage, freshness, consent and unverified relationships separately.
+
+The recent scan covers up to 500 tenant feed receipts. Each query returns
+up to 100 reports and up to 100 pair comparisons. A historical cutoff
+checks event and receipt times with present-day access. Reported amounts
+may be approximate. No automatic currency conversion, portfolio valuation,
+profit attribution, causal inference or authorization decision is made.
+
 ## Verification run
 
 | Check | Evidence |
 |---|---|
-| Public collection | All 13 readers returned 58 observations in one bounded run. Two CoinGecko assets, seven exchange samples, one Deribit snapshot, 24 funding samples, ten Bitcoin blocks and 14 daily DefiLlama samples |
-| Local pipeline | 58 initial receipts, 58 duplicate replays, 14 latest series and 14 source links. Newest-first backfill and the permission-checked report for each series agreed on the latest values |
+| Public collection | All 28 public readers returned 92 observations in one bounded run. Counts vary with upstream windows and availability |
+| Local pipeline | 92 initial receipts, 92 duplicate replays, 35 latest series and 35 source links. Newest-first backfill and the permission-checked report for each series agreed on the latest values |
 | Private simulation | All 11 account mappings and 12 base mappings submitted through a local tenant API with replay checks. Existing actor links were exercised with synthetic identities and consent |
-| MCP transports | Local stdio quote round trip. Chromium called all 13 public tools and a synthetic Robinhood export through the Streamable HTTP bridge. Wrong-origin and wrong-token requests were rejected |
+| MCP transports | Local stdio quote round trip. Chromium called all 28 public tools and a synthetic Robinhood export through the Streamable HTTP bridge. Wrong-origin and wrong-token requests were rejected |
+| Normalized templates | Generated and ingested all 233 synthetic examples in an isolated tenant. No upstream private accounts connected |
+| Investigation | Local Chromium imported a synthetic Robinhood order, repeated the import, inspected the projected series, compared two identities and traced a receipt |
+| Schedules and notifications | Local examples cover backfill, snapshot and replay. Tests use simulated upstream discovery, resource notifications and authenticated research responses |
 | Browser flow | Component tests cover preview before submission, public isolation, human requester and agent subject, explicit confirmation, receipts and rejection of upstream identity injection |
 | Boundaries | Local in-memory projection and test clients. No customer records, private brokerage credentials, live trading or production tenant writes. A running upstream service and compatible deployed Aether API are required for a hosted private import |
+
+## QA follow-up
+
+| Scenario | Expected result |
+|---|---|
+| One receipt names a requester, agent and paying wallet | Only the payer receives expenses. The payee receives revenue. A missing monetary role falls back to the primary subject. Co-reporting by itself gives no amount |
+| Confirmation and settlement repeat a charge | A matched duplicate component is omitted even if the other record falls beyond the display limit. A distinct component can still count. Reversals and removals use the same event reference |
+| Identical symbols on two networks | A market read anchored to a receipt checks its explicit currency and network as well as instrument and time. Generated plans separate integration IDs by network |
+| Two fills within a millisecond | Labels preserve microsecond order. Quote currency is never automatically appended to volume or risk indicators |
+| Private account export | Both CLI entry points require mapped actors before submission. The offline bridge test loads all 11 example accounts through a plan, plus a single Robinhood export |
+| Graph user changes participant or workspace | A participant change requires a fresh role choice. Changing the advanced graph scope discards the open preview and receipt list |
+
+The rerun used new responses from the 28 public readers. All 92 records
+were accepted in an isolated tenant. Repeating them queued no new records.
+The 35 series and 35 source edges agreed with the newest reports.
 
 ## Repeat the checks
 
 From the starter root, use a Python 3.11+ virtual environment. The first
-five runs after installation are offline. The final run contacts public
+eight runs after installation are offline. The final run contacts public
 sources. Capture the separate source summaries when comparing runs.
 
 ```bash
@@ -91,6 +179,9 @@ python examples/mcp/run.py --config examples/mcp/accounts.json
 python examples/mcp/run.py --config examples/mcp/relationship.json
 python examples/mcp/run.py --stdio
 python examples/mcp/check_bridge.py
+python examples/mcp/workflow.py --catalog
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --snapshot evidence.jsonl
+python examples/mcp/workflow.py --replay evidence.jsonl
 python examples/mcp/run.py --public > reports.jsonl 2> coverage.jsonl
 ```
 

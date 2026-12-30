@@ -22,7 +22,8 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
             ordered_edge_ids: ['node-X:node-Y:CONNECTS'],
             nodes: [
               { id: 'node-X', kind: 'human', label: 'Xander', hop: 0 },
-              { id: 'node-Y', kind: 'agent', label: 'Ybot', hop: 1 },
+              { id: 'wallet-W', kind: 'wallet', label: 'Wallet W', metadata: {} },
+      { id: 'node-Y', kind: 'agent', label: 'Ybot', hop: 1 },
             ],
             edges: [
               { id: 'e1', type: 'CONNECTS', from: 'node-X', to: 'node-Y', layer: 'H2A', hop: 0, confidence: 0.85 },
@@ -83,6 +84,7 @@ vi.mock('@aether-app/features/graph/use-graph-data', () => ({
     nodes: [
       activity, feed,
       { id: 'node-X', kind: 'human', label: 'Xander', trustScore: 0.9, riskScore: 0.1, metadata: {} },
+      { id: 'wallet-W', kind: 'wallet', label: 'Wallet W', metadata: {} },
       { id: 'node-Y', kind: 'agent', label: 'Ybot', trustScore: 0.7, riskScore: 0.2, metadata: {} },
       { id: 'listing-1', kind: 'AgentMarketplaceListing', label: 'Marketplace listing', metadata: { assertion: 'tenant_declared', source_namespace: 'xai.marketplace', listing_ref: 'listing-ref-1' } },
       { id: 'run-1', kind: 'AgentExecutionRun', label: 'Observed run', metadata: { evidence_status: 'source_reported', correlation_basis: 'source_reported' } },
@@ -143,7 +145,7 @@ describe('GraphPage — path API integration', () => {
 
   it('shows the economic legend and separates financial observations from settlement', async () => {
     renderWithRouter();
-    expect(await screen.findByText('Wallets (1)')).toBeInTheDocument();
+    expect(await screen.findByText('Wallets (2)')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Select financial activity'));
     expect(screen.getByText('Source reported')).toBeInTheDocument();
     expect(screen.getByText(/groups provider reports/)).toBeInTheDocument();
@@ -336,10 +338,18 @@ describe('MCP graph pull', () => {
       if (!isPublic) {
         expect(screen.getByText('Confirm import')).toBeDisabled();
         fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'node-Y' } });
+        fireEvent.change(screen.getByLabelText('Participant'), { target: { value: 'wallet-W' } });
+        fireEvent.change(screen.getByLabelText('Reported role'), { target: { value: 'wallet' } });
+        expect(screen.getByText('Confirm import')).toBeEnabled();
         fireEvent.change(screen.getByLabelText('Participant'), { target: { value: 'node-X' } });
+        expect(screen.getByText('Confirm import')).toBeDisabled();
+        expect(screen.queryByRole('option', { name: 'wallet' })).toBeNull();
+        fireEvent.change(screen.getByLabelText('Reported role'), { target: { value: 'requester' } });
       } else expect(screen.queryByLabelText('Subject')).toBeNull();
       fireEvent.click(screen.getByText('Confirm import'));
       await screen.findByText(/1 matching latest series/);
+      fireEvent.click(screen.getByText('View receipt IDs'));
+      expect(screen.getByText('sample-id')).toBeInTheDocument();
       const body = post.mock.calls[0]![0];
       expect(body.tenant_id).toBe('t1');
       expect(body.subject).toEqual(isPublic ? undefined : { kind: 'agent', id: 'node-Y' });
