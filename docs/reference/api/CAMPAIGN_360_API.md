@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:67d37e5b5c867a7bc93d8909a5ddbbdd774c5424e3654c49ab3dd0cdc6eac2a2"
+  "services/api/journeys/campaign/exploration.py": "sha256:d4002144cf1d138e10ca0f7e1b9118b89373e02e8d33f5ced3046ea6cc710136"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
 ---
@@ -142,7 +142,7 @@ economics, and data quality indicators.
 }
 ```
 
-The optional `web3` report supplies `sessions`, `connected_wallets`, `active_wallets`, `converting_wallets`, activation and conversion rates, costs, action counts, `volume_usd` as a decimal string, price coverage, unpriced native amounts, exclusions, network/app breakdown and reconciled routes. Its state is `available`, `partial`, `empty`, `unsupported_scope`, `window_too_large` or `unavailable`. Pinned runs and models other than last touch return `unsupported_scope`. See [Web3 campaign reporting](WEB3_CAMPAIGN_REPORTING.md) for metric definitions, source requirements and refresh instructions.
+The optional `web3` report supplies `sessions`, `connected_wallets`, `active_wallets`, `converting_wallets`, activation and conversion rates, costs, action counts, `volume_usd` as a decimal string, price coverage, unpriced native amounts, exclusions, network/app breakdown and reconciled routes. Its state is `available`, `partial`, `empty`, `unsupported_scope`, `window_too_large` or `unavailable`. Pinned runs and models other than last touch return `unsupported_scope`. Missing spend leaves both wallet cost fields null. The exclusion `outside_reporting_window` counts submissions whose source block falls outside the requested interval. See [Web3 campaign reporting](WEB3_CAMPAIGN_REPORTING.md) for metric definitions, source requirements and refresh instructions.
 
 The overview uses one PostgreSQL snapshot for spend, touchpoints, credited conversions, credits and wallet activity. The in-memory adapter reports `local`. The attribution summary at `GET /{campaign_id}/attribution` accepts `start_date`, `end_date`, `tz`, `model` and `attribution_run_id` under the same rules. Date-only end bounds include the whole local day. The context distinguishes the requested run from the contributing runs. The hash identifies scope and does not freeze results across requests.
 

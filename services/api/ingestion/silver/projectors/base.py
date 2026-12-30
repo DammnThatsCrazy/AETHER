@@ -68,7 +68,7 @@ class BaseProjector:
         return result
 
     async def _emit_to_canonical_activity(
-        self, silver_table: str, rows: list[dict[str, Any]]
+        self, silver_table: str, rows: list[dict[str, Any]], *, required: bool = False
     ) -> None:
         """Adapt silver rows and upsert into canonical_activity."""
         emitted: list[dict[str, Any]] = []
@@ -82,7 +82,11 @@ class BaseProjector:
                 if activity:
                     await repo.upsert(activity)
                     emitted.append(activity)
+                elif required:
+                    raise ValueError(f"Missing canonical activity adapter for {silver_table}")
         except Exception as exc:
+            if required:
+                raise
             logger.warning(
                 "canonical_activity emit failed for table=%s: %s",
                 silver_table, exc,

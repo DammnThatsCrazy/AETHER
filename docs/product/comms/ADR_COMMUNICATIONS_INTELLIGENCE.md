@@ -15,7 +15,7 @@ reviewed_source_commits:
   - {'commit': 'ec845504', 'reason': 'Reviewed ec845504..refund adjustments (WO-08 revenue_events): the dispatcher now calls the reported refund/chargeback revenue-adjustment writer after a RevenueProjector result for order_refunded and chargeback_observed; communication fan-out and activity ownership are unchanged.'}
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector after AIInvocationProjector for client model-call reports only. Communication fan-out and activity ownership are unchanged.'}
 source_hashes:
-  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
   "services/api/journeys/comms/contracts.py": "sha256:9629e0f07c08f85d43c8b7bd24faf4c2c835a1974ca60d98efad27aa6ff5d961"
   "services/api/journeys/comms/projector.py": "sha256:4294210c04d41bb7c352f9d569f00225ffd58e4169004a1b62e3d8f38f941055"
 ---

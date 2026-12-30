@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DataTable, ErrorState, Icon, LoadingState,
-  formatCount, useTimeContext,
+  formatCampaignUSD, formatCount, useTimeContext,
 } from '@aether/ui';
 import { TruthBanner, encodeExplorationContext } from '@aether/ui/exploration';
 import { GlassPage } from '@aether-app/components/app-shell';
@@ -647,7 +647,9 @@ function PlatformMix({ hours }: { hours: number }) {
   const web2 = asRecord(ov.web2);
   const web3 = asRecord(ov.web3);
   const insights = asList(insightsData ?? ov.insights);
-  const hasMix = web2.sessions !== undefined || web3.sessions !== undefined;
+  const walletWarning = web3.state === 'unavailable' ? 'Wallet reporting is temporarily unavailable.'
+    : web3.state === 'window_too_large' ? 'Choose a shorter period to see wallet activity.' : null;
+  const hasMix = web2.sessions !== undefined || web3.sessions !== undefined || walletWarning !== null;
   if (!hasMix && insights.length === 0) return null;
   const count = (v: unknown) => (num(v) !== null ? formatCount(num(v) ?? 0, timeCtx) : '—');
 
@@ -661,8 +663,11 @@ function PlatformMix({ hours }: { hours: number }) {
               <MetricTile label="Web2 sessions" value={count(web2.sessions)} sub={`${pct(num(web2.conversion_rate))} conv.`} />
               <MetricTile label="Web2 revenue" value={usd(num(web2.revenue_usd))} sub={`avg LTV ${usd(num(web2.avg_ltv_usd))}`} />
             </>}
-            <MetricTile label="Wallet sessions" value={count(web3.sessions)} sub={`${pct(num(web3.conversion_rate))} conv.`} />
-            <MetricTile label={web3.state === 'partial' ? 'Priced volume (partial)' : 'On-chain volume'} value={usd(num(web3.volume_usd), 2)} sub={`${count(web3.active_wallets)} wallets active`} />
+            {web3.sessions !== undefined && <>
+              <MetricTile label="Wallet sessions" value={count(web3.sessions)} sub={`${pct(num(web3.conversion_rate))} conv.`} />
+              <MetricTile label={web3.state === 'partial' ? 'Priced volume (partial)' : 'On-chain volume'} value={formatCampaignUSD(web3.volume_usd)} sub={`${count(web3.active_wallets)} wallets active`} />
+            </>}
+            {walletWarning && <InlineNotice tone="amber">{walletWarning}</InlineNotice>}
           </div>
         </GlassSection>
       )}

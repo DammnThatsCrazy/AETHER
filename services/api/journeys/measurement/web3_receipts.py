@@ -131,7 +131,7 @@ def transfer(leg: dict, network: Network, sender: str) -> tuple[str, int, int]:
     return candidates[0]
 
 
-def bridge_id(leg: dict, network: Network, topic: str, peer: int, units: int) -> str:
+def bridge_id(leg: dict, network: Network, topic: str, peer: int, units: int) -> tuple[str, str]:
     logs = [
         log
         for log in leg["logs"]
@@ -145,7 +145,10 @@ def bridge_id(leg: dict, network: Network, topic: str, peer: int, units: int) ->
     require(bool(re.fullmatch(r"0x[0-9a-fA-F]{192}", log["data"])))
     decoded = DebridgeAdapter().decode_log(log)
     require(decoded is not None and int(decoded["provider_extension"]["amount"]) == units)
-    return decoded["correlation_key"]
+    # Both Gate events index the same deBridge asset identifier.
+    asset = log["topics"][1].lower()
+    require(bool(re.fullmatch(HASH, asset)))
+    return decoded["correlation_key"], asset
 
 
 class ReceiptWorker:
@@ -175,7 +178,7 @@ class ReceiptWorker:
 
     async def _reconcile(self, leg: dict, units: int, evidence: dict) -> None:
         src, dst = self.route.source, self.route.destination
-        key = bridge_id(leg, src, TOPIC_SENT, dst.chain, units)
+        key, bridge_asset = bridge_id(leg, src, TOPIC_SENT, dst.chain, units)
         evidence.update(message=key, destination_chain=str(dst.chain))
         message = await self.messages.find_one(
             {
@@ -194,8 +197,9 @@ class ReceiptWorker:
         dest = await self._leg(dst, dest_tx.lower())
         recipient, received, index = transfer(dest, dst, dst.gateway)
         require(recipient == leg["sender"] and received + self.route.fee_units == units)
-        require(bridge_id(dest, dst, TOPIC_CLAIMED, src.chain, received) == key)
+        require(bridge_id(dest, dst, TOPIC_CLAIMED, src.chain, received) == (key, bridge_asset))
         evidence.update(
+            bridge_asset=bridge_asset,
             destination_tx=dest["tx"],
             destination_index=index,
             destination_block=dest["block_hash"],

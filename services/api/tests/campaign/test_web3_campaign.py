@@ -264,7 +264,7 @@ async def test_direct_unpriced_and_failure_states():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "fault", ["recipient", "amount", "key", "sender", "duplicate", "removed", "status"]
+    "fault", ["recipient", "amount", "key", "asset", "sender", "duplicate", "removed", "status"]
 )
 async def test_disputed_receipts_never_contribute(fault):
     clients, worker = await setup_worker()
@@ -275,6 +275,8 @@ async def test_disputed_receipts_never_contribute(fault):
         dest[0]["data"] = word(hex(98_000_000))
     if fault == "key":
         dest[1]["data"] = encode_claimed_data(bytes(32), 99_000_000, 1)
+    if fault == "asset":
+        dest[1]["topics"][1] = BLOCK
     if fault == "sender":
         clients["1"].row["from"] = OTHER
     if fault == "duplicate":
@@ -412,3 +414,107 @@ async def test_platform_overview_requires_campaign_read_and_uses_tenant(monkeypa
     assert (await get_platform_overview(request, 24, tenant)).web3["volume_usd"] == "100.00"
     tenant.tenant_id = "another"
     assert (await get_platform_overview(request, 24, tenant)).web3 == {"state": "empty"}
+
+
+@pytest.mark.asyncio
+async def test_replayed_event_in_a_later_period_does_not_repeat_principal():
+    _, worker = await setup_worker()
+    await worker.refresh(TX)
+    assert (
+        await campaign_wallets("tenant", "campaign", START, END, None, None, "last_touch", None)
+    )["volume_usd"] == "100.00"
+    for row in activity_repo._local_store.values():
+        row["occurred_at"] = END.isoformat()
+    replay = await campaign_wallets(
+        "tenant", "campaign", END, END + timedelta(hours=1), None, None, "last_touch", None
+    )
+    assert replay["excluded"] == {"outside_reporting_window": 1}
+    assert replay["volume_usd"] is None
+
+
+@pytest.mark.asyncio
+async def test_browser_ids_replay_and_failed_activity_write_is_retryable(monkeypatch):
+    from ingestion.silver.dispatcher import SilverDispatcher
+
+    dispatcher = SilverDispatcher()
+    base = {
+        "context": {
+            "tenantId": "tenant",
+            "page": {"url": "https://host.example:1234/cart?value=private"},
+        },
+        "sessionId": "session",
+        "timestamp": EFFECTIVE,
+        "userId": "person",
+    }
+    wallet = {
+        **base,
+        "id": "wallet-browser-id",
+        "type": "wallet",
+        "properties": {"address": WALLET, "action": "connect", "chainId": 1},
+    }
+    tx = {
+        **base,
+        "id": "tx-browser-id",
+        "type": "transaction",
+        "properties": {"txHash": TX, "chainId": 1},
+    }
+    with monkeypatch.context() as failure:
+        failure.setattr(
+            activity_repo.ActivityRepository,
+            "upsert",
+            AsyncMock(side_effect=RuntimeError("db offline")),
+        )
+        outcome = await dispatcher.project_with_outcome(wallet)
+        assert "Web3TransactionProjector" in outcome.failed_projectors
+    for raw in (wallet, tx, tx):
+        assert not (await dispatcher.project_with_outcome(raw)).failed_projectors
+    rows = list(activity_repo._local_store.values())
+    assert len(rows) == 2
+    assert {r["source_event_id"] for r in rows} == {"wallet-browser-id", "tx-browser-id"}
+    assert all(r["app_id"] == "host.example" for r in rows)
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[bad", "https://bad host/", None])
+def test_browser_app_label_rejects_invalid_hosts_and_prioritizes_explicit_ids(url):
+    raw = {
+        "id": "browser",
+        "messageId": "preferred",
+        "type": "wallet",
+        "context": {"page": {"url": url}},
+    }
+    row = Web3TransactionProjector().project(raw).rows[0]
+    assert row["source_event_id"] == row["idempotency_key"] == "preferred"
+    assert adapt_web3_transaction(row)["app_id"] is None
+    raw["context"].update(appId="shop", page={"url": "https://other.example/"})
+    assert (
+        adapt_web3_transaction(Web3TransactionProjector().project(raw).rows[0])["app_id"] == "shop"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["later_connection", "different_actor", "disconnected"])
+async def test_hash_only_transfer_requires_active_same_actor_connection(fault):
+    _, worker = await setup_worker()
+    proof = await worker.refresh(TX)
+    tx = event(wallet_address=None)
+    connection = event("wallet", occurred_at=START.isoformat())
+    rows = [tx, connection]
+    clicks = [click()]
+    if fault == "later_connection":
+        connection["occurred_at"] = END.isoformat()
+    elif fault == "different_actor":
+        connection["profile_id"] = "other"
+        clicks.append(click(profile_id="other"))
+    else:
+        rows.append(
+            event(
+                "wallet",
+                activity_type="wallet_disconnection",
+                occurred_at=(NOW - timedelta(seconds=1)).isoformat(),
+            )
+        )
+    report = summarize(
+        "tenant", "campaign", rows, clicks, {evidence_id("tenant", "1", TX): proof}, None
+    )
+    assert report["excluded"] == {"wallet_mismatch": 1}
+    assert report["volume_usd"] is None

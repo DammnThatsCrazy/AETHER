@@ -10,7 +10,7 @@ source_files:
   - services/api/repositories/typed_repo.py
 canonical_owner: platform@aether
 source_hashes:
-  "services/api/repositories/typed_repo.py": "sha256:a36b2dab7ed5bd305ea6290f564c3003cce24162c0f0450d6b12ddd3e889f52a"
+  "services/api/repositories/typed_repo.py": "sha256:e0b3a54bd3bd453f2184065f5c449db7ffbb37a4598d7626fc49e7e15a0821aa"
 ---
 
 # ADR-005: Typed Financial Repositories over JSONB
@@ -33,10 +33,10 @@ explicit column specs per table, Decimal-preserving reads/writes,
 asyncpg inserts with `ON CONFLICT (tenant_id, idempotency_key) DO
 NOTHING` in staging/prod, shared in-memory list stores locally, and
 `as_decimal()` that rejects binary floats. All three economic domains
-use it; non-financial platform data stays on `BaseRepository`. Inserts bind an
-ISO-8601 string for a `*_at` column as an aware datetime, because asyncpg
-rejects strings for `timestamptz` parameters; a string that does not parse is
-passed through so PostgreSQL still rejects it.
+use it; non-financial platform data stays on `BaseRepository`. Inserts and updates bind ISO-8601 strings
+for `*_at` timestamp columns as aware datetimes. PostgreSQL rejects invalid
+timestamp strings. Repositories declare `text_instant_columns` for ISO-8601
+values stored as text, including price observation and snapshot timestamps.
 
 ## Consequences
 

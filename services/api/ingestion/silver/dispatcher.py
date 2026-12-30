@@ -636,7 +636,11 @@ class SilverDispatcher:
             # projection exists it is the sole non-comms activity owner, so
             # overlapping fact projectors cannot race it with stale evidence.
             is_touchpoint_projector = isinstance(projector, TouchpointProjector)
-            emit_activity = not is_comm_event and not has_touchpoint_projector
+            # Receipt refresh reads canonical_activity. Complete that write before
+            # acknowledging a Web3 event so replay can recover a failed write.
+            owns_activity = not is_comm_event and not has_touchpoint_projector
+            await_web3 = owns_activity and isinstance(projector, Web3TransactionProjector)
+            emit_activity = owns_activity and not await_web3
             started = time.monotonic()
             try:
                 result = projector.project_and_emit(event, emit_activity=emit_activity)
@@ -661,7 +665,9 @@ class SilverDispatcher:
                         await _shadow_compare_touchpoints(tenant_id, result.rows)
                     _strip_hints(result.rows or [])
                     _propagate_comms_context(event, result)
-                    if is_comm_event and isinstance(projector, CommsProjector) and result.rows:
+                    if await_web3 and result.rows:
+                        await projector._emit_to_canonical_activity(result.table, result.rows, required=True)
+                    elif is_comm_event and isinstance(projector, CommsProjector) and result.rows:
                         # Canonical activity for comm events — exactly once,
                         # post-resolution (ADR-C4).
                         await projector._emit_to_canonical_activity(result.table, result.rows)

@@ -109,7 +109,7 @@ class CampaignPopulationExplorer:
 
                 web3 = await campaign_wallets(
                     tenant_id, campaign_id, after, before, snapshot,
-                    spend_summary.get("total_spend_usd") if spend_summary.get("spend_state") == "available" else None,
+                    spend_summary.get("priced_subtotal_usd") if spend_summary.get("spend_state") == "available" else None,
                     attribution_model, attribution_run_id,
                 )
             except Exception as exc:

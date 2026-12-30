@@ -35,6 +35,7 @@ class ValuationPriceObservationRepo(TypedTableRepository):
     """Global append-only market price observations (no tenant_id)."""
 
     table_name = "valuation_price_observations"
+    text_instant_columns = frozenset({"observed_at", "received_at"})
     columns = (
         "observation_id",
         "asset_id",
@@ -90,6 +91,7 @@ class ValuationSnapshotRepo(TypedTableRepository):
     """Tenant-scoped append-only immutable valuation snapshots."""
 
     table_name = "valuation_snapshots"
+    text_instant_columns = frozenset({"computed_at", "effective_at"})
     columns = (
         "valuation_id",
         "tenant_id",

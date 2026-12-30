@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:e5b51b6052cca95705dfffe73cd71188a9a58919f6bb847ef5ac195b470c4fa1"
-  "apps/kyber-web/src/": "sha256:0464386444004119c8a4f1243e13067c4d9e4cdf2fc2e105923721ed431f4b12"
+  "apps/aether-web/src/": "sha256:86352f73d305741e30081c422aef246f1744710b1b8a2e2ebf461456608d1f3f"
+  "apps/kyber-web/src/": "sha256:9fa7cd4b030e99cb593bbc35b4b541b46b4abce5cdc6ac71606103f375fe54df"
   "packages/ui/core/src/": "sha256:bab831f090c6ed0ff414cc8997237d702a476b4da9c9c25163c7ca89cfacc5ef"
 ---
 
@@ -855,7 +855,9 @@ administrative region. Missing links do not establish metro membership.
 ---
 
 The Campaign 360 overview includes a [wallet activity report](../reference/api/WEB3_CAMPAIGN_REPORTING.md)
-with network and app selection. Profile 360 shows linked networks, recorded
+with network and app selection. The campaigns page preserves decimal cents
+in the platform rollup and warns when the wallet query fails or the window
+exceeds the reporting limit. Profile 360 shows linked networks, recorded
 proofs and recent transaction status on its Web3 Wallets tab.
 
 ## Profile360 Tab Specifications

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, localcontext
@@ -25,6 +26,7 @@ EVM_NETWORKS = {
 LIMIT = 10_000
 RESTRICTED = {"deleted", "tombstoned", "consent_restricted", "denied"}
 CONNECT = {"wallet_connection", "wallet_connected"}
+DISCONNECT = {"wallet_disconnection", "wallet_disconnected"}
 TX = {"transaction", "transaction_submitted", "transaction_initiated"}
 
 
@@ -46,6 +48,51 @@ def chain_id(value):
     if re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", text):
         return str(int(text, 16 if text.startswith("0x") else 10))
     return None
+
+
+def _connection_key(row, address):
+    actor = (
+        ("profile", row["profile_id"])
+        if row.get("profile_id")
+        else ("anonymous", row.get("anonymous_id"))
+    )
+    return (
+        address,
+        actor,
+        row.get("session_id"),
+        chain_id(row.get("chain_id")),
+        row.get("dapp_id") or row.get("app_id"),
+    )
+
+
+def _connection_history(tenant, rows):
+    """Index observed state changes for hash-only submissions, independent of arrival order."""
+    changes = defaultdict(list)
+    for row in rows:
+        kind = row.get("activity_type")
+        if (
+            kind not in CONNECT | DISCONNECT
+            or not eligible(row, tenant)
+            or not row.get("session_id")
+        ):
+            continue
+        address = str(row.get("wallet_address") or "").lower()
+        at = parse_event_time(row.get("occurred_at"))
+        if at and re.fullmatch(ADDRESS, address):
+            changes[_connection_key(row, address)].append((at, kind in DISCONNECT))
+    for events in changes.values():
+        events.sort()
+    return changes
+
+
+def _connected_at(changes, row, sender):
+    events = changes.get(_connection_key(row, sender))
+    at = parse_event_time(row.get("occurred_at"))
+    if not events or not at:
+        return False
+    # At an unresolved timestamp tie, a disconnect wins.
+    index = bisect_right(events, (at, True))
+    return index > 0 and not events[index - 1][1]
 
 
 def receipt_key(row):
@@ -207,7 +254,7 @@ def metrics(connections, actions, spend=None):
     }
 
 
-def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720):
+def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, start=None, end=None):
     by_session = defaultdict(list)
     for t in touches:
         if (
@@ -217,6 +264,7 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720):
             and (t.get("is_click_through") or t.get("touchpoint_type") in {"click", "ad_click"})
         ):
             by_session[t["session_id"]].append(t)
+    connections_by_actor = _connection_history(tenant, rows)
     connected = set()
     transactions = defaultdict(list)
     excluded = Counter()
@@ -268,6 +316,9 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720):
             continue
         # Replaying an older chain transaction after a campaign click cannot earn credit.
         when = parse_event_time(proof.get("time"))
+        if when and not in_window(when, start, end):
+            excluded["outside_reporting_window"] += 1
+            continue
         if when is None or not any(
             _owner({**row, "occurred_at": when}, by_session[row["session_id"]], hours) in owners
             for _, _, _, _, row in observations
@@ -280,7 +331,9 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720):
         if (claimed and claimed != {sender}) or (
             not claimed
             and not any(
-                (sender, item[3], proof["chain"], app) in connected for item in observations
+                (sender, item[3], proof["chain"], app) in connected
+                and _connected_at(connections_by_actor, item[4], sender)
+                for item in observations
             )
         ):
             excluded["wallet_mismatch"] += 1
@@ -351,7 +404,7 @@ async def campaign_wallets(tenant, campaign, start, end, snapshot, spend, model,
     if len(touches) > LIMIT or sum(sessions[t.get("session_id")] for t in touches) > 100_000:
         return {"state": "window_too_large"}
     hours = await lookback(tenant, snapshot)
-    return summarize(tenant, campaign, rows, touches, proofs, spend, hours)
+    return summarize(tenant, campaign, rows, touches, proofs, spend, hours, start=start, end=end)
 
 
 async def lookback(tenant, snapshot):
@@ -436,20 +489,7 @@ async def wallet_history(tenant, profile, items, include_campaigns):
             ):
                 clicks[t.get("session_id")].append(t)
 
-    def connection_key(row, address):
-        return (
-            address,
-            row.get("profile_id"),
-            row.get("session_id"),
-            chain_id(row.get("chain_id")),
-            row.get("dapp_id") or row.get("app_id"),
-        )
-
-    connected = {
-        connection_key(row, str(row.get("wallet_address") or "").lower())
-        for row in rows
-        if eligible(row, tenant) and row.get("session_id") and row["activity_type"] in CONNECT
-    }
+    connections_by_actor = _connection_history(tenant, rows)
     for item in items:
         address = str(item.get("address") or "").lower()
         if not re.fullmatch(ADDRESS, address) or item["metadata"].get("tenant_id") != tenant:
@@ -468,7 +508,7 @@ async def wallet_history(tenant, profile, items, include_campaigns):
                 row["activity_type"] not in TX
                 or proof.get("status") != "finalized"
                 or proof.get("sender") != address
-                or connection_key(row, address) not in connected
+                or not _connected_at(connections_by_actor, row, address)
             ):
                 continue
             chain = chain_id(row.get("chain_id"))
@@ -476,10 +516,7 @@ async def wallet_history(tenant, profile, items, include_campaigns):
             if not chain or (linked_chain != "evm" and chain_id(linked_chain) != chain):
                 continue
             kind = row["activity_type"]
-            if (
-                kind in CONNECT | {"wallet_disconnection", "wallet_disconnected"}
-                and len(events) < 10
-            ):
+            if kind in CONNECT | DISCONNECT and len(events) < 10:
                 events.append(
                     {
                         "action": "connected" if kind in CONNECT else "disconnected",
