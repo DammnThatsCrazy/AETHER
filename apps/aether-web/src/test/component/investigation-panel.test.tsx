@@ -67,3 +67,26 @@ it('preserves metric units and microsecond order when labeling a series', () => 
     expect(evidenceMap(reports,'flow').get('feed')?.label).toContain('0.12 ETH');
   }
 });
+
+it('uses the latest visible stage before looking for a perspective metric', () => {
+  const settled = {
+    ...row, stage: 'settled', metrics: { amount: '100', gas_cost: '2' },
+    metric_units: { amount: 'USD', gas_cost: 'USD' },
+  };
+  const reversed = {
+    ...row, id: 'later', stage: 'reversed', metrics: {}, metric_units: {},
+    participants: [{ id: 'p', kind: 'human', role: 'requester' }],
+    observed_at: '2026-01-02T00:00:00Z',
+  };
+  const other = { ...settled, series_id: 'separate', participants: [] };
+  for (const events of [[settled, reversed, other], [reversed, other, settled]]) {
+    const flow = evidenceMap(events, 'flow');
+    expect(flow.get('feed')?.label).toBe('reversed');
+    expect(flow.get('separate')?.label).toContain('settled · amount 100 USD');
+    expect(flow.has('b')).toBe(false);
+    expect(flow.get('p')?.label).toBe('requester');
+    expect(evidenceMap(events, 'cost').has('feed')).toBe(false);
+  }
+  // Replaying the earlier frame or isolating the original receipt still shows its own amount.
+  expect(evidenceMap([settled], 'flow').get('feed')?.label).toContain('settled · amount 100 USD');
+});

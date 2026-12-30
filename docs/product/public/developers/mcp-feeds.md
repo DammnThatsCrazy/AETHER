@@ -129,6 +129,9 @@ Choose a graph perspective to label matching series already on screen.
 Capital flow, exposure, delegation, agent economics, liquidity, risk
 indicators, provenance, evidence quality, time and dependencies each use
 the same receipts. Moving the time slider changes visible evidence.
+Labels use the newest visible report in each series. A reversal can
+replace a settled amount with its stage alone. When a metric is missing,
+the graph leaves it blank. Isolate an earlier receipt to inspect its values.
 Summaries still describe the query. Set the known-by cutoff and rerun to
 recompute them. Refresh after projection or expand graph filters if a
 receipt is present but its series is missing.

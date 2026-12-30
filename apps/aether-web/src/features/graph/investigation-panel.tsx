@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { api } from '@aether-app/lib/api/endpoints';
-import { compareEvents, evidenceMap, graphActors, marker, perspectives, recipes, type EvidenceMap, type Investigation,
+import { compareEvents, evidenceMap, graphActors, perspectives, recipes, type EvidenceMap, type Investigation,
   type Perspective, type Recipe } from './financial-evidence';
 
 const input = 'max-w-full text-xs bg-surface-base border border-border-default rounded-md p-2';
@@ -41,6 +41,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
   const history = useMemo(() => [...(result?.reports ?? [])].sort(compareEvents), [result]);
   const visible = useMemo(() => history.slice(0,frame).reverse().filter(r => !focus || focus === r.id), [frame,history,focus]);
   const marks = useMemo(() => result ? evidenceMap(visible, view) : undefined, [visible,view,result]);
+  const markedSeries = new Set(visible.filter(r => marks?.has(r.series_id)).map(r => r.series_id)).size;
   useEffect(() => { onMap(marks); return () => onMap(undefined); }, [marks,onMap]);
   const anchored = recipe === 'trace' || recipe === 'outcome';
   const needsSubject = !anchored && recipe !== 'market';
@@ -126,7 +127,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
           <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
         </div>)}
         {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}</p>)}
-        {!!history.length && <p>{visible.filter(r => marker(r,view)).length} matching reports · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}
+        {!!history.length && <p>{markedSeries} matching series · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}
         {focus && <button className="underline" onClick={()=>setFocus('')}>Show all receipts</button>}
         {visible.map(r => <article className="border-t border-border-default py-2 space-y-1" key={r.id}>
           <strong>{r.provider} · {r.activity} {r.stage} · {Object.values(r.dimensions).join(' · ')}</strong>

@@ -88,7 +88,10 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
       return mark(r.basis + ' · ' + r.freshness, r.freshness === 'unknown' ? '#94a3b8' : '#60a5fa');
     case 'flow': {
       const amount = metric(/^(amount|amount_atomic|net_flow|transfer|volume)/, '#34d399');
-      if (!amount) return;
+      if (!amount) {
+        if (r.stage === 'reversed' || r.stage === 'removed') return mark(r.stage, '#fb7185');
+        return;
+      }
       const party = (role: string) => r.participants.find(p => p.role === role)?.id;
       const direction = party('payer') && party('payee') ? party('payer') + ' → ' + party('payee') : '';
       return mark([direction, r.stage || 'reported', amount.label].filter(Boolean).join(' · '),
@@ -108,10 +111,14 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
 // Show one latest visible report per series. Never create edges or join shared labels.
 export function evidenceMap(rows: Evidence[], view: Perspective): EvidenceMap {
   const marks: EvidenceMap = new Map();
+  const seenSeries = new Set<string>();
   for (const r of [...rows].sort((a,b) => compareEvents(b, a))) {
+    // A later report can retire a measurement even if it has no metric for this view.
+    if (seenSeries.has(r.series_id)) continue;
+    seenSeries.add(r.series_id);
     const tag = marker(r, view);
     if (!tag) continue;
-    if (!marks.has(r.series_id)) marks.set(r.series_id, tag);
+    marks.set(r.series_id, tag);
     for (const actor of r.participants) {
       if (!marks.has(actor.id)) marks.set(actor.id, { label: actor.role, color: '#60a5fa' });
     }
