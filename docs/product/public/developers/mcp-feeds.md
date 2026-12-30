@@ -19,7 +19,7 @@ authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
 The example pack includes 28 public reads, 233 starter mappings across 203 source names,
-23 detailed fixture mappings
+three experimental account history readers, 23 detailed fixture mappings
 and a two-report relationship example. The MCP tool names and fixture
 shapes are illustrative. Check the actual server's tool
 schema, credentials and data license before using a live source.
@@ -58,6 +58,55 @@ and **Coverage report** to check which sources have live readers.
 5. Close the panel and stop the bridge with Ctrl+C to end access. If
    localhost access is blocked, use the CLI below on an approved machine.
 
+### Read private account history locally
+
+Open **Pull from MCP → Connect private account history**. Select a venue
+and instrument to generate the two commands for your machine. The first
+command writes a plan without contacting the provider. Choose a new file
+name to avoid overwriting an existing plan. Use one plan per account.
+The following are independent examples.
+
+```bash
+python examples/mcp/workflow.py --account-plan coinbase ETH-USD > coinbase.plan.json
+python examples/mcp/workflow.py --account-plan kraken XETHZUSD > kraken.plan.json
+python examples/mcp/workflow.py --account-plan robinhood BTC-USD > robinhood.plan.json
+```
+
+These readers are experimental. Their HTTP tests use simulated responses.
+Check access with a dedicated read-only grant. Keep credentials out of
+plans, command history, browser fields and screenshots. Supply the variables
+to the local process through your secret manager. Run one account per process.
+
+| Reader | Supported symbol examples | Local configuration and upstream scope |
+|---|---|---|
+| Coinbase Advanced Trade | ETH-USD, BTC-USD | `COINBASE_VIEW_JWT` with view permission for [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills). Supply a fresh short-lived token before reading. The reader does not refresh it. |
+| Kraken Spot | XETHZUSD, XXBTZUSD | `KRAKEN_API_KEY` and base64 `KRAKEN_API_SECRET` with query closed orders and trades permission for [TradesHistory](https://docs.kraken.com/api/docs/rest-api/get-trade-history/). The provider defines this read as POST. Use a dedicated key with a millisecond nonce. |
+| Robinhood Crypto | ETH-USD, BTC-USD | `ROBINHOOD_API_KEY` and `ROBINHOOD_PRIVATE_KEY` with the base64 32-byte Ed25519 seed for [v1 order history](https://docs.robinhood.com/crypto/trading/). Only filled crypto orders are requested. This excludes securities and pending orders. |
+
+Review the plan before use. Change `integration_id` and, for fills,
+`correlation_namespace` to opaque account-specific labels. Keep them
+stable across reads. Reuse a namespace across readers only when they
+use the same upstream event identifiers for the same account.
+
+The history readers request one instrument for the last 24 hours and
+reject windows over 100 records or ten pages. They never follow an
+upstream redirect. Use a shorter window for active accounts. The CLI
+can preview a bounded range before you connect the bridge. The following
+two commands contact the selected provider when you run the preview
+or choose the configured tool in Explore.
+
+```bash
+python examples/mcp/workflow.py --plan kraken.plan.json --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --hours 1
+python examples/mcp/graph_server.py --origin http://localhost:5175 --plan kraken.plan.json
+```
+
+**Check fee coverage before comparing costs.** Raw Kraken and Coinbase
+history can lack a verified commission asset. Those generated plans retain
+the amount and show a missing unit. If the source guarantees a single fee
+asset for every row, add `"metric_units": {"trading_commission": "USD"}`
+inside `feed` using the verified unit. Never infer it from the pair.
+If assets vary, use a reviewed export or MCP reader with per-row units.
+
 ### Bring a private brokerage or exchange account
 
 `examples/mcp/accounts.json` contains 11 illustrative account mappings.
@@ -71,10 +120,18 @@ PYTHONPATH=. python examples/mcp/run.py robinhood --config examples/mcp/accounts
 | Mapping | Expected input |
 |---|---|
 | `robinhood` | Robinhood Crypto order results with a filled or partially filled state, symbol, update time, filled quantity and average price |
-| `kraken` | Trades keyed under `result.trades` with trade ID, pair, time, price, size and fee |
-| `coinbase` | Advanced Trade fill rows under `fills`, including product, price and size |
+| `kraken` | Trades keyed under `result.trades` with trade ID, pair, time, price, size, fee and a verified added `fee_asset` |
+| `coinbase` | Advanced Trade fill rows under `fills`, including product, price, size, commission and a verified added `fee_asset` |
 | `alpaca`, `ibkr` | Alpaca trade activity and a normalized Interactive Brokers fill export |
 | `binance`, `okx`, `bybit`, `kucoin`, `gemini`, `bitget` | Sample spot fill responses or normalized exports for each venue |
+
+The Kraken and Coinbase **export** examples expect a normalized
+`fee_asset` field. Binance, KuCoin, Gemini and Hyperliquid use
+`commissionAsset`, `feeCurrency`, `fee_currency` and `feeToken` respectively.
+In each case `metric_unit_paths` selects the unit field and `unit_aliases`
+maps approved source values. Unknown values stop the preview. Set
+`fills_only` only when every row is a completed fill. For mixed lifecycle
+data map explicit statuses with `stage_path` and `stages`.
 
 Use an authorized single-account export. Compare the actual fields, units
 and allowed instruments with the example before connecting. Copy the
@@ -92,16 +149,19 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --feed coinba
 
 Select the configured export or upstream tool in the panel. Choose one
 existing human, agent, wallet or organization for the entire preview.
-Add a second participant and reported role only if supported by the
-source. For example, select the execution agent as subject and the
-requesting human as requester. Choose the role explicitly each time you
-change the second participant. The wallet role requires a wallet vertex.
-Human links require current
-`financial_activity` consent. The import stops on the first failed
-receipt. Unchanged rows can be retried.
+Choose **Participant** and **Reported role**, then **Add role** for
+each additional assignment supported by every record in the batch.
+For example, select an execution agent as subject, a human requester,
+and the same wallet as both wallet and payer. Each role can be assigned
+once. Changing the subject clears the assignments. The wallet role requires
+a wallet vertex. Human links require current `financial_activity` consent.
+For a single private record you can paste a previous 32-character
+receipt ID into **Prior receipt**. Aether checks present access and a
+shared participant. Confirm the relationship from the source first.
 
-The bridge caps each preview at 100 rows. Use the SDK for multiple
-accounts, larger windows, multiple roles, or prior receipts. The account
+The import stops on the first failed receipt. Unchanged rows can be
+retried. Each preview accepts up to 100 rows. Use the SDK for multiple
+accounts, larger windows, per-row roles or per-row links. The account
 fixtures have no preassigned identities. For a **CLI** import add the
 explicit private lookup described below before using `--send`.
 An export retains its import channel. The built-in public bridge tools
@@ -170,8 +230,9 @@ or query a unique integration ID and set the reader in its plan entry.
 
 | Reader | How to connect |
 |---|---|
+| `account` | Generate a private account plan using the commands above. The provider determines the fixed history endpoint. |
 | `export` | Set `file` to a JSON file relative to the plan. Split files larger than 16 MiB. Use one account per graph tool. |
-| `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. |
+| `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. When the server publishes an output schema, `output_examples` shows up to 80 example JSON Pointers through six levels. Array index 0 illustrates a row. Inspect actual shapes before mapping. |
 | `coinmarketcap` | Set `CMC_API_KEY` locally. The research plan asks for BTC and ETH in USD, including volume, rank and market cap. |
 | `dune` | Set `DUNE_API_KEY` and replace the example query ID with your saved query in `arguments.query_id`. Return up to 100 Base rows with a timezone-aware `day`, `chain`, `users` and `flow_usd`. Match the network and units to your query. This reads saved results without running SQL. |
 | `public` | Set `name` to a public source in the table below. These are already available in the graph bridge. |
@@ -281,6 +342,15 @@ confirmed or filled amounts with units count. An explicit payer receives
 costs and a payee receives revenue. Without the corresponding role the
 primary subject receives the amount. Savings belong to the primary subject.
 A requester, operator or approver alone receives no amount.
+
+Historical exchange and perpetual fill fields named `fee` and
+`commission` count as `trading_commission` when eligible. Fees from
+other activities stay separate. Two names for the same component on
+one receipt are ambiguous and excluded. Expand **Why amounts were
+excluded** to see the original field, receipt and reasons. Missing event
+references limit duplicate detection. No receipt is rewritten. Resending a
+changed mapping with the same record identity can return a conflict.
+Do not duplicate historical receipts to repair a missing field.
 
 Aether checks the accessible, filtered window before applying the display
 limit. With a shared event reference, activity and dimensions, a repeated

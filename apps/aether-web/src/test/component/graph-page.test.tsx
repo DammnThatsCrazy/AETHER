@@ -357,6 +357,50 @@ describe('MCP graph pull', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('links several roles and a prior receipt only after explicit selection', async () => {
+    const { api } = await import('@aether-app/lib/api/endpoints');
+    const post = vi.mocked(api.graphIntelligence.importFeed).mockClear()
+      .mockResolvedValue({ observation_id: 'sample-id', graph_mutations_queued: 1 });
+    bridge(false);
+    const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    try {
+      await preview();
+      await screen.findByLabelText('Subject');
+      choose('Subject', 'node-Y');
+      choose('Participant', 'node-X');
+      choose('Reported role', 'requester');
+      choose('Prior receipt', 'a'.repeat(32));
+      choose('Subject', 'node-X');
+      expect(screen.getByLabelText('Prior receipt')).toHaveValue('');
+      expect(screen.getByLabelText('Participant')).toHaveValue('');
+      choose('Subject', 'node-Y');
+      choose('Participant', 'node-X');
+      choose('Reported role', 'requester');
+      fireEvent.click(screen.getByText('Add role'));
+      expect(screen.getByText('Confirm import')).toBeDisabled();
+      choose('Participant 2', 'wallet-W');
+      expect(screen.getByLabelText('Reported role 2')).not.toHaveTextContent('requester');
+      choose('Reported role 2', 'payer');
+      fireEvent.click(screen.getByText('Add role'));
+      choose('Participant 3', 'wallet-W');
+      choose('Reported role 3', 'wallet');
+      choose('Prior receipt', 'bad');
+      expect(screen.getByText('Confirm import')).toBeDisabled();
+      choose('Prior receipt', 'b'.repeat(32));
+      fireEvent.click(screen.getByText('Confirm import'));
+      await screen.findByText(/1 matching latest series/);
+      expect(post).toHaveBeenCalledWith(expect.objectContaining({
+        subject: { kind: 'agent', id: 'node-Y' },
+        participants: {
+          requester: { kind: 'human', id: 'node-X' },
+          wallet: { kind: 'wallet', id: 'wallet-W' },
+          payer: { kind: 'wallet', id: 'wallet-W' },
+        },
+        prior_observation_id: 'b'.repeat(32),
+      }));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('blocks identity supplied by a bridge', async () => {
     bridge(false, { subject: { kind: 'human', id: 'unexpected' } });
     try {

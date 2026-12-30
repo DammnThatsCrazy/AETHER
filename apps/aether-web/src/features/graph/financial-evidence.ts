@@ -34,7 +34,11 @@ export const intelligence = z.object({
   groups: z.array(z.object({
     subject: actor, providers: strings, instruments: strings, count: z.number(),
     dependencies: z.array(z.tuple([z.string(),z.string()])),
-    costs: z.object({ omitted: strings, components: z.array(z.object({ metric: z.string(), amount: z.string(), unit: z.string() })) }),
+    costs: z.object({
+      omitted: strings,
+      exclusions: z.array(z.object({ receipt: z.string(), metric: z.string(), reasons: strings })).optional(),
+      components: z.array(z.object({ metric: z.string(), amount: z.string(), unit: z.string() })),
+    }),
   })).optional(),
   matches: z.array(z.object({
     first: z.string(), second: z.string(), state: z.string(), differences: strings, compared: strings,

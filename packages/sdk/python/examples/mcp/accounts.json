@@ -65,7 +65,7 @@
       "metrics": {
         "price": "/price",
         "quantity": "/vol",
-        "fee": "/fee"
+        "trading_commission": "/fee"
       },
       "dimensions": {
         "instrument": "ETH-USD",
@@ -76,6 +76,22 @@
       "instruments": {
         "XETHZUSD": "ETH-USD",
         "XXBTZUSD": "BTC-USD"
+      },
+      "fills_only": true,
+      "correlation_namespace": "kraken-desk-v1-execution",
+      "correlation_paths": [
+        "/pair",
+        "/trade_id"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/fee_asset"
+      },
+      "unit_aliases": {
+        "USD": "USD",
+        "USDT": "USDT",
+        "USDC": "USDC",
+        "ETH": "ETH",
+        "BTC": "BTC"
       }
     },
     "arguments": {},
@@ -88,7 +104,8 @@
             "pair": "XETHZUSD",
             "price": "2000",
             "vol": "0.05",
-            "fee": "0.2"
+            "fee": "0.2",
+            "fee_asset": "USD"
           }
         }
       }
@@ -110,7 +127,7 @@
       "metrics": {
         "price": "/price",
         "size": "/size",
-        "commission": "/commission"
+        "trading_commission": "/commission"
       },
       "dimensions": {
         "instrument": "ETH-USD",
@@ -121,6 +138,21 @@
       "instruments": {
         "ETH-USD": "ETH-USD",
         "BTC-USD": "BTC-USD"
+      },
+      "fills_only": true,
+      "correlation_namespace": "coinbase-desk-v1-execution",
+      "correlation_paths": [
+        "/entry_id"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/fee_asset"
+      },
+      "unit_aliases": {
+        "USD": "USD",
+        "USDT": "USDT",
+        "USDC": "USDC",
+        "ETH": "ETH",
+        "BTC": "BTC"
       }
     },
     "arguments": {},
@@ -132,7 +164,8 @@
           "product_id": "ETH-USD",
           "price": "2000",
           "size": "0.05",
-          "commission": "0.3"
+          "commission": "0.3",
+          "fee_asset": "USD"
         }
       ]
     }
@@ -163,7 +196,13 @@
       "instrument_path": "/symbol",
       "instruments": {
         "AAPL": "AAPL"
-      }
+      },
+      "fills_only": true,
+      "correlation_namespace": "alpaca-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/id"
+      ]
     },
     "arguments": {},
     "result": [
@@ -202,7 +241,13 @@
       "instrument_path": "/symbol",
       "instruments": {
         "AAPL": "AAPL"
-      }
+      },
+      "fills_only": true,
+      "correlation_namespace": "ibkr-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/execution_id"
+      ]
     },
     "arguments": {},
     "result": [
@@ -231,7 +276,8 @@
       "timestamp": "/time",
       "metrics": {
         "price": "/price",
-        "quantity": "/qty"
+        "quantity": "/qty",
+        "trading_commission": "/commission"
       },
       "dimensions": {
         "instrument": "ETHUSDT",
@@ -241,6 +287,23 @@
       "instrument_path": "/symbol",
       "instruments": {
         "ETHUSDT": "ETHUSDT"
+      },
+      "fills_only": true,
+      "correlation_namespace": "binance-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/id"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/commissionAsset"
+      },
+      "unit_aliases": {
+        "BNB": "BNB",
+        "USD": "USD",
+        "USDT": "USDT",
+        "USDC": "USDC",
+        "ETH": "ETH",
+        "BTC": "BTC"
       }
     },
     "arguments": {},
@@ -250,7 +313,9 @@
         "symbol": "ETHUSDT",
         "time": 1780315200000,
         "price": "150.12",
-        "qty": "1.001"
+        "qty": "1.001",
+        "commission": "0.001",
+        "commissionAsset": "BNB"
       }
     ]
   },
@@ -280,7 +345,13 @@
       "instrument_path": "/instId",
       "instruments": {
         "ETH-USDT": "ETH-USDT"
-      }
+      },
+      "fills_only": true,
+      "correlation_namespace": "okx-desk-v1-execution",
+      "correlation_paths": [
+        "/instId",
+        "/tradeId"
+      ]
     },
     "arguments": {},
     "result": {
@@ -321,7 +392,13 @@
       "instrument_path": "/symbol",
       "instruments": {
         "ETHUSDT": "ETHUSDT"
-      }
+      },
+      "fills_only": true,
+      "correlation_namespace": "bybit-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/execId"
+      ]
     },
     "arguments": {},
     "result": {
@@ -354,7 +431,8 @@
       "timestamp": "/createdAt",
       "metrics": {
         "price": "/price",
-        "quantity": "/size"
+        "quantity": "/size",
+        "trading_commission": "/fee"
       },
       "dimensions": {
         "instrument": "ETH-USDT",
@@ -364,6 +442,22 @@
       "instrument_path": "/symbol",
       "instruments": {
         "ETH-USDT": "ETH-USDT"
+      },
+      "fills_only": true,
+      "correlation_namespace": "kucoin-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/tradeId"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/feeCurrency"
+      },
+      "unit_aliases": {
+        "USDT": "USDT",
+        "USD": "USD",
+        "USDC": "USDC",
+        "ETH": "ETH",
+        "BTC": "BTC"
       }
     },
     "arguments": {},
@@ -375,7 +469,9 @@
             "symbol": "ETH-USDT",
             "createdAt": 1780315200000,
             "price": "150.12",
-            "size": "1.001"
+            "size": "1.001",
+            "fee": "0.12",
+            "feeCurrency": "USDT"
           }
         ]
       }
@@ -397,7 +493,8 @@
       "timestamp": "/timestampms",
       "metrics": {
         "price": "/price",
-        "quantity": "/amount"
+        "quantity": "/amount",
+        "trading_commission": "/fee_amount"
       },
       "dimensions": {
         "instrument": "ethusd",
@@ -407,6 +504,22 @@
       "instrument_path": "/symbol",
       "instruments": {
         "ethusd": "ethusd"
+      },
+      "fills_only": true,
+      "correlation_namespace": "gemini-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/tid"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/fee_currency"
+      },
+      "unit_aliases": {
+        "USD": "USD",
+        "USDT": "USDT",
+        "USDC": "USDC",
+        "ETH": "ETH",
+        "BTC": "BTC"
       }
     },
     "arguments": {},
@@ -416,7 +529,9 @@
         "symbol": "ethusd",
         "timestampms": 1780315200000,
         "price": "150.12",
-        "amount": "1.001"
+        "amount": "1.001",
+        "fee_amount": "0.11",
+        "fee_currency": "USD"
       }
     ]
   },
@@ -446,7 +561,13 @@
       "instrument_path": "/symbol",
       "instruments": {
         "ETHUSDT": "ETHUSDT"
-      }
+      },
+      "fills_only": true,
+      "correlation_namespace": "bitget-desk-v1-execution",
+      "correlation_paths": [
+        "/symbol",
+        "/tradeId"
+      ]
     },
     "arguments": {},
     "result": {

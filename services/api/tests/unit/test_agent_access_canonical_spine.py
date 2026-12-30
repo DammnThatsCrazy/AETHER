@@ -885,6 +885,19 @@ def test_mcp_recipe_pack_through_api_silver_and_graph(spine_off, monkeypatch):
 
     _run(project())
 
+    # Exercise the packaged mappings through the very same read used by Explore.
+    for provider, amount, unit in [
+        ("kraken", "0.2", "USD"), ("coinbase", "0.3", "USD"), ("hyperliquid", "0.2", "USDC"),
+        ("binance", "0.001", "BNB"), ("kucoin", "0.12", "USDT"), ("gemini", "0.11", "USD"),
+    ]:
+        query = {"recipe": "cost", "provider": provider, "subject": {"kind": "agent", "id": "agent-demo"}}
+        data = client.post("/v1/observability/mcp/intelligence", json=query).json()
+        assert data["groups"][0]["costs"]["components"] == [
+            {"metric": "trading_commission", "amount": amount, "unit": unit}
+        ], provider
+        assert data["reports"][0]["stage"] == "filled"
+        assert data["reports"][0]["series_id"]
+
 
 def test_mcp_feed_rejects_unverified_subject_and_invalid_data(spine_on, monkeypatch):
     from shared.graph.graph import Vertex, VertexType
@@ -1236,3 +1249,44 @@ def test_receipt_market_context_matches_network_currency_and_cutoff(spine_off):
     post(4, dims, True)  # earlier observation first learned after the event
     result = client.post(path, json={"recipe": "market", "receipt": receipt}).json()
     assert [r["id"] for r in result["reports"]] == [matching]
+
+def test_costs_surface_unpriced_legacy_fees_and_reconcile_aliases(spine_off):
+    from shared.graph.graph import Vertex, VertexType
+
+    client = _client()
+    actor = {"kind": "agent", "id": "worker"}
+    graph = get_graph_client()
+    _run(graph.connect())
+    _run(graph.add_vertex(Vertex(VertexType.AGENT, "worker", {"tenantId": "tenant-a"})))
+
+    def post(n, **kwargs):
+        item = _feed_item(record_id=f"{n:064x}", subject=actor, category="exchange", activity="fill", **kwargs)
+        response = client.post(_FEED_PATH, json=item)
+        assert response.status_code == 201, response.text
+        return response.json()["observation_id"]
+
+    def read(recipe="cost"):
+        return client.post("/v1/observability/mcp/intelligence",
+                           json={"recipe": recipe, "subject": actor}).json()
+
+    first = post(1, metrics={"fee": "0.2"}, dimensions={"currency": "USD"})
+    second = post(2, metrics={"commission": "0.3"})
+    result = read()
+    assert "excluded_cost_components" in result["gaps"]
+    costs = result["groups"][0]["costs"]
+    assert costs["components"] == [] and set(costs["omitted"]) == {first, second}
+    assert all(set(x["reasons"]) == {"missing_unit", "unconfirmed_stage"} for x in costs["exclusions"])
+
+    shared = dict(stage="filled", correlation_id="e" * 64)
+    a = post(3, metrics={"commission": "1"}, metric_units={"commission": "USD"}, **shared)
+    b = post(4, provider="mirror", metrics={"trading_commission": "2"},
+             metric_units={"trading_commission": "USD"}, **shared)
+    assert read("reconcile")["matches"][0]["differences"] == ["trading_commission"]
+    multi = post(5, stage="filled", metrics={"fee": "3", "trading_commission": "3"},
+                 metric_units={"fee": "ETH", "trading_commission": "ETH"})
+    post(6, stage="filled", metrics={"fee": "0.001"}, metric_units={"fee": "ETH"})
+    result = read()
+    costs = result["groups"][0]["costs"]
+    assert {a, b, multi} <= set(costs["omitted"])
+    assert costs["components"] == [{"metric": "trading_commission", "amount": "0.001", "unit": "ETH"}]
+    assert "missing_event_reference" in result["gaps"]

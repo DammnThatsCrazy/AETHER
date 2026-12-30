@@ -888,6 +888,8 @@ export function GraphPage({ embedded = false, onObjectSelected, onClusterSelecte
             setInvestigating(true);
             setOverlay('economic');
           }}>Investigate finances</Button>}
+          {!pullOpen && <a className="text-xs underline" href={import.meta.env.BASE_URL + 'mcp-guide.html'}
+            target="_blank" rel="noreferrer">MCP integration guide</a>}
           {!pullOpen && <Button size="sm" onClick={() => {
             setEnrich(inspector?.type === 'node' ? inspector.node.id : '');
             setPullOpen(true);

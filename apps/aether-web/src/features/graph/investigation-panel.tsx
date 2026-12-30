@@ -111,7 +111,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         </select>}
       </div>
       {result.groups?.some(g => g.costs.omitted.length) && <p className="text-xs">
-        Totals exclude costs assigned to other actors, unconfirmed amounts, missing units and repeated or reversed claims.
+        Excluded amounts are unknown for this actor. An empty total does not mean zero cost.
       </p>}
       {history.length > 1 && <label className="flex gap-2 text-xs items-center">Replay by event time
         <input type="range" min={1} max={history.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
@@ -125,6 +125,12 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
           <strong>{g.subject.id} · {g.count} reports across the query</strong> · {[...g.providers, ...g.instruments].join(', ')}
           <p>{g.dependencies.map(pair=>pair.join(' / ')).join(' · ')}</p>
           <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
+          {!!g.costs.exclusions?.length && <details>
+            <summary className="cursor-pointer">Why amounts were excluded</summary>
+            {g.costs.exclusions.map(x => <p key={x.receipt + ':' + x.metric} className="break-words">
+              {x.metric} · {x.reasons.map(reason => reason.replace(/_/g, ' ')).join(', ')} · {x.receipt}
+            </p>)}
+          </details>}
         </div>)}
         {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}</p>)}
         {!!history.length && <p>{markedSeries} matching series · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}

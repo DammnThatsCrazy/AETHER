@@ -90,3 +90,29 @@ it('uses the latest visible stage before looking for a perspective metric', () =
   // Replaying the earlier frame or isolating the original receipt still shows its own amount.
   expect(evidenceMap([settled], 'flow').get('feed')?.label).toContain('settled · amount 100 USD');
 });
+
+it('identifies excluded cost fields by receipt instead of implying zero expense', async () => {
+  investigate.mockResolvedValueOnce(intelligence.parse({
+    reports: [row], truncated: false, state: 'available', execution_by_aether: false,
+    groups: [{ subject, count: 1, providers: ['kraken'], instruments: [], dependencies: [],
+      costs: { components: [], omitted: ['abc'], exclusions: [
+        { receipt: 'abc', metric: 'fee', reasons: ['missing_unit', 'unconfirmed_stage'] },
+      ] } }],
+  }));
+  render(<InvestigationPanel nodes={[subject]} selected={subject} receipts={[]}
+    onMap={vi.fn()} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'), { target: { value: 'cost' } });
+  fireEvent.click(screen.getByText('Run investigation'));
+  fireEvent.click(await screen.findByText('Why amounts were excluded'));
+  expect(screen.getByText('fee · missing unit, unconfirmed stage · abc')).toBeVisible();
+});
+
+it('generates a reviewed private history plan and resets symbols on a venue change', () => {
+  render(<SourceLibrary/>);
+  fireEvent.click(screen.getByText('Connect private account history'));
+  fireEvent.change(screen.getByLabelText('Account instrument'), { target: { value: 'BTC-USD' } });
+  expect(screen.getByText(/--account-plan coinbase BTC-USD/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Account history reader'), { target: { value: 'kraken' } });
+  expect(screen.getByText(/--account-plan kraken XETHZUSD/)).toBeVisible();
+  expect(screen.getByText(/--plan kraken.plan.json/)).toBeVisible();
+});

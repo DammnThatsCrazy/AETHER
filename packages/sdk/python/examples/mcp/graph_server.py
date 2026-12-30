@@ -95,7 +95,7 @@ def create_app(origin, token, case=None, export=None, plan=None):
         import re
 
         if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
-                or entry["reader"] not in {"mcp", "dune", "coinmarketcap", "export"}):
+                or entry["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account"}):
             raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
         mapped = MCPFeed(**entry["feed"])
         if mapped.subject_path is not None or mapped.subject_alias is not None or mapped.role_paths or mapped.prior_path is not None:
