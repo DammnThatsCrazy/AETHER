@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
   "services/api/ingestion/": "sha256:333e9614ec391aadbcdffb849bbeb809b10fd520182c5c9a65cb0d3d7bf6daab"
   "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
-  "services/api/journeys/": "sha256:37cb80a4d514e1765a4d0ee8a9fc3376ccf59e85f52046ea28a1e975dd07d01d"
+  "services/api/journeys/": "sha256:37251b006ee20429004b4eb7eddd7e72a597219ccf8246dd585dfe8b5010b62b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
@@ -4355,7 +4355,8 @@ The last eligible click determines attribution separately for a wallet connectio
 and a transfer. A later click can change the credited campaign while the same
 wallet remains connected. A network switch moves an active wallet to the
 new chain for subsequent hash-only submissions. The profile wallet history
-records this observation as `switched`.
+records this observation as `switched`. Earlier connection state can support
+an in-window transfer without increasing the window’s connection count.
 `GET /v1/automation/overview` includes the tenant-wide wallet rollup for callers
 with `campaign:read`. The profile wallets endpoint uses the same permission
 for campaign links and keeps historical ownership proof separate from activity.
