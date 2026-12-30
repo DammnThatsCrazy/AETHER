@@ -192,7 +192,7 @@ the same receipts. Moving the time slider changes visible evidence.
 Labels use the newest visible report in each series. A reversal can
 replace a settled amount with its stage alone. When a metric is missing,
 the graph leaves it blank. Isolate an earlier receipt to inspect its values.
-Summaries still describe the query. Set the known-by cutoff and rerun to
+Summaries still describe the current page. Set the known-by cutoff and rerun to
 recompute them. Refresh after projection or expand graph filters if a
 receipt is present but its series is missing.
 
@@ -251,6 +251,64 @@ Stop the earlier bridge first. A bridge plan can expose 1–50 reviewed
 export, MCP, Dune or CoinMarketCap readers, up to 100 records each.
 Assign participants in the graph. Use the workflow CLI for per-row
 identity aliases or prior receipts.
+
+### Continue after an interruption
+
+Run the offline example first. Two synthetic sources cover the same day.
+One stops before acknowledging its second window. The next run retries only
+that window. The third run has no work left. The example uses a temporary
+directory and contacts no provider.
+
+```bash
+python examples/mcp/check_sync.py
+```
+
+To keep progress between your own runs, use the same checkpoint file and
+start time. Try this command twice from the starter directory. The first
+preview prints two reports. The second reports zero completed windows.
+Status lines go to standard error. Keep state in a private local folder.
+
+```bash
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --checkpoint demo.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --hours 12
+```
+
+For a reviewed private history plan, set a fixed start time and use
+`now` as the moving end. Adjust the example date and interval before
+running. This preview contacts the account provider. Stop with Ctrl+C.
+
+```bash
+python examples/mcp/workflow.py --plan kraken.plan.json --checkpoint kraken-preview.sqlite3 --backfill 2026-06-01T00:00:00Z now --hours 1 --overlap-seconds 120 --watch 300
+```
+
+For unattended use, omit `--watch 300` and schedule the command with
+your existing local scheduler. Use an absolute checkpoint path and a
+single writer. To import into Aether, first map the subject and any
+participants, set the Aether credentials as described below and add
+`--send` with a **different checkpoint file**. A browser selection
+does not grant permission to an unattended process. The SDK never
+renews provider credentials. For Python applications use `sync_windows`
+with a collector that returns `True` only after processing a whole window.
+
+| Status | Meaning and next step |
+|---|---|
+| `current` | Completed through the target time, including successful empty reads. Upstream omissions and late data remain possible. |
+| `retry` | The source failed or returned a partial window. Fix access or mapping errors and rerun. Other sources advance independently. |
+| `backlog` | Reached 100 windows for this source in a cycle. Continue from the same file. A single run exits nonzero while sources have pending work. |
+
+A checkpoint holds plan and destination fingerprints and completed times.
+It contains no credentials or raw reports. Changing the plan, start time,
+tenant, destination or configured MCP endpoint requires a separate file.
+Keep the same account for each plan. Rotating an environment credential
+does not identify an account change. Changing the window size is allowed.
+
+Use a windowed MCP tool, an account reader or a reviewed export.
+Fixture plans are preview-only. A checkpoint advances after all mapped
+rows receive valid acknowledgements in send mode. A restart may resend
+accepted rows from an unfinished window. Stable record IDs let Aether
+acknowledge identical replays. For late arrivals, choose an overlap shorter
+than a window. The first read in each advancing cycle rechecks that many
+seconds. Data arriving later needs an explicit backfill. Choose a fresh
+snapshot file for each run if also using `--snapshot`.
 
 ### Watch, backfill, subscribe and replay
 
@@ -318,10 +376,26 @@ Use `subject` for private queries, `compare_to` for the second subject
 and `receipt` for trace or outcome. Actor kinds are human, agent, wallet
 and organization. Filter by provider, instrument, since, until and
 `as_of` with zoned timestamps. Reads check current access and consent.
-The recent search scans up to 500 tenant feed records and returns up to
-40 by default, 100 maximum. A cutoff does not extend the scan. Read the
-state and gaps first. Unknown, partial and withheld results cannot
-establish inactivity.
+Each scan checks up to 500 tenant receipts in import order. Within that
+scan, results use event time, newest first. Each page returns up to 40
+reports by default and 100 maximum. **Next page** finishes the current
+scan before advancing to earlier imports. Continue even through a page
+with no matches when another page is available. **Previous page** reads
+again with current permissions. Changing a filter starts a new search.
+
+In MCP or the CLI, copy `next_cursor` into `cursor` and repeat the same
+query, including the limit. Use `page_cursor` to reread a page. Stop
+when `next_cursor` is absent. Cursors expire after one hour and bind to
+the tenant and query. Restart after expiry. The known-by time stays
+fixed but current consent is rechecked. Trace and outcome use explicit
+receipt links and do not accept history cursors.
+
+**Do not add page totals.** Comparisons and amounts describe the
+returned page. Repeated charges and reversals are checked against the
+accessible portion of the same scan. Related records in another scan
+can change the interpretation. An older import can describe a newer
+event. Review gaps, receipt IDs and source references. Unknown, partial
+and withheld results cannot establish inactivity.
 
 ### Count an event once
 
@@ -352,7 +426,7 @@ references limit duplicate detection. No receipt is rewritten. Resending a
 changed mapping with the same record identity can return a conflict.
 Do not duplicate historical receipts to repair a missing field.
 
-Aether checks the accessible, filtered window before applying the display
+Aether checks the accessible, filtered scan before applying the display
 limit. With a shared event reference, activity and dimensions, a repeated
 cost component across confirmation and settlement is excluded. A unique
 component can still count. A matching reported reversal or removal excludes

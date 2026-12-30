@@ -32,6 +32,8 @@ export const financialReads = descriptions.map(([recipe, mcp, description]) => {
   const anchored = recipe === 'trace' || recipe === 'outcome';
   const input = z.object({
     ...windowFields,
+    ...(!anchored && { cursor: z.string().min(1).max(1024).optional()
+      .describe('Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.') }),
     subject: anchored || recipe === 'market' ? actor.optional() :
       recipe === 'wallet' ? actor.extend({ kind: z.literal('wallet') }) : actor,
     ...(recipe === 'compare' && { compare_to: actor }),

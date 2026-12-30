@@ -32,3 +32,15 @@ test('all financial recipes validate before dispatch and stay off delegated OAut
   }
   assert.equal(sent.length, financialReads.length);
 });
+
+test('history cursors are bounded and separate from explicit lineage', () => {
+  const subject = { kind: 'agent', id: 'agent-1' };
+  for (const { id, input } of financialReads) {
+    const value = { subject: id === 'financial.wallet' ? { kind: 'wallet', id: 'w' } : subject,
+      ...(id === 'financial.compare' && { compare_to: { kind: 'human', id: 'u' } }),
+      ...(['financial.trace', 'financial.outcome'].includes(id) && { receipt: 'a'.repeat(32) }) };
+    assert.equal(input.safeParse({ ...value, cursor: 'next' }).success,
+      !['financial.trace', 'financial.outcome'].includes(id));
+    assert.equal(input.safeParse({ ...value, cursor: 'x'.repeat(1025) }).success, false);
+  }
+});

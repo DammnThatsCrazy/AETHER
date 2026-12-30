@@ -317,3 +317,109 @@ def test_discovery_exposes_only_escaped_paths_and_no_schema_examples():
 
     assert asyncio.run(run()) == [{"name": "fills", "fields": [], "required": [],
                                    "output_examples": ["/fills/0/fee~1asset", "/fills/0/trade~0id"]}]
+
+
+def test_checkpoint_resumes_only_failed_source_and_does_not_store_identity(tmp_path):
+    from aether_agentic import sync_windows
+
+    cases = json.loads((ROOT / "fixture.plan.json").read_text())
+    first, second = cases
+    path = tmp_path / "feeds.db"
+    window, = intervals("2026-06-01T00:00:00Z", "2026-06-01T03:00:00Z", 3)
+    opts = dict(base=tmp_path, start=window[0], stop=window[1], hours=1, destination=None, tenant="demo")
+    calls = []
+
+    async def collect(name, case, window):
+        calls.append((name, window[0].hour))
+        return len(calls) != 2
+
+    status = asyncio.run(sync_windows(path, cases, collect, **opts))
+    assert [(s["state"], s["completed_windows"]) for s in status] == [("retry", 1), ("current", 3)]
+    assert calls == [(first, 0), (first, 1), (second, 0), (second, 1), (second, 2)]
+    status = asyncio.run(sync_windows(path, cases, collect, **opts))
+    assert [s["completed_windows"] for s in status] == [2, 0]
+    assert calls[5:] == [(first, 1), (first, 2)]
+    assert b"agent-17" not in path.read_bytes() and first.encode() not in path.read_bytes()
+    assert not path.stat().st_mode & 0o077
+    for changed in ({"tenant": "other"}, {"destination": "https://example.test"}):
+        with pytest.raises(ValueError):
+            asyncio.run(sync_windows(path, cases, collect, **{**opts, **changed}))
+    cases[first]["subjects"]["a"]["id"] = "other"
+    with pytest.raises(ValueError, match="does not match"):
+        asyncio.run(sync_windows(path, cases, collect, **opts))
+
+
+def test_checkpoint_rollback_overlap_and_busy_writer(tmp_path):
+    import sqlite3
+    from datetime import timedelta
+    from aether_agentic import sync_windows
+    from aether_agentic.feed_workflows import instant
+
+    path = tmp_path / "state"
+    start = instant("2026-06-01T00:00:00Z")
+    cases = {"feed": {"reader": "account"}}
+    opts = dict(base=tmp_path, start=start, stop=start + timedelta(hours=1), hours=1,
+                tenant="t", destination="https://api.example.test")
+    calls = []
+
+    async def collect(name, case, window):
+        calls.append(window)
+        if len(calls) == 1:
+            with pytest.raises(sqlite3.OperationalError):
+                await sync_windows(path, cases, collect, **opts)
+            raise asyncio.CancelledError
+        return True
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(sync_windows(path, cases, collect, **opts))
+    asyncio.run(sync_windows(path, cases, collect, **opts))
+    assert calls[0] == calls[1] == (start, opts["stop"])
+    with pytest.raises(ValueError, match="does not match"):
+        asyncio.run(sync_windows(path, cases, collect, **{**opts, "destination": None}))
+    frontier = opts["stop"]
+    opts["stop"] += timedelta(minutes=1)
+    asyncio.run(sync_windows(path, cases, collect, overlap_seconds=120, **opts))
+    assert calls[-1] == (frontier - timedelta(seconds=120), opts["stop"])
+    with pytest.raises(ValueError):
+        asyncio.run(sync_windows(path, cases, collect, overlap_seconds=3600, **opts))
+    opts["stop"] += timedelta(hours=101)
+    summary, = asyncio.run(sync_windows(path, cases, collect, **opts))
+    assert summary["state"] == "backlog" and summary["completed_windows"] == 100
+
+
+def test_checkpoint_cli_replays_only_unacknowledged_window(tmp_path, monkeypatch, capsys):
+    import httpx
+    import sys
+    monkeypatch.syspath_prepend(str(ROOT))
+    import workflow
+
+    case = json.loads((ROOT / "fixture.plan.json").read_text())["openai_agents_sdk"]
+    data = case.pop("result")
+    row = data["rows"][0]
+    data["rows"].append({**row, "run": "new"})
+    export = tmp_path / "data.json"
+    export.write_text(json.dumps(data))
+    case.update(reader="export", file=export.name)
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"expenses": case}))
+    for key, val in {"AETHER_TENANT": "t", "AETHER_API": "https://example.test", "AETHER_KEY": "demo"}.items():
+        monkeypatch.setenv(key, val)
+    sent = []
+
+    async def post(self, path, *, json):
+        sent.append(json["record_id"])
+        return httpx.Response(201, request=httpx.Request("POST", "https://example.test"), json={
+            "tenant_id": "wrong" if len(sent) == 2 else "t", "observation_id": "a" * 32,
+            "graph_mutations_queued": int(len(sent) != 3),
+        })
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(sys, "argv", ["workflow.py", "--plan", str(plan), "--checkpoint", str(tmp_path / "db"),
+                                      "--backfill", "2026-06-01T00:00:00Z", "2026-06-02T00:00:00Z", "--send"])
+    assert workflow.main() == 1
+    assert '"state": "retry"' in capsys.readouterr().err
+    assert workflow.main() == 0
+    assert '"duplicates": 1' in capsys.readouterr().err
+    assert workflow.main() == 0
+    assert '"completed_windows": 0' in capsys.readouterr().err
+    assert len(sent) == 4 and sent[:2] == sent[2:]

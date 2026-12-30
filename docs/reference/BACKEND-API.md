@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:3bef69e72f0bceb2d01cd928d24a35238cf6ff2a5e10b90be882c2f03167b018"
+  "services/api/actions/": "sha256:7cbae304eb2e0107ff77c89f3e42551bbe5dde2194eb71690ec027c85aa875b9"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6082,8 +6082,14 @@ The intelligence POST is a read with current participant checks. Choose
 `footprint`, `relationships`, `wallet`, `trace`, `compare`, `delegation`,
 `market`, `gaps`, `outcome`, `cost`, `exposure` or `reconcile`. A private
 search requires a subject. Trace and outcome start from a receipt. The
-recent scan considers 500 tenant feed records and returns 40 reports by
-default, at most 100. Explicit traces follow up to 12 receipts. An
+scan considers up to 500 tenant feed records and returns 40 reports by
+default, at most 100. For searches other than trace and outcome, pass
+`next_cursor` as `cursor` with the same query, even after an empty scan.
+`page_cursor` rereads a page. Cursors bind to the tenant and query, expire
+after one hour and keep a fixed cutoff. A mismatch returns 422. Each read
+checks current permissions. Import order separates scans and event time
+orders results within a scan. Cost components and comparisons are
+page-specific. Duplicate and reversal checks cover the accessible scan. Explicit traces follow up to 12 receipts. An
 `as_of` cutoff checks both observation and receipt times. Read state,
 gaps and truncation before interpreting totals. Receipt reads check
 the stored payload digest independently of the upstream evidence basis.

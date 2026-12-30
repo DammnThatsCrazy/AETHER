@@ -79,3 +79,9 @@ Kraken and Robinhood Crypto are also supported. The three history
 readers are experimental and tested against simulated responses.
 See the integration guide for read-only access, fee units, graph roles
 and window limits. Check excluded costs before comparing actors.
+
+Run `python examples/mcp/check_sync.py` for an offline restart exercise.
+The SDK exposes `sync_windows` for bounded per-source progress. The CLI
+uses `--checkpoint` with `--backfill START END` or `--backfill START now`.
+Keep a separate private checkpoint for each destination and account.
+See the guide for late arrivals, retries and local scheduling.

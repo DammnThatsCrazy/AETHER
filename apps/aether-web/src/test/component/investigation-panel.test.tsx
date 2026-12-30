@@ -49,8 +49,11 @@ it('preserves conflicting evidence and limits monetary labels to matching fields
   expect(marker({...row,metrics:{fee:'0.25'},metric_units:{fee:'EUR'}},'cost')?.label).toBe('fee 0.25 EUR');
 });
 
-it('finds source templates by name and generates a network-specific command', () => {
+it('finds source templates by name and generates a network-specific command', async () => {
   render(<SourceLibrary/>);
+  expect(screen.queryByText(/--template wallet privy/)).toBeNull();
+  fireEvent.click(screen.getByText(/Browse .* source templates/));
+  await screen.findByText(/--template wallet privy/);
   fireEvent.change(screen.getByLabelText('Find provider or metric'),{target:{value:'privy'}});
   fireEvent.change(screen.getByLabelText('Template network'),{target:{value:'base'}});
   expect(screen.getByText(/--template wallet privy --network base/)).toBeInTheDocument();
@@ -115,4 +118,25 @@ it('generates a reviewed private history plan and resets symbols on a venue chan
   fireEvent.change(screen.getByLabelText('Account history reader'), { target: { value: 'kraken' } });
   expect(screen.getByText(/--account-plan kraken XETHZUSD/)).toBeVisible();
   expect(screen.getByText(/--plan kraken.plan.json/)).toBeVisible();
+});
+
+it('continues beyond an empty scan and rechecks the previous page without caching evidence', async () => {
+  const empty = intelligence.parse({ reports: [], truncated: true, state: 'partial', execution_by_aether: false,
+    page_cursor: 'first', next_cursor: 'second' });
+  investigate.mockResolvedValueOnce(empty).mockResolvedValueOnce({
+    ...empty, reports: [row], page_cursor: 'second', next_cursor: undefined,
+  }).mockResolvedValueOnce({ state: 'withheld', execution_by_aether: false, reports: [], truncated: false });
+  render(<InvestigationPanel nodes={[subject]} selected={subject} receipts={[]}
+    onMap={vi.fn()} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'privy' } });
+  fireEvent.click(screen.getByText('Run investigation'));
+  fireEvent.click(await screen.findByText('Next page'));
+  await screen.findByText('Page 2');
+  expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'privy', cursor: 'second' }));
+  expect(screen.getByText(/Do not sum pages/)).toBeVisible();
+  fireEvent.click(screen.getByText('Previous page'));
+  await screen.findByText(/withheld/);
+  expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'privy', cursor: 'first' }));
+  expect(screen.queryByText('Next page')).toBeNull();
+  expect(screen.queryByText(/0.0000123/)).toBeNull();
 });

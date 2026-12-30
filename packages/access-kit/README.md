@@ -6,6 +6,10 @@ stateless MCP HTTP service for bounded customer operations:
 - Inspect financial evidence in a tenant using the twelve `financial.*`
   operations. For example, run
   `aether access invoke financial.footprint --input-json '{"subject":{"kind":"agent","id":"agent-17"}}' --json`.
+  For all financial reads except trace and outcome, pass `next_cursor` as
+  `cursor` with unchanged arguments. Continue through empty pages until
+  there is no next cursor. Each page checks consent again. Summaries are
+  page-specific and cannot be added across scans.
   See the [integration guide](../../docs/product/public/developers/mcp-feeds.md)
   for MCP tool names, read limits, receipt traces and present-day consent checks.
 - Read the observed third-party agent access inventory owned by Agent Access

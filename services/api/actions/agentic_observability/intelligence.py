@@ -4,17 +4,23 @@ Only explicit event references reconcile. A shared instrument is context only.
 """
 from __future__ import annotations
 
+import base64
+import json
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from itertools import combinations
 from typing import Literal
 
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from actions.agentic_observability.mcp_feed import (
     FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, payload_intact, read_report,
 )
+from config.settings import settings
 from repositories.lake import BronzeRepository
 
 RECENT_LIMIT = 500
@@ -37,10 +43,13 @@ class EvidenceQuery(BaseModel):
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
     as_of: AwareDatetime | None = None
+    cursor: str | None = Field(None, min_length=1, max_length=1024)
     limit: int = Field(40, strict=True, ge=1, le=100)
 
     @model_validator(mode="after")
     def scope(self) -> EvidenceQuery:
+        if self.cursor and self.recipe in ("trace", "outcome"):
+            raise ValueError("receipt lineage does not accept history cursors")
         if self.since and self.until and self.since > self.until:
             raise ValueError("invalid window")
         if self.recipe in ("trace", "outcome") and not self.receipt:
@@ -57,6 +66,38 @@ class EvidenceQuery(BaseModel):
         if self.recipe not in ("market", "trace", "outcome") and not self.subject:
             raise ValueError("choose a subject")
         return self
+
+
+class InvalidHistoryCursor(ValueError):
+    pass
+
+
+class HistoryPosition(BaseModel):
+    # A receipt boundary holds the scan steady while event time orders its visible rows.
+    before: tuple[str, str]
+    known_by: AwareDatetime
+    resume: tuple[AwareDatetime, str] | None = None
+
+    @staticmethod
+    def cipher(tenant: str, query: EvidenceQuery) -> Fernet:
+        # The scan boundary may belong to an inaccessible actor. Never expose its row ID.
+        scope = json.dumps([tenant, query.model_dump(mode="json", exclude={"cursor"})], sort_keys=True)
+        key = HKDF(algorithm=hashes.SHA256(), length=32, salt=b"aether-financial-history-v1",
+                   info=scope.encode()).derive(settings.auth.jwt_secret.encode())
+        return Fernet(base64.urlsafe_b64encode(key))
+
+    def token(self, tenant: str, query: EvidenceQuery) -> str:
+        return self.cipher(tenant, query).encrypt(self.model_dump_json().encode()).decode()
+
+    @classmethod
+    def start(cls, tenant: str, query: EvidenceQuery, now: datetime):
+        if not query.cursor:
+            return cls(before=(now.isoformat(), ""), known_by=min(now, query.as_of or now))
+        try:
+            payload = cls.cipher(tenant, query).decrypt(query.cursor.encode(), ttl=3600)
+            return cls.model_validate_json(payload)
+        except (InvalidToken, ValidationError) as exc:
+            raise InvalidHistoryCursor from exc
 
 
 def _instant(at: str) -> datetime:
@@ -223,7 +264,8 @@ async def _trace(tenant: str, query: EvidenceQuery, cutoff: datetime) -> dict:
 
 async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     now = datetime.now(timezone.utc)
-    cutoff = min(now, query.as_of or now)
+    position = HistoryPosition.start(tenant, query, now)
+    cutoff = position.known_by
     authorized = {}
 
     async def allowed(actor: FeedSubject) -> bool:
@@ -253,11 +295,14 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         if not instrument or (query.instrument and instrument != query.instrument):
             return {**_base_state(False, []), "gaps": ["missing_or_different_instrument"]}
 
-    records = await BronzeRepository("sdk_events").find_many(
+    records = await BronzeRepository("sdk_events").find_page_desc(
+        before=position.before,
         filters={"tenant_id": tenant, "source": "agentic_observability", "source_tag": "mcp"},
         limit=RECENT_LIMIT + 1,
     )
     gaps, candidates = set(), []
+    if query.cursor:
+        gaps.add("continued_history")
     if len(records) > RECENT_LIMIT:
         gaps.add("recent_scan_limit")
     for row in records[:RECENT_LIMIT]:
@@ -297,6 +342,8 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         accessible.append(feed)
         if query.recipe == "cost" and not _cost_fields(feed):
             continue
+        if position.resume and (feed.observed_at, event_id) >= position.resume:
+            continue
         if len(rows) >= query.limit:
             gaps.add("result_limit")
             continue
@@ -321,7 +368,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     if query.recipe == "reconcile" and not matches:
         gaps.add("no_comparable_reports")
     if not rows:
-        gaps.add("no_accessible_reports")
+        gaps.add("no_matches_in_scan" if query.cursor or "recent_scan_limit" in gaps else "no_accessible_reports")
     for row in rows:
         if row["id"] in conflicts:
             row["conflicting"] = True
@@ -339,9 +386,24 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         gaps.add("excluded_cost_components")
     if query.recipe == "compare" and any(not group["count"] for group in groups):
         gaps.add("incomplete_comparison")
-    partial = bool(gaps & {"recent_scan_limit", "result_limit", "invalid_record", "match_limit"})
+    # A result page can end before the scan does. Finish this scan before
+    # advancing, including when all 500 rows were filtered out.
+    next_cursor = None
+    if "result_limit" in gaps:
+        last_id, last_feed = selected[-1]
+        next_cursor = HistoryPosition(before=position.before, known_by=position.known_by,
+                                      resume=(last_feed.observed_at, last_id)).token(tenant, query)
+    elif "recent_scan_limit" in gaps:
+        last = records[RECENT_LIMIT - 1]
+        next_cursor = HistoryPosition(before=(last["created_at"], last["id"]),
+                                      known_by=position.known_by).token(tenant, query)
+    partial = bool(gaps & {"continued_history", "recent_scan_limit", "result_limit", "invalid_record", "match_limit"})
     result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100],
               "gaps": sorted(gaps), "as_of": cutoff.isoformat(), "scan_limit": RECENT_LIMIT}
+    if next_cursor or query.cursor:
+        result["page_cursor"] = position.token(tenant, query)
+    if next_cursor:
+        result["next_cursor"] = next_cursor
     if len(groups) == 2:
         result["shared"] = {key: sorted(set(groups[0][key]) & set(groups[1][key]))
                             for key in ("providers", "instruments")}
