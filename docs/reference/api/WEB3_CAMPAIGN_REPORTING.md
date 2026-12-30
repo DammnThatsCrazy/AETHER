@@ -27,7 +27,7 @@ source_hashes:
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:af4c2df4db8e39902ccf6c7cfb367be619328cd6aca0b63eac4567897bbe9d48"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
   "services/api/journeys/measurement/refresh_web3.py": "sha256:e036d3f11614c96a1a8c2ccf51b412dd13541ac8c04f96b778b1b5356f3d966d"
-  "services/api/journeys/measurement/web3_campaign.py": "sha256:d6f770d49d40f9869d5be124732a233fd061eae38bb46df8cac0308a2b3132a2"
+  "services/api/journeys/measurement/web3_campaign.py": "sha256:b67a683007009dc3222d58ff7e0dab1b6aca1662cb9d74364cc6382f98fc1f91"
   "services/api/journeys/measurement/web3_receipts.py": "sha256:3f22bee17e3aab57400532fd18e9b9f155c2fab857840be8004e12bdc97f50ad"
   "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:ea80c68054ebd03be8deb8a7f5b23edd19a0e21f96e0a28b2c3afae0bcebf3d5"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
@@ -60,6 +60,13 @@ action. The latest active last-touch configuration sets the click lookback
 (default 720 hours). Both the event and the source block must be inside the report interval.
 The same campaign must qualify at the source block time. A later replay
 outside that interval cannot earn the same principal again.
+
+A connection and a transfer can belong to different campaigns. If a wallet
+connects after a click on A and submits a transaction after a later click on B,
+A keeps the connection and B receives the qualifying transfer. A hash-only
+submission still requires a matching active connection for that actor,
+session, network and app at submission time. A disconnect ends that evidence.
+
 Ties between campaigns remain unresolved. A conflicting campaign assignment
 on the same transaction excludes the action. Wallet attribution describes
 observed activity and makes no claim of causal influence or ownership.

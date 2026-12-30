@@ -295,7 +295,7 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, star
         elif row["activity_type"] in TX and owner:
             key = receipt_key(row)
             if key:
-                transactions[key].append((owner, address, app, session, row))
+                transactions[key].append((owner, address, app, row))
             elif campaign in (None, owner):
                 excluded["missing_hash"] += 1
 
@@ -321,19 +321,19 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, star
             continue
         if when is None or not any(
             _owner({**row, "occurred_at": when}, by_session[row["session_id"]], hours) in owners
-            for _, _, _, _, row in observations
+            for _, _, _, row in observations
         ):
             excluded["outside_attribution_window"] += 1
             continue
         sender = proof["sender"]
         claimed = {item[1] for item in observations if item[1]}
         app = observations[0][2]
+        # A later click can change the action's campaign without disconnecting
+        # the wallet. Only the connection metrics use the campaign-filtered set.
         if (claimed and claimed != {sender}) or (
             not claimed
             and not any(
-                (sender, item[3], proof["chain"], app) in connected
-                and _connected_at(connections_by_actor, item[4], sender)
-                for item in observations
+                _connected_at(connections_by_actor, row, sender) for _, _, _, row in observations
             )
         ):
             excluded["wallet_mismatch"] += 1
