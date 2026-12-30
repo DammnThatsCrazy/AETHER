@@ -518,3 +518,39 @@ async def test_hash_only_transfer_requires_active_same_actor_connection(fault):
     )
     assert report["excluded"] == {"wallet_mismatch": 1}
     assert report["volume_usd"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disconnect", [False, True])
+async def test_hash_only_connection_survives_campaign_change_until_disconnect(disconnect):
+    _, worker = await setup_worker()
+    await worker.refresh(TX)
+    for row in activity_repo._local_store.values():
+        if row["activity_type"] == "wallet_connection":
+            row["occurred_at"] = (START + timedelta(seconds=10)).isoformat()
+        else:
+            row["wallet_address"] = None
+    touchpoint_repo._local_store["second"] = click(
+        campaign_id="second", occurred_at=(NOW - timedelta(seconds=30)).isoformat()
+    )
+    if disconnect:
+        activity_repo._local_store["disconnect"] = event(
+            "wallet",
+            activity_type="wallet_disconnection",
+            occurred_at=(NOW - timedelta(seconds=5)).isoformat(),
+        )
+
+    async def read(campaign):
+        return await campaign_wallets(
+            "tenant", campaign, START, END, None, None, "last_touch", None
+        )
+
+    first, second, platform = await read("campaign"), await read("second"), await read(None)
+    assert first["connected_wallets"] == platform["connected_wallets"] == 1
+    assert first["actions"] == 0 and first["volume_usd"] is None
+    assert second["connected_wallets"] == second["sessions"] == 0
+    assert second["activation_rate"] is None
+    for report in (second, platform):
+        assert report["excluded"] == ({"wallet_mismatch": 1} if disconnect else {})
+        assert report["active_wallets"] == report["cross_chain_actions"] == (0 if disconnect else 1)
+        assert report["volume_usd"] == (None if disconnect else "100.00")

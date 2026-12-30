@@ -54,7 +54,7 @@ source_hashes:
   "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
   "services/api/ingestion/": "sha256:0dd498cff8d38d4aa33e156225c48feedd8151aa7b43bb860a02c147033fb045"
   "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
-  "services/api/journeys/": "sha256:978ff080b63d046c98c08b3994dcd747bec56862868e523c3083dcde88560d21"
+  "services/api/journeys/": "sha256:ceceaba86d99cd094d25642943c25cb1442198afad74eff97ed80fd4de3e16d9"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
@@ -4351,6 +4351,9 @@ Cursors are monotonic strings in the format `<wall-clock-ms>:<sequence>` (e.g. `
 Multi-channel campaign management with attribution and touchpoint tracking.
 
 `GET /v1/campaigns/{id}/overview` includes [Web3 campaign metrics](api/WEB3_CAMPAIGN_REPORTING.md).
+The last eligible click determines attribution separately for a wallet connection
+and a transfer. A later click can change the credited campaign while the same
+wallet remains connected.
 `GET /v1/automation/overview` includes the tenant-wide wallet rollup for callers
 with `campaign:read`. The profile wallets endpoint uses the same permission
 for campaign links and keeps historical ownership proof separate from activity.
