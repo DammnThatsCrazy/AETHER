@@ -50,11 +50,11 @@ source_hashes:
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
-  "services/api/graph/": "sha256:5606ddb705fad93d382e0241bc821d88b05e8316292d2eb25c030a664740dd11"
+  "services/api/graph/": "sha256:6790cd906ccda86dc470fe28a56dc9b4b2d2500cff15f5a7656ca59a1ca52fbb"
   "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
-  "services/api/ingestion/": "sha256:0dd498cff8d38d4aa33e156225c48feedd8151aa7b43bb860a02c147033fb045"
+  "services/api/ingestion/": "sha256:333e9614ec391aadbcdffb849bbeb809b10fd520182c5c9a65cb0d3d7bf6daab"
   "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
-  "services/api/journeys/": "sha256:ceceaba86d99cd094d25642943c25cb1442198afad74eff97ed80fd4de3e16d9"
+  "services/api/journeys/": "sha256:37cb80a4d514e1765a4d0ee8a9fc3376ccf59e85f52046ea28a1e975dd07d01d"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
@@ -4353,7 +4353,9 @@ Multi-channel campaign management with attribution and touchpoint tracking.
 `GET /v1/campaigns/{id}/overview` includes [Web3 campaign metrics](api/WEB3_CAMPAIGN_REPORTING.md).
 The last eligible click determines attribution separately for a wallet connection
 and a transfer. A later click can change the credited campaign while the same
-wallet remains connected.
+wallet remains connected. A network switch moves an active wallet to the
+new chain for subsequent hash-only submissions. The profile wallet history
+records this observation as `switched`.
 `GET /v1/automation/overview` includes the tenant-wide wallet rollup for callers
 with `campaign:read`. The profile wallets endpoint uses the same permission
 for campaign links and keeps historical ownership proof separate from activity.

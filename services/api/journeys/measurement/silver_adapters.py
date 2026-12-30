@@ -116,6 +116,7 @@ def adapt_web3_transaction(row: dict[str, Any]) -> dict[str, Any]:
         event_type = {
             "wallet_connected_observed": "wallet_connection",
             "wallet_disconnected_observed": "wallet_disconnection",
+            "wallet_chain_switched_observed": "wallet_chain_switch",
         }.get(row.get("status"), event_type)
 
     return _base(row, silver_table="silver_web3_transaction_facts") | {
