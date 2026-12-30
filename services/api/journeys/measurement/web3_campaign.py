@@ -8,6 +8,8 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, localcontext
+from itertools import groupby
+from operator import itemgetter
 
 from graph.web3.registries import Web3ObservationRepository
 from graph.web3.seed import CHAIN_SEED
@@ -27,6 +29,11 @@ LIMIT = 10_000
 RESTRICTED = {"deleted", "tombstoned", "consent_restricted", "denied"}
 CONNECT = {"wallet_connection", "wallet_connected"}
 DISCONNECT = {"wallet_disconnection", "wallet_disconnected"}
+WALLET_ACTIONS = {
+    **dict.fromkeys(CONNECT, "connected"),
+    **dict.fromkeys(DISCONNECT, "disconnected"),
+    "wallet_chain_switch": "switched",
+}
 TX = {"transaction", "transaction_submitted", "transaction_initiated"}
 
 
@@ -60,7 +67,6 @@ def _connection_key(row, address):
         address,
         actor,
         row.get("session_id"),
-        chain_id(row.get("chain_id")),
         row.get("dapp_id") or row.get("app_id"),
     )
 
@@ -70,29 +76,42 @@ def _connection_history(tenant, rows):
     changes = defaultdict(list)
     for row in rows:
         kind = row.get("activity_type")
-        if (
-            kind not in CONNECT | DISCONNECT
-            or not eligible(row, tenant)
-            or not row.get("session_id")
-        ):
+        if kind not in WALLET_ACTIONS or not eligible(row, tenant) or not row.get("session_id"):
             continue
         address = str(row.get("wallet_address") or "").lower()
         at = parse_event_time(row.get("occurred_at"))
         if at and re.fullmatch(ADDRESS, address):
-            changes[_connection_key(row, address)].append((at, kind in DISCONNECT))
-    for events in changes.values():
-        events.sort()
-    return changes
+            changes[_connection_key(row, address)].append((at, kind, chain_id(row.get("chain_id"))))
+
+    # The SDK reports the new chain only. Track one active network per wallet
+    # and actor in this app session, without counting switches as new connects.
+    history = {}
+    for key, events in changes.items():
+        states = []
+        active = None
+        events.sort(key=itemgetter(0))
+        for at, simultaneous in groupby(events, key=itemgetter(0)):
+            batch = list(simultaneous)
+            kinds = {kind for _, kind, _ in batch}
+            networks = {network for _, _, network in batch}
+            if kinds & DISCONNECT or len(networks) != 1:
+                # Disconnects win ties. Conflicting networks cannot prove a sender.
+                active = None
+            elif kinds & CONNECT or active is not None:
+                active = networks.pop()
+            states.append((at, active))
+        history[key] = states
+    return history
 
 
 def _connected_at(changes, row, sender):
     events = changes.get(_connection_key(row, sender))
     at = parse_event_time(row.get("occurred_at"))
-    if not events or not at:
+    network = chain_id(row.get("chain_id"))
+    if not events or not at or not network:
         return False
-    # At an unresolved timestamp tie, a disconnect wins.
-    index = bisect_right(events, (at, True))
-    return index > 0 and not events[index - 1][1]
+    index = bisect_right(events, at, key=itemgetter(0))
+    return index > 0 and events[index - 1][1] == network
 
 
 def receipt_key(row):
@@ -516,10 +535,10 @@ async def wallet_history(tenant, profile, items, include_campaigns):
             if not chain or (linked_chain != "evm" and chain_id(linked_chain) != chain):
                 continue
             kind = row["activity_type"]
-            if kind in CONNECT | DISCONNECT and len(events) < 10:
+            if kind in WALLET_ACTIONS and len(events) < 10:
                 events.append(
                     {
-                        "action": "connected" if kind in CONNECT else "disconnected",
+                        "action": WALLET_ACTIONS[kind],
                         "timestamp": row["occurred_at"],
                         "chain": chain,
                     }

@@ -24,12 +24,12 @@ source_hashes:
   "packages/shared/campaign-exploration-contract.ts": "sha256:5322bb5712eba5348e16c7329eba01102c346f72bf59a3336e4c741e17b79302"
   "scripts/campaign/refresh_web3.py": "sha256:abe9a431753ca3a033f1941f74ef5df2299e0a1e022846abed04626fbbcef554"
   "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
-  "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:af4c2df4db8e39902ccf6c7cfb367be619328cd6aca0b63eac4567897bbe9d48"
+  "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
   "services/api/journeys/measurement/refresh_web3.py": "sha256:e036d3f11614c96a1a8c2ccf51b412dd13541ac8c04f96b778b1b5356f3d966d"
-  "services/api/journeys/measurement/web3_campaign.py": "sha256:b67a683007009dc3222d58ff7e0dab1b6aca1662cb9d74364cc6382f98fc1f91"
-  "services/api/journeys/measurement/web3_receipts.py": "sha256:3f22bee17e3aab57400532fd18e9b9f155c2fab857840be8004e12bdc97f50ad"
-  "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:ea80c68054ebd03be8deb8a7f5b23edd19a0e21f96e0a28b2c3afae0bcebf3d5"
+  "services/api/journeys/measurement/web3_campaign.py": "sha256:3b2600816f5bda901033bb61fd7f9ffab46d1bd881b84b5fe9092b2af52b1d7d"
+  "services/api/journeys/measurement/web3_receipts.py": "sha256:5e46d9b81dbda11b7640e10fd546027179f3b6dca1a16ab4ec0c3a1bd72c0d89"
+  "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:9ea1b95b949846422a91dcf2083402594d2c20bee7ec7224a84fc96296febd98"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
 ---
 
@@ -44,7 +44,7 @@ The integration has local fixture coverage. It has no live provider sign-off.
 
 Campaign 360 reads canonical Web3 activity within the selected half-open
 interval and the tenant's eligible clicks in those sessions. The Web SDK
-supplies wallet connect and disconnect events and submitted transaction
+supplies wallet connections, network switches, disconnects and submitted transaction
 hashes. The projector preserves session, wallet, app and dApp context. It uses
 `messageId` or the browser event's `id` for replay protection. The async
 worker awaits the canonical activity write and marks a failed projection for
@@ -65,7 +65,11 @@ A connection and a transfer can belong to different campaigns. If a wallet
 connects after a click on A and submits a transaction after a later click on B,
 A keeps the connection and B receives the qualifying transfer. A hash-only
 submission still requires a matching active connection for that actor,
-session, network and app at submission time. A disconnect ends that evidence.
+session, network and app at submission time. A `switch_chain` observation
+moves an active wallet to the new network without adding a connection. It
+cannot establish or restore a connection by itself. Events are ordered by
+event time. A disconnect or conflicting networks at the same timestamp
+leave no active network until another connection is observed.
 
 Ties between campaigns remain unresolved. A conflicting campaign assignment
 on the same transaction excludes the action. Wallet attribution describes
@@ -121,7 +125,11 @@ conversion. Use only approved production-network contracts, never testnet or
 spam tokens. The route requires a fixed fee in raw units, one transfer from
 the sender to the source gateway, and one from the destination gateway back
 to the same address. Other transfer patterns require their own policy and
-tests. Do not run conflicting policies on the same source chain.
+tests. The modeled Gate logs index the asset and peer network. The source
+`Sent` payload has three ABI words (submission ID, amount and nonce). The
+destination `Claimed` payload has two (submission ID and amount). A missing
+or extra word makes the receipt disputed. Avoid conflicting policies on
+the same source chain.
 
 ```sh
 python scripts/campaign/refresh_web3.py --tenant "$TENANT_ID" --route "$ROUTE_FILE" --last-hours 24

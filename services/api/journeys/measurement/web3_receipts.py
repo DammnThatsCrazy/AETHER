@@ -142,7 +142,9 @@ def bridge_id(leg: dict, network: Network, topic: str, peer: int, units: int) ->
     require(len(logs) == 1)
     log = logs[0]
     require(len(log["topics"]) == 3 and quantity(log["topics"][2]) == peer)
-    require(bool(re.fullmatch(r"0x[0-9a-fA-F]{192}", log["data"])))
+    # Both Gate events index the asset and peer chain. Only Sent carries a nonce.
+    payload = {TOPIC_SENT: r"0x[0-9a-fA-F]{192}", TOPIC_CLAIMED: r"0x[0-9a-fA-F]{128}"}
+    require(bool(re.fullmatch(payload[topic], log["data"])))
     decoded = DebridgeAdapter().decode_log(log)
     require(decoded is not None and int(decoded["provider_extension"]["amount"]) == units)
     # Both Gate events index the same deBridge asset identifier.

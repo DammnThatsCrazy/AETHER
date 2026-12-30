@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 source_hashes:
   "services/api/graph/interop/providers/axelar.py": "sha256:ce312d57c97b3af8f19d367ddb9d235a108e82bccb4fb1196b67ed40121fb24f"
   "services/api/graph/interop/providers/chainlink_ccip.py": "sha256:778b9d5cfd69cf333087a162c5e0a1c7dc1d29407f08463eabafa7f1131d6be4"
-  "services/api/graph/interop/providers/debridge.py": "sha256:c0507abaf8dc3cf28916bff61d6c1dadd3c10c08cb91612c6d413991c8c37df5"
+  "services/api/graph/interop/providers/debridge.py": "sha256:a31d6885db6b34c12469599c449608df2c28cf1fb7da5977ef97e2c4a9def154"
   "services/api/graph/interop/providers/hyperlane.py": "sha256:598c102da6eabf4a349419f57ecf5e697a5bf19041af2d6e727b37d32bce0906"
   "services/api/graph/interop/providers/ibc.py": "sha256:e3877b2a59b68ea507699246dc0d693dc3c3be3f281da2c7655f5e2da2234fee"
   "services/api/graph/interop/providers/layerzero_v2.py": "sha256:d0023a52c1d79801a9e635d224eee544f6c2cec9516b49cb6be8aa08c9d470e1"
