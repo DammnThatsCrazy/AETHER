@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/exploration.py, services/api/journ
 source_hashes:
   "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/exploration.py": "sha256:67d37e5b5c867a7bc93d8909a5ddbbdd774c5424e3654c49ab3dd0cdc6eac2a2"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
   "services/api/journeys/measurement/repositories/attribution_run_repo.py": "sha256:856889f8cc038721346fab50a8d20c0d18c4e43c51a1461ed8e4342767376fc9"
   "services/api/journeys/measurement/repositories/conversion_repo.py": "sha256:62f9113cc39a48067e76a7b4fb7f47f1181b212c1162921c54164e1690296f3b"
@@ -246,6 +246,15 @@ resolution (mapping an external provider campaign to a canonical Aether
 campaign) stays in the `/v1/mapping-review` surface, which is unchanged.
 
 ---
+
+### Wallet measurement
+
+The overview reads [wallet measures](../reference/api/WEB3_CAMPAIGN_REPORTING.md)
+from canonical activity, eligible clicks and stored receipt evidence. The
+receipt job reads provider data separately. Aether shows the network and app
+breakdown, matched transfers, acquisition costs and missing prices. Kyber
+shows price coverage and excluded actions. Neither surface adds transfer
+principal to revenue.
 
 ## 4. Query Budget Policy
 

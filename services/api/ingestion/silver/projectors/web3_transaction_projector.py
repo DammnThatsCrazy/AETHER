@@ -47,6 +47,18 @@ class Web3TransactionProjector(BaseProjector):
             status = "source_observed"
         else:
             status = p.get("status")
+        # Preserve envelope identity for canonical activity without adding
+        # undeclared columns to the Silver table. Never copy a campaign claim.
+        ctx = event.get("context") or {}
+        row["payload"] = {
+            **p,
+            "_measurement": {
+                "session_id": event.get("sessionId") or ctx.get("sessionId"),
+                "wallet_id": ctx.get("walletId"),
+                "app_id": ctx.get("appId") or p.get("appId"),
+                "dapp_id": ctx.get("dappId") or p.get("dappId"),
+            },
+        }
         row.update({
             "tx_hash": p.get("txHash") or p.get("transactionHash"),
             "chain_id": p.get("chainId") or p.get("chain_id"),

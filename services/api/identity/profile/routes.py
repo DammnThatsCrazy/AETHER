@@ -810,7 +810,9 @@ async def get_profile_wallets(
     """Wallets owned by this entity (across all chains)."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    return APIResponse(data=await agg.wallets(user_id, tenant.tenant_id, limit=limit)).to_dict()
+    return APIResponse(data=await agg.wallets(
+        user_id, tenant.tenant_id, limit=limit, include_campaigns=tenant.has_permission("campaign:read"),
+    )).to_dict()
 
 
 @router.get("/{user_id}/sessions")

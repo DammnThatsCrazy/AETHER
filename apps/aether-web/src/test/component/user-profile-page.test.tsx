@@ -102,6 +102,19 @@ describe('Profile 360', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/users/u1/journey');
   });
 
+  it('displays linked wallet history and preserves unknown transaction status', () => {
+    s.reads.useUserWallets = settled({ items: [{
+      address: '0xabc', chain: 'evm', timestamps: { linkedAt: '2026-08-01T00:00:00Z' },
+      connection_history: [{ action: 'connected', chain: '1', timestamp: '2026-08-02T00:00:00Z' }],
+      recent_transactions: [{ tx_hash: '0x1234', status: 'pending', campaign_id: 'c1', chain: '1' }],
+    }] });
+    renderProfile('/users/u1?tab=wallets');
+    expect(screen.getByText('Connection history')).toBeInTheDocument();
+    expect(screen.getByText('Ownership unconfirmed')).toBeInTheDocument();
+    expect(screen.getByText('pending')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'c1' })).toHaveAttribute('href', '/campaigns/c1');
+  });
+
   it('opens the profile in the graph workspace', async () => {
     renderProfile();
     await userEvent.click(screen.getByTestId('profile-open-graph'));

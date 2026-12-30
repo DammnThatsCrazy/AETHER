@@ -657,10 +657,12 @@ function PlatformMix({ hours }: { hours: number }) {
         <GlassSection testId="campaigns-mix">
           <Eyebrow>Web2 and Web3 · last {hours}h</Eyebrow>
           <div className="grid grid-cols-2 gap-2.5">
-            <MetricTile label="Web2 sessions" value={count(web2.sessions)} sub={`${pct(num(web2.conversion_rate))} conv.`} />
-            <MetricTile label="Web2 revenue" value={usd(num(web2.revenue_usd))} sub={`avg LTV ${usd(num(web2.avg_ltv_usd))}`} />
+            {web2.sessions !== undefined && <>
+              <MetricTile label="Web2 sessions" value={count(web2.sessions)} sub={`${pct(num(web2.conversion_rate))} conv.`} />
+              <MetricTile label="Web2 revenue" value={usd(num(web2.revenue_usd))} sub={`avg LTV ${usd(num(web2.avg_ltv_usd))}`} />
+            </>}
             <MetricTile label="Wallet sessions" value={count(web3.sessions)} sub={`${pct(num(web3.conversion_rate))} conv.`} />
-            <MetricTile label="On-chain volume" value={usd(num(web3.volume_usd))} sub={`${count(web3.active_wallets)} wallets active`} />
+            <MetricTile label={web3.state === 'partial' ? 'Priced volume (partial)' : 'On-chain volume'} value={usd(num(web3.volume_usd), 2)} sub={`${count(web3.active_wallets)} wallets active`} />
           </div>
         </GlassSection>
       )}

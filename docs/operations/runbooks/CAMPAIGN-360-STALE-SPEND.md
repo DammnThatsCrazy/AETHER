@@ -16,7 +16,7 @@ reviewed_source_commits:
   - commit: "4535d1e"
     reason: "Reviewed Workstream D: the overview now reads credits for its own window and reports credit_state, and the additive attribution reader routes and graph view read credits only; connector freshness and spend reads diagnosed by this runbook are unchanged."
 source_hashes:
-  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/exploration.py": "sha256:67d37e5b5c867a7bc93d8909a5ddbbdd774c5424e3654c49ab3dd0cdc6eac2a2"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
 ---
 

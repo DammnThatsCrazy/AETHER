@@ -539,10 +539,14 @@
     },
     "provenance": {
       "sources": [
-        "entity_wallets"
+        "entity_wallets",
+        "canonical_activity",
+        "web3_observations",
+        "identity_verification_evidence"
       ]
     },
     "summary": {
+      "activity_state": "available",
       "chains": [
         "evm",
         "solana"

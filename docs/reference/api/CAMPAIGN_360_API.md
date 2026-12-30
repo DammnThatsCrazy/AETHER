@@ -13,7 +13,7 @@ source_files: [services/api/journeys/campaign/routes.py, services/api/journeys/c
 source_hashes:
   "services/api/journeys/campaign/attribution_proof.py": "sha256:d76c27152b955515ae4428a982f7c017f560ce14ca2c6d899c30481e3bba821f"
   "services/api/journeys/campaign/campaign_population_links.py": "sha256:7ea76b412c7aa767d4f874828083c563e35a258773889cfbda179b097f4d0456"
-  "services/api/journeys/campaign/exploration.py": "sha256:ba254fb29dc3060578d9f802d51c57737eb032f046c2585238d09324b1964286"
+  "services/api/journeys/campaign/exploration.py": "sha256:67d37e5b5c867a7bc93d8909a5ddbbdd774c5424e3654c49ab3dd0cdc6eac2a2"
   "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
   "services/api/journeys/measurement/repositories/touchpoint_repo.py": "sha256:ad080bd0f646d169da04727da3f0c29ea6f3f79f6e7d3d31be2843d350255939"
 ---
@@ -142,7 +142,9 @@ economics, and data quality indicators.
 }
 ```
 
-The overview uses one PostgreSQL snapshot for spend, touchpoints, credited conversions and credits. The in-memory adapter reports `local`. The attribution summary at `GET /{campaign_id}/attribution` accepts `start_date`, `end_date`, `tz`, `model` and `attribution_run_id` under the same rules. Date-only end bounds include the whole local day. The context distinguishes the requested run from the contributing runs. The hash identifies scope and does not freeze results across requests.
+The optional `web3` report supplies `sessions`, `connected_wallets`, `active_wallets`, `converting_wallets`, activation and conversion rates, costs, action counts, `volume_usd` as a decimal string, price coverage, unpriced native amounts, exclusions, network/app breakdown and reconciled routes. Its state is `available`, `partial`, `empty`, `unsupported_scope`, `window_too_large` or `unavailable`. Pinned runs and models other than last touch return `unsupported_scope`. See [Web3 campaign reporting](WEB3_CAMPAIGN_REPORTING.md) for metric definitions, source requirements and refresh instructions.
+
+The overview uses one PostgreSQL snapshot for spend, touchpoints, credited conversions, credits and wallet activity. The in-memory adapter reports `local`. The attribution summary at `GET /{campaign_id}/attribution` accepts `start_date`, `end_date`, `tz`, `model` and `attribution_run_id` under the same rules. Date-only end bounds include the whole local day. The context distinguishes the requested run from the contributing runs. The hash identifies scope and does not freeze results across requests.
 
 > **Spend.** A period ending at the start of the window is excluded. A point record at the start counts. When the window cuts through a spend period, spend, impressions and clicks are unavailable. No prorating is assumed. `spend_usd` sums only spend stated in the normalized currency (same currency, or a priced FX conversion). Foreign rows without a recorded rate are counted in `unconverted_spend_records` (`spend_state: partial`). Any missing USD price or failed read leaves `spend_usd`, `roas`, `cpm` and `cpc` null.
 

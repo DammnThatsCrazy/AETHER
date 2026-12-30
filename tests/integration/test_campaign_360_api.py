@@ -132,6 +132,7 @@ class TestOverviewEndpoint:
         )
         overview = await explorer.get_overview(TENANT_ID, CAMPAIGN_ID)
 
+        assert overview["web3"]["state"] == "empty"
         assert "observed_count" in overview
         assert "resolved_count" in overview
         assert "attributed_count" in overview

@@ -109,6 +109,14 @@ def adapt_web3_transaction(row: dict[str, Any]) -> dict[str, Any]:
     """silver_web3_transaction_facts → canonical_activity (family=web3)."""
     event_type = row.get("source_event_type", "transaction_submitted")
     status = _web3_status_from_event_type(event_type, row.get("status"))
+    payload = row.get("payload")
+    context = payload.get("_measurement") if isinstance(payload, dict) else None
+    context = context if isinstance(context, dict) else {}
+    if event_type == "wallet":
+        event_type = {
+            "wallet_connected_observed": "wallet_connection",
+            "wallet_disconnected_observed": "wallet_disconnection",
+        }.get(row.get("status"), event_type)
 
     return _base(row, silver_table="silver_web3_transaction_facts") | {
         "activity_family": "web3",
@@ -116,6 +124,8 @@ def adapt_web3_transaction(row: dict[str, Any]) -> dict[str, Any]:
         "actor_type": row.get("actor_type") or "unknown",
         "profile_id": row.get("user_id") or row.get("actor_id"),
         "anonymous_id": row.get("anonymous_id"),
+        **{key: context.get(key) or row.get(key)
+           for key in ("session_id", "wallet_id", "app_id", "dapp_id")},
         "wallet_address": row.get("from_address"),
         "chain_id": str(row.get("chain_id")) if row.get("chain_id") else None,
         "contract_address": row.get("contract_address"),

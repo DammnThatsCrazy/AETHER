@@ -105,6 +105,7 @@ class PlatformOverviewResponse(BaseModel):
     total_events: int
     web2_events: int
     web3_events: int
+    web3: Optional[dict[str, Any]] = None
     total_conversions: int
     conversion_rate: float
     total_rewards_issued: int
@@ -198,6 +199,23 @@ async def get_platform_overview(
     """Retrieve a cross-platform analytics overview combining Web2 and Web3 data."""
     overview = await _pipeline_for(request).get_platform_overview(hours=hours)
 
+    tenant = request.state.tenant
+    if tenant.has_permission("campaign:read"):
+        from datetime import timedelta
+        from shared.common.common import utc_now
+        from journeys.measurement.repositories.report_snapshot import campaign_snapshot
+        from journeys.measurement.web3_campaign import campaign_wallets
+
+        end = utc_now()
+        try:
+            async with campaign_snapshot() as snapshot:
+                overview["web3"] = await campaign_wallets(
+                    tenant.tenant_id, None, end - timedelta(hours=hours), end,
+                    snapshot, None, "last_touch", None,
+                )
+        except Exception as exc:
+            logger.warning("Wallet overview unavailable: %s", type(exc).__name__)
+            overview["web3"] = {"state": "unavailable"}
     return PlatformOverviewResponse(**overview)
 
 

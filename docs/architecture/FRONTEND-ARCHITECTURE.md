@@ -50,9 +50,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:994bb3b79de54e0dc89c1d58652561f4c807ed3611c06742c891ddc5efb70965"
-  "apps/kyber-web/src/": "sha256:834014061ec59c71fb94bd650aa692bfdee02940f66604ac3c4f97ac07b83cab"
-  "packages/ui/core/src/": "sha256:e4f87a46b9ab404313b06605282168887242f002781f0e6e4db9128b5bccbf88"
+  "apps/aether-web/src/": "sha256:e5b51b6052cca95705dfffe73cd71188a9a58919f6bb847ef5ac195b470c4fa1"
+  "apps/kyber-web/src/": "sha256:0464386444004119c8a4f1243e13067c4d9e4cdf2fc2e105923721ed431f4b12"
+  "packages/ui/core/src/": "sha256:bab831f090c6ed0ff414cc8997237d702a476b4da9c9c25163c7ca89cfacc5ef"
 ---
 
 # Aether Frontend Architecture & Designer Handoff
@@ -853,6 +853,10 @@ administrative region. Missing links do not establish metro membership.
 **Mobile:** Geographic Intelligence renders as a drill-down list on mobile (Country → State → City). The choropleth map requires tablet or desktop.
 
 ---
+
+The Campaign 360 overview includes a [wallet activity report](../reference/api/WEB3_CAMPAIGN_REPORTING.md)
+with network and app selection. Profile 360 shows linked networks, recorded
+proofs and recent transaction status on its Web3 Wallets tab.
 
 ## Profile360 Tab Specifications
 

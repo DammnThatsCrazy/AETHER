@@ -944,6 +944,8 @@ function WalletsTab({ userId }: { userId: string }) {
         ? <EmptyState title="No wallets" description="No wallets linked to this user." />
         : wallets.map((w, wi) => {
             const wr = asRecord(w);
+            const links = asList(wr.connection_history).map(asRecord);
+            const linked = asRecord(wr.timestamps).linkedAt;
             const tokens = asList(wr.token_balances);
             const txs = asList(wr.recent_transactions);
             const protocols = asList(wr.protocol_interactions);
@@ -958,7 +960,9 @@ function WalletsTab({ userId }: { userId: string }) {
                       {!!wr.ens_name && <span className="ml-2 text-sm text-accent">{fmt(wr.ens_name)}</span>}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant="default" size="sm">{fmt(wr.wallet_type)}</Badge>
+                      <Badge variant="default" size="sm">{fmt(wr.chain ?? wr.wallet_type)}</Badge>
+                      {Boolean(linked) && <span className="text-xs text-text-secondary">Linked {relTime(String(linked))}</span>}
+                      <Badge variant="default" size="sm">{wr.ownership_verified_at ? 'Ownership proof ' + relTime(String(wr.ownership_verified_at)) : 'Ownership unconfirmed'}</Badge>
                       {!!wr.is_sanctioned && <Badge variant="danger" size="sm">Sanctioned</Badge>}
                       {wr.risk_score !== undefined && (
                         <Badge variant={Number(wr.risk_score) > 0.6 ? 'danger' : Number(wr.risk_score) > 0.3 ? 'warning' : 'success'} size="sm">
@@ -1032,20 +1036,29 @@ function WalletsTab({ userId }: { userId: string }) {
                     </div>
                   )}
 
+                  {asRecord(asRecord(data).summary).activity_state === 'unavailable' ? (
+                    <p className="text-xs text-text-secondary">Wallet activity unavailable.</p>
+                  ) : links.length === 0 && txs.length === 0 ? (
+                    <p className="text-xs text-text-secondary">No recent wallet activity reported.</p>
+                  ) : null}
+                  {links.length > 0 && <details className="text-sm">
+                    <summary>Connection history</summary>
+                    {links.map((event, index) => <p key={index}>Chain {fmt(event.chain)} · {fmt(event.action)} · {relTime(String(event.timestamp))}</p>)}
+                  </details>}
                   {/* Recent transactions */}
                   {txs.length > 0 && (
                     <div>
                       <h4 className="text-xs font-medium text-text-secondary mb-2">Recent transactions</h4>
                       <DataTable<Row>
-                        keyExtractor={t => String(t.tx_hash ?? 'tx')}
+                        keyExtractor={t => String(t.chain) + ':' + String(t.tx_hash ?? 'tx')}
                         data={txs.slice(0, 10) as Row[]}
                         columns={[
                           { key: 'hash', header: 'Tx', render: t => <code className="text-xs text-text-muted">{fmt(t.tx_hash).slice(0, 10)}…</code> },
                           { key: 'type', header: 'Type', render: t => <Badge variant="default" size="sm">{fmt(t.transaction_type)}</Badge> },
-                          { key: 'protocol', header: 'Protocol', render: t => fmt(t.protocol_name) },
-                          { key: 'method', header: 'Method', render: t => <span className="text-text-secondary">{fmt(t.method_name)}</span> },
+                          { key: 'chain', header: 'Chain', render: t => fmt(t.chain ?? wr.chain) },
+                          { key: 'campaign', header: 'Campaign', render: t => t.campaign_id ? <Link to={'/campaigns/' + encodeURIComponent(String(t.campaign_id))}>{fmt(t.campaign_id)}</Link> : '—' },
                           { key: 'value', header: 'Value', render: t => t.value_usd !== undefined ? <span>${formatDecimal(Number(t.value_usd), timeCtx, { maximumFractionDigits: 2 })}</span> : <span className="text-text-muted">—</span> },
-                          { key: 'status', header: 'Status', render: t => <Badge variant={t.success ? 'success' : 'danger'} size="sm">{t.success ? 'OK' : 'Failed'}</Badge> },
+                          { key: 'status', header: 'Status', render: t => <Badge variant={t.status === 'finalized' || t.success === true ? 'success' : t.status === 'failed' || t.success === false ? 'danger' : 'default'} size="sm">{fmt(t.status, t.success === true ? 'OK' : t.success === false ? 'Failed' : 'Observed')}</Badge> },
                           { key: 'when', header: 'When', render: t => relTime(t.timestamp as string) },
                         ]}
                       />

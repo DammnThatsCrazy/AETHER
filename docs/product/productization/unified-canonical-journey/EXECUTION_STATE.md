@@ -16,7 +16,7 @@ source_hashes:
   "services/api/journeys/measurement/engine/journey_compiler.py": "sha256:3ba5f52c8b36c8e9dce5568e5ea33c59652e602e85b8cac2c649df3990c5a4a8"
   "services/api/journeys/measurement/repositories/activity_repo.py": "sha256:9e554dfb4d8f855f3c9a16c228af63c3abcba5f596c2a117094c3d1fde24c6b7"
   "services/api/journeys/measurement/repositories/journey_step_repo.py": "sha256:c5aee1057eba1de4cec8e4495049286881afcc6ce1a4e3dbe560df9b45ad9d50"
-  "services/api/journeys/measurement/silver_adapters.py": "sha256:36f66d428285f2139f40ed8c3371edc5c211e134f494be985e6f4f50deecb6ae"
+  "services/api/journeys/measurement/silver_adapters.py": "sha256:70c9e160df32499c8d0c9245872e7bf8a3fe8a7365beaea07dba7e19c9e7a274"
 ---
 
 # Unified Web2/Web3 Canonical Journey — Execution State
@@ -38,6 +38,11 @@ source_hashes:
 | 10 | Documentation | ✅ Complete |
 | 11 | SDK transaction verification + Journey surface | ✅ Connected; provider-backed release evidence open |
 | 12 | Exact-reference commerce operation evidence | ✅ Connected; live settlement/refund proof open |
+
+Web3 activity now carries session, wallet, app and dApp identifiers when
+available. The adapter distinguishes connection and disconnection events.
+Campaign measurement joins those observations to eligible clicks and reads
+finality from separate chain evidence.
 
 ## Key Deliverables
 
