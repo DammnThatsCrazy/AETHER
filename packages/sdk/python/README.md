@@ -72,3 +72,10 @@ python examples/mcp/workflow.py --plan wallet.plan.json
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --snapshot history.jsonl
 python examples/mcp/workflow.py --replay history.jsonl
 ```
+
+Generate a local history plan without connecting an account using
+`python examples/mcp/workflow.py --account-plan coinbase ETH-USD`.
+Kraken and Robinhood Crypto are also supported. The three history
+readers are experimental and tested against simulated responses.
+See the integration guide for read-only access, fee units, graph roles
+and window limits. Check excluded costs before comparing actors.

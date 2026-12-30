@@ -156,7 +156,7 @@
       "metrics": {
         "price": "/px",
         "quantity": "/sz",
-        "fee": "/fee"
+        "trading_commission": "/fee"
       },
       "dimensions": {
         "rail": "perpetuals",
@@ -164,7 +164,22 @@
         "network": "hyperliquid"
       },
       "public_sample": false,
-      "subject_path": "/account"
+      "subject_path": "/account",
+      "fills_only": true,
+      "correlation_namespace": "fills-v1-execution",
+      "correlation_paths": [
+        "/id"
+      ],
+      "metric_unit_paths": {
+        "trading_commission": "/feeToken"
+      },
+      "unit_aliases": {
+        "USDC": "USDC",
+        "USD": "USD",
+        "USDT": "USDT",
+        "ETH": "ETH",
+        "BTC": "BTC"
+      }
     },
     "arguments": {},
     "result": {
@@ -175,7 +190,8 @@
           "px": "3220.12",
           "sz": "0.4",
           "fee": "0.2",
-          "account": "source-acct"
+          "account": "source-acct",
+          "feeToken": "USDC"
         }
       ]
     },

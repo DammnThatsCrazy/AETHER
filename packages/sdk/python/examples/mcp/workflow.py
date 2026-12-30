@@ -26,6 +26,11 @@ def snapshots(path, at):
 
 
 async def run(args):
+    if args.account_plan:
+        from aether_agentic.account_reads import account_plan
+        accounts = json.loads(Path(__file__).with_name("accounts.json").read_text())
+        print(json.dumps(account_plan(accounts, *args.account_plan), indent=2))
+        return 0
     if args.discover:
         async with session_for(args.discover) as session:
             async for tool in discover(session):
@@ -126,6 +131,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--catalog", action="store_true")
     mode.add_argument("--template", nargs=2, metavar=("PROFILE", "PROVIDER"))
+    mode.add_argument("--account-plan", nargs=2, metavar=("PROVIDER", "SYMBOL"))
     mode.add_argument("--discover", metavar="ENV_PREFIX")
     mode.add_argument("--plan", type=Path)
     mode.add_argument("--replay", type=Path)

@@ -206,3 +206,114 @@ def test_cli_export_refuses_unassigned_rows_before_http(tmp_path, monkeypatch, c
     assert asyncio.run(run.collect(args, {"orders": case}, api=Obj(post=post))) == 0
     assert sent[0]["subject"] == case["subjects"]["account"]
     assert json.loads(capsys.readouterr().err)["queued"] == 1
+
+
+@pytest.mark.parametrize("provider,symbol,method,path", [
+    ("kraken", "XETHZUSD", "POST", "api.kraken.com/0/private/TradesHistory"),
+    ("coinbase", "ETH-USD", "GET", "api.coinbase.com/api/v3/brokerage/orders/historical/fills"),
+    ("robinhood", "ETH-USD", "GET", "trading.robinhood.com/api/v1/crypto/trading/orders/"),
+])
+def test_account_read_is_bounded_and_private(monkeypatch, provider, symbol, method, path):
+    import base64
+    import httpx
+    from aether_agentic.account_reads import account_plan
+
+    cases = json.loads((ROOT / "accounts.json").read_text())
+    case = account_plan(cases, provider, symbol)[provider]
+    window = next(intervals("2026-06-01T00:00:00Z", "2026-06-02T00:00:00Z", 24))
+    token = base64.b64encode(bytes(range(32))).decode()
+    for var in ("COINBASE_VIEW_JWT", "KRAKEN_API_SECRET", "ROBINHOOD_PRIVATE_KEY"):
+        monkeypatch.setenv(var, token)
+    for var in ("KRAKEN_API_KEY", "ROBINHOOD_API_KEY"):
+        monkeypatch.setenv(var, "synthetic")
+    calls = []
+
+    async def send(client, request, *, stream):
+        assert stream and not client.follow_redirects
+        assert request.method == method and request.url.host + request.url.path == path
+        data = cases[provider]["result"]
+        if provider == "kraken":
+            assert request.headers["API-Sign"] and b"with_cursor=true" in request.content
+            data["error"] = []
+            del data["result"]["trades"]["example"]["fee_asset"]
+        elif provider == "coinbase":
+            assert request.headers["authorization"] == "Bearer " + token
+            data["fills"][0]["trade_type"] = "FILL"
+            del data["fills"][0]["fee_asset"]
+        else:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+            pub = Ed25519PrivateKey.from_private_bytes(bytes(range(32))).public_key()
+            pub.verify(base64.b64decode(request.headers["x-signature"]),
+                       b"synthetic" + request.headers["x-timestamp"].encode() + request.url.raw_path + b"GET")
+            if not calls:
+                data = {"results": [], "next": "https://example.invalid/?cursor=page2"}
+            else:
+                assert request.url.params["cursor"] == "page2"
+        calls.append(request)
+        return httpx.Response(200, json=data, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    row, = read(case, window=window)
+    assert row["channel"] == "rest" and row["stage"] == "filled" and not row["public_sample"]
+    assert "subject" not in row and token not in str(row)
+    if provider != "robinhood":
+        assert "trading_commission" in row["metrics"] and "metric_units" not in row
+    expected = 2 if provider == "robinhood" else 1
+    assert len(calls) == expected
+    case["arguments"]["url"] = "https://example.invalid"
+    with pytest.raises(ValueError):
+        read(case, window=window)
+    assert len(calls) == expected
+
+
+def test_private_history_rejects_repeated_cursor_and_public_feed(monkeypatch):
+    import httpx
+    from aether_agentic.account_reads import account_plan
+    accounts = json.loads((ROOT / "accounts.json").read_text())
+    case = account_plan(accounts, "coinbase", "ETH-USD")["coinbase"]
+    monkeypatch.setenv("COINBASE_VIEW_JWT", "synthetic")
+
+    async def send(client, request, *, stream):
+        return httpx.Response(200, json={"fills": [], "cursor": "same"}, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    with pytest.raises(ValueError, match="cursor"):
+        read(case)
+    with pytest.raises(ValueError):
+        account_plan(accounts, "coinbase", "anything")
+    with pytest.raises(ValueError):
+        account_plan(accounts, "other", "ETH-USD")
+    case["feed"]["public_sample"] = True
+    with pytest.raises(ValueError):
+        read(case)
+
+
+def test_fill_units_require_an_explicit_mapping():
+    case = json.loads((ROOT / "accounts.json").read_text())["binance"]
+    feed = MCPFeed(**case["feed"])
+    with pytest.raises(ValueError, match="distinct unit"):
+        replace(feed, metric_units={"trading_commission": "USD"})
+    with pytest.raises(ValueError, match="fills_only"):
+        replace(feed, stage_path="/state", stages={"done": "settled"})
+    case["result"][0]["commissionAsset"] = "unexpected"
+    with pytest.raises(ValueError, match="unmapped metric unit"):
+        feed.map_page(case["result"], tenant_id="t")
+    case["result"][0]["commissionAsset"] = "ETH"
+    item, = feed.map_page(case["result"], tenant_id="t")
+    assert item["metric_units"] == {"trading_commission": "ETH"}
+
+
+def test_discovery_exposes_only_escaped_paths_and_no_schema_examples():
+    async def pages(cursor):
+        schema = {"properties": {"fills": {"type": "array", "items": {"properties": {
+            "fee/asset": {"type": "string", "default": "private"},
+            "trade~id": {"examples": ["private"]},
+        }}}}}
+        tool = Obj(name="fills", annotations=Obj(readOnlyHint=True), inputSchema={}, outputSchema=schema)
+        return Obj(nextCursor=None, tools=[tool])
+
+    async def run():
+        return [x async for x in discover(Obj(list_tools=pages))]
+
+    assert asyncio.run(run()) == [{"name": "fills", "fields": [], "required": [],
+                                   "output_examples": ["/fills/0/fee~1asset", "/fills/0/trade~0id"]}]

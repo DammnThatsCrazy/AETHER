@@ -14,6 +14,9 @@ const baskets = [
   { id: 'prediction', label: 'Prediction markets', names: ['polymarket','kalshi'] },
 ];
 
+const roles = ['requester', 'operator', 'approver', 'principal', 'payer', 'payee', 'wallet'];
+const blank = { id: '', role: '' };
+
 type Bridge = Awaited<ReturnType<typeof connectBridge>>;
 const input = 'rounded-md border border-border-default bg-surface-raised p-2 max-w-full';
 const base = import.meta.env.BASE_URL;
@@ -26,8 +29,8 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
   const [tool, setTool] = useState('');
   const [rows, setRows] = useState<PreviewReport[]>([]);
   const [subject, setSubject] = useState('');
-  const [partner, setPartner] = useState('');
-  const [role, setRole] = useState('');
+  const [links, setLinks] = useState([blank]);
+  const [prior, setPrior] = useState('');
   const [watch, setWatch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -43,10 +46,23 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
     return actor && { id, kind: actor.kind };
   }
   const privateRead = rows[0]?.public_sample === false;
-  const participant = identity(partner);
-  const validPartner = !partner || (participant && partner !== subject && role
-    && (role !== 'wallet' || participant.kind === 'wallet'));
-  const valid = !privateRead || (identity(subject) && validPartner);
+  const assigned = links.filter(link => link.id);
+  const validLinks = links.every(({ id, role }) => {
+    if (!id) return links.length === 1 && !role;
+    const actor = identity(id);
+    return actor && roles.includes(role) && (role !== 'wallet' || actor.kind === 'wallet');
+  }) && new Set(assigned.map(link => link.role)).size === assigned.length;
+  const validPrior = !prior || (rows.length === 1 && /^[a-f0-9]{32}$/.test(prior));
+  const valid = !privateRead || (identity(subject) && validLinks && validPrior);
+
+  function resetLinks() {
+    setLinks([blank]);
+    setPrior('');
+  }
+
+  function editLink(index: number, value: typeof blank) {
+    setLinks(links.map((link, i) => i === index ? value : link));
+  }
 
   const available = baskets.filter(b => b.names.every(n => bridge?.tools.some(t=>t.name === 'aether_'+n)));
   const basket = available.find(b => b.id === tool);
@@ -63,7 +79,7 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
     setBusy(true);
     setRows([]);
     setSubject(identity(initialSubject) ? initialSubject : '');
-    setPartner('');
+    resetLinks();
     setMessage('');
     try {
       if (!bridge) {
@@ -110,7 +126,10 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
         const receipt = await api.graphIntelligence.importFeed({
           ...row, tenant_id: tenantId,
           ...(privateRead && { subject: identity(subject) }),
-          ...(privateRead && partner && { participants: { [role]: identity(partner) } }),
+          ...(privateRead && assigned.length > 0 && {
+            participants: Object.fromEntries(assigned.map(({ id, role }) => [role, identity(id)])),
+          }),
+          ...(privateRead && prior && { prior_observation_id: prior }),
         });
         ids.push(receipt.observation_id);
         queued += receipt.graph_mutations_queued;
@@ -157,19 +176,38 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
           {rows.map((r, i) => <p key={i} className="break-words">{r.provider} · {r.activity} {r.stage} · {r.basis || 'source_reported'} · {Object.values(r.dimensions).join(' · ')} · {r.observed_at} · {r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v]) => k + ' ' + v + ' ' + (r.metric_units?.[k] || '')).join(' · ')}</p>)}
         </div>
         {privateRead && <fieldset className="flex flex-wrap gap-2 items-center min-w-0" disabled={busy}>
-          <select className={input} aria-label="Subject" value={subject} onChange={e => { setSubject(e.target.value); setPartner(''); }}>
+          <select className={input} aria-label="Subject" value={subject} onChange={e => { setSubject(e.target.value); resetLinks(); }}>
             <option value="">Choose a graph subject</option>
             {actors.map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>)}
           </select>
-          <select className={input} aria-label="Participant" value={partner} onChange={e => { setPartner(e.target.value); setRole(''); }}>
-            <option value="">Optional participant</option>
-            {actors.filter(a => a.id !== subject).map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>)}
-          </select>
-          {partner && <select className={input} aria-label="Reported role" value={role} onChange={e => setRole(e.target.value)}>
-            <option value="">Choose reported role</option>
-            {participant?.kind === 'wallet' && <option value="wallet">wallet</option>}
-            {['requester', 'operator', 'approver', 'principal', 'payer', 'payee'].map(r => <option key={r}>{r}</option>)}
-          </select>}
+          <p className="w-full text-xs">Assign only roles supported by the source for every row. One actor can hold several roles.</p>
+          {links.map(({ id, role }, index) => {
+            const suffix = index ? ' ' + (index + 1) : '';
+            const availableRoles = roles.filter(r =>
+              (r !== 'wallet' || identity(id)?.kind === 'wallet') &&
+              !links.some((other, i) => i !== index && other.role === r));
+            return <div key={index} className="flex flex-wrap gap-2 items-center w-full">
+              <select className={input} aria-label={'Participant' + suffix} value={id}
+                onChange={e => editLink(index, { id: e.target.value, role: '' })}>
+                <option value="">{links.length === 1 ? 'Optional participant' : 'Choose participant'}</option>
+                {actors.map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>)}
+              </select>
+              {id && <select className={input} aria-label={'Reported role' + suffix} value={role}
+                onChange={e => editLink(index, { id, role: e.target.value })}>
+                <option value="">Choose reported role</option>
+                {availableRoles.map(r => <option key={r}>{r}</option>)}
+              </select>}
+              {links.length > 1 && <button type="button" aria-label={'Remove role ' + (index + 1)}
+                onClick={() => setLinks(links.filter((_, i) => i !== index))}>Remove</button>}
+            </div>;
+          })}
+          {validLinks && assigned.length > 0 && links.length < roles.length &&
+            <Button size="sm" variant="secondary" onClick={() => setLinks([...links, blank])}>Add role</Button>}
+          {rows.length === 1 && <label className="w-full text-xs">Prior receipt (optional)
+            <input className={input + ' ml-2'} aria-label="Prior receipt" autoComplete="off"
+              value={prior} onChange={e => setPrior(e.target.value.trim())} aria-invalid={!validPrior}/>
+            {!validPrior && <span> Enter a 32-character lowercase hexadecimal receipt ID.</span>}
+          </label>}
         </fieldset>}
         <Button size="sm" disabled={!valid || busy || watch} onClick={submit}>Confirm import</Button>
       </>}

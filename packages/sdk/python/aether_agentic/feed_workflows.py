@@ -9,6 +9,7 @@ import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import islice
 from pathlib import Path
 
 from aether_agentic.mcp_feed import MCPFeed, pull_mcp
@@ -115,16 +116,40 @@ async def resource_pages(case, *, session_factory=session_for):
             await session.unsubscribe_resource(uri)
 
 
+def _output_pointers(schema: dict) -> list[str]:
+    """Examples for a first row, excluding schema descriptions, defaults and values."""
+    paths = []
+
+    def visit(spec, path, depth):
+        if depth > 6 or len(paths) >= 80 or not isinstance(spec, dict):
+            return
+        fields = spec.get("properties")
+        if isinstance(fields, dict):
+            for key, child in islice(fields.items(), 80):
+                if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_.~/ -]{1,64}", key):
+                    visit(child, path + "/" + key.replace("~", "~0").replace("/", "~1"), depth + 1)
+        elif isinstance(spec.get("items"), dict):
+            visit(spec["items"], path + "/0", depth + 1)
+        elif path:
+            paths.append(path)
+
+    visit(schema, "", 0)
+    return paths
+
+
 async def discover(session):
-    """List names and input field names only. No tool is called during discovery."""
+    """Inspect declared field names only. No tool is called during discovery."""
     cursor, seen = None, set()
     for _ in range(20):
         page = await session.list_tools(cursor=cursor)
         for tool in page.tools:
             if (getattr(tool.annotations, "readOnlyHint", False) is True
                     and not getattr(tool.annotations, "destructiveHint", False)):
-                yield {"name": tool.name, "fields": sorted(tool.inputSchema.get("properties", {})),
-                       "required": tool.inputSchema.get("required", [])}
+                info = {"name": tool.name, "fields": sorted(tool.inputSchema.get("properties", {})),
+                        "required": tool.inputSchema.get("required", [])}
+                if pointers := _output_pointers(getattr(tool, "outputSchema", None)):
+                    info["output_examples"] = pointers
+                yield info
         cursor = page.nextCursor
         if not cursor:
             return
@@ -198,6 +223,11 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
             raise ValueError("expected a verified subscription")
         else:
             data, channel = page, case["channel"]
+    elif reader == "account":
+        from aether_agentic.account_reads import account_history
+        for row in await account_history(feed, case["arguments"], scope, window):
+            yield row
+        return
     elif reader == "mcp":
         args = dict(case.get("arguments", {}))
         if window:

@@ -98,9 +98,23 @@ class MCPFeed:
     metric_units: dict[str, str] = field(default_factory=dict)
     basis: str = "source_reported"
     subject_alias: str | None = None
+    # Use only for a reader whose contract guarantees completed fills on every row.
+    fills_only: bool = False
+    metric_unit_paths: dict[str, str] = field(default_factory=dict)
+    unit_aliases: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.metric_units.keys() - self.metrics.keys():
+        if type(self.fills_only) is not bool or (self.fills_only and (
+            self.activity != "fill" or self.stage_path is not None or self.public_sample
+        )):
+            raise ValueError("fills_only requires a private fill reader without stage mapping")
+        if (self.metric_units.keys() & self.metric_unit_paths.keys()
+                or bool(self.metric_unit_paths) != bool(self.unit_aliases)
+                or any(not isinstance(path, str) or not path.startswith("/") for path in self.metric_unit_paths.values())
+                or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,63}", code)
+                       for code in self.unit_aliases.values())):
+            raise ValueError("configure distinct unit paths and approved unit aliases")
+        if (self.metric_units.keys() | self.metric_unit_paths.keys()) - self.metrics.keys():
             raise ValueError("unit without a metric")
         if self.basis not in {"source_reported", "user_declared", "inferred"}:
             raise ValueError("invalid evidence basis")
@@ -170,8 +184,16 @@ class MCPFeed:
             if self.correlation_paths:
                 refs = [self.correlation_namespace, *[_key(_read(row, path)) for path in self.correlation_paths]]
                 observation["correlation_id"] = hashlib.sha256(json.dumps(refs, separators=(",", ":")).encode()).hexdigest()
-            if self.metric_units:
-                observation["metric_units"] = dict(self.metric_units)
+            units = dict(self.metric_units)
+            for metric, path in self.metric_unit_paths.items():
+                code = _key(_read(row, path))
+                if code not in self.unit_aliases:
+                    raise ValueError("unmapped metric unit")
+                units[metric] = self.unit_aliases[code]
+            if units:
+                observation["metric_units"] = units
+            if self.fills_only:
+                observation["stage"] = "filled"
             if self.basis != "source_reported":
                 observation["basis"] = self.basis
             if self.approximate:

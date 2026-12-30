@@ -89,6 +89,25 @@ def _item(event_id: str, report: MCPFeedObservation, at: str, cutoff: datetime) 
     }
 
 
+def _canonical(report: MCPFeedObservation, key: str) -> str:
+    # A rail, bridge or card fee is not a trading commission.
+    if (key in {"fee", "commission"} and report.activity == "fill"
+            and report.category in {"exchange", "perpetuals"}):
+        return "trading_commission"
+    return key
+
+
+def _cost_fields(report: MCPFeedObservation) -> dict[str, str]:
+    return {key: _canonical(report, key) for key in report.metrics
+            if key in COSTS or key in {"fee", "commission", "fee_atomic"}}
+
+
+def _comparable(report: MCPFeedObservation) -> dict[str, tuple[str, Decimal]]:
+    names = Counter(_canonical(report, k) for k in report.metrics)
+    return {_canonical(report, key): (unit, Decimal(report.metrics[key]))
+            for key, unit in report.metric_units.items() if names[_canonical(report, key)] == 1}
+
+
 def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set]:
     """Conflicts require the same stable event, actor, phase, dimensions and units."""
     groups = defaultdict(list)
@@ -101,8 +120,9 @@ def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set
         for (first, a), (second, b) in combinations(group, 2):
             if not (a.subjects().keys() & b.subjects().keys()):
                 continue
-            comparable = [m for m, unit in a.metric_units.items() if unit == b.metric_units.get(m)]
-            different = sorted(m for m in comparable if Decimal(a.metrics[m]) != Decimal(b.metrics[m]))
+            left, right = _comparable(a), _comparable(b)
+            comparable = [m for m in left.keys() & right.keys() if left[m][0] == right[m][0]]
+            different = sorted(m for m in comparable if left[m][1] != right[m][1])
             if different:
                 conflicts.update((first, second))
             status = "conflicting" if different else ("corroborated" if comparable and a.provider != b.provider
@@ -137,26 +157,43 @@ def _costs(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservation]],
         if report.stage in ("removed", "reversed"):
             reversed_events.add(ref)
         elif report.stage in _BOOKED:
-            for metric in report.metrics.keys() & COSTS:
+            for metric in _cost_fields(report).values():
                 if _beneficiary(report, metric) == subject:
                     claims[ref, metric] += 1
 
     amounts = defaultdict(Decimal)
-    omitted = set()
+    exclusions = []
     with localcontext() as ctx:
         ctx.prec = 2200  # preserve the full accepted decimal exponent range
         for event_id, report in reports:
             ref = reference(report)
-            for metric in report.metrics.keys() & COSTS:
-                unit = report.metric_units.get(metric)
-                if (not unit or report.basis != "source_reported" or report.stage not in _BOOKED
-                        or _beneficiary(report, metric) != subject or claims[ref, metric] > 1
-                        or ref in reversed_events):
-                    omitted.add(event_id)
+            fields = _cost_fields(report)
+            counts = Counter(fields.values())
+            for key, metric in fields.items():
+                unit = report.metric_units.get(key)
+                reasons = []
+                if not unit:
+                    reasons.append("missing_unit")
+                if report.basis != "source_reported":
+                    reasons.append("unverified_basis")
+                if report.stage not in _BOOKED:
+                    reasons.append("unconfirmed_stage")
+                if _beneficiary(report, metric) != subject:
+                    reasons.append("different_or_unknown_actor")
+                if counts[metric] > 1:
+                    reasons.append("ambiguous_alias")
+                elif claims[ref, metric] > 1:
+                    reasons.append("repeated_claim")
+                if ref in reversed_events:
+                    reasons.append("reversed_or_removed")
+                if reasons:
+                    exclusions.append({"receipt": event_id, "metric": key, "reasons": reasons})
                     continue
-                amounts[(unit, metric)] += Decimal(report.metrics[metric])
+                amounts[(unit, metric)] += Decimal(report.metrics[key])
     return {"components": [{"unit": u, "metric": m, "amount": str(n)}
-                           for (u, m), n in sorted(amounts.items())], "omitted": sorted(omitted)}
+                           for (u, m), n in sorted(amounts.items())],
+            "omitted": sorted({x["receipt"] for x in exclusions}), "exclusions": exclusions}
+
 
 
 async def _trace(tenant: str, query: EvidenceQuery, cutoff: datetime) -> dict:
@@ -258,7 +295,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         if not all([await allowed(p) for p in feed.subjects().values()]):
             continue
         accessible.append(feed)
-        if query.recipe == "cost" and not feed.metrics.keys() & COSTS:
+        if query.recipe == "cost" and not _cost_fields(feed):
             continue
         if len(rows) >= query.limit:
             gaps.add("result_limit")
@@ -272,7 +309,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             item["delegation"] = await delegation_context(feed)
             if not item["delegation"] or any(d["status"] != "recorded" for d in item["delegation"]):
                 gaps.add("delegation_unconfirmed")
-        if query.recipe == "reconcile" and not feed.correlation_id:
+        if not feed.correlation_id and (query.recipe == "reconcile" or (not feed.public_sample and _cost_fields(feed))):
             gaps.add("missing_event_reference")
         rows.append(item)
         selected.append((event_id, feed))

@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:53523cc3cc4b07a8523d61b2fbc1d697ee9ded9d159fe8111095648df61260e1"
+  "services/api/actions/": "sha256:3bef69e72f0bceb2d01cd928d24a35238cf6ff2a5e10b90be882c2f03167b018"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6092,6 +6092,11 @@ Cost components use the payer, revenue uses the payee and savings use the
 subject. Missing monetary roles default to the subject. Repeated or
 reversed components are checked across accessible filtered receipts before
 the display limit. A partial result can still omit earlier activity.
+Cost groups retain `omitted` receipt IDs and add `exclusions` entries
+with the receipt, original metric and reason codes. Exchange and perpetual
+fill aliases `commission` and `fee` are compared as `trading_commission`.
+Conflicting aliases in one receipt are excluded. No currency is inferred
+from a symbol. Unlinked expenses surface a `missing_event_reference` gap.
 
 #### Crypto and agent observations
 
