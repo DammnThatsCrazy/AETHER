@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -91,7 +92,8 @@ async def test_snapshot_joins_only_the_reporting_tenant():
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a migrated test PostgreSQL")
-async def test_validated_events_through_persisted_bridge_and_campaign_api(monkeypatch):
+@pytest.mark.parametrize("switch", [False, True])
+async def test_validated_events_through_persisted_bridge_and_campaign_api(monkeypatch, switch):
     """Isolated copies preserve migrated types and unique indexes on the write path."""
     import asyncpg
     import httpx
@@ -139,12 +141,12 @@ async def test_validated_events_through_persisted_bridge_and_campaign_api(monkey
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=_build_app()), base_url="http://test"
             ) as client:
-                await _check_campaign_pipeline(client, pool, monkeypatch)
+                await _check_campaign_pipeline(client, pool, monkeypatch, switch)
         finally:
             await pool.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
-async def _check_campaign_pipeline(client, pool, monkeypatch):
+async def _check_campaign_pipeline(client, pool, monkeypatch, switch):
     from graph.interop.correlation import CorrelationEngine
     from graph.interop.providers.debridge import DebridgeAdapter
     from graph.onchain.rpc_gateway import RPCGateway
@@ -164,18 +166,19 @@ async def _check_campaign_pipeline(client, pool, monkeypatch):
     campaign = response.json()["data"]["campaign_id"]
     path = f"/v1/campaigns/{campaign}/overview"
 
-    async def report():
-        response = await client.get(
-            path, params={"time_start": START.isoformat(), "time_end": END.isoformat()}
-        )
+    async def report(start=START.isoformat()):
+        response = await client.get(path, params={"time_start": start, "time_end": END.isoformat()})
         assert response.status_code == 200, response.text
         return response.json()["data"]["web3"]
 
-    for kind, props in [
-        ("click", {}),
-        ("wallet", {"action": "connect", "address": WALLET, "chainId": 1, "vm": "evm"}),
-        ("transaction", {"txHash": TX, "chainId": 1, "vm": "evm"}),
-    ]:
+    def wallet(action, network):
+        return {"action": action, "address": WALLET, "chainId": network, "vm": "evm"}
+
+    events = [("click", {}), ("wallet", wallet("connect", 8453 if switch else 1))]
+    if switch:
+        events.append(("wallet", wallet("switch_chain", 1)))
+    events.append(("transaction", {"txHash": TX, "chainId": 1, "vm": "evm"}))
+    for index, (kind, props) in enumerate(events):
         context = {
             "surface": "web",
             "tenantId": "untrusted",
@@ -190,17 +193,21 @@ async def _check_campaign_pipeline(client, pool, monkeypatch):
             "user_id": "person",
             "anonymous_id": "anon",
             "session_id": "same-session",
-            "timestamp": START.isoformat() if kind == "click" else EFFECTIVE,
+            "timestamp": EFFECTIVE
+            if kind == "transaction"
+            else (START + timedelta(seconds=index)).isoformat(),
             "context": context,
             "properties": props,
         }
         event = Event(topic=Topic.SDK_EVENTS_VALIDATED, tenant_id=tenant, payload=payload)
         assert await _silver_fact_projector(event)
         assert await _silver_fact_projector(event)
-    assert await pool.fetchval("SELECT COUNT(*) FROM silver_web3_transaction_facts") == 2
+    assert (
+        await pool.fetchval("SELECT COUNT(*) FROM silver_web3_transaction_facts") == len(events) - 1
+    )
     assert (
         await pool.fetchval("SELECT COUNT(*) FROM canonical_activity WHERE activity_family='web3'")
-        == 2
+        == len(events) - 1
     )
     assert (await report())["excluded"] == {"awaiting_receipt": 1}
     assert (await client.get(path, headers={"x-test-tenant": "other"})).status_code == 404
@@ -238,14 +245,17 @@ async def _check_campaign_pipeline(client, pool, monkeypatch):
         )
         assert result["breakdown"][0]["app"] == "shop.example.org"
         assert result["cost_per_active_usd"] is None
+    narrow = await report(EFFECTIVE)
+    assert narrow["connected_wallets"] == narrow["sessions"] == 0
+    assert narrow["actions"] == 1 and narrow["volume_usd"] == "100.00"
     assert await pool.fetchval("SELECT COUNT(*) FROM valuation_snapshots") == 1
-    await _check_wallet_api(tenant, campaign, WALLET)
+    await _check_wallet_api(tenant, campaign, WALLET, switch)
     clients["8453"].block = TX
     assert await refresh_window(worker, START, END) == {"reorged": 1}
     assert (await report())["volume_usd"] is None
 
 
-async def _check_wallet_api(tenant, campaign, address):
+async def _check_wallet_api(tenant, campaign, address, switch):
     from decimal import Decimal
 
     import httpx
@@ -294,7 +304,7 @@ async def _check_wallet_api(tenant, campaign, address):
         assert data["summary"]["activity_state"] == "available"
         wallet = data["items"][0]
         assert wallet["ownership_verified_at"].startswith("2024-01-01")
-        assert wallet["connection_history"][0]["action"] == "connected"
+        assert wallet["connection_history"][0]["action"] == ("switched" if switch else "connected")
         tx = wallet["recent_transactions"][0]
         assert tx["campaign_id"] == campaign and Decimal(tx["value_usd"]) == 100
         restricted = (await client.get(path)).json()["data"]["items"][0]

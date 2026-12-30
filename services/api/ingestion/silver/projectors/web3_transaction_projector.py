@@ -63,6 +63,7 @@ class Web3TransactionProjector(BaseProjector):
             status = {
                 "connect": "wallet_connected_observed",
                 "disconnect": "wallet_disconnected_observed",
+                "switch_chain": "wallet_chain_switched_observed",
             }.get(action, "wallet_state_unknown")
         elif event_type == "transaction":
             status = "source_observed"

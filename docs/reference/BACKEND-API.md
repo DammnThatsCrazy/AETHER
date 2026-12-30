@@ -50,11 +50,11 @@ source_hashes:
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
-  "services/api/graph/": "sha256:5606ddb705fad93d382e0241bc821d88b05e8316292d2eb25c030a664740dd11"
+  "services/api/graph/": "sha256:6790cd906ccda86dc470fe28a56dc9b4b2d2500cff15f5a7656ca59a1ca52fbb"
   "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
-  "services/api/ingestion/": "sha256:58af12d51eb7a38e276bdf8d85a990aa2f904fcfb2b46c948e5a39a87ce43d73"
+  "services/api/ingestion/": "sha256:5845e6c30ccf5eee98a53f749d58212037e4d00487d2178c9a2e70d229bc1658"
   "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
-  "services/api/journeys/": "sha256:978ff080b63d046c98c08b3994dcd747bec56862868e523c3083dcde88560d21"
+  "services/api/journeys/": "sha256:37251b006ee20429004b4eb7eddd7e72a597219ccf8246dd585dfe8b5010b62b"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
   "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
@@ -4351,6 +4351,12 @@ Cursors are monotonic strings in the format `<wall-clock-ms>:<sequence>` (e.g. `
 Multi-channel campaign management with attribution and touchpoint tracking.
 
 `GET /v1/campaigns/{id}/overview` includes [Web3 campaign metrics](api/WEB3_CAMPAIGN_REPORTING.md).
+The last eligible click determines attribution separately for a wallet connection
+and a transfer. A later click can change the credited campaign while the same
+wallet remains connected. A network switch moves an active wallet to the
+new chain for subsequent hash-only submissions. The profile wallet history
+records this observation as `switched`. Earlier connection state can support
+an in-window transfer without increasing the window’s connection count.
 `GET /v1/automation/overview` includes the tenant-wide wallet rollup for callers
 with `campaign:read`. The profile wallets endpoint uses the same permission
 for campaign links and keeps historical ownership proof separate from activity.
@@ -6043,7 +6049,7 @@ number of outbox rows written. The relay and Silver projection run later.
 | POST | `/v1/observability/agent/accounts` | Observe an external agentic account linkage |
 | POST | `/v1/observability/agent/tools` | Observe an agent tool invocation |
 | GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
-| POST | `/v1/observability/mcp/intelligence` | Read bounded evidence for a subject, two subjects, a market or a receipt |
+| POST | `/v1/observability/mcp/intelligence` | Requires `read` and excludes delegated MCP OAuth. Returns bounded evidence for a subject, two subjects, a market or a receipt |
 | POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |

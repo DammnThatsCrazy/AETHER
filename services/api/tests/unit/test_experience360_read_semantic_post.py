@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from starlette.requests import Request
 
 import middleware.middleware as mw
@@ -68,8 +69,19 @@ def test_campaign_graph_post_needs_only_read(monkeypatch):
     assert mw._evaluate_route_policy(_request(path=path), path, _Ctx(["read"])) is None
 
 
+def test_financial_intelligence_reads_and_observation_writes_are_separate(monkeypatch):
+    _enforced(monkeypatch)
+    query = "/v1/observability/mcp/intelligence"
+    ingest = "/v1/observability/mcp/observations"
+    assert mw._evaluate_route_policy(_request(path=query), query, _Ctx(["read"])) is None
+    assert mw._evaluate_route_policy(_request(path=query), query, _Ctx([])) is not None
+    assert mw._evaluate_route_policy(_request(path=ingest), ingest, _Ctx(["read"])) is not None
+    assert mw._evaluate_route_policy(_request(path=ingest), ingest, _Ctx(["write"])) is None
+
+
 def test_read_semantic_set_is_exact_and_mcp_allowlisted():
     assert mw._READ_SEMANTIC_POST_ROUTES == {
+        ("POST", "/v1/observability/mcp/intelligence"),
         ("POST", "/v1/experience360/frames"),
         # Eligibility over the same governed frame; nothing written.
         ("POST", "/v1/experience360/frames/eligibility"),
@@ -86,11 +98,17 @@ def test_read_semantic_set_is_exact_and_mcp_allowlisted():
     assert "/v1/profile/resolve" in mw._MCP_OAUTH_READ_ROUTES
     # Trading classification is read-semantic but kept off delegated sessions.
     assert "/v1/web3/classify/trading-platform" not in mw._MCP_OAUTH_READ_ROUTES
+    assert "/v1/observability/mcp/intelligence" not in mw._MCP_OAUTH_READ_ROUTES
+    assert "/v1/observability/mcp/observations" not in mw._MCP_OAUTH_READ_ROUTES
     # write-capable POSTs must never join the delegated-MCP read allowlist
     assert "/v1/continuations" not in mw._MCP_OAUTH_READ_ROUTES
 
 
-async def test_frames_attribution_is_recorded_as_read(monkeypatch):
+@pytest.mark.parametrize(("path", "resource_id"), [
+    ("/v1/experience360/frames", "experience360.frame.read"),
+    ("/v1/observability/mcp/intelligence", "financial.intelligence.read"),
+])
+async def test_query_attribution_is_recorded_as_read(monkeypatch, path, resource_id):
     import governance.security.audit_ledger as audit_ledger
     recorded = {}
 
@@ -100,15 +118,15 @@ async def test_frames_attribution_is_recorded_as_read(monkeypatch):
             return SimpleNamespace(audit_event_id="audit-1")
 
     monkeypatch.setattr(audit_ledger, "AuditLedger", Ledger)
-    request = _request()
+    request = _request(path=path)
     request.scope["headers"] = [(b"x-aether-access-surface", b"cli")]
     request = Request(request.scope)
     from shared.auth.auth import Role
     request.state.tenant = SimpleNamespace(tenant_id="tenant-a", user_id="u", role=Role.EDITOR, permissions=[])
     request.state.request_id = "r1"
-    request.state.access_route_template = "/v1/experience360/frames"
+    request.state.access_route_template = path
     from starlette.responses import Response
     refs = await mw._record_access_interaction(request, Response(status_code=200))
     assert refs.get("X-Aether-Audit-Event-ID") == "audit-1"
-    assert recorded["resource_id"] == "experience360.frame.read"
+    assert recorded["resource_id"] == resource_id
     assert recorded["action"] == "read"

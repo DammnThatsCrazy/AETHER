@@ -173,11 +173,11 @@ def encode_sent_data(submission_id: bytes, amount: int, nonce: int) -> str:
     return "0x" + (submission_id + _word(amount) + _word(nonce)).hex()
 
 
-def encode_claimed_data(submission_id: bytes, amount: int, nonce: int) -> str:
+def encode_claimed_data(submission_id: bytes, amount: int) -> str:
     """Gate Claimed data (submissionId at word 0); debridgeId/chainIdFrom indexed."""
     if len(submission_id) != 32:
         raise ValueError("submission_id must be 32 bytes")
-    return "0x" + (submission_id + _word(amount) + _word(nonce)).hex()
+    return "0x" + (submission_id + _word(amount)).hex()
 
 
 class DebridgeAdapter(InteropProviderAdapter):
