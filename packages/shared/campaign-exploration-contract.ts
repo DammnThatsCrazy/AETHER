@@ -57,7 +57,37 @@ export interface CampaignDataQuality {
   completeness_pct: number | null;
 }
 
+export interface CampaignWalletMetrics {
+  sessions: number;
+  connected_wallets: number;
+  active_wallets: number;
+  converting_wallets: number;
+  activation_rate: number | null;
+  conversion_rate: number | null;
+  cost_per_active_usd: string | null;
+  cost_per_converting_usd: string | null;
+  actions: number;
+  cross_chain_actions: number;
+  volume_usd: string | null;
+  price_coverage: number | null;
+  unpriced_count: number;
+  unpriced_native: Record<string, string>;
+}
+
+export type CampaignWalletReport =
+  | { state: 'unavailable' | 'window_too_large' | 'unsupported_scope' | 'empty' }
+  | (CampaignWalletMetrics & {
+      state: 'available' | 'partial';
+      basis: 'session_last_click';
+      lookback_hours: number;
+      excluded: Record<string, number>;
+      unattributed_wallets: number;
+      breakdown: Array<CampaignWalletMetrics & { chain: string; app: string }>;
+      routes: Array<CampaignWalletMetrics & { source: string; destination: string; provider: string }>;
+    });
+
 export interface CampaignOverviewResponse {
+  web3?: CampaignWalletReport;
   campaign_id: string;
   campaign_name: string;
   status: string;

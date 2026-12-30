@@ -1,4 +1,5 @@
-import { Card, CardContent, CardHeader, CardTitle, LoadingState, ErrorState, Badge, formatCount, formatDecimal, useTimeContext, type TimeContext } from '@aether/ui';
+import type { CampaignWalletReport } from '@olympuslabs/aether-shared/campaign-exploration-contract';
+import { Card, CardContent, CardHeader, CardTitle, LoadingState, ErrorState, Badge, formatCampaignUSD, formatCount, formatDecimal, useTimeContext, type TimeContext } from '@aether/ui';
 import type { Campaign360OverviewParams } from '../use-campaign-360';
 import { useCampaign360Overview } from '../use-campaign-360';
 
@@ -35,6 +36,7 @@ export function Campaign360Overview({ params }: Props) {
   if (!data) return null;
 
   const d = data as Record<string, unknown>;
+  const web3 = d.web3 as CampaignWalletReport | undefined;
   const qualityStatus = (d.data_quality as Record<string, unknown>)?.reconciliation_status;
 
   return (
@@ -54,6 +56,24 @@ export function Campaign360Overview({ params }: Props) {
         <Metric label="CTR" value={fmtPct(d.ctr as number | null)} />
         <Metric label="CPC" value={d.cpc != null ? fmtUSD(Number(d.cpc), timeCtx) : '—'} />
       </div>
+
+      {web3 && (
+        <section aria-label="Web3 campaign reporting">
+          <h3 className="text-sm font-medium text-text-secondary mb-2">Web3 · {web3.state.replace(/_/g, ' ')}</h3>
+          {'actions' in web3 && <>
+            <div className="grid gap-4 md:grid-cols-4">
+              <Metric label="Active wallets" value={formatCount(web3.active_wallets, timeCtx)} />
+              <Metric label="Cross-chain actions" value={formatCount(web3.cross_chain_actions, timeCtx)} />
+              <Metric label="Priced volume" value={formatCampaignUSD(web3.volume_usd)} />
+              <Metric label="Price coverage" value={fmtPct(web3.price_coverage)} />
+            </div>
+            <p className="mt-2 text-xs text-text-secondary">
+              Last session click · {web3.unpriced_count} unpriced · {web3.unattributed_wallets} unresolved wallets
+              {Object.entries(web3.excluded).map(([reason, n]) => <span key={reason}> · {n} {reason.replace(/_/g, ' ')}</span>)}
+            </p>
+          </>}
+        </section>
+      )}
 
       <div>
         <h3 className="text-sm font-medium text-text-secondary mb-2">Population funnel</h3>

@@ -2,6 +2,7 @@ import { appHref } from '@aether-app/lib/app-path';
 import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, EmptyState, ErrorState, Icon, LoadingState, formatCount, formatDate, formatDateTime, formatDecimal, useQuery, useTimeContext, type TimeContext } from '@aether/ui';
+import { Web3Report } from './web3-report';
 import { CardLinkedOutcomesTab } from './card-linked-outcomes-tab';
 import { api } from '@aether-app/lib/api/endpoints';
 import {
@@ -380,6 +381,8 @@ function OverviewTab({ campaignId, timeStart, timeEnd, attributionModel, onOpenP
           <KpiTile key={k} {...kpis[k]} selected={kpi === k} onClick={() => setKpi(k)} />
         ))}
       </div>
+
+      <Web3Report key={campaignId} report={d.web3} />
 
       {/* Breakdown */}
       <GlassSection className="gap-3.5" testId="campaign-breakdown">

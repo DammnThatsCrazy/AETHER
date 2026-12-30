@@ -10592,6 +10592,21 @@
       "since_version": "0.1.0"
     },
     {
+      "path": "docs/reference/api/WEB3_CAMPAIGN_REPORTING.md",
+      "title": "Web3 campaign reporting",
+      "slug": "api/web3-campaign-reporting",
+      "section": "reference",
+      "visibility": "I",
+      "audience": [
+        "architect",
+        "dev-senior",
+        "ops"
+      ],
+      "status": "experimental",
+      "since_version": "0.1.0",
+      "canonical_owner": "growth@aether"
+    },
+    {
       "path": "docs/reference/api/authentication.md",
       "title": "API Authentication",
       "slug": "api/authentication",

@@ -51,13 +51,13 @@ source_hashes:
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
   "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
   "services/api/graph/": "sha256:5606ddb705fad93d382e0241bc821d88b05e8316292d2eb25c030a664740dd11"
-  "services/api/identity/": "sha256:59203ac68800927d0f202efbde970f4276fc0c4c6c96f7daec7e56c69b00d0e0"
-  "services/api/ingestion/": "sha256:c462b1836a7ae8570034efa4af0b0cae84bc2a5fae65a980409bade581859f9a"
-  "services/api/intelligence/": "sha256:40769dc4701a57053b184fb0097edc9387eb697b7ffe207f05be32a1f69c9ad0"
-  "services/api/journeys/": "sha256:4cb93d6dbd08ecfdf7eb59ca975e875be5a44a0e5373cfbfc36f5bb1a4234e61"
+  "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
+  "services/api/ingestion/": "sha256:58af12d51eb7a38e276bdf8d85a990aa2f904fcfb2b46c948e5a39a87ce43d73"
+  "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
+  "services/api/journeys/": "sha256:978ff080b63d046c98c08b3994dcd747bec56862868e523c3083dcde88560d21"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
-  "services/api/value/": "sha256:9553a1e11c8c75d32883fef40798f0b10ea37b60013eb32e52fd361625224a58"
+  "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
   "services/api/workers/": "sha256:004558ec7d48579bf6381319a8628e4eda3c8be4e5108c89a3ddc93eeb830157"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -4349,6 +4349,11 @@ Cursors are monotonic strings in the format `<wall-clock-ms>:<sequence>` (e.g. `
 ### Campaign Management Service (v8.8.0)
 
 Multi-channel campaign management with attribution and touchpoint tracking.
+
+`GET /v1/campaigns/{id}/overview` includes [Web3 campaign metrics](api/WEB3_CAMPAIGN_REPORTING.md).
+`GET /v1/automation/overview` includes the tenant-wide wallet rollup for callers
+with `campaign:read`. The profile wallets endpoint uses the same permission
+for campaign links and keeps historical ownership proof separate from activity.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|

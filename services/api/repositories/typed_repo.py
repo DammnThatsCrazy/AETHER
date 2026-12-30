@@ -78,6 +78,15 @@ class TypedTableRepository:
     columns: tuple[str, ...] = ()
     jsonb_columns: frozenset[str] = frozenset()
     conflict_key: tuple[str, ...] = ("tenant_id", "idempotency_key")
+    # Some immutable ledgers store the original ISO-8601 representation as TEXT.
+    text_instant_columns: frozenset[str] = frozenset()
+
+    def _bind(self, column: str, value: Any) -> Any:
+        if column in self.jsonb_columns and value is not None:
+            return _jsonb(value)
+        if column in self.text_instant_columns:
+            return value
+        return _instant(column, value)
 
     def __init__(self) -> None:
         if not self.table_name or not self.columns:
@@ -108,11 +117,7 @@ class TypedTableRepository:
 
         cols = [c for c in self.columns if c in record]
         placeholders = ", ".join(f"${i + 1}" for i in range(len(cols)))
-        params = [
-            _jsonb(record[c]) if c in self.jsonb_columns and record[c] is not None
-            else _instant(c, record[c])
-            for c in cols
-        ]
+        params = [self._bind(c, record[c]) for c in cols]
         conflict = ", ".join(self.conflict_key)
         query = (
             f"INSERT INTO {self.table_name} ({', '.join(cols)}) "
@@ -156,7 +161,7 @@ class TypedTableRepository:
         for col, value in changes.items():
             self._require_column(col)
             set_clauses.append(f"{col} = ${idx}")
-            params.append(_jsonb(value) if col in self.jsonb_columns and value is not None else value)
+            params.append(self._bind(col, value))
             idx += 1
         set_clauses.append("updated_at = NOW()")
         where_clauses = []

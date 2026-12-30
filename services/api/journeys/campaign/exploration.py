@@ -104,6 +104,18 @@ class CampaignPopulationExplorer:
                 conv_summary = {}
                 credit_state = "unavailable"
 
+            try:
+                from journeys.measurement.web3_campaign import campaign_wallets
+
+                web3 = await campaign_wallets(
+                    tenant_id, campaign_id, after, before, snapshot,
+                    spend_summary.get("priced_subtotal_usd") if spend_summary.get("spend_state") == "available" else None,
+                    attribution_model, attribution_run_id,
+                )
+            except Exception as exc:
+                logger.warning("Campaign wallet report unavailable: %s", type(exc).__name__)
+                web3 = {"state": "unavailable"}
+
         observed = pop_summary.get("observed", 0)
         resolved = pop_summary.get("resolved", 0)
         engaged = pop_summary.get("engaged", 0)
@@ -175,6 +187,7 @@ class CampaignPopulationExplorer:
             "status": campaign.get("status", ""),
             "channel": campaign.get("channel", ""),
             "period": time_range or {},
+            "web3": web3,
             "spend_usd": spend_usd,
             "spend_state": spend_summary.get("spend_state", "available"),
             "unconverted_spend_records": spend_summary.get("unconverted_spend_records"),

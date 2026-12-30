@@ -79,6 +79,24 @@ describe('Campaigns page', () => {
     s.ignore.mockReset().mockResolvedValue({ review_id: 'r1', status: 'ignored' });
   });
 
+  it('keeps exact cents for partially priced on-chain volume', () => {
+    s.overview = settled({ web3: {
+      state: 'partial', sessions: 2, conversion_rate: 0.5,
+      volume_usd: '9007199254740993.01', active_wallets: 1,
+    } });
+    renderPage();
+    const mix = within(screen.getByTestId('campaigns-mix'));
+    expect(mix.getByText('Priced volume (partial)')).toBeInTheDocument();
+    expect(mix.getByText('$9,007,199,254,740,993.01')).toBeInTheDocument();
+  });
+
+  it('distinguishes unavailable wallet reporting from zero activity', () => {
+    s.overview = settled({ web3: { state: 'unavailable' } });
+    renderPage();
+    expect(screen.getByText('Wallet reporting is temporarily unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('On-chain volume')).not.toBeInTheDocument();
+  });
+
   it('shows a loading read distinctly from empty', () => {
     s.campaigns = () => ({ data: undefined, isLoading: true, error: null, refetch: vi.fn() });
     renderPage();

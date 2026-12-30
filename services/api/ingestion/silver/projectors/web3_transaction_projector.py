@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
+
 from .base import BaseProjector, ProjectionResult
 
 _WEB3_TYPES = frozenset({
@@ -28,6 +30,22 @@ _WEB3_TYPES = frozenset({
 })
 
 
+def _page_host(context: dict[str, Any]) -> str | None:
+    """The browser SDK sends page.url. Only its hostname is an app label."""
+    page = context.get("page")
+    url = page.get("url") if isinstance(page, dict) else None
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not host or len(host) > 253:
+        return None
+    return host if all(c.isalnum() or c in "-.:" for c in host) else None
+
+
 class Web3TransactionProjector(BaseProjector):
     handles = _WEB3_TYPES
 
@@ -36,6 +54,9 @@ class Web3TransactionProjector(BaseProjector):
             return None
         p = self._props(event)
         row = self._base_row(event)
+        # Browser SDK events use id. Preserve messageId precedence for other SDKs.
+        if not row["source_event_id"] and event.get("id"):
+            row["source_event_id"] = row["idempotency_key"] = event["id"]
         event_type = str(event.get("type") or "")
         action = str(p.get("action") or "").strip().lower()
         if event_type == "wallet":
@@ -47,6 +68,18 @@ class Web3TransactionProjector(BaseProjector):
             status = "source_observed"
         else:
             status = p.get("status")
+        # Preserve envelope identity for canonical activity without adding
+        # undeclared columns to the Silver table. Never copy a campaign claim.
+        ctx = event.get("context") or {}
+        row["payload"] = {
+            **p,
+            "_measurement": {
+                "session_id": event.get("sessionId") or ctx.get("sessionId"),
+                "wallet_id": ctx.get("walletId"),
+                "app_id": ctx.get("appId") or p.get("appId") or _page_host(ctx),
+                "dapp_id": ctx.get("dappId") or p.get("dappId"),
+            },
+        }
         row.update({
             "tx_hash": p.get("txHash") or p.get("transactionHash"),
             "chain_id": p.get("chainId") or p.get("chain_id"),

@@ -486,7 +486,7 @@ class Profile360Aggregator:
 
     # ── Dimensions ────────────────────────────────────────────────────
 
-    async def wallets(self, entity_id: str, tenant_id: str, limit: int = 100) -> dict:
+    async def wallets(self, entity_id: str, tenant_id: str, limit: int = 100, *, include_campaigns: bool = False) -> dict:
         rows = await self._scoped_find_many(
             self._wallets, tenant_id=tenant_id,
             filters={"owner_entity_id": entity_id}, limit=limit,
@@ -505,11 +505,15 @@ class Profile360Aggregator:
             }
             for r in rows
         ]
+        from journeys.measurement.web3_campaign import ownership, wallet_history
+        await _safe("wallets.ownership", ownership(tenant_id, entity_id, items))
+        history = await _safe("wallets.history", wallet_history(tenant_id, entity_id, items, include_campaigns))
         summary = {
+            "activity_state": history.status,
             "wallet_count": len(items),
             "chains": sorted({i["chain"] for i in items if i.get("chain")}),
         }
-        return _envelope(entity_id, tenant_id, "wallets", items, summary, limit, ["entity_wallets"])
+        return _envelope(entity_id, tenant_id, "wallets", items, summary, limit, ["entity_wallets", "canonical_activity", "web3_observations", "identity_verification_evidence"])
 
     async def sessions(self, entity_id: str, tenant_id: str, limit: int = 100) -> dict:
         """The profile's most recently active sessions, ``limit`` sessions deep.

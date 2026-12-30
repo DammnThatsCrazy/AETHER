@@ -115,6 +115,27 @@ describe('Campaign 360', () => {
     expect(within(breakdown).getByText('agent')).toBeInTheDocument();
   });
 
+  it('separates priced source volume from revenue and filters by network and app', async () => {
+    s.overview = q({ web3: {
+      state: 'partial', volume_usd: '10000.05', actions: 2, active_wallets: 1, lookback_hours: 24,
+      unpriced_count: 1, unpriced_native: { USDC: '99' }, price_coverage: 0.5,
+      excluded: { awaiting_receipt: 1 }, cost_per_active_usd: '12.00',
+      routes: [{ source: '1', destination: '8453', actions: 1, volume_usd: '10000.05' }],
+      breakdown: [{ chain: '1', app: 'swap', actions: 1, volume_usd: null }],
+    } });
+    renderPage();
+    const panel = within(await screen.findByTestId('campaign-web3'));
+    expect(panel.getByText('$10,000.05')).toBeInTheDocument();
+    expect(panel.getByText('50.0%')).toBeInTheDocument();
+    expect(panel.getByText(/Chain 1 → Chain 8453/)).toBeInTheDocument();
+    expect(panel.getByText(/99 USDC/)).toBeInTheDocument();
+    expect(panel.getByText(/1 awaiting receipt/)).toBeInTheDocument();
+    await userEvent.selectOptions(panel.getByLabelText('Network and app'), panel.getByText('Chain 1 · swap'));
+    expect(panel.queryByText('$10,000.05')).not.toBeInTheDocument();
+    expect(panel.queryByText('Cost per active wallet')).not.toBeInTheDocument();
+    expect(panel.queryByText('$0.00')).not.toBeInTheDocument();
+  });
+
   it('opens the participant stage from the funnel', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Spring Upgrade' });

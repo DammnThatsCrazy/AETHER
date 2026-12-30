@@ -19,8 +19,8 @@ source_hashes:
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_derivatives_exposure.py": "sha256:3f3951246bed211847eabf45fd2dc2e6bac882f9fad2c6375a595c7d2149f0db"
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_interop_paths.py": "sha256:ff433ea1c35069666694aee0f0a2a6cef369cf97b0f77ad5c9eb578f6913caea"
   "docs/archive/legacy-architecture/data-lake-architecture/schemas/gold_stablecoin_flows.py": "sha256:33c4eb1dab69dd4a98201761df37c8de1a6a3006f190937920751135308fc2fa"
-  "services/api/ingestion/silver/dispatcher.py": "sha256:98330ab34ff7a5aa042de8feea222be5547ec305b8480b4921b797ba63cb6534"
-  "services/api/repositories/typed_repo.py": "sha256:a36b2dab7ed5bd305ea6290f564c3003cce24162c0f0450d6b12ddd3e889f52a"
+  "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
+  "services/api/repositories/typed_repo.py": "sha256:e0b3a54bd3bd453f2184065f5c449db7ffbb37a4598d7626fc49e7e15a0821aa"
 ---
 
 # Data Storage and Projection
@@ -35,6 +35,11 @@ because the PR1 DDL already enforces NUMERIC(38,18) and CHECK
 constraints that JSONB would forfeit (ADR-005). Data-subject erasure
 uses `delete_for_tenant_where`, a single tenant-scoped delete (see
 `docs/reference/privacy/dsr-erasure-coverage.md`).
+
+Interop message updates use the same timestamp conversion as inserts.
+Price observations and valuation snapshots retain the original ISO-8601
+strings in their text columns. This allows a destination receipt to update
+the stored message before the campaign worker prices the source principal.
 
 ## Silver
 

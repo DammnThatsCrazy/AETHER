@@ -23,9 +23,9 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:3cab761a90c06edd067edfd90f4970186116b6a9f409f6be2cf40da4358994d8"
+  "apps/aether-web/": "sha256:b4ec7ed19c854c92f918bd44039aa44b6e467a7bfd9a92f7d25b519c42943c83"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
-  "apps/kyber-web/": "sha256:e53eb41ed0d3047f83a2b6afee2cdaeb00c763bd5e0b7f2a25246ff6b687f087"
+  "apps/kyber-web/": "sha256:a644d91ed8566b9b3dc0ec09d71a61ceefada6ceaa0d8af1f663aeeec81b1536"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
   "scripts/validate_frontend_data_truth.py": "sha256:25de73c82ac07cdc52b7a9be8d7f8ef69ff50ca7ba735c1e8d51652dcf92636c"
 ---
@@ -219,6 +219,14 @@ codes, never rendered.
 The user profile's identity confidence is the server's `overall_confidence`;
 when it is null (no scored identity cluster) the page shows "not scored", never
 0%.
+
+Campaign 360 renders priced principal and unpriced native amounts independently.
+A missing quote leaves the USD total unavailable if no action was priced.
+The campaigns page keeps the decimal string for the priced total, including
+values above the JavaScript safe integer limit. It displays an explicit warning
+when the wallet rollup is unavailable.
+The wallet tab labels observed or pending transactions separately from
+failed transactions and shows ownership proof only at its recorded time.
 
 The profile page reads the summary, rewards, platforms, journeys, financials
 and wallets envelopes through `pages/user-profile/profile-contract.ts`, whose

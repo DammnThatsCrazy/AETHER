@@ -1,3 +1,4 @@
+export { formatCampaignUSD } from './utils/campaign-volume';
 export { cn } from './utils/cn';
 
 // External store primitive (framework-agnostic core + React binding).
