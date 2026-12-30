@@ -27,9 +27,9 @@ source_hashes:
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
   "services/api/journeys/measurement/refresh_web3.py": "sha256:e036d3f11614c96a1a8c2ccf51b412dd13541ac8c04f96b778b1b5356f3d966d"
-  "services/api/journeys/measurement/web3_campaign.py": "sha256:3b2600816f5bda901033bb61fd7f9ffab46d1bd881b84b5fe9092b2af52b1d7d"
+  "services/api/journeys/measurement/web3_campaign.py": "sha256:071ae26a2a389566a011974646f43410943b7540a24e2dee611b9add3aa83937"
   "services/api/journeys/measurement/web3_receipts.py": "sha256:5e46d9b81dbda11b7640e10fd546027179f3b6dca1a16ab4ec0c3a1bd72c0d89"
-  "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:9ea1b95b949846422a91dcf2083402594d2c20bee7ec7224a84fc96296febd98"
+  "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:25cb6d0075fe91fb31e8461b21a87fcd55ef4b5952b6b6752aefc50b74eabe47"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
 ---
 
@@ -70,6 +70,13 @@ moves an active wallet to the new network without adding a connection. It
 cannot establish or restore a connection by itself. Events are ordered by
 event time. A disconnect or conflicting networks at the same timestamp
 leave no active network until another connection is observed.
+
+For hash-only submissions, the report also reads earlier wallet events for
+the affected sessions within the same tenant. Connections, network switches
+and disconnects before the window establish the starting state. These
+earlier events add no sessions or connected wallets to the window. A report
+with more than 10,000 matching earlier events returns `window_too_large`
+because partial history could miss a disconnect.
 
 Ties between campaigns remain unresolved. A conflicting campaign assignment
 on the same transaction excludes the action. Wallet attribution describes

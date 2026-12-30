@@ -166,10 +166,8 @@ async def _check_campaign_pipeline(client, pool, monkeypatch, switch):
     campaign = response.json()["data"]["campaign_id"]
     path = f"/v1/campaigns/{campaign}/overview"
 
-    async def report():
-        response = await client.get(
-            path, params={"time_start": START.isoformat(), "time_end": END.isoformat()}
-        )
+    async def report(start=START.isoformat()):
+        response = await client.get(path, params={"time_start": start, "time_end": END.isoformat()})
         assert response.status_code == 200, response.text
         return response.json()["data"]["web3"]
 
@@ -247,6 +245,9 @@ async def _check_campaign_pipeline(client, pool, monkeypatch, switch):
         )
         assert result["breakdown"][0]["app"] == "shop.example.org"
         assert result["cost_per_active_usd"] is None
+    narrow = await report(EFFECTIVE)
+    assert narrow["connected_wallets"] == narrow["sessions"] == 0
+    assert narrow["actions"] == 1 and narrow["volume_usd"] == "100.00"
     assert await pool.fetchval("SELECT COUNT(*) FROM valuation_snapshots") == 1
     await _check_wallet_api(tenant, campaign, WALLET, switch)
     clients["8453"].block = TX

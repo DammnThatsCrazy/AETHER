@@ -643,3 +643,41 @@ async def test_network_switch_moves_only_an_active_connection(case):
         assert any(
             e["action"] == "switched" and e["chain"] == "1" for e in items[0]["connection_history"]
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "disconnect", "switch_away", "switch_back"])
+async def test_pre_window_state_is_evidence_only(change):
+    _, worker = await setup_worker()
+    await worker.refresh(TX)
+    rows = activity_repo._local_store
+    rows.clear()
+    rows["tx"] = event(wallet_address=None)
+    rows["connect"] = event("wallet", occurred_at=(NOW - timedelta(seconds=50)).isoformat())
+    if change != "none":
+        rows["change"] = event(
+            "wallet",
+            action="disconnect" if change == "disconnect" else "switch_chain",
+            network=1 if change == "disconnect" else 8453,
+            occurred_at=(NOW - timedelta(seconds=40)).isoformat(),
+        )
+    if change == "switch_back":
+        rows["return"] = event(
+            "wallet", action="switch_chain", occurred_at=(NOW - timedelta(seconds=30)).isoformat()
+        )
+    rows["foreign"] = event(
+        "wallet",
+        action="disconnect",
+        tenant_id="other",
+        occurred_at=(NOW - timedelta(seconds=10)).isoformat(),
+    )
+    for campaign in ("campaign", None):
+        report = await campaign_wallets(
+            "tenant", campaign, NOW, END, None, None, "last_touch", None
+        )
+        assert report["connected_wallets"] == report["sessions"] == 0
+        assert report["activation_rate"] is None
+        accepted = change in {"none", "switch_back"}
+        assert report["actions"] == int(accepted)
+        assert report["volume_usd"] == ("100.00" if accepted else None)
+        assert report["excluded"] == ({} if accepted else {"wallet_mismatch": 1})

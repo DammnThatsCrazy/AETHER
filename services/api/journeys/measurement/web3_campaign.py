@@ -8,7 +8,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal, localcontext
-from itertools import groupby
+from itertools import chain as iter_chain, groupby, islice
 from operator import itemgetter
 
 from graph.web3.registries import Web3ObservationRepository
@@ -153,6 +153,51 @@ async def activity_rows(tenant, start, end, snapshot):
         ]
 
 
+async def _prior_wallet_events(tenant, rows, start, snapshot):
+    """Read earlier state only for sessions with a hash-only submission in this window."""
+    if start is None:
+        return []
+    sessions = {
+        row["session_id"]
+        for row in rows
+        if eligible(row, tenant)
+        and row.get("session_id")
+        and row.get("activity_type") in TX
+        and not row.get("wallet_address")
+        and receipt_key(row)
+    }
+    if not sessions:
+        return []
+    if snapshot is None:
+        events = (
+            r
+            for r in activity_repo._local_store.values()
+            if r.get("tenant_id") == tenant
+            and r.get("activity_family") == "web3"
+            and r.get("session_id") in sessions
+            and r.get("activity_type") in WALLET_ACTIONS
+            and in_window(r.get("occurred_at"), None, start)
+        )
+        return list(islice(events, LIMIT + 1))
+    async with snapshot.acquire() as conn:
+        return await conn.fetch(
+            """
+            SELECT tenant_id, session_id, profile_id, anonymous_id, wallet_address,
+                   activity_type, activity_status, privacy_class, attribution_eligible,
+                   occurred_at, chain_id, app_id, dapp_id
+              FROM canonical_activity
+             WHERE tenant_id=$1 AND activity_family='web3' AND occurred_at < $2
+               AND session_id=ANY($3::text[]) AND activity_type=ANY($4::text[])
+             LIMIT $5
+            """,
+            tenant,
+            start,
+            list(sessions),
+            list(WALLET_ACTIONS),
+            LIMIT + 1,
+        )
+
+
 async def _sources(tenant, rows, snapshot):
     sessions = {r["session_id"] for r in rows if r.get("session_id")}
     ids = {key for r in rows if (key := receipt_key(r))}
@@ -273,7 +318,19 @@ def metrics(connections, actions, spend=None):
     }
 
 
-def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, start=None, end=None):
+def summarize(
+    tenant,
+    campaign,
+    rows,
+    touches,
+    proofs,
+    spend,
+    hours=720,
+    *,
+    start=None,
+    end=None,
+    prior_wallet_events=(),
+):
     by_session = defaultdict(list)
     for t in touches:
         if (
@@ -283,7 +340,8 @@ def summarize(tenant, campaign, rows, touches, proofs, spend, hours=720, *, star
             and (t.get("is_click_through") or t.get("touchpoint_type") in {"click", "ad_click"})
         ):
             by_session[t["session_id"]].append(t)
-    connections_by_actor = _connection_history(tenant, rows)
+    # Opening state is evidence only. All metrics still iterate in-window rows.
+    connections_by_actor = _connection_history(tenant, iter_chain(prior_wallet_events, rows))
     connected = set()
     transactions = defaultdict(list)
     excluded = Counter()
@@ -422,8 +480,22 @@ async def campaign_wallets(tenant, campaign, start, end, snapshot, spend, model,
     sessions = Counter(r.get("session_id") for r in rows)
     if len(touches) > LIMIT or sum(sessions[t.get("session_id")] for t in touches) > 100_000:
         return {"state": "window_too_large"}
+    prior = await _prior_wallet_events(tenant, rows, start, snapshot)
+    if len(prior) > LIMIT:
+        return {"state": "window_too_large"}
     hours = await lookback(tenant, snapshot)
-    return summarize(tenant, campaign, rows, touches, proofs, spend, hours, start=start, end=end)
+    return summarize(
+        tenant,
+        campaign,
+        rows,
+        touches,
+        proofs,
+        spend,
+        hours,
+        start=start,
+        end=end,
+        prior_wallet_events=prior,
+    )
 
 
 async def lookback(tenant, snapshot):
