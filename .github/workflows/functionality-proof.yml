@@ -8,33 +8,18 @@ name: Functionality Proof Spine (CI)
 # tests, contract verification, SDK tests, connector fixtures, integration,
 # graph, e2e, and a final build.
 #
-# BLOCKING BEHAVIOR (merge gate):
-#   - lint ........ fails the PR if any workspace has lint errors
-#   - typecheck ... fails the PR if any TypeScript project has type errors
-#   - test ........ fails the PR if any workspace unit/integration tests fail
-#   - contracts ... FAIL FAST — contract assertion failures block merge.
-#                   A contract failure means the functional contract between
-#                   packages is broken; the PR must not land until contracts
-#                   are restored.
-#   - sdk ......... fails the PR if the Aether SDK (packages/sdk/web) tests fail
-#   - connectors-fixtures ... fails the PR if connector fixture tests fail
-#   - integration . fails the PR if integration tests fail
-#   - graph ........ fails the PR if graph-related tests fail
-#   - e2e ......... conditional: only runs on pushes to main or from the
-#                   canonical repo (not external PR forks). E2E failures block
-#                   merge when the job runs.
-#   - build ....... fails the PR if the production build fails
-#   - upload-artifacts ... final evidence collection; does not block merge
-#                         but uploads proof artifacts and test results for
-#                         audit and release-readiness review.
+# JOBS (all start at once; none waits for another):
+#   - static ...... lint and typecheck of the proof-scoped packages
+#   - test ........ unit, contract, SDK, connector-fixture and proof-runner tests
+#   - smoke ....... first-value journeys of the web and server SDK examples
+#   - e2e ......... Playwright run of apps/kyber-web
+#   - build ....... production build of the proof-scoped packages
+#   - upload-artifacts ... final evidence collection
 #
-# PIPELINE FLOW:
-#   lint → typecheck → test → contracts → sdk → connectors-fixtures →
-#   integration → graph → e2e → build → upload-artifacts
-#
-# Each job re-checks out the code and runs pnpm install to ensure a clean,
-# isolated environment. This is intentional: it prevents cross-job pollution
-# and ensures each stage is reproducible.
+# The commands within `static` and `test` take a few seconds each, less than one
+# checkout and install, so they share a job. Each step runs even when an earlier
+# one failed, so one run reports every broken gate. The proof-runner tests cover
+# both the integration and the graph scenarios.
 # ---------------------------------------------------------------------
 
 on:
@@ -54,14 +39,10 @@ env:
   AETHER_ENV: ci
 
 jobs:
-  # -------------------------------------------------------------------
-  # lint — Fast feedback gate. Catches style/format issues before heavier
-  # stages consume CI minutes. Blocks merge on any lint error.
-  # -------------------------------------------------------------------
-  lint:
-    name: Lint
+  static:
+    name: Lint and Typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -78,9 +59,11 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies (pnpm)
+        id: install
         run: pnpm install
 
       - name: Run lint (proof-scoped packages)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pnpm -r --if-present \
                --filter '@aether/proof-contracts' \
@@ -89,34 +72,8 @@ jobs:
                --filter '@aether/demo' \
                run lint
 
-  # -------------------------------------------------------------------
-  # typecheck — Catches type-level contract violations. Blocks merge on
-  # any type error. Runs after lint so lint issues surface first.
-  # -------------------------------------------------------------------
-  typecheck:
-    name: Typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    needs: lint
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
       - name: Run typecheck (proof-scoped packages)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pnpm -r --if-present \
                --filter '@aether/proof-contracts' \
@@ -125,15 +82,10 @@ jobs:
                --filter '@aether/demo' \
                run typecheck
 
-  # -------------------------------------------------------------------
-  # test — Unit and integration tests across all workspaces. Blocks merge
-  # on any test failure. Runs after typecheck so type errors surface first.
-  # -------------------------------------------------------------------
   test:
-    name: Test
+    name: Tests and Contract Verification
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: typecheck
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -150,96 +102,38 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies (pnpm)
+        id: install
         run: pnpm install
 
       - name: Run tests (proof-scoped packages)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           pnpm -r --if-present \
                --filter '@aether/aether-marketing' \
                --filter '@olympus/olympus-marketing' \
                run test
 
-  # -------------------------------------------------------------------
-  # contracts — CONTRACT FAIL FAST GATE.
-  #
-  # Contract tests assert the functional boundaries between packages:
-  # shared types, API surface, event schemas, consent registry, etc.
-  # A contract failure means the internal API contract is broken and the
-  # PR MUST NOT merge until contracts are restored.
-  #
-  # Fail-fast: any contract failure immediately blocks merge.
-  # This job runs after unit tests so that contract failures are not
-  # masked by underlying test infrastructure issues.
-  # -------------------------------------------------------------------
-  contracts:
-    name: Contract Verification
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: test
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
-      - name: Run contract tests (FAIL FAST — blocks merge on failure)
+      - name: Run contract tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter '@aether/proof-contracts' run test
 
-  # -------------------------------------------------------------------
-  # sdk — SDK-specific tests for packages/sdk/web (@olympuslabs/aether-web).
-  # Blocks merge if SDK functionality is broken.
-  # -------------------------------------------------------------------
-  sdk:
-    name: SDK Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: contracts
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
       - name: Run SDK tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm --filter '@olympuslabs/aether-web' run test
 
-  # -------------------------------------------------------------------
-  # smoke-web — Smoke test the web SDK sample apps (web-next + web-script-tag)
-  # against the local ingestion endpoint. Blocks merge if the canonical
-  # first-value journey fails.
-  #
-  # NOTE: Smoke tests require a live ingestion endpoint. Steps are
-  # non-fatal until the endpoint is available in CI.
-  # -------------------------------------------------------------------
-  smoke-web:
-    name: Web SDK Smoke (First-Value Journey)
+      - name: Run connector fixture tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter '@aether/proof-fixtures' run test
+
+      - name: Run integration and graph tests (proof runner)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter '@aether/proof-runner' run test
+
+  # Smoke tests need a live ingestion endpoint; without one they are non-fatal.
+  smoke:
+    name: SDK Smoke (First-Value Journey)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: sdk
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -256,9 +150,11 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies (pnpm)
+        id: install
         run: pnpm install
 
       - name: Run web SDK smoke tests (web-next + web-script-tag)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           cd packages/sdk/examples/web-next
           pnpm install --frozen-lockfile
@@ -274,38 +170,8 @@ jobs:
             echo "⚠ scripts/smoke/web-sdk.ts not found — skipping script-tag smoke"
           fi
 
-  # -------------------------------------------------------------------
-  # smoke-server — Smoke test the server-node example against the local
-  # ingestion endpoint. Blocks merge if the server SDK first-value journey
-  # fails.
-  #
-  # NOTE: Smoke tests require a live ingestion endpoint. Steps are
-  # non-fatal until the endpoint is available in CI.
-  # -------------------------------------------------------------------
-  smoke-server:
-    name: Server SDK Smoke (First-Value Journey)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: sdk
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
       - name: Run server SDK smoke tests (server-node)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           cd packages/sdk/examples/server-node
           if [ -f pnpm-lock.yaml ]; then
@@ -317,96 +183,6 @@ jobs:
           if [ -f ../../../../scripts/smoke/staging.ts ]; then
             npx tsx ../../../../scripts/smoke/staging.ts || echo "⚠ staging smoke failed — no live endpoint available (non-fatal)"
           fi
-
-  # -------------------------------------------------------------------
-  # connectors-fixtures — Tests connector fixtures resolve correctly.
-  # Blocks merge if connector data fixtures are broken.
-  # -------------------------------------------------------------------
-  connectors-fixtures:
-    name: Connector Fixtures Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: sdk
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
-      - name: Run connector fixture tests
-        run: pnpm --filter '@aether/proof-fixtures' run test
-
-  # -------------------------------------------------------------------
-  # integration — Full integration tests across services. Blocks merge
-  # if integration scenarios fail.
-  # -------------------------------------------------------------------
-  integration:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    needs: connectors-fixtures
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
-      - name: Run integration tests
-        run: pnpm --filter '@aether/proof-runner' run test
-
-  # -------------------------------------------------------------------
-  # graph — Graph/analytics pipeline tests. Blocks merge if graph
-  # operations are broken.
-  # -------------------------------------------------------------------
-  graph:
-    name: Graph Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: integration
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 9
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - name: Install dependencies (pnpm)
-        run: pnpm install
-
-      - name: Run graph tests
-        run: pnpm --filter '@aether/proof-runner' run test
 
   # -------------------------------------------------------------------
   # e2e — End-to-end browser tests (Playwright/Cypress via apps/kyber-web).
@@ -422,7 +198,6 @@ jobs:
     name: End-to-End Tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: graph
     if: >-
       ${{ github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == 'DammnThatsCrazy/AETHER' }}
@@ -452,7 +227,7 @@ jobs:
 
   # -------------------------------------------------------------------
   # build — Production build for proof-scoped packages. Blocks merge if
-  # the build fails. Runs in parallel with e2e after graph so that a
+  # the build fails. Independent of e2e so that a
   # pre-existing e2e environment issue does not block build verification.
   #
   # NOTE: Scoped to packages that build cleanly. Several packages have
@@ -463,7 +238,6 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: graph
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -522,7 +296,7 @@ jobs:
     name: Upload Proof Artifacts
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [build, e2e]
+    needs: [static, test, smoke, build, e2e]
     if: always()
     steps:
       - name: Checkout repository
