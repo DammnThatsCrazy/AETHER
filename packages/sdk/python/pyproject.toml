@@ -13,4 +13,6 @@ dependencies = []
 packages = ["aether_agentic"]
 
 [project.optional-dependencies]
-mcp = ["cryptography>=43", "mcp>=1.27,<2", "starlette>=1.11.2"]
+mcp = ["cryptography>=43", "mcp>=1.27,<2", "starlette>=1.11.2", "websockets>=15"]
+warehouse = ["duckdb>=1.1", "psycopg[binary]>=3.2"]
+openapi = ["PyYAML>=6"]

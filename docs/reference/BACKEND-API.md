@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:cbdf6a7197e0d147de9c9e83c99be981f18a0d2bace7eabcc15fe3ffc9f4e704"
+  "services/api/actions/": "sha256:cf6c4e9199350f921683c3fc9e3399650511644c3c8a7ce00308a8e141ebfb98"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6062,6 +6062,12 @@ Agent events require `tenant_id`, `event_name`, `actor.actor_type`,
 
 #### Provider-independent MCP feeds
 
+Send `outage` with a provider name for `propagation` to model that provider
+failing. Do not combine it with `instrument`, `shock` or `provider`. Delegation
+reports carry `authority`, with `inside`, `outside` or `unknown` per agent.
+Each scan covers 500 reports that name the subject. Propagation and control
+scan every actor's reports.
+
 Intelligence responses include `lineage` between visible receipts with
 a shared actor and explicit reference. Reconciliation lists
 `unit_mismatches` and `role_mismatches`. Group `flows.net` separates
@@ -6082,13 +6088,25 @@ existing tenant subject can receive a contextual edge. Human links require
 Mapped participants may include a requester, operator, principal, approver,
 wallet, payer or payee. Reports may reference one earlier accepted feed
 observation with a shared subject. Changed content under an existing key
-returns 409. A tenant read checks the participants again and returns 404
+returns 409. A reader submits a source correction as a new record with
+`supersedes_record_id` set to the earlier record ID. Only the same integration
+can replace its own report. Both receipts stay readable, and reads flag the
+earlier one as `corrected`. A tenant read checks the participants again and returns 404
 when evidence is unavailable. Only dated, consented graph relationships
 can yield a delegation match. Action scope remains unchecked.
 
 The intelligence POST is a read with current participant checks. Choose
 `footprint`, `relationships`, `wallet`, `trace`, `compare`, `delegation`,
-`market`, `gaps`, `outcome`, `cost`, `exposure` or `reconcile`. A private
+`market`, `gaps`, `outcome`, `cost`, `exposure`, `reconcile`, `portfolio`,
+`liquidation`, `lifecycle`, `profitability`, `capital`, `control`, `replay`,
+`anomalies`, `propagation` or `completeness`. The last ten add an `analysis`
+object with `kind`, `method`, `reports_considered`, named `sections` of rows
+that cite their `receipts`, and `excluded` receipts with reasons. Each section
+holds up to 50 rows. Replay adds up to 24 graph `frames`. `shock` is a percent
+price change from -100 to 1000 for `liquidation` and `propagation`.
+`propagation` requires `instrument`. `completeness` without a subject covers
+public samples. Scenarios are not forecasts and co-reported actors are not
+treated as owners. A private
 search requires a subject. Trace and outcome start from a receipt. The
 scan considers up to 500 tenant feed records and returns 40 reports by
 default, at most 100. For searches other than trace and outcome, pass
@@ -6097,7 +6115,14 @@ default, at most 100. For searches other than trace and outcome, pass
 after one hour and keep a fixed cutoff. A mismatch returns 422. Each read
 checks current permissions. Import order separates scans and event time
 orders results within a scan. Cost components and comparisons are
-page-specific. Duplicate and reversal checks cover the accessible scan. Explicit traces follow up to 12 receipts. An
+page-specific. Duplicate and reversal checks cover the accessible scan.
+Corrections of the scanned records are loaded wherever they are, and
+`correction_withheld` marks one that names an inaccessible actor. A daily limit on a
+budget that agents share answers `unknown` with `shared_budget_not_read_whole`
+unless the agent alone exceeded it. Bridge
+crossings leave `from_network` and `to_network` null, with
+`direction_not_reported`, unless signed amounts or the payer and payee state the
+direction. Explicit traces follow up to 12 receipts. An
 `as_of` cutoff checks both observation and receipt times. Read state,
 gaps and truncation before interpreting totals. Receipt reads check
 the stored payload digest independently of the upstream evidence basis.

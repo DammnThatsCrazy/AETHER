@@ -82,8 +82,8 @@ python examples/mcp/workflow.py --replay history.jsonl
 
 Generate a local history plan without connecting an account using
 `python examples/mcp/workflow.py --account-plan coinbase ETH-USD`.
-Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit and Hyperliquid
-are also supported. The eight history
+Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit, Hyperliquid,
+Gemini, Bitget, KuCoin, Gate, Deribit and dYdX are also supported. The 14 history
 readers are experimental and tested against simulated responses.
 See the integration guide for read-only access, fee units, graph roles
 and window limits. Check excluded costs before comparing actors.
@@ -93,6 +93,23 @@ The SDK exposes `sync_windows` for bounded per-source progress. The CLI
 uses `--checkpoint` with `--backfill START END` or `--backfill START now`.
 Keep a separate private checkpoint for each destination and account.
 See the guide for late arrivals, retries and local scheduling.
+
+### APIs, databases, streams and snapshots
+
+| Source | Start with |
+|---|---|
+| REST API with an OpenAPI document | `workflow.py --openapi FILE`, then add `--operation`, `--provider` and `--env` |
+| GraphQL API | `workflow.py --graphql-schema PREFIX > schema.json`, then `--graphql schema.json` |
+| SQLite, PostgreSQL or DuckDB | A `sql` plan and a `PREFIX_DSN` variable. Install `.[warehouse]` |
+| Public trades | `workflow.py --stream-plan coinbase BTC-USD`, then `--subscribe` |
+| Positions and balances | `workflow.py --position-plan hyperliquid positions` |
+| Card payments | `workflow.py --payment-plan stripe` with a restricted read key |
+
+Drafts leave units, actors and shared references for you to confirm.
+`python examples/mcp/check_connectors.py` exercises these paths offline.
+Checkpointed reads stop when a mapped field changes type. Use
+`--corrections` to submit reviewed changes as linked reports. The snapshot,
+payment and account readers were tested with simulated accounts only.
 
 ### Local wallet, HTTPS and history examples
 

@@ -39,6 +39,7 @@ _Role = Literal["requester", "approver", "operator", "payer", "payee", "wallet",
 _Stage = Literal[
     "requested", "quoted", "approved", "denied", "submitted", "pending", "partially_filled",
     "filled", "confirmed", "settled", "failed", "expired", "cancelled", "reversed", "removed",
+    "authorized", "captured", "voided", "refunded", "disputed", "dispute_won", "charged_back",
 ]
 
 
@@ -64,6 +65,8 @@ class MCPFeedObservation(BaseModel):
     stage: _Stage | None = None
     participants: dict[_Role, FeedSubject] = Field(default_factory=dict)
     prior_observation_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+    # The same connector's earlier statement about this record, which this report corrects.
+    supersedes_record_id: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     public_sample: StrictBool = False
     approximate: StrictBool = False
     subject: FeedSubject | None = None
@@ -96,6 +99,8 @@ class MCPFeedObservation(BaseModel):
             raise ValueError("approximate metrics require a public sample")
         if not self.metrics and not (self.stage and self.participants):
             raise ValueError("expected metrics or a participant event with a stage")
+        if self.supersedes_record_id == self.record_id:
+            raise ValueError("a record cannot correct itself")
         if len({(s.kind, s.id) for s in self.roles().values()}) != len(self.subjects()):
             raise ValueError("inconsistent subject kinds")
         if "wallet" in self.participants and self.participants["wallet"].kind != "wallet":
@@ -150,6 +155,7 @@ def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
         "freshness": report.freshness(datetime.now(timezone.utc)), "max_age_seconds": report.max_age_seconds,
         "participants": [{"role": role, "kind": s.kind, "id": s.id} for role, s in report.roles().items()],
         "dimensions": report.dimensions, "metrics": report.metrics, "approximate": report.approximate,
+        "is_correction": report.supersedes_record_id is not None,
     }
 
 

@@ -15,7 +15,7 @@ reviewed_source_commits:
     reason: "Reviewed the import rights-lineage additions to Bronze records. Gold materialization and tenant backfill selection are unchanged; the PostgreSQL subsystem and import failure runbook document the new import-only metadata."
 source_hashes:
   "scripts/gold_tenant_backfill.py": "sha256:fa51831b84447a67f850b42a025c42cf3e1a9b9656683d713524da1ec3ee3cf7"
-  "services/api/repositories/lake.py": "sha256:1e3713c0303ec1a9e5fb45ea1fe00ca7df789df6760c7e003c10bb3b18df4f43"
+  "services/api/repositories/lake.py": "sha256:f4dafc831b542ef65ef61f14a683087f06913142b9316899aa620b5e4ddf73d1"
 ---
 
 # Runbook — Gold Tenant Backfill

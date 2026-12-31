@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:4cb1de8e478dff59dbfa6255746cad5234c24e4c6217555399f2e8c3d4e310ca"
+  "apps/aether-web/": "sha256:a36585ae10c8ee2615628b9dc10869d247ca5432411972a4857e42b2fbc08230"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:a644d91ed8566b9b3dc0ec09d71a61ceefada6ceaa0d8af1f663aeeec81b1536"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -303,6 +303,7 @@ label when the feed allows floating-point inputs. Reports are inspected on deman
 The inspector distinguishes a dated graph match from approval of an action.
 Timeline positions reflect receipt order. Flow links require explicit
 references in the visible evidence. Exposure bars show report counts.
+Analysis tables show server-returned rows, their method and excluded receipts. The browser computes no totals. A price scenario is labelled as a what-if and a statistical signal is not called fraud.
 Account and chain commands run on the operator's machine. Discovery can
 suggest fields, while attribution and unit choices require review.
 

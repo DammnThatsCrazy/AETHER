@@ -1,0 +1,267 @@
+{
+  "position_eth": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_perps",
+      "integration_id": "demo-perps-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_position",
+      "category": "perpetuals",
+      "activity": "position",
+      "rows": "/position_eth",
+      "timestamp": "/at",
+      "metrics": {
+        "quantity": "/quantity",
+        "entry_price": "/entry_price",
+        "mark_price": "/mark_price",
+        "liquidation_price": "/liquidation_price",
+        "notional": "/notional",
+        "unrealized_pnl": "/unrealized_pnl"
+      },
+      "metric_units": {
+        "quantity": "ETH",
+        "entry_price": "USD",
+        "mark_price": "USD",
+        "liquidation_price": "USD",
+        "notional": "USD",
+        "unrealized_pnl": "USD"
+      },
+      "id_paths": [
+        "/key",
+        "/at"
+      ],
+      "dimensions": {
+        "instrument": "ETH-PERP"
+      },
+      "subject_alias": "bot"
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      }
+    },
+    "file": "story.json"
+  },
+  "position_btc": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_perps",
+      "integration_id": "demo-perps-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_position",
+      "category": "perpetuals",
+      "activity": "position",
+      "rows": "/position_btc",
+      "timestamp": "/at",
+      "metrics": {
+        "quantity": "/quantity",
+        "entry_price": "/entry_price",
+        "mark_price": "/mark_price",
+        "liquidation_price": "/liquidation_price",
+        "notional": "/notional",
+        "unrealized_pnl": "/unrealized_pnl"
+      },
+      "metric_units": {
+        "quantity": "BTC",
+        "entry_price": "USD",
+        "mark_price": "USD",
+        "liquidation_price": "USD",
+        "notional": "USD",
+        "unrealized_pnl": "USD"
+      },
+      "id_paths": [
+        "/key",
+        "/at"
+      ],
+      "dimensions": {
+        "instrument": "BTC-PERP"
+      },
+      "subject_alias": "bot"
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      }
+    },
+    "file": "story.json"
+  },
+  "cash": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_wallet",
+      "integration_id": "demo-wallet-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_balance",
+      "category": "wallet",
+      "activity": "balance",
+      "rows": "/cash",
+      "timestamp": "/at",
+      "metrics": {
+        "balance": "/balance"
+      },
+      "metric_units": {
+        "balance": "USDC"
+      },
+      "id_paths": [
+        "/key",
+        "/at"
+      ],
+      "dimensions": {
+        "instrument": "USDC",
+        "network": "base"
+      },
+      "subject_alias": "bot"
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      }
+    },
+    "file": "story.json"
+  },
+  "card_payments": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_cards",
+      "integration_id": "demo-cards-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_card_payment",
+      "category": "payment",
+      "activity": "card_payment",
+      "rows": "/card_payments",
+      "timestamp": "/at",
+      "metrics": {
+        "amount": "/amount"
+      },
+      "metric_units": {
+        "amount": "USD"
+      },
+      "id_paths": [
+        "/order",
+        "/status"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "authorized": "authorized",
+        "captured": "captured",
+        "settled": "settled",
+        "refunded": "refunded",
+        "disputed": "disputed",
+        "charged_back": "charged_back"
+      },
+      "correlation_namespace": "demo-orders-v1",
+      "correlation_paths": [
+        "/order"
+      ],
+      "role_paths": {
+        "payer": "/by",
+        "payee": "/to"
+      }
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "customer": {
+        "kind": "organization",
+        "id": "org-customer"
+      }
+    },
+    "file": "story.json"
+  },
+  "transfers": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_bank",
+      "integration_id": "demo-bank-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_transfer",
+      "category": "payment",
+      "activity": "transfer",
+      "rows": "/transfers",
+      "timestamp": "/at",
+      "metrics": {
+        "amount": "/amount"
+      },
+      "metric_units": {
+        "amount": "USD"
+      },
+      "id_paths": [
+        "/ref"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "settled": "settled"
+      },
+      "correlation_namespace": "demo-bank-v1",
+      "correlation_paths": [
+        "/ref"
+      ],
+      "role_paths": {
+        "payer": "/by",
+        "payee": "/to"
+      }
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "vendor": {
+        "kind": "organization",
+        "id": "org-vendor"
+      },
+      "customer": {
+        "kind": "organization",
+        "id": "org-customer"
+      }
+    },
+    "file": "story.json"
+  },
+  "work": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_agent",
+      "integration_id": "demo-agent-v1",
+      "server_name": "local-reader",
+      "tool_name": "read_task_outcome",
+      "category": "other",
+      "activity": "task_outcome",
+      "rows": "/work",
+      "timestamp": "/at",
+      "metrics": {
+        "revenue": "/revenue",
+        "inference_cost": "/inference_cost",
+        "savings": "/savings"
+      },
+      "metric_units": {
+        "revenue": "USD",
+        "inference_cost": "USD",
+        "savings": "USD"
+      },
+      "id_paths": [
+        "/run"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "done": "settled"
+      },
+      "correlation_namespace": "demo-runs-v1",
+      "correlation_paths": [
+        "/run"
+      ],
+      "subject_alias": "bot"
+    },
+    "subjects": {
+      "bot": {
+        "kind": "agent",
+        "id": "agent-17"
+      }
+    },
+    "file": "story.json"
+  }
+}

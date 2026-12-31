@@ -204,5 +204,8 @@ Node 24+ for an offline round trip. To use the fixed history adapters or
 manage a checkpoint from Node, install the Python starter and use
 `runFinancialWorkflow({ starterRoot, plan, python, mode: 'check' })`.
 Provide trusted paths. The helper launches the local driver without a shell.
-Use the [integration guide](../../../docs/product/public/developers/mcp-feeds.md)
+List a metric in `optional_metrics` when a source may leave it empty. For a
+checkpoint, pass `corrections: true` in `history` to submit reviewed source
+changes as linked reports, or `mode: 'accept-schema'` after reviewing a changed
+schema. Use the [integration guide](../../../docs/product/public/developers/mcp-feeds.md)
 for history, monitoring and explicit submission. Provider access stays local.

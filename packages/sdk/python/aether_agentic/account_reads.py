@@ -4,14 +4,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from urllib.parse import urlencode
 
-from aether_agentic.venue_reads import VENUES, venue_page, venue_plan, venue_request
+from aether_agentic.http_reads import read_json
+from aether_agentic.position_reads import _request as positions_request, dydx_subaccounts
+from aether_agentic.venue_reads import PERPETUALS, VENUES, venue_page, venue_parts, venue_plan, venue_request
 
 SUPPORTED = ("coinbase", "kraken", "robinhood", *VENUES)
 MAX_ROWS = 100
@@ -36,11 +36,11 @@ def account_plan(accounts: dict, provider: str, symbol: str) -> dict:
     return {provider: {"reader": "account", "feed": feed, "arguments": {"symbol": symbol}}}
 
 
-def _request(provider, symbol, start, end, cursor):
+def _request(provider, symbol, start, end, cursor, part=None):
     import httpx
 
     if provider in VENUES:
-        return venue_request(provider, symbol, start, end, cursor)
+        return venue_request(provider, symbol, start, end, cursor, part)
 
     def iso(at):
         return at.isoformat().replace("+00:00", "Z")
@@ -114,7 +114,7 @@ async def account_history(feed, arguments, scope, window=None):
 
     provider = feed.provider
     symbol = arguments.get("symbol")
-    expected = "perpetuals" if provider in {"bybit", "hyperliquid"} else "exchange"
+    expected = "perpetuals" if provider in PERPETUALS else "exchange"
     if (provider not in SUPPORTED or feed.public_sample or feed.category != expected
             or (provider in VENUES and symbol not in VENUES[provider])
             or set(arguments) != {"symbol"} or symbol not in feed.instruments
@@ -124,41 +124,49 @@ async def account_history(feed, arguments, scope, window=None):
     start, end = window or (now - timedelta(days=1), now)
     if start.tzinfo is None or end.tzinfo is None or not start < end:
         raise ValueError("expected an ordered timezone-aware interval")
-    cursor, seen, rows, cursors = None, set(), [], set()
+    seen, rows = {}, []
     async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
-        for _ in range(10):
-            request = _request(provider, symbol, start, end, cursor)
-            response = await client.send(request, stream=True)
-            try:
-                response.raise_for_status()
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > 8_388_608:
-                        raise ValueError("account page too large")
-            finally:
-                await response.aclose()
-            data = json.loads(body, parse_float=Decimal)
-            if provider in VENUES:
-                data, cursor = venue_page(provider, data, symbol)
-            else:
-                cursor = _next(provider, data)
-            if provider == "coinbase" and any(f["trade_type"] != "FILL" for f in data["fills"]):
-                raise ValueError("expected completed Coinbase fills")
-            for row in feed.map_page(data, channel="rest", **scope):
-                if (row["dimensions"].get("instrument") != feed.instruments[symbol]
-                        or row.get("stage") != "filled" or row["record_id"] in seen):
-                    raise ValueError("unexpected or repeated account record")
-                seen.add(row["record_id"])
-                if start <= datetime.fromisoformat(row["observed_at"]) < end:
-                    rows.append(row)
-                if len(rows) > MAX_ROWS:
-                    raise ValueError("narrow account history to 100 records")
-            if cursor is None or cursor == "":
-                if provider == "kraken" and data["result"].get("count", 0) > len(seen):
-                    raise ValueError("incomplete Kraken history")
-                return rows
-            if not isinstance(cursor, str) or len(cursor) > 4096 or cursor in cursors:
-                raise ValueError("invalid account cursor")
-            cursors.add(cursor)
+        if provider == "dydx":
+            listing = await read_json(client, lambda: positions_request("dydx", "positions", None, {}))
+            parts = [state["subaccountNumber"] for state in dydx_subaccounts(listing)]
+            if len(parts) > 50:
+                raise ValueError("choose one subaccount with DYDX_SUBACCOUNT")
+        else:
+            parts = venue_parts(provider, start, now)
+        for part in parts:
+            await _read_part(client, feed, symbol, scope, start, end, part, seen, rows)
+    return rows
+
+
+async def _read_part(client, feed, symbol, scope, start, end, part, seen, rows):
+    provider, cursor, cursors = feed.provider, None, set()
+    for _ in range(10):
+        page = cursor
+        data = await read_json(client, lambda: _request(provider, symbol, start, end, page, part))
+        if provider in VENUES:
+            data, cursor = venue_page(provider, data, symbol, page, start, end)
+        else:
+            cursor = _next(provider, data)
+        if provider == "coinbase" and any(f["trade_type"] != "FILL" for f in data["fills"]):
+            raise ValueError("expected completed Coinbase fills")
+        for row in feed.map_page(data, channel="rest", **scope):
+            if row["dimensions"].get("instrument") != feed.instruments[symbol] or row.get("stage") != "filled":
+                raise ValueError("unexpected or repeated account record")
+            if (earlier := seen.get(row["record_id"])) is not None:
+                # Deribit can hold one trade in both of its sets. Nothing else may repeat.
+                if provider == "deribit" and earlier[0] != part and earlier[1] == row:
+                    continue
+                raise ValueError("unexpected or repeated account record")
+            seen[row["record_id"]] = part, row
+            if start <= datetime.fromisoformat(row["observed_at"]) < end:
+                rows.append(row)
+            if len(rows) > MAX_ROWS:
+                raise ValueError("narrow account history to 100 records")
+        if cursor is None or cursor == "":
+            if provider == "kraken" and data["result"].get("count", 0) > len(seen):
+                raise ValueError("incomplete Kraken history")
+            return
+        if not isinstance(cursor, str) or len(cursor) > 4096 or cursor in cursors:
+            raise ValueError("invalid account cursor")
+        cursors.add(cursor)
     raise ValueError("narrow history to at most ten pages")

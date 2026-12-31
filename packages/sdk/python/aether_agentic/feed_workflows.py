@@ -12,7 +12,8 @@ from decimal import Decimal
 from itertools import islice
 from pathlib import Path
 
-from aether_agentic.mcp_feed import MCPFeed, pull_mcp
+from aether_agentic.http_reads import read_json
+from aether_agentic.mcp_feed import STAGES, MCPFeed, pull_mcp
 from aether_agentic.public_feeds import pull_public
 
 
@@ -36,10 +37,7 @@ def template(library: dict, profile: str, provider: str, network: str | None = N
     }
     sample = {"id": "example-1", "at": "2026-06-01T12:00:00Z", **dict.fromkeys(units, "1")}
     if not spec["public_sample"]:
-        feed.update(stage_path="/stage", stages={s: s for s in (
-            "requested", "quoted", "approved", "denied", "submitted", "pending", "partially_filled",
-            "filled", "confirmed", "settled", "failed", "expired", "cancelled", "reversed", "removed",
-        )})
+        feed.update(stage_path="/stage", stages={s: s for s in STAGES})
         sample["stage"] = "confirmed"
         feed["id_paths"].append("/stage")
     return {"feed": feed, "arguments": {}, "result": {"rows": [sample]}}
@@ -74,9 +72,21 @@ async def session_for(prefix: str, *, handler=None):
     url = os.environ[prefix + "_URL"]
     if not url.startswith("https://"):
         raise ValueError("use HTTPS for MCP")
-    token = os.getenv(prefix + "_TOKEN")
-    headers = {"Authorization": "Bearer " + token} if token else {}
-    async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=False) as client:
+    from aether_agentic.http_reads import authorize
+
+    async def current() -> dict[str, str]:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as tokens:
+            return await authorize(tokens, prefix, {})
+
+    class CurrentToken(httpx.Auth):
+        """A followed resource outlives one token, so each request asks for the usable one."""
+
+        async def async_auth_flow(self, request):
+            request.headers.update(await current())
+            yield request
+
+    await current()  # refuse a wrong configuration before opening a session
+    async with httpx.AsyncClient(auth=CurrentToken(), timeout=30, follow_redirects=False) as client:
         async with streamable_http_client(url, http_client=client) as streams:
             async with ClientSession(*streams[:2], message_handler=handler) as session:
                 await session.initialize()
@@ -195,14 +205,7 @@ async def _api_page(reader, case):
         headers = {"X-Dune-API-Key": os.environ["DUNE_API_KEY"]}
         params = {"limit": "100"}
     async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-        async with client.stream("GET", url, headers=headers, params=params) as response:
-            response.raise_for_status()
-            body = bytearray()
-            async for chunk in response.aiter_bytes():
-                body.extend(chunk)
-                if len(body) > 8_388_608:
-                    raise ValueError("oversized response")
-    data = json.loads(body, parse_float=Decimal)
+        data = await read_json(client, lambda: client.build_request("GET", url, headers=headers, params=params))
     if reader == "dune" and (data.get("next_uri") or data.get("next_offset") is not None):
         raise ValueError("narrow the saved query to 100 rows")
     return data
@@ -254,17 +257,43 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
             if inside(row):
                 yield row
         return
-    elif reader in {"mcp", "rest"}:
+    elif reader == "payment":
+        from aether_agentic.payment_reads import payment_history
+        for row in await payment_history(case, scope, window):
+            yield row
+        return
+    elif reader in SNAPSHOT_READERS:
+        if window:
+            raise ValueError("a live snapshot cannot be backfilled")
+        if reader == "position":
+            from aether_agentic.position_reads import position_snapshot as capture
+        else:
+            from aether_agentic.stream_reads import capture_stream as capture
+        for row in await capture(case, scope):
+            yield row
+        return
+    elif reader == "sql":
+        from aether_agentic.sql_reads import read_sql
+        async for row in read_sql(case, feed, dict(case.get("arguments", {})), scope, window):
+            if inside(row):
+                yield row
+        return
+    elif reader in {"mcp", "rest", "graphql"}:
         args = dict(case.get("arguments", {}))
         if window:
             names = case["window_args"]
             if (not isinstance(names, list) or len(names) != 2 or names[0] == names[1]
                     or any(not isinstance(k, str) or not k.strip() or k in args or k == feed.cursor_arg for k in names)):
                 raise ValueError("expected two distinct unbound time arguments")
-            args.update(zip(names, (at.isoformat() for at in window)))
-        if reader == "rest":
-            from aether_agentic.rest_reads import read_rest
-            async for row in read_rest(case, feed, args, scope):
+            from aether_agentic.sql_reads import window_value
+            style = case.get("window_format", "iso")
+            args.update(zip(names, (window_value(window[0], style), window_value(window[1], style, end=True))))
+        if reader != "mcp":
+            if reader == "rest":
+                from aether_agentic.rest_reads import read_rest as read_remote
+            else:
+                from aether_agentic.graphql_reads import read_graphql as read_remote
+            async for row in read_remote(case, feed, args, scope):
                 if inside(row):
                     yield row
             return
@@ -289,10 +318,15 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
             yield row
 
 
+SNAPSHOT_READERS = frozenset({"position", "stream"})
+GRAPH_READERS = frozenset({"mcp", "dune", "coinmarketcap", "export", "account", "rest", "chain", "graphql", "sql",
+                           "payment", *SNAPSHOT_READERS})
+
+
 def graph_feed(name: str, case: dict) -> MCPFeed:
     """Validate the graph reader boundary before any provider access."""
     if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
-            or case["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account", "rest", "chain"}):
+            or case["reader"] not in GRAPH_READERS):
         raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
     feed = MCPFeed(**case["feed"])
     if feed.subject_path is not None or feed.subject_alias is not None or feed.role_paths or feed.prior_path is not None:

@@ -1,6 +1,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace as Obj
 
 import pytest
@@ -159,3 +160,22 @@ def test_watch_collection_reports_partial_and_continues_without_logging_secrets(
     output = capsys.readouterr()
     assert "provider secret" not in output.err
     assert [json.loads(line)["status"] for line in output.err.splitlines()] == ["partial", "preview", "empty"]
+
+
+# tests/sdk/server/financial-feed-parity.test.ts checks the same file against the Node mapper.
+PARITY = json.loads((Path(__file__).parents[4] / "tests/fixtures/sdk/financial-feed-parity.json").read_text())
+
+
+@pytest.mark.parametrize("case", PARITY["cases"], ids=lambda case: case["name"])
+def test_mapping_matches_the_node_sdk(case):
+    base = PARITY["base"]
+
+    def mapped():
+        return MCPFeed(**base["feed"] | case["feed"]).map_page(
+            {"rows": [base["row"] | case["row"]]}, tenant_id="test", subjects=base["subjects"], channel="sdk")
+
+    if case["expected"]:
+        assert mapped() == [case["expected"]]
+    else:
+        with pytest.raises(ValueError):
+            mapped()

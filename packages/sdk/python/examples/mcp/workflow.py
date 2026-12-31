@@ -32,6 +32,47 @@ async def run(args):
         results = await check_graph_plan(json.loads(plan.read_text()), base=plan.parent)
         print(json.dumps(results, indent=2))
         return int(any(r["state"] != "ok" for r in results.values()))
+    if args.compare_plans:
+        from aether_agentic.schema_drift import compare_plans
+        old, new = (json.loads(path.read_text()) for path in args.compare_plans)
+        results = compare_plans(old, new)
+        print(json.dumps(results, indent=2))
+        return int(any(r["state"] == "needs_new_integration_id" for r in results.values()))
+    if args.openapi or args.graphql:
+        from aether_agentic import connector_engine as engine
+        document = engine.load_document(args.openapi or args.graphql)
+        listing, draft = ((engine.openapi_operations, engine.openapi_plan) if args.openapi else
+                          (engine.graphql_operations, engine.graphql_plan))
+        if not args.operation:
+            print(json.dumps(listing(document), indent=2))
+            return 0
+        choices = {key: value for key, value in (("rows", args.rows), ("id", args.id), ("timestamp", args.time)) if value}
+        if args.metric:
+            choices["metrics"] = dict(item.split("=", 1) for item in args.metric)
+        result = draft(document, args.operation, provider=args.provider, env=args.env, category=args.category,
+                       activity=args.activity, choices=choices)
+        # The plan can be redirected to a file. The open questions stay in the terminal.
+        print(json.dumps(result["review"], indent=2), file=sys.stderr)
+        if result["plan"] is None:
+            return 1
+        print(json.dumps(result["plan"], indent=2))
+        return 0
+    if args.graphql_schema:
+        from aether_agentic.graphql_reads import introspect
+        print(json.dumps(await introspect(args.graphql_schema)))
+        return 0
+    if args.stream_plan:
+        from aether_agentic.stream_reads import stream_plan
+        print(json.dumps(stream_plan(*args.stream_plan), indent=2))
+        return 0
+    if args.position_plan:
+        from aether_agentic.position_reads import position_plan
+        print(json.dumps(position_plan(*args.position_plan), indent=2))
+        return 0
+    if args.payment_plan:
+        from aether_agentic.payment_reads import payment_plan
+        print(json.dumps(payment_plan(args.payment_plan), indent=2))
+        return 0
     if args.chain_plan:
         from aether_agentic.chain_reads import chain_plan
         print(json.dumps(chain_plan(*args.chain_plan), indent=2))
@@ -56,11 +97,16 @@ async def run(args):
         from aether_agentic.account_reads import SUPPORTED
         from aether_agentic.venue_reads import VENUES
         from aether_agentic.chain_reads import EVM
+        from aether_agentic.payment_reads import PAYMENTS
+        from aether_agentic.position_reads import BALANCES, POSITIONS
+        from aether_agentic.stream_reads import STREAMS
         accounts = json.loads(Path(__file__).with_name("accounts.json").read_text())
         symbols = {name: list(VENUES[name] if name in VENUES else accounts[name]["feed"]["instruments"])
                    for name in SUPPORTED}
         print(json.dumps({**library, "live_public": list(PUBLIC_SOURCES), "measurement_guide": guide,
-                          "account_history": symbols, "chain_history": [*EVM, "bitcoin", "solana"]}, indent=2))
+                          "account_history": symbols, "chain_history": [*EVM, "bitcoin", "solana"],
+                          "streams": list(STREAMS), "position_snapshots": list(POSITIONS),
+                          "balance_snapshots": list(BALANCES), "payment_history": list(PAYMENTS)}, indent=2))
         return 0
     if args.template:
         profile, provider = args.template
@@ -71,13 +117,14 @@ async def run(args):
     if not cases or len(cases) > 50:
         raise ValueError("use 1 to 50 reviewed readers")
     if args.health:
-        statuses = connector_status(args.health, cases, pause=args.pause, resume=args.resume)
+        statuses = connector_status(args.health, cases, pause=args.pause, resume=args.resume,
+                                    accept_schema=args.accept_schema)
         print(json.dumps(statuses, indent=2))
         return int(any(not item["paused"] and (item["failures"] or item["through"] != item["target"]
                    or item["seconds_since_check"] > args.stale_after) for item in statuses))
     if args.send and any(c["reader"] == "fixture" for c in cases.values()):
         raise ValueError("fixture submission disabled")
-    if args.subscribe and (len(cases) != 1 or next(iter(cases.values()))["reader"] not in ("subscription", "resource")):
+    if args.subscribe and (len(cases) != 1 or next(iter(cases.values()))["reader"] not in ("subscription", "resource", "stream")):
         raise ValueError("use a single subscription mapping")
     windows = list(intervals(*args.backfill, args.hours)) if args.backfill and not args.checkpoint else [None]
     tenant = os.environ["AETHER_TENANT"] if args.send else "preview"
@@ -140,6 +187,19 @@ async def run(args):
                 await collect(name, case, page=page)
                 if failed:
                     return 1
+        elif args.subscribe and next(iter(cases.values()))["reader"] == "stream":
+            from aether_agentic.stream_reads import follow_stream
+
+            name, case = next(iter(cases.items()))
+            scope = {"tenant_id": tenant, "subjects": case.get("subjects"), "prior_ids": None}
+
+            def report(event):
+                print(json.dumps({"source": name, **event}), file=sys.stderr, flush=True)
+
+            async for batch in follow_stream(case, scope, on_event=report):
+                await collect(name, case, batch=batch)
+                if failed:
+                    return 1
         elif args.subscribe:
             while line := sys.stdin.buffer.readline(8_388_609):
                 if len(line) > 8_388_608:
@@ -155,6 +215,7 @@ async def run(args):
                         base=args.plan.parent, start=instant(left),
                         stop=datetime.now(timezone.utc)-timedelta(seconds=args.lag) if right == "now" else instant(right),
                         hours=args.hours, overlap_seconds=args.overlap_seconds, audit=True, recheck=args.recheck,
+                        corrections=args.corrections,
                     )
                     for status in statuses:
                         print(json.dumps(status), file=sys.stderr, flush=True)
@@ -177,10 +238,26 @@ def main():
     mode.add_argument("--template", nargs=2, metavar=("PROFILE", "PROVIDER"))
     mode.add_argument("--chain-plan", nargs=2, metavar=("NETWORK", "ENV_PREFIX"))
     mode.add_argument("--account-plan", nargs=2, metavar=("PROVIDER", "SYMBOL"))
+    mode.add_argument("--openapi", type=Path, metavar="FILE", help="list GET operations, or draft a plan with --operation")
+    mode.add_argument("--graphql", type=Path, metavar="FILE", help="list queries, or draft a plan with --operation")
+    mode.add_argument("--graphql-schema", metavar="ENV_PREFIX", help="save a GraphQL schema for --graphql")
+    mode.add_argument("--stream-plan", nargs=2, metavar=("VENUE", "SYMBOL"))
+    mode.add_argument("--position-plan", nargs=2, metavar=("PROVIDER", "KIND"), help="KIND is positions or balances")
+    mode.add_argument("--payment-plan", metavar="PROVIDER")
+    mode.add_argument("--compare-plans", nargs=2, type=Path, metavar=("OLD", "NEW"))
     mode.add_argument("--discover", metavar="ENV_PREFIX")
     mode.add_argument("--check-plan", type=Path, help="read graph sources and report coverage without sending")
     mode.add_argument("--plan", type=Path)
     mode.add_argument("--replay", type=Path)
+    parser.add_argument("--operation", help="operation to draft from a schema document")
+    parser.add_argument("--provider")
+    parser.add_argument("--env", metavar="ENV_PREFIX")
+    parser.add_argument("--category", default="other")
+    parser.add_argument("--activity")
+    parser.add_argument("--rows", metavar="POINTER", help="record list to draft when several match")
+    parser.add_argument("--id", metavar="POINTER", help="stable record ID to draft")
+    parser.add_argument("--time", metavar="POINTER", help="event time to draft")
+    parser.add_argument("--metric", action="append", metavar="NAME=POINTER", help="metric to draft. Repeat as needed")
     parser.add_argument("--as-of")
     parser.add_argument("--network")
     schedule = parser.add_mutually_exclusive_group()
@@ -188,6 +265,9 @@ def main():
     parser.add_argument("--health", type=Path, help="inspect an existing checkpoint without contacting providers")
     parser.add_argument("--pause", metavar="SOURCE")
     parser.add_argument("--resume", metavar="SOURCE")
+    parser.add_argument("--accept-schema", metavar="SOURCE", help="accept a reviewed source schema change")
+    parser.add_argument("--corrections", action="store_true",
+                        help="submit changed or removed records as linked revisions")
     parser.add_argument("--stale-after", type=int, default=3600)
     parser.add_argument("--recheck", action="store_true", help="recheck the final step on a completed fixed interval")
     parser.add_argument("--lag", type=int, default=0, help="leave finality delay before now, in seconds")
@@ -202,7 +282,15 @@ def main():
     args = parser.parse_args()
     if args.health and (not args.plan or args.send or args.watch or args.backfill or args.snapshot or args.subscribe or args.checkpoint):
         parser.error("use --health only with --plan and optional --pause or --resume")
-    if (args.pause or args.resume) and not args.health:
+    if args.operation and not ((args.openapi or args.graphql) and args.provider and args.env):
+        parser.error("use --operation with --openapi or --graphql, --provider and --env")
+    if any((args.rows, args.id, args.time, args.metric)) and not args.operation:
+        parser.error("use field choices with --operation")
+    if any("=" not in item for item in args.metric or ()):
+        parser.error("use --metric NAME=POINTER")
+    if args.corrections and not args.checkpoint:
+        parser.error("use --corrections with --checkpoint")
+    if (args.pause or args.resume or args.accept_schema) and not args.health:
         parser.error("use --health to manage a source")
     if args.recheck and (not args.checkpoint or not args.backfill or args.backfill[1] == "now"):
         parser.error("use --recheck with a checkpoint and fixed end time")

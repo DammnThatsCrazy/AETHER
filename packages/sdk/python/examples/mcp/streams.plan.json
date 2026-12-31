@@ -1,0 +1,110 @@
+{
+  "coinbase_stream": {
+    "reader": "stream",
+    "stream": "coinbase",
+    "symbol": "BTC-USD",
+    "seconds": 20,
+    "max_records": 50,
+    "feed": {
+      "provider": "coinbase",
+      "integration_id": "coinbase-trades-v1",
+      "server_name": "stream-reader",
+      "tool_name": "public_trades",
+      "category": "exchange",
+      "activity": "market_trade",
+      "rows": "",
+      "shape": "object",
+      "id_paths": [
+        "/product_id",
+        "/trade_id"
+      ],
+      "timestamp": "/time",
+      "public_sample": true,
+      "instrument_path": "/product_id",
+      "instruments": {
+        "BTC-USD": "BTC-USD"
+      },
+      "metrics": {
+        "quantity": "/size",
+        "price": "/price"
+      },
+      "metric_units": {
+        "quantity": "BTC",
+        "price": "USD"
+      },
+      "max_age_seconds": 300
+    }
+  },
+  "kraken_stream": {
+    "reader": "stream",
+    "stream": "kraken",
+    "symbol": "BTC/USD",
+    "seconds": 20,
+    "max_records": 50,
+    "feed": {
+      "provider": "kraken",
+      "integration_id": "kraken-trades-v1",
+      "server_name": "stream-reader",
+      "tool_name": "public_trades",
+      "category": "exchange",
+      "activity": "market_trade",
+      "rows": "/data",
+      "shape": "list",
+      "id_paths": [
+        "/symbol",
+        "/trade_id"
+      ],
+      "timestamp": "/timestamp",
+      "public_sample": true,
+      "instrument_path": "/symbol",
+      "instruments": {
+        "BTC/USD": "BTC-USD"
+      },
+      "metrics": {
+        "quantity": "/qty",
+        "price": "/price"
+      },
+      "metric_units": {
+        "quantity": "BTC",
+        "price": "USD"
+      },
+      "max_age_seconds": 300
+    }
+  },
+  "hyperliquid_stream": {
+    "reader": "stream",
+    "stream": "hyperliquid",
+    "symbol": "BTC",
+    "seconds": 20,
+    "max_records": 50,
+    "feed": {
+      "provider": "hyperliquid",
+      "integration_id": "hyperliquid-trades-v1",
+      "server_name": "stream-reader",
+      "tool_name": "public_trades",
+      "category": "perpetuals",
+      "activity": "market_trade",
+      "rows": "/data",
+      "shape": "list",
+      "id_paths": [
+        "/coin",
+        "/tid"
+      ],
+      "timestamp": "/time",
+      "public_sample": true,
+      "instrument_path": "/coin",
+      "instruments": {
+        "BTC": "BTC-PERP"
+      },
+      "metrics": {
+        "quantity": "/sz",
+        "price": "/px"
+      },
+      "metric_units": {
+        "quantity": "BTC",
+        "price": "USD"
+      },
+      "max_age_seconds": 300
+    }
+  }
+}

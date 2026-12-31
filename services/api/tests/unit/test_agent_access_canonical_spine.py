@@ -1352,6 +1352,7 @@ def test_financial_history_continues_across_empty_scans_ties_and_late_imports(sp
 def test_financial_history_pages_past_500_on_postgres(monkeypatch):
     import json
     import asyncpg
+    from shared.graph.graph import Vertex, VertexType
     from actions.agentic_observability.intelligence import EvidenceQuery, investigate
     from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash
     from repositories.lake import BronzeRepository
@@ -1389,6 +1390,36 @@ def test_financial_history_pages_past_500_on_postgres(monkeypatch):
                     break
             assert cursor is None
             assert ids == [f"{i:032x}" for i in reversed(range(505))]
+
+            # A busy tenant's other actors never use up the scan for one actor.
+            graph = get_graph_client()
+            await graph.connect()
+            await graph.add_vertex(Vertex(VertexType.AGENT, "bot", {"tenantId": "tenant-a"}))
+            old = {"properties": {"mcpFeed": _feed_item(record_id="2" * 64, subject={"kind": "agent", "id": "bot"})}}
+            row = dict(base, payload=old, payload_hash=_payload_bytes_and_hash(old)[1], id="bot", tenant_id="tenant-a",
+                       event_id="b" * 32, created_at="2026-05-01T12:30:00+00:00")
+            await conn.execute("INSERT INTO bronze_sdk_events VALUES ('bot','tenant-a',$1::jsonb)", json.dumps(row))
+            for recipe in ("footprint", "control"):
+                found = await investigate("tenant-a", EvidenceQuery(recipe=recipe, subject={"kind": "agent", "id": "bot"}))
+                if recipe == "footprint":
+                    assert [r["id"] for r in found["reports"]] == ["b" * 32] and "recent_scan_limit" not in found["gaps"]
+                else:
+                    # The page keeps its order; the analysis still knows about the older report.
+                    assert found["reports"] == [] and found["analysis"]["reports_considered"] == 501
+                    assert found["next_cursor"]
+
+            # A correction applies to the actor it no longer names.
+            await graph.add_vertex(Vertex(VertexType.AGENT, "peer", {"tenantId": "tenant-a"}))
+            await graph.add_vertex(Vertex(VertexType.ORGANIZATION, "shop", {"tenantId": "tenant-a"}))
+            for i, payer in enumerate(("bot", "peer")):
+                fields = {"supersedes_record_id": "3" * 64} if i else {}
+                payload = {"properties": {"mcpFeed": _feed_item(record_id=f"{i + 3}" * 64, **fields, participants={
+                    "payer": {"kind": "agent", "id": payer}, "payee": {"kind": "organization", "id": "shop"}})}}
+                row = dict(base, payload=payload, payload_hash=_payload_bytes_and_hash(payload)[1], id=payer + "-paid",
+                           tenant_id="tenant-a", event_id=f"{i + 3}" * 32)
+                await conn.execute("INSERT INTO bronze_sdk_events VALUES ($1,'tenant-a',$2::jsonb)", row["id"], json.dumps(row))
+            found = await investigate("tenant-a", EvidenceQuery(recipe="footprint", subject={"kind": "agent", "id": "bot"}))
+            assert {r["id"]: r.get("corrected") for r in found["reports"]} == {"b" * 32: None, "3" * 32: True}
         finally:
             await conn.close()
 

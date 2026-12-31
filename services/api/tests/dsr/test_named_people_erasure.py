@@ -15,6 +15,7 @@ from governance.consent.erasure_fence import erasure_fences_event, record_erasur
 from repositories.repos import _IN_MEMORY_STORES, reset_in_memory_stores
 from shared.privacy.named_people import (
     ACTOR_FIELDS,
+    FEED_ROLES,
     PERSON_KEYS,
     PROPERTY_FIELDS,
     event_names_sql,
@@ -58,6 +59,19 @@ def test_the_person_behind_the_work_is_named_in_the_context():
     assert named_people({}) == set()
 
 
+def test_the_parties_of_a_financial_report_are_named():
+    from typing import get_args
+
+    from actions.agentic_observability.mcp_feed import _Role
+
+    assert set(FEED_ROLES) == set(get_args(_Role))
+    sam = {"kind": "human", "id": "sam"}
+    for role in FEED_ROLES:
+        assert named_people(event("e", mcpFeed={"participants": {role: sam}})) == {"sam"}
+    assert named_people(event("e", mcpFeed={"subject": sam, "provider": "bank"})) == {"sam"}
+    assert named_people(event("e", mcpFeed={"provider": "sam", "participants": "sam"})) == set()
+
+
 async def _facts(*events):
     from ingestion.silver.projectors.agent_execution_projector import AgentExecutionProjector
     from ingestion.silver.writer import SilverFactWriter
@@ -73,9 +87,10 @@ def _left():
 
 async def test_the_processed_facts_that_name_the_person_go():
     await _facts(event("signed", signerRef="sam"), event("paid", payer_ref="sam"), event("own", signerRef="pat"),
+                 event("feed", mcpFeed={"participants": {"payer": {"kind": "human", "id": "sam"}}}),
                  event("signed", "other", signerRef="sam"))
     receipts = await erasure_planes.erase_silver_plane(SAM)
-    assert receipts[erasure_planes.SILVER_FACTS_COMPONENT].records_impacted == 2
+    assert receipts[erasure_planes.SILVER_FACTS_COMPONENT].records_impacted == 3
     assert _left() == ["ownt", "signedother"]
 
 
@@ -83,6 +98,7 @@ async def test_the_raw_events_and_the_outbox_that_name_the_person_go():
     from ingestion.ingestion.bronze_bulk import BronzeSDKEvent, OutboxEvent, ingest_many
 
     raw = [event("signed", signerRef="sam"), event("behind", actor={"principal": "sam"}), event("own", signerRef="pat"),
+           event("feed", mcpFeed={"subject": {"kind": "human", "id": "sam"}}),
            event("signed", "other", signerRef="sam")]
     await ingest_many(
         [BronzeSDKEvent(tenant_id=e["tenant_id"], event_id=e["event_id"], schema_version="2.0", batch_id="b", event_type=e["type"],
@@ -131,6 +147,9 @@ async def test_the_database_reads_the_same_fields():
 
     events = [event("e", **{key: "sam"}) for key in PROPERTY_FIELDS]
     events += [event("e", actor={key: "sam"}) for key in ACTOR_FIELDS]
+    events += [event("e", mcpFeed={"participants": {role: {"kind": "human", "id": "sam"}}}) for role in FEED_ROLES]
+    events += [event("e", mcpFeed={"subject": {"kind": "human", "id": "sam"}}), event("e", mcpFeed="sam"),
+               event("e", mcpFeed={"provider": "sam", "participants": ["sam"]})]
     events += [{"actorContext": {"principal": "sam"}}, {"context": {"beneficiaryActorId": "sam"}},
                event("e"), event("e", signerRef="pat"), event("e", signerRef=["sam"]), {}, {"properties": None}, {"properties": "sam"}]
     in_properties = properties_name_sql("v.e->'properties'", "$2::text[]")
