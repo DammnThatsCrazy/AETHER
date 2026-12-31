@@ -1,15 +1,43 @@
 #!/usr/bin/env python3
-"""Run pytest files in isolated processes with bounded parallelism."""
+"""Run pytest files in isolated processes with bounded parallelism.
+
+Every file gets its own process. Where the platform can fork, that process is
+forked from a parent that has imported only third-party libraries, so a file
+does not pay again for importing FastAPI, SQLAlchemy or botocore. No repository
+module is ever imported in the parent: application state still starts empty in
+each file, exactly as with a fresh interpreter. ``--spawn`` starts a fresh
+interpreter per file instead.
+"""
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
+import gc
+import importlib
+import multiprocessing
+import multiprocessing.connection
 import os
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BACKEND = ROOT / "services" / "api"
+
+# Third-party only. A missing one is skipped (profiles install different extras).
+# Never add a repository module: the parent's state is shared by every file.
+PRELOAD = (
+    "pytest", "_pytest.assertion.rewrite", "_pytest.terminal", "_pytest.junitxml",
+    "fastapi", "fastapi.testclient", "fastapi.middleware.cors", "pydantic", "httpx",
+    "sqlalchemy", "asyncpg", "redis.asyncio", "boto3", "botocore.client", "aiokafka",
+    "cryptography.x509", "cryptography.fernet", "jwt", "numpy", "opentelemetry.trace",
+    "gremlin_python.driver.client", "yaml", "jsonschema", "alembic", "prometheus_client",
+)
 
 
 def discover_test_files(paths: list[Path]) -> list[Path]:
@@ -29,15 +57,82 @@ def discover_test_files(paths: list[Path]) -> list[Path]:
     return sorted(files)
 
 
+def _pytest_args(path: Path) -> list[str]:
+    return [str(path), "-q", "-n", "0", "--tb=short"]
+
+
 def run_file(path: Path) -> tuple[Path, int, str]:
     env = os.environ.copy()
-    backend = str(ROOT / "services" / "api")
-    env["PYTHONPATH"] = backend + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(BACKEND) + os.pathsep + env.get("PYTHONPATH", "")
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", str(path), "-q", "-n", "0", "--tb=short"],
+        [sys.executable, "-m", "pytest", *_pytest_args(path)],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     return path, proc.returncode, proc.stdout
+
+
+def preload() -> bool:
+    """Import the third-party libraries; False if forking afterwards is unsafe."""
+    for name in PRELOAD:
+        with contextlib.suppress(ImportError):
+            importlib.import_module(name)
+    # Keep each child's collector off the preloaded objects: pytest collects at
+    # exit, and walking (and copying) all of them there costs more than it frees.
+    gc.collect()
+    gc.freeze()
+    # A fork copies only the calling thread, so locks held by any other would hang.
+    return threading.active_count() == 1
+
+
+def _forked_file(path: Path, log: str) -> None:
+    fd = os.open(log, os.O_WRONLY)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+    os.close(fd)
+    os.chdir(ROOT)
+    # What `PYTHONPATH=<backend> python -m pytest` run from the root would set up.
+    pythonpath = str(BACKEND) + os.pathsep + os.environ.get("PYTHONPATH", "")
+    os.environ["PYTHONPATH"] = pythonpath
+    scripts = str(ROOT / "scripts")
+    sys.path[:] = [str(ROOT), str(BACKEND), *(p for p in sys.path if p not in (scripts, str(ROOT), str(BACKEND)))]
+    args = _pytest_args(path)
+    sys.argv[:] = ["pytest", *args]
+    import pytest
+
+    code = int(pytest.main(args))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    sys.exit(code)
+
+
+def run_forked(files: list[Path], workers: int) -> Iterator[tuple[Path, int, str]]:
+    context = multiprocessing.get_context("fork")
+    pending = list(reversed(files))
+    running: dict[int, tuple[multiprocessing.process.BaseProcess, Path, Path]] = {}
+    with tempfile.TemporaryDirectory(prefix="pytest-files-") as logs:
+        started = 0
+        while pending or running:
+            while pending and len(running) < workers:
+                path = pending.pop()
+                log = Path(logs) / f"{started}.log"
+                log.touch()
+                started += 1
+                process = context.Process(target=_forked_file, args=(path, str(log)))
+                process.start()
+                running[process.sentinel] = (process, path, log)
+            for sentinel in multiprocessing.connection.wait(list(running)):
+                process, path, log = running.pop(sentinel)
+                process.join()
+                # A negative exit code is a signal (a crash): still a failure.
+                yield path, process.exitcode, log.read_text(encoding="utf-8", errors="replace")
+                process.close()
+                log.unlink()
+
+
+def run_spawned(files: list[Path], workers: int) -> Iterator[tuple[Path, int, str]]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for future in concurrent.futures.as_completed([pool.submit(run_file, path) for path in files]):
+            yield future.result()
 
 
 def main() -> int:
@@ -45,27 +140,31 @@ def main() -> int:
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--shard", default="1/1", help="run only shard n of count, as 'n/count'")
     parser.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 1))
+    parser.add_argument("--spawn", action="store_true", help="fresh interpreter per file, no preloading")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
     files = select_shard(discover_test_files(args.paths), args.shard)
     if not files:
         print(f"no test files found below {', '.join(map(str, args.paths))}", file=sys.stderr)
         return 2
+    started = time.monotonic()
+    # macOS lists fork too, but its system frameworks are not fork-safe.
+    fork = not args.spawn and sys.platform == "linux" and preload()
     failures = []
     completed = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = {pool.submit(run_file, path): path for path in files}
-        for future in concurrent.futures.as_completed(futures):
-            path, code, output = future.result()
-            completed += 1
-            print("." if code == 0 else "F", end="", flush=True)
-            if code:
-                failures.append((path, output))
-            if completed % 72 == 0:
-                print(f" {completed}/{len(files)}")
+    for path, code, output in (run_forked if fork else run_spawned)(files, args.workers):
+        completed += 1
+        print("." if code == 0 else "F", end="", flush=True)
+        if code:
+            failures.append((path, output))
+        if completed % 72 == 0:
+            print(f" {completed}/{len(files)}", flush=True)
     print(f" {completed}/{len(files)}")
     for path, output in failures:
         print(f"\n{'=' * 72}\nFAILED FILE: {path}\n{'=' * 72}\n{output}")
-    print(f"isolated pytest files: {len(files) - len(failures)} passed, {len(failures)} failed")
+    print(f"isolated pytest files: {len(files) - len(failures)} passed, {len(failures)} failed "
+          f"in {time.monotonic() - started:.0f}s ({'forked' if fork else 'spawned'})")
     return 1 if failures else 0
 
 
