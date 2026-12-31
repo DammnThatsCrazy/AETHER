@@ -119,18 +119,38 @@ async def resource_pages(case, *, session_factory=session_for):
 def _output_pointers(schema: dict) -> list[str]:
     """Examples for a first row, excluding schema descriptions, defaults and values."""
     paths = []
+    remaining = 512
 
-    def visit(spec, path, depth):
-        if depth > 6 or len(paths) >= 80 or not isinstance(spec, dict):
+    def visit(spec, path, depth, refs=frozenset()):
+        nonlocal remaining
+        if not remaining or depth > 6 or len(paths) >= 80 or not isinstance(spec, dict):
             return
+        remaining -= 1
+        if "$ref" in spec:
+            # FastMCP emits local references for typed result rows. Never resolve a URL.
+            ref = spec["$ref"]
+            if (not isinstance(ref, str) or ref in refs or len(refs) >= 8
+                    or not re.fullmatch(r"#/(?:\$defs|definitions)/[A-Za-z0-9_.~-]{1,128}", ref)):
+                return
+            _, group, key = ref.split("/")
+            definitions = schema.get(group)
+            if isinstance(definitions, dict):
+                visit(definitions.get(key.replace("~1", "/").replace("~0", "~")), path, depth, refs | {ref})
+            return
+        for keyword in ("anyOf", "oneOf", "allOf"):
+            variants = spec.get(keyword)
+            if isinstance(variants, list):
+                for branch in variants[:16]:
+                    visit(branch, path, depth + 1, refs)
+                return
         fields = spec.get("properties")
         if isinstance(fields, dict):
             for key, child in islice(fields.items(), 80):
                 if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_.~/ -]{1,64}", key):
-                    visit(child, path + "/" + key.replace("~", "~0").replace("/", "~1"), depth + 1)
+                    visit(child, path + "/" + key.replace("~", "~0").replace("/", "~1"), depth + 1, refs)
         elif isinstance(spec.get("items"), dict):
-            visit(spec["items"], path + "/0", depth + 1)
-        elif path:
+            visit(spec["items"], path + "/0", depth + 1, refs)
+        elif path and spec.get("type") != "null" and path not in paths:
             paths.append(path)
 
     visit(schema, "", 0)
@@ -255,3 +275,73 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
     for row in feed.map_page(data, channel=channel, **scope):
         if inside(row):
             yield row
+
+
+def graph_feed(name: str, case: dict) -> MCPFeed:
+    """Validate the graph reader boundary before any provider access."""
+    if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
+            or case["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account"}):
+        raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
+    feed = MCPFeed(**case["feed"])
+    if feed.subject_path is not None or feed.subject_alias is not None or feed.role_paths or feed.prior_path is not None:
+        raise ValueError("use workflow.py for preassigned identities")
+    return feed
+
+
+class _PreviewLimit(ValueError):
+    pass
+
+
+class _RepeatedIdentity(ValueError):
+    pass
+
+
+async def graph_preview(name: str, case: dict, *, base: Path) -> list[dict]:
+    """Read one bounded graph preview. A repeated identity could hide a conflicting fill."""
+    graph_feed(name, case)
+    rows, seen = [], set()
+    async for row in read_source(case, tenant_id="local", base=base):
+        if len(rows) >= 100:
+            raise _PreviewLimit("narrow the graph read to 100 records")
+        if row["record_id"] in seen:
+            raise _RepeatedIdentity("repeated record identity in graph preview")
+        seen.add(row["record_id"])
+        rows.append(row)
+    return rows
+
+
+async def check_graph_plan(cases: dict, *, base: Path) -> dict:
+    """Exercise the same reads as the bridge. Return counts only, never payloads or errors."""
+    if not 1 <= len(cases) <= 50:
+        raise ValueError("expected 1–50 reviewed readers")
+    for name, case in cases.items():
+        graph_feed(name, case)
+    results = {}
+    seen = {}
+    for name, case in cases.items():
+        try:
+            rows = await graph_preview(name, case, base=base)
+        except Exception as exc:
+            reason = {_PreviewLimit: "record_limit", _RepeatedIdentity: "repeated_identity"}.get(
+                type(exc), "read_or_mapping",
+            )
+            results[name] = {"state": "failed", "reason": reason}
+            continue
+        missing = sum(len(row["metrics"].keys() - row.get("metric_units", {}).keys()) for row in rows)
+        results[name] = {
+            "state": "empty" if not rows else "review" if missing else "ok",
+            "records": len(rows), "metrics_without_units": missing,
+            "with_stage": sum("stage" in row for row in rows),
+            "with_correlation": sum("correlation_id" in row for row in rows),
+            "public_context": case["feed"].get("public_sample", False),
+        }
+        for row in rows:
+            key = tuple(row[field] for field in (
+                "integration_id", "provider", "server_name", "tool_name", "activity", "record_id",
+            ))
+            if key in seen:
+                for source in (name, seen[key]):
+                    results[source].update(state="review", overlapping_identity=True)
+            else:
+                seen[key] = name
+    return results

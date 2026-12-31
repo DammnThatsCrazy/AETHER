@@ -59,6 +59,13 @@ Keep upstream credentials on the local machine. For custom ingestion use
 `MCPFeed.map_page` or `pull_mcp` with an authorized reader and explicit
 identity mappings. The base SDK has no MCP dependency.
 
+Choose **Map another MCP tool or JSON export** in Explore to download a
+graph plan. Test the included offline plan from this directory with
+`PYTHONPATH=. python examples/mcp/workflow.py --check-plan examples/mcp/sample.plan.json`.
+Use `await check_graph_plan(cases, base=plan.parent)` to check approved
+graph readers in Python. This reads the sources and returns counts and
+status codes without writing to Aether.
+
 Use the local workflow runner for discovery, normalized templates,
 foreground watches, time windows, subscriptions and private snapshot
 files. These commands preview synthetic data. Read the integration guide

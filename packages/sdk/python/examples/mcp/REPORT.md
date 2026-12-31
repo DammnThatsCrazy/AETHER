@@ -22,11 +22,25 @@ These counts overlap. A name can occur in several profiles. Only the
 live public row measures successful calls to external providers.
 The verification run used local Aether services throughout.
 
+## Custom source coverage
+
+**Map another MCP tool or JSON export** in Explore builds a local plan
+for a source outside the catalog. The synthetic fill plan included in
+the ZIP exercises nested fields, exact quantities, a checked fee currency
+and explicit status. It adds no live provider to the counts above.
+
+Run `python examples/mcp/workflow.py --check-plan sample.plan.json` in
+the extracted starter. For your own graph plan, replace the file name.
+The check reads up to 100 mapped records per reader and flags empty
+results, missing units, overlapping identities and failed reads.
+A successful check covers that read only. Access rights, completeness,
+the meaning of every mapped field and attribution require separate review.
+
 ## What a user can pull
 
 | Path | Included coverage | What access is needed |
 |---|---|---|
-| Explore → Pull from MCP | Local tool discovery, bounded preview, identity selection, confirmed import, receipts, Economic overlay and source inspection | Run the starter bridge locally, use an authorized Aether session and enable agentic and MCP observability |
+| Explore → Pull from MCP | Custom tool and export mapping, local tool discovery, bounded preview, identity selection, confirmed import, receipts, Economic overlay and source inspection | Run the starter bridge locally, use an authorized Aether session and enable agentic and MCP observability |
 | Live public reads | CoinGecko, Coinbase, Kraken, Bitstamp, Binance public data, OKX, Bitget, KuCoin, Deribit, Hyperliquid, mempool.space, Gemini, Crypto.com, Gate, dYdX, DefiLlama chain and protocol series, Polymarket, Kalshi, Alternative.me, Frankfurter and GitHub | Public endpoint access subject to regional limits, licensing, rate limits and availability |
 | Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Three experimental history readers, single-account exports or authorized upstream read tools. Examples use synthetic inputs |
 | Additional mappings | CoinMarketCap-style quotes, Dune-style aggregates, perpetual funding and fills, liquidity pools, Privy balances, chain transfers, Rail payouts, x402 requirements, card authorizations, bridge volume and a custom chain | Local fixtures run offline. Connect your own provider or dataset for real values |

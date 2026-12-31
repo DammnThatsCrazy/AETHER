@@ -1,0 +1,13 @@
+{
+  "result": {
+    "fills": [
+      {
+        "execution": "synthetic-17",
+        "at": "2026-06-01T12:00:00Z",
+        "status": "complete",
+        "size": "0.05",
+        "commission": {"amount": "0.2", "asset": "USD"}
+      }
+    ]
+  }
+}

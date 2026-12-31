@@ -30,6 +30,8 @@ table{display:block;overflow:auto;border-collapse:collapse;font-size:14px}td,th{
     ...['run.py','workflow.py','check_bridge.py','check_sync.py','library.json','subscription.plan.json','fixture.plan.json','markets.plan.json','research.plan.json','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
       'REPORT.md'].map(n => 'examples/mcp/' + n),
   ]) files[name] = readFileSync(resolve(sdk, name));
+  files['sample-fills.json'] = readFileSync(resolve(sdk, 'examples/mcp/sample-fills.json'));
+  files['sample.plan.json'] = readFileSync(resolve(sdk, 'examples/mcp/sample.plan.json'));
   return new Map([
     ['mcp-guide.html', page('Integration guide', guide)],
     ['mcp-report.html', page('Coverage report', report)],

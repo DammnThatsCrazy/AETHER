@@ -423,3 +423,90 @@ def test_checkpoint_cli_replays_only_unacknowledged_window(tmp_path, monkeypatch
     assert workflow.main() == 0
     assert '"completed_windows": 0' in capsys.readouterr().err
     assert len(sent) == 4 and sent[:2] == sent[2:]
+
+
+def _export_plan():
+    return json.loads((ROOT / "sample.plan.json").read_text())["custom"]
+
+
+def test_graph_check_reports_coverage_and_overlapping_streams_without_payloads():
+    case = _export_plan()
+    other = _export_plan()
+    other["feed"].update(integration_id="independent", correlation_namespace="shared", correlation_paths=["/execution"])
+    results = asyncio.run(feed_workflows.check_graph_plan({"a": case, "b": case, "c": other}, base=ROOT))
+    for name in ("a", "b"):
+        assert results[name]["state"] == "review" and results[name]["overlapping_identity"]
+    assert results["c"] == {"state": "ok", "with_stage": 1, "with_correlation": 1,
+                            "records": 1, "public_context": False, "metrics_without_units": 0}
+    assert "synthetic" not in str(results) and "0.2" not in str(results)
+    case["feed"].pop("metric_units")
+    result = asyncio.run(feed_workflows.check_graph_plan({"a": case}, base=ROOT))["a"]
+    assert result["state"] == "review" and result["metrics_without_units"] == 1
+
+
+@pytest.mark.parametrize("count,state", [(0, "empty"), (2, "failed"), (100, "ok"), (101, "failed")])
+def test_graph_preview_rejects_duplicate_keys_and_oversized_batches(tmp_path, count, state):
+    case = _export_plan()
+    data = json.loads((ROOT / case["file"]).read_text())
+    row, = data["result"]["fills"]
+    data["result"]["fills"] = [dict(row, execution=i if count != 2 else 1) for i in range(count)]
+    (tmp_path / case["file"]).write_text(json.dumps(data))
+    result = asyncio.run(feed_workflows.check_graph_plan({"custom": case}, base=tmp_path))
+    assert result["custom"]["state"] == state
+    if state == "failed":
+        assert result["custom"]["reason"] == ("record_limit" if count == 101 else "repeated_identity")
+        with pytest.raises(ValueError):
+            asyncio.run(feed_workflows.graph_preview("custom", case, base=tmp_path))
+
+
+def test_graph_check_rejects_identity_mapping_before_any_read(monkeypatch):
+    case = _export_plan()
+    case["feed"]["subject_alias"] = "untrusted"
+    monkeypatch.setattr(feed_workflows, "read_export", lambda _: pytest.fail("unexpected read"))
+    with pytest.raises(ValueError, match="preassigned"):
+        asyncio.run(feed_workflows.check_graph_plan({"first": _export_plan(), "second": case}, base=ROOT))
+
+
+def test_graph_check_mcp_session_accepts_pages_and_redacts_tool_errors(monkeypatch):
+    case = _export_plan()
+    case.update(reader="mcp", arguments={"pair": "ETH-USD"})
+    case["feed"].update(next_cursor="/next", cursor_arg="after")
+    calls = []
+
+    async def listing(cursor):
+        return Obj(tools=[Obj(name="read_export", annotations=Obj(readOnlyHint=True))])
+
+    async def call_tool(name, arguments):
+        calls.append(arguments)
+        data = json.loads((ROOT / case["file"]).read_text())
+        if len(calls) > 2:
+            raise RuntimeError("private-account")
+        data.update(next=None if "after" in arguments else "page2")
+        data["result"]["fills"][0]["execution"] = len(calls)
+        return Obj(isError=False, structuredContent=data)
+
+    @asynccontextmanager
+    async def session(env):
+        yield Obj(list_tools=listing, call_tool=call_tool)
+
+    monkeypatch.setattr(feed_workflows, "session_for", session)
+    results = asyncio.run(feed_workflows.check_graph_plan({"a": case, "b": case}, base=ROOT))
+    assert results["a"]["records"] == 2 and results["b"] == {"state": "failed", "reason": "read_or_mapping"}
+    assert calls == [{"pair": "ETH-USD"}, {"pair": "ETH-USD", "after": "page2"}, {"pair": "ETH-USD"}]
+
+
+def test_discovery_resolves_local_typed_rows_without_following_remote_or_recursive_refs():
+    ref = {"$ref": "#/$defs/Fill"}
+    schema = {
+        "$defs": {"Fill": {"properties": {
+            "price": {"anyOf": [{"type": "number"}, {"type": "string"}, {"type": "null"}]},
+            "fee": {"$ref": "#/definitions/Fee"},
+            "nested": ref, "remote": {"$ref": "https://untrusted.example/row"},
+            "missing": {"$ref": "#/$defs/Missing"},
+        }}},
+        "definitions": {"Fee": {"properties": {"amount": {"type": "string", "default": "private"}}}},
+        "properties": {"rows": {"items": ref}, "more": {"oneOf": [ref, {"type": "null"}]}},
+    }
+    assert feed_workflows._output_pointers(schema) == [
+        "/rows/0/price", "/rows/0/fee/amount", "/more/price", "/more/fee/amount",
+    ]

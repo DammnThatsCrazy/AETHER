@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from aether_agentic.feed_workflows import (
-    discover, instant, intervals, read_source, require_submission_identity, resource_pages, session_for, template,
+    check_graph_plan, discover, instant, intervals, read_source, require_submission_identity, resource_pages, session_for, template,
 )
 from aether_agentic.feed_sync import sync_windows, validate_receipt
 from aether_agentic.mcp_feed import MCP_OBSERVATIONS_PATH
@@ -27,6 +27,11 @@ def snapshots(path, at):
 
 
 async def run(args):
+    if args.check_plan:
+        plan = args.check_plan
+        results = await check_graph_plan(json.loads(plan.read_text()), base=plan.parent)
+        print(json.dumps(results, indent=2))
+        return int(any(r["state"] != "ok" for r in results.values()))
     if args.account_plan:
         from aether_agentic.account_reads import account_plan
         accounts = json.loads(Path(__file__).with_name("accounts.json").read_text())
@@ -147,6 +152,7 @@ def main():
     mode.add_argument("--template", nargs=2, metavar=("PROFILE", "PROVIDER"))
     mode.add_argument("--account-plan", nargs=2, metavar=("PROVIDER", "SYMBOL"))
     mode.add_argument("--discover", metavar="ENV_PREFIX")
+    mode.add_argument("--check-plan", type=Path, help="read graph sources and report coverage without sending")
     mode.add_argument("--plan", type=Path)
     mode.add_argument("--replay", type=Path)
     parser.add_argument("--as-of")
