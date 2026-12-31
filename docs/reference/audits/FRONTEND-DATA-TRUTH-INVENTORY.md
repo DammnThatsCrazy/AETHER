@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:584ebd6dd83ffefbf9f56596086da6b7c19defc51fa0851b2e092a6426a85c3a"
+  "apps/aether-web/": "sha256:6f761f058f3b981955908da113e07ab50ac5da24506ba0074ea6a8a8ab21dffd"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:a644d91ed8566b9b3dc0ec09d71a61ceefada6ceaa0d8af1f663aeeec81b1536"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
@@ -309,6 +309,10 @@ the reported, declared or inferred basis. Temporary graph labels reflect
 the selected evidence window. Filtering the replay locally leaves the
 page summaries unchanged. Labels preserve sub-millisecond event
 ordering. A reversal without a new amount replaces the prior settlement label. A missing metric on the latest visible receipt leaves that perspective blank. Base volume and risk indicators never inherit quote currency.
+A public measurement guide checks the declared source, stream version,
+channel, activity and dimensions before offering unit hints. These hints
+do not verify provenance. Explicit units take precedence. Private
+reports and custom mappings receive no reader-guide labels.
 The custom mapping form exports a plan from user-selected field names.
 Discovery suggestions describe declared paths. The synthetic fills preset
 supplies a mapping for the starter sample. Neither verifies a live provider.

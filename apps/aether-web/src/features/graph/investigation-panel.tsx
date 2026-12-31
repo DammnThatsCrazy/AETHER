@@ -1,3 +1,4 @@
+import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
@@ -153,7 +154,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         {visible.map(r => <article className="border-t border-border-default py-2 space-y-1" key={r.id}>
           <strong>{r.provider} · {r.activity} {r.stage} · {Object.values(r.dimensions).join(' · ')}</strong>
           <p>{r.observed_at} · received {r.received_at} · {r.receipt_integrity && 'receipt integrity verified · '}{r.basis} · {r.freshness} {r.conflicting && '· conflicting'}</p>
-          <p>{r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v])=>k+' '+v+' '+(r.metric_units[k] || '')).join(' · ')}</p>
+          <p>{r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v])=>k+' '+v+' '+measurementUnit(r,k)).join(' · ')}</p>
           <p>{r.participants.map(p=>p.role+' '+p.kind+' '+p.id).join(' · ')}</p>
           {r.delegation?.map(d=><p key={d.human+d.agent}>{d.human} → {d.agent} · {d.status} · action scope unchecked</p>)}
           <p>{r.channel} · {r.source.server} / {r.source.tool} · {r.source.integration} · <button className="underline" onClick={()=>setFocus(r.id)}>{r.id}</button></p>

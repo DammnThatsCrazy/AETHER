@@ -1,3 +1,4 @@
+import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { z } from 'zod';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 
@@ -83,7 +84,7 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
     const key = Object.keys(r.metrics).find(k => pattern.test(k));
     if (!key) return;
     // Quote currency does not describe base volume, open interest or risk scores.
-    const unit = r.metric_units[key] || (/^(bid|ask|best_bid|best_ask|price)$/.test(key) ? r.dimensions.currency : undefined);
+    const unit = measurementUnit(r,key) || (/^(bid|ask|best_bid|best_ask|price)$/.test(key) ? r.dimensions.currency : undefined);
     return mark([key, r.approximate ? '≈' : '', r.metrics[key], unit].filter(Boolean).join(' '), color);
   };
   switch (view) {

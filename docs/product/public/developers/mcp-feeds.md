@@ -540,6 +540,25 @@ python -m pip install "mcp>=1.27,<2"
 PYTHONPATH=. python examples/mcp/run.py --stdio
 ```
 
+## Interpret public measurements
+
+Explore labels a unit from the built-in public mapping with **(reader guide)**.
+For example, in an ETH-USDT ticker, the price is in USDT and base volume is
+in ETH. Funding ratios stay in their original scale. A ratio of `0.0001`
+means 0.01 percent for the reported interval. Check the interval separately
+for each venue before comparing. Bitcoin block weight uses weight units
+(WU). An advisory rank is ordinal. Polymarket volume and liquidity display
+**unit unconfirmed** because the mapping does not establish a denomination.
+
+The guide applies when the declared reader, version, channel and dimensions
+match a built-in public profile. Names alone cannot verify a provider.
+Explicit metric units take precedence. Display labels never change stored
+receipts, replay identity, costs or reconciliation. The SDK catalog includes
+the same `measurement_guide` in `workflow.py --catalog`. Each reader lists
+the provider, activity, profile and required dimensions. In the profiles,
+`@currency` and `@instrument` refer to checked dimensions. A null unit means
+unconfirmed. The guide describes public measurements only.
+
 ## Pull public data now
 
 Run from the same directory. These read-only requests need no API key

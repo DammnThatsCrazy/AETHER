@@ -127,6 +127,8 @@ const campaignListSchema = z.object({
 });
 
 const feedReport = z.object({
+  public_sample: z.boolean().optional(),
+  source: z.object({ server: z.string(), tool: z.string(), integration: z.string() }).optional(),
   basis: z.string().optional(), metric_units: z.record(z.string()).optional(),
   receipt_integrity: z.literal('verified').optional(),
   provider: z.string(), activity: z.string(), channel: z.string(),

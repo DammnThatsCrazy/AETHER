@@ -1,3 +1,4 @@
+import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
@@ -227,7 +228,7 @@ function ReportDetails({ report }: { report: NonNullable<FeedReport['prior']> })
       ))}
       {report.approximate && <p>Approximate values</p>}
       {Object.entries(report.metrics).map(([name, value]) => (
-        <p key={name}>{name.replace(/_/g, ' ')} · <code>{value}</code> {report.metric_units?.[name]}</p>
+        <p key={name}>{name.replace(/_/g, ' ')} · <code>{value}</code> {measurementUnit(report,name)}</p>
       ))}
     </div>
   );
